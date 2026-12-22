@@ -233,6 +233,27 @@ describe('Dashboard net worth breakdown', () => {
     expect(cardRow).toHaveTextContent(formatCurrency(-500, 'USD', 'en-US'))
   })
 
+  // A tooltip alone never opens on touch, so a phone had no way to read the breakdown.
+  it('shows the breakdown on a tap of the "i"', async () => {
+    const { user } = renderWithProviders(
+      <TooltipProvider delayDuration={0}>
+        <DashboardPage />
+      </TooltipProvider>,
+    )
+
+    await screen.findByText(formatCurrency(500, 'USD', 'en-US'))
+    const info = screen.getByRole('button', { name: 'i' })
+    // A 44 px tap area on a phone (docs/DESIGN.md) around the 14 px dot.
+    expect(info).toHaveClass('relative', 'after:size-11', 'sm:after:hidden')
+    await user.pointer([{ keys: '[TouchA]', target: info }])
+
+    const breakdown = await screen.findByRole('dialog')
+    expect(breakdown).toHaveTextContent(t('dashboard.netWorthTooltip'))
+    expect(within(breakdown).getByText(t('dashboard.creditCardBalance')).parentElement).toHaveTextContent(
+      formatCurrency(-500, 'USD', 'en-US'),
+    )
+  })
+
   it('lists mortgage debt as its own row instead of cash', async () => {
     api.accounts.list.mockResolvedValue([
       ...accounts,
@@ -1129,6 +1150,50 @@ describe('Dashboard refresh button', () => {
     )
     expect(screen.getByTestId('location-search')).toHaveTextContent('comparison_month=2026-02')
   })
+})
+
+
+it('leaves dashboard-hidden rows out of the month list and keeps ignored ones (#2056)', async () => {
+  api.transactions.list.mockResolvedValue({
+    items: [{
+      id: 'ignored-row', description: 'Ignored refund', date: '2026-11-20', type: 'credit',
+      amount: 12, amount_primary: 12, currency: 'USD', status: 'posted', category: null,
+      attachment_count: 0, splits: [], is_ignored: true,
+    }],
+    total: 1,
+  })
+  renderWithProviders(<TooltipProvider><DashboardPage /></TooltipProvider>)
+  await waitFor(() => expect(api.transactions.list.mock.calls.some(([params]) =>
+    params?.exclude_transfers === true
+    && params?.exclude_hidden_from_dashboard === true
+    && params?.exclude_ignored === undefined)).toBe(true))
+  expect(await screen.findAllByText('Ignored refund')).not.toHaveLength(0)
+})
+
+
+it('moves back a page when the last row on it leaves the list (#2056)', async () => {
+  const row = (n: number) => ({
+    id: `row-${n}`, description: `Row ${n}`, date: `2026-11-${String(28 - n).padStart(2, '0')}`,
+    type: 'debit', amount: n, amount_primary: n, currency: 'USD', status: 'posted', category: null,
+    attachment_count: 0, splits: [], is_ignored: false,
+  })
+  const rows = Array.from({ length: 11 }, (_, i) => row(i + 1))
+  api.transactions.list.mockResolvedValue({ items: rows, total: rows.length })
+  const { user, queryClient } = renderWithProviders(<TooltipProvider><DashboardPage /></TooltipProvider>)
+  await user.click(await screen.findByRole('button', { name: t('common.next') }))
+  expect(await screen.findAllByText('Row 11')).not.toHaveLength(0)
+
+  // The only row on page 2 is hidden from the dashboard elsewhere.
+  api.transactions.list.mockResolvedValue({ items: rows.slice(0, 10), total: 10 })
+  await act(() => queryClient.invalidateQueries({ queryKey: ['transactions'] }))
+  expect(await screen.findAllByText('Row 1')).not.toHaveLength(0)
+  expect(screen.queryByText('Row 11')).not.toBeInTheDocument()
+
+  // The row coming back does not move the list to page 2 by itself.
+  api.transactions.list.mockResolvedValue({ items: rows, total: rows.length })
+  await act(() => queryClient.invalidateQueries({ queryKey: ['transactions'] }))
+  expect(await screen.findAllByText('1 / 2')).not.toHaveLength(0)
+  expect(screen.getAllByText('Row 1')).not.toHaveLength(0)
 })
 
 

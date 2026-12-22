@@ -2,15 +2,15 @@
  * Privacy mode hides a holding's return and its share of the portfolio.
  *
  * #2358 masked percentages across the app, but the holdings list still showed
- * each asset's return ("+25.0%") and "% port." next to masked amounts. With a
+ * each asset's return ("+25.00%") and "% port." next to masked amounts. With a
  * holding's name and its purchase price from another screen, that is enough to
  * work out the position.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { screen } from '@testing-library/react'
+import { fireEvent, screen, within } from '@testing-library/react'
 
 import AssetsPage from '@/pages/assets'
-import { renderWithProviders } from '@/test/utils'
+import { renderWithProviders, t } from '@/test/utils'
 import type { Asset } from '@/types'
 
 const api = vi.hoisted(() => ({
@@ -22,6 +22,7 @@ const api = vi.hoisted(() => ({
     transactions: vi.fn(),
     values: vi.fn(),
     valueTrend: vi.fn(),
+    performance: vi.fn(),
   },
   assetGroups: { list: vi.fn() },
   accounts: { list: vi.fn() },
@@ -40,6 +41,7 @@ vi.mock('@/lib/api', () => ({
 }))
 vi.mock('@/hooks/use-display-locale', () => ({
   useDisplayLocale: () => 'en-US',
+  useDisplayLocaleSettled: () => true,
   useDateLocale: () => 'en-US',
 }))
 vi.mock('@/hooks/use-privacy-mode', () => ({
@@ -54,7 +56,10 @@ vi.mock('@/contexts/auth-context', () => ({
   useAuth: () => ({ user: { preferences: { currency_display: 'USD' } } }),
 }))
 vi.mock('@/contexts/workspace-context', () => ({
-  useWorkspace: () => ({ canWrite: true }),
+  useWorkspace: () => ({
+    canWrite: true,
+    current: { id: 'workspace-1' },
+  }),
 }))
 vi.mock('@/contexts/collection-filter-context', () => ({
   useCollectionFilter: () => ({ activeWalletIds: null }),
@@ -121,6 +126,7 @@ const sold = holding({
 
 beforeEach(() => {
   vi.clearAllMocks()
+  window.localStorage.setItem('securo.assetsTab', 'holdings')
   privacy.on = false
   api.assets.list.mockResolvedValue([holding(), sold])
   api.assets.archivedCount.mockResolvedValue({ count: 0, by_wallet: {}, ungrouped: 0 })
@@ -129,6 +135,24 @@ beforeEach(() => {
   api.assets.transactions.mockResolvedValue([])
   api.assets.values.mockResolvedValue([])
   api.assets.valueTrend.mockResolvedValue([])
+  api.assets.performance.mockResolvedValue({
+    start_date: '2026-01-01',
+    holdings: [
+      {
+        asset_id: 'asset-1',
+        name: 'Index Fund',
+        ticker: null,
+        currency: 'USD',
+        start_date: '2026-01-01',
+        end_date: '2026-06-01',
+        coverage_reason: 'period_start',
+        period_return_pct: 12.5,
+        contribution_pct: 4.25,
+        weight_start_pct: 34,
+        weight_end_pct: 36,
+      },
+    ],
+  })
   api.assetGroups.list.mockResolvedValue([])
   api.accounts.list.mockResolvedValue([])
   api.currencies.list.mockResolvedValue([])
@@ -144,8 +168,8 @@ describe('holdings list in privacy mode', () => {
     renderWithProviders(<AssetsPage />, { route: '/assets' })
 
     await screen.findByText('Index Fund')
-    expect(screen.getByText('+25.0%')).toBeInTheDocument()
-    expect(screen.getByText('100.0%')).toBeInTheDocument()
+    expect(screen.getByText('+25.00%')).toBeInTheDocument()
+    expect(screen.getByText('100.00%')).toBeInTheDocument()
   })
 
   it('masks the return and the share of the portfolio when privacy mode is on', async () => {
@@ -153,8 +177,23 @@ describe('holdings list in privacy mode', () => {
     renderWithProviders(<AssetsPage />, { route: '/assets' })
 
     await screen.findByText('Index Fund')
-    expect(screen.queryByText('+25.0%')).not.toBeInTheDocument()
-    expect(screen.queryByText('100.0%')).not.toBeInTheDocument()
+    expect(screen.queryByText('+25.00%')).not.toBeInTheDocument()
+    expect(screen.queryByText('100.00%')).not.toBeInTheDocument()
     expect(document.body).not.toHaveTextContent(/\d%/)
+  })
+
+  it('masks new period performance values in the row and detail', async () => {
+    privacy.on = true
+    renderWithProviders(<AssetsPage />, { route: '/assets' })
+
+    await screen.findByText('Index Fund')
+    expect(api.assets.performance).toHaveBeenCalled()
+    expect(screen.queryByText('+12.5%')).not.toBeInTheDocument()
+    expect(screen.queryByText('+4.3 pp')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByText('Index Fund'))
+    const detail = await screen.findByTestId('asset-detail-panel')
+    expect(within(detail).getByText(t('assets.colPeriodReturn'))).toBeInTheDocument()
+    expect(document.body).not.toHaveTextContent(/\d(?:\.\d+)?%/)
   })
 })

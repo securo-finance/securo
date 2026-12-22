@@ -17,6 +17,7 @@ vi.mock('@/lib/api', () => api)
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), info: vi.fn(), error: vi.fn() } }))
 vi.mock('@/hooks/use-display-locale', () => ({
   useDisplayLocale: () => 'en-US',
+  useDisplayLocaleSettled: () => true,
   useDateLocale: () => 'en-US',
 }))
 vi.mock('@/hooks/use-privacy-mode', () => ({
@@ -87,6 +88,12 @@ beforeEach(() => {
 })
 
 describe('Sorting holdings by a column header', () => {
+  it('shows the period return column without a sort button', async () => {
+    await renderPage()
+    expect(screen.getByRole('columnheader', { name: t('assets.colPeriodReturn') })).not.toHaveAttribute('aria-sort')
+    expect(screen.queryByRole('button', { name: new RegExp(`^${t('assets.colPeriodReturn')}`) })).toBeNull()
+  })
+
   it('cycles a number column descending, ascending, then back to the manual order', async () => {
     await renderPage()
     expect(shownOrder()).toEqual(['Alpha', 'Beta', 'Gamma'])

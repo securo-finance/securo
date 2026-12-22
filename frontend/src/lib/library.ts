@@ -138,6 +138,7 @@ export const DASHBOARD_WIDGETS: WidgetEntry[] = [
   { id: 'receivables-aging', titleKey: 'widgets.aging.title', descriptionKey: 'widgets.aging.hint', icon: Hourglass, span: 4, minSpan: 4, optional: true, requires: 'invoices' },
   { id: 'invoices-due', titleKey: 'widgets.invoicesDue.title', descriptionKey: 'widgets.invoicesDue.hint', icon: FileClock, span: 6, minSpan: 4, optional: true, requires: 'invoices' },
   { id: 'recurring-revenue', titleKey: 'widgets.recurringRevenue.title', descriptionKey: 'widgets.recurringRevenue.hint', icon: Repeat, span: 4, minSpan: 4, optional: true, requires: 'invoices' },
+  { id: 'card-subscriptions', titleKey: 'cardRecurring.subscriptions', descriptionKey: 'cardRecurring.description', icon: Repeat, span: 4, minSpan: 4, optional: true, requires: 'recurring' },
 ]
 
 export const REPORTS: LibraryEntry[] = [

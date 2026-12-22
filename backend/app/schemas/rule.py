@@ -1,9 +1,13 @@
 # backend/app/schemas/rule.py
 import datetime
 import uuid
-from typing import Any, Optional, Union
+from decimal import Decimal
+from typing import Any, Literal, Optional, Union
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from app.schemas.asset_income import CashBasis, IncomeType, TransactionAssetLink
+from app.schemas.transaction_split import TransactionSplitInput
 
 
 class RuleCondition(BaseModel):
@@ -71,8 +75,38 @@ RuleConditionNode = Union[RuleConditionGroup, RuleCondition]
 
 
 class RuleAction(BaseModel):
-    op: str      # set_category, set_payee, set_description, append_notes, ignore
-    value: Any   # entity UUID or text depending on action
+    # set_category, set_payee, set_description, append_notes, ignore,
+    # add_to_group, link_to_asset
+    op: str
+    # Entity UUID or text depending on the action; RuleGroupShare for
+    # add_to_group, RuleAssetLink for link_to_asset.
+    value: Any
+
+
+class RuleGroupShare(BaseModel):
+    """An `add_to_group` value: the bulk "Add to group" choices without the
+    transactions. No `member_splits` means every member of the group."""
+
+    group_id: uuid.UUID
+    share_type: Literal["equal", "percent"] = "equal"
+    member_splits: list[TransactionSplitInput] = []
+
+
+class RuleAssetLink(BaseModel):
+    """A `link_to_asset` value: the holding a matching credit is income from.
+
+    `cash_basis` says what the credit is: what was left after the tax
+    withheld ("net"), or the payout before it, when the broker posts the tax
+    as its own debit ("gross"). `withholding_rate`, in percent as a loan's
+    rate is, works out that tax; without it no tax is recorded.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    asset_id: uuid.UUID
+    income_type: IncomeType
+    cash_basis: CashBasis = "net"
+    withholding_rate: Optional[Decimal] = Field(default=None, gt=0, lt=100, decimal_places=6)
 
 
 class RuleCreate(BaseModel):
@@ -168,6 +202,15 @@ class RulePreviewRequest(BaseModel):
     offset: int = Field(default=0, ge=0)
 
 
+class RulePreviewLink(TransactionAssetLink):
+    """The link a "Link to holding" action would make, with the payout's
+    figures in the holding's currency, as floats like the amount beside them."""
+
+    currency: str
+    gross: Optional[float] = None
+    tax_withheld: Optional[float] = None
+
+
 class RulePreviewItem(BaseModel):
     """One matched transaction plus the category the draft rule would leave it in."""
 
@@ -188,11 +231,23 @@ class RulePreviewItem(BaseModel):
     # False when the rule matches but leaves the transaction as it is — most
     # often because it already has a category and the draft does not overwrite.
     will_change: bool
+    # An "Add to group" action would share it: what the action skips (income,
+    # a transfer, a pending, shared or category-split row) stays False.
+    will_share: bool = False
+    # A "Link to holding" action: the holding it would link the credit to,
+    # with the payout's figures in the holding's currency (null when no rate
+    # is known yet for a credit in another currency), or why it would not
+    # (`link_skip`: already_linked, pending, not_eligible, holding_not_found). Both null when the action does not
+    # apply (no such action, or nothing is applied).
+    link: Optional[RulePreviewLink] = None
+    link_skip: Optional[str] = None
 
 
 class RulePreviewResponse(BaseModel):
     matched: int
     will_change: int
+    will_share: int = 0
+    will_link: int = 0
     # False when the draft's own flags mean saving it touches nothing now: an
     # inactive rule, or one not being applied to existing transactions. The
     # matches are still reported, so the conditions can be checked either way.

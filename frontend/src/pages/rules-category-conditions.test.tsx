@@ -35,6 +35,7 @@ vi.mock('@/contexts/auth-context', () => ({
 vi.mock('@/contexts/workspace-context', () => ({
   useWorkspace: () => ({ canWrite: true }),
   WorkspaceContext: createContext<{ canWrite: boolean } | undefined>({ canWrite: true }),
+  useHasModule: () => () => true,
 }))
 
 const RENT_CATEGORY_ID = '11111111-1111-4111-8111-111111111111'

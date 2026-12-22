@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { getAssetLabel, hasOpaqueTicker } from '@/lib/asset-label'
+import { getAssetDisplayName, getAssetLabel, hasOpaqueTicker } from '@/lib/asset-label'
 
 const base = { name: 'Some Name', ticker: null, type: 'stock', isin: null }
 
@@ -40,6 +40,20 @@ describe('getAssetLabel', () => {
       primary: 'Flat',
       secondary: null,
     })
+  })
+
+  it('uses the user display name while keeping the provider name underneath a ticker', () => {
+    expect(getAssetDisplayName({
+      ...base,
+      name: 'CDB - BANCO BTG PACTUAL S.A.',
+      display_name: 'Reserve until 2028',
+    })).toBe('Reserve until 2028')
+    expect(getAssetLabel({
+      ...base,
+      name: 'Apple Inc.',
+      display_name: 'Long-term tech',
+      ticker: 'AAPL',
+    })).toEqual({ primary: 'AAPL', secondary: 'Long-term tech' })
   })
 
   it('falls back to the ticker when a Tesouro Direto bond has a blank name', () => {

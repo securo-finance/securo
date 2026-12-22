@@ -19,6 +19,7 @@ vi.mock('@/lib/api', () => mocks)
 vi.mock('@/lib/goal-history', () => ({ loadGoalHistory: mocks.history }))
 vi.mock('@/hooks/use-display-locale', () => ({
   useDisplayLocale: () => 'en-US',
+  useDisplayLocaleSettled: () => true,
   useDateLocale: () => 'en-US',
 }))
 vi.mock('@/contexts/auth-context', () => ({

@@ -18,6 +18,7 @@ from typing import Optional
 from fastapi import Depends, Header, HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.access_token_scopes import grants
 from app.core.app_clock import use_resolved_timezone, workspace_timezone
 from app.core.auth import current_active_user
 from app.core.database import get_async_session
@@ -39,6 +40,18 @@ class WorkspaceContext:
     workspace: Workspace
     member: WorkspaceMember
     user: User
+    # The scopes of the access token the request came with; None for a
+    # signed-in session, which reaches everything its role does.
+    token_scopes: Optional[list[str]] = None
+
+    def token_grants(self, scope: str) -> bool:
+        """Whether the request may read or write `scope` (`assets:read`).
+
+        The route's own scope is checked before the request gets here; this
+        is for a response that would also carry another resource's data,
+        such as the holdings a credit pays out for on a transaction.
+        """
+        return self.token_scopes is None or grants(self.token_scopes, scope)
 
     @property
     def id(self) -> uuid.UUID:
@@ -110,6 +123,8 @@ async def current_workspace(
                 raise HTTPException(status_code=403, detail="This access token belongs to another workspace")
         x_workspace_id = str(access_token.workspace_id)
     ctx = await resolve_workspace(x_workspace_id, user, session)
+    if access_token is not None:
+        ctx.token_scopes = list(access_token.scopes or [])
     # A token gets nothing shared from other workspaces, here as in shared_scope.
     await bind_workspace(session, ctx.id, user.id if access_token is None else None)
     with (

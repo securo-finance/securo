@@ -1,8 +1,8 @@
 """deleted_synced_transactions: the provider ids of synced rows a person
 deleted, so the bank sync does not import them again (#2277)
 
-Revision ID: 172
-Revises: 171
+Revision ID: 176
+Revises: 175
 """
 
 from typing import Sequence, Union
@@ -11,8 +11,8 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-revision: str = "172"
-down_revision: Union[str, None] = "171"
+revision: str = "176"
+down_revision: Union[str, None] = "175"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

@@ -3,6 +3,11 @@ import { expect, it, vi } from 'vitest'
 import { renderWithProviders, t } from '@/test/utils'
 import type { Account } from '@/types'
 
+vi.mock('@/hooks/use-display-locale', () => ({
+  useDisplayLocale: () => 'en-US',
+  useDisplayLocaleSettled: () => true,
+  useDateLocale: () => 'en-US',
+}))
 vi.mock('@/contexts/auth-context', () => ({ useAuth: () => ({ user: null }) }))
 vi.mock('@/lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api')>()),
@@ -70,7 +75,7 @@ it('sends the readjustments of an indexed contract with its terms', () => {
   fireEvent.click(within(termsSection()).getByRole('button', { name: t('accounts.loanReadjustmentAdd') }))
   const dates = within(termsSection()).getAllByDisplayValue('')
   fireEvent.change(dates[dates.length - 2], { target: { value: '2028-02-10' } })
-  const percents = within(termsSection()).getAllByRole('spinbutton', { name: t('accounts.loanReadjustmentPercent') })
+  const percents = within(termsSection()).getAllByRole('textbox', { name: t('accounts.loanReadjustmentPercent') })
   fireEvent.change(percents[1], { target: { value: '-0.5' } })
   fireEvent.click(screen.getByRole('button', { name: t('common.save') }))
 
@@ -124,7 +129,7 @@ function editPercent(value: string) {
   const onSave = vi.fn()
   const indexed = { ...loan, balance: 30000, loan_readjustments: [{ date: '2027-02-10', percent: 4.72 }] } as Account
   renderWithProviders(<AccountDialog open onClose={vi.fn()} account={indexed} onSave={onSave} loading={false} />)
-  const percent = within(termsSection()).getByRole('spinbutton', { name: t('accounts.loanReadjustmentPercent') })
+  const percent = within(termsSection()).getByRole('textbox', { name: t('accounts.loanReadjustmentPercent') })
   fireEvent.change(percent, { target: { value } })
   fireEvent.click(screen.getByRole('button', { name: t('common.save') }))
   return { onSave, percent }
@@ -138,12 +143,13 @@ it('refuses a percent with more decimals than the contract keeps and points at i
   expect(percent).toHaveAttribute('aria-invalid', 'true')
 })
 
-// The field's own min and max hold the range, and the browser points at it.
-it.each(['-100', '100.000001', '-250'])('refuses the percent %s outside the range the contract takes', (value) => {
+// A text field has no min and max of its own: the dialog holds the range and points at the row.
+it.each(['-100', '100.000001', '-250', 'abc'])('refuses the percent %s outside the range the contract takes', (value) => {
   const { onSave, percent } = editPercent(value)
 
   expect(onSave).not.toHaveBeenCalled()
-  expect((percent as HTMLInputElement).validity.valid).toBe(false)
+  expect(screen.getByRole('alert')).toHaveTextContent(t('common.invalidAmount', { example: '1234.56' }))
+  expect(percent).toHaveAttribute('aria-invalid', 'true')
 })
 
 it.each([
@@ -169,7 +175,7 @@ it('refuses two readjustments on the same date', () => {
   fireEvent.click(within(termsSection()).getByRole('button', { name: t('accounts.loanReadjustmentAdd') }))
   const dates = within(termsSection()).getAllByDisplayValue('')
   fireEvent.change(dates[dates.length - 2], { target: { value: '2027-02-10' } })
-  const percents = within(termsSection()).getAllByRole('spinbutton', { name: t('accounts.loanReadjustmentPercent') })
+  const percents = within(termsSection()).getAllByRole('textbox', { name: t('accounts.loanReadjustmentPercent') })
   fireEvent.change(percents[1], { target: { value: '1' } })
   fireEvent.click(screen.getByRole('button', { name: t('common.save') }))
 

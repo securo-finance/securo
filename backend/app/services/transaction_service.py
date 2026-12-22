@@ -47,11 +47,11 @@ from app.core.shared_scope import (
     invited_group_member_ids,
     viewer_member_predicate,
 )
-from app.models.transaction import USER_EDITED_KEY, Transaction
+from app.models.transaction import USER_EDITED_KEY, Transaction, mark_payee_removed
 from app.models.transaction_category_line import TransactionCategoryLine
 from app.models.reimbursement_allocation import ReimbursementAllocation
 from app.models.transaction_attachment import TransactionAttachment
-from app.models.account import Account
+from app.models.account import Account, account_shown_name
 from app.models.account_card import AccountCard
 from app.models.bank_connection import BankConnection
 from app.models.category import Category
@@ -72,10 +72,12 @@ from app.schemas.transaction import (
 )
 from app.schemas.transaction_split import TransactionSplitInput, TransactionSplitsInput
 from app.services import (
+    asset_income_service,
     category_line_service,
     notification_service,
     reconciliation_service,
     reimbursement_service,
+    rule_asset_links,
     split_service,
 )
 from app.services.account_service import get_account, get_running_balances
@@ -88,7 +90,13 @@ from app.services.credit_card_service import (
     start_after_published_bill,
 )
 from app.services.reimbursement_netting import excess_rows, tag_reimbursed_parts
-from app.services.rule_service import apply_rules_to_transaction
+from app.services.rule_service import (
+    apply_rules_to_transaction,
+    keep_sharing_rule,
+    link_posted_row,
+    share_by_rule,
+    settle_rows_by_rule,
+)
 from app.services.transfer_detection_service import detect_transfer_pairs
 from app.services.fx_rate_service import (
     ACCOUNT_AMOUNT_FROM_BANK,
@@ -536,6 +544,7 @@ async def get_transactions(
     include_summary: bool = False,
     user_pnl_only: bool = False,
     exclude_ignored: bool = False,
+    exclude_hidden_from_dashboard: bool = False,
     flagged_only: bool = False,
     flag_due: Optional[FlagDue] = None,
     unpaid_only: bool = False,
@@ -818,6 +827,18 @@ async def get_transactions(
         if row_security.enabled():
             # The category of a row shared from another workspace is hidden.
             base_query = base_query.where(~shared_row_where(lambda c: c.ignored))
+    if exclude_hidden_from_dashboard:
+        # Display only (#2056): the dashboard's list asks for it, while its
+        # totals come from the dashboard summary, which still counts the row.
+        # Like every filter here, the summary below covers what the list shows.
+        # The flag belongs to the workspace that set it, like a flag: a share
+        # of another workspace's row is never hidden by the owner's choice.
+        base_query = base_query.where(
+            or_(
+                Transaction.workspace_id != workspace_id,
+                Transaction.hide_from_dashboard.is_(False),
+            )
+        )
     if flagged_only or flag_due is not None:
         base_query = base_query.where(_flagged_in_workspace(workspace_id, flag_due))
     if unpaid_only:
@@ -1398,7 +1419,7 @@ async def get_transactions(
             (Transaction.has_category_lines.is_(True), literal("")),
             else_=Category.name,
         ),
-        "account": Account.name,
+        "account": account_shown_name(),
         "type": Transaction.type,
         "status": Transaction.status,
         "created_at": Transaction.created_at,
@@ -1597,7 +1618,8 @@ async def get_transactions(
                     category_id, category_ids, payee_id, search, uncategorized,
                     txn_type, tags, status, currency, account_types, transaction_ids,
                     min_amount is not None, max_amount is not None,
-                    exclude_transfers, user_pnl_only, exclude_ignored, flagged_only, flag_due is not None,
+                    exclude_transfers, user_pnl_only, exclude_ignored, exclude_hidden_from_dashboard,
+                    flagged_only, flag_due is not None,
                     unpaid_only, unread_only, reimbursement is not None,
                     open_accounts_only, group_id,
                     # `bill_id` and `unbilled_only` pick a card's statement
@@ -1980,6 +2002,11 @@ async def _tag_shared_view(
             set_committed_value(tx, "is_flagged", False)
             set_committed_value(tx, "flag_due_date", None)
             set_committed_value(tx, "flag_note", None)
+            # Hiding from the dashboard belongs to the workspace that set it
+            # (#2056): cleared on another workspace's row, kept on this one's,
+            # whose dashboard list leaves it out for every member.
+            if tx.workspace_id != workspace_id:
+                set_committed_value(tx, "hide_from_dashboard", False)
 
 
 async def get_transaction(
@@ -2063,6 +2090,7 @@ async def create_transaction(
         workspace_id=workspace_id,
         account_id=data.account_id,
         category_id=data.category_id,  # use provided category if given
+        payee=data.payee_raw,
         payee_id=data.payee_id,
         external_id=data.external_id,
         description=data.description,
@@ -2101,6 +2129,8 @@ async def create_transaction(
         await apply_rules_to_transaction(
             session, user_id, transaction, skip_category_rules=splits_by_category
         )
+    else:
+        await keep_sharing_rule(session, transaction)
 
     # Stamp primary currency amount (manual override or auto)
     if data.amount_primary is not None or data.fx_rate_used is not None:
@@ -2127,6 +2157,11 @@ async def create_transaction(
     # rows that were already there are never paired on the strength of a
     # third one arriving.
     await detect_transfer_pairs(session, workspace_id, candidate_ids=[transaction.id])
+    # Shared only now, so a row the step above paired as a transfer is not;
+    # linked to a holding only now for the same reason.
+    if data.splits is None:
+        await share_by_rule(session, transaction)
+    await rule_asset_links.link_rows(session, [transaction])
 
     await session.commit()
     await session.refresh(transaction, ["category", "splits", "category_lines"])
@@ -2205,6 +2240,7 @@ async def create_installment_series(
             workspace_id=workspace_id,
             account_id=base.account_id,
             category_id=base.category_id,
+            payee=base.payee_raw,
             payee_id=base.payee_id,
             description=base.description,
             amount=base.amount,
@@ -2239,6 +2275,8 @@ async def create_installment_series(
             await apply_rules_to_transaction(session, user_id, tx, skip_category_rules=True)
         elif not base.category_id:
             await apply_rules_to_transaction(session, user_id, tx)
+        else:
+            await keep_sharing_rule(session, tx)
         if base.fx_rate_used is not None:
             _apply_fx_override(tx, tx.amount, None, base.fx_rate_used)
             await _keep_typed_primary(session, tx, user_id)
@@ -2255,6 +2293,20 @@ async def create_installment_series(
     if base.splits is not None:
         await session.flush()
         await notification_service.expenses_shared(session, user_id, created)
+        # Shared as entered, so no rule shares them; one may still link them.
+        if any(rule_asset_links.pending(tx) for tx in created):
+            await detect_transfer_pairs(session, workspace_id, candidate_ids=[tx.id for tx in created])
+            await rule_asset_links.link_rows(session, created)
+    else:
+        # As a single entry does, find a transfer leg first, so a parcel
+        # that pairs as one is not shared or linked to a holding. Only when a
+        # rule would do either: otherwise a series is created as it always was.
+        if any(
+            getattr(tx, "_sharing_rule", None) is not None or rule_asset_links.pending(tx)
+            for tx in created
+        ):
+            await detect_transfer_pairs(session, workspace_id, candidate_ids=[tx.id for tx in created])
+        await settle_rows_by_rule(session, created)
 
     await session.commit()
     for tx in created:
@@ -2421,6 +2473,9 @@ async def get_transfer_candidates(
         return []
     if await reimbursement_service.is_linked(session, anchor.id):
         return []
+    # Pairing either would be refused (`ensure_can_be_transfer`).
+    if await asset_income_service.is_linked(session, anchor.id):
+        return []
 
     opposing_type = "credit" if anchor.type == "debit" else "debit"
     from_date = anchor.date - timedelta(days=window_days)
@@ -2436,6 +2491,7 @@ async def get_transfer_candidates(
             Transaction.transfer_pair_id.is_(None),
             Transaction.has_category_lines.is_(False),
             ~reimbursement_service.linked_clause(),
+            ~asset_income_service.linked_clause(),
             Transaction.source != "opening_balance",
             Transaction.date >= from_date,
             Transaction.date <= to_date,
@@ -2558,6 +2614,7 @@ async def link_existing_as_transfer(
         await _ensure_not_mortgage_linked(session, workspace_id, tx)
         _ensure_not_split_by_category(tx)
         await reimbursement_service.ensure_can_be_transfer(session, tx.id)
+        await asset_income_service.ensure_can_be_transfer(session, tx.id)
 
     if txns[0].account_id == txns[1].account_id:
         raise ValueError("Transactions must be in different accounts")
@@ -2607,6 +2664,7 @@ async def create_transfer_counterpart(
     await _ensure_not_mortgage_linked(session, workspace_id, anchor)
     _ensure_not_split_by_category(anchor)
     await reimbursement_service.ensure_can_be_transfer(session, anchor.id)
+    await asset_income_service.ensure_can_be_transfer(session, anchor.id)
 
     to_result = await session.execute(
         select(Account)
@@ -3306,6 +3364,7 @@ async def update_transaction(
     if not transaction:
         return None
 
+    was_pending = transaction.status == "pending"
     update_data = data.model_dump(exclude_unset=True)
     apply_to_transfer_pair = update_data.pop("apply_to_transfer_pair", False)
     apply_to = update_data.pop("apply_to", "this")
@@ -3423,6 +3482,13 @@ async def update_transaction(
             and (row.id != transaction.id or splits_payload is None)
         ):
             await split_service.check_amount(session, row, row_update["amount"])
+        await asset_income_service.check_edit(
+            session,
+            row,
+            new_amount=row_update.get("amount"),
+            new_type=row_update.get("type"),
+            new_currency=row_update.get("currency"),
+        )
         if row.source == "sync":
             for field in ("amount", "date"):
                 if (
@@ -3555,6 +3621,8 @@ async def update_transaction(
         )
         for row, row_update, row_splits in prepared_rows:
             _mark_user_edited_hold(row, row_update)
+            if "payee_id" in row_update and row_update["payee_id"] is None and row.payee_id:
+                mark_payee_removed(row)
             await _apply_update_to_row(
                 session,
                 user_id,
@@ -3621,6 +3689,9 @@ async def update_transaction(
                 ).scalars().all()
             for row in reached:
                 await settlement_service.check_receiver_settlements(session, row)
+
+    if was_pending and transaction.status == "posted":
+        await link_posted_row(session, transaction)
 
     await session.commit()
     await session.refresh(transaction, ["category", "payee_entity", "splits", "category_lines"])
@@ -4011,6 +4082,7 @@ async def post_transaction_today(
 
     today = app_today()
     previous_date = transaction.date
+    was_pending = transaction.status == "pending"
     transaction.status = "posted"
     transaction.date = today
 
@@ -4035,6 +4107,13 @@ async def post_transaction_today(
                 paired_account = await session.get(Account, paired.account_id)
                 apply_effective_date(paired, paired_account)
                 await _restamp_posted_leg(session, paired, paired_previous_date)
+
+    if previous_date != today:
+        # As an edit of the date does: on its new day it may be a transfer's
+        # other leg, which a linked credit can no longer become.
+        await detect_transfer_pairs(session, workspace_id, candidate_ids=[transaction.id])
+    if was_pending:
+        await link_posted_row(session, transaction)
 
     await session.commit()
     await session.refresh(transaction)
@@ -4098,15 +4177,38 @@ async def mark_transaction_read(
     # The row lock makes a concurrent delete land on the not-found path
     # instead of failing the UPDATE with StaleDataError. There is no refresh
     # after the commit: the session does not expire on commit, so the object
-    # already carries is_read=True, and a refresh could race a delete into
+    # already carries the new is_read, and a refresh could race a delete into
     # ObjectDeletedError.
+    return await _set_transaction_read(session, transaction_id, workspace_id, True)
+
+
+async def mark_transaction_unread(
+    session: AsyncSession,
+    transaction_id: uuid.UUID,
+    workspace_id: uuid.UUID,
+) -> Optional[Transaction]:
+    """Put the "new" marker back on one transaction (issue #2039).
+
+    The way back from opening a row: idempotent like the read call, and
+    scoped to the workspace the same way, so a row shared from another
+    workspace is not found here either.
+    """
+    return await _set_transaction_read(session, transaction_id, workspace_id, False)
+
+
+async def _set_transaction_read(
+    session: AsyncSession,
+    transaction_id: uuid.UUID,
+    workspace_id: uuid.UUID,
+    is_read: bool,
+) -> Optional[Transaction]:
     transaction = await get_transaction(
         session, transaction_id, workspace_id, for_update=True
     )
     if not transaction:
         return None
-    if not transaction.is_read:
-        transaction.is_read = True
+    if transaction.is_read != is_read:
+        transaction.is_read = is_read
         await session.commit()
     return transaction
 

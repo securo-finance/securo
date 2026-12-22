@@ -20,7 +20,7 @@ import uuid
 
 import pytest
 from fastapi import HTTPException
-from jose import jwt as jose_jwt
+import jwt as pyjwt
 
 from app.agents.mcp.auth import JWT_ALGO, mint_token
 from app.agents.mcp.keys import UnsafeMCPSecret, resolve_mcp_jwt_secret
@@ -89,13 +89,14 @@ def test_public_default_secret_key_derives_from_the_instance_key(env, monkeypatc
     assert len(key) == 64
 
 
+@pytest.mark.filterwarnings("ignore::jwt.warnings.InsecureKeyLengthWarning")
 def test_mint_with_a_public_default_signs_with_the_derived_key(env):
     env(mcp_secret=PUBLIC_MCP_DEFAULT, app_secret=STRONG_SECRET)
     token = mint_token(user_id=uuid.uuid4())
 
     assert verify_request(_req_with(token)).user_id is not None
-    forged = jose_jwt.encode(
-        jose_jwt.get_unverified_claims(token), PUBLIC_MCP_DEFAULT, algorithm=JWT_ALGO
+    forged = pyjwt.encode(
+        pyjwt.decode(token, options={"verify_signature": False}), PUBLIC_MCP_DEFAULT, algorithm=JWT_ALGO
     )
     with pytest.raises(HTTPException) as refused:
         verify_request(_req_with(forged))
@@ -153,7 +154,7 @@ async def test_server_refuses_to_start_with_a_short_secret_key(env):
 
 def test_an_unrelated_bad_token_keeps_the_generic_message(env):
     env(mcp_secret=None, app_secret=STRONG_SECRET)
-    forged = jose_jwt.encode({"sub": str(uuid.uuid4())}, "some-other-key", algorithm=JWT_ALGO)
+    forged = pyjwt.encode({"sub": str(uuid.uuid4())}, "some-other-key-long-enough-for-hs256", algorithm=JWT_ALGO)
 
     with pytest.raises(HTTPException) as refused:
         verify_request(_req_with(forged))
@@ -170,7 +171,25 @@ def test_a_token_from_the_public_derived_key_is_explained(env):
 
     env(mcp_secret=None, app_secret=STRONG_SECRET)
     public_derived = hmac.new(PUBLIC_APP_DEFAULT.encode(), b"securo:mcp-jwt:v1", hashlib.sha256).hexdigest()
-    old = jose_jwt.encode({"sub": str(uuid.uuid4())}, public_derived, algorithm=JWT_ALGO)
+    old = pyjwt.encode({"sub": str(uuid.uuid4())}, public_derived, algorithm=JWT_ALGO)
+
+    with pytest.raises(HTTPException) as refused:
+        verify_request(_req_with(old))
+
+    assert refused.value.status_code == 401
+    assert "no longer accepts" in refused.value.detail
+
+
+def test_a_retired_key_token_with_an_iat_ahead_of_our_clock_is_explained(env):
+    import hashlib
+    import hmac
+    import time
+
+    env(mcp_secret=None, app_secret=STRONG_SECRET)
+    public_derived = hmac.new(PUBLIC_APP_DEFAULT.encode(), b"securo:mcp-jwt:v1", hashlib.sha256).hexdigest()
+    old = pyjwt.encode(
+        {"sub": str(uuid.uuid4()), "iat": int(time.time()) + 3600}, public_derived, algorithm=JWT_ALGO
+    )
 
     with pytest.raises(HTTPException) as refused:
         verify_request(_req_with(old))

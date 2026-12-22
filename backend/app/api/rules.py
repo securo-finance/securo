@@ -102,12 +102,27 @@ async def list_provider_categories(
     return await rule_service.list_provider_categories(session, ctx.workspace.id)
 
 
+def _require_assets_for_links(ctx: WorkspaceContext, *action_lists: list) -> None:
+    """A rule that links credits to holdings writes payouts, so an access token
+    needs `assets:write` to save one, like the link routes (ADR 0094)."""
+    if not ctx.token_grants("assets:write") and any(
+        (action.get("op") if isinstance(action, dict) else action.op) == "link_to_asset"
+        for actions in action_lists
+        for action in actions
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This access token needs the assets:write scope to link transactions to holdings",
+        )
+
+
 @router.post("", response_model=RuleCreateResponse, status_code=status.HTTP_201_CREATED)
 async def create_rule(
     data: RuleCreate,
     ctx: WorkspaceContext = Depends(current_writable_workspace),
     session: AsyncSession = Depends(get_async_session),
 ):
+    _require_assets_for_links(ctx, data.actions)
     try:
         rule = await rule_service.create_rule(session, ctx.workspace.id, ctx.user_id, data)
     except DuplicateRuleError:
@@ -154,6 +169,9 @@ async def preview_rule(
             overwrite_existing_categories=data.overwrite_existing_categories,
             limit=data.limit,
             offset=data.offset,
+            user_id=ctx.user_id,
+            # The links name holdings: an access token needs their scope too.
+            link_assets=ctx.token_grants("assets:read"),
         )
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
@@ -179,6 +197,7 @@ async def import_rules(
     ctx: WorkspaceContext = Depends(current_writable_workspace),
     session: AsyncSession = Depends(get_async_session),
 ):
+    _require_assets_for_links(ctx, *(rule.actions for rule in data.payload.rules))
     try:
         return await rule_service.import_rules(
             session,
@@ -206,13 +225,18 @@ async def update_rule(
     current_rule = await rule_service.get_rule(session, rule_id, ctx.workspace.id)
     if not current_rule:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Rule not found")
+    # Only switching one off links nothing, now or later.
+    if data.is_active is not False or data.model_fields_set - {"is_active", "apply_to_existing"}:
+        _require_assets_for_links(ctx, data.actions or [], current_rule.actions or [])
     if data.apply_to_existing is None:
         should_apply = _rule_match_definition_changed(RuleRead.model_validate(current_rule), data)
     else:
         should_apply = data.apply_to_existing
 
     try:
-        rule = await rule_service.update_rule(session, rule_id, ctx.workspace.id, data)
+        rule = await rule_service.update_rule(
+            session, rule_id, ctx.workspace.id, data, editor_id=ctx.user_id,
+        )
     except DuplicateRuleError:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -343,5 +367,7 @@ async def apply_all_rules(
     session: AsyncSession = Depends(get_async_session),
 ):
     """Re-apply all active rules to all existing transactions."""
-    count = await rule_service.apply_all_rules(session, ctx.workspace.id)
+    count = await rule_service.apply_all_rules(
+        session, ctx.workspace.id, link_assets=ctx.token_grants("assets:write")
+    )
     return {"applied": count}

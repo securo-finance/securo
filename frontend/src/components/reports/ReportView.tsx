@@ -25,7 +25,7 @@ import { Button } from '@/components/ui/button'
 import { Hint } from '@/components/ui/tooltip'
 import { useDateLocale, useDisplayLocale } from '@/hooks/use-display-locale'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
-import { formatCompactCurrency, formatCurrency, ltrAmount } from '@/lib/format'
+import { formatCompactCurrency, formatCurrency, formatPercent, ltrAmount } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import type { ReportView as View, ReportViewBlock, ReportViewFormat, ReportViewWidth } from '@/types'
 
@@ -90,7 +90,9 @@ function useFormatter(currency: string) {
   }
   const xLabel = (v: string | number, format?: 'text' | 'date' | 'month' | 'number'): string =>
     format === 'month' || format === 'date' ? value(v, 'date') : String(v)
-  return { value, compact, xLabel }
+  // A part's share of a whole, in the reader's format ("12,5%" in pt-BR).
+  const share = (n: number): string => formatPercent(n, locale, { digits: 1 })
+  return { value, compact, xLabel, share }
 }
 
 function Card({ title, children }: { title?: string | null; children: React.ReactNode }) {
@@ -300,7 +302,7 @@ function ShareBars({ block, f, format }: { block: Block<'chart'>; f: Formatter; 
           <li key={`${part.name}-${i}`}>
             <div className="flex items-baseline gap-2">
               <span className="min-w-0 flex-1 truncate text-sm">{part.name}</span>
-              <span className="shrink-0 text-[11px] font-semibold tabular-nums text-muted-foreground">{share.toFixed(1)}%</span>
+              <span className="shrink-0 text-[11px] font-semibold tabular-nums text-muted-foreground">{f.share(share)}</span>
               <span className="shrink-0 text-sm font-semibold tabular-nums">{f.value(part.value, format)}</span>
             </div>
             <div aria-hidden className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted">
