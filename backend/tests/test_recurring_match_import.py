@@ -422,6 +422,51 @@ async def test_import_placeholder_rule_payee_without_raw_payee(
 
 
 @pytest.mark.asyncio
+async def test_import_placeholder_takes_a_hide_from_dashboard_rule(
+    session, test_user, test_workspace, test_account
+):
+    """The rule matches the file's wording only, so the placeholder is hidden
+    by the import that fills it, and is not ignored (#2056)."""
+    account_id = test_account.id
+    bill = await _make_bill(session, test_workspace, test_user, test_account)
+    bill.next_occurrence = date(2026, 2, 10)
+    placeholder = Transaction(
+        user_id=test_user.id, workspace_id=test_workspace.id, account_id=account_id,
+        description="Netflix Subscription", amount=Decimal("39.90"), currency="BRL",
+        date=date(2026, 1, 10), type="debit", source="recurring", status="pending",
+        recurring_transaction_id=bill.id,
+    )
+    session.add(placeholder)
+    await session.commit()
+    placeholder_id = placeholder.id
+    await create_rule(
+        session, test_workspace.id, test_user.id,
+        RuleCreate(
+            name="Hide the subscription",
+            conditions=[RuleCondition(
+                field="description", op="contains", value="Netflix Subscription bank",
+            )],
+            actions=[RuleAction(op="hide_from_dashboard", value="")],
+            apply_to_existing=False,
+        ),
+    )
+
+    with patch("app.services.import_service.stamp_primary_amount", new_callable=AsyncMock):
+        await import_transactions(
+            session, test_workspace.id, test_user.id, account_id,
+            [TransactionImport(
+                description="Netflix Subscription bank", amount=Decimal("39.90"),
+                date=date(2026, 1, 11), type="debit", currency="BRL",
+            )],
+            "csv",
+        )
+
+    (row,) = await _real_txs(session, account_id)
+    assert row.id == placeholder_id
+    assert (row.hide_from_dashboard, row.is_ignored) == (True, False)
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("incoming_category", "force_uncategorized", "expected_category"),
     [
