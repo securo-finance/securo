@@ -236,3 +236,39 @@ async def test_a_new_recurring_segment_without_a_rate_keeps_the_currency(
     assert edited.status_code == 200
     assert edited.json()["id"] != created.json()["id"]
     assert (Decimal(edited.json()["amount"]), edited.json()["currency"]) == (Decimal("60.00"), "BRL")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("limit", "expected_budget", "expected_remaining"),
+    [("0", None, None), ("0.01", 0, -180)],
+)
+async def test_mcp_distinguishes_cleared_limit_from_rounded_zero(
+    client: AsyncClient, session: AsyncSession, auth_headers, test_user: User,
+    brl_month: Category, limit, expected_budget, expected_remaining,
+):
+    from mcp_server.auth import CallContext
+    from mcp_server.tools.budgets import get_budget_vs_actual
+
+    created = await client.post(
+        "/api/budgets", headers=auth_headers,
+        json={"category_id": str(brl_month.id), "amount": "1", "month": MONTH},
+    )
+    assert created.status_code == 201
+    edited = await client.patch(
+        f"/api/budgets/{created.json()['id']}", headers=auth_headers, json={"amount": limit},
+    )
+    assert edited.status_code == 200
+    await _set_currency(client, auth_headers, test_user, "USD")
+    await session.refresh(test_user)
+
+    # Both limits display as USD 0.00, but only a stored BRL 0 clears the limit.
+    comparison = await _comparison(client, auth_headers, brl_month)
+    assert Decimal(comparison["budget_amount"]) == 0
+    assert "budget_cleared" not in comparison
+    ctx = CallContext(user_id=test_user.id, conversation_id=uuid.uuid4())
+    result = await get_budget_vs_actual(session=session, ctx=ctx, month=MONTH)
+    item = next(row for row in result["items"] if row["category_id"] == str(brl_month.id))
+    assert item["actual_amount"] == 180
+    assert item["budget_amount"] == expected_budget
+    assert item["remaining"] == expected_remaining
