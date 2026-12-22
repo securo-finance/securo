@@ -2052,7 +2052,18 @@
       "history": "History"
     },
     "activeHint": "Active rule. Click to turn it off",
-    "inactiveHint": "Inactive rule. Click to turn it on"
+    "inactiveHint": "Inactive rule. Click to turn it on",
+    "linkTaxRate": "Tax withheld",
+    "linkHint": "Links each credit not linked yet to this holding.",
+    "previewLinked": "{{linked}} would be linked to a holding",
+    "previewLinkFigures": "gross {{gross}}, tax {{tax}}",
+    "previewLinkNoRate": "no {{currency}} exchange rate for its date yet",
+    "previewLinkSkip": {
+      "already_linked": "Already linked",
+      "not_eligible": "Can't be linked",
+      "holding_not_found": "Holding not found",
+      "pending": "Pending: linked once it posts"
+    }
   },
   "categoryFallback": {
     "title": "When no rule matches",
@@ -2478,6 +2489,10 @@
     "colReturn": "Return",
     "colTotalReturn": "Total return",
     "unrealized": "Unrealized",
+    "colPeriodReturn": "Period return",
+    "performanceContribution": "Contribution to portfolio return",
+    "performanceSinceAdded": "Since added",
+    "performancePartialHistory": "Partial history",
     "colBalance": "Total",
     "colPortfolioPct": "% port.",
     "colDates": "Period",
@@ -5720,6 +5735,9 @@
       "linkedNotReimbursable": "This transaction pays out for a holding. Unlink the holding before linking it as a reimbursement.",
       "linksChanged": "These links changed since you opened them. The current ones are shown now: review them and save again.",
       "currencyChanged": "This holding's payouts are now recorded in {{currency}}. Review the amounts and save again."
-    }
+    },
+    "taxPlaceholder": "0 or 15%",
+    "rateNeedsAmount": "Enter the amount first to work out the tax.",
+    "rateWorksOut": "{{rate}} → {{tax}}"
   }
 }

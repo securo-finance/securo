@@ -50,9 +50,10 @@ from app.services.category_service import get_assignable_category_ids
 from app.services.rule_engine import apply_rule_actions, evaluate_conditions, merge_notes
 from app.services.rule_service import (
     apply_rules_to_transaction,
+    carry_deferred_actions,
     load_workspace_rules,
     preview_rules_for_transaction,
-    share_rows_by_rule,
+    settle_rows_by_rule,
 )
 from app.services.fx_rate_service import stamp_account_amount, stamp_primary_amount
 from app.services.payee_service import get_or_create_payee
@@ -2796,7 +2797,7 @@ async def import_transactions(
                         session, bill, placeholder, matched_payee_id=preview.payee_id,
                         paid_on=txn_data.date,
                     )
-            setattr(placeholder, "_sharing_rule", getattr(preview, "_sharing_rule", None))
+            carry_deferred_actions(preview, placeholder)
             upgraded.append(placeholder)
             imported += 1
             continue
@@ -2886,7 +2887,7 @@ async def import_transactions(
             session, workspace_id, candidate_ids=[tx.id for tx in (*landed, *upgraded)]
         )
     # Shared only now, so a row the step above paired as a transfer is not.
-    await share_rows_by_rule(session, [*landed, *upgraded])
+    await settle_rows_by_rule(session, [*landed, *upgraded])
 
     # Anything that has to land with the rows (a document read marked as
     # imported) is written into this same commit.

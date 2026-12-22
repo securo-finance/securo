@@ -2060,7 +2060,18 @@
       "history": "Histórico"
     },
     "activeHint": "Regra ativa. Clique para desativar",
-    "inactiveHint": "Regra desativada. Clique para ativar"
+    "inactiveHint": "Regra desativada. Clique para ativar",
+    "linkTaxRate": "Imposto retido",
+    "linkHint": "Vincula cada crédito ainda não vinculado a este ativo.",
+    "previewLinked": "{{linked}} seriam vinculadas a um ativo",
+    "previewLinkFigures": "bruto {{gross}}, imposto {{tax}}",
+    "previewLinkNoRate": "ainda sem cotação de {{currency}} para a data",
+    "previewLinkSkip": {
+      "already_linked": "Já vinculada",
+      "not_eligible": "Não pode ser vinculada",
+      "holding_not_found": "Ativo não encontrado",
+      "pending": "Pendente: vincula quando for efetivada"
+    }
   },
   "categoryFallback": {
     "title": "Quando nenhuma regra se aplicar",
@@ -2486,6 +2497,10 @@
     "colReturn": "Rentab.",
     "colTotalReturn": "Retorno total",
     "unrealized": "Não realizado",
+    "colPeriodReturn": "Retorno no período",
+    "performanceContribution": "Contribuição para o retorno da carteira",
+    "performanceSinceAdded": "Desde a inclusão",
+    "performancePartialHistory": "Histórico parcial",
     "colBalance": "Saldo",
     "colPortfolioPct": "% carteira",
     "colDates": "Período",
@@ -5749,6 +5764,9 @@
       "linkedNotReimbursable": "Esta transação é um provento de um ativo. Desvincule o ativo antes de vinculá-la como reembolso.",
       "linksChanged": "Estes vínculos mudaram desde que você os abriu. Os atuais estão na tela agora: revise-os e salve de novo.",
       "currencyChanged": "Os proventos deste ativo agora são registrados em {{currency}}. Revise os valores e salve de novo."
-    }
+    },
+    "taxPlaceholder": "0 ou 15%",
+    "rateNeedsAmount": "Informe o valor primeiro para calcular o imposto.",
+    "rateWorksOut": "{{rate}} → {{tax}}"
   }
 }

@@ -335,7 +335,17 @@ def is_historical_seed(
     redemption, so the placeholder is recognised by being the first stored
     point, dated on the purchase date, not by its amount. Only used for
     holdings with a trade ledger, which values that period exactly instead.
+    Only a connection writes that placeholder, so the check is the
+    connection: an asset created in the app (any market-priced source,
+    including Tesouro Direto) keeps its real purchase-day quote even when
+    the purchase happened the same day at a different entered cost.
     """
+    if (
+        asset.connection_id is None
+        and asset.valuation_method == "market_price"
+        and asset.purchase_date == point_date
+    ):
+        return False
     return (
         asset.source != "manual"
         and is_first_point
@@ -887,8 +897,24 @@ async def _load_asset_native_values(
         if (market_priced and not by_connection) or (
             by_connection and _ledger_valued(asset, provider_units, ledgers.get(aid, []))
         ):
+            market_rows = raw[aid]
+            if asset.source != "manual" and txs_by_aid.get(aid):
+                # A connected market-priced holding also receives Pluggy's
+                # purchase-date placeholder. It is a cost seed, not an observed
+                # valuation; counting it beside the full trade ledger creates a
+                # fake jump on the first day of performance history.
+                market_rows = [
+                    row
+                    for index, row in enumerate(market_rows)
+                    if not is_historical_seed(
+                        asset,
+                        row[0],
+                        index == 0,
+                        index < value_counts.get(aid, 0) - 1,
+                    )
+                ]
             values_map[aid] = build_market_value_series(
-                raw[aid], txs_by_aid.get(aid, []), splits_by_aid.get(aid, []),
+                market_rows, txs_by_aid.get(aid, []), splits_by_aid.get(aid, []),
                 has_ledger=aid in ledger_ids,
                 keep_stored_amounts=_replays_provider_ledger(asset),
                 price_only_dates={d for d, _ in market_prices[aid]},

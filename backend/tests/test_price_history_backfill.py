@@ -8,7 +8,7 @@ from typing import Optional
 import pytest
 import pytest_asyncio
 from httpx import AsyncClient
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.asset import Asset
@@ -913,6 +913,38 @@ async def test_filled_values_follow_the_ledger_when_it_changes(
     filled = [v for v in listed if v["source"] == "history"]
     assert min(v["date"] for v in filled) == "2026-03-02"
     assert {v["date"]: v["amount"] for v in filled}["2026-03-03"] == float(prices[date(2026, 3, 3)] * 5)
+
+
+@pytest.mark.asyncio
+async def test_ledger_holding_with_only_filled_prices_still_loads(
+    client: AsyncClient, auth_headers, session: AsyncSession, test_user, test_workspace, provider
+):
+    asset = await _market_holding(session, test_user, test_workspace, first_price=AAPL_FIRST_VALUE_CLOSE)
+    response = await client.post(
+        f"/api/price-history/assets/{asset.id}/fill",
+        json={"symbol": "AAPL"},
+        headers=auth_headers,
+    )
+    assert response.status_code == 200, response.text
+    prices = {
+        value.date: value.price
+        for value in await _values(session, asset)
+        if value.source == "history"
+    }
+
+    await session.execute(
+        delete(AssetValue).where(
+            AssetValue.asset_id == asset.id,
+            AssetValue.source != "history",
+        )
+    )
+    await session.commit()
+
+    series = dict((await _load_asset_native_values(session, [asset]))[str(asset.id)])
+    january_price = prices[date(2026, 1, 5)]
+
+    assert january_price is not None
+    assert series[date(2026, 1, 5)] == float(january_price * 10)
 
 
 @pytest.mark.asyncio

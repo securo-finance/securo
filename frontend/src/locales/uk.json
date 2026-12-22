@@ -2089,7 +2089,18 @@
       "history": "Історія"
     },
     "activeHint": "Правило увімкнено. Натисніть, щоб вимкнути",
-    "inactiveHint": "Правило вимкнено. Натисніть, щоб увімкнути"
+    "inactiveHint": "Правило вимкнено. Натисніть, щоб увімкнути",
+    "linkTaxRate": "Утриманий податок",
+    "linkHint": "Пов’язує кожне ще не пов’язане надходження з цією позицією.",
+    "previewLinked": "буде пов’язано з позицією: {{linked}}",
+    "previewLinkFigures": "брутто {{gross}}, податок {{tax}}",
+    "previewLinkNoRate": "поки немає курсу {{currency}} на цю дату",
+    "previewLinkSkip": {
+      "already_linked": "Уже пов’язано",
+      "not_eligible": "Не можна пов’язати",
+      "holding_not_found": "Позицію не знайдено",
+      "pending": "Очікує: пов’яжеться після проведення"
+    }
   },
   "categoryFallback": {
     "title": "Коли жодне правило не підійшло",
@@ -2515,6 +2526,10 @@
     "colReturn": "Дохідність",
     "colTotalReturn": "Загальна дохідність",
     "unrealized": "Нереалізований",
+    "colPeriodReturn": "Дохідність за період",
+    "performanceContribution": "Внесок у дохідність портфеля",
+    "performanceSinceAdded": "З моменту додавання",
+    "performancePartialHistory": "Часткова історія",
     "colBalance": "Усього",
     "colPortfolioPct": "% порт.",
     "colDates": "Період",
@@ -5821,6 +5836,9 @@
       "linkedNotReimbursable": "Ця операція — виплата за позицією. Відв’яжіть позицію, перш ніж пов’язувати її як відшкодування.",
       "linksChanged": "Ці зв’язки змінилися відтоді, як ви їх відкрили. Зараз показано поточні: перевірте їх і збережіть знову.",
       "currencyChanged": "Виплати за цією позицією тепер обліковуються в {{currency}}. Перевірте суми та збережіть знову."
-    }
+    },
+    "taxPlaceholder": "0 або 15%",
+    "rateNeedsAmount": "Спочатку вкажіть суму, щоб обчислити податок.",
+    "rateWorksOut": "{{rate}} → {{tax}}"
   }
 }

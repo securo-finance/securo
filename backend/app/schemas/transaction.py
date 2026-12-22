@@ -4,6 +4,7 @@ from decimal import Decimal
 from typing import Literal, Optional
 
 from pydantic import (
+    AliasChoices,
     BaseModel,
     ConfigDict,
     Field,
@@ -71,6 +72,7 @@ class TransactionBase(BaseModel):
 
 class TransactionCreate(TransactionBase):
     account_id: uuid.UUID
+    payee_raw: Optional[str] = Field(default=None, max_length=500)
 
     # Null (or left out) means the account's currency; an empty code is a
     # 422. Whether the code is supported is checked against the account in
@@ -347,6 +349,9 @@ class TransactionSettledBy(BaseModel):
 class TransactionRead(TransactionBase):
     # A row stored before writes were checked keeps loading.
     type: str  # ty: ignore[incompatible-attribute-override]
+    payee_raw: Optional[str] = Field(
+        default=None, validation_alias=AliasChoices("payee_raw", "payee")
+    )
     id: uuid.UUID
     user_id: uuid.UUID
     account_id: Optional[uuid.UUID] = None

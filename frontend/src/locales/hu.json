@@ -2052,7 +2052,18 @@
       "history": "Előzmények"
     },
     "activeHint": "A szabály aktív. Kattints a kikapcsoláshoz",
-    "inactiveHint": "A szabály inaktív. Kattints a bekapcsoláshoz"
+    "inactiveHint": "A szabály inaktív. Kattints a bekapcsoláshoz",
+    "linkTaxRate": "Forrásadó",
+    "linkHint": "Minden még össze nem kapcsolt jóváírást ehhez a pozícióhoz kapcsol.",
+    "previewLinked": "{{linked}} kerülne pozícióhoz kapcsolásra",
+    "previewLinkFigures": "bruttó {{gross}}, adó {{tax}}",
+    "previewLinkNoRate": "még nincs {{currency}} árfolyam erre a napra",
+    "previewLinkSkip": {
+      "already_linked": "Már össze van kapcsolva",
+      "not_eligible": "Nem kapcsolható",
+      "holding_not_found": "A pozíció nem található",
+      "pending": "Függőben: könyveléskor kapcsolódik"
+    }
   },
   "categoryFallback": {
     "title": "Ha egyik szabály sem illik",
@@ -2480,6 +2491,10 @@
     "colReturn": "Hozam",
     "colTotalReturn": "Teljes hozam",
     "unrealized": "Nem realizált",
+    "colPeriodReturn": "Időszaki hozam",
+    "performanceContribution": "Hozzájárulás a portfólió hozamához",
+    "performanceSinceAdded": "Hozzáadás óta",
+    "performancePartialHistory": "Részleges előzmények",
     "colBalance": "Összesen",
     "colPortfolioPct": "% portf.",
     "colDates": "Időszak",
@@ -5720,6 +5735,9 @@
       "linkedNotReimbursable": "Ez a tranzakció egy pozíció kifizetése. Bontsa a pozíció kapcsolatát, mielőtt visszatérítésként kapcsolja.",
       "linksChanged": "Ezek a kapcsolatok megváltoztak, mióta megnyitottad őket. Most a jelenlegiek látszanak: nézd át őket, és mentsd újra.",
       "currencyChanged": "Ennek a pozíciónak a kifizetéseit mostantól {{currency}} pénznemben rögzítjük. Nézd át az összegeket, és mentsd újra."
-    }
+    },
+    "taxPlaceholder": "0 vagy 15%",
+    "rateNeedsAmount": "Előbb adja meg az összeget az adó kiszámításához.",
+    "rateWorksOut": "{{rate}} → {{tax}}"
   }
 }

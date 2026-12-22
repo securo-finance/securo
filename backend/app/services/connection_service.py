@@ -142,11 +142,12 @@ from app.services.rule_engine import merge_notes
 from app.services.rule_service import (
     apply_rules_to_settled_transaction,
     apply_rules_to_transaction,
+    carry_deferred_actions,
     description_is_manual,
     preview_rules_for_transaction,
     read_description_is_manual,
     rule_payee_ids,
-    share_rows_by_rule,
+    settle_rows_by_rule,
 )
 from app.services.card_mirror_service import ignore_mirrored_card_charges
 from app.services.card_refund_service import link_card_refunds
@@ -4891,7 +4892,7 @@ async def _run_first_import(
     # Detect transfer pairs among newly synced transactions
     await detect_transfer_pairs(session, workspace_id, candidate_ids=new_tx_ids)
     # Shared only now, so a row the step above paired as a transfer is not.
-    await share_rows_by_rule(session, to_share)
+    await settle_rows_by_rule(session, to_share)
     # A card credit the bank calls a refund goes back to the purchase it
     # returns, after transfers have taken the rows that are transfers.
     await link_card_refunds(session, workspace_id, new_tx_ids)
@@ -11259,7 +11260,7 @@ async def _sync_connection(
                                 matched_payee_id=preview.payee_id,
                                 paid_on=txn_data.date,
                             )
-                    setattr(placeholder, "_sharing_rule", getattr(preview, "_sharing_rule", None))
+                    carry_deferred_actions(preview, placeholder)
                     upgraded.append(placeholder)
                     merged_count += 1
                     continue
@@ -11469,7 +11470,7 @@ async def _sync_connection(
                 session, workspace_id, candidate_ids=[*new_tx_ids, *(p.id for p in upgraded)]
             )
         # Shared only now, so a row the step above paired as a transfer is not.
-        await share_rows_by_rule(session, [*to_share, *upgraded])
+        await settle_rows_by_rule(session, [*to_share, *upgraded])
         if new_tx_ids:
             await link_card_refunds(session, workspace_id, new_tx_ids)
 

@@ -195,6 +195,13 @@ def _bounded_gross(gross: Decimal) -> Decimal:
         raise IncomeLinkError("asset_income_gross_too_large", str(e)) from e
 
 
+def tax_for_rate(part: Decimal, percent: Decimal, basis: CashBasis = "net") -> Decimal:
+    """The tax a flat withholding rate (15 for 15%) takes from a payout whose
+    `part` is the net (gross = net ÷ (1 − rate)) or the gross."""
+    base = 100 - percent if basis == "net" else Decimal(100)
+    return as_stored_amount(part * percent / base)
+
+
 def _tax_below_gross(tax: Decimal, gross: Decimal) -> None:
     if tax >= gross:
         raise IncomeLinkError(
@@ -409,7 +416,9 @@ async def delete_income(session: AsyncSession, workspace_id: uuid.UUID, income_i
 # ---------------------------------------------------------------------------
 
 
-async def link_block_reason(session: AsyncSession, tx: Transaction) -> Optional[IncomeLinkError]:
+def block_reason(
+    tx: Transaction, *, in_ignored_category: bool, reimbursed: bool
+) -> Optional[IncomeLinkError]:
     """Why `tx` cannot be linked to a holding as income, or None when it can.
 
     The rows a reimbursement may not take are refused here too (bookkeeping
@@ -434,16 +443,25 @@ async def link_block_reason(session: AsyncSession, tx: Transaction) -> Optional[
             "asset_income_bookkeeping_source",
             "An opening balance, a settlement or a mortgage principal row cannot be linked to a holding",
         )
-    if tx.is_ignored or await _in_ignored_category(session, tx):
+    if tx.is_ignored or in_ignored_category:
         return IncomeLinkError(
             "asset_income_ignored", "An ignored transaction cannot be linked to a holding as income"
         )
-    if await reimbursement_service.is_linked(session, tx.id):
+    if reimbursed:
         return IncomeLinkError(
             "asset_income_reimbursement_linked",
             "A transaction linked as a reimbursement cannot be linked to a holding as income",
         )
     return None
+
+
+async def link_block_reason(session: AsyncSession, tx: Transaction) -> Optional[IncomeLinkError]:
+    """`block_reason` for one row."""
+    return block_reason(
+        tx,
+        in_ignored_category=await _in_ignored_category(session, tx),
+        reimbursed=await reimbursement_service.is_linked(session, tx.id),
+    )
 
 
 async def _in_ignored_category(session: AsyncSession, tx: Transaction) -> bool:
@@ -791,6 +809,20 @@ async def _converted_part(
         raise IncomeLinkError("asset_income_gross_too_large", str(e)) from e
 
 
+async def hold_holdings(
+    session: AsyncSession, workspace_id: uuid.UUID, asset_ids: Iterable[uuid.UUID]
+) -> dict[uuid.UUID, Asset]:
+    """The holdings, under FOR KEY SHARE (see `_asset`), locked in id order
+    like every write that takes several."""
+    result = await session.execute(
+        select(Asset)
+        .where(Asset.id.in_(set(asset_ids)), Asset.workspace_id == workspace_id)
+        .order_by(Asset.id)
+        .with_for_update(read=True, key_share=True)
+    )
+    return {asset.id: asset for asset in result.scalars()}
+
+
 async def replace_links(
     session: AsyncSession,
     workspace_id: uuid.UUID,
@@ -814,15 +846,7 @@ async def replace_links(
     # (holding FOR UPDATE, then its payouts through the cascade): the other
     # order lets the two deadlock. FOR KEY SHARE only blocks a delete.
     asset_ids = [link.asset_id for link in links]
-    assets: dict[uuid.UUID, Asset] = {}
-    if links:
-        result = await session.execute(
-            select(Asset)
-            .where(Asset.id.in_(asset_ids), Asset.workspace_id == workspace_id)
-            .order_by(Asset.id)
-            .with_for_update(read=True, key_share=True)
-        )
-        assets = {asset.id: asset for asset in result.scalars()}
+    assets = await hold_holdings(session, workspace_id, asset_ids) if links else {}
     existing = {
         income.asset_id: income
         for income in (
@@ -958,3 +982,104 @@ async def links_for(
         )
     return found
 
+
+# ---------------------------------------------------------------------------
+# By a rule
+# ---------------------------------------------------------------------------
+
+
+def _with_rate(
+    part: Decimal, withholding_rate: Optional[Decimal], cash_basis: CashBasis
+) -> tuple[Decimal, Decimal]:
+    """The gross and tax of a payout whose credit is `part`, refused when no
+    payout can hold them."""
+    if part <= 0:
+        raise IncomeLinkError(
+            "asset_income_part_not_positive", "Each holding's part must be more than zero"
+        )
+    tax = (
+        tax_for_rate(part, withholding_rate, cash_basis) if withholding_rate is not None else _ZERO
+    )
+    gross = _bounded_gross(part if cash_basis == "gross" else part + tax)
+    _tax_below_gross(tax, gross)
+    return gross, tax
+
+
+async def whole_credit_figures(
+    session: AsyncSession,
+    tx: Transaction,
+    currency: str,
+    withholding_rate: Optional[Decimal],
+    cash_basis: CashBasis = "net",
+) -> tuple[Optional[Decimal], Optional[Decimal]]:
+    """The gross and tax, in `currency`, of a payout taking the whole of `tx`
+    as its net or its gross, for a preview: no rate is fetched, so (None, None) when the
+    credit is in another currency and no rate is stored for its date.
+    IncomeLinkError when the figures are past what a payout can hold."""
+    part, _rate = await fx_rate_service.convert_or_none(
+        session, _magnitude(tx), tx.currency, currency, tx.date, allow_fetch=False
+    )
+    if part is None:
+        return None, None
+    return _with_rate(part, withholding_rate, cash_basis)
+
+
+async def link_whole_credit(
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    tx: Transaction,
+    asset_id: uuid.UUID,
+    income_type: IncomeType,
+    withholding_rate: Optional[Decimal] = None,
+    cash_basis: CashBasis = "net",
+) -> None:
+    """Link all of `tx`, as its net or its gross, to one holding, as a rule does.
+
+    Only a credit with no links yet: one linked by hand (or by an earlier
+    rule) is left as it is, refused with `asset_income_already_linked`. The
+    link is made by `replace_links`, so it is refused for everything a link
+    made in the dialog is. With `withholding_rate`, the tax is worked out in
+    the payout's currency (`tax_for_rate`); without it, none is recorded.
+
+    Locks `tx` first, as the link route does; writes this session's changes
+    before, since the lock re-reads the row.
+    """
+    await session.flush()
+    await session.refresh(
+        tx,
+        ["workspace_id", "type", "status", "amount", "currency", "date", "transfer_pair_id",
+         "source", "is_ignored", "category_id"],
+        with_for_update=True,
+    )
+    if await is_linked(session, tx.id):
+        raise IncomeLinkError(
+            "asset_income_already_linked", "The transaction is already linked to a holding"
+        )
+    # Pending again since the batch read it.
+    if tx.status != "posted":
+        raise IncomeLinkError("asset_income_pending", "A rule links a credit only once it posts")
+    # Refused before a rate is fetched for a credit that cannot be linked.
+    blocked = await link_block_reason(session, tx)
+    if blocked is not None:
+        raise blocked
+    asset = await _asset(session, workspace_id, asset_id)
+    other_currency = tx.currency.upper() != asset.currency.upper()
+    probe = AssetIncomeLinkInput(asset_id=asset_id, income_type=income_type)
+    # The credit in the payout's currency, converted once here so the tax is
+    # worked out on the figure the payout records.
+    part = await _converted_part(session, tx, probe, _magnitude(tx), asset.currency, None)
+    _gross_amount, tax = _with_rate(part, withholding_rate, cash_basis)
+    await replace_links(
+        session,
+        workspace_id,
+        tx,
+        [
+            AssetIncomeLinkInput(
+                asset_id=asset_id,
+                income_type=income_type,
+                tax_withheld=tax,
+                cash_basis=cash_basis,
+                converted_part=part if other_currency else None,
+            )
+        ],
+    )
