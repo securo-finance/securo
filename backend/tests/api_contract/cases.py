@@ -41,6 +41,7 @@ PARAM_WORLD_KEYS = {
 
 # Same parameter name, different resource, depending on the route prefix.
 PARAM_WORLD_KEYS_BY_PREFIX = {
+    "/api/asset-classes/": {"class_id": "asset_class_id"},
     "/api/asset-groups/": {"group_id": "asset_group_id"},
     "/api/category-groups/": {"group_id": "category_group_id"},
     # A payout is linked from a credit; the world's first transaction is a debit.
