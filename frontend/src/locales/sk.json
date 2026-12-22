@@ -1953,6 +1953,7 @@
     "generateNothingLeft": "Táto opakovaná transakcia už nemá žiadny termín pred dátumom konca",
     "generateNoAccount": "Táto opakovaná transakcia nemá účet, na ktorý by sa zapísala. Vyberte nejaký, aby ste ju mohli vygenerovať.",
     "generateBusy": "Táto opakovaná transakcia sa práve aktualizuje. Skúste to o chvíľu znova.",
+    "generateMoved": "Ďalší dátum tejto opakovanej transakcie sa zmenil. Skontrolujte ho a skúste to znova.",
     "autoGenerate": "Generovať transakcie automaticky",
     "autoGenerateHelp": "Vytvorí transakciu vždy, keď je táto platba splatná. Vypni, ak chceš počkať na skutočnú platbu (napr. zo synchronizácie banky) a dovtedy ju zobrazovať len ako nadchádzajúcu.",
     "fxEstimate": "Odhad podľa posledného výmenného kurzu ({{rate}}). Konečná suma sa môže zmeniť.",

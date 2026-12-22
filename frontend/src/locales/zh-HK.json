@@ -1875,6 +1875,7 @@
     "generateNothingLeft": "此定期交易在結束日期前已沒有待生成的期次",
     "generateNoAccount": "此定期交易沒有可入帳的帳戶。請選擇一個帳戶後再生成。",
     "generateBusy": "此定期交易正在更新，請稍後重試。",
+    "generateMoved": "此定期交易的下次日期已變更。請確認後重試。",
     "autoGenerate": "自動生成交易",
     "autoGenerateHelp": "每次帳單到期時自動建立一筆交易。關閉後將等待真實扣款（例如透過銀行同步），在此之前僅顯示為即將到期。",
     "fxEstimate": "基於最新匯率（{{rate}}）估算，最終金額可能會有變動。",

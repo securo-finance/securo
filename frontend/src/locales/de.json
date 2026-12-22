@@ -1876,6 +1876,7 @@
     "generateNothingLeft": "Diese wiederkehrende Buchung hat vor ihrem Enddatum keinen Termin mehr",
     "generateNoAccount": "Diese wiederkehrende Buchung hat kein Konto, auf das gebucht werden kann. Wähle eines, um sie zu erstellen.",
     "generateBusy": "Diese wiederkehrende Buchung wird gerade aktualisiert. Versuche es gleich noch einmal.",
+    "generateMoved": "Das nächste Datum dieser wiederkehrenden Buchung hat sich geändert. Prüfe es und versuche es noch einmal.",
     "autoGenerate": "Transaktionen automatisch erstellen",
     "autoGenerateHelp": "Erstellt bei jeder Fälligkeit dieser Rechnung eine Transaktion. Deaktivieren, um auf die tatsächliche Belastung (z. B. aus der Banksynchronisierung) zu warten und sie bis dahin nur als anstehend anzuzeigen.",
     "fxEstimate": "Schätzung basierend auf dem aktuellsten Wechselkurs ({{rate}}). Der endgültige Betrag kann abweichen.",

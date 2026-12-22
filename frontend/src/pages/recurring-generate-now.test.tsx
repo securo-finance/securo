@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 
 import RecurringPage from '@/pages/recurring'
+import i18n from '@/lib/i18n'
 import { renderWithProviders, t } from '@/test/utils'
 import type { RecurringTransaction } from '@/types'
 
@@ -115,25 +116,52 @@ beforeEach(() => {
 })
 
 describe('Generate now on a recurring row', () => {
-  it('generates that row only and names the date it stood for', async () => {
-    api.recurring.generateNow.mockResolvedValue({
-      generated: 1,
-      linked: 0,
-      recurring: { ...electricity, next_occurrence: '2027-02-10', next_due_date: '2027-02-10' },
-    })
+  it('generates that row only, names the date it stood for and shows the next one', async () => {
+    const moved = { ...electricity, next_occurrence: '2027-02-10', next_due_date: '2027-02-10' }
+    api.recurring.generateNow.mockResolvedValue({ generated: 1, linked: 0, recurring: moved })
+    // What the list answers once the schedule has moved on.
+    api.recurring.list.mockResolvedValueOnce([electricity, paused]).mockResolvedValue([moved, paused])
+    const { user } = renderWithProviders(<RecurringPage />)
+    await screen.findByText('Electricity')
+    const shown = (iso: string) => new Date(`${iso}T00:00:00`).toLocaleDateString('en-US')
+    expect(within(row('Electricity')).getAllByText(shown('2027-01-11')).length).toBeGreaterThan(0)
+
+    await user.click(generateNow('Electricity'))
+
+    // The request names the occurrence the row was showing.
+    await waitFor(() =>
+      expect(api.recurring.generateNow).toHaveBeenCalledWith('rt-electricity', '2027-01-10'),
+    )
+    expect(api.recurring.generate).not.toHaveBeenCalled()
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith(
+        t('recurring.generatedNow', { date: shown('2027-01-11') }),
+      ),
+    )
+    await waitFor(() =>
+      expect(within(row('Electricity')).getAllByText(shown('2027-02-10')).length).toBeGreaterThan(0),
+    )
+    expect(within(row('Electricity')).queryByText(shown('2027-01-11'))).not.toBeInTheDocument()
+  })
+
+  it('keeps the buttons disabled until the rows show their new dates', async () => {
+    api.recurring.generateNow.mockResolvedValue({ generated: 1, linked: 0, recurring: electricity })
+    let refreshed: (rows: RecurringTransaction[]) => void = () => {}
+    api.recurring.list
+      .mockResolvedValueOnce([electricity, paused])
+      .mockImplementation(() => new Promise((resolve) => { refreshed = resolve }))
     const { user } = renderWithProviders(<RecurringPage />)
     await screen.findByText('Electricity')
 
     await user.click(generateNow('Electricity'))
 
-    await waitFor(() => expect(api.recurring.generateNow).toHaveBeenCalledWith('rt-electricity'))
-    expect(api.recurring.generate).not.toHaveBeenCalled()
-    const date = new Date('2027-01-11T00:00:00').toLocaleDateString('en-US')
-    await waitFor(() =>
-      expect(toast.success).toHaveBeenCalledWith(t('recurring.generatedNow', { date })),
-    )
-    // The list is read again, for the row's new next date.
     await waitFor(() => expect(api.recurring.list).toHaveBeenCalledTimes(2))
+    // The API answered, the list has not: a second click cannot go out yet.
+    expect(toast.success).toHaveBeenCalled()
+    expect(generateNow('Electricity')).toBeDisabled()
+
+    refreshed([electricity, paused])
+    await waitFor(() => expect(generateNow('Electricity')).toBeEnabled())
   })
 
   it('says so when a charge that already paid it was linked instead', async () => {
@@ -149,18 +177,31 @@ describe('Generate now on a recurring row', () => {
     )
   })
 
-  it('shows the reason the API refused, translated', async () => {
-    api.recurring.generateNow.mockRejectedValue({
-      response: {
-        data: { detail: 'This recurring transaction is being updated. Try again in a moment.' },
-      },
-    })
-    const { user } = renderWithProviders(<RecurringPage />)
-    await screen.findByText('Electricity')
+  // In another language than the API's: in English the translation reads the
+  // same as the server's text, and a missing mapping would go unnoticed.
+  it.each([
+    ['This recurring transaction is being updated. Try again in a moment.', 'recurring.generateBusy'],
+    ["This recurring transaction's next date has changed. Check it and try again.", 'recurring.generateMoved'],
+    ['This recurring transaction is inactive. Turn it on to generate it.', 'recurring.generateInactive'],
+    ['This recurring transaction has no occurrence left before its end date', 'recurring.generateNothingLeft'],
+    ['This recurring transaction has no account to write to. Pick one to generate it.', 'recurring.generateNoAccount'],
+  ])('translates the refusal "%s" and reads the list again', async (detail, key) => {
+    await i18n.changeLanguage('pt-BR')
+    try {
+      api.recurring.generateNow.mockRejectedValue({ response: { data: { detail } } })
+      const { user } = renderWithProviders(<RecurringPage />)
+      await screen.findByText('Electricity')
 
-    await user.click(generateNow('Electricity'))
+      await user.click(generateNow('Electricity'))
 
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(t('recurring.generateBusy')))
+      const translated = t(key)
+      expect(translated).not.toBe(detail)
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith(translated))
+      // The row may be out of date: it is read again.
+      await waitFor(() => expect(api.recurring.list).toHaveBeenCalledTimes(2))
+    } finally {
+      await i18n.changeLanguage('en')
+    }
   })
 
   it('is disabled on an inactive row', async () => {

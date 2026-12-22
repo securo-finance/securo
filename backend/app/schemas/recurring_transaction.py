@@ -241,6 +241,13 @@ class RecurringTransactionRead(BaseModel):
         )
 
 
+class RecurringGenerateNow(BaseModel):
+    """Which occurrence the caller is asking for: the bill's ``next_occurrence``
+    as it was shown. The request is refused when the bill has moved on."""
+
+    next_occurrence: _Date
+
+
 class RecurringGenerateNowRead(BaseModel):
     """One bill's next occurrence, generated on request.
 

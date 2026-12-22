@@ -307,22 +307,27 @@ function RecurringTab() {
     onError: () => toast.error(t('common.error')),
   })
 
-  // One bill's next occurrence, due or not (#2400). The toast names the date
-  // it stood for, read from the row before the schedule moved on.
+  // One bill's next occurrence, due or not (#2400). The request names the
+  // occurrence the row shows and the API refuses it once the bill moved on,
+  // so the date in the toast is the one that was settled.
   const generateNowMutation = useMutation({
-    mutationFn: (rt: RecurringTransaction) => recurringApi.generateNow(rt.id),
-    onSuccess: (data, rt) => {
-      invalidateFinancialQueries(queryClient)
-      queryClient.invalidateQueries({ queryKey: ['recurring'] })
+    mutationFn: (rt: RecurringTransaction) => recurringApi.generateNow(rt.id, rt.next_occurrence),
+    onSuccess: async (data, rt) => {
       const date = nextDateLabel(rt)
       toast.success(
         data.generated > 0
           ? t('recurring.generatedNow', { date })
           : t('recurring.linkedNow', { date }),
       )
+      invalidateFinancialQueries(queryClient)
+      // Awaited: the buttons stay disabled until the rows show their new
+      // dates, so a second click cannot go out from the old one.
+      await queryClient.invalidateQueries({ queryKey: ['recurring'] })
     },
     onError: (err: unknown) => {
       toast.error(extractApiError(err, t('common.error')))
+      // A refusal often means the row is out of date: read it again.
+      queryClient.invalidateQueries({ queryKey: ['recurring'] })
     },
   })
 

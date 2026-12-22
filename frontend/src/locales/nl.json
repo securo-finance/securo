@@ -1876,6 +1876,7 @@
     "generateNothingLeft": "Deze terugkerende transactie heeft geen termijn meer voor de einddatum",
     "generateNoAccount": "Deze terugkerende transactie heeft geen rekening om op te boeken. Kies er een om hem te genereren.",
     "generateBusy": "Deze terugkerende transactie wordt bijgewerkt. Probeer het zo opnieuw.",
+    "generateMoved": "De volgende datum van deze terugkerende transactie is gewijzigd. Controleer hem en probeer het opnieuw.",
     "autoGenerate": "Transacties automatisch genereren",
     "autoGenerateHelp": "Maak een transactie aan elke keer dat deze rekening moet worden betaald. Schakel uit om te wachten op de werkelijke afschrijving (bijvoorbeeld via banksynchronisatie) en toon deze tot die tijd alleen als aankomend.",
     "fxEstimate": "Schatting gebaseerd op de laatste wisselkoers ({{rate}}). Het eindbedrag kan veranderen.",

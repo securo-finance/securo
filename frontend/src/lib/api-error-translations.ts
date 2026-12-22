@@ -19,6 +19,7 @@ const KNOWN_MESSAGES: Record<string, string> = {
   'This recurring transaction has no occurrence left before its end date': 'recurring.generateNothingLeft',
   'This recurring transaction has no account to write to. Pick one to generate it.': 'recurring.generateNoAccount',
   'This recurring transaction is being updated. Try again in a moment.': 'recurring.generateBusy',
+  "This recurring transaction's next date has changed. Check it and try again.": 'recurring.generateMoved',
   'name must not be blank': 'categories.nameRequired',
   'Enter a valid http or https endpoint URL': 'agents.connections.baseUrlInvalid',
   'Stopped.': 'agents.chat.stopped',

@@ -1875,6 +1875,7 @@
     "generateNothingLeft": "此周期交易在结束日期前已没有待生成的期次",
     "generateNoAccount": "此周期交易没有可入账的账户。请选择一个账户后再生成。",
     "generateBusy": "此周期交易正在更新，请稍后重试。",
+    "generateMoved": "此周期交易的下次日期已变更。请确认后重试。",
     "autoGenerate": "自动生成交易",
     "autoGenerateHelp": "每次账单到期时自动创建一笔交易。关闭后将等待真实扣款（例如通过银行同步），在此之前仅显示为即将到期。",
     "fxEstimate": "基于最新汇率（{{rate}}）估算，最终金额可能会有变动。",

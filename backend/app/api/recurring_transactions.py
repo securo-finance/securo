@@ -23,6 +23,7 @@ from app.schemas.recurring_price_change import (
 )
 from app.schemas.recurring_transaction import (
     HolidayCalendarCountry,
+    RecurringGenerateNow,
     RecurringGenerateNowRead,
     RecurringMonthSummary,
     RecurringTransactionCreate,
@@ -191,13 +192,18 @@ async def generate_recurring_transactions(
 @router.post("/{recurring_id}/generate", response_model=RecurringGenerateNowRead)
 async def generate_recurring_transaction_now(
     recurring_id: uuid.UUID,
+    data: RecurringGenerateNow,
     ctx: WorkspaceContext = Depends(current_writable_workspace),
     session: AsyncSession = Depends(get_async_session),
 ):
-    """Generate this bill's next occurrence now, whether or not it came due."""
+    """Generate this bill's next occurrence now, whether or not it came due.
+
+    The body names the occurrence asked for; a bill that moved on since
+    answers 409 instead of generating the one after it.
+    """
     try:
         result = await recurring_transaction_service.generate_next(
-            session, recurring_id, ctx.workspace.id
+            session, recurring_id, ctx.workspace.id, data.next_occurrence
         )
     except recurring_transaction_service.RecurringNotGeneratableError as e:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e))

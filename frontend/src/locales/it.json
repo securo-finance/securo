@@ -1883,6 +1883,7 @@
     "generateNothingLeft": "Questa transazione ricorrente non ha più occorrenze prima della data di fine",
     "generateNoAccount": "Questa transazione ricorrente non ha un conto su cui registrarsi. Scegline uno per generarla.",
     "generateBusy": "Questa transazione ricorrente è in aggiornamento. Riprova tra un momento.",
+    "generateMoved": "La prossima data di questa transazione ricorrente è cambiata. Controllala e riprova.",
     "autoGenerate": "Genera transazioni automaticamente",
     "autoGenerateHelp": "Crea una transazione ogni volta che questa spesa è in scadenza. Disattiva per attendere l'addebito reale (ad es. dalla sincronizzazione bancaria) e mostrarla solo come in arrivo fino ad allora.",
     "fxEstimate": "Stima basata sull'ultimo tasso di cambio ({{rate}}). L'importo finale può variare.",

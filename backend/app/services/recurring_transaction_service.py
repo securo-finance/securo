@@ -73,6 +73,7 @@ DUPLICATE_RECURRING_MESSAGE = (
 NOT_ACTIVE_MESSAGE = "This recurring transaction is inactive. Turn it on to generate it."
 NOTHING_LEFT_MESSAGE = "This recurring transaction has no occurrence left before its end date"
 NO_ACCOUNT_MESSAGE = "This recurring transaction has no account to write to. Pick one to generate it."
+MOVED_MESSAGE = "This recurring transaction's next date has changed. Check it and try again."
 BUSY_MESSAGE = "This recurring transaction is being updated. Try again in a moment."
 SOURCE_ALREADY_LINKED_MESSAGE = "This transaction already belongs to a recurring transaction"
 DUPLICATE_DETECTED_MESSAGE = (
@@ -1318,7 +1319,10 @@ class GeneratedNext(NamedTuple):
 
 
 async def generate_next(
-    session: AsyncSession, recurring_id: uuid.UUID, workspace_id: uuid.UUID
+    session: AsyncSession,
+    recurring_id: uuid.UUID,
+    workspace_id: uuid.UUID,
+    expected_occurrence: date,
 ) -> Optional[GeneratedNext]:
     """Generate one bill's next occurrence now, whether or not it came due.
 
@@ -1330,14 +1334,22 @@ async def generate_next(
     already paid it is linked instead of duplicated, and the pointer moves on.
     One click, one occurrence, also when several are overdue.
 
+    ``expected_occurrence`` is the pointer the caller was looking at. A bill
+    that moved on since (another member's click, a second click before the
+    list refreshed, the hourly run) is refused rather than generated one
+    period further than anyone asked for.
+
     Returns None when the bill is not in this workspace.
     """
     with rates_in_callers_transaction():
-        return await _generate_next(session, recurring_id, workspace_id)
+        return await _generate_next(session, recurring_id, workspace_id, expected_occurrence)
 
 
 async def _generate_next(
-    session: AsyncSession, recurring_id: uuid.UUID, workspace_id: uuid.UUID
+    session: AsyncSession,
+    recurring_id: uuid.UUID,
+    workspace_id: uuid.UUID,
+    expected_occurrence: date,
 ) -> Optional[GeneratedNext]:
     if await get_recurring_transaction(session, recurring_id, workspace_id) is None:
         return None
@@ -1359,10 +1371,15 @@ async def _generate_next(
     )
     if recurring is None:
         raise RecurringNotGeneratableError(BUSY_MESSAGE)
-    if not recurring.is_active:
-        raise RecurringNotGeneratableError(NOT_ACTIVE_MESSAGE)
+    # Read under the lock: this is the pointer the request will move.
+    if recurring.next_occurrence != expected_occurrence:
+        raise RecurringNotGeneratableError(MOVED_MESSAGE)
+    # Before the inactive check: a bill that ran out is inactive too, and
+    # turning it back on would not give it an occurrence.
     if recurring.end_date and recurring.next_occurrence > recurring.end_date:
         raise RecurringNotGeneratableError(NOTHING_LEFT_MESSAGE)
+    if not recurring.is_active:
+        raise RecurringNotGeneratableError(NOT_ACTIVE_MESSAGE)
     account = (
         await session.get(Account, recurring.account_id)
         if recurring.account_id is not None

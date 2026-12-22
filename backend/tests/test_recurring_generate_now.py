@@ -28,6 +28,15 @@ async def _create(client, headers, account, **overrides) -> dict:
     return response.json()
 
 
+async def _generate(client, headers, bill: dict, next_occurrence: str | None = None):
+    """Ask for the occurrence the bill showed when it was read."""
+    return await client.post(
+        f"{URL}/{bill['id']}/generate",
+        json={"next_occurrence": next_occurrence or bill["next_occurrence"]},
+        headers=headers,
+    )
+
+
 async def _rows(session, recurring_id: str) -> list[Transaction]:
     result = await session.execute(
         select(Transaction)
@@ -50,7 +59,7 @@ async def test_generates_an_occurrence_that_is_not_due_yet(
     pending = await client.post(f"{URL}/generate", headers=auth_headers)
     assert pending.json() == {"generated": 0}
 
-    response = await client.post(f"{URL}/{bill['id']}/generate", headers=auth_headers)
+    response = await _generate(client, auth_headers, bill)
 
     assert response.status_code == 200, response.text
     body = response.json()
@@ -76,12 +85,12 @@ async def test_each_request_generates_one_occurrence(client, auth_headers, sessi
         frequency="weekly", start_date=start.isoformat(), auto_generate=False,
     )
 
-    first = await client.post(f"{URL}/{bill['id']}/generate", headers=auth_headers)
+    first = await _generate(client, auth_headers, bill)
     assert first.status_code == 200, first.text
     assert [row.date for row in await _rows(session, bill["id"])] == [start]
     assert first.json()["recurring"]["next_occurrence"] == (start + timedelta(days=7)).isoformat()
 
-    second = await client.post(f"{URL}/{bill['id']}/generate", headers=auth_headers)
+    second = await _generate(client, auth_headers, first.json()["recurring"])
     assert second.status_code == 200, second.text
     assert [row.date for row in await _rows(session, bill["id"])] == [
         start, start + timedelta(days=7)
@@ -108,7 +117,7 @@ async def test_links_the_charge_that_already_paid_the_occurrence(
     )
     assert paid.status_code == 201, paid.text
 
-    response = await client.post(f"{URL}/{bill['id']}/generate", headers=auth_headers)
+    response = await _generate(client, auth_headers, bill)
 
     assert response.status_code == 200, response.text
     body = response.json()
@@ -128,12 +137,13 @@ async def test_last_occurrence_before_the_end_date_stops_the_bill(
         start_date=start.isoformat(), end_date=(start + timedelta(days=5)).isoformat(),
     )
 
-    response = await client.post(f"{URL}/{bill['id']}/generate", headers=auth_headers)
+    response = await _generate(client, auth_headers, bill)
     assert response.status_code == 200, response.text
     assert response.json()["recurring"]["is_active"] is False
 
-    again = await client.post(f"{URL}/{bill['id']}/generate", headers=auth_headers)
+    again = await _generate(client, auth_headers, response.json()["recurring"])
     assert again.status_code == 409
+    assert "end date" in again.json()["detail"]
     assert len(await _rows(session, bill["id"])) == 1
 
 
@@ -143,7 +153,7 @@ async def test_refuses_an_inactive_bill(client, auth_headers, session, test_acco
     off = await client.patch(f"{URL}/{bill['id']}", json={"is_active": False}, headers=auth_headers)
     assert off.status_code == 200, off.text
 
-    response = await client.post(f"{URL}/{bill['id']}/generate", headers=auth_headers)
+    response = await _generate(client, auth_headers, bill)
 
     assert response.status_code == 409
     assert "inactive" in response.json()["detail"]
@@ -158,7 +168,7 @@ async def test_refuses_a_bill_without_an_account(client, auth_headers, session, 
     row.account_id = None
     await session.commit()
 
-    response = await client.post(f"{URL}/{bill['id']}/generate", headers=auth_headers)
+    response = await _generate(client, auth_headers, bill)
 
     assert response.status_code == 409
     assert "account" in response.json()["detail"]
@@ -166,7 +176,11 @@ async def test_refuses_a_bill_without_an_account(client, auth_headers, session, 
 
 @pytest.mark.asyncio
 async def test_unknown_bill_is_not_found(client, auth_headers):
-    response = await client.post(f"{URL}/{uuid.uuid4()}/generate", headers=auth_headers)
+    response = await client.post(
+        f"{URL}/{uuid.uuid4()}/generate",
+        json={"next_occurrence": app_today().isoformat()},
+        headers=auth_headers,
+    )
     assert response.status_code == 404
 
 
@@ -174,7 +188,7 @@ async def test_unknown_bill_is_not_found(client, auth_headers):
 async def test_viewer_cannot_generate(client, auth_headers, viewer_auth_headers, session, test_account):
     bill = await _create(client, auth_headers, test_account)
 
-    response = await client.post(f"{URL}/{bill['id']}/generate", headers=viewer_auth_headers)
+    response = await _generate(client, viewer_auth_headers, bill)
 
     assert response.status_code == 403
     assert await _rows(session, bill["id"]) == []
@@ -187,7 +201,39 @@ async def test_row_is_posted_on_a_manual_account(client, auth_headers, session, 
     await session.commit()
     bill = await _create(client, auth_headers, test_account)
 
-    response = await client.post(f"{URL}/{bill['id']}/generate", headers=auth_headers)
+    response = await _generate(client, auth_headers, bill)
 
     assert response.status_code == 200, response.text
     assert [row.status for row in await _rows(session, bill["id"])] == ["posted"]
+
+
+@pytest.mark.asyncio
+async def test_second_request_from_the_same_date_is_refused(
+    client, auth_headers, session, test_account
+):
+    """Two clicks on a row showing the same next date (two members, or one
+    before the list refreshed) generate that occurrence once, not two."""
+    bill = await _create(client, auth_headers, test_account)
+
+    first = await _generate(client, auth_headers, bill)
+    assert first.status_code == 200, first.text
+    moved_to = first.json()["recurring"]["next_occurrence"]
+
+    second = await _generate(client, auth_headers, bill)
+
+    assert second.status_code == 409
+    assert "next date has changed" in second.json()["detail"]
+    rows = await _rows(session, bill["id"])
+    assert [row.date.isoformat() for row in rows] == [bill["next_occurrence"]]
+    listed = (await client.get(URL, headers=auth_headers)).json()
+    assert next(r for r in listed if r["id"] == bill["id"])["next_occurrence"] == moved_to
+
+
+@pytest.mark.asyncio
+async def test_the_occurrence_asked_for_is_required(client, auth_headers, session, test_account):
+    bill = await _create(client, auth_headers, test_account)
+
+    response = await client.post(f"{URL}/{bill['id']}/generate", headers=auth_headers)
+
+    assert response.status_code == 422
+    assert await _rows(session, bill["id"]) == []
