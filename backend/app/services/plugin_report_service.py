@@ -637,10 +637,11 @@ def _exact(value: Optional[Decimal]) -> str | None:
 
 
 #: Holding fields taken as `AssetRead` gives them; money and quantities are
-#: read exact from the model instead (its floats bend 8-decimal units).
+#: read exact from the model instead (its floats bend 8-decimal units), and the
+#: name is the one people see (ADR 0092).
 _ASSET_READ_FIELDS = {
-    "id", "name", "type", "ticker", "ticker_exchange", "isin", "currency", "purchase_date",
-    "sell_date", "maturity_date", "last_price_at", "source", "group_id", "is_archived", "is_sold",
+    "id", "type", "ticker", "ticker_exchange", "isin", "currency", "purchase_date", "sell_date",
+    "maturity_date", "last_price_at", "source", "group_id", "is_archived", "is_sold",
 }
 
 
@@ -678,6 +679,7 @@ async def _assets_input(
         ledger_backed = asset.average_price is not None
         holding = read.model_dump(mode="json", include=_ASSET_READ_FIELDS)
         holding.update(
+            name=asset.display_label,
             units=_exact(asset.units),
             average_price=_exact(asset.average_price),
             cost_basis=_money_cents(asset.purchase_price) if ledger_backed else None,
@@ -698,7 +700,9 @@ async def _asset_transactions_input(session: AsyncSession, workspace_id: uuid.UU
 
     An average cost needs every trade since the first buy. Listed in the order
     Securo replays a ledger in (`_replay_order`), so a plugin replaying a
-    holding's trades gets its own units; the id settles the rest.
+    holding's trades gets its own units; the id settles the rest. A synced
+    holding is the exception: it keeps the units its provider reports, which
+    can differ from the replay.
     """
     from app.models.asset_transaction import AssetTransaction
     from app.services.asset_transaction_service import _replay_order

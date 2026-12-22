@@ -181,6 +181,25 @@ async def test_a_holding_sold_by_hand_says_so(session: AsyncSession, test_user, 
 
 
 @pytest.mark.asyncio
+async def test_a_renamed_holding_goes_by_the_name_its_owner_gave(session: AsyncSession, test_user, test_workspace):
+    renamed, untouched = (
+        Asset(
+            id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id, name="CDB BANCO X",
+            display_name=display_name, type="investment", currency="BRL", valuation_method="manual",
+            source="pluggy", position=0,
+        )
+        for display_name in ("Reserve 2028", None)
+    )
+    session.add_all([renamed, untouched])
+    await session.commit()
+
+    holdings = await _assets_input(session, test_workspace.id, "BRL")
+    assert {h["id"]: h["name"] for h in holdings} == {
+        str(renamed.id): "Reserve 2028", str(untouched.id): "CDB BANCO X",
+    }
+
+
+@pytest.mark.asyncio
 async def test_a_holding_valued_by_hand_has_no_ledger(session: AsyncSession, test_user, test_workspace):
     house = Asset(
         id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id, name="House",
