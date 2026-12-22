@@ -382,6 +382,7 @@ async def test_budget_remaining(
         category_icon="fork",
         category_color="#000000",
         budget_amount=Decimal(budget) if budget is not None else None,
+        budget_cleared=budget == "0",
         actual_amount=Decimal(spent),
     )
     monkeypatch.setattr(budget_service, "get_budget_vs_actual", AsyncMock(return_value=[row]))

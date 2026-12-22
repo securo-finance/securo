@@ -40,7 +40,7 @@ async def get_budget_vs_actual(
     items = []
     for row in rows:
         # Clearing a limit on the Budgets page stores a zero amount.
-        budget = None if row.budget_amount == 0 else row.budget_amount
+        budget = None if row.budget_cleared else row.budget_amount
         actual = row.actual_amount
         items.append({
             "category_id": str(row.category_id),
