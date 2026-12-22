@@ -125,7 +125,7 @@ describe('Holding ordering', () => {
     })
     await renderPage()
 
-    expect(await screen.findByText('+12.5%')).toBeInTheDocument()
+    expect(await screen.findByText('+12.50%')).toBeInTheDocument()
     expect(screen.getByText('+4.3 pp')).toBeInTheDocument()
     expect(screen.getByText(t('assets.performanceSinceAdded'))).toBeInTheDocument()
     expect(api.assets.performance).toHaveBeenCalledWith(

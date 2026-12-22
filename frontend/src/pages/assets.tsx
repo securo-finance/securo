@@ -129,6 +129,7 @@ import {
   formatCompactNumber,
   formatCurrency,
   formatPercent,
+  ltrAmount,
   formatUnits,
   parseAmountInput,
   roundHalfUp,
@@ -609,10 +610,12 @@ export default function AssetsPage() {
   const formatContributionPoints = (value: number, detail = false) =>
     mask(
       t('assets.performancePercentagePoints', {
-        value: (detail
-          ? contributionDetailPointsFormatter
-          : contributionPointsFormatter
-        ).format(value),
+        value: ltrAmount(
+          (detail
+            ? contributionDetailPointsFormatter
+            : contributionPointsFormatter
+          ).format(value),
+        ),
       }),
     )
   const { user } = useAuth()
@@ -1837,7 +1840,7 @@ export default function AssetsPage() {
                 }
               >
                 {periodPerformance.coverage_reason !== 'period_start' && (
-                    <span className="block text-[9px] font-medium text-muted-foreground">
+                    <span className="block text-[10px] font-medium text-muted-foreground">
                       {t(
                         periodPerformance.coverage_reason === 'since_added'
                           ? 'assets.performanceSinceAdded'
@@ -1846,9 +1849,7 @@ export default function AssetsPage() {
                     </span>
                   )}
                 <span className="block">
-                  {mask(
-                    `${periodPerformance.period_return_pct >= 0 ? '+' : ''}${periodPerformance.period_return_pct.toFixed(1)}%`,
-                  )}
+                  {mask(formatPercent(periodPerformance.period_return_pct, locale, { signed: true }))}
                 </span>
                 {periodPerformance.contribution_pct != null && (
                   <span
@@ -3891,12 +3892,10 @@ function AssetDetail({ assetId, currency, locale: loc, dateLocale: dateLoc, purc
         <div className="grid gap-3 rounded-lg border border-border bg-card p-3 text-sm sm:grid-cols-3">
           <div>
             <p className="text-[11px] text-muted-foreground">{t('assets.colPeriodReturn')}</p>
-            <p className={`mt-1 font-semibold tabular-nums ${periodPerformance.period_return_pct != null && periodPerformance.period_return_pct >= 0 ? 'text-emerald-600' : 'text-rose-500'}`}>
+            <p className={`mt-1 font-semibold tabular-nums ${periodPerformance.period_return_pct == null ? 'text-muted-foreground' : periodPerformance.period_return_pct >= 0 ? 'text-emerald-600' : 'text-rose-500'}`}>
               {periodPerformance.period_return_pct == null
                 ? '—'
-                : mask(
-                    `${periodPerformance.period_return_pct >= 0 ? '+' : ''}${periodPerformance.period_return_pct.toFixed(2)}%`,
-                  )}
+                : mask(formatPercent(periodPerformance.period_return_pct, loc, { signed: true }))}
             </p>
           </div>
           <div>
@@ -3912,7 +3911,7 @@ function AssetDetail({ assetId, currency, locale: loc, dateLocale: dateLoc, purc
             <p className="mt-1 font-semibold tabular-nums">
               {periodPerformance.weight_end_pct == null
                 ? '—'
-                : mask(`${periodPerformance.weight_end_pct.toFixed(1)}%`)}
+                : mask(formatPercent(periodPerformance.weight_end_pct, loc))}
             </p>
           </div>
         </div>
