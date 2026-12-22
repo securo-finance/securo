@@ -56,6 +56,8 @@ from app.services.asset_service import (
 )
 from app.services.fx_rate_service import DatedRateBook
 from app.schemas.report import (
+    CashFlowScenarioResult,
+    CashFlowTimingChange,
     CategoryTrendItem,
     ReportBreakdown,
     ReportCompositionItem,
@@ -1818,6 +1820,46 @@ async def _get_baseline_projection(
     return projections, lookback_days
 
 
+class InvalidCashFlowTimingChange(ValueError):
+    pass
+
+
+def _cash_flow_timing_scenario(
+    timing: CashFlowTimingChange,
+    today: date,
+    end: date,
+    projected_today: float,
+    daily_balance: dict[date, float],
+    balance_flows: dict[date, dict[str, float]],
+) -> CashFlowScenarioResult:
+    if not (today < timing.from_date <= end and today < timing.to_date <= end):
+        raise InvalidCashFlowTimingChange("cash_flow_scenario_dates_outside_forecast")
+    if timing.from_date == timing.to_date or timing.amount == 0:
+        raise InvalidCashFlowTimingChange("cash_flow_scenario_requires_change")
+
+    direction = "inflow" if timing.amount > 0 else "outflow"
+    available = Decimal(str(round(balance_flows.get(timing.from_date, {}).get(direction, 0), 2)))
+    if abs(timing.amount) > available:
+        raise InvalidCashFlowTimingChange("cash_flow_scenario_exceeds_scheduled_amount")
+
+    lowest = Decimal(str(round(projected_today, 2)))
+    lowest_date = today
+    runway_date = today if lowest < 0 else None
+    for day in sorted(d for d in daily_balance if today < d <= end):
+        balance = Decimal(str(round(daily_balance[day], 2)))
+        if timing.from_date <= day:
+            balance -= timing.amount
+        if timing.to_date <= day:
+            balance += timing.amount
+        if balance < lowest:
+            lowest, lowest_date = balance, day
+        if runway_date is None and balance < 0:
+            runway_date = day
+    return CashFlowScenarioResult(
+        runway_date=runway_date, lowest_balance=lowest, lowest_balance_date=lowest_date,
+    )
+
+
 async def get_cash_flow_report(
     session: AsyncSession,
     workspace_id: uuid.UUID,
@@ -1827,6 +1869,7 @@ async def get_cash_flow_report(
     currency: str = "USD",
     baseline: bool = False,
     account_ids: Optional[list[uuid.UUID]] = None,
+    timing_change: CashFlowTimingChange | None = None,
 ) -> ReportResponse:
     """Cash flow chart with a short past window plus a forward projection.
 
@@ -2185,7 +2228,8 @@ async def get_cash_flow_report(
     # drops below zero, and the lowest point of the horizon. Both are taken
     # from the daily walk so a dip inside a week or month still counts when
     # the chart is aggregated to a coarser interval.
-    running = current_balance + pending_current_delta
+    projected_today = current_balance + pending_current_delta
+    running = projected_today
     lowest_balance, lowest_balance_date = running, today
     runway_date: date | None = today if running < 0 else None
     cursor_d = today
@@ -2201,6 +2245,13 @@ async def get_cash_flow_report(
             lowest_balance, lowest_balance_date = running, cursor_d
         if runway_date is None and running < 0:
             runway_date = cursor_d
+
+    scenario = (
+        _cash_flow_timing_scenario(
+            timing_change, today, end, projected_today, daily_balance, balance_flows,
+        )
+        if timing_change is not None else None
+    )
 
     # 5. Aggregate to interval.
     points = _date_points(chart_start, end, interval)
@@ -2299,6 +2350,7 @@ async def get_cash_flow_report(
         forecast_start_date=_format_date_label(today, interval),
         baseline_active=baseline,
         baseline_lookback_days=baseline_lookback_days if baseline else None,
+        scenario=scenario,
         runway_date=runway_date.isoformat() if runway_date else None,
         lowest_balance=round(lowest_balance, 2),
         lowest_balance_date=lowest_balance_date.isoformat(),

@@ -2557,6 +2557,12 @@ export interface ReportDataPoint {
   composition?: ReportCompositionItem[]
 }
 
+export interface CashFlowTimingChange {
+  from_date: string
+  to_date: string
+  amount: string
+}
+
 export interface ReportMeta {
   type: string
   series_keys: string[]
@@ -2568,6 +2574,7 @@ export interface ReportMeta {
   runway_date?: string | null
   lowest_balance?: number | null
   lowest_balance_date?: string | null
+  scenario?: { runway_date: string | null; lowest_balance: string; lowest_balance_date: string } | null
   held_installments?: number | null
 }
 

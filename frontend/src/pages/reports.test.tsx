@@ -1,7 +1,9 @@
+import type { ContextType } from 'react'
 import { Link } from 'react-router-dom'
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 
+import { WorkspaceContext } from '@/contexts/workspace-context'
 import ReportsPage from '@/pages/reports'
 import { loadReportsRange, saveReportsRange } from '@/lib/remembered-range'
 import { i18n, renderWithProviders, t } from '@/test/utils'
@@ -17,6 +19,7 @@ const api = vi.hoisted(() => ({
     netWorth: vi.fn(),
     incomeExpenses: vi.fn(),
     cashFlow: vi.fn(),
+    cashFlowScenario: vi.fn(),
     dataRange: vi.fn(),
     plugin: vi.fn(),
   },
@@ -66,6 +69,13 @@ const privacy = vi.hoisted(() => ({ on: false }))
 
 vi.mock('@/hooks/use-privacy-mode', () => ({
   usePrivacyMode: () => ({ mask: (value: string) => (privacy.on ? '••••' : value), privacyMode: privacy.on, MASK: '••••' }),
+}))
+
+// Only the cash flow scenario form uses it; the calendar has its own tests.
+vi.mock('@/components/ui/date-picker-input', () => ({
+  DatePickerInput: ({ id, value, onChange }: { id: string; value: string; onChange: (date: string) => void }) => (
+    <input id={id} type="date" value={value} onChange={(event) => onChange(event.target.value)} />
+  ),
 }))
 
 function emptyReport(type: string): ReportResponse {
@@ -416,6 +426,43 @@ describe('Reports page — query failure', () => {
     await user.click(screen.getByRole('button', { name: t('reports.range6m') }))
     await waitFor(() => expect(screen.queryByText('end_date must be on or before today')).not.toBeInTheDocument())
     expect(screen.getByRole('button', { name: t('reports.range6m') })).toHaveClass('bg-primary')
+  })
+})
+
+describe('Reports page, cash flow scenario', () => {
+  const page = (workspace: { requestWorkspaceId: string; current: { id: string } | null }) => (
+    <WorkspaceContext.Provider value={workspace as unknown as ContextType<typeof WorkspaceContext>}>
+      <ReportsPage />
+    </WorkspaceContext.Provider>
+  )
+
+  it('is pinned to the stored workspace while the workspace list is loading', async () => {
+    const report = emptyReport('cash_flow')
+    api.reports.cashFlowScenario.mockResolvedValue({
+      ...report,
+      meta: {
+        ...report.meta,
+        scenario: { runway_date: null, lowest_balance: '500.00', lowest_balance_date: '2026-09-20' },
+      },
+    })
+    const { user, rerender } = renderWithProviders(page({ requestWorkspaceId: 'ws-1', current: null }))
+    await user.click(await screen.findByRole('button', { name: t('reports.cashFlow') }))
+    await user.click(await screen.findByText(t('reports.cashScenario.title')))
+    fireEvent.change(screen.getByLabelText(t('reports.cashScenario.from')), { target: { value: '2026-09-20' } })
+    fireEvent.change(screen.getByLabelText(t('reports.cashScenario.to')), { target: { value: '2026-09-25' } })
+    fireEvent.change(screen.getByLabelText(t('reports.cashScenario.amount', { currency: 'USD' })), { target: { value: '100' } })
+    await user.click(screen.getByRole('button', { name: t('reports.cashScenario.compare') }))
+    await screen.findByRole('table')
+    expect(api.reports.cashFlowScenario.mock.calls[0][1]).toBe('ws-1')
+
+    // The list arrives and confirms the same workspace: the form is kept.
+    rerender(page({ requestWorkspaceId: 'ws-1', current: { id: 'ws-1' } }))
+    expect(screen.getByRole('table')).toBeInTheDocument()
+    expect(screen.getByLabelText(t('reports.cashScenario.from'))).toHaveValue('2026-09-20')
+
+    // Another workspace starts an empty form.
+    rerender(page({ requestWorkspaceId: 'ws-2', current: { id: 'ws-2' } }))
+    expect(screen.getByLabelText(t('reports.cashScenario.from'))).toHaveValue('')
   })
 })
 
