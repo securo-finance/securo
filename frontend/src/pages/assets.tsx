@@ -116,6 +116,7 @@ import {
   PORTFOLIO_RANGE_OPTIONS,
   filterPortfolioTrend,
   loadPortfolioRange,
+  incomeStartDate,
   portfolioRangeWindow,
   savePortfolioRange,
   type PortfolioRangeKey,
@@ -135,6 +136,8 @@ import {
 } from '@/lib/format'
 import { assetErrorMessage } from '@/lib/asset-error-message'
 import { AssetIncomeSection } from '@/components/asset-income'
+import { AssetIncomeTab } from '@/components/asset-income-tab'
+import { CHART_COLORS } from '@/lib/chart-colors'
 import { SurfacePointerSensor } from '@/lib/drag-surface'
 import { applyWalletOrder, compareWallets, movedSpan, placeInOrder } from '@/lib/manual-order'
 import {
@@ -377,8 +380,14 @@ function splitRatio(tx: AssetTransaction, locale: string): string {
   return formatSplitRatio(tx.old_units ?? 0, tx.new_units ?? 0, locale)
 }
 
-type AssetsTab = 'holdings' | 'transactions' | 'performance'
-const ASSETS_TABS: AssetsTab[] = ['holdings', 'transactions', 'performance']
+type AssetsTab = 'holdings' | 'transactions' | 'income' | 'performance'
+const ASSETS_TABS: AssetsTab[] = ['holdings', 'transactions', 'income', 'performance']
+const ASSETS_TAB_LABELS: Record<AssetsTab, string> = {
+  holdings: 'assets.tabHoldings',
+  transactions: 'assets.tabTransactions',
+  income: 'assets.tabIncome',
+  performance: 'assets.tabPerformance',
+}
 const ASSETS_TAB_STORAGE_KEY = 'securo.assetsTab'
 
 function readInitialAssetsTab(): AssetsTab {
@@ -651,6 +660,19 @@ export default function AssetsPage() {
       // Storage unavailable: the tab just isn't remembered.
     }
   }
+  // On a phone the tab bar can be wider than the screen: the open tab, picked,
+  // remembered or linked to, is brought into view. Only the bar scrolls:
+  // scrollIntoView would move the page too, and hide the bar under the header.
+  const tabBarRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const bar = tabBarRef.current
+    const tab = bar?.querySelector('[aria-pressed="true"]')
+    if (!bar || !tab) return
+    const barRect = bar.getBoundingClientRect()
+    const tabRect = tab.getBoundingClientRect()
+    if (tabRect.left < barRect.left) bar.scrollLeft -= barRect.left - tabRect.left
+    else if (tabRect.right > barRect.right) bar.scrollLeft += tabRect.right - barRect.right
+  }, [activeTab])
   // A link to another tab while the page is open (the assistant can send
   // one, ADR 0073) switches to it; the first render already read it.
   // Keyed on the navigation, not the address: the same link opened again
@@ -947,6 +969,9 @@ export default function AssetsPage() {
     queryClient.invalidateQueries({ queryKey: ['assets', 'holdings-performance'] })
     // Days before a holding was added (ADR 0080) follow its trades and values.
     queryClient.invalidateQueries({ queryKey: ['price-history', 'gaps'] })
+    // Received income names its holdings and follows their currency, sale and
+    // archiving.
+    queryClient.invalidateQueries({ queryKey: ['asset-incomes'] })
   }
 
   // A credit's chip and its link dialog name the holdings it pays out for: a
@@ -954,8 +979,6 @@ export default function AssetsPage() {
   function refreshPayoutChips() {
     queryClient.invalidateQueries({ queryKey: ['transactions'] })
     queryClient.invalidateQueries({ queryKey: ['asset-income-links'] })
-    // A holding's received totals are in its currency, which an edit can change.
-    queryClient.invalidateQueries({ queryKey: ['asset-incomes'] })
   }
 
   const createMutation = useMutation({
@@ -1107,6 +1130,8 @@ export default function AssetsPage() {
       queryClient.invalidateQueries({ queryKey: ['asset-performance'] })
       // Days before a holding was added (ADR 0080) follow its trades and values.
       queryClient.invalidateQueries({ queryKey: ['price-history', 'gaps'] })
+      // A collection's income is that of its wallets.
+      queryClient.invalidateQueries({ queryKey: ['asset-incomes'] })
       setDeletingWalletId(null)
       toast.success(t('assets.walletDeleted'))
     },
@@ -1168,6 +1193,8 @@ export default function AssetsPage() {
       queryClient.invalidateQueries({ queryKey: ['asset-performance'] })
       // Days before a holding was added (ADR 0080) follow its trades and values.
       queryClient.invalidateQueries({ queryKey: ['price-history', 'gaps'] })
+      // A collection's income is that of its wallets.
+      queryClient.invalidateQueries({ queryKey: ['asset-incomes'] })
       setMovingAsset(null)
       toast.success(t('assets.moved'))
     },
@@ -2337,34 +2364,31 @@ export default function AssetsPage() {
 
       {/* Holdings (consolidated by ticker) vs. the buy/sell ledger (#235) */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-lg border border-border p-0.5 bg-muted/40">
-          <button
-            onClick={() => setActiveTab('holdings')}
-            aria-pressed={activeTab === 'holdings'}
-            className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${activeTab === 'holdings' ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
-          >
-            {t('assets.tabHoldings')}
-          </button>
-          <button
-            onClick={() => setActiveTab('transactions')}
-            aria-pressed={activeTab === 'transactions'}
-            className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${activeTab === 'transactions' ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
-          >
-            {t('assets.tabTransactions')}
-          </button>
-          <button
-            onClick={() => setActiveTab('performance')}
-            aria-pressed={activeTab === 'performance'}
-            className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors inline-flex items-center gap-1.5 ${activeTab === 'performance' ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
-          >
-            <Activity size={14} />
-            {t('assets.tabPerformance')}
-          </button>
+        {/* One row in every language: on a phone it fills the width, and labels
+            that don't fit scroll by swipe, as on Reports and Notifications. */}
+        <div
+          ref={tabBarRef}
+          className="w-full overflow-x-auto rounded-lg border border-border bg-muted/40 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:w-auto sm:max-w-full"
+          data-testid="assets-tab-bar"
+        >
+          <div className="flex w-max min-w-full items-center p-0.5 sm:gap-1">
+            {ASSETS_TABS.map((tab) => (
+              <button
+                key={tab}
+                onClick={() => setActiveTab(tab)}
+                aria-pressed={activeTab === tab}
+                className={`inline-flex min-h-11 min-w-11 grow shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-2 py-1.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring sm:min-h-0 sm:min-w-0 sm:grow-0 sm:px-3 ${activeTab === tab ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
+              >
+                {tab === 'performance' && <Activity size={14} className="hidden sm:block" />}
+                {t(ASSETS_TAB_LABELS[tab])}
+              </button>
+            ))}
+          </div>
         </div>
-        {/* Archived holdings never enter performance, and the toggle is only
+        {/* Archived holdings never enter performance or income, and the toggle is only
             shown when archived holdings exist (or while already on so it can be
             turned back off). */}
-        {activeTab !== 'performance' && (canShowArchived || showArchived) && (
+        {activeTab !== 'performance' && activeTab !== 'income' && (canShowArchived || showArchived) && (
           <label className="flex items-center gap-2 text-xs text-muted-foreground">
             <input
               type="checkbox"
@@ -2403,6 +2427,16 @@ export default function AssetsPage() {
           mask={mask}
           canWrite={canWrite}
           onChanged={refetchAssetViews}
+        />
+      ) : activeTab === 'income' && workspace ? (
+        <AssetIncomeTab
+          key={workspace.id}
+          workspaceId={workspace.id}
+          assetGroupIds={activeWalletIds}
+          currency={userCurrency}
+          range={portfolioRange}
+          onRangeChange={selectPortfolioRange}
+          startDate={incomeStartDate(portfolioRange, today ?? localDateString(), fiscalYearStartMonth)}
         />
       ) : activeTab === 'performance' && workspace ? (
         <PortfolioPerformance
@@ -3250,9 +3284,6 @@ export default function AssetsPage() {
   )
 }
 
-// The theme's series colors, as every chart uses them.
-const PORTFOLIO_COLORS = Array.from({ length: 12 }, (_, i) => `var(--chart-${i + 1})`)
-
 function PortfolioChart({ data, invested, wallets, currency, locale: loc, dateLocale: dateLoc, mask, today, fyStartMonth, rangeKey, onRangeChange }: {
   data: { assets: { id: string; name: string; display_name: string | null; type: string; group_id: string | null }[]; trend: Record<string, unknown>[]; total: number }
   invested?: PortfolioInvestedPoint[]
@@ -3292,7 +3323,7 @@ function PortfolioChart({ data, invested, wallets, currency, locale: loc, dateLo
       const s = [{
         key: 'total_all',
         name: t('assets.total'),
-        color: PORTFOLIO_COLORS[0],
+        color: CHART_COLORS[0],
         sourceAssetIds: data.assets.map(a => a.id),
       }]
       const rows = data.trend.map(row => {
@@ -3306,7 +3337,7 @@ function PortfolioChart({ data, invested, wallets, currency, locale: loc, dateLo
       const s = data.assets.map((a, i) => ({
         key: a.id,
         name: getAssetDisplayName(a),
-        color: PORTFOLIO_COLORS[i % PORTFOLIO_COLORS.length],
+        color: CHART_COLORS[i % CHART_COLORS.length],
         sourceAssetIds: [a.id],
       }))
       return { series: s, displayTrend: data.trend }
@@ -3342,7 +3373,7 @@ function PortfolioChart({ data, invested, wallets, currency, locale: loc, dateLo
       s.push({
         key: `w_${gid}`,
         name: wallet?.name ?? t('assets.ungrouped'),
-        color: wallet?.color ?? PORTFOLIO_COLORS[fallbackColorIdx++ % PORTFOLIO_COLORS.length],
+        color: wallet?.color ?? CHART_COLORS[fallbackColorIdx++ % CHART_COLORS.length],
         sourceAssetIds: assetIds,
       })
     }
@@ -3351,7 +3382,7 @@ function PortfolioChart({ data, invested, wallets, currency, locale: loc, dateLo
       s.push({
         key: aid,
         name: asset ? getAssetDisplayName(asset) : aid,
-        color: PORTFOLIO_COLORS[fallbackColorIdx++ % PORTFOLIO_COLORS.length],
+        color: CHART_COLORS[fallbackColorIdx++ % CHART_COLORS.length],
         sourceAssetIds: [aid],
       })
     }

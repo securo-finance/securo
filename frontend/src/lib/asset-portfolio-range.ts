@@ -80,6 +80,21 @@ export function portfolioRangeWindow(
 }
 
 /**
+ * First day of the income shown for a range preset, or `undefined` for all of
+ * it. Income is read by month, so a range covers whole months, the current one
+ * included: 3M late in December starts on October 1st.
+ */
+export function incomeStartDate(
+  key: PortfolioRangeKey,
+  today: string,
+  fyStartMonth = 1,
+): string | undefined {
+  const window = portfolioRangeWindow(key, today, fyStartMonth)
+  if (!window || key === 'ytd') return window?.from
+  return `${addMonthsIso(window.from, 1).slice(0, 7)}-01`
+}
+
+/**
  * Slice a fill-forwarded portfolio trend to `[window.from, window.to]`.
  *
  * Because the backend only emits dates where an asset's value changed, we carry
