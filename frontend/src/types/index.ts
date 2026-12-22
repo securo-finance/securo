@@ -2020,6 +2020,10 @@ export interface Asset {
   average_sell_price?: number | null
   sold_cost?: number | null
   sale_proceeds?: number | null
+  /** Everything the holding paid out that its return counts, before tax, in its own currency. */
+  payout_total?: number | null
+  /** Income of the last twelve months over what the units held cost, as a percentage. */
+  yield_on_cost?: number | null
 }
 
 /** One order read from a broker CSV, before it reaches a holding. */
@@ -2387,6 +2391,8 @@ export interface PortfolioPerformance {
   holdings?: HoldingPerformance[]
   money_weighted?: MoneyWeightedSeries | null
   risk?: PortfolioRisk | null
+  /** Payouts in these currencies are left out: no exchange rate converts them. */
+  unconverted_payout_currencies?: string[]
 }
 
 export interface AssetPriceRefreshResult {

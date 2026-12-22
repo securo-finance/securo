@@ -2501,8 +2501,8 @@
     "colInvested": "已投入",
     "colProceeds": "賣出所得",
     "colResult": "盈虧",
-    "soldRealized": "已實現",
-    "soldTotalsTitle": "按平均成本計算的已實現盈虧，分幣種直接匯總而不做匯率換算",
+    "paidOut": "已派付",
+    "soldTotalsTitle": "按平均成本計算的已實現盈虧加上已派付的稅前收入，分幣種直接匯總而不做匯率換算",
     "addBuys": "新增買入記錄",
     "ledgerTitle": "交易記錄",
     "noLedgerYet": "此持倉暫無交易記錄。",
@@ -2709,9 +2709,9 @@
     "benchmarkNoResults": "未找到匹配的基準指數。",
     "changeBenchmark": "更換基準指數",
     "performancePeriodReturn": "期間總回報率",
-    "performancePeriodReturnHelp": "所選期間內的價值變化，已剔除買入和賣出。期間之前買入的持倉從期間第一天的價值計起，因此之前支付的價格不計算在內。",
+    "performancePeriodReturnHelp": "所選期間內的價值變化加上已派付的收入，已剔除買入和賣出。期間之前買入的持倉從期間第一天的價值計起，因此之前支付的價格不計算在內。",
     "performanceReturnOnCost": "成本回報率",
-    "performanceReturnOnCostHelp": "自首次買入以來相對已付成本的盈虧，與持倉列表一致。它不受所選期間影響，亦不包括股息。",
+    "performanceReturnOnCostHelp": "自首次買入以來相對已付成本的盈虧，與持倉列表一致。它不受所選期間影響，並包括每項持倉記錄的收入（稅前）。",
     "performanceReturnOnCostByHolding": "按持倉（{{total}}）",
     "performanceValuationCoverage": "估值從 {{date}} 開始觀測。先前的投資組合數值可能不完整。",
     "benchmarkReturn": "基準指數收益",
@@ -2831,7 +2831,9 @@
     "priceHistorySearchFailed": "搜尋失敗。",
     "priceHistoryResultAdjustedUnits": "這些交易是按今天的份額記錄（已按之後的拆股調整），而價格是按每天的報價保存。請按當日的份額輸入較早的交易並記錄拆股，然後重新補全。",
     "priceHistoryResultTradesDisagree": "{{date}}之前的數據無法補全:此代碼在該日期之前的價格與持倉的交易不符。如果交易無誤,數據源很可能就一項未作為拆股報告的事件(例如供股)調整了較早的價格。",
-    "performanceExcludesDividends": "回報不包括股息：只記錄買入、賣出和拆股。"
+    "performanceIncludesIncome": "回報包括您持倉中記錄的股息、利息和其他收入（稅前）。",
+    "performanceIncomeHint": "持倉付給您的收入計入它的回報。派發股息時，價格通常會下跌大致相同的金額，兩者互相抵銷，不會顯示為虧損。收入在除息日計入；如果沒有填寫除息日，則在付款日計入。請只記錄實際付給您的收入：如果收入留在持倉中，其價值已經反映了它。",
+    "performanceBenchmarkIncomeHint": "您用來比較的股票和基金也會計入各自的股息。許多指數不計股息，因此看起來可能比實際表現差。"
   },
   "reports": {
     "cashScenario": {
@@ -5657,6 +5659,8 @@
   "assetIncome": {
     "sectionTitle": "收入",
     "received": "已收到 {{net}} 淨額（稅前 {{gross}}）",
+    "yieldOnCost": "成本收益率 {{value}}",
+    "yieldOnCostHelp": "過去 12 個月收到的稅前收入，佔您為目前仍持有部分所付金額的百分比。",
     "add": "新增收入",
     "sectionEmpty": "這是股息、利息或票息嗎?把它連結到支付它的持倉。",
     "transactionTitle": "投資派息",

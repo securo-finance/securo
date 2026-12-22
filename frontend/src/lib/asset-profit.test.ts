@@ -95,6 +95,23 @@ describe('getAssetProfit', () => {
   })
 })
 
+describe('getAssetProfit with payouts', () => {
+  it('adds what the holding paid out, held or sold', () => {
+    const paid = { payout_total: 50 }
+    expect(getAssetProfit({ ...baseAsset, gain_loss: -50, purchase_price: 1000, value_count: 1, ...paid })).toEqual({
+      amount: 0,
+      percentage: 0,
+    })
+    expect(
+      getAssetProfit({ ...baseAsset, is_sold: true, realized_gain: -50, sold_cost: 1000, ...paid }),
+    ).toEqual({ amount: 0, percentage: 0 })
+  })
+
+  it('shows no return from payouts alone when nothing says what was gained', () => {
+    expect(getAssetProfit({ ...baseAsset, gain_loss: null, realized_gain: null, payout_total: 50 })).toBeNull()
+  })
+})
+
 describe('getReturnOnCostByCurrency', () => {
   it('weighs each holding by its cost, one figure per currency', () => {
     expect(getReturnOnCostByCurrency([

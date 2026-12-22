@@ -1859,8 +1859,15 @@ export function PortfolioPerformance({
                   </time>
                 </p>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  {t('assets.performanceExcludesDividends')}
+                  {t('assets.performanceIncludesIncome')}
                 </p>
+                {!!data.unconverted_payout_currencies?.length && (
+                  <p className="mt-1 text-xs text-amber-700 dark:text-amber-400">
+                    {t('assetIncome.fxRateMissing', {
+                      currencies: data.unconverted_payout_currencies.join(', '),
+                    })}
+                  </p>
+                )}
                 {data.valuation_start_date &&
                   data.valuation_start_date > data.start_date && (
                     <p className="mt-1 text-xs text-muted-foreground">
@@ -2395,12 +2402,18 @@ export function PortfolioPerformance({
           )}
         </div>
         <p className="max-w-3xl pb-4 text-xs leading-relaxed text-muted-foreground">
+          {t('assets.performanceIncomeHint')}
+        </p>
+        <p className="max-w-3xl pb-4 text-xs leading-relaxed text-muted-foreground">
           {t('assets.performanceDashboardHint')}
         </p>
         {benchmarksEnabled && (
           <>
             <p className="max-w-3xl pb-4 text-xs leading-relaxed text-muted-foreground">
               {t('assets.performanceBenchmarkCurrencyHint')}
+            </p>
+            <p className="max-w-3xl pb-4 text-xs leading-relaxed text-muted-foreground">
+              {t('assets.performanceBenchmarkIncomeHint')}
             </p>
             <p className="max-w-3xl pb-4 text-xs leading-relaxed text-muted-foreground">
               {t('assets.performanceCustomBenchmarkHint')}

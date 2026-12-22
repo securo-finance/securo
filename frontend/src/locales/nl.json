@@ -2503,8 +2503,8 @@
     "colInvested": "Geïnvesteerd",
     "colProceeds": "Opbrengst",
     "colResult": "Resultaat",
-    "soldRealized": "Gerealiseerd",
-    "soldTotalsTitle": "Gerealiseerd resultaat tegen gemiddelde kostprijs, per valuta opgeteld zonder omrekening",
+    "paidOut": "Uitgekeerd",
+    "soldTotalsTitle": "Gerealiseerd resultaat tegen gemiddelde kostprijs plus de uitgekeerde inkomsten, vóór belasting, per valuta opgeteld zonder omrekening",
     "addBuys": "aankopen toevoegen",
     "ledgerTitle": "Transacties",
     "noLedgerYet": "Er zijn nog geen transacties voor deze holding.",
@@ -2715,9 +2715,9 @@
     "benchmarkNoResults": "Geen overeenkomende benchmarks gevonden.",
     "changeBenchmark": "Vergelijkingsindex wijzigen",
     "performancePeriodReturn": "Brutorendement in de periode",
-    "performancePeriodReturnHelp": "De waardeverandering binnen de gekozen periode, gecorrigeerd voor aan- en verkopen. Eerder gekochte posities beginnen bij hun waarde op de eerste dag van de periode, dus de prijs die daarvoor is betaald telt niet mee.",
+    "performancePeriodReturnHelp": "De waardeverandering binnen de gekozen periode plus de uitgekeerde inkomsten, gecorrigeerd voor aan- en verkopen. Eerder gekochte posities beginnen bij hun waarde op de eerste dag van de periode, dus de prijs die daarvoor is betaald telt niet mee.",
     "performanceReturnOnCost": "Rendement op kostprijs",
-    "performanceReturnOnCostHelp": "Winst ten opzichte van wat is betaald, sinds de eerste aankoop, zoals in de lijst met posities. Het hangt niet af van de gekozen periode en bevat geen dividenden.",
+    "performanceReturnOnCostHelp": "Winst ten opzichte van wat is betaald, sinds de eerste aankoop, zoals in de lijst met posities. Het hangt niet af van de gekozen periode en bevat de inkomsten die bij elke positie zijn vastgelegd, vóór belasting.",
     "performanceReturnOnCostByHolding": "Per positie ({{total}})",
     "performanceValuationCoverage": "Waarderingen worden vanaf {{date}} waargenomen. Eerdere portfoliowaarden kunnen onvolledig zijn.",
     "benchmarkReturn": "Indexrendement",
@@ -2833,7 +2833,9 @@
     "priceHistorySearchFailed": "Het zoeken is mislukt.",
     "priceHistoryResultAdjustedUnits": "De transacties staan in de eenheden van vandaag, gecorrigeerd voor een latere split, terwijl koersen worden bewaard zoals ze elke dag noteerden. Voer de eerdere transacties in de eenheden van hun dag in en leg de split vast, vul daarna opnieuw aan.",
     "priceHistoryResultTradesDisagree": "Niets vóór {{date}} kan worden aangevuld: de koersen van dit symbool daarvoor komen niet overeen met de transacties van de positie. Als de transacties kloppen, heeft de bron haar oudere koersen waarschijnlijk aangepast voor een gebeurtenis die ze niet als split meldt, zoals een claimemissie.",
-    "performanceExcludesDividends": "Rendementen bevatten geen dividenden: alleen aankopen, verkopen en splitsingen worden vastgelegd."
+    "performanceIncludesIncome": "Rendementen bevatten de dividenden, rente en andere inkomsten die bij je posities zijn vastgelegd, vóór belasting.",
+    "performanceIncomeHint": "Inkomsten die een positie je heeft uitbetaald, tellen mee in het rendement. Als er dividend wordt uitgekeerd, daalt de koers meestal met ongeveer hetzelfde bedrag, dus de twee heffen elkaar op en het lijkt niet op verlies. Ze tellen op de ex-dividenddatum, of op de betaaldatum als je die niet hebt ingevuld. Leg alleen inkomsten vast die aan jou zijn uitbetaald: wat in de positie bleef, zit al in de waarde.",
+    "performanceBenchmarkIncomeHint": "De aandelen en fondsen waarmee je vergelijkt, tellen hun dividend ook mee. Veel indexen laten het weg en kunnen daardoor slechter lijken dan ze waren."
   },
   "reports": {
     "cashScenario": {
@@ -5659,6 +5661,8 @@
   "assetIncome": {
     "sectionTitle": "Inkomsten",
     "received": "Ontvangen: {{net}} netto ({{gross}} bruto)",
+    "yieldOnCost": "Rendement op kostprijs {{value}}",
+    "yieldOnCostHelp": "Inkomsten van de laatste 12 maanden, vóór belasting, als percentage van wat je hebt betaald voor wat je nog bezit.",
     "add": "Inkomsten toevoegen",
     "sectionEmpty": "Is dit een dividend, rente of coupon? Koppel het aan de positie die het uitkeerde.",
     "transactionTitle": "Uitkering van een belegging",

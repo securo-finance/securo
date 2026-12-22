@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import calendar
-from bisect import bisect_right
-from collections.abc import Iterable, Sequence
+from bisect import bisect_left, bisect_right
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 import logging
 import math
@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.app_clock import app_today
 from app.models.asset import RESERVE_ASSET_EXTERNAL_ID_PREFIX, Asset
+from app.models.asset_income import AssetIncome
 from app.models.asset_transaction import AssetTransaction
 from app.models.asset_value import MARKET_HISTORY_SOURCE, AssetValue
 from app.models.custom_benchmark import CustomBenchmark
@@ -42,7 +43,8 @@ from app.schemas.asset import (
     PortfolioRiskRead,
 )
 from app.services import asset_service, custom_benchmark_service
-from app.services.fx_rate_service import convert
+from app.services.asset_income_service import counts_in_return, left_on, with_credit
+from app.services.fx_rate_service import DatedRateBook, convert
 from app.services.money_weighted_return import Legs, solve_on_points
 from app.services.portfolio_risk import risk_for_cumulative_series
 from app.services.risk_metrics import RiskMetrics
@@ -1305,6 +1307,9 @@ class CashFlows:
     # The purchases in ``opening`` a synced holding made before the snapshot
     # that shows them; see ``_carry_lagging_buys``.
     lagging_buys: list[LaggingBuy] = field(default_factory=list)
+    # Payouts on a day their holding was also traded, per holding. They count
+    # with that day's first trade; any other payout is in ``withdrawals``.
+    trade_day_payouts: dict[date, dict[str, float]] = field(default_factory=dict)
     by_asset: dict[str, "CashFlows"] = field(default_factory=dict, repr=False)
 
     def for_asset(self, asset_key: str) -> "CashFlows":
@@ -1332,6 +1337,7 @@ class CashFlows:
                     put_in += cash
                 else:
                     taken_out -= cash
+            taken_out += sum(self.trade_day_payouts.get(point_date, {}).values())
             legs[point_date] = (put_in, taken_out)
         return legs
 
@@ -1784,6 +1790,334 @@ async def _cash_flows(
     return flows
 
 
+def _payout_day(left: date, valued_on: list[date]) -> Optional[date]:
+    """The first valuation that can show a payout gone from the holding.
+
+    A payout dated when nothing was priced (a weekend, a holiday, a provider
+    running behind) would read as a gain until the next price drops by it, so
+    it counts on that price. With none within a week, as for a holding valued
+    by hand now and then, it counts on its own date. None while that week is
+    still running: the price may be about to show it.
+    """
+    index = bisect_left(valued_on, left)
+    if index < len(valued_on) and valued_on[index] - left <= _SHOWN_WITHIN:
+        return valued_on[index]
+    return None if app_today() - left <= _SHOWN_WITHIN else left
+
+
+async def _valuation_dates(
+    session: AsyncSession, assets: list[Asset], since: date
+) -> dict[uuid.UUID, set[date]]:
+    """The dates from ``since`` on which each holding has a price of its own."""
+    rows = (
+        await session.execute(
+            select(AssetValue.asset_id, AssetValue.date, AssetValue.source).where(
+                AssetValue.asset_id.in_([asset.id for asset in assets]),
+                AssetValue.date >= since,
+            )
+        )
+    ).all()
+    has_filled = any(source == MARKET_HISTORY_SOURCE for _, _, source in rows)
+    counted = await asset_service.filled_prices_counted(session, assets) if has_filled else set()
+    dates: dict[uuid.UUID, set[date]] = {asset.id: set() for asset in assets}
+    for asset_id, point_date, source in rows:
+        if source != MARKET_HISTORY_SOURCE or asset_id in counted:
+            dates[asset_id].add(point_date)
+    return dates
+
+
+@dataclass
+class BalanceDrop:
+    """Money read as taken out of a synced balance from its value alone."""
+
+    since: date  # The valuation before the drop.
+    on: date
+    left: float  # In the holding's currency, less the payouts it explained.
+
+    def explains(self, left: date) -> bool:
+        """Whether a payout of that day may be what lowered the balance: paid
+        between the two valuations, or within a week of the second."""
+        return self.since < left <= self.on or abs(self.on - left) <= _SHOWN_WITHIN
+
+
+async def _balance_drops(
+    session: AsyncSession, assets: list[Asset]
+) -> tuple[dict[uuid.UUID, list[BalanceDrop]], dict[uuid.UUID, date]]:
+    """What ``snapshot_balance_flows`` read as taken out from a lower balance
+    alone, with no share count behind it, over the whole history, so a payout
+    meets the same drops whatever the period. Also the last valuation of each
+    holding still read that way, whose next one may bring another drop."""
+    if not assets:
+        return {}, {}
+    today = app_today()
+    values = await asset_service._load_asset_native_values(
+        session, assets, up_to_date=today, use_gross=True
+    )
+    quantities = await _snapshot_quantities(session, assets, today)
+    drops: dict[uuid.UUID, list[BalanceDrop]] = {}
+    last_balance: dict[uuid.UUID, date] = {}
+    for asset in assets:
+        counted = quantities[asset.id]
+        points = [
+            (point_date, value, counted.get(point_date))
+            for point_date, value in sorted(dict(values[str(asset.id)]).items())
+        ]
+        taken_out = dict(snapshot_balance_flows(points))
+        drops[asset.id] = [
+            BalanceDrop(previous[0], current[0], -taken_out[current[0]])
+            for previous, current in zip(points, points[1:])
+            if not (previous[2] and current[2]) and current[0] in taken_out
+        ]
+        if not points or points[-1][2]:
+            continue
+        last_date, last_value, _ = points[-1]
+        if asset.sell_date is None:
+            last_balance[asset.id] = last_date
+        elif asset.sell_price is None and last_date <= asset.sell_date:
+            # Withdrawn by its provider: all of its last balance leaves.
+            exit_day = asset.sell_date + timedelta(days=1)
+            drops[asset.id].append(BalanceDrop(last_date, exit_day, last_value))
+    return drops, last_balance
+
+
+def _exit_day(asset: Asset) -> Optional[date]:
+    """The day a sold holding's last value is gone: a sale price is its value
+    on sell_date, and without one it keeps its last value through that day."""
+    if asset.sell_date is None or asset.sell_price is not None:
+        return asset.sell_date
+    return asset.sell_date + timedelta(days=1)
+
+
+def _day_it_left(
+    asset: Asset, values: list[tuple[date, float]], before: date
+) -> Optional[date]:
+    """The day the holding was last sold out before a date, None while held
+    going into it or never held by then."""
+    exit_day = _exit_day(asset)
+    if exit_day is not None:
+        values = [point for point in values if point[0] < exit_day] + [(exit_day, 0.0)]
+    held, gone_on = False, None
+    for point_date, value in values:
+        if point_date >= before:
+            break
+        if value > _EMPTY_VALUE:
+            held, gone_on = True, None
+        elif held:
+            held, gone_on = False, point_date
+    return gone_on
+
+
+async def _add_payouts(
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    assets: list[Asset],
+    flows: CashFlows,
+    asset_value: Callable[[Asset, date], float],
+    primary_currency: str,
+    start_date: date,
+    end_date: date,
+) -> list[str]:
+    """Count what the holdings paid out as money that left them (ADR 0100).
+
+    Gross, on the ex-date, or on the payment date when none is recorded: the
+    price drops by it that day, and the two cancel out. Kept out of
+    ``_cash_flows`` so the "Invested" line, which reads the same book, never
+    sees a payout. Each payout is placed on its day by the whole history and
+    only then kept or left out, so every period agrees on that day. Returns
+    the currencies no rate converts, whose payouts are left out rather than
+    added 1:1.
+    """
+    asset_by_id = {asset.id: asset for asset in assets}
+    today = app_today()
+    rows = (
+        await session.execute(
+            with_credit(select(AssetIncome, left_on()))
+            .where(
+                AssetIncome.workspace_id == workspace_id,
+                AssetIncome.asset_id.in_(asset_by_id),
+                counts_in_return(today),
+                # A mistyped year: no day comes before it.
+                left_on() > date.min,
+            )
+            .order_by(left_on(), AssetIncome.id)
+        )
+    ).all()
+    if not rows:
+        return []
+    paid_by = {income.asset_id for income, _ in rows}
+    paying = [asset for asset in assets if asset.id in paid_by]
+    trades = (
+        await session.execute(
+            select(AssetTransaction.asset_id, AssetTransaction.date, AssetTransaction.kind).where(
+                AssetTransaction.asset_id.in_([asset.id for asset in paying])
+            )
+        )
+    ).all()
+    traded = {asset_id for asset_id, _, _ in trades}
+    # A payout can only show on a day the holding is priced, traded or gone.
+    # A synced holding is valued from its trades until its first valuation.
+    valued_on = await _valuation_dates(session, paying, since=rows[0][1])
+    first_snapshots = await _first_provider_snapshots(
+        session,
+        [a for a in paying if a.id in traded and a.valuation_method != "market_price"],
+        today,
+    )
+    for asset_id, traded_on, kind in trades:
+        if kind != "split" and (
+            asset_by_id[asset_id].valuation_method == "market_price"
+            or traded_on < first_snapshots.get(asset_id, date.max)
+        ):
+            valued_on[asset_id].add(traded_on)
+    for asset in paying:
+        exit_day = _exit_day(asset)
+        if exit_day is not None:
+            valued_on[asset.id].add(exit_day)
+    shown_on = {asset_id: sorted(days) for asset_id, days in valued_on.items()}
+    placed = [
+        (income, asset_by_id[income.asset_id], left, _payout_day(left, shown_on[income.asset_id]))
+        for income, left in rows
+    ]
+
+    def held_before(asset: Asset, day: date) -> bool:
+        exit_day = _exit_day(asset)
+        if exit_day is not None and day > exit_day:
+            return False
+        return asset_value(asset, day - timedelta(days=1)) > _EMPTY_VALUE
+
+    unheld = {
+        income.id
+        for income, asset, left, shown in placed
+        if not held_before(asset, shown or left)
+    }
+    # The period's values stop at its end: whether the holding was bought
+    # back since takes its whole history.
+    values = await asset_service._load_asset_native_values(
+        session,
+        list({asset.id: asset for income, asset, _, _ in placed if income.id in unheld}.values()),
+        up_to_date=today,
+        use_gross=True,
+    )
+    drops, last_balance = await _balance_drops(
+        session,
+        [
+            asset
+            for asset in paying
+            if asset.id not in traded
+            and _is_synced_fixed_income(asset)
+            and not _is_synced_reserve(asset)
+        ],
+    )
+
+    def day_while_unheld(asset: Asset, day: date) -> Optional[date]:
+        # Bought before it, but shown only by a later snapshot.
+        for buy in flows.lagging_buys:
+            if buy.asset_key == str(asset.id) and buy.traded_on <= day <= buy.shown_on:
+                return buy.shown_on
+        # Paid after everything was sold: it was earned while held, so it
+        # counts on the day the holding left, with what the sale brought in.
+        # None before the first valuation, which is already without it, and
+        # when held again only after the period.
+        return _day_it_left(asset, values[str(asset.id)], day)
+
+    # Stored rates only, as the trades use.
+    book = DatedRateBook(session, allow_fetch=False)
+    unconverted: set[str] = set()
+    for income, asset, left, shown in placed:
+        asset_key = str(asset.id)
+        day = shown
+        if income.id in unheld:
+            day = day_while_unheld(asset, shown or left)
+            if day is None:
+                continue
+        # A balance with no share count already had its drops taken as money
+        # out: the payout explains them, it does not come on top of them.
+        uncovered = 1.0
+        near = sorted(
+            (drop for drop in drops.get(asset.id, ()) if drop.left > 0 and drop.explains(left)),
+            key=lambda drop: (not drop.since < left <= drop.on, abs(drop.on - left), drop.on),
+        )
+        if near:
+            day = near[0].on
+            paid_out = await book.convert_or_none(
+                income.amount, income.currency, asset.currency, day
+            )
+            if paid_out:
+                rest = float(paid_out)
+                for drop in near:
+                    covered = min(rest, drop.left)
+                    drop.left -= covered
+                    rest -= covered
+                uncovered = rest / float(paid_out)
+        if uncovered < 1e-9:
+            continue
+        if asset.id in last_balance and (
+            today - left <= _SHOWN_WITHIN or left > last_balance[asset.id]
+        ):
+            continue  # The next balance may be lower by it.
+        if day is None or not start_date < day <= end_date:
+            continue
+        converted = await book.convert_or_none(
+            income.amount, income.currency, primary_currency, day
+        )
+        if converted is None:
+            unconverted.add(income.currency)
+            continue
+        amount = float(converted) * uncovered
+        for target in (flows, flows.for_asset(asset_key)):
+            if day in flows.for_asset(asset_key).trades:
+                paid = target.trade_day_payouts.setdefault(day, {})
+                paid[asset_key] = paid.get(asset_key, 0.0) + amount
+            else:
+                target.withdrawals[day] = target.withdrawals.get(day, 0.0) + amount
+            target.dates.add(day)
+    return sorted(unconverted)
+
+
+def _intraday_trades(
+    flows: CashFlows,
+    dates: list[date],
+    value_on: Callable[[str, date], float],
+) -> dict[date, list[IntradayTrade]]:
+    """The market trades of each day as moves from one mark to the next.
+
+    Each holding starts the day at its previous valuation and is then marked
+    at each of its trades' prices, in ledger order. A payout belongs to the
+    units held before the day's trades, so it joins the first mark and leaves
+    right after: a sale at the lower price is not a loss, and units bought
+    that day earn none of it.
+    """
+    intraday: dict[date, list[IntradayTrade]] = {}
+    for previous_date, point_date in zip(dates, dates[1:]):
+        marks: dict[str, float] = {}
+        for trade in flows.trades.get(point_date, ()):
+            day = intraday.setdefault(point_date, [])
+            last_mark = marks.get(trade.asset_key)
+            first = last_mark is None
+            if last_mark is None:
+                last_mark = value_on(trade.asset_key, previous_date)
+            paid = (
+                flows.trade_day_payouts.get(point_date, {}).get(trade.asset_key, 0.0)
+                if first
+                else 0.0
+            )
+            # A trade with no price keeps the last one, less what was paid out.
+            mark = (
+                max(last_mark - paid, 0.0) * (1.0 - trade.written_off)
+                if trade.mark is None
+                else trade.mark
+            )
+            if paid:
+                day.append(
+                    IntradayTrade(mark - last_mark + paid, -paid, asset_key=trade.asset_key)
+                )
+                last_mark = mark
+            day.append(
+                IntradayTrade(mark - last_mark, trade.amount, trade.fee, trade.asset_key)
+            )
+            marks[trade.asset_key] = mark + trade.amount
+    return intraday
+
+
 async def _require_workspace_holdings(
     session: AsyncSession, workspace_id: uuid.UUID, asset_ids: list[uuid.UUID]
 ) -> None:
@@ -2024,6 +2358,17 @@ async def get_portfolio_performance_multi(
     def snapshot(target: date) -> float:
         return sum(asset_value(asset, target) for asset in assets)
 
+    unconverted_payouts = await _add_payouts(
+        session,
+        workspace_id,
+        assets,
+        flows,
+        asset_value,
+        primary_currency,
+        portfolio_start,
+        last_date,
+    )
+
     # Every valuation day of the period is a point, also before the
     # observation boundary: one holding valued only recently must not erase
     # the other holdings' daily prices (issue #2506). Until it is observed it
@@ -2061,25 +2406,11 @@ async def get_portfolio_performance_multi(
         portfolio_returns = [(point_date, 0.0) for point_date, _ in portfolio_values]
     else:
         asset_by_key = {str(asset.id): asset for asset in assets}
-        intraday: dict[date, list[IntradayTrade]] = {}
-        for previous_date, point_date in zip(sorted_dates, sorted_dates[1:]):
-            # Each holding starts the day at its previous valuation and is then
-            # marked at each of its trades' prices, in ledger order.
-            marks: dict[str, float] = {}
-            for trade in flows.trades.get(point_date, ()):
-                last_mark = marks.get(trade.asset_key)
-                if last_mark is None:
-                    last_mark = asset_value(asset_by_key[trade.asset_key], previous_date)
-                mark = last_mark * (1.0 - trade.written_off) if trade.mark is None else trade.mark
-                intraday.setdefault(point_date, []).append(
-                        IntradayTrade(
-                            mark - last_mark,
-                            trade.amount,
-                            trade.fee,
-                            trade.asset_key,
-                        )
-                )
-                marks[trade.asset_key] = mark + trade.amount
+
+        def value_by_key(asset_key: str, target: date) -> float:
+            return asset_value(asset_by_key[asset_key], target)
+
+        intraday = _intraday_trades(flows, sorted_dates, value_by_key)
         chained_values, contributions, fees, opening = _carry_lagging_buys(
             portfolio_values, flows.contributions, flows.fees, flows.opening, flows.lagging_buys
         )
@@ -2123,31 +2454,7 @@ async def get_portfolio_performance_multi(
             | {coverage for _, coverage in holding_coverages}
             | {last_date}
         )
-        previous_by_date = dict(zip(holding_dates[1:], holding_dates[:-1], strict=True))
-        local_portfolio_intraday: dict[date, list[IntradayTrade]] = {}
-        for point_date in holding_dates[1:]:
-            previous_date = previous_by_date[point_date]
-            marks: dict[str, float] = {}
-            for trade in flows.trades.get(point_date, ()):
-                last_mark = marks.get(trade.asset_key)
-                if last_mark is None:
-                    last_mark = asset_value(
-                        asset_by_key[trade.asset_key], previous_date
-                    )
-                mark = (
-                    last_mark * (1.0 - trade.written_off)
-                    if trade.mark is None
-                    else trade.mark
-                )
-                local_portfolio_intraday.setdefault(point_date, []).append(
-                    IntradayTrade(
-                        mark - last_mark,
-                        trade.amount,
-                        trade.fee,
-                        trade.asset_key,
-                    )
-                )
-                marks[trade.asset_key] = mark + trade.amount
+        local_portfolio_intraday = _intraday_trades(flows, holding_dates, value_by_key)
         asset_lagging_buys_by_id: dict[str, list[LaggingBuy]] = {}
         for buy in flows.lagging_buys:
             asset_lagging_buys_by_id.setdefault(buy.asset_key, []).append(buy)
@@ -2189,24 +2496,7 @@ async def get_portfolio_performance_multi(
                     asset_lagging_buys,
                 )
             )
-            asset_intraday: dict[date, list[IntradayTrade]] = {}
-            for point_date in holding_dates[1:]:
-                trades = asset_flows.trades.get(point_date, ())
-                marks: dict[str, float] = {}
-                previous_date = previous_by_date[point_date]
-                for trade in trades:
-                    last_mark = marks.get(aid)
-                    if last_mark is None:
-                        last_mark = asset_value(asset, previous_date)
-                    mark = (
-                        last_mark * (1.0 - trade.written_off)
-                        if trade.mark is None
-                        else trade.mark
-                    )
-                    asset_intraday.setdefault(point_date, []).append(
-                        IntradayTrade(mark - last_mark, trade.amount, trade.fee)
-                    )
-                    marks[aid] = mark + trade.amount
+            asset_intraday = _intraday_trades(asset_flows, holding_dates, value_by_key)
             holding_returns = time_weighted_returns(
                 holding_values,
                 asset_contributions,
@@ -2544,6 +2834,7 @@ async def get_portfolio_performance_multi(
         holdings=holdings,
         money_weighted=money_weighted,
         risk=portfolio_risk,
+        unconverted_payout_currencies=unconverted_payouts,
     )
 
 

@@ -215,6 +215,14 @@ class AssetRead(BaseModel):
     average_sell_price: Optional[float] = None
     sold_cost: Optional[float] = None
     sale_proceeds: Optional[float] = None
+    # Payouts (ADR 0100), on list and single reads, before tax and in the
+    # holding's currency. `payout_total` is everything paid out that its
+    # return counts, so price gain plus this is its total return; null with
+    # none. `yield_on_cost` is the income received in the last twelve months
+    # as a percentage of what the units held cost; null once any were sold in
+    # that time.
+    payout_total: Optional[float] = None
+    yield_on_cost: Optional[float] = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -464,6 +472,8 @@ class PortfolioPerformanceRead(BaseModel):
     # Only for the money-weighted method, so the client can measure a range.
     money_weighted: Optional[MoneyWeightedSeriesRead] = None
     risk: Optional[PortfolioRiskRead] = None
+    # Payouts recorded in these currencies are left out: no rate converts them.
+    unconverted_payout_currencies: list[str] = Field(default_factory=list)
 
 
 class AssetValueCreate(BaseModel):

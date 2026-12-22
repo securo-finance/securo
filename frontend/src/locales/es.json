@@ -2509,8 +2509,8 @@
     "colInvested": "Invertido",
     "colProceeds": "Recuperado",
     "colResult": "Resultado",
-    "soldRealized": "Realizado",
-    "soldTotalsTitle": "Resultado realizado a coste medio, sumado por moneda sin convertir",
+    "paidOut": "Pagado",
+    "soldTotalsTitle": "Resultado realizado a coste medio más los rendimientos pagados, antes de impuestos, sumado por moneda sin convertir",
     "addBuys": "add compras",
     "ledgerTitle": "Movimientos",
     "noLedgerYet": "Aún no hay movimientos para este activo.",
@@ -2720,9 +2720,9 @@
     "benchmarkNoResults": "No se encontraron referencias coincidentes.",
     "changeBenchmark": "Cambiar índice",
     "performancePeriodReturn": "Rentabilidad bruta en el período",
-    "performancePeriodReturnHelp": "La variación del valor dentro del período seleccionado, sin contar compras ni ventas. Los activos comprados antes parten de su valor el primer día del período, así que el precio pagado antes no se cuenta.",
+    "performancePeriodReturnHelp": "La variación del valor dentro del período seleccionado más los rendimientos pagados, sin contar compras ni ventas. Los activos comprados antes parten de su valor el primer día del período, así que el precio pagado antes no se cuenta.",
     "performanceReturnOnCost": "Rentabilidad sobre el coste",
-    "performanceReturnOnCostHelp": "Ganancia sobre lo pagado, desde la primera compra, como en la lista de activos. No depende del período seleccionado y no incluye dividendos.",
+    "performanceReturnOnCostHelp": "Ganancia sobre lo pagado, desde la primera compra, como en la lista de activos. No depende del período seleccionado e incluye los rendimientos registrados en cada activo, antes de impuestos.",
     "performanceReturnOnCostByHolding": "Por activo ({{total}})",
     "performanceValuationCoverage": "Las valoraciones se observan desde {{date}}. Los valores anteriores de la cartera pueden estar incompletos.",
     "benchmarkReturn": "Rendimiento del índice",
@@ -2844,7 +2844,9 @@
     "priceHistorySearchFailed": "La búsqueda falló.",
     "priceHistoryResultAdjustedUnits": "Las operaciones están en las unidades de hoy, ajustadas por un split posterior, y los precios se guardan como se cotizaron cada día. Introduce las operaciones antiguas en las unidades de su día y registra el split; después vuelve a completar.",
     "priceHistoryResultTradesDisagree": "No se puede completar nada antes del {{date}}: los precios de este símbolo antes de esa fecha no coinciden con las operaciones de la posición. Si las operaciones son correctas, es probable que la fuente haya ajustado sus precios antiguos por un evento que no informa como split, como una ampliación de capital.",
-    "performanceExcludesDividends": "Los rendimientos no incluyen dividendos: solo se registran compras, ventas y splits."
+    "performanceIncludesIncome": "Los retornos incluyen los dividendos, intereses y otros rendimientos registrados en tus activos, antes de impuestos.",
+    "performanceIncomeHint": "Los rendimientos que te pagó un activo cuentan como parte de su retorno. Cuando se paga un dividendo, el precio suele bajar más o menos lo mismo, así que ambos se compensan en lugar de parecer una pérdida. Cuentan en la fecha ex-dividendo, o en la fecha de pago si no la indicaste. Registra solo los rendimientos que se te pagaron: si se quedaron en el activo, su valor ya los refleja.",
+    "performanceBenchmarkIncomeHint": "Las acciones y los fondos con los que comparas también cuentan sus dividendos. Muchos índices los dejan fuera, así que pueden parecer peores de lo que fueron."
   },
   "reports": {
     "cashScenario": {
@@ -5685,6 +5687,8 @@
   "assetIncome": {
     "sectionTitle": "Rendimientos",
     "received": "Recibido {{net}} neto ({{gross}} bruto)",
+    "yieldOnCost": "Rendimiento sobre el costo {{value}}",
+    "yieldOnCostHelp": "Rendimientos recibidos en los últimos 12 meses, antes de impuestos, como porcentaje de lo que pagaste por lo que aún tienes.",
     "add": "Añadir rendimiento",
     "sectionEmpty": "¿Es un dividendo, interés o cupón? Vincúlalo al activo que lo pagó.",
     "transactionTitle": "Pago de una inversión",

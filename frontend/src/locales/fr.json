@@ -2509,8 +2509,8 @@
     "colInvested": "Investi",
     "colProceeds": "Produit",
     "colResult": "Résultat",
-    "soldRealized": "Réalisé",
-    "soldTotalsTitle": "Résultat réalisé au coût moyen, additionné par devise sans conversion",
+    "paidOut": "Versé",
+    "soldTotalsTitle": "Résultat réalisé au coût moyen plus les revenus versés, avant impôts, additionné par devise sans conversion",
     "addBuys": "ajouter des achats",
     "ledgerTitle": "Transactions",
     "noLedgerYet": "Aucune transaction pour cette position pour l'instant.",
@@ -2720,9 +2720,9 @@
     "benchmarkNoResults": "Aucune référence correspondante trouvée.",
     "changeBenchmark": "Changer d’indice",
     "performancePeriodReturn": "Rendement brut sur la période",
-    "performancePeriodReturnHelp": "La variation de valeur sur la période sélectionnée, hors achats et ventes. Les positions achetées avant partent de leur valeur au premier jour de la période : le prix payé avant n'est pas pris en compte.",
+    "performancePeriodReturnHelp": "La variation de valeur sur la période sélectionnée, plus les revenus versés, hors achats et ventes. Les positions achetées avant partent de leur valeur au premier jour de la période : le prix payé avant n'est pas pris en compte.",
     "performanceReturnOnCost": "Rendement sur le coût",
-    "performanceReturnOnCostHelp": "Le gain par rapport au prix payé, depuis le premier achat, comme dans la liste des positions. Il ne dépend pas de la période sélectionnée et n'inclut pas les dividendes.",
+    "performanceReturnOnCostHelp": "Le gain par rapport au prix payé, depuis le premier achat, comme dans la liste des positions. Il ne dépend pas de la période sélectionnée et inclut les revenus enregistrés sur chaque position, avant impôt.",
     "performanceReturnOnCostByHolding": "Par position ({{total}})",
     "performanceValuationCoverage": "Les valorisations sont observées à partir du {{date}}. Les valeurs antérieures du portefeuille peuvent être incomplètes.",
     "benchmarkReturn": "Rendement de l’indice",
@@ -2844,7 +2844,9 @@
     "priceHistorySearchFailed": "La recherche a échoué.",
     "priceHistoryResultAdjustedUnits": "Les transactions sont dans les unités d'aujourd'hui, ajustées d'une division ultérieure, alors que les prix sont gardés tels que cotés chaque jour. Saisissez les anciennes transactions dans les unités de leur jour et enregistrez la division, puis complétez à nouveau.",
     "priceHistoryResultTradesDisagree": "Rien avant le {{date}} ne peut être complété : les cours de ce symbole avant cette date ne correspondent pas aux opérations de la position. Si les opérations sont justes, la source a probablement ajusté ses anciens cours pour un événement qu'elle ne signale pas comme une division, comme une augmentation de capital avec droits préférentiels.",
-    "performanceExcludesDividends": "Les rendements n'incluent pas les dividendes : seuls les achats, les ventes et les divisions sont enregistrés."
+    "performanceIncludesIncome": "Les rendements incluent les dividendes, intérêts et autres revenus enregistrés sur vos positions, avant impôt.",
+    "performanceIncomeHint": "Les revenus qu'une position vous a versés comptent dans son rendement. Quand un dividende est versé, le prix baisse en général d'à peu près autant : les deux se compensent au lieu de ressembler à une perte. Ils comptent à la date de détachement, ou à la date de paiement si vous ne l'avez pas indiquée. N'enregistrez que les revenus qui vous ont été versés : s'ils sont restés dans la position, sa valeur les montre déjà.",
+    "performanceBenchmarkIncomeHint": "Les actions et les fonds auxquels vous comparez comptent aussi leurs dividendes. Beaucoup d'indices les laissent de côté et peuvent donc paraître moins bons qu'ils ne l'ont été."
   },
   "reports": {
     "cashScenario": {
@@ -5685,6 +5687,8 @@
   "assetIncome": {
     "sectionTitle": "Revenus",
     "received": "Reçu {{net}} net ({{gross}} brut)",
+    "yieldOnCost": "Rendement sur le coût {{value}}",
+    "yieldOnCostHelp": "Revenus reçus au cours des 12 derniers mois, avant impôt, en pourcentage de ce que vous avez payé pour ce que vous détenez encore.",
     "add": "Ajouter un revenu",
     "sectionEmpty": "S’agit-il d’un dividende, d’intérêts ou d’un coupon ? Liez-le à la position qui l’a versé.",
     "transactionTitle": "Versement d’un placement",

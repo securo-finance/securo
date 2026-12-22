@@ -87,7 +87,8 @@ describe('Sold holdings on the Assets page', () => {
 
     expect(await screen.findByText(t('assets.colAvgSellPrice'))).toBeVisible()
     for (const key of ['colDates', 'colAvgBuyPrice', 'colInvested', 'colProceeds', 'colResult']) {
-      expect(screen.getByText(t(`assets.${key}`))).toBeVisible()
+      // "Result" also names the section's total, above the table.
+      expect(screen.getAllByText(t(`assets.${key}`)).at(-1)).toBeVisible()
     }
     const row = screen.getByText('Acme Corp').closest('.grid') as HTMLElement
     for (const text of ['$10.00', '$12.50', '$1,000.00', '$1,250.00', '+$250.00', '+25.00%']) {

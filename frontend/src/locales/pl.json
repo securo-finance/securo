@@ -2600,8 +2600,8 @@
     "colInvested": "Zainwestowano",
     "colProceeds": "Przychód",
     "colResult": "Wynik",
-    "soldRealized": "Zrealizowano",
-    "soldTotalsTitle": "Zrealizowany wynik po średnim koszcie, zsumowany osobno dla każdej waluty bez przeliczania",
+    "paidOut": "Wypłacono",
+    "soldTotalsTitle": "Zrealizowany wynik po średnim koszcie wraz z wypłaconymi przychodami, przed opodatkowaniem, zsumowany osobno dla każdej waluty bez przeliczania",
     "addBuys": "dodaj zakupy",
     "ledgerTitle": "Transakcje",
     "noLedgerYet": "Brak transakcji dla tej pozycji.",
@@ -2814,9 +2814,9 @@
     "benchmarkNoResults": "Nie znaleziono pasujących benchmarków.",
     "changeBenchmark": "Zmień indeks",
     "performancePeriodReturn": "Stopa zwrotu brutto w okresie",
-    "performancePeriodReturnHelp": "Zmiana wartości w wybranym okresie, z pominięciem zakupów i sprzedaży. Pozycje kupione wcześniej zaczynają od swojej wartości w pierwszym dniu okresu, więc cena zapłacona przed nim nie jest liczona.",
+    "performancePeriodReturnHelp": "Zmiana wartości w wybranym okresie wraz z wypłaconymi przychodami, z pominięciem zakupów i sprzedaży. Pozycje kupione wcześniej zaczynają od swojej wartości w pierwszym dniu okresu, więc cena zapłacona przed nim nie jest liczona.",
     "performanceReturnOnCost": "Zwrot z kosztu zakupu",
-    "performanceReturnOnCostHelp": "Zysk w stosunku do zapłaconej ceny od pierwszego zakupu, tak jak na liście pozycji. Nie zależy od wybranego okresu i nie obejmuje dywidend.",
+    "performanceReturnOnCostHelp": "Zysk w stosunku do zapłaconej ceny od pierwszego zakupu, tak jak na liście pozycji. Nie zależy od wybranego okresu i obejmuje przychody zapisane przy każdej pozycji, przed opodatkowaniem.",
     "performanceReturnOnCostByHolding": "Według pozycji ({{total}})",
     "performanceValuationCoverage": "Wyceny są obserwowane od {{date}}. Wcześniejsze wartości portfela mogą być niekompletne.",
     "benchmarkReturn": "Stopa zwrotu indeksu",
@@ -2940,7 +2940,9 @@
     "priceHistorySearchFailed": "Wyszukiwanie nie powiodło się.",
     "priceHistoryResultAdjustedUnits": "Transakcje są w dzisiejszych jednostkach, skorygowanych o późniejszy podział, a ceny są zapisywane tak, jak notowano je każdego dnia. Wprowadź wcześniejsze transakcje w jednostkach ich dnia i zapisz podział, potem uzupełnij ponownie.",
     "priceHistoryResultTradesDisagree": "Nie można uzupełnić niczego przed {{date}}: ceny tego symbolu sprzed tej daty nie zgadzają się z transakcjami pozycji. Jeśli transakcje są poprawne, źródło prawdopodobnie skorygowało starsze ceny o zdarzenie, którego nie podaje jako podziału, na przykład emisję z prawem poboru.",
-    "performanceExcludesDividends": "Stopy zwrotu nie obejmują dywidend: rejestrowane są tylko zakupy, sprzedaże i podziały akcji."
+    "performanceIncludesIncome": "Stopy zwrotu obejmują dywidendy, odsetki i inne przychody zapisane przy Twoich pozycjach, przed opodatkowaniem.",
+    "performanceIncomeHint": "Przychody, które wypłaciła Ci pozycja, liczą się do jej stopy zwrotu. Gdy wypłacana jest dywidenda, cena zwykle spada o mniej więcej tę samą kwotę, więc jedno równoważy drugie i nie wygląda to na stratę. Liczą się w dniu bez prawa do dywidendy albo w dniu wypłaty, jeśli go nie podano. Zapisuj tylko przychody, które Ci wypłacono: jeśli zostały w pozycji, jej wartość już je pokazuje.",
+    "performanceBenchmarkIncomeHint": "Akcje i fundusze, z którymi porównujesz, też uwzględniają swoje dywidendy. Wiele indeksów je pomija, więc mogą wyglądać gorzej, niż było naprawdę."
   },
   "reports": {
     "cashScenario": {
@@ -5839,6 +5841,8 @@
   "assetIncome": {
     "sectionTitle": "Przychody",
     "received": "Otrzymano {{net}} netto ({{gross}} brutto)",
+    "yieldOnCost": "Stopa przychodu od kosztu {{value}}",
+    "yieldOnCostHelp": "Przychody z ostatnich 12 miesięcy, przed opodatkowaniem, jako procent tego, ile zapłacono za to, co nadal posiadasz.",
     "add": "Dodaj przychód",
     "sectionEmpty": "To dywidenda, odsetki lub kupon? Połącz je z pozycją, która je wypłaciła.",
     "transactionTitle": "Wypłata z inwestycji",

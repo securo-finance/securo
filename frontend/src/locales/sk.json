@@ -2625,8 +2625,8 @@
     "colInvested": "Investované",
     "colProceeds": "Tržby",
     "colResult": "Výsledok",
-    "soldRealized": "Realizované",
-    "soldTotalsTitle": "Realizovaný výsledok pri priemernej cene, spočítaný po menách bez prepočtu",
+    "paidOut": "Vyplatené",
+    "soldTotalsTitle": "Realizovaný výsledok pri priemernej cene plus vyplatené príjmy pred zdanením, spočítaný po menách bez prepočtu",
     "addBuys": "pridať nákupy",
     "ledgerTitle": "Transakcie",
     "noLedgerYet": "Táto pozícia zatiaľ nemá žiadne transakcie.",
@@ -2843,9 +2843,9 @@
     "benchmarkNoResults": "Nenašli sa žiadne zodpovedajúce benchmarky.",
     "changeBenchmark": "Zmeniť referenčný index",
     "performancePeriodReturn": "Hrubý výnos za obdobie",
-    "performancePeriodReturnHelp": "Zmena hodnoty vo zvolenom období očistená o nákupy a predaje. Skôr kúpené pozície začínajú svojou hodnotou v prvý deň obdobia, takže cena zaplatená pred ním sa nepočíta.",
+    "performancePeriodReturnHelp": "Zmena hodnoty vo zvolenom období vrátane vyplatených príjmov, očistená o nákupy a predaje. Skôr kúpené pozície začínajú svojou hodnotou v prvý deň obdobia, takže cena zaplatená pred ním sa nepočíta.",
     "performanceReturnOnCost": "Výnos z obstarávacej ceny",
-    "performanceReturnOnCostHelp": "Zisk voči zaplatenej cene od prvého nákupu, rovnako ako v zozname pozícií. Nezávisí od zvoleného obdobia a nezahŕňa dividendy.",
+    "performanceReturnOnCostHelp": "Zisk voči zaplatenej cene od prvého nákupu, rovnako ako v zozname pozícií. Nezávisí od zvoleného obdobia a zahŕňa príjmy zaznamenané pri každej pozícii, pred zdanením.",
     "performanceReturnOnCostByHolding": "Podľa pozície ({{total}})",
     "performanceValuationCoverage": "Ocenenia sa pozorujú od {{date}}. Skoršie hodnoty portfólia môžu byť neúplné.",
     "benchmarkReturn": "Výnos referenčného indexu",
@@ -2965,7 +2965,9 @@
     "priceHistorySearchFailed": "Vyhľadávanie zlyhalo.",
     "priceHistoryResultAdjustedUnits": "Obchody sú v dnešných jednotkách upravených o neskorší split, zatiaľ čo ceny sa ukladajú tak, ako boli kótované každý deň. Zadajte skoršie obchody v jednotkách ich dňa a zaznamenajte split, potom doplňte znova.",
     "priceHistoryResultTradesDisagree": "Nič pred {{date}} sa nedá doplniť: ceny tohto symbolu pred týmto dátumom nezodpovedajú transakciám pozície. Ak sú transakcie správne, zdroj pravdepodobne upravil staršie ceny o udalosť, ktorú neuvádza ako split, napríklad emisiu s predkupným právom.",
-    "performanceExcludesDividends": "Výnosy nezahŕňajú dividendy: zaznamenávajú sa len nákupy, predaje a štiepenia akcií."
+    "performanceIncludesIncome": "Výnosy zahŕňajú dividendy, úroky a ďalšie príjmy zaznamenané pri vašich pozíciách, pred zdanením.",
+    "performanceIncomeHint": "Príjmy, ktoré vám pozícia vyplatila, sa počítajú do jej výnosu. Keď sa vypláca dividenda, cena zvyčajne klesne približne o rovnakú sumu, takže sa oboje vyrovná a nevyzerá to ako strata. Počítajú sa k ex-dividendovému dňu alebo ku dňu výplaty, ak ste ho nevyplnili. Zaznamenávajte len príjmy, ktoré vám boli vyplatené: ak zostali v pozícii, jej hodnota ich už ukazuje.",
+    "performanceBenchmarkIncomeHint": "Akcie a fondy, s ktorými porovnávate, svoje dividendy tiež počítajú. Mnohé indexy ich vynechávajú, takže môžu vyzerať horšie, než ako sa im naozaj darilo."
   },
   "reports": {
     "cashScenario": {
@@ -5871,6 +5873,8 @@
   "assetIncome": {
     "sectionTitle": "Príjmy",
     "received": "Prijaté {{net}} čisté ({{gross}} hrubé)",
+    "yieldOnCost": "Výnos z obstarávacej ceny {{value}}",
+    "yieldOnCostHelp": "Príjmy prijaté za posledných 12 mesiacov, pred zdanením, ako percento toho, čo ste zaplatili za to, čo stále držíte.",
     "add": "Pridať príjem",
     "sectionEmpty": "Je to dividenda, úrok alebo kupón? Prepojte ho s pozíciou, ktorá ho vyplatila.",
     "transactionTitle": "Výplata z investície",

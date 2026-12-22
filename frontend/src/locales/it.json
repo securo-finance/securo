@@ -2509,8 +2509,8 @@
     "colInvested": "Investito",
     "colProceeds": "Ricavato",
     "colResult": "Risultato",
-    "soldRealized": "Realizzato",
-    "soldTotalsTitle": "Risultato realizzato a costo medio, sommato per valuta senza conversione",
+    "paidOut": "Pagato",
+    "soldTotalsTitle": "Risultato realizzato a costo medio più i proventi pagati, al lordo delle imposte, sommato per valuta senza conversione",
     "addBuys": "agg. acquisti",
     "ledgerTitle": "Movimenti",
     "noLedgerYet": "Ancora nessun movimento per questa posizione.",
@@ -2720,9 +2720,9 @@
     "benchmarkNoResults": "Nessun benchmark corrispondente trovato.",
     "changeBenchmark": "Cambia indice",
     "performancePeriodReturn": "Rendimento lordo nel periodo",
-    "performancePeriodReturnHelp": "La variazione di valore nel periodo selezionato, al netto di acquisti e vendite. Le posizioni acquistate prima partono dal loro valore al primo giorno del periodo, quindi il prezzo pagato prima non viene contato.",
+    "performancePeriodReturnHelp": "La variazione di valore nel periodo selezionato più i proventi pagati, al netto di acquisti e vendite. Le posizioni acquistate prima partono dal loro valore al primo giorno del periodo, quindi il prezzo pagato prima non viene contato.",
     "performanceReturnOnCost": "Rendimento sul costo",
-    "performanceReturnOnCostHelp": "Il guadagno rispetto a quanto pagato, dal primo acquisto, come nell'elenco delle posizioni. Non dipende dal periodo selezionato e non include i dividendi.",
+    "performanceReturnOnCostHelp": "Il guadagno rispetto a quanto pagato, dal primo acquisto, come nell'elenco delle posizioni. Non dipende dal periodo selezionato e include i proventi registrati su ogni posizione, al lordo delle imposte.",
     "performanceReturnOnCostByHolding": "Per posizione ({{total}})",
     "performanceValuationCoverage": "Le valutazioni sono osservate dal {{date}}. I valori precedenti del portafoglio potrebbero essere incompleti.",
     "benchmarkReturn": "Rendimento dell’indice",
@@ -2844,7 +2844,9 @@
     "priceHistorySearchFailed": "La ricerca non è riuscita.",
     "priceHistoryResultAdjustedUnits": "Le operazioni sono nelle unità di oggi, rettificate per un frazionamento successivo, mentre i prezzi sono conservati come quotati ogni giorno. Inserisci le operazioni precedenti nelle unità del loro giorno e registra il frazionamento, poi completa di nuovo.",
     "priceHistoryResultTradesDisagree": "Nulla prima del {{date}} può essere completato: i prezzi di questo simbolo prima di quella data non corrispondono alle operazioni della posizione. Se le operazioni sono corrette, la fonte ha probabilmente rettificato i prezzi più vecchi per un evento che non segnala come frazionamento, come un aumento di capitale in opzione.",
-    "performanceExcludesDividends": "I rendimenti non includono i dividendi: vengono registrati solo acquisti, vendite e frazionamenti."
+    "performanceIncludesIncome": "I rendimenti includono dividendi, interessi e altri proventi registrati sulle tue posizioni, al lordo delle imposte.",
+    "performanceIncomeHint": "I proventi che una posizione ti ha pagato contano nel suo rendimento. Quando viene pagato un dividendo, il prezzo di solito scende più o meno dello stesso importo, quindi i due si compensano invece di sembrare una perdita. Contano alla data di stacco, o alla data di pagamento se non l'hai indicata. Registra solo i proventi che ti sono stati pagati: se sono rimasti nella posizione, il suo valore li mostra già.",
+    "performanceBenchmarkIncomeHint": "Anche le azioni e i fondi con cui fai il confronto contano i loro dividendi. Molti indici li lasciano fuori, quindi possono sembrare peggiori di quanto siano stati."
   },
   "reports": {
     "cashScenario": {
@@ -5685,6 +5687,8 @@
   "assetIncome": {
     "sectionTitle": "Proventi",
     "received": "Ricevuti {{net}} netti ({{gross}} lordi)",
+    "yieldOnCost": "Rendimento sul costo {{value}}",
+    "yieldOnCostHelp": "Proventi ricevuti negli ultimi 12 mesi, al lordo delle imposte, in percentuale di quanto hai pagato per ciò che possiedi ancora.",
     "add": "Aggiungi provento",
     "sectionEmpty": "È un dividendo, un interesse o una cedola? Collegalo alla posizione che lo ha pagato.",
     "transactionTitle": "Provento da investimento",

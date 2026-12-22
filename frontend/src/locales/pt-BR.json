@@ -2509,8 +2509,8 @@
     "colInvested": "Investido",
     "colProceeds": "Recebido",
     "colResult": "Resultado",
-    "soldRealized": "Realizado",
-    "soldTotalsTitle": "Resultado realizado a preço médio, somado por moeda sem converter",
+    "paidOut": "Pago",
+    "soldTotalsTitle": "Resultado realizado a preço médio mais os proventos pagos, antes dos impostos, somado por moeda sem converter",
     "addBuys": "add compras",
     "ledgerTitle": "Lançamentos",
     "noLedgerYet": "Nenhum lançamento para este ativo ainda.",
@@ -2720,9 +2720,9 @@
     "benchmarkNoResults": "Nenhum benchmark correspondente encontrado.",
     "changeBenchmark": "Alterar índice",
     "performancePeriodReturn": "Rentabilidade bruta no período",
-    "performancePeriodReturnHelp": "A variação do valor dentro do período selecionado, descontadas compras e vendas. Ativos comprados antes partem do valor no primeiro dia do período, então o preço pago antes dele não entra na conta.",
+    "performancePeriodReturnHelp": "A variação do valor dentro do período selecionado mais os proventos pagos, descontadas compras e vendas. Ativos comprados antes partem do valor no primeiro dia do período, então o preço pago antes dele não entra na conta.",
     "performanceReturnOnCost": "Retorno sobre o custo",
-    "performanceReturnOnCostHelp": "Lucro sobre o valor pago, desde a primeira compra, como na lista de ativos. Não depende do período selecionado e não inclui dividendos.",
+    "performanceReturnOnCostHelp": "Lucro sobre o valor pago, desde a primeira compra, como na lista de ativos. Não depende do período selecionado e inclui os proventos registrados em cada ativo, antes dos impostos.",
     "performanceReturnOnCostByHolding": "Por ativo ({{total}})",
     "performanceValuationCoverage": "As avaliações começam em {{date}}. Os valores anteriores da carteira podem estar incompletos.",
     "benchmarkReturn": "Rentabilidade do índice",
@@ -2844,7 +2844,9 @@
     "priceHistorySearchFailed": "A busca falhou.",
     "priceHistoryResultAdjustedUnits": "As negociações estão nas unidades de hoje, ajustadas por um desdobramento posterior, e os preços são guardados como foram cotados em cada dia. Informe as negociações antigas nas unidades da época e registre o desdobramento, depois preencha de novo.",
     "priceHistoryResultTradesDisagree": "Nada antes de {{date}} pode ser preenchido: os preços deste símbolo antes dessa data não batem com as operações do ativo. Se as operações estiverem certas, a fonte provavelmente ajustou os preços antigos por um evento que não informa como desdobramento, como uma subscrição de ações.",
-    "performanceExcludesDividends": "Os retornos não incluem dividendos: só compras, vendas e desdobramentos são registrados."
+    "performanceIncludesIncome": "Os retornos incluem dividendos, juros e outros proventos registrados nos seus ativos, antes dos impostos.",
+    "performanceIncomeHint": "Os proventos que um ativo pagou a você contam como parte do retorno dele. Quando um dividendo é pago, o preço costuma cair mais ou menos o mesmo valor, então os dois se compensam em vez de parecer um prejuízo. Eles contam na data ex, ou na data do pagamento se você não preencheu a data ex. Registre só os proventos que foram pagos a você: se ficaram no ativo, o valor dele já mostra isso.",
+    "performanceBenchmarkIncomeHint": "As ações e os fundos que você compara também contam os dividendos deles. Muitos índices deixam os dividendos de fora, então podem parecer piores do que foram de verdade."
   },
   "reports": {
     "cashScenario": {
@@ -5685,6 +5687,8 @@
   "assetIncome": {
     "sectionTitle": "Proventos",
     "received": "Recebido {{net}} líquido ({{gross}} bruto)",
+    "yieldOnCost": "Rendimento sobre o custo {{value}}",
+    "yieldOnCostHelp": "Proventos recebidos nos últimos 12 meses, antes dos impostos, como porcentagem do que você pagou pelo que ainda tem.",
     "add": "Adicionar provento",
     "sectionEmpty": "É um dividendo, juros ou cupom? Vincule ao ativo que o pagou.",
     "transactionTitle": "Provento de investimento",
