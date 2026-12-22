@@ -49,8 +49,8 @@ celery_app.conf.beat_schedule = {
         "task": "app.tasks.asset_tasks.refresh_market_prices",
         # Once a day is enough for personal portfolio tracking — keeps us
         # well under Yahoo's unofficial per-IP caps and avoids the bot
-        # heuristics that trip on a chatty schedule. Task upserts today's
-        # AssetValue so history stays at one row per day per asset.
+        # heuristics that trip on a chatty schedule. Task upserts the
+        # AssetValue of the price's trading day, so history stays at one row per day per asset.
         "schedule": 60 * 60 * 24,
     },
     "sync-fx-rates-daily": {

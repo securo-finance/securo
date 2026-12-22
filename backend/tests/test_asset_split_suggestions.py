@@ -986,7 +986,7 @@ async def test_a_day_stored_under_the_ticker_it_had_is_still_corrected(
     asset = await _holding(session, test_user, test_workspace)
     await _store(session, asset, (-1, "497.92", "811.6096"))
     history = {"LYP5.DE": _closes("EUR", [(-2, "497.92"), (-1, "5.00")])}
-    await _refresh(session, DatedProvider({"LYP5.DE": LatestClose(D("5.00"), _day(-1))}, history=history))
+    await _refresh(session, DatedProvider({"LYP5.DE": LatestClose(D("5.00"), None)}, history=history))
     asset.ticker = "RENAMED.DE"
     await session.commit()
 
@@ -1090,15 +1090,17 @@ async def _trend(session: AsyncSession, asset: Asset, workspace: Workspace) -> d
 
 
 @pytest.mark.parametrize("by_hand", [False, True])
+@pytest.mark.parametrize("dated, split_day", [(True, 815.00), (False, 811.61)], ids=["dated", "undated"])
 async def test_a_day_stored_before_the_open_on_the_split_day_is_not_multiplied(
-    client: AsyncClient, session, auth_headers, test_user, test_workspace, by_hand
+    client: AsyncClient, session, auth_headers, test_user, test_workspace, by_hand, dated, split_day
 ):
-    """The split is yesterday's. Yesterday's refresh ran before the open and
-    stored the day before's close, 497.92, under it."""
+    """The split is yesterday's, and yesterday is stored at the day before's
+    close, 497.92. A close that says its day replaces it with yesterday's own
+    (ADR 0104); one that doesn't leaves it to be corrected with the split."""
     asset = await _holding(session, test_user, test_workspace)
     await _store(session, asset, (-2, "497.92", "811.6096"), (-1, "497.92", "811.6096"))
     history = {"LYP5.DE": _closes("EUR", [(-2, "497.92"), (-1, "5.00")])}
-    provider = DatedProvider({"LYP5.DE": LatestClose(D("5.00"), _day(-1))}, history=history)
+    provider = DatedProvider({"LYP5.DE": LatestClose(D("5.00"), _day(-1) if dated else None)}, history=history)
 
     await _refresh(session, provider)
 
@@ -1117,9 +1119,9 @@ async def test_a_day_stored_before_the_open_on_the_split_day_is_not_multiplied(
     assert response.status_code == 201, response.text
 
     trend = await _trend(session, asset, test_workspace)
-    # 1.63 x 497.92; 163 x 4.9792; 163 x 5.00.
+    # 1.63 x 497.92; 163 x 5.00, or 163 x 4.9792 when corrected; 163 x 5.00.
     assert trend[_day(-2)] == 811.61
-    assert trend[_day(-1)] == 811.61
+    assert trend[_day(-1)] == split_day
     assert trend[today()] == 815.00
 
 
@@ -1161,6 +1163,115 @@ async def test_a_split_listed_for_today_is_found_before_the_market_opens(
     assert (suggestion.date, suggestion.old_units, suggestion.new_units, suggestion.source) == (
         today(), 1, 10, "listed",
     )
+
+
+def _divided_close() -> LatestClose:
+    """Yesterday's 1208.88, already divided by the 10-for-1 the source lists for today."""
+    return LatestClose(D("120.888"), _day(-1), split_on=today())
+
+
+async def _nvda(session, user, workspace, **extra) -> Asset:
+    """10 units, with yesterday stored at its own close: 10 x 1208.88."""
+    asset = await _holding(
+        session, user, workspace, ticker="NVDA", currency="USD", units="10", cost="900", quoted="1208.88",
+        last_price_on=_day(-1), **extra,
+    )
+    await _store(session, asset, (-1, "1208.88", "12088.80"))
+    return asset
+
+
+@pytest.mark.parametrize("one_holding", [False, True])
+async def test_a_close_already_divided_by_todays_split_leaves_its_own_day_alone(
+    client: AsyncClient, session, auth_headers, test_user, test_workspace, one_holding
+):
+    asset = await _nvda(session, test_user, test_workspace)
+    history = {"NVDA": _closes("USD", [(-1, "1208.88")], [(0, "10")])}
+    quote = _quote("NVDA", 120.888, "USD").model_copy(update={"price_on": _day(-1), "split_on": today()})
+    provider = DatedProvider({} if one_holding else {"NVDA": _divided_close()}, history=history)
+    provider._quotes = {"NVDA": quote}
+
+    for _ in range(2):
+        # The second run before the open changes nothing.
+        if one_holding:
+            assert await asset_service.refresh_market_price_asset(session, asset, market_provider=provider)
+            await session.commit()
+        else:
+            await _refresh(session, provider)
+        trend = await _trend(session, asset, test_workspace)
+        # 10 x 1208.88, not 10 x 120.888; today waits for the split.
+        assert (trend[_day(-1)], trend[today()]) == (12088.80, 1208.88)
+
+    [suggestion] = await _suggestions(session, asset)
+    assert (suggestion.date, suggestion.new_units, suggestion.source) == (today(), 10, "listed")
+    response = await client.post(f"/api/assets/split-suggestions/{suggestion.id}/accept", headers=auth_headers)
+    assert response.status_code == 201, response.text
+    # 100 x 120.888, in the holding's own figure and in both days of its chart.
+    assert round(response.json()["current_value"], 2) == 12088.80
+    trend = await _trend(session, asset, test_workspace)
+    assert (trend[_day(-1)], trend[today()]) == (12088.80, 12088.80)
+    stored_today = await session.scalar(
+        select(AssetValue.amount).where(AssetValue.asset_id == asset.id, AssetValue.date == today())
+    )
+    assert round(stored_today, 2) == D("12088.80")
+
+
+async def test_a_divided_close_does_not_touch_the_past_of_a_holding_without_suggestions(
+    session, test_user, test_workspace
+):
+    """A holding with no trades is never suggested a split, and its closes are never looked up."""
+    asset = await _nvda(session, test_user, test_workspace, bought_days_ago=None)
+    asset.units = D("10")
+    await session.commit()
+    provider = DatedProvider({"NVDA": _divided_close()})
+
+    await _refresh(session, provider)
+
+    prices = dict(
+        (await session.execute(select(AssetValue.date, AssetValue.price).where(AssetValue.asset_id == asset.id)))
+        .tuples().all()
+    )
+    assert prices == {_day(-1): D("1208.88"), today(): D("120.888")}
+
+
+async def test_a_recorded_split_still_waits_for_its_own_days_close(session, test_user, test_workspace):
+    """The source says the close is divided, and may be wrong: with the split
+    in the ledger, a mistake would be worth ten times too much."""
+    asset = await _nvda(session, test_user, test_workspace)
+    session.add(
+        AssetTransaction(
+            asset_id=asset.id, workspace_id=test_workspace.id, kind="split", quantity=D(0), price=D(0), fee=D(0),
+            date=today(), old_units=1, new_units=10, source="manual", created_at=datetime.now(timezone.utc),
+        )
+    )
+    await session.commit()
+
+    assert (await _refresh(session, DatedProvider({"NVDA": _divided_close()})))["skipped"] == 1
+
+
+@pytest.mark.parametrize("one_holding", [False, True])
+async def test_an_older_close_is_neither_stored_nor_looked_into(
+    session, test_user, test_workspace, one_holding
+):
+    """The source drops a day it had given: going back to 1208.88 is no reverse split."""
+    asset = await _holding(
+        session, test_user, test_workspace, ticker="NVDA", currency="USD", units="100", quoted="120.888",
+        last_price_on=_day(-1),
+    )
+    provider = DatedProvider(
+        {"NVDA": LatestClose(D("1208.88"), _day(-2))}, history={"NVDA": _closes("USD", [(-2, "1208.88")])}
+    )
+
+    if one_holding:
+        quote = _quote("NVDA", 1208.88, "USD").model_copy(update={"price_on": _day(-2)})
+        provider._quotes = {"NVDA": quote}
+        assert await asset_service.refresh_market_price_asset(session, asset, market_provider=provider)
+        await session.commit()
+    else:
+        assert (await _refresh(session, provider))["skipped"] == 1
+
+    assert asset.last_price == D("120.888")
+    assert provider.history_calls == []
+    assert await _suggestions(session, asset) == []
 
 
 async def test_an_exchange_a_day_ahead_gets_its_split_dated_today(session, test_user, test_workspace):
@@ -1282,7 +1393,7 @@ async def test_taking_the_split_back_restores_the_prices_and_the_suggestion(
     asset = await _holding(session, test_user, test_workspace)
     await _store(session, asset, (-2, "497.92", "811.6096"), (-1, "497.92", "811.6096"))
     history = {"LYP5.DE": _closes("EUR", [(-2, "497.92"), (-1, "5.00")])}
-    provider = DatedProvider({"LYP5.DE": LatestClose(D("5.00"), _day(-1))}, history=history)
+    provider = DatedProvider({"LYP5.DE": LatestClose(D("5.00"), None)}, history=history)
     await _refresh(session, provider)
     [suggestion] = await _suggestions(session, asset)
     before = await _trend(session, asset, test_workspace)
@@ -1395,11 +1506,12 @@ async def test_a_price_written_again_since_the_split_is_kept_when_it_is_taken_ba
 
 
 async def _before_the_open(client, session, auth_headers, user, workspace) -> tuple[Asset, uuid.UUID]:
-    """The split is yesterday's, confirmed, and yesterday's row held 497.92."""
+    """The split is yesterday's, confirmed, and yesterday's row held 497.92,
+    which a price with no day of its own left there."""
     asset = await _holding(session, user, workspace)
     await _store(session, asset, (-2, "497.92", "811.6096"), (-1, "497.92", "811.6096"))
     history = {"LYP5.DE": _closes("EUR", [(-2, "497.92"), (-1, "5.00")])}
-    await _refresh(session, DatedProvider({"LYP5.DE": LatestClose(D("5.00"), _day(-1))}, history=history))
+    await _refresh(session, DatedProvider({"LYP5.DE": LatestClose(D("5.00"), None)}, history=history))
     [suggestion] = await _suggestions(session, asset)
     response = await client.post(f"/api/assets/split-suggestions/{suggestion.id}/accept", headers=auth_headers)
     assert response.status_code == 201, response.text

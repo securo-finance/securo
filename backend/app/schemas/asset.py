@@ -312,10 +312,20 @@ class MarketSymbolQuote(BaseModel):
     exchange: Optional[str] = None
     currency: str
     price: float
+    # The trading day the price is from, None when the provider can't say.
+    # For the server's own use: it dates the stored value.
+    price_on: Optional[_date] = Field(default=None, exclude=True)
+    # The day of a split after it that the price is already divided by.
+    split_on: Optional[_date] = Field(default=None, exclude=True)
     quote_type: Optional[str] = None  # EQUITY, ETF, CRYPTOCURRENCY, MUTUALFUND, ...
     # Fully-formed logo URL if the provider can derive one. Caller stores
     # this verbatim on the asset; no further processing required.
     logo_url: Optional[str] = None
+
+    @property
+    def units_on(self) -> Optional[_date]:
+        """The day whose units the price is quoted in, as `LatestClose.units_on`."""
+        return self.split_on or self.price_on
 
 
 class AssetPriceRefreshResult(BaseModel):
