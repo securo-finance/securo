@@ -46,7 +46,7 @@ import { useCollectionFilter } from '@/contexts/collection-filter-context'
 import type { ReportResponse, CategoryTrendItem } from '@/types'
 import { formatCompactCurrency, formatCurrency, formatOutflow, formatPercent, ltrAmount } from '@/lib/format'
 import { cashFlowBar, cashFlowTopSeries } from '@/lib/cash-flow-bars'
-import { localDateString, todayInTimezone } from '@/lib/date-utils'
+import { formatShortMonth, localDateString, todayInTimezone } from '@/lib/date-utils'
 import { monthLabel } from '@/lib/month-utils'
 import { clampPeriodWindow, explicitWindow, periodWindow, windowMonths, type PeriodPreset } from '@/lib/report-period'
 import { useEffectiveTimezone } from '@/hooks/use-timezone'
@@ -73,13 +73,6 @@ const SERIES_COLORS: Record<string, string> = {
   projectedExpenses: 'color-mix(in srgb, var(--chart-expense), white 30%)',
   netIncome: 'var(--chart-1)',
 }
-
-/** "Apr 2026" from a YYYY-MM-DD date, in the date locale. */
-function formatShortMonth(isoDate: string, locale: string) {
-  const [y, m] = isoDate.split('-').map(Number)
-  return new Date(y, m - 1, 1).toLocaleDateString(locale, { month: 'short', year: 'numeric' })
-}
-
 
 
 // `days` (when set) asks for an exact rolling window ending today rather than
