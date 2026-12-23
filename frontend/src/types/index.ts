@@ -3404,6 +3404,20 @@ export interface LoanBalanceAdjustment {
   transaction_id: string | null
 }
 
+/** A manual account's real balance today; on a card, the amount owed. */
+export interface AccountBalanceUpdate {
+  balance: number
+  description: string
+  exclude_from_pnl?: boolean
+}
+
+/** What the backend recorded: the signed change of the balance, 0 when it already matched. */
+export interface AccountBalanceAdjustment {
+  adjustment: number
+  current_balance: number
+  transaction_id: string | null
+}
+
 /** A loan's payment schedule, computed by the backend from its contract terms. */
 export interface LoanSchedule {
   account_id: string
