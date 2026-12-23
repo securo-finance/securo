@@ -727,11 +727,11 @@ async def test_buy_by_ticker_onto_a_synced_holding_keeps_its_units(
 
     r = await _buy_vale(client, auth_headers)
 
-    assert r.status_code in (200, 201), r.text
+    assert r.status_code == 201, r.text
     assert r.json()["id"] == str(synced.id)
     await session.refresh(synced)
     assert synced.units == Decimal("100")
-    assert synced.average_price is not None
+    assert synced.average_price == Decimal("60")
 
 
 class _QuoteAnyTicker:
@@ -758,7 +758,7 @@ async def test_buy_by_ticker_skips_an_archived_hand_kept_holding_next_to_a_synce
 
     r = await _buy_vale(client, auth_headers)
 
-    assert r.status_code in (200, 201), r.text
+    assert r.status_code == 201, r.text
     assert r.json()["id"] == str(synced.id)
     for asset, units in ((archived, "7"), (synced, "100")):
         await session.refresh(asset)

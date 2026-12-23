@@ -218,11 +218,33 @@ def _provider_value_date(
         return None
 
 
+#: Ledger sources whose rows the user owns; any other is a bank connection's.
+USER_TRADE_SOURCES = frozenset({"manual", "import"})
+
+
+async def _assets_with_provider_trades(
+    session: AsyncSession, asset_ids: list[uuid.UUID]
+) -> set[uuid.UUID]:
+    """The assets whose ledger holds a trade a bank connection reported."""
+    if not asset_ids:
+        return set()
+    found = await session.scalars(
+        select(AssetTransaction.asset_id)
+        .where(
+            AssetTransaction.asset_id.in_(asset_ids),
+            AssetTransaction.source.notin_(USER_TRADE_SOURCES),
+        )
+        .distinct()
+    )
+    return set(found)
+
+
 def _asset_to_read(
     asset: Asset,
     latest_value: Optional[AssetValue],
     value_count: int,
     transaction_count: int = 0,
+    has_provider_trades: bool = False,
 ) -> AssetRead:
     """Convert an Asset model + computed fields to AssetRead schema."""
     current_value = _compute_current_value(asset, latest_value)
@@ -279,6 +301,7 @@ def _asset_to_read(
         total_invested=total_invested,
         realized_gain=float(asset.realized_gain) if asset.realized_gain is not None else None,
         transaction_count=transaction_count,
+        has_provider_trades=has_provider_trades,
     )
 
 
@@ -1004,11 +1027,15 @@ async def get_assets(
     assets = list(result.scalars().all())
 
     tx_counts = await _get_transaction_counts(session, workspace_id)
+    with_provider_trades = await _assets_with_provider_trades(session, [a.id for a in assets])
     reads = []
     for asset in assets:
         latest = await _get_latest_value(session, asset.id)
         count = await _get_value_count(session, asset.id)
-        reads.append(_asset_to_read(asset, latest, count, tx_counts.get(asset.id, 0)))
+        reads.append(_asset_to_read(
+            asset, latest, count, tx_counts.get(asset.id, 0),
+            has_provider_trades=asset.id in with_provider_trades,
+        ))
     await _fill_sale_results(session, workspace_id, assets, reads)
     return reads
 
@@ -1174,7 +1201,10 @@ async def get_asset(
         .select_from(AssetTransaction)
         .where(AssetTransaction.asset_id == asset.id)
     )
-    read = _asset_to_read(asset, latest, count, tx_count or 0)
+    read = _asset_to_read(
+        asset, latest, count, tx_count or 0,
+        has_provider_trades=bool(await _assets_with_provider_trades(session, [asset.id])),
+    )
     await _fill_sale_results(session, workspace_id, [asset], [read])
     return read
 
@@ -1381,7 +1411,10 @@ async def create_asset(
     tx_count = await session.scalar(
         select(func.count()).select_from(AssetTransaction).where(AssetTransaction.asset_id == asset.id)
     )
-    return _asset_to_read(asset, latest, count, tx_count or 0)
+    return _asset_to_read(
+        asset, latest, count, tx_count or 0,
+        has_provider_trades=bool(await _assets_with_provider_trades(session, [asset.id])),
+    )
 
 
 # Fields a ledger-backed holding derives from its transactions (see
@@ -1736,7 +1769,10 @@ async def update_asset(
     await session.refresh(asset)
     latest = await _get_latest_value(session, asset.id)
     count = await _get_value_count(session, asset.id)
-    return _asset_to_read(asset, latest, count, tx_count)
+    return _asset_to_read(
+        asset, latest, count, tx_count,
+        has_provider_trades=bool(await _assets_with_provider_trades(session, [asset.id])),
+    )
 
 
 async def delete_asset(
@@ -2078,7 +2114,10 @@ async def backfill_asset_purchase_history(
     await session.refresh(asset)
     latest = await _get_latest_value(session, asset.id)
     count = await _get_value_count(session, asset.id)
-    return _asset_to_read(asset, latest, count, tx_count), inserted_count
+    return _asset_to_read(
+        asset, latest, count, tx_count,
+        has_provider_trades=bool(await _assets_with_provider_trades(session, [asset.id])),
+    ), inserted_count
 
 
 async def delete_asset_value(

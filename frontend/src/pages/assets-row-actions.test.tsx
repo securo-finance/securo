@@ -420,6 +420,40 @@ describe('Holding row actions menu', () => {
     expect(within(dialog).queryByRole('button', { name: t('assets.txSplit') })).toBeNull()
   })
 
+  it('leaves manual buys out for a bank-synced holding with no reported units', async () => {
+    api.assets.list.mockResolvedValue([asset({ name: 'Petrobras PN', ticker: 'PETR4.SA', source: 'pluggy', connection_id: 'conn-1', units: null })])
+    renderWithProviders(<AssetsPage />)
+    await screen.findByText('Petrobras PN')
+
+    openMenu('PETR4.SA')
+
+    await screen.findByRole('menu')
+    expect(menuNames()).not.toContain(t('assets.addTransaction'))
+  })
+
+  it('leaves manual buys out for a bank-synced holding whose trades come from the connection', async () => {
+    api.assets.list.mockResolvedValue([asset({ name: 'Petrobras PN', ticker: 'PETR4.SA', source: 'pluggy', connection_id: 'conn-1', has_provider_trades: true })])
+    renderWithProviders(<AssetsPage />)
+    await screen.findByText('Petrobras PN')
+
+    openMenu('PETR4.SA')
+
+    await screen.findByRole('menu')
+    expect(menuNames()).not.toContain(t('assets.addTransaction'))
+  })
+
+  it('offers + add buys on a bank-synced holding without a cost, with no warning badge', async () => {
+    api.assets.list.mockResolvedValue([asset({
+      name: 'Petrobras PN', ticker: 'PETR4.SA', source: 'pluggy', connection_id: 'conn-1',
+      average_price: null, total_invested: null, purchase_price: null, transaction_count: 0,
+    })])
+    renderWithProviders(<AssetsPage />)
+    await screen.findByText('Petrobras PN')
+
+    expect(screen.getByRole('button', { name: `+ ${t('assets.addBuys')}` })).toBeVisible()
+    expect(screen.queryByText(t('assets.noPriceBadge'))).toBeNull()
+  })
+
   it('opens the ticker dialog from Link ticker', async () => {
     api.assets.list.mockResolvedValue([asset({ ...MANUAL, type: 'fund', name: 'Some FII', source: 'pluggy', connection_id: 'conn-1' })])
     renderWithProviders(<AssetsPage />)

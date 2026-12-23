@@ -324,6 +324,12 @@ const SHOW_SOLD_KEY = 'securo:assets:showSold'
 // frontend (issue #315) — rather than a cryptic "Error".
 // A trade a connected bank reported. Its sync rewrites it from the bank's
 // data, so editing or deleting it here would be silently undone.
+// A synced holding takes trades typed by hand only while the connection
+// reports its units and none of its trades (#2683).
+function takesHandTrades(asset: Asset): boolean {
+  return asset.connection_id == null || (!!asset.units && !asset.has_provider_trades)
+}
+
 function isSyncedTransaction(tx: AssetTransaction, holding: Asset | undefined): boolean {
   return tx.source !== 'manual' && tx.source !== 'import' && (holding === undefined || holding.connection_id != null)
 }
@@ -1610,8 +1616,9 @@ export default function AssetsPage() {
     }
     if (isMarketPriced) {
       // On a bank-synced holding the trades typed here set its cost; the
-      // connection keeps its units, so it needs some reported (#2683).
-      if (!isConnectionSynced || !!asset.units) {
+      // connection keeps its units, so it needs some reported, and none of
+      // its trades may come from the connection (#2683).
+      if (takesHandTrades(asset)) {
         actions.push({ key: 'add-transaction', label: t('assets.addTransaction'), icon: Plus, onSelect: () => openAddTransaction(asset.id) })
       }
       if (asset.ticker && !asset.is_sold) {
@@ -1695,8 +1702,7 @@ export default function AssetsPage() {
     const pctOfPortfolio = asset.is_sold || asset.is_archived ? null : getPortfolioShare(asset, portfolioTotalPrimary, userCurrency)
     // A synced holding's trades may still be on their way from the
     // connection, so it gets no warning, only the way to type its buys.
-    const takesHandTrades = !isConnectionSynced || !!asset.units
-    const canAddBuys = isMarketPriced && !hasCost && !asset.is_sold && takesHandTrades
+    const canAddBuys = isMarketPriced && !hasCost && !asset.is_sold && takesHandTrades(asset)
     const needsBuys = canAddBuys && !isConnectionSynced
     const needsExchangeRate = exchangeRatesNeedSetup && needsConversion(asset, userCurrency)
     // The API only fills the date while the provider's own figure is on
@@ -1948,7 +1954,7 @@ export default function AssetsPage() {
                 locale={locale}
                 dateLocale={dateLocale}
                 mask={mask}
-                canWrite={canWrite && takesHandTrades}
+                canWrite={canWrite && takesHandTrades(asset)}
                 onAdd={() => openAddTransaction(asset.id)}
                 onChanged={refetchAssetViews}
               />

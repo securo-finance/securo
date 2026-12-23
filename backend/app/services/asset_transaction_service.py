@@ -251,7 +251,7 @@ async def _load_txs(
 # Sources whose rows the user owns. Any other source is a connected
 # provider: its sync rewrites those rows from what the provider reports, so
 # an edit there would be silently undone.
-_USER_SOURCES = frozenset({"manual", "import"})
+_USER_SOURCES = asset_service.USER_TRADE_SOURCES
 
 
 def _raise_if_provider_trade(tx: AssetTransaction, asset: Asset) -> None:
@@ -314,17 +314,36 @@ def split_not_allowed(asset: Asset) -> bool:
     return asset.valuation_method != "market_price" or asset.connection_id is not None
 
 
-def _raise_if_synced_without_units(asset: Asset) -> None:
+def _raise_if_synced_takes_no_hand_trades(
+    asset: Asset, ledger: list[AssetTransaction]
+) -> None:
     """Trades typed on a synced holding set its cost while the replay keeps
-    the units its provider reports (#2683). With no units reported there is
-    nothing to keep, and the typed trades would make up a position the bank
-    does not hold."""
-    if asset.connection_id is not None and not asset.units:
+    the units its provider reports (#2683), which only holds for a
+    market-priced holding whose trades are all the user's.
+
+    - A holding the connection values keeps taking the provider's trades on
+      every sync, so typed ones would be added to them.
+    - With no units reported there is nothing to keep, and the typed trades
+      would make up a position the bank does not hold.
+    - Next to trades the provider reported, typed ones would count the same
+      purchase twice, and the sync would stop mirroring the provider's
+      trades, as for a holding the user took over.
+    """
+    if asset.connection_id is None:
+        return
+    reason = None
+    if asset.valuation_method != "market_price":
+        reason = "values it"
+    elif not asset.units:
+        reason = "reports no units for it"
+    elif any(tx.source not in _USER_SOURCES for tx in ledger):
+        reason = "reports its trades"
+    if reason is not None:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=(
-                "This holding is synced from a bank connection that reports no units "
-                "for it, so its trades can't be added or edited by hand."
+                f"This holding is synced from a bank connection that {reason}, "
+                "so its trades can't be added or edited by hand."
             ),
         )
 
@@ -673,8 +692,6 @@ async def add_transaction(
     if is_split:
         _raise_if_split_not_allowed(asset)
         _raise_if_split_in_future(data.date)
-    else:
-        _raise_if_synced_without_units(asset)
     new_tx = AssetTransaction(
         asset_id=asset.id,
         workspace_id=workspace_id,
@@ -692,6 +709,8 @@ async def add_transaction(
     ledger = await _load_txs(session, asset.id)
     if is_split:
         _raise_if_nothing_held_before(ledger, data.date)
+    else:
+        _raise_if_synced_takes_no_hand_trades(asset, ledger)
     if data.kind in ("sell", "split"):
         # A reverse split can leave a later sell short of units, like a sell can.
         _raise_if_oversell(ledger + [new_tx])
@@ -736,8 +755,6 @@ async def update_transaction(
         return None
     _raise_if_provider_trade(tx, asset)
     fields = data.model_dump(exclude_unset=True)
-    if fields.keys() - {"notes"}:
-        _raise_if_synced_without_units(asset)
     kind = fields.get("kind", tx.kind)
     if fields.get("quantity") is not None and kind != "split":
         # The checks below and the row that is written have to hold the same
@@ -773,6 +790,8 @@ async def update_transaction(
     )
 
     others = [t for t in await _load_txs(session, tx.asset_id, refresh=True) if t.id != tx.id]
+    if fields.keys() - {"notes"}:
+        _raise_if_synced_takes_no_hand_trades(asset, others)
     if kind == "split":
         _raise_if_split_in_future(edited.date)
         _raise_if_nothing_held_before(others, edited.date)
@@ -841,8 +860,9 @@ def _holding_to_buy_into(matches: list[Asset], ticker: str) -> Optional[Asset]:
     A wallet can hold the same ticker twice, e.g. one typed by hand next to
     one a bank connection syncs. The buy goes to the hand-kept one; with no
     hand-kept one, a synced match takes it, as a file import does, and keeps
-    the units its provider reports. Two hand-kept ones leave no right answer,
-    so the person records the buy on the holding they mean.
+    the units its provider reports. Two hand-kept ones, or two synced ones
+    and none kept by hand, leave no right answer, so the person records the
+    buy on the holding they mean.
     """
     manual = [asset for asset in matches if asset.connection_id is None]
     if len(manual) > 1:
@@ -855,10 +875,15 @@ def _holding_to_buy_into(matches: list[Asset], ticker: str) -> Optional[Asset]:
         )
     if manual:
         return manual[0]
-    if matches:
-        _raise_if_synced_without_units(matches[0])
-        return matches[0]
-    return None
+    if len(matches) > 1:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                f"This wallet has {len(matches)} synced holdings of {ticker}. "
+                "Record the buy on the holding itself."
+            ),
+        )
+    return matches[0] if matches else None
 
 
 async def buy_into_holding(
@@ -894,6 +919,8 @@ async def buy_into_holding(
     )
     asset = _holding_to_buy_into(list(result.scalars().all()), ticker)
     ledger = [] if asset is None else await _load_txs(session, asset.id)
+    if asset is not None:
+        _raise_if_synced_takes_no_hand_trades(asset, ledger)
 
     if asset is None:
         provider = market_provider or get_market_price_provider()
