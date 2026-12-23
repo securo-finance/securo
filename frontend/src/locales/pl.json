@@ -2724,6 +2724,7 @@
     "synced": "Zsynchronizowane",
     "syncedFrom": "Zsynchronizowane z {{source}}",
     "syncedReadOnly": "Zsynchronizowanymi aktywami zarządza połączenie",
+    "syncedTradesSetCost": "Połączenie zachowuje liczbę jednostek tej pozycji. Wpisane tu zakupy i sprzedaże ustalają tylko jej koszt i zwrot.",
     "linkTicker": "Powiąż ticker",
     "linkTickerTitle": "Powiąż ticker rynkowy",
     "linkTickerHint": "Połączenie nadal dostarcza liczbę jednostek. Ticker dodaje cenę rynkową, logo i codzienną aktualizację ceny, a kolejne synchronizacje go zachowują.",

@@ -2621,6 +2621,7 @@
     "synced": "Szinkronizálva",
     "syncedFrom": "Szinkronizálva innen: {{source}}",
     "syncedReadOnly": "A szinkronizált eszközöket a kapcsolat kezeli",
+    "syncedTradesSetCost": "A kapcsolat megtartja ennek a pozíciónak a darabszámát. Az itt rögzített vételek és eladások csak a költségét és a hozamát határozzák meg.",
     "linkTicker": "Ticker összekapcsolása",
     "linkTickerTitle": "Tőzsdei ticker összekapcsolása",
     "linkTickerHint": "A darabszámot továbbra is a kapcsolat adja. A ticker hozza a piaci árat, a logót és a napi árfrissítést, és a későbbi szinkronizálások megtartják.",

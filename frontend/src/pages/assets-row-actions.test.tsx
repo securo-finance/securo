@@ -391,9 +391,9 @@ describe('Holding row actions menu', () => {
     fireEvent.contextMenu(row)
     expect(screen.queryByRole('menu')).not.toBeInTheDocument()
   })
-  it('offers a ticker link instead of manual buys for a bank-synced holding', async () => {
+  it('offers a ticker link and manual buys for a bank-synced holding', async () => {
     // A Pluggy B3 position priced by its ticker: the connection still owns
-    // the units, so buys and sells can't be recorded by hand.
+    // the units, and buys typed by hand give it a cost (#2683).
     api.assets.list.mockResolvedValue([asset({ name: 'Petrobras PN', ticker: 'PETR4.SA', source: 'pluggy', connection_id: 'conn-1' })])
     renderWithProviders(<AssetsPage />)
     await screen.findByText('Petrobras PN')
@@ -402,9 +402,22 @@ describe('Holding row actions menu', () => {
 
     await screen.findByRole('menu')
     expect(menuNames()).toEqual([
-      expect.stringContaining(t('common.edit')), t('assets.renameHolding'), t('assets.linkTicker'), t('assets.refreshPrice'),
-      t('assets.moveToWallet'), t('common.delete'),
+      expect.stringContaining(t('common.edit')), t('assets.renameHolding'), t('assets.linkTicker'),
+      t('assets.addTransaction'), t('assets.refreshPrice'), t('assets.moveToWallet'), t('common.delete'),
     ])
+  })
+
+  it('says in the trade dialog that a synced holding keeps its units', async () => {
+    api.assets.list.mockResolvedValue([asset({ name: 'Petrobras PN', ticker: 'PETR4.SA', source: 'pluggy', connection_id: 'conn-1' })])
+    renderWithProviders(<AssetsPage />)
+    await screen.findByText('Petrobras PN')
+
+    openMenu('PETR4.SA')
+    fireEvent.click(await screen.findByRole('menuitem', { name: t('assets.addTransaction') }))
+
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText(t('assets.syncedTradesSetCost'))).toBeVisible()
+    expect(within(dialog).queryByRole('button', { name: t('assets.txSplit') })).toBeNull()
   })
 
   it('opens the ticker dialog from Link ticker', async () => {

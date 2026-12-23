@@ -2620,6 +2620,7 @@
     "synced": "Synchronisiert",
     "syncedFrom": "Synchronisiert aus {{source}}",
     "syncedReadOnly": "Synchronisierte Vermögenswerte werden über die Verbindung verwaltet",
+    "syncedTradesSetCost": "Die Verbindung behält die Stückzahl dieser Position. Hier erfasste Käufe und Verkäufe bestimmen nur ihre Kosten und Rendite.",
     "linkTicker": "Ticker verknüpfen",
     "linkTickerTitle": "Börsenticker verknüpfen",
     "linkTickerHint": "Die Verbindung liefert weiterhin die Stückzahl. Der Ticker liefert Marktpreis, Logo und tägliche Kursaktualisierung, und spätere Synchronisierungen behalten ihn bei.",

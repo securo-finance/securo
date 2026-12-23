@@ -314,15 +314,17 @@ def split_not_allowed(asset: Asset) -> bool:
     return asset.valuation_method != "market_price" or asset.connection_id is not None
 
 
-def _raise_if_synced(asset: Asset) -> None:
-    """A synced holding's position is its provider's: a trade typed here would
-    replace it with whatever this ledger adds up to."""
-    if asset.connection_id is not None:
+def _raise_if_synced_without_units(asset: Asset) -> None:
+    """Trades typed on a synced holding set its cost while the replay keeps
+    the units its provider reports (#2683). With no units reported there is
+    nothing to keep, and the typed trades would make up a position the bank
+    does not hold."""
+    if asset.connection_id is not None and not asset.units:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=(
-                "This holding is synced from a bank connection, "
-                "so its trades can't be added or edited by hand."
+                "This holding is synced from a bank connection that reports no units "
+                "for it, so its trades can't be added or edited by hand."
             ),
         )
 
@@ -666,11 +668,13 @@ async def add_transaction(
         data.kind, quantity, data.price,
         fee=data.fee, old_units=data.old_units, new_units=data.new_units,
     )
+    # A buy or sell typed here on a synced holding only sets its cost: the
+    # replay keeps the units the provider reports (#1874).
     if is_split:
         _raise_if_split_not_allowed(asset)
         _raise_if_split_in_future(data.date)
     else:
-        _raise_if_synced(asset)
+        _raise_if_synced_without_units(asset)
     new_tx = AssetTransaction(
         asset_id=asset.id,
         workspace_id=workspace_id,
@@ -733,7 +737,7 @@ async def update_transaction(
     _raise_if_provider_trade(tx, asset)
     fields = data.model_dump(exclude_unset=True)
     if fields.keys() - {"notes"}:
-        _raise_if_synced(asset)
+        _raise_if_synced_without_units(asset)
     kind = fields.get("kind", tx.kind)
     if fields.get("quantity") is not None and kind != "split":
         # The checks below and the row that is written have to hold the same
@@ -835,10 +839,10 @@ def _holding_to_buy_into(matches: list[Asset], ticker: str) -> Optional[Asset]:
     """The holding a buy by ticker consolidates onto, or None for a new one.
 
     A wallet can hold the same ticker twice, e.g. one typed by hand next to
-    one a bank connection syncs. The buy goes to the hand-kept one and never
-    to a synced one; with no hand-kept one, a synced match is refused as
-    before. Two hand-kept ones leave no right answer, so the person records
-    the buy on the holding they mean.
+    one a bank connection syncs. The buy goes to the hand-kept one; with no
+    hand-kept one, a synced match takes it, as a file import does, and keeps
+    the units its provider reports. Two hand-kept ones leave no right answer,
+    so the person records the buy on the holding they mean.
     """
     manual = [asset for asset in matches if asset.connection_id is None]
     if len(manual) > 1:
@@ -852,7 +856,8 @@ def _holding_to_buy_into(matches: list[Asset], ticker: str) -> Optional[Asset]:
     if manual:
         return manual[0]
     if matches:
-        _raise_if_synced(matches[0])
+        _raise_if_synced_without_units(matches[0])
+        return matches[0]
     return None
 
 

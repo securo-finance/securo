@@ -561,8 +561,8 @@ async def _existing_holdings(
     holding is put away and never matched; next to a synced twin the hand-kept
     holding takes the rows; two hand-kept ones leave no right answer, so their
     ticker is returned apart and its rows are refused rather than opening a
-    third. Unlike the buy, a synced holding alone still takes the rows, which
-    keeps its units (#1874).
+    third. As for the buy, a synced holding alone takes the rows, which keeps
+    its units (#1874, #2683).
     """
     if not tickers:
         return {}, set()

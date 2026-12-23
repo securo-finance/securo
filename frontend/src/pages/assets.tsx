@@ -1609,8 +1609,9 @@ export default function AssetsPage() {
       actions.push({ key: 'link-ticker', label: t('assets.linkTicker'), icon: Link2, onSelect: () => setLinkingAsset(asset) })
     }
     if (isMarketPriced) {
-      // A bank-synced holding takes its buys and sells from the connection.
-      if (!isConnectionSynced) {
+      // On a bank-synced holding the trades typed here set its cost; the
+      // connection keeps its units, so it needs some reported (#2683).
+      if (!isConnectionSynced || !!asset.units) {
         actions.push({ key: 'add-transaction', label: t('assets.addTransaction'), icon: Plus, onSelect: () => openAddTransaction(asset.id) })
       }
       if (asset.ticker && !asset.is_sold) {
@@ -1692,7 +1693,11 @@ export default function AssetsPage() {
     // Archived holdings sit outside the portfolio total, so a share of it
     // would be meaningless (issue #1046).
     const pctOfPortfolio = asset.is_sold || asset.is_archived ? null : getPortfolioShare(asset, portfolioTotalPrimary, userCurrency)
-    const needsBuys = isMarketPriced && !hasCost && !asset.is_sold && !isConnectionSynced
+    // A synced holding's trades may still be on their way from the
+    // connection, so it gets no warning, only the way to type its buys.
+    const takesHandTrades = !isConnectionSynced || !!asset.units
+    const canAddBuys = isMarketPriced && !hasCost && !asset.is_sold && takesHandTrades
+    const needsBuys = canAddBuys && !isConnectionSynced
     const needsExchangeRate = exchangeRatesNeedSetup && needsConversion(asset, userCurrency)
     // The API only fills the date while the provider's own figure is on
     // screen, so the row just asks how old it is.
@@ -1812,7 +1817,7 @@ export default function AssetsPage() {
           {/* Preço Médio */}
           <div className="text-end tabular-nums">
             {asset.average_price != null ? mask(formatCurrency(asset.average_price, asset.currency, locale)) : (
-              needsBuys && canWrite ? (
+              canAddBuys && canWrite ? (
                 <button
                   onClick={(e) => { e.stopPropagation(); openAddTransaction(asset.id) }}
                   className="text-[11px] font-medium text-primary hover:underline"
@@ -1943,7 +1948,7 @@ export default function AssetsPage() {
                 locale={locale}
                 dateLocale={dateLocale}
                 mask={mask}
-                canWrite={canWrite && !isConnectionSynced}
+                canWrite={canWrite && takesHandTrades}
                 onAdd={() => openAddTransaction(asset.id)}
                 onChanged={refetchAssetViews}
               />
@@ -4890,6 +4895,9 @@ export function AddHoldingTransactionDialog({
           </DialogTitle>
         </DialogHeader>
         <div className="space-y-4">
+          {holding?.connection_id != null && (
+            <p className="text-xs text-muted-foreground">{t('assets.syncedTradesSetCost')}</p>
+          )}
           <div className="space-y-2">
             <Label>{t('assets.txType')}</Label>
             <div className={`grid gap-2 ${splitAllowed ? 'grid-cols-3' : 'grid-cols-2'}`}>
