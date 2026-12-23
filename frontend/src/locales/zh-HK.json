@@ -2834,6 +2834,19 @@
     "performanceExcludesDividends": "回報不包括股息：只記錄買入、賣出和拆股。"
   },
   "reports": {
+    "cashScenario": {
+      "title": "比較款項時間",
+      "from": "原定收付日期",
+      "to": "新的收付日期",
+      "amount": "金額（{{currency}}）：收入填正數，支出填負數",
+      "compare": "比較",
+      "scenario": "情境",
+      "shortfall": "首次資金短缺",
+      "noShortfall": "無資金短缺",
+      "datesError": "請選擇預測期內的兩個未來日期。",
+      "amountError": "金額超出原日期的預計收入或支出。",
+      "error": "無法比較款項時間。"
+    },
     "section": "統計分析",
     "netWorth": "淨資產",
     "trend": "趨勢變化",

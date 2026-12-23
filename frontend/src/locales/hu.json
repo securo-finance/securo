@@ -2834,6 +2834,19 @@
     "performanceExcludesDividends": "A hozamok nem tartalmazzák az osztalékot: csak a vételek, eladások és részvényfelosztások vannak rögzítve."
   },
   "reports": {
+    "cashScenario": {
+      "title": "Fizetési időpontok összehasonlítása",
+      "from": "Eredeti fizetési dátum",
+      "to": "Új fizetési dátum",
+      "amount": "Összeg ({{currency}}): pozitív bevételnél, negatív kiadásnál",
+      "compare": "Összehasonlítás",
+      "scenario": "Forgatókönyv",
+      "shortfall": "Első hiány",
+      "noShortfall": "Nincs hiány",
+      "datesError": "Válassz két jövőbeli dátumot az előrejelzési időszakban.",
+      "amountError": "Az összeg meghaladja az eredeti dátumra várt bevételeket vagy kiadásokat.",
+      "error": "Nem sikerült összehasonlítani a fizetési időpontokat."
+    },
     "section": "Elemzések",
     "netWorth": "Nettó vagyon",
     "trend": "Időbeli alakulás",

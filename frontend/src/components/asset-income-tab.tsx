@@ -74,6 +74,7 @@ export function AssetIncomeTab({
   range,
   onRangeChange,
   startDate,
+  canWrite,
 }: {
   workspaceId: string
   /** The active collection's wallets; null when there is none. */
@@ -83,6 +84,7 @@ export function AssetIncomeTab({
   onRangeChange: (range: PortfolioRangeKey) => void
   /** First day of the period; undefined for all of it. */
   startDate: string | undefined
+  canWrite: boolean
 }) {
   const { t } = useTranslation()
   const locale = useDisplayLocale()
@@ -241,7 +243,7 @@ export function AssetIncomeTab({
         <div className="flex flex-col items-center gap-2 border-t border-border px-4 py-12 text-center">
           <Coins size={24} className="text-muted-foreground" aria-hidden="true" />
           <p className="text-sm font-medium text-foreground">{t('assetIncome.nonePeriod')}</p>
-          <p className="max-w-md text-xs text-muted-foreground">{t('assetIncome.noneHint')}</p>
+          {canWrite && <p className="max-w-md text-xs text-muted-foreground">{t('assetIncome.noneHint')}</p>}
         </div>
       ) : (
         <div className={cn('border-t border-border transition-opacity', isPlaceholderData && 'opacity-60')}>

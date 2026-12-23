@@ -135,7 +135,8 @@ class AssetIncomeSummary(AssetIncomeFigures):
 
     currency: str
     # Every month from the start of the period to the current one, those with
-    # no income included. Empty when nothing was received.
+    # no income included; past 50 years, only those with income. Empty when
+    # nothing was received.
     months: list[AssetIncomeMonth]
     by_type: list[AssetIncomeByType]
     by_holding: list[AssetIncomeByHolding]

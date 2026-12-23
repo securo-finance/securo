@@ -81,7 +81,7 @@ function show(over: Partial<Parameters<typeof AssetIncomeTab>[0]> = {}, queryCli
   const view = renderWithProviders(
     <AssetIncomeTab
       workspaceId="ws" assetGroupIds={null} currency="BRL" range="all"
-      onRangeChange={onRangeChange} startDate={undefined} {...over}
+      onRangeChange={onRangeChange} startDate={undefined} canWrite {...over}
     />,
     { queryClient },
   )
@@ -169,6 +169,18 @@ describe('AssetIncomeTab', () => {
     expect(await screen.findByText(t('assetIncome.nonePeriod'))).toBeInTheDocument()
   })
 
+  it('tells only who can write how to add a payout', async () => {
+    incomeSummary.mockResolvedValue(empty)
+    const { unmount } = show()
+    expect(await screen.findByText(t('assetIncome.noneHint'))).toBeInTheDocument()
+    unmount()
+
+    show({ canWrite: false })
+
+    expect(await screen.findByText(t('assetIncome.nonePeriod'))).toBeInTheDocument()
+    expect(screen.queryByText(t('assetIncome.noneHint'))).not.toBeInTheDocument()
+  })
+
   it('names the currencies left out instead of saying nothing was received', async () => {
     incomeSummary.mockResolvedValue({ ...empty, unconverted_currencies: ['EUR'] })
     show()
@@ -179,7 +191,7 @@ describe('AssetIncomeTab', () => {
 
   it('does not call a period empty while it is still loading', async () => {
     incomeSummary.mockResolvedValueOnce(empty)
-    const props = { workspaceId: 'ws', assetGroupIds: null, currency: 'BRL', onRangeChange: vi.fn() }
+    const props = { workspaceId: 'ws', assetGroupIds: null, currency: 'BRL', onRangeChange: vi.fn(), canWrite: true }
     const { rerender } = renderWithProviders(<AssetIncomeTab {...props} range="3m" startDate="2026-10-01" />)
     await screen.findByText(t('assetIncome.nonePeriod'))
 

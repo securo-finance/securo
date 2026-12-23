@@ -141,3 +141,35 @@ describe('the income summary', () => {
     expect(sent?.params).toEqual({ start_date: '2026-01-01', asset_group_ids: ['w1'] })
   })
 })
+
+describe('the cash flow scenario request', () => {
+  const body = {
+    months: 2, interval: 'monthly', baseline: false,
+    from_date: '2026-04-05', to_date: '2026-04-15', amount: '1000.25',
+  }
+  let sent: InternalAxiosRequestConfig[]
+
+  beforeEach(() => {
+    localStorage.clear()
+    sent = []
+    api.defaults.adapter = (config: InternalAxiosRequestConfig) => {
+      sent.push(config)
+      return okAdapter(config)
+    }
+  })
+
+  it('goes to the workspace the form was opened in, whatever another tab made current', async () => {
+    localStorage.setItem('workspace_id', 'ws-2')
+    await reports.cashFlowScenario(body, 'ws-1')
+    expect(sent).toHaveLength(1)
+    expect(sent[0].method).toBe('post')
+    expect(sent[0].url).toBe('/reports/cash-flow/scenario')
+    expect(sent[0].headers['X-Workspace-Id']).toBe('ws-1')
+  })
+
+  it('does not tell other tabs that data changed', async () => {
+    // Two tabs with a comparison open would otherwise refetch each other forever.
+    await reports.cashFlowScenario(body, 'ws-1')
+    expect(localStorage.getItem(DATA_CHANGED_KEY)).toBeNull()
+  })
+})

@@ -883,11 +883,16 @@ export default function AccountDetailPage() {
     ? (summary?.opening_balance_primary ?? summary?.opening_balance ?? 0)
     : (summary?.opening_balance ?? 0)
 
+  const ignoredCategoryIds = useMemo(
+    () => new Set((categoriesList ?? []).filter((c) => c.is_ignored).map((c) => c.id)),
+    [categoriesList],
+  )
+
   // Chart data:
   // - Non-CC: the server's end-of-day balance (pending rows included), with
   //   recurring projections added on top as a running forecast.
   // - CC: cumulative charges within the current cycle, starting at 0
-  //   (answers "how much have I spent this cycle", ignores bill payments/transfers)
+  //   (answers "how much have I spent this cycle", ignores bill payments/transfers and ignored rows)
   const chartData = useMemo(() => {
     if (isCreditCard) {
       if (!cycleTxData?.items) return []
@@ -896,6 +901,11 @@ export default function AccountDetailPage() {
         if (tx.type !== 'debit') continue
         if (tx.source === 'opening_balance') continue
         if (tx.transfer_pair_id) continue
+        if (
+          tx.is_ignored
+          || tx.category?.is_ignored
+          || (tx.category_id != null && ignoredCategoryIds.has(tx.category_id))
+        ) continue
         const amt = transactionAmountForBalance(tx, usePrimary, displayCurrency)
         if (amt == null) continue
         byDay.set(tx.date, (byDay.get(tx.date) ?? 0) + amt)
@@ -946,7 +956,7 @@ export default function AccountDetailPage() {
       const balance = usePrimary ? (point.balance_primary ?? point.balance) : point.balance
       return { label: formatDateStr(point.date, dateLocale), date: point.date, balance: balance + projected }
     })
-  }, [isCreditCard, cycleTxData, runningBalanceSeries, projectedRows, filterFrom, filterTo, dateLocale, usePrimary, displayCurrency, activeBill])
+  }, [isCreditCard, cycleTxData, ignoredCategoryIds, runningBalanceSeries, projectedRows, filterFrom, filterTo, dateLocale, usePrimary, displayCurrency, activeBill])
 
   // The card's statement rows carry the balance right after each of them from
   // the server, seeded with the debt carried into the window, so the newest

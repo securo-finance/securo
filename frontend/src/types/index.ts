@@ -2154,7 +2154,8 @@ export interface AssetIncomeFigures {
  * received payouts only, return of capital left out. */
 export interface AssetIncomeSummary extends AssetIncomeFigures {
   currency: string
-  /** Every month of the period (its first day), with its net split two ways. */
+  /** Every month of the period (its first day), with its net split two ways;
+   * past 50 years, only the months with income. */
   months: (AssetIncomeFigures & {
     month: string
     by_type: Partial<Record<AssetIncomeType, string>>
@@ -2556,6 +2557,12 @@ export interface ReportDataPoint {
   composition?: ReportCompositionItem[]
 }
 
+export interface CashFlowTimingChange {
+  from_date: string
+  to_date: string
+  amount: string
+}
+
 export interface ReportMeta {
   type: string
   series_keys: string[]
@@ -2567,6 +2574,7 @@ export interface ReportMeta {
   runway_date?: string | null
   lowest_balance?: number | null
   lowest_balance_date?: string | null
+  scenario?: { runway_date: string | null; lowest_balance: string; lowest_balance_date: string } | null
   held_installments?: number | null
 }
 

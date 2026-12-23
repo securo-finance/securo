@@ -2943,6 +2943,19 @@
     "performanceExcludesDividends": "Stopy zwrotu nie obejmują dywidend: rejestrowane są tylko zakupy, sprzedaże i podziały akcji."
   },
   "reports": {
+    "cashScenario": {
+      "title": "Porównaj terminy płatności",
+      "from": "Pierwotna data płatności",
+      "to": "Nowa data płatności",
+      "amount": "Kwota ({{currency}}): dodatnia dla przychodów, ujemna dla wydatków",
+      "compare": "Porównaj",
+      "scenario": "Scenariusz",
+      "shortfall": "Pierwszy niedobór środków",
+      "noShortfall": "Brak niedoboru",
+      "datesError": "Wybierz dwie przyszłe daty w okresie prognozy.",
+      "amountError": "Kwota przekracza prognozowane przychody lub wydatki w pierwotnym dniu.",
+      "error": "Nie udało się porównać terminów płatności."
+    },
     "section": "Analityka",
     "netWorth": "Majątek netto",
     "trend": "W czasie",

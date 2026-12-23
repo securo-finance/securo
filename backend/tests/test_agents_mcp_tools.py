@@ -8,6 +8,7 @@ the full numeric correctness of those services.
 import uuid
 from datetime import date, timedelta
 from decimal import Decimal
+from unittest.mock import AsyncMock
 
 import pytest
 import pytest_asyncio
@@ -20,7 +21,8 @@ from app.models.category_group import CategoryGroup
 from app.models.transaction import Transaction
 from app.models.workspace import Workspace
 from app.schemas.account import AccountCreate
-from app.services import account_service
+from app.schemas.budget import BudgetVsActual
+from app.services import account_service, budget_service
 from mcp_server.auth import CallContext
 from mcp_server.registry import REGISTRY
 
@@ -357,6 +359,43 @@ async def test_list_goals_empty(session: AsyncSession, ctx: CallContext):
     handler = REGISTRY["list_goals"].handler
     r = await handler(session=session, ctx=ctx)
     assert r["total"] == 0
+
+
+@pytest.mark.parametrize(
+    ("budget", "spent", "expected_budget", "remaining"),
+    [
+        ("10.10", "3.05", 10.10, 7.05),
+        ("10", "10", 10, 0),
+        ("10", "12", 10, -2),
+        ("10", "0", 10, 10),
+        ("0", "0", None, None),
+        ("0", "35", None, None),
+        (None, "5", None, None),
+    ],
+)
+async def test_budget_remaining(
+    session, ctx, monkeypatch, budget, spent, expected_budget, remaining
+):
+    row = BudgetVsActual(
+        category_id=uuid.uuid4(),
+        category_name="Dining",
+        category_icon="fork",
+        category_color="#000000",
+        budget_amount=Decimal(budget) if budget is not None else None,
+        budget_cleared=budget == "0",
+        actual_amount=Decimal(spent),
+    )
+    monkeypatch.setattr(budget_service, "get_budget_vs_actual", AsyncMock(return_value=[row]))
+
+    result = await REGISTRY["get_budget_vs_actual"].handler(session=session, ctx=ctx)
+
+    (item,) = result["items"]
+    assert item["category_id"] == str(row.category_id)
+    assert item["category_name"] == row.category_name
+    assert item["currency"] is None
+    assert item["remaining"] == remaining
+    assert item["actual_amount"] == float(spent)
+    assert item["budget_amount"] == expected_budget
 
 
 async def test_list_budgets_empty(session: AsyncSession, ctx: CallContext):
