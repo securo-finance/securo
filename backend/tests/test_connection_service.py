@@ -7461,6 +7461,245 @@ async def test_bulk_update_category_preserves_concurrent_raw_data_when_row_cache
 
 
 @pytest.mark.asyncio
+async def test_eb_reconciliation_skips_pending_recurring_suggestion_when_survivor_linked(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """When deferred reconciliation keeps a surviving transaction that is
+    already linked to recurring bill A, a pending `recurring` suggestion for
+    bill B on the retired duplicate is NOT transferred onto the survivor,
+    while an unlinked survivor still receives pending recurring suggestions."""
+    from app.models.reconciliation import ReconciliationSuggestion
+    from app.models.recurring_transaction import RecurringTransaction
+
+    conn, acct = await _eb_account(session, test_user.id, test_workspace.id)
+    bill_a = RecurringTransaction(
+        workspace_id=test_workspace.id,
+        user_id=test_user.id,
+        account_id=acct.id,
+        description="Bill A",
+        amount=Decimal("71.40"),
+        type="debit",
+        currency="EUR",
+        frequency="monthly",
+        start_date=date(2026, 1, 1),
+        next_occurrence=date(2026, 10, 1),
+    )
+    bill_b = RecurringTransaction(
+        workspace_id=test_workspace.id,
+        user_id=test_user.id,
+        account_id=acct.id,
+        description="Bill B",
+        amount=Decimal("71.40"),
+        type="debit",
+        currency="EUR",
+        frequency="monthly",
+        start_date=date(2026, 1, 1),
+        next_occurrence=date(2026, 10, 1),
+    )
+    session.add_all([bill_a, bill_b])
+    await session.flush()
+    bill_a_id, bill_b_id = bill_a.id, bill_b.id
+
+    old1 = _eb_txn(_santander_payload(
+        "202609211430250981010001", booking_date="2026-09-21", value_date="2026-09-19",
+        remittance="COMPRA RECURRING LINKED",
+    ))
+    new1 = _eb_txn(_santander_payload(
+        "202609211430250981010002", booking_date="2026-09-22", value_date="2026-09-19",
+        remittance="COMPRA RECURRING LINKED",
+    ))
+    r1_old = _bankinter_row(test_user.id, test_workspace.id, acct, old1)
+    r1_old.recurring_transaction_id = bill_a_id
+    r1_new = _bankinter_row(test_user.id, test_workspace.id, acct, new1)
+    session.add_all([r1_old, r1_new])
+    await session.flush()
+    r1_old_id, r1_new_id = r1_old.id, r1_new.id
+
+    inv_id = uuid.uuid4()
+    session.add_all([
+        ReconciliationSuggestion(
+            workspace_id=test_workspace.id, transaction_id=r1_new_id,
+            expectation_kind="recurring", expectation_id=bill_b_id, group_id=None,
+            strategy_id="exact", node="recurring", amount=Decimal("71.40"), status="pending",
+        ),
+        ReconciliationSuggestion(
+            workspace_id=test_workspace.id, transaction_id=r1_new_id,
+            expectation_kind="invoice", expectation_id=inv_id, group_id=None,
+            strategy_id="exact", node="invoices", amount=Decimal("71.40"), status="pending",
+        ),
+    ])
+    await session.commit()
+
+    await _sync_eb(session, conn, test_workspace.id, test_user.id, [new1])
+    rows1 = await _account_rows(session, acct.id)
+    assert [r.id for r in rows1] == [r1_old_id]
+    assert rows1[0].recurring_transaction_id == bill_a_id
+
+    moved = list(
+        (
+            await session.execute(
+                select(ReconciliationSuggestion).where(
+                    ReconciliationSuggestion.transaction_id == r1_old_id
+                )
+            )
+        ).scalars()
+    )
+    assert [(s.expectation_kind, s.expectation_id) for s in moved] == [("invoice", inv_id)]
+
+    # Control: when the survivor has no `recurring_transaction_id`, the pending
+    # `recurring` suggestion moves over as normal.
+    conn2, acct2 = await _eb_account(session, test_user.id, test_workspace.id)
+    old2 = _eb_txn(_santander_payload(
+        "202609211430250981020001", booking_date="2026-09-21", value_date="2026-09-19",
+        remittance="COMPRA RECURRING UNLINKED",
+    ))
+    new2 = _eb_txn(_santander_payload(
+        "202609211430250981020002", booking_date="2026-09-22", value_date="2026-09-19",
+        remittance="COMPRA RECURRING UNLINKED",
+    ))
+    r2_old = _bankinter_row(test_user.id, test_workspace.id, acct2, old2)
+    r2_old.notes = "keep unlinked"
+    r2_new = _bankinter_row(test_user.id, test_workspace.id, acct2, new2)
+    session.add_all([r2_old, r2_new])
+    await session.flush()
+    r2_old_id, r2_new_id = r2_old.id, r2_new.id
+    session.add(
+        ReconciliationSuggestion(
+            workspace_id=test_workspace.id, transaction_id=r2_new_id,
+            expectation_kind="recurring", expectation_id=bill_b_id, group_id=None,
+            strategy_id="exact", node="recurring", amount=Decimal("71.40"), status="pending",
+        )
+    )
+    await session.commit()
+
+    await _sync_eb(session, conn2, test_workspace.id, test_user.id, [new2])
+    rows2 = await _account_rows(session, acct2.id)
+    assert [r.id for r in rows2] == [r2_old_id]
+    moved2 = list(
+        (
+            await session.execute(
+                select(ReconciliationSuggestion).where(
+                    ReconciliationSuggestion.transaction_id == r2_old_id
+                )
+            )
+        ).scalars()
+    )
+    assert [(s.expectation_kind, s.expectation_id) for s in moved2] == [("recurring", bill_b_id)]
+
+
+@pytest.mark.asyncio
+async def test_eb_merchant_comparison_keeps_arabic_vowel_marks_attached_to_tokens(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """Non-precomposed combining marks (such as Arabic vowel marks in
+    Muhammad `\u0645\u064f\u062d\u064e\u0645\u064e\u0651\u062f` vs Ahmad
+    `\u0623\u064e\u062d\u0652\u0645\u064e\u062f`) must stay attached to their
+    word tokens rather than splitting names into overlapping single letters in
+    both Path 4 and deferred reconciliation."""
+    muhammad = "\u0645\u064f\u062d\u064e\u0645\u064e\u0651\u062f"
+    ahmad = "\u0623\u064e\u062d\u0652\u0645\u064e\u062f"
+
+    def _paypal_payload(ref: str, bdate: str, additional: str) -> dict:
+        return {
+            **_santander_payload(
+                ref,
+                amount="11.99",
+                booking_date=bdate,
+                value_date="2026-09-24",
+                remittance="PAYPAL",
+            ),
+            "additional_information": additional,
+        }
+
+    # Path 4: distinct Arabic names with vowel marks stay 2 rows.
+    conn1, acct1 = await _eb_account(session, test_user.id, test_workspace.id)
+    ar_a = _eb_txn(_paypal_payload("202609211430250980010001", "2026-09-21", muhammad))
+    ar_b = _eb_txn(_paypal_payload("202609211430250980010002", "2026-09-22", ahmad))
+    r_ar = _bankinter_row(test_user.id, test_workspace.id, acct1, ar_a)
+    session.add(r_ar)
+    await session.commit()
+    r_ar_id = r_ar.id
+
+    await _sync_eb(session, conn1, test_workspace.id, test_user.id, [ar_b])
+    rows1 = await _account_rows(session, acct1.id)
+    by_id1 = {r.id: r for r in rows1}
+    assert len(rows1) == 2
+    assert by_id1[r_ar_id].external_id == ar_a.external_id
+    assert ar_b.external_id in {r.external_id for r in rows1}
+
+    # Deferred reconciliation: distinct Arabic names with vowel marks stay 2 rows.
+    conn2, acct2 = await _eb_account(session, test_user.id, test_workspace.id)
+    d_ar_a = _bankinter_row(test_user.id, test_workspace.id, acct2, ar_a)
+    d_ar_b = _bankinter_row(test_user.id, test_workspace.id, acct2, ar_b)
+    session.add_all([d_ar_a, d_ar_b])
+    await session.commit()
+    d_ar_a_id, d_ar_b_id = d_ar_a.id, d_ar_b.id
+
+    await _sync_eb(session, conn2, test_workspace.id, test_user.id, [ar_b])
+    rows2 = await _account_rows(session, acct2.id)
+    by_id2 = {r.id: r for r in rows2}
+    assert len(rows2) == 2
+    assert d_ar_a_id in by_id2 and d_ar_b_id in by_id2
+
+
+@pytest.mark.asyncio
+async def test_eb_restamp_rekeyed_fx_ignores_typed_primary_from_previous_display_currency(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """`_restamp_rekeyed_fx` only skips rate restamping when
+    `amount_primary_typed` matches the user's current display currency
+    (`amount_primary_typed_currency`). A typed amount left over from a previous
+    display currency does not block restamping to the new booking date's rate."""
+    from app.services.connection_service import _restamp_rekeyed_fx
+
+    conn, acct = await _eb_account(session, test_user.id, test_workspace.id)
+    tx = _bankinter_row(
+        test_user.id,
+        test_workspace.id,
+        acct,
+        _eb_txn(_santander_payload("202609211430250979010001", amount="100.00", booking_date="2026-09-22")),
+    )
+    tx.currency = "EUR"
+    tx.amount = Decimal("100.00")
+    tx.date = date(2026, 9, 22)
+    tx.amount_primary = Decimal("108.00")
+    tx.amount_primary_typed = Decimal("550.00")
+    tx.amount_primary_typed_currency = "BRL"
+    session.add(tx)
+    await session.commit()
+
+    # Current display currency is USD, while typed primary was recorded in BRL:
+    # restamp MUST run.
+    with patch(
+        "app.services.connection_service.stamp_primary_amount",
+        new_callable=AsyncMock,
+    ) as mock_stamp:
+        await _restamp_rekeyed_fx(
+            session,
+            test_user.id,
+            tx,
+            account_currency="EUR",
+            user_currency="USD",
+        )
+        mock_stamp.assert_awaited_once()
+
+    # Control: when display currency matches `amount_primary_typed_currency`
+    # (BRL), the typed amount is respected and restamp is skipped.
+    with patch(
+        "app.services.connection_service.stamp_primary_amount",
+        new_callable=AsyncMock,
+    ) as mock_stamp_brl:
+        await _restamp_rekeyed_fx(
+            session,
+            test_user.id,
+            tx,
+            account_currency="EUR",
+            user_currency="BRL",
+        )
+        mock_stamp_brl.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_eb_reconciliation_preserves_mortgage_breakdown_posted_category_and_adopted_description(
     session: AsyncSession, test_user, test_workspace,
 ):

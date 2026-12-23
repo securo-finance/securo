@@ -3310,7 +3310,10 @@ async def _restamp_rekeyed_fx(
     ``transaction.date``, preserving bank-supplied and user-entered conversions."""
     if transaction.is_ignored:
         return
-    has_typed_primary = transaction.amount_primary_typed is not None
+    has_typed_primary = (
+        transaction.amount_primary_typed is not None
+        and same_currency(transaction.amount_primary_typed_currency, user_currency)
+    )
     has_bank_or_user_account = transaction.amount_account_source in (
         ACCOUNT_AMOUNT_FROM_BANK,
         ACCOUNT_AMOUNT_FROM_USER,
@@ -6541,11 +6544,22 @@ def _eb_merchant_words(text: Optional[str]) -> set[str]:
     if not text:
         return set()
     stripped = _eb_fold_latin_accents(text)
-    words = re.findall(r"[^\W_]+", stripped)
+    words: list[str] = []
+    current: list[str] = []
+    for ch in stripped:
+        if unicodedata.category(ch)[0] in ("L", "M", "N"):
+            current.append(ch)
+        elif current:
+            words.append("".join(current))
+            current = []
+    if current:
+        words.append("".join(current))
     if not words:
         return set()
     alpha = {w for w in words if any(ch.isalpha() for ch in w)}
-    return alpha or set(words)
+    if alpha:
+        return alpha
+    return {w for w in words if any(ch.isalnum() for ch in w)}
 
 
 _EB_CJK_BRANCH_SUFFIXES = ("店", "점", "支店", "지점")
@@ -11916,11 +11930,20 @@ async def _reconcile_eb_deferred_value_date_revisions(
 
     async def _transfer_pending_reconciliation_suggestions(
         retired_id: uuid.UUID,
-        survivor_id: uuid.UUID,
+        survivor: Transaction,
     ) -> None:
         """Move pending payment-match suggestions (preserving grouped
         multi-invoice proposals as an atomic unit) from a retired booked row
-        to its surviving row before deleting the retired row."""
+        to its surviving row before deleting the retired row.
+
+        Pending `recurring` suggestions are skipped when `survivor` is already
+        linked to a recurring bill (`recurring_transaction_id is not None`) so
+        accepting a moved proposal cannot silently overwrite the survivor's
+        existing link; likewise pending `transaction` (transfer) suggestions
+        are skipped when `survivor` is already transfer-paired."""
+        survivor_id = survivor.id
+        skip_recurring = survivor.recurring_transaction_id is not None
+        skip_transfer = survivor.transfer_pair_id is not None
         pending_rows = (
             await session.execute(
                 select(
@@ -11955,28 +11978,42 @@ async def _reconcile_eb_deferred_value_date_revisions(
                 else:
                     grouped.setdefault(group_id, []).append((s_id, kind, exp_id))
             for s_id, kind, exp_id in ungrouped:
+                if (skip_recurring and kind == "recurring") or (
+                    skip_transfer and kind == "transaction"
+                ):
+                    continue
                 pair = (kind, exp_id)
                 if pair not in survivor_pairs:
                     move_tx_ids.append(s_id)
                     survivor_pairs.add(pair)
             for group_rows in grouped.values():
+                if any(
+                    (skip_recurring and kind == "recurring")
+                    or (skip_transfer and kind == "transaction")
+                    for _, kind, _ in group_rows
+                ):
+                    continue
                 group_pairs = [(kind, exp_id) for _, kind, exp_id in group_rows]
                 if any(pair in survivor_pairs for pair in group_pairs):
                     continue
                 move_tx_ids.extend(s_id for s_id, _, _ in group_rows)
                 survivor_pairs.update(group_pairs)
         pointing_rows = (
-            await session.execute(
-                select(
-                    ReconciliationSuggestion.id,
-                    ReconciliationSuggestion.transaction_id,
-                ).where(
-                    ReconciliationSuggestion.expectation_kind == "transaction",
-                    ReconciliationSuggestion.expectation_id == retired_id,
-                    ReconciliationSuggestion.status == "pending",
+            []
+            if skip_transfer
+            else (
+                await session.execute(
+                    select(
+                        ReconciliationSuggestion.id,
+                        ReconciliationSuggestion.transaction_id,
+                    ).where(
+                        ReconciliationSuggestion.expectation_kind == "transaction",
+                        ReconciliationSuggestion.expectation_id == retired_id,
+                        ReconciliationSuggestion.status == "pending",
+                    )
                 )
-            )
-        ).all()
+            ).all()
+        )
         move_exp_ids: list[uuid.UUID] = []
         if pointing_rows:
             existing_pointing_tx_ids = set(
@@ -12043,7 +12080,7 @@ async def _reconcile_eb_deferred_value_date_revisions(
                 else None
             )
             new_id = new_tx.id
-            await _transfer_pending_reconciliation_suggestions(new_id, old_tx.id)
+            await _transfer_pending_reconciliation_suggestions(new_id, old_tx)
             await session.delete(new_tx)
             await session.flush()
             if new_id in new_tx_ids:
@@ -12087,7 +12124,7 @@ async def _reconcile_eb_deferred_value_date_revisions(
             await session.flush()
         elif old_is_pristine:
             merged_is_read = bool(old_tx.is_read or new_tx.is_read)
-            await _transfer_pending_reconciliation_suggestions(old_tx.id, new_tx.id)
+            await _transfer_pending_reconciliation_suggestions(old_tx.id, new_tx)
             await session.delete(old_tx)
             new_tx.is_read = merged_is_read
             await session.flush()
