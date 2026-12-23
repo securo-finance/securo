@@ -265,6 +265,15 @@ export function requestedPeriodStart(
   return `${startYear}-${pad(startMonth)}-${pad(Math.min(day, lastDay))}`
 }
 
+export function performanceWindowLimited(
+  period: PortfolioPerformancePeriod,
+  observedStart: string,
+  requestedStart: string,
+): boolean {
+  if (period === 'max') return false
+  return observedStart > requestedStart
+}
+
 const DAY_MS = 86_400_000
 const MAX_LOG_GROWTH = 45
 const CASH_EPSILON = 1e-9

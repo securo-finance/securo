@@ -367,7 +367,7 @@ async def test_no_share_without_the_split_groups_module(
 
 async def test_a_settled_row_waits_for_the_sync_to_share_it(client, auth_headers, session):
     """A pending row that posts is not shared where it settles: it waits for
-    the sync's `share_rows_by_rule`, which runs after transfer detection."""
+    the sync's `settle_rows_by_rule`, which runs after transfer detection."""
     from sqlalchemy import select
     from app.models.transaction import Transaction
     from app.models.transaction_split import TransactionSplit
@@ -386,7 +386,7 @@ async def test_a_settled_row_waits_for_the_sync_to_share_it(client, auth_headers
     splits = select(TransactionSplit).where(TransactionSplit.transaction_id == row.id)
     assert (await session.scalars(splits)).all() == []
 
-    await rule_service.share_rows_by_rule(session, [])
+    await rule_service.settle_rows_by_rule(session, [])
     assert len((await session.scalars(splits)).all()) == 2
 
 

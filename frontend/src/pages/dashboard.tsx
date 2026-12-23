@@ -74,6 +74,7 @@ import { WidgetGrid } from '@/components/widget-grid'
 import {
   AgingWidget,
   AssistantWidget,
+  CardSubscriptionsWidget,
   CreditCardsWidget,
   InvoicesDueWidget,
   PluginWidget,
@@ -435,6 +436,9 @@ export default function DashboardPage() {
       to: monthEnd,
       limit: 500,
       exclude_transfers: true,
+      // A row marked hidden from the dashboard still counts in every total;
+      // it only leaves this list (#2056).
+      exclude_hidden_from_dashboard: true,
       account_ids: acctIds,
     }),
     enabled: !noAccounts && shows('transactions'),
@@ -973,8 +977,16 @@ export default function DashboardPage() {
   }, [currentMonthTxs, projectedTxs, txSortDesc, groupNameById])
 
   const txTotalPages = Math.ceil(allDisplayRows.length / txPerPage)
-  const pagedRows = allDisplayRows.slice((txPage - 1) * txPerPage, txPage * txPerPage)
+  // Rows can leave the month while it is open (deleted or hidden
+  // from the dashboard), so the page is clamped to the ones left (#2056).
+  const shownTxPage = Math.min(txPage, Math.max(txTotalPages, 1))
+  const pagedRows = allDisplayRows.slice((shownTxPage - 1) * txPerPage, shownTxPage * txPerPage)
   const txListLoading = currentTxLoading || projectedTxLoading
+  // Keep the clamped page once the list has settled, so a row that comes
+  // back later does not move the list to another page by itself.
+  useEffect(() => {
+    if (!txListLoading && txPage > Math.max(txTotalPages, 1)) setTxPage(Math.max(txTotalPages, 1))
+  }, [txListLoading, txTotalPages, txPage])
 
   // Savings rate display
   const savingsRateColor = income === 0 && expenses > 0
@@ -1257,6 +1269,7 @@ export default function DashboardPage() {
       (pluginWidgets ?? []).map((entry) => [entry.id, <PluginWidget key={entry.id} entry={entry} scope={widgetScope} />]),
     ),
     'recurring-revenue': <RecurringRevenueWidget scope={widgetScope} />,
+    'card-subscriptions': <CardSubscriptionsWidget />,
     'overview': (
       // A container, so the indicators below lay out by the widget's width, not the screen's.
       <div className="@container bg-card rounded-xl border border-border shadow-sm px-5 pt-5 pb-4">
@@ -2094,19 +2107,19 @@ export default function DashboardPage() {
                         <Button
                           variant="outline"
                           size="sm"
-                          disabled={txPage <= 1}
-                          onClick={() => setTxPage(txPage - 1)}
+                          disabled={shownTxPage <= 1}
+                          onClick={() => setTxPage(shownTxPage - 1)}
                         >
                           {t('dashboard.previous')}
                         </Button>
                         <span className="text-sm text-muted-foreground">
-                          {txPage} / {txTotalPages}
+                          {shownTxPage} / {txTotalPages}
                         </span>
                         <Button
                           variant="outline"
                           size="sm"
-                          disabled={txPage >= txTotalPages}
-                          onClick={() => setTxPage(txPage + 1)}
+                          disabled={shownTxPage >= txTotalPages}
+                          onClick={() => setTxPage(shownTxPage + 1)}
                         >
                           {t('dashboard.next')}
                         </Button>

@@ -6,6 +6,11 @@ import type { Account } from '@/types'
 
 const timezone = vi.hoisted(() => ({ value: 'UTC' as string | undefined }))
 vi.mock('@/hooks/use-timezone', () => ({ useEffectiveTimezone: () => timezone.value }))
+vi.mock('@/hooks/use-display-locale', () => ({
+  useDisplayLocale: () => 'en-US',
+  useDisplayLocaleSettled: () => true,
+  useDateLocale: () => 'en-US',
+}))
 vi.mock('@/contexts/auth-context', () => ({ useAuth: () => ({ user: null }) }))
 vi.mock('@/lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api')>()),

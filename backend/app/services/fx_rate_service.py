@@ -809,6 +809,24 @@ class DatedRateBook:
             self.estimated = True
         return (amount * rate).quantize(Decimal(1).scaleb(-decimals)), rate
 
+    async def convert_or_none(
+        self,
+        amount: Decimal,
+        from_currency: str,
+        to_currency: str,
+        target_date: date,
+        *,
+        decimals: int = 2,
+    ) -> Optional[Decimal]:
+        """The converted amount, or None where :meth:`convert` would fall back
+        to 1:1 for lack of any rate, like :func:`convert_or_none`."""
+        if from_currency == to_currency:
+            return amount
+        rate = await self.rate(from_currency, to_currency, target_date)
+        if (_code(from_currency), _code(to_currency), min(target_date, self._today)) in self._fallbacks:
+            return None
+        return (amount * rate).quantize(Decimal(1).scaleb(-decimals))
+
 
 async def stamp_primary_amount(
     session: AsyncSession,

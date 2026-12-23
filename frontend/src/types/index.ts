@@ -386,6 +386,7 @@ export type SyncFailureCode =
   | 'reauthorize_at_provider'
   | 'rate_limited'
   | 'provider_error'
+  | 'partial_sync'
 
 export interface SyncFailure {
   code: SyncFailureCode
@@ -619,6 +620,8 @@ export interface Transaction {
   reimbursement_role?: 'anchor' | 'counterpart' | null
   reimbursement_net?: number | null
   reimbursement_unallocated?: number | null
+  /** Holdings a credit pays out for (#2457). */
+  asset_links?: TransactionAssetLink[] | null
   installment_number: number | null
   total_installments: number | null
   installment_total_amount: number | null
@@ -678,6 +681,8 @@ export interface Transaction {
   is_read?: boolean
   // Keeps the transaction in the ledger/balance while excluding it from P&L.
   exclude_from_pnl?: boolean
+  // Display only (#2056): left out of the dashboard's list, counted everywhere.
+  hide_from_dashboard?: boolean
   // A marker to come back to the row later, with an optional reminder date
   // (YYYY-MM-DD) and note; only the flagged views read them.
   is_flagged?: boolean
@@ -957,9 +962,19 @@ export interface GroupShareAction {
   member_splits: { group_member_id: string; share_pct?: number }[]
 }
 
+/** The value of a `link_to_asset` action: a matching credit becomes income
+ * from the holding. `cash_basis` says whether the credit is the net or the
+ * gross; `withholding_rate`, in percent, works out the tax. */
+export interface AssetLinkAction {
+  asset_id: string
+  income_type: AssetIncomeType
+  cash_basis?: AssetIncomeCashBasis
+  withholding_rate?: number | null
+}
+
 export interface RuleAction {
   op: string
-  value: string | GroupShareAction
+  value: string | GroupShareAction | AssetLinkAction
 }
 
 export interface Rule {
@@ -1404,12 +1419,30 @@ export interface RulePreviewItem {
   will_change: boolean
   /** An "Add to group" action would share it with the group. */
   will_share?: boolean
+  /** A "Link to holding" action would link it: the holding and the payout's
+   * figures in its currency (null figures when no rate is stored yet). */
+  link?: RulePreviewLink | null
+  /** Why a "Link to holding" action would leave this credit unlinked. */
+  link_skip?: RulePreviewLinkSkip | null
+}
+
+export type RulePreviewLinkSkip =
+  | 'already_linked'
+  | 'pending'
+  | 'not_eligible'
+  | 'holding_not_found'
+
+export interface RulePreviewLink extends TransactionAssetLink {
+  currency: string
+  gross: number | null
+  tax_withheld: number | null
 }
 
 export interface RulePreviewResponse {
   matched: number
   will_change: number
   will_share?: number
+  will_link?: number
   /** False when the draft's flags mean saving it changes nothing right now —
    * an inactive rule, or one not being applied to existing transactions. */
   will_apply: boolean
@@ -1650,6 +1683,10 @@ export interface RecurringTransaction {
   holiday_calendar: string | null
   grace_days: number
   match_keywords: string | null
+  /** Optional counterparty required for automatic matching. */
+  payee_id: string | null
+  /** Use the last matched payment as the next projected amount. */
+  follow_last_amount: boolean
   amount_tolerance_percent: number
   start_date: string
   end_date: string | null
@@ -1933,6 +1970,8 @@ export interface Asset {
   id: string
   user_id: string
   name: string
+  /** A user-defined label; provider syncs keep refreshing `name`. */
+  display_name?: string | null
   type: string
   currency: string
   units: number | null
@@ -2059,6 +2098,153 @@ export interface AssetTransaction {
   logo_url: string | null
 }
 
+export type AssetIncomeType =
+  | 'dividend'
+  | 'interest_on_equity'
+  | 'interest'
+  | 'distribution'
+  | 'return_of_capital'
+  | 'other'
+
+/** What a linked credit holds: the payout after tax withheld at source
+ * ('net'), or before it, with the tax posted as its own debit ('gross'). */
+export type AssetIncomeCashBasis = 'net' | 'gross'
+
+/** A payout a holding made (#2457). Money fields are decimal strings. */
+export interface AssetIncome {
+  id: string
+  asset_id: string
+  income_type: AssetIncomeType
+  amount: string
+  tax_withheld: string
+  net_amount: string
+  currency: string
+  /** The payment date; a linked payout reads it from its credit. */
+  date: string
+  ex_date: string | null
+  notes: string | null
+  cash_transaction_id: string | null
+  cash_amount: string | null
+  cash_currency: string | null
+  cash_description: string | null
+  cash_basis: AssetIncomeCashBasis
+  /** Paid out already: a linked payout once its credit is posted, not
+   * ignored and not in the future; an entered one once its date has come. */
+  is_received: boolean
+}
+
+/** A holding's payouts and what it has received, in the holding's currency. */
+export interface AssetIncomeList {
+  asset_id: string
+  currency: string
+  /** Received payouts in `currency` only, return of capital left out; null when none. */
+  received_gross: string | null
+  received_net: string | null
+  items: AssetIncome[]
+}
+
+/** Received income, in one currency. */
+export interface AssetIncomeFigures {
+  gross: string
+  tax_withheld: string
+  net: string
+}
+
+/** Income the holdings paid, by payment date, in the user's currency:
+ * received payouts only, return of capital left out. */
+export interface AssetIncomeSummary extends AssetIncomeFigures {
+  currency: string
+  /** Every month of the period (its first day), with its net split two ways;
+   * past 50 years, only the months with income. */
+  months: (AssetIncomeFigures & {
+    month: string
+    by_type: Partial<Record<AssetIncomeType, string>>
+    by_holding: Record<string, string>
+  })[]
+  by_type: (AssetIncomeFigures & { income_type: AssetIncomeType })[]
+  by_holding: (AssetIncomeFigures & {
+    asset_id: string
+    asset_name: string
+    ticker: string | null
+    asset_type: string
+    isin: string | null
+    is_sold: boolean
+    /** The same income in the currencies it was recorded in. */
+    recorded: { currency: string; gross: string; net: string }[]
+  })[]
+  /** Currencies with no exchange rate, left out of every figure. */
+  unconverted_currencies: string[]
+}
+
+export interface AssetIncomeInput {
+  income_type: AssetIncomeType
+  amount: string
+  tax_withheld: string
+  date: string
+  ex_date: string | null
+  notes?: string | null
+  /** The currency the figures were typed in; a new payout is refused when
+   * the holding is now in another. */
+  currency?: string
+}
+
+export interface AssetIncomeLinkInput {
+  asset_id: string
+  income_type: AssetIncomeType
+  cash_amount?: string | null
+  tax_withheld: string
+  ex_date: string | null
+  cash_basis: AssetIncomeCashBasis
+  /** The part in the payout's currency, as the broker states it; only for a
+   * credit in another currency. Omitted, the server converts at the credit
+   * date's rate. */
+  converted_part?: string | null
+  /** The currency the tax and the stated amount were typed in; the server
+   * refuses the save when the payout would be recorded in another. */
+  currency?: string
+}
+
+export interface AssetIncomeLink {
+  income_id: string
+  asset_id: string
+  asset_name: string
+  ticker: string | null
+  asset_type: string
+  isin: string | null
+  is_archived: boolean
+  /** The payout's recorded currency. */
+  currency: string
+  income_type: AssetIncomeType
+  cash_amount: string
+  cash_basis: AssetIncomeCashBasis
+  /** The part in the payout's currency: the net for basis net, the gross for basis gross. */
+  converted_part: string
+  amount: string
+  tax_withheld: string
+  net_amount: string
+  ex_date: string | null
+}
+
+export interface TransactionAssetLinks {
+  transaction_id: string
+  currency: string
+  amount: string
+  unallocated: string
+  links: AssetIncomeLink[]
+  /** Sent back with a save: one made from a form opened on another version
+   * is refused (409). */
+  version: string
+}
+
+export interface TransactionAssetLink {
+  asset_id: string
+  asset_name: string
+  ticker: string | null
+  asset_type: string
+  isin: string | null
+  income_type: AssetIncomeType
+}
+
 export interface MarketSymbolMatch {
   symbol: string
   name: string | null
@@ -2141,6 +2327,20 @@ export interface PortfolioRisk {
   calmar: number | null
 }
 
+export interface HoldingPerformance {
+  asset_id: string
+  name: string
+  ticker: string | null
+  currency: string
+  start_date: string
+  end_date: string
+  coverage_reason: 'period_start' | 'since_added' | 'valuation_history'
+  period_return_pct: number | null
+  contribution_pct: number | null
+  weight_start_pct: number | null
+  weight_end_pct: number | null
+}
+
 export interface BenchmarkPerformance {
   key: string
   symbol: string
@@ -2184,6 +2384,7 @@ export interface PortfolioPerformance {
   excess_return: number | null
   benchmarks: BenchmarkPerformance[]
   points: PortfolioPerformancePoint[]
+  holdings?: HoldingPerformance[]
   money_weighted?: MoneyWeightedSeries | null
   risk?: PortfolioRisk | null
 }
@@ -2356,6 +2557,12 @@ export interface ReportDataPoint {
   composition?: ReportCompositionItem[]
 }
 
+export interface CashFlowTimingChange {
+  from_date: string
+  to_date: string
+  amount: string
+}
+
 export interface ReportMeta {
   type: string
   series_keys: string[]
@@ -2367,6 +2574,7 @@ export interface ReportMeta {
   runway_date?: string | null
   lowest_balance?: number | null
   lowest_balance_date?: string | null
+  scenario?: { runway_date: string | null; lowest_balance: string; lowest_balance_date: string } | null
   held_installments?: number | null
 }
 
@@ -3307,7 +3515,7 @@ export type AppNotification = {
         name: string
         connection_id: string
         plugin_id?: string
-        code: 'consent_expired' | 'psu_present_required' | 'reauthorize_at_provider' | 'provider_error' | 'rate_limited'
+        code: SyncFailureCode
       }
     }
   | { kind: 'recurring_failed'; data: { recurring_id: string; name: string; date: string } }

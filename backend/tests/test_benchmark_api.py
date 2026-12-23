@@ -30,6 +30,8 @@ TODAY = date(2026, 3, 16)
 @pytest.fixture(autouse=True)
 def _pinned_today(monkeypatch):
     monkeypatch.setattr("app.services.portfolio_performance_service.app_today", lambda: TODAY)
+    # The endpoint resolves an omitted end date in its own module.
+    monkeypatch.setattr("app.api.assets.app_today", lambda: TODAY)
 
 
 class FakeBenchmarkProvider:
@@ -128,7 +130,12 @@ async def test_performance_endpoint_returns_aligned_metrics(
     )
     response = await client.get(
         "/api/assets/performance",
-        params={"provider": "yahoo", "benchmark": "^TEST", "period": "3m"},
+        params={
+            "provider": "yahoo",
+            "benchmark": "^TEST",
+            "period": "3m",
+            "include_holdings": "true",
+        },
         headers=auth_headers,
     )
     assert response.status_code == 200
@@ -137,6 +144,21 @@ async def test_performance_endpoint_returns_aligned_metrics(
     assert data["benchmark_return"] == pytest.approx(10.0)
     assert data["excess_return"] == pytest.approx(0.0)
     assert data["valuation_start_date"] == data["start_date"]
+    assert data["holdings"] == [
+        {
+            "asset_id": data["holdings"][0]["asset_id"],
+            "name": "API Fund",
+            "ticker": None,
+            "currency": "BRL",
+            "start_date": data["start_date"],
+            "end_date": data["end_date"],
+            "coverage_reason": "period_start",
+            "period_return_pct": pytest.approx(10.0),
+            "contribution_pct": pytest.approx(10.0),
+            "weight_start_pct": pytest.approx(100.0),
+            "weight_end_pct": pytest.approx(100.0),
+        }
+    ]
     expected_risk = {
         "start_date": (TODAY - timedelta(days=30)).isoformat(),
         "observations": 1,
@@ -163,6 +185,52 @@ async def test_performance_endpoint_returns_aligned_metrics(
     ]
     assert data["points"][-1]["benchmarks"]["yahoo:^TEST"] == pytest.approx(10.0)
     assert len(data["points"]) >= 2
+
+
+@pytest.mark.asyncio
+async def test_performance_endpoint_rejects_reversed_dates(
+    client: AsyncClient,
+    auth_headers: dict,
+):
+    response = await client.get(
+        "/api/assets/performance",
+        params={"start_date": "2026-03-01", "end_date": "2026-02-01"},
+        headers=auth_headers,
+    )
+    assert response.status_code == 422
+    assert response.json()["detail"] == "start_date must not be after end_date"
+
+
+@pytest.mark.asyncio
+async def test_performance_endpoint_rejects_start_after_implied_end(
+    client: AsyncClient,
+    auth_headers: dict,
+):
+    """An omitted end date resolves to the workspace's today, so a start
+    after it is reversed just like an explicit end before the start."""
+    response = await client.get(
+        "/api/assets/performance",
+        params={"start_date": "2026-03-17"},
+        headers=auth_headers,
+    )
+    assert response.status_code == 422
+    assert response.json()["detail"] == "start_date must not be after end_date"
+
+
+@pytest.mark.asyncio
+async def test_performance_endpoint_rejects_early_end_date_with_period(
+    client: AsyncClient,
+    auth_headers: dict,
+):
+    """The default `1y` lookback cannot go below the first representable
+    date, so an end date at the epoch is a bad request, not a ValueError."""
+    response = await client.get(
+        "/api/assets/performance",
+        params={"end_date": "0001-01-01"},
+        headers=auth_headers,
+    )
+    assert response.status_code == 422
+    assert response.json()["detail"] == "end_date is before the earliest supported start date"
 
 
 @pytest.mark.asyncio

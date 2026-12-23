@@ -2,10 +2,10 @@ import { useState, useEffect, useMemo, useRef } from 'react'
 import { getAccountName } from '@/lib/account-utils'
 import { useParams, Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { useDisplayLocale, useDateLocale } from '@/hooks/use-display-locale'
+import { useDisplayLocale, useDisplayLocaleSettled, useDateLocale } from '@/hooks/use-display-locale'
 import { useQuery, useQueries, useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { format, addDays, addMonths, parseISO } from 'date-fns'
-import { accounts, dashboard, transactions, categories as categoriesApi, categoryGroups as categoryGroupsApi } from '@/lib/api'
+import { accounts, connections, dashboard, transactions, categories as categoriesApi, categoryGroups as categoryGroupsApi } from '@/lib/api'
 import { localDateString } from '@/lib/date-utils'
 import { applyTransactionToBalance, cyclesAfterNewestBill, excludeMaterializedProjections, monthsWithoutBill, mergeRunningBalances, runningBalanceChartFrom, transactionAmountForBalance } from '@/lib/account-detail-utils'
 import { invalidateFinancialQueries } from '@/lib/invalidate-queries'
@@ -40,7 +40,9 @@ import { useAuth } from '@/contexts/auth-context'
 import { useWorkspace } from '@/contexts/workspace-context'
 import { useCreateTransaction } from '@/hooks/use-create-transaction'
 import { resolveDateFnsLocale } from '@/lib/date-fns-locale'
-import { formatCompactCurrency, formatCurrency, formatPercent } from '@/lib/format'
+import { formatAmountInput, formatCompactCurrency, formatCurrency, formatPercent } from '@/lib/format'
+import { AmountField } from '@/components/amount-field'
+import { amountText, readAmount, relocaleDraft, unreadableAmount } from '@/lib/amount-bounds'
 import { LoanScheduleCard } from '@/components/loan-schedule-card'
 import {
   AreaChart,
@@ -364,6 +366,15 @@ export default function AccountDetailPage() {
     enabled: !!id,
   })
   const isCreditCard = account?.type === 'credit_card'
+  // A bank that held part of the data back (issue #2481) explains an empty
+  // or short list; the same query the accounts page uses.
+  const { data: connectionsList } = useQuery({
+    queryKey: ['connections'],
+    queryFn: () => connections.list(),
+    enabled: !!account?.connection_id,
+  })
+  const partialSync =
+    connectionsList?.find((c) => c.id === account?.connection_id)?.last_sync_failure?.code === 'partial_sync'
 
   // Bills (faturas) from the provider's bills feed — issue #92. Only fetched
   // for CC accounts; non-CC and CC-without-bills both return [] so the UI
@@ -872,11 +883,16 @@ export default function AccountDetailPage() {
     ? (summary?.opening_balance_primary ?? summary?.opening_balance ?? 0)
     : (summary?.opening_balance ?? 0)
 
+  const ignoredCategoryIds = useMemo(
+    () => new Set((categoriesList ?? []).filter((c) => c.is_ignored).map((c) => c.id)),
+    [categoriesList],
+  )
+
   // Chart data:
   // - Non-CC: the server's end-of-day balance (pending rows included), with
   //   recurring projections added on top as a running forecast.
   // - CC: cumulative charges within the current cycle, starting at 0
-  //   (answers "how much have I spent this cycle", ignores bill payments/transfers)
+  //   (answers "how much have I spent this cycle", ignores bill payments/transfers and ignored rows)
   const chartData = useMemo(() => {
     if (isCreditCard) {
       if (!cycleTxData?.items) return []
@@ -885,6 +901,11 @@ export default function AccountDetailPage() {
         if (tx.type !== 'debit') continue
         if (tx.source === 'opening_balance') continue
         if (tx.transfer_pair_id) continue
+        if (
+          tx.is_ignored
+          || tx.category?.is_ignored
+          || (tx.category_id != null && ignoredCategoryIds.has(tx.category_id))
+        ) continue
         const amt = transactionAmountForBalance(tx, usePrimary, displayCurrency)
         if (amt == null) continue
         byDay.set(tx.date, (byDay.get(tx.date) ?? 0) + amt)
@@ -935,7 +956,7 @@ export default function AccountDetailPage() {
       const balance = usePrimary ? (point.balance_primary ?? point.balance) : point.balance
       return { label: formatDateStr(point.date, dateLocale), date: point.date, balance: balance + projected }
     })
-  }, [isCreditCard, cycleTxData, runningBalanceSeries, projectedRows, filterFrom, filterTo, dateLocale, usePrimary, displayCurrency, activeBill])
+  }, [isCreditCard, cycleTxData, ignoredCategoryIds, runningBalanceSeries, projectedRows, filterFrom, filterTo, dateLocale, usePrimary, displayCurrency, activeBill])
 
   // The card's statement rows carry the balance right after each of them from
   // the server, seeded with the debt carried into the window, so the newest
@@ -1442,12 +1463,19 @@ export default function AccountDetailPage() {
             ? creditCardCycleLabel(previousCycle.end, account.payment_due_day, i18n.language)
             : null
         return (
-          <div className="grid grid-cols-3 gap-2 sm:gap-4 mb-6">
-            <div className="bg-card rounded-xl border border-border shadow-sm p-3 sm:p-4 overflow-hidden">
+          // Each figure stays on one line, so a card needs room for it: a
+          // third of a phone is about 66 px of text, and a third of 640 px
+          // still cut "R$ 8.765.432,10". Until the row itself is 56rem wide
+          // (896 px: about 256 px of text a card) the bill takes the whole
+          // row and the other two share the next one. The row's own width
+          // decides, not the window's, so the sidebar is counted.
+          <div className="@container mb-6">
+          <div className="grid grid-cols-2 @4xl:grid-cols-3 gap-2 sm:gap-4" data-testid="card-summary-row">
+            <div className="col-span-2 @4xl:col-span-1 bg-card rounded-xl border border-border shadow-sm p-3 sm:p-4 overflow-hidden">
               <p className="text-[10px] sm:text-xs font-medium text-muted-foreground mb-1 truncate">
                 {t('accounts.cycleBillTotal')}
               </p>
-              <p className="text-[length:clamp(0.7rem,3.5vw,1.25rem)] sm:text-2xl font-bold tabular-nums text-foreground">
+              <p className="text-[length:clamp(0.7rem,3.5vw,1.25rem)] sm:text-2xl font-bold tabular-nums text-foreground whitespace-nowrap">
                 {mask(formatCurrency(billTotal, billCurrency, locale))}
               </p>
               {deltaPct != null && prevCycleLabel && (
@@ -1466,13 +1494,13 @@ export default function AccountDetailPage() {
               )}
             </div>
             <div className="bg-card rounded-xl border border-border shadow-sm p-3 sm:p-4 overflow-hidden">
-              <p className="text-[10px] sm:text-xs font-medium text-muted-foreground mb-1 flex items-center gap-1 truncate">
-                {t('accounts.availableCredit')}
+              <p className="text-[10px] sm:text-xs font-medium text-muted-foreground mb-1 flex flex-wrap items-center gap-1">
+                <span className="min-w-0 break-words">{t('accounts.availableCredit')}</span>
                 <span className="inline-flex items-center px-1 py-0 rounded text-[8px] sm:text-[9px] font-bold uppercase tracking-wide bg-muted text-muted-foreground shrink-0">
                   {t('accounts.currentTag')}
                 </span>
               </p>
-              <p className="text-[length:clamp(0.7rem,3.5vw,1.25rem)] sm:text-2xl font-bold tabular-nums text-emerald-600">
+              <p className="text-[length:clamp(0.7rem,3.5vw,1.25rem)] sm:text-2xl font-bold tabular-nums text-emerald-600 whitespace-nowrap">
                 {account.available_credit != null
                   ? mask(formatCurrency(Number(account.available_credit), account.currency, locale))
                   : '—'}
@@ -1494,6 +1522,7 @@ export default function AccountDetailPage() {
                 <p className="text-[10px] sm:text-xs text-muted-foreground tabular-nums">{paidSubtitle}</p>
               )}
             </div>
+          </div>
           </div>
         )
       })() : (
@@ -1831,6 +1860,13 @@ export default function AccountDetailPage() {
       <div className="bg-card rounded-xl border border-border shadow-sm overflow-hidden">
         <div className="px-5 py-4 border-b border-border">
           <p className="font-semibold text-foreground">{t('transactions.title')}</p>
+          {/* Shown with or without rows: a first partial import can still
+              leave the opening-balance row. */}
+          {partialSync && (
+            <p className="mt-1 text-xs text-amber-700 dark:text-amber-300" data-testid="partial-sync-note">
+              {t('accounts.syncFailure.partial_sync')}
+            </p>
+          )}
         </div>
         <div className="p-0">
           {txLoading ? (
@@ -2083,7 +2119,10 @@ export default function AccountDetailPage() {
   )
 }
 
-function CreditCardSettingsDialog({
+/** The card's limit is money: cents, never below zero. */
+const LIMIT_BOUNDS = { places: 2, min: 0 }
+
+export function CreditCardSettingsDialog({
   open,
   onClose,
   account,
@@ -2108,6 +2147,10 @@ function CreditCardSettingsDialog({
   loading: boolean
 }) {
   const { t } = useTranslation()
+  const locale = useDisplayLocale()
+  // The limit is read in the workspace's format: until it loads the field
+  // and Save wait, and the saved limit is written again once it lands (#2518).
+  const localeSettled = useDisplayLocaleSettled()
   const [creditLimit, setCreditLimit] = useState('')
   const [closeDay, setCloseDay] = useState('')
   const [dueDay, setDueDay] = useState('')
@@ -2123,12 +2166,29 @@ function CreditCardSettingsDialog({
     account.payment_due_day,
   ])
   const [previousFormKey, setPreviousFormKey] = useState<string | null>(null)
+  // The locale the limit text was written in. When the format lands later
+  // the limit is written again in it, keeping the number it meant, and the
+  // day fields keep what the user typed meanwhile.
+  const [limitLocale, setLimitLocale] = useState(locale)
+  // A limit that did not read before a format change and would read after
+  // it stays refused until edited (see relocaleDraft).
+  const [staleLimit, setStaleLimit] = useState<string | null>(null)
+  const limitStale = staleLimit !== null && creditLimit === staleLimit
   if (formKey !== previousFormKey) {
     setPreviousFormKey(formKey)
     if (open) {
-      setCreditLimit(account.credit_limit != null ? String(account.credit_limit) : '')
+      setCreditLimit(amountText(account.credit_limit, locale))
+      setLimitLocale(locale)
+      setStaleLimit(null)
       setCloseDay(account.statement_close_day != null ? String(account.statement_close_day) : '')
       setDueDay(account.payment_due_day != null ? String(account.payment_due_day) : '')
+    }
+  } else if (open && limitLocale !== locale) {
+    setLimitLocale(locale)
+    if (!limitStale) {
+      const { text, stale } = relocaleDraft(creditLimit, limitLocale, locale, LIMIT_BOUNDS.places)
+      setCreditLimit(text)
+      setStaleLimit(stale ? text : null)
     }
   }
 
@@ -2157,6 +2217,8 @@ function CreditCardSettingsDialog({
     })
   }, [linkedCards])
 
+  const limitReadable = localeSettled && !limitStale && !unreadableAmount(creditLimit, locale, LIMIT_BOUNDS)
+
   const parseDay = (v: string): number | null => {
     const n = parseInt(v, 10)
     return Number.isFinite(n) && n >= 1 && n <= 31 ? n : null
@@ -2171,9 +2233,10 @@ function CreditCardSettingsDialog({
         <form
           onSubmit={(e) => {
             e.preventDefault()
+            if (!limitReadable) return
             onSave(
               {
-                credit_limit: creditLimit !== '' ? parseFloat(creditLimit) : null,
+                credit_limit: readAmount(creditLimit, locale, LIMIT_BOUNDS),
                 statement_close_day: parseDay(closeDay),
                 payment_due_day: parseDay(dueDay),
               },
@@ -2190,14 +2253,15 @@ function CreditCardSettingsDialog({
             </p>
           )}
           <div className="space-y-2">
-            <Label>{t('accounts.creditLimit')}</Label>
-            <Input
-              type="number"
-              step="0.01"
-              min="0"
+            <AmountField
+              label={t('accounts.creditLimit')}
               value={creditLimit}
-              onChange={(e) => setCreditLimit(e.target.value)}
-              placeholder="0.00"
+              onChange={setCreditLimit}
+              locale={locale}
+              bounds={LIMIT_BOUNDS}
+              stale={limitStale}
+              disabled={!localeSettled}
+              placeholder={formatAmountInput(0, locale, 2, 2)}
             />
           </div>
           <div className="grid grid-cols-2 gap-4">
@@ -2294,7 +2358,7 @@ function CreditCardSettingsDialog({
             <Button type="button" variant="outline" onClick={onClose}>
               {t('common.cancel')}
             </Button>
-            <Button type="submit" disabled={loading}>
+            <Button type="submit" disabled={loading || !limitReadable}>
               {loading ? t('common.loading') : t('common.save')}
             </Button>
           </DialogFooter>

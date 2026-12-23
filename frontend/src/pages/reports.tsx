@@ -36,6 +36,7 @@ import { DateRangePicker } from '@/components/ui/date-range-picker'
 import { Hint } from '@/components/ui/tooltip'
 import { InfoTip, INFO_TIP_TAP_AREA } from '@/components/ui/info-tip'
 import { PageHeader } from '@/components/page-header'
+import { CashFlowScenario } from '@/components/reports/CashFlowScenario'
 import { CashflowSankey } from '@/components/reports/CashflowSankey'
 import { IncomeExpenseStatement, StatementControls } from '@/components/reports/IncomeExpenseStatement'
 import { loadStatementSettings, saveStatementSettings, type StatementSettings } from '@/lib/category-statement'
@@ -46,7 +47,7 @@ import { useCollectionFilter } from '@/contexts/collection-filter-context'
 import type { ReportResponse, CategoryTrendItem } from '@/types'
 import { formatCompactCurrency, formatCurrency, formatOutflow, formatPercent, ltrAmount } from '@/lib/format'
 import { cashFlowBar, cashFlowTopSeries } from '@/lib/cash-flow-bars'
-import { localDateString, todayInTimezone } from '@/lib/date-utils'
+import { formatShortMonth, localDateString, todayInTimezone } from '@/lib/date-utils'
 import { monthLabel } from '@/lib/month-utils'
 import { clampPeriodWindow, explicitWindow, periodWindow, windowMonths, type PeriodPreset } from '@/lib/report-period'
 import { useEffectiveTimezone } from '@/hooks/use-timezone'
@@ -73,13 +74,6 @@ const SERIES_COLORS: Record<string, string> = {
   projectedExpenses: 'color-mix(in srgb, var(--chart-expense), white 30%)',
   netIncome: 'var(--chart-1)',
 }
-
-/** "Apr 2026" from a YYYY-MM-DD date, in the date locale. */
-function formatShortMonth(isoDate: string, locale: string) {
-  const [y, m] = isoDate.split('-').map(Number)
-  return new Date(y, m - 1, 1).toLocaleDateString(locale, { month: 'short', year: 'numeric' })
-}
-
 
 
 // `days` (when set) asks for an exact rolling window ending today rather than
@@ -306,6 +300,8 @@ export default function ReportsPage() {
   // financial years.
   const workspaceCtx = useContext(WorkspaceContext)
   const fyStartMonth = (workspaceCtx?.current?.tax_jurisdiction ?? '').toUpperCase() === 'IN' ? 4 : 1
+  // The workspace the reports load from, also while the list is still loading.
+  const workspaceId = workspaceCtx?.requestWorkspaceId ?? workspaceCtx?.current?.id
   const { t, i18n } = useTranslation()
   const isRtl = i18n.dir(i18n.language) === 'rtl'
   const { mask, privacyMode, MASK } = usePrivacyMode()
@@ -1202,6 +1198,18 @@ export default function ReportsPage() {
           )}
         </div>
       </div>
+
+      {isCashFlow && meta?.type === 'cash_flow' && !privacyMode && (
+        <CashFlowScenario
+          key={JSON.stringify([workspaceId, months, interval, cashFlowBaseline, acctIds])}
+          workspaceId={workspaceId}
+          months={months}
+          interval={interval}
+          baseline={cashFlowBaseline}
+          accountIds={acctIds}
+          currency={userCurrency}
+        />
+      )}
 
       {/* Flow (Sankey) */}
       {isMoneyMap && (
