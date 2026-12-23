@@ -46,4 +46,11 @@ printf '%s\n' "$out" | grep -v 'UserWarning\|warnings.warn' || true
 # saved row, the app falls back to its default layout.
 "${compose[@]}" exec -T db psql -U postgres -d securo -v ON_ERROR_STOP=1 \
   -c 'DELETE FROM ui_layouts' || echo "$(date -Is) layout cleanup skipped"
+# Put the wallets back in reais. A visitor can change a workspace's currency
+# in its settings, and seed_demo.py only restores it on the two companies.
+"${compose[@]}" exec -T db psql -U postgres -d securo -v ON_ERROR_STOP=1 -c \
+  "UPDATE workspaces SET default_currency = 'BRL'
+   WHERE default_currency <> 'BRL' AND NOT is_archived
+     AND created_by_user_id = (SELECT id FROM users WHERE email = '$DEMO_EMAIL')" \
+  || echo "$(date -Is) currency cleanup skipped"
 echo "[$(date -Is)] demo reset done"
