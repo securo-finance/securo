@@ -537,7 +537,7 @@ async def test_route_returns_the_sheet(client, auth_headers, checking, tx):
 
 
 async def test_a_read_can_ask_for_the_other_accounting_mode(client, auth_headers, card, tx):
-    """ADR 0090: a purchase of October billed in November moves with the mode
+    """ADR 0100: a purchase of October billed in November moves with the mode
     of the read, and the instance's setting stays as it was."""
     await tx(card, date(2026, 10, 17), "90.00", description="Shoes", effective_date=date(2026, 11, 11))
 

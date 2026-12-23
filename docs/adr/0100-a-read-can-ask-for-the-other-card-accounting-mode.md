@@ -1,4 +1,4 @@
-# 0090. A read can ask for the other card accounting mode
+# 0100. A read can ask for the other card accounting mode
 
 - Status: Accepted
 - Date: 2026-12-12
