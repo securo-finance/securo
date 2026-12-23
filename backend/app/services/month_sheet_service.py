@@ -833,19 +833,22 @@ async def _card_rows(
         if paid_ahead and bill.due_date < start:
             month = bill.due_date.replace(day=1)
             _, charged = await _bill_from_rows(session, card, month, _next_month(month))
-            if abs(billed - max(ZERO, charged - paid_ahead)) < abs(billed - charged):
-                # Published net of the credit: it took what its purchases used,
-                # down to a total of zero, and what is left goes on.
-                used = min(paid_ahead, max(ZERO, charged - billed))
+            if _net_of_credit(billed, charged, paid_ahead):
+                # Published net of the credit: it took what its purchases used.
+                # Only a bill it took down to zero leaves some of it for the
+                # next one: a total above zero is what the bank says is still
+                # owed after all of it, whatever the rows here add up to.
+                used = paid_ahead if billed > 0 else min(paid_ahead, charged)
                 ahead[code] = paid_ahead - used + max(ZERO, received - billed)
         if bill.due_date >= start:
             total = billed
             if paid_ahead:
                 # Some banks publish what is left to pay, some the whole bill:
-                # the bill's own purchases tell which one this is.
+                # the bill's own purchases tell which one this is. Net of the
+                # credit, the bill was what its purchases took of it.
                 _, charged = await _bill_from_rows(session, card, start, end)
-                if abs(charged - billed - paid_ahead) < abs(charged - billed):
-                    total += paid_ahead
+                if _net_of_credit(billed, charged, paid_ahead):
+                    total += min(paid_ahead, max(ZERO, charged - billed))
                 paid = min(total, (paid or ZERO) + paid_ahead)
             found.append((bill.due_date, total, paid, code, False))
     if not found:
@@ -899,6 +902,12 @@ async def _card_rows(
             status="settled" if paid >= total else "partial" if paid > 0 else "open" if is_open else "waiting",
         ))
     return rows
+
+
+def _net_of_credit(billed: Decimal, charged: Decimal, paid_ahead: Decimal) -> bool:
+    """Whether a bill was published net of ``paid_ahead``: its total is closer
+    to what its purchases came to less the credit than to the purchases."""
+    return abs(billed - max(ZERO, charged - paid_ahead)) < abs(billed - charged)
 
 
 async def _spend_credit(

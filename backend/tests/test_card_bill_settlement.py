@@ -140,6 +140,22 @@ async def test_a_payment_listed_on_two_bills_counts_once(card):
     assert _state(await card.current()) == ("partial", 400, 0, 600)
 
 
+async def test_a_payment_listed_on_two_bills_under_two_ids_counts_once(card):
+    """A bank can list a payment on the bill before and on the bill after,
+    each time under an id of its own."""
+    await card.bill("700", date(2026, 11, 12), payments=[_listed("400.00", "2026-12-08", "p-1")])
+    await card.bill(payments=[_listed("400.00", "2026-12-08", "p-2")])
+    assert _state(await card.current()) == ("partial", 400, 0, 600)
+
+
+async def test_two_equal_payments_on_one_bill_stay_two_when_another_lists_one(card):
+    await card.bill("700", date(2026, 11, 12), payments=[_listed("400.00", "2026-12-08", "p-1")])
+    await card.bill(payments=[
+        _listed("400.00", "2026-12-08", "p-2"), _listed("400.00", "2026-12-08", "p-3"),
+    ])
+    assert _state(await card.current()) == ("partial", 800, 0, 200)
+
+
 async def test_a_payment_without_id_listed_on_two_bills_counts_once(card):
     payment = _listed("300.00", "2026-12-08", None)
     await card.bill("700", date(2026, 11, 12), payments=[payment])

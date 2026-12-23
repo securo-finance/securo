@@ -207,12 +207,19 @@ def _paid_by(
 def _listed_payments(bills: Iterable[CreditCardBill]) -> dict[str, list[Payment]]:
     """Every payment the provider lists on ``bills``, once each, by its currency.
 
-    A bill may list the payment of one in another currency, and an id names one
-    payment per currency. One without an id is known by its currency, amount and
-    date: the same on two bills is one payment, twice on a bill is two.
+    A bill may list the payment of one in another currency. On one bill, an id
+    names one payment per currency, and one without an id is known by its
+    currency, amount and date: twice on a bill is two. Across bills, the same
+    currency, amount and date is the same payment, also under another id: a
+    bank can list a payment on the bill before and on the bill after, each with
+    an id of its own. So each payment counts as many times as the bill that
+    lists it most often has it.
     """
-    payments: dict[object, tuple[str, Payment]] = {}
+    # An id keeps the payment it named first, as a bill listed it.
+    named: dict[tuple[str, str], tuple[str, Payment]] = {}
+    most: Counter[tuple[str, Payment]] = Counter()
     for bill in bills:
+        listed: dict[object, tuple[str, Payment]] = {}
         unnamed: Counter[tuple[str, Payment]] = Counter()
         for raw in bill.payments or []:
             try:
@@ -221,14 +228,18 @@ def _listed_payments(bills: Iterable[CreditCardBill]) -> dict[str, list[Payment]
             except (KeyError, TypeError, ValueError, InvalidOperation):
                 continue
             if external_id := raw.get("external_id"):
-                key: object = (entry[0], external_id)
+                key: object = (entry[0], str(external_id))
+                entry = named.setdefault((entry[0], str(external_id)), entry)
             else:
                 unnamed[entry] += 1
                 key = (entry, unnamed[entry])
-            payments.setdefault(key, entry)
+            listed.setdefault(key, entry)
+        on_bill = Counter(listed.values())
+        for entry, times in on_bill.items():
+            most[entry] = max(most[entry], times)
     by_currency: dict[str, list[Payment]] = defaultdict(list)
-    for currency, payment in payments.values():
-        by_currency[currency].append(payment)
+    for (currency, payment), times in most.items():
+        by_currency[currency] += [payment] * times
     return by_currency
 
 
