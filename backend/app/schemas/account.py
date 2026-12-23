@@ -343,3 +343,21 @@ class LoanBalanceAdjustment(BaseModel):
     adjustment: float
     current_debt: float
     transaction_id: Optional[uuid.UUID] = None
+
+
+class AccountBalanceUpdate(BaseModel):
+    """The real balance of a manual account today, to bring the ledger in line."""
+
+    # On a credit card this is what is owed, as a positive amount.
+    balance: Decimal = Field(max_digits=15, decimal_places=2)
+    description: str = Field(min_length=1, max_length=500)
+    exclude_from_pnl: bool = False
+
+
+class AccountBalanceAdjustment(BaseModel):
+    # Signed change of the balance: positive is a credit, zero when the ledger
+    # already matched and nothing was recorded.
+    adjustment: float
+    # As on the account, so a card's debt is negative.
+    current_balance: float
+    transaction_id: Optional[uuid.UUID] = None
