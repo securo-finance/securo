@@ -68,13 +68,32 @@ export function sidebarAccountBalance(
 }
 
 /**
- * The accounts total the sidebar shows. Loans are long-term debt that the
- * net worth already counts, so they stay out of this money-on-hand total.
+ * The sidebar's near-term accounts total. Loans are long-term debt and stay
+ * out of it. A shared credit line counts its outstanding open bills once,
+ * after payments, rather than all the future installments in its balance.
+ * When the line's bill is unknown, keep its balance once: adding an individual
+ * card's bill to the repeated line balance would count some debt twice.
  */
 export function sumAccountsTotal(
-  accounts: readonly Pick<Account, 'type' | 'balance_primary' | 'current_balance' | 'shared_balance_group'>[],
+  accounts: readonly Pick<Account,
+    | 'type'
+    | 'balance_primary'
+    | 'current_balance'
+    | 'shared_balance_group'
+    | 'line_open_bill_total'
+    | 'line_open_bill_total_primary'
+  >[],
 ): number {
-  return sumAccountBalances(accounts.filter((account) => account.type !== 'loan'))
+  return sumAccountBalances(sidebarAccounts(accounts).map((account) => {
+    if (account.type !== 'credit_card' || !account.shared_balance_group || account.line_open_bill_total == null) {
+      return account
+    }
+    return {
+      ...account,
+      current_balance: -account.line_open_bill_total,
+      balance_primary: account.line_open_bill_total_primary == null ? null : -account.line_open_bill_total_primary,
+    }
+  }))
 }
 
 /**
