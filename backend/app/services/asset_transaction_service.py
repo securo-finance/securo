@@ -23,7 +23,12 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.app_clock import app_timezone, app_today
-from app.models.asset import ASSET_PRICE_DECIMALS, ASSET_QUANTITY_DECIMALS, Asset
+from app.models.asset import (
+    ASSET_PRICE_DECIMALS,
+    ASSET_QUANTITY_DECIMALS,
+    PROVIDER_SELL_DATE_METADATA_KEY,
+    Asset,
+)
 from app.models.asset_transaction import AssetTransaction
 from app.providers.market_price import MarketPriceProvider, get_market_price_provider
 from app.schemas.asset import (
@@ -463,7 +468,15 @@ async def recompute_and_cache(
     trades match it only within a tolerance, and the holding and today's value
     both take the provider's count.
     """
-    keeps_units = asset.connection_id is not None and not from_sync and bool(asset.units)
+    # A holding the provider closed keeps its reported units even at zero.
+    closed_by_provider = asset.sell_date is not None and (asset.external_metadata or {}).get(
+        PROVIDER_SELL_DATE_METADATA_KEY
+    ) == asset.sell_date.isoformat()
+    keeps_units = (
+        asset.connection_id is not None
+        and not from_sync
+        and (bool(asset.units) or closed_by_provider)
+    )
     reported_units = asset.units
     result = await session.execute(
         select(AssetTransaction).where(AssetTransaction.asset_id == asset.id)
@@ -496,8 +509,10 @@ async def recompute_and_cache(
 
     # Keep today's chart point in step with the new quantity. A quote from before
     # a split is per pre-split unit, so it waits for the next refresh instead.
+    # One closed at the provider gets no value after its closing day.
     if (
         asset.valuation_method == "market_price"
+        and not (keeps_units and asset_service.is_sold(asset))
         and asset.last_price is not None
         and not _quote_predates_a_split(asset, txs)
     ):

@@ -14,8 +14,8 @@ Some connectors report a position without the trades behind it, even with trade 
 ## Decision
 
 - A buy or a sell can be added, edited and deleted by hand on a synced holding priced from the market, through `asset_transaction_service.add_transaction`, `update_transaction` and `delete_transaction`, as an import already does. `recompute_and_cache` keeps the units the provider reports outside a sync; the hand trades set the average price, the cost and the realized gain.
-- Whether the holding is open is the provider's to say too: a hand trade leaves the sale date and price alone, so one the bank closed stays closed on the day it did.
-- The sync leaves the purchase price and date of a market-priced holding with trades of the user's alone (`_upsert_asset_from_holding`, `keeps_cost`), so the provider's own cost does not replace the ledger's.
+- Whether the holding is open is the provider's to say too: a hand trade leaves the sale date and price alone, so one the bank closed stays closed on the day it did, with the units it reported, and gets no value after that day.
+- The sync leaves the purchase price and date of a market-priced holding with trades of the user's alone (`_upsert_asset_from_holding`, `keeps_cost`), so the provider's own cost does not replace the ledger's. It reads whose the trades are under the lock the ledger writes take.
 - A buy by ticker (`buy_into_holding`) that finds only a synced holding of that ticker in the wallet lands on it, as an import does (`_holding_to_buy_into`). A hand-kept twin still takes it first.
 - A synced holding takes no hand trade (`_raise_if_synced_takes_no_hand_trades`, 422) when:
   - the connection values it (`valuation_method` other than `market_price`): the sync keeps mirroring the provider's trades into its ledger (`connection_service._ledger_candidates` protects only market-priced holdings), so typed trades would be added to them;

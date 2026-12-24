@@ -330,6 +330,13 @@ function takesHandTrades(asset: Asset): boolean {
   return asset.connection_id == null || (!!asset.units && !asset.has_provider_trades)
 }
 
+// Whether saving an edit of this entry can succeed: on a synced holding, a
+// split is closed to edits and a trade follows the rule for adding one.
+function canEditTransaction(tx: AssetTransaction, holding: Asset | undefined): boolean {
+  if (holding?.connection_id == null) return true
+  return tx.kind !== 'split' && holding.valuation_method === 'market_price' && takesHandTrades(holding)
+}
+
 function isSyncedTransaction(tx: AssetTransaction, holding: Asset | undefined): boolean {
   return tx.source !== 'manual' && tx.source !== 'import' && (holding === undefined || holding.connection_id != null)
 }
@@ -4465,13 +4472,15 @@ function AssetTransactionsTab({
                 {isSyncedTransaction(tx, holdingOf(tx)) && <SyncedTransactionBadge />}
                 {canWrite && !isSyncedTransaction(tx, holdingOf(tx)) && (
                   <div className="flex items-center gap-1 shrink-0">
-                    <button
-                      onClick={() => openEdit(tx)}
-                      title={t('common.edit')}
-                      className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
-                    >
-                      <Pencil size={14} />
-                    </button>
+                    {canEditTransaction(tx, holdingOf(tx)) && (
+                      <button
+                        onClick={() => openEdit(tx)}
+                        title={t('common.edit')}
+                        className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+                      >
+                        <Pencil size={14} />
+                      </button>
+                    )}
                     <button
                       onClick={() => setDeletingId(tx.id)}
                       title={t('common.delete')}

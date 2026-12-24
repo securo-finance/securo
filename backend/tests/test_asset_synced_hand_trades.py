@@ -14,6 +14,7 @@ from sqlalchemy import select
 
 from app.models.asset import PROVIDER_SELL_DATE_METADATA_KEY, Asset
 from app.models.asset_transaction import AssetTransaction
+from app.models.asset_value import AssetValue
 from app.models.import_log import ImportLog
 from app.services import asset_import_service
 
@@ -277,6 +278,8 @@ async def test_a_hand_trade_never_reopens_a_holding_the_bank_closed(
     await session.refresh(market)
     assert (market.sell_date, market.sell_price) == (closed_on, Decimal("2900"))
     assert market.average_price == Decimal("30" if path == "edit" else "20")
+    # No value is stored after the closing day.
+    assert (await session.scalars(select(AssetValue))).all() == []
 
     await _sync(
         session, test_connection, monkeypatch,
@@ -439,6 +442,22 @@ async def test_deleting_a_buy_does_not_mark_the_holding_sold(
     await session.refresh(synced)
     assert synced.units == 100
     assert synced.sell_date is None
+
+
+async def test_deleting_a_trade_keeps_a_holding_the_bank_closed_at_zero(
+    client, auth_headers, session, market
+):
+    await _row(session, market, quantity="10")
+    row = await _row(session, market, quantity="5")
+    closed_on = date(2026, 3, 1)
+    market.units, market.sell_date = Decimal("0"), closed_on
+    market.external_metadata = {PROVIDER_SELL_DATE_METADATA_KEY: closed_on.isoformat()}
+    await session.commit()
+    resp = await client.delete(f"/api/assets/transactions/{row.id}", headers=auth_headers)
+    assert resp.status_code in (200, 204), resp.text
+    await session.refresh(market)
+    assert (market.units, market.sell_date) == (0, closed_on)
+    assert market.purchase_price == Decimal("200")
 
 
 async def test_deleting_the_sell_that_closed_it_reopens_it(

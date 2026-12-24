@@ -2067,11 +2067,25 @@ async def _sync_holdings(
     # Every asset this sync wrote, for the holdings' trades below.
     synced_assets: dict[str, Asset] = {}
     # Holdings whose cost is the user's: the same ones `_ledger_candidates`
-    # leaves the provider's trades out of.
+    # leaves the provider's trades out of. Read under the lock every ledger
+    # write takes, so a trade typed meanwhile is either seen here or waits for
+    # this sync. By id, like the other writers that lock several holdings.
+    reported_ids = {holding.external_id for holding in holdings}
+    market_priced = await session.scalars(
+        select(Asset)
+        .where(
+            Asset.id.in_([
+                asset.id
+                for external_id, asset in existing_by_external.items()
+                if external_id in reported_ids and asset.valuation_method == "market_price"
+            ])
+        )
+        .order_by(Asset.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
     costed_by_hand = await _assets_with_trades_of_other_source(
-        session,
-        [a for a in existing_by_external.values() if a.valuation_method == "market_price"],
-        source,
+        session, list(market_priced.all()), source
     )
 
     for holding in holdings:

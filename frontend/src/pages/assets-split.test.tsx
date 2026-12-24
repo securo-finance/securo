@@ -343,8 +343,8 @@ describe('Transactions tab', () => {
     date: '2026-10-20',
   })
 
-  async function openTransactionsTab(transactions: AssetTransaction[] = []) {
-    api.assets.list.mockResolvedValue([apple, microsoft])
+  async function openTransactionsTab(transactions: AssetTransaction[] = [], first = apple) {
+    api.assets.list.mockResolvedValue([first, microsoft])
     api.assets.allTransactions.mockResolvedValue(transactions)
     const view = renderWithProviders(<AssetsPage />, { route: '/assets' })
     // Holdings are in once their rows show; the dialog picks its holding from them.
@@ -420,6 +420,18 @@ describe('Transactions tab', () => {
         date: '2026-10-20',
       }),
     )
+  })
+
+  it.each([
+    ['a trade of a synced holding that takes hand trades', makeTransaction(), {}, true],
+    ['a trade of a synced holding with no units', makeTransaction(), { units: 0 }, false],
+    ['a trade next to the bank trades', makeTransaction(), { has_provider_trades: true }, false],
+    ['a split of a synced holding', splitEntry, {}, false],
+  ])('offers to edit %s only when it can be saved', async (_label, tx, overrides, editable) => {
+    await openTransactionsTab([tx], makeHolding({ connection_id: 'conn-1', ...overrides }))
+
+    expect(await screen.findByTitle(t('common.delete'))).toBeInTheDocument()
+    expect(screen.queryByTitle(t('common.edit')) !== null).toBe(editable)
   })
 
   it('offers no split while editing a buy', async () => {
