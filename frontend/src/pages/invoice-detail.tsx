@@ -1496,7 +1496,8 @@ export function EditDraftDialog({
   const typedTotal = parsedTotal === null ? null : toCents(parsedTotal)
   const grossTotal = lines.length ? linesSum : typedTotal ?? 0
   const sentInstallments = installments ? installmentsPayload(installments, read) : []
-  // Text that can't be read is held back rather than sent as a 422.
+  // Text that can't be read, or an installment with no date or amount, is
+  // held back rather than sent as a 422.
   const unreadable = (lines.length ? sentLines === null : typedTotal === null) || sentInstallments === null
 
   const mutation = useMutation({
@@ -1549,7 +1550,9 @@ export function EditDraftDialog({
           <DialogDescription>{t('invoices.editDraftDescription')}</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4">
+        {/* The body scrolls and the footer stays: installments and line items
+            outgrow the window, and the buttons have to stay reachable. */}
+        <div className="min-h-0 flex-1 overflow-y-auto -mx-1 px-1 space-y-4" data-testid="edit-draft-dialog-body">
           <div className="space-y-1.5">
             <Label>{t('invoices.field.client')}</Label>
             <Select value={payeeId} onValueChange={setPayeeId}>

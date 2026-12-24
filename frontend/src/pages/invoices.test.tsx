@@ -399,6 +399,49 @@ describe('new invoice dialog', () => {
     expect(within(dialog).getByTestId('invoice-save-draft')).toBeDisabled()
     expect(within(dialog).getByRole('alert')).toHaveTextContent(t('common.invalidAmount', { example: '1234.56' }))
   })
+
+  it('holds both buttons while an installment has no date or is worth nothing', async () => {
+    const { user, dialog } = await openWithClient()
+    const create = within(dialog).getByTestId('invoice-create-submit')
+    const draft = within(dialog).getByTestId('invoice-save-draft')
+
+    await user.type(within(dialog).getByTestId('invoice-total-input'), '100')
+    await user.click(within(dialog).getByRole('switch'))
+    expect(create).toBeEnabled()
+
+    const due = within(dialog).getByTestId('installment-due-0')
+    await user.clear(due)
+    expect(create).toBeDisabled()
+    expect(draft).toBeDisabled()
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(t('invoices.errors.installment_due_required'))
+    await user.type(due, '2026-10-01')
+    expect(create).toBeEnabled()
+
+    // Still adds up to the total, so the check below the rows is happy.
+    for (const [index, amount] of [[0, '0'], [1, '100']] as const) {
+      await user.clear(within(dialog).getByTestId(`installment-amount-${index}`))
+      await user.type(within(dialog).getByTestId(`installment-amount-${index}`), amount)
+    }
+    expect(create).toBeDisabled()
+    expect(draft).toBeDisabled()
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(t('invoices.errors.installment_amount_not_positive'))
+    expect(api.invoices.create).not.toHaveBeenCalled()
+  })
+
+  // jsdom has no layout, so this checks the classes that make the body the
+  // part that scrolls: without min-h-0 a flex child never shrinks below its
+  // content, and the buttons end up below the bottom of the screen.
+  it('scrolls the body and keeps the title and the buttons outside it', async () => {
+    const { dialog } = await openWithClient()
+    const body = within(dialog).getByTestId('invoice-dialog-body')
+    expect(body).toHaveClass('min-h-0', 'flex-1', 'overflow-y-auto')
+    expect(body.parentElement).toBe(dialog)
+    expect(dialog).toHaveClass('flex', 'flex-col', 'max-h-[calc(100dvh-2rem)]')
+    expect(body).toContainElement(within(dialog).getByTestId('invoice-installments-editor'))
+    expect(body).not.toContainElement(within(dialog).getByRole('heading'))
+    expect(body).not.toContainElement(within(dialog).getByTestId('invoice-create-submit'))
+    expect(body).not.toContainElement(within(dialog).getByTestId('invoice-save-draft'))
+  })
 })
 
 describe('fiscal document setup', () => {

@@ -773,6 +773,7 @@ function CreateInvoiceDialogForm({
   )
   const installmentNotation: AmountNotation = { ...installmentFormat, read: readInstallment }
   const sentInstallments = installments ? installmentsPayload(installments, readInstallment) : null
+  // Any row the editor marks (no date, no amount) holds both buttons too.
   const installmentsUnreadable = installments !== null && sentInstallments === null
   const scheduleOff =
     installments !== null &&
@@ -866,7 +867,9 @@ function CreateInvoiceDialogForm({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4">
+        {/* The body scrolls and the footer stays: installments and line items
+            outgrow the window, and the buttons have to stay reachable. */}
+        <div className="min-h-0 flex-1 overflow-y-auto -mx-1 px-1 space-y-4" data-testid="invoice-dialog-body">
           <div className="space-y-1.5">
             <Label>
               {direction === 'payable'

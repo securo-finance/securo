@@ -193,6 +193,49 @@ describe('EditDraftDialog', () => {
     ])
   })
 
+  it('holds Save while an installment has no date or is worth nothing', async () => {
+    const row = (id: string, due_date: string, amount: string) => ({
+      id, position: 0, label: null, due_date, amount, settled: '0.00', state: 'draft' as const,
+    })
+    const invoice = draftInvoice({
+      total: '100.00',
+      installments: [row('i-1', '2026-10-31', '50.00'), row('i-2', '2026-11-30', '50.00')],
+    })
+    api.payees.list.mockResolvedValue([])
+    const { user } = renderWithProviders(
+      <EditDraftDialog open onOpenChange={vi.fn()} invoice={invoice} showTax={false} currency="USD" onSaved={vi.fn()} />,
+    )
+    expect(screen.getByTestId('edit-submit')).toBeEnabled()
+
+    await user.clear(screen.getByTestId('installment-due-1'))
+    expect(screen.getByTestId('edit-submit')).toBeDisabled()
+    expect(screen.getByRole('alert')).toHaveTextContent(t('invoices.errors.installment_due_required'))
+    await user.type(screen.getByTestId('installment-due-1'), '2026-11-30')
+    expect(screen.getByTestId('edit-submit')).toBeEnabled()
+
+    for (const [index, amount] of [[0, '0'], [1, '100']] as const) {
+      await user.clear(screen.getByTestId(`installment-amount-${index}`))
+      await user.type(screen.getByTestId(`installment-amount-${index}`), amount)
+    }
+    expect(screen.getByTestId('edit-submit')).toBeDisabled()
+    expect(screen.getByRole('alert')).toHaveTextContent(t('invoices.errors.installment_amount_not_positive'))
+  })
+
+  it('scrolls the body and keeps the title and Save outside it', () => {
+    api.payees.list.mockResolvedValue([])
+    renderWithProviders(
+      <EditDraftDialog open onOpenChange={vi.fn()} invoice={draftInvoice()} showTax={false} currency="USD" onSaved={vi.fn()} />,
+    )
+    const dialog = screen.getByRole('dialog')
+    const body = screen.getByTestId('edit-draft-dialog-body')
+    expect(body).toHaveClass('min-h-0', 'flex-1', 'overflow-y-auto')
+    expect(body.parentElement).toBe(dialog)
+    expect(dialog).toHaveClass('flex', 'flex-col', 'max-h-[calc(100dvh-2rem)]')
+    expect(body).toContainElement(screen.getByTestId('edit-notes-input'))
+    expect(body).not.toContainElement(screen.getByRole('heading'))
+    expect(body).not.toContainElement(screen.getByTestId('edit-submit'))
+  })
+
   it('opens a stored four-place price without a padded digit once the format is known', () => {
     display.locale = 'pt-BR'
     const invoice = draftInvoice({

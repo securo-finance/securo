@@ -16,7 +16,7 @@ import { formatAmountInput, formatCurrency } from '@/lib/format'
 import { useDisplayLocale } from '@/hooks/use-display-locale'
 import { useAmountNotation, type AmountNotation } from '@/hooks/use-amount-reader'
 import { cn } from '@/lib/utils'
-import { addMonths, installmentsTotal, splitEvenly } from '@/lib/installment-utils'
+import { addMonths, installmentAmountProblem, installmentsTotal, splitEvenly } from '@/lib/installment-utils'
 import type { InstallmentInput } from '@/types'
 
 /**
@@ -63,6 +63,7 @@ export function InvoiceInstallmentsEditor({
   const { locale: textLocale, read } = notation ?? ownNotation
   const enabled = value !== null
   const rows = value ?? []
+  const amountProblems = rows.map((row) => installmentAmountProblem(row, read))
   const scheduled = installmentsTotal(rows, read)
   const mismatch = enabled && Math.abs(scheduled - total) >= 0.005
   const money = (n: number) => formatCurrency(n, currency, locale)
@@ -144,6 +145,8 @@ export function InvoiceInstallmentsEditor({
                   onChange={(e) => update(index, { due_date: e.target.value })}
                   data-testid={`installment-due-${index}`}
                   aria-label={t('invoices.column.due')}
+                  aria-invalid={!row.due_date || undefined}
+                  aria-describedby={row.due_date ? undefined : `installment-due-error-${index}`}
                 />
                 <Input
                   className="h-9 text-end"
@@ -152,8 +155,8 @@ export function InvoiceInstallmentsEditor({
                   onChange={(e) => update(index, { amount: e.target.value })}
                   data-testid={`installment-amount-${index}`}
                   aria-label={t('invoices.column.amount')}
-                  aria-invalid={read(row.amount) === null || undefined}
-                  aria-describedby={read(row.amount) === null ? `installment-amount-error-${index}` : undefined}
+                  aria-invalid={amountProblems[index] !== null || undefined}
+                  aria-describedby={amountProblems[index] ? `installment-amount-error-${index}` : undefined}
                 />
                 <div className="flex justify-end">
                   <Button
@@ -168,9 +171,16 @@ export function InvoiceInstallmentsEditor({
                     <Trash2 className="h-4 w-4" />
                   </Button>
                 </div>
-                {read(row.amount) === null && (
+                {!row.due_date && (
+                  <p id={`installment-due-error-${index}`} role="alert" className="col-span-2 sm:col-span-4 text-xs text-destructive">
+                    {t('invoices.errors.installment_due_required')}
+                  </p>
+                )}
+                {amountProblems[index] && (
                   <p id={`installment-amount-error-${index}`} role="alert" className="col-span-2 sm:col-span-4 text-xs text-destructive">
-                    {t('common.invalidAmount', { example: formatAmountInput(1234.56, textLocale, 2, 2) })}
+                    {amountProblems[index] === 'unreadable'
+                      ? t('common.invalidAmount', { example: formatAmountInput(1234.56, textLocale, 2, 2) })
+                      : t('invoices.errors.installment_amount_not_positive')}
                   </p>
                 )}
               </div>
