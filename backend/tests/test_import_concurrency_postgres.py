@@ -124,12 +124,18 @@ async def test_ten_imports_at_once_all_land(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("connected", [True, False], ids=["connected", "manual"])
 @pytest.mark.parametrize(("first", "second"), [("ab.csv", "bc.csv"), ("bc.csv", "ab.csv")])
 async def test_overlapping_imports_keep_one_copy_of_each_row(
-    postgres_sessions, session, test_user, test_workspace, test_account, first, second,
+    postgres_sessions, session, test_user, test_workspace, test_account, connected, first, second,
 ):
     """A blocked import must see the rows committed by the import it waited for."""
     workspace_id, user_id, account_id = test_workspace.id, test_user.id, test_account.id
+    if not connected:
+        test_account.connection_id = None
+        test_account.external_id = None
+        await session.commit()
+
     row_a, row_b, row_c = _batch("overlap")
     statements = {"ab.csv": [row_a, row_b], "bc.csv": [row_b, row_c]}
     first_before_commit = asyncio.Event()
