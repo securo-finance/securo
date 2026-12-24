@@ -7,6 +7,7 @@ import {
   sortAccountsByAbsoluteBalance,
   sortAccountsByDisplayName,
   sumAccountsTotal,
+  sumAccountBalances,
 } from './account-utils'
 
 describe('getAccountName', () => {
@@ -97,6 +98,43 @@ describe('sortAccountsByAbsoluteBalance', () => {
 })
 
 describe('sumAccountsTotal', () => {
+  const checking = { type: 'checking', current_balance: 9000, balance_primary: null, shared_balance_group: null }
+  const card = {
+    type: 'credit_card', current_balance: -19000, balance_primary: null,
+    shared_balance_group: 'provider:line-1', line_open_bill_total: 7000, line_open_bill_total_primary: null,
+  }
+
+  it('subtracts the next bill rather than all installments for a consolidated card', () => {
+    expect(sumAccountsTotal([checking, card])).toBe(2000)
+    // The financial balance and net-worth helper are deliberately unchanged.
+    expect(sumAccountBalances([checking, card])).toBe(-10000)
+    expect(card.current_balance).toBe(-19000)
+  })
+
+  it('counts a shared line after payments just once, including when fully paid', () => {
+    const first = { ...card, line_open_bill_total: 500 }
+    const second = { ...first }
+    expect(sumAccountsTotal([checking, first, second])).toBe(8500)
+    expect(sumAccountsTotal([checking, { ...first, line_open_bill_total: 0 }, { ...second, line_open_bill_total: 0 }])).toBe(9000)
+  })
+
+  it('keeps the full line balance once if the outstanding bill is unknown', () => {
+    const unknown = { ...card, line_open_bill_total: null }
+    expect(sumAccountsTotal([checking, unknown, { ...unknown }])).toBe(-10000)
+  })
+
+  it('prefers the converted line bill and preserves a converted zero', () => {
+    const foreign = { ...card, balance_primary: -95000, line_open_bill_total_primary: 35000 }
+    expect(sumAccountsTotal([checking, foreign])).toBe(-26000)
+    expect(sumAccountsTotal([checking, { ...foreign, line_open_bill_total_primary: 0 }])).toBe(9000)
+  })
+
+  it('keeps independent cards unchanged and counts each distinct shared line', () => {
+    const independent = { ...card, shared_balance_group: null, current_balance: -1000 }
+    const secondLine = { ...card, shared_balance_group: 'provider:line-2', line_open_bill_total: 200 }
+    expect(sumAccountsTotal([checking, card, independent, secondLine])).toBe(800)
+  })
+
   it('leaves loans out of the accounts total', () => {
     const accounts = [
       { type: 'checking', current_balance: 4000, balance_primary: null, shared_balance_group: null },
