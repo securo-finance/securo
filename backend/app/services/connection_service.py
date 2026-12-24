@@ -2066,6 +2066,13 @@ async def _sync_holdings(
     seen: set[str] = set()
     # Every asset this sync wrote, for the holdings' trades below.
     synced_assets: dict[str, Asset] = {}
+    # Holdings whose cost is the user's: the same ones `_ledger_candidates`
+    # leaves the provider's trades out of.
+    costed_by_hand = await _assets_with_trades_of_other_source(
+        session,
+        [a for a in existing_by_external.values() if a.valuation_method == "market_price"],
+        source,
+    )
 
     for holding in holdings:
         seen.add(holding.external_id)
@@ -2132,6 +2139,7 @@ async def _sync_holdings(
         asset = await _upsert_asset_from_holding(
             session, existing, holding, user_id, connection.id, source,
             workspace_id=connection.workspace_id,
+            keeps_cost=existing is not None and existing.id in costed_by_hand,
         )
         synced_assets[holding.external_id] = asset
         if asset.group_id is not None:
@@ -2873,12 +2881,15 @@ async def _upsert_asset_from_holding(
     connection_id: uuid.UUID,
     source: str,
     workspace_id: uuid.UUID,
+    keeps_cost: bool = False,
 ) -> Asset:
     """Create or update an Asset from a HoldingData payload.
 
     Synced fields (provider name, currency, quantity, purchase_price, maturity,
     metadata) are always overwritten. `display_name` is the user's field and
     is deliberately never touched here, so an alias survives every sync.
+    `keeps_cost` leaves the purchase price and date alone: the trades the user
+    recorded on the holding set them (#2683).
     Provider-reported withdrawal is handled by the caller via `sell_date`, not
     here; it sees a withdrawn holding only when the holding's trades show the
     position it closed, and its ledger then sets `sell_date`. It never flips
@@ -2951,9 +2962,9 @@ async def _upsert_asset_from_holding(
     # first-seen value is better than wiping data we already have.
     if holding.quantity is not None:
         asset.units = holding.quantity
-    if holding.purchase_price is not None:
+    if holding.purchase_price is not None and not keeps_cost:
         asset.purchase_price = holding.purchase_price
-    if holding.purchase_date:
+    if holding.purchase_date and not keeps_cost:
         asset.purchase_date = holding.purchase_date
     if holding.isin:
         asset.isin = holding.isin

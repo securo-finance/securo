@@ -4,6 +4,7 @@ The units stay the ones the bank connection reports (#1874); the buys and
 sells typed by hand set the average price and the cost (#2683).
 """
 import uuid
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 
@@ -11,7 +12,7 @@ import pytest
 import pytest_asyncio
 from sqlalchemy import select
 
-from app.models.asset import Asset
+from app.models.asset import PROVIDER_SELL_DATE_METADATA_KEY, Asset
 from app.models.asset_transaction import AssetTransaction
 from app.models.import_log import ImportLog
 from app.services import asset_import_service
@@ -62,8 +63,8 @@ async def _ledger(session):
 async def _row(session, asset, kind="buy", quantity="1", **fields) -> AssetTransaction:
     row = AssetTransaction(
         asset_id=asset.id, workspace_id=asset.workspace_id, kind=kind,
-        quantity=Decimal(quantity), price=Decimal("20"), fee=Decimal("0"),
-        **{"date": date(2026, 1, 1), "source": "manual", **fields},
+        quantity=Decimal(quantity), fee=Decimal("0"),
+        **{"price": Decimal("20"), "date": date(2026, 1, 1), "source": "manual", **fields},
     )
     session.add(row)
     await session.commit()
@@ -219,6 +220,116 @@ async def test_a_hand_buy_survives_the_next_sync(session, market, test_connectio
     assert market.average_price == Decimal("20")
     assert market.purchase_price == Decimal("2000.00")
     assert [row.source for row in await _ledger(session)] == ["manual"]
+
+
+async def _sync(session, connection, monkeypatch, **holding) -> None:
+    """One sync in which the provider reports the `market` holding."""
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from app.providers.base import HoldingData
+    from app.services import connection_service
+
+    reported = replace(
+        HoldingData(
+            external_id="holding-1", name="Petrobras", currency="BRL",
+            current_value=Decimal("3000"), quantity=Decimal("100"),
+        ),
+        **holding,
+    )
+    provider = SimpleNamespace(
+        name="test", get_holdings=AsyncMock(return_value=[reported])
+    )
+    monkeypatch.setattr(connection_service, "get_provider", lambda name, **_: provider)
+    connection.provider = "test"
+    await connection_service._sync_holdings(session, connection.user_id, connection, {})
+    provider.get_holdings.assert_awaited_once()
+    await session.commit()
+
+
+@pytest.mark.parametrize("path", ["add", "buy by ticker", "edit"])
+async def test_a_hand_trade_never_reopens_a_holding_the_bank_closed(
+    client, auth_headers, session, market, test_connection, monkeypatch, path
+):
+    """The closing day stays the one the sync recorded, also after the next one."""
+    row = await _row(session, market) if path == "edit" else None
+    closed_on = date(2026, 3, 1)
+    market.sell_date = closed_on
+    market.sell_price = Decimal("2900")
+    market.external_metadata = {PROVIDER_SELL_DATE_METADATA_KEY: closed_on.isoformat()}
+    await session.commit()
+
+    if row is not None:
+        resp = await client.patch(
+            f"/api/assets/transactions/{row.id}", headers=auth_headers, json={"price": 30}
+        )
+    elif path == "add":
+        resp = await _post(client, auth_headers, market)
+    else:
+        resp = await client.post(
+            "/api/assets/buy", headers=auth_headers, json={
+                "ticker": "PETR4.SA", "quantity": 1, "price": 20, "date": "2026-01-01",
+            },
+        )
+    assert resp.status_code in (200, 201), resp.text
+    assert resp.json()["id"] == str(market.id)
+    assert resp.json()["is_sold"] is True
+    await session.refresh(market)
+    assert (market.sell_date, market.sell_price) == (closed_on, Decimal("2900"))
+    assert market.average_price == Decimal("30" if path == "edit" else "20")
+
+    await _sync(
+        session, test_connection, monkeypatch,
+        quantity=Decimal("0"), current_value=Decimal("0"), is_withdrawn=True,
+    )
+    await session.refresh(market)
+    assert market.sell_date == closed_on
+    assert (market.external_metadata or {})[PROVIDER_SELL_DATE_METADATA_KEY] == closed_on.isoformat()
+
+
+async def test_the_next_sync_keeps_the_cost_typed_by_hand(
+    client, auth_headers, session, market, test_connection, monkeypatch
+):
+    """The provider's own purchase price does not replace the ledger's cost."""
+    resp = await _post(client, auth_headers, market, quantity=100, price=20)
+    assert resp.status_code == 201, resp.text
+
+    await _sync(
+        session, test_connection, monkeypatch, quantity=Decimal("120"),
+        purchase_price=Decimal("1500"), purchase_date=date(2025, 6, 1),
+    )
+    await session.refresh(market)
+    assert market.units == 120
+    assert market.purchase_price == Decimal("2000")
+    assert market.purchase_date == date(2026, 1, 1)
+
+
+async def test_the_sync_sets_the_cost_of_a_holding_with_no_hand_trade(
+    session, market, test_connection, monkeypatch
+):
+    await _sync(session, test_connection, monkeypatch, purchase_price=Decimal("1500"))
+    await session.refresh(market)
+    assert market.purchase_price == Decimal("1500")
+
+
+async def test_only_the_note_of_a_split_can_be_edited_after_a_reconnect(
+    client, auth_headers, session, market
+):
+    """The split was recorded while the holding had no connection."""
+    await _row(session, market, quantity="10")
+    split = await _row(
+        session, market, kind="split", quantity="0", price=Decimal("0"),
+        date=date(2026, 2, 1), old_units=1, new_units=2,
+    )
+    url = f"/api/assets/transactions/{split.id}"
+    for change in ({"new_units": 4}, {"date": "2026-02-02"}):
+        refused = await client.patch(url, headers=auth_headers, json=change)
+        assert refused.status_code == 422, refused.text
+        assert refused.json()["detail"].startswith("Splits can only be recorded")
+    noted = await client.patch(url, headers=auth_headers, json={"notes": "2 for 1"})
+    assert noted.status_code == 200, noted.text
+    await session.refresh(split)
+    assert (split.new_units, split.date, split.notes) == (2, date(2026, 2, 1), "2 for 1")
 
 
 async def test_a_holding_the_connection_values_takes_no_hand_trade(

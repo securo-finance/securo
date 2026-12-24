@@ -4879,7 +4879,10 @@ export function AddHoldingTransactionDialog({
 
   const cur = holding?.currency ?? 'USD'
   const heldUnits = holding?.units ?? 0
-  const oversell = kind === 'sell' && tradeQuantity != null && tradeQuantity > heldUnits
+  // A synced holding's units are the bank's, not what its hand trades add up
+  // to: a past sell can be larger, so the server checks it against the ledger.
+  const oversell =
+    kind === 'sell' && holding?.connection_id == null && tradeQuantity != null && tradeQuantity > heldUnits
   const splitAllowed = !!holding && canRecordSplit(holding)
   const canSave =
     kind === 'split'

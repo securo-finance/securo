@@ -458,7 +458,7 @@ async def recompute_and_cache(
     new quantity.
 
     A synced holding keeps the units its provider reports, and is never closed
-    by its ledger, unless the sync itself asks for the replay (`from_sync`).
+    or reopened by its ledger, unless the sync itself asks for the replay (`from_sync`).
     The sync passes the position the provider reports as `provider_units`: the
     trades match it only within a tolerance, and the holding and today's value
     both take the provider's count.
@@ -482,11 +482,15 @@ async def recompute_and_cache(
     )
     asset.purchase_date = pos["first_buy"]
 
-    if pos["units"] > 0:
+    if keeps_units:
+        # Whether the position is open is the provider's to say, like its units:
+        # one it closed stays closed on the day it did.
+        pass
+    elif pos["units"] > 0:
         # Re-opened position (or still open): clear any prior full-exit marker.
         asset.sell_date = None
         asset.sell_price = None
-    elif not keeps_units and txs and pos["last_sell"] is not None:
+    elif txs and pos["last_sell"] is not None:
         # Fully exited — mark sold so it drops out of the active portfolio.
         asset.sell_date = pos["last_sell"]
 
@@ -790,7 +794,10 @@ async def update_transaction(
     )
 
     others = [t for t in await _load_txs(session, tx.asset_id, refresh=True) if t.id != tx.id]
-    if fields.keys() - {"notes"}:
+    if asset.connection_id is not None and fields.keys() - {"notes"}:
+        if kind == "split":
+            # Recorded before the connection came back; only its note is open.
+            _raise_if_split_not_allowed(asset)
         _raise_if_synced_takes_no_hand_trades(asset, others)
     if kind == "split":
         _raise_if_split_in_future(edited.date)

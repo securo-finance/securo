@@ -239,6 +239,33 @@ describe('AddHoldingTransactionDialog', () => {
   })
 })
 
+describe('Selling more than the holding has now', () => {
+  // 10 bought, 8 sold, 2 left at the bank: the sell of 8 is history, and only
+  // the server knows the buys behind it.
+  it.each([
+    ['is left to the server on a synced holding', 'conn-1', true],
+    ['is blocked on a holding kept by hand', null, false],
+  ])('%s', async (_label, connectionId, saved) => {
+    const { user } = renderDialog(makeHolding({ units: 2, connection_id: connectionId }))
+    await user.click(screen.getByRole('button', { name: t('assets.txSell') }))
+    await user.type(screen.getByLabelText(t('assets.quantity')), '8')
+    await user.type(screen.getByLabelText(t('assets.unitPrice')), '10')
+
+    const save = screen.getByRole('button', { name: t('common.save') })
+    if (!saved) {
+      expect(save).toBeDisabled()
+      return
+    }
+    expect(screen.queryByText(t('assets.oversellWarning', { available: '2' }))).not.toBeInTheDocument()
+    await user.click(save)
+    await waitFor(() =>
+      expect(api.assets.addTransaction).toHaveBeenCalledExactlyOnceWith('asset-1', {
+        kind: 'sell', quantity: 8, price: 10, fee: 0, date: '2026-10-27',
+      }),
+    )
+  })
+})
+
 describe('HoldingLedger', () => {
   it.each([
     ['still synced', 'conn-1', false],
