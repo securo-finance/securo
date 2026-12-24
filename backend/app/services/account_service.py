@@ -423,24 +423,68 @@ def _cycle_to_pay(
     return close_date_for_bill(close, close_day), close - timedelta(days=1)
 
 
+async def _single_card_lines_without_open_bill(
+    session: AsyncSession, workspace_id: uuid.UUID, cards: list[Account], today: _Date,
+) -> set[uuid.UUID]:
+    """Shared lines with one visible active card and no published upcoming bill.
+
+    Count across the workspace, not just the requested cards: the detail route
+    passes one card even when other cards share its credit line (ADR 0002).
+    """
+    shared = [
+        card for card in cards
+        if card.type == "credit_card" and not card.is_closed and card.shared_balance_group
+    ]
+    if not shared:
+        return set()
+    in_scope = await _account_ids_in_scope(session, workspace_id, include_closed=False)
+    single_groups = set(await session.scalars(
+        select(Account.shared_balance_group)
+        .where(
+            Account.id.in_(in_scope),
+            Account.type == "credit_card",
+            Account.shared_balance_group.in_([card.shared_balance_group for card in shared]),
+        )
+        .group_by(Account.shared_balance_group)
+        .having(func.count(Account.id) == 1)
+    ))
+    single_ids = {card.id for card in shared if card.shared_balance_group in single_groups}
+    if not single_ids:
+        return set()
+    published = set(await session.scalars(
+        select(CreditCardBill.account_id).where(
+            CreditCardBill.account_id.in_(single_ids),
+            CreditCardBill.due_date >= today,
+        )
+    ))
+    return single_ids - published
+
+
 async def _open_bill_totals(
     session: AsyncSession,
     workspace_id: uuid.UUID,
     cards: list[Account],
     current_bills: dict[uuid.UUID, Settlement],
 ) -> dict[uuid.UUID, Decimal]:
-    """What each card outside a shared credit line pays on its next due date
-    (issue #2519), by account id, in the card's currency.
+    """What each card pays on its next due date (issue #2519), by account id,
+    in the card's currency, unless the shared-line bill calculation owns it.
 
     The newest closed bill while it is still to pay: what is left of it. Then
     the cycle due next, as the card's page totals it (`get_account_summary`
     on that cycle's window, less the credit carried into it when the card has
-    no bills from the bank). A card without cycle days has neither."""
+    no bills from the bank). A card without cycle days has neither.
+    A consolidated line with only one card can use this same fallback when
+    no upcoming bill has been published: no other card shares its payments."""
     today = app_today()
+    single_cards = await _single_card_lines_without_open_bill(
+        session, workspace_id, cards, today,
+    )
     totals: dict[uuid.UUID, Decimal] = {}
     pending: list[tuple[Account, tuple[_Date, _Date], int]] = []
     for card in cards:
-        if card.type != "credit_card" or card.is_closed or card.shared_balance_group:
+        if card.type != "credit_card" or card.is_closed:
+            continue
+        if card.shared_balance_group and card.id not in single_cards:
             continue
         bill = current_bills.get(card.id)
         if bill is not None and not _settlement_covered(bill):
@@ -629,6 +673,19 @@ async def _load_active_connection_links(
     return by_account
 
 
+def _line_bill_total(
+    card: Account,
+    line_bills: dict[str, Optional[Decimal]],
+    computed_bills: dict[uuid.UUID, Decimal],
+) -> Optional[Decimal]:
+    if not card.shared_balance_group:
+        return None
+    settled = line_bills.get(card.shared_balance_group)
+    # A computed shared bill is only available for an otherwise unknown
+    # single-card line. Preserve a known settlement, including zero.
+    return settled if settled is not None else computed_bills.get(card.id)
+
+
 async def get_accounts(session: AsyncSession, workspace_id: uuid.UUID, include_closed: bool = False) -> list[dict]:
     account_ids = await _account_ids_in_scope(
         session, workspace_id, include_closed=include_closed
@@ -655,7 +712,7 @@ async def get_accounts(session: AsyncSession, workspace_id: uuid.UUID, include_c
             connection,
             future_charges=future_charges,
             open_bill_total=open_bills.get(acc.id, open_bill_total),
-            line_open_bill_total=line_bills.get(acc.shared_balance_group or ""),
+            line_open_bill_total=_line_bill_total(acc, line_bills, open_bills),
             balance_date=balance_date,
             connection_links=links_by_account.get(acc.id, []),
             current_bill=current_bills.get(acc.id),
@@ -705,7 +762,7 @@ async def get_account_with_balances(
         connection,
         future_charges=future_charges,
         open_bill_total=open_bills.get(acc.id, open_bill_total),
-        line_open_bill_total=line_bills.get(acc.shared_balance_group or ""),
+        line_open_bill_total=_line_bill_total(acc, line_bills, open_bills),
         balance_date=balance_date,
         connection_links=links_by_account.get(acc.id, []),
         current_bill=current_bills.get(acc.id),
