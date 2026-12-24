@@ -85,8 +85,9 @@ describe('credit card bill total', () => {
     await waitFor(async () => expect(await headline()).toHaveTextContent(brl(1000)))
     expect(screen.getByText(cycleSpending(1350))).toBeInTheDocument()
     // The strip must not display the rows' sum as the historical bill.
-    expect(await screen.findByRole('button', { name: /^Apr 2026/ })).toHaveTextContent(brl(900))
-    expect(await screen.findByRole('button', { name: /^May 2026/ })).toHaveTextContent(brl(1000))
+    // Match the month followed by the amount, not the month-only date picker.
+    expect(await screen.findByRole('button', { name: /^Apr 2026 .+/ })).toHaveTextContent(brl(900))
+    expect(await screen.findByRole('button', { name: /^May 2026 .+/ })).toHaveTextContent(brl(1000))
   })
 
   it('compares the published bill with the one before on the same measure', async () => {
@@ -156,8 +157,8 @@ describe('credit card bill total', () => {
     const current = bill('2026-05-10', 1000)
     renderCard([previous, { ...current, currency: 'USD' }])
 
-    expect(await screen.findByRole('button', { name: /^Apr 2026/ })).toHaveTextContent(brl(900))
-    expect(await screen.findByRole('button', { name: /^May 2026/ })).toHaveTextContent(formatCurrency(1000, 'USD', 'en-US'))
+    expect(await screen.findByRole('button', { name: /^Apr 2026 .+/ })).toHaveTextContent(brl(900))
+    expect(await screen.findByRole('button', { name: /^May 2026 .+/ })).toHaveTextContent(formatCurrency(1000, 'USD', 'en-US'))
   })
 
   it('never cuts the cycle spending off on a narrow card', async () => {
@@ -175,8 +176,8 @@ describe('credit card bill total', () => {
 
     await waitFor(async () => expect(await headline()).toHaveTextContent(brl(1350)))
     expect(screen.queryByText(cycleSpending(1350))).not.toBeInTheDocument()
-    expect(await screen.findByRole('button', { name: /^Apr 2026/ })).toHaveTextContent(brl(900))
-    await waitFor(() => expect(screen.getByRole('button', { name: /^May 2026/ })).toHaveTextContent(brl(1350)))
+    expect(await screen.findByRole('button', { name: /^Apr 2026 .+/ })).toHaveTextContent(brl(900))
+    await waitFor(() => expect(screen.getByRole('button', { name: /^May 2026 .+/ })).toHaveTextContent(brl(1350)))
   })
 
   it('leads with a bill already due even when its close is unknown', async () => {
@@ -186,7 +187,7 @@ describe('credit card bill total', () => {
     await waitFor(async () => expect(await headline()).toHaveTextContent(brl(1000)))
     expect(screen.getByText(cycleSpending(1350))).toBeInTheDocument()
     expect(screen.getByText('+11%')).toBeInTheDocument()
-    expect(await screen.findByRole('button', { name: /^May 2026/ })).toHaveTextContent(brl(1000))
+    expect(await screen.findByRole('button', { name: /^May 2026 .+/ })).toHaveTextContent(brl(1000))
   })
 
   it('takes the credit earlier cycles left off a card without bills', async () => {
