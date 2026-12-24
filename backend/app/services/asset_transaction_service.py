@@ -468,14 +468,19 @@ async def recompute_and_cache(
     trades match it only within a tolerance, and the holding and today's value
     both take the provider's count.
     """
-    # A holding the provider closed keeps its reported units even at zero.
+    # Zero units are the provider's too, on a holding it closed or left open.
+    # Only one its own ledger sold out reopens when that sell is undone.
     closed_by_provider = asset.sell_date is not None and (asset.external_metadata or {}).get(
         PROVIDER_SELL_DATE_METADATA_KEY
     ) == asset.sell_date.isoformat()
     keeps_units = (
         asset.connection_id is not None
         and not from_sync
-        and (bool(asset.units) or closed_by_provider)
+        and (
+            bool(asset.units)
+            or closed_by_provider
+            or (asset.units is not None and asset.sell_date is None)
+        )
     )
     reported_units = asset.units
     result = await session.execute(

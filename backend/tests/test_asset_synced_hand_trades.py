@@ -460,6 +460,24 @@ async def test_deleting_a_trade_keeps_a_holding_the_bank_closed_at_zero(
     assert market.purchase_price == Decimal("200")
 
 
+@pytest.mark.parametrize("action", ["note", "delete"])
+async def test_a_note_or_a_delete_keeps_the_zero_units_of_an_open_holding(
+    client, auth_headers, session, market, action
+):
+    await _row(session, market, quantity="10")
+    row = await _row(session, market, quantity="5")
+    market.units = Decimal("0")
+    await session.commit()
+    url = f"/api/assets/transactions/{row.id}"
+    if action == "note":
+        resp = await client.patch(url, headers=auth_headers, json={"notes": "old entry"})
+    else:
+        resp = await client.delete(url, headers=auth_headers)
+    assert resp.status_code in (200, 204), resp.text
+    await session.refresh(market)
+    assert (market.units, market.sell_date) == (0, None)
+
+
 async def test_deleting_the_sell_that_closed_it_reopens_it(
     client, auth_headers, session, synced
 ):
