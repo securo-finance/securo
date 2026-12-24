@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { formatAccountMask, getAccountLabel, getAccountName } from '@/lib/account-utils'
 import { getConnectionName } from '@/lib/connection-utils'
 import {
+  isConnectionBusy,
   isSyncGatewayTimeout,
   SYNC_FAILURE_MESSAGE_KEY,
   syncFailureAction,
@@ -305,7 +306,7 @@ export default function AccountsPage() {
           detail && typeof detail === 'object' && 'code' in detail
             ? (detail as { code?: unknown }).code
             : undefined
-        if (detailCode === 'connection_busy') {
+        if (isConnectionBusy(err)) {
           toast.warning(t('accounts.connectionBusy'))
           return
         }
@@ -480,7 +481,13 @@ export default function AccountsPage() {
       invalidateFinancialQueries(queryClient)
       toast.success(t('accounts.accountReopened'))
     },
-    onError: () => toast.error(t('common.error')),
+    onError: (err) => {
+      if (isConnectionBusy(err)) {
+        toast.warning(t('accounts.connectionBusy'))
+      } else {
+        toast.error(t('common.error'))
+      }
+    },
   })
 
   const isLoading = accountsLoading || connectionsLoading

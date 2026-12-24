@@ -16,6 +16,7 @@ from sqlalchemy import (
     update,
 )
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import contains_eager
 
 from app.core import row_security
@@ -95,6 +96,10 @@ LOAN_TERM_FIELDS = (
 )
 
 logger = logging.getLogger(__name__)
+
+
+class AccountConnectionBusyError(Exception):
+    """The account or one of its connections is locked by another operation."""
 
 
 def _loan_term_value(field: str, value):
@@ -887,7 +892,7 @@ async def get_credit_card_bills(
 
 async def get_account(
     session: AsyncSession, account_id: uuid.UUID, workspace_id: uuid.UUID,
-    *, for_update: bool = False,
+    *, for_update_nowait: bool = False,
 ) -> Optional[Account]:
     statement = (
         select(Account)
@@ -901,8 +906,8 @@ async def get_account(
             ),
         )
     )
-    if for_update:
-        statement = statement.with_for_update(of=Account).execution_options(
+    if for_update_nowait:
+        statement = statement.with_for_update(of=Account, nowait=True).execution_options(
             populate_existing=True
         )
     result = await session.execute(statement)
@@ -1506,10 +1511,10 @@ async def delete_account(session: AsyncSession, account_id: uuid.UUID, workspace
     return True
 
 
-async def _get_account_for_closure(
+async def _get_account_for_reopen(
     session: AsyncSession, account_id: uuid.UUID, workspace_id: uuid.UUID,
 ) -> Optional[Account]:
-    """Serialize a close/reopen with syncs of the account's feeds."""
+    """Lock the account's feeds for reopening without waiting for a sync."""
     account = await get_account(session, account_id, workspace_id)
     if account is None:
         return None
@@ -1517,6 +1522,8 @@ async def _get_account_for_closure(
     # Sync and link resolution take the connection, link and account locks
     # in that order. Take them before reading the account state again, so an
     # in-flight sync cannot overwrite the history checkpoint reset on reopen.
+    # A sync can hold these locks while waiting for the bank; return busy
+    # instead of keeping the user's request waiting for that network call.
     links = select(AccountConnectionLink.connection_id).where(
         AccountConnectionLink.workspace_id == workspace_id,
         AccountConnectionLink.account_id == account_id,
@@ -1531,7 +1538,7 @@ async def _get_account_for_closure(
             ),
         )
         .order_by(BankConnection.id)
-        .with_for_update()
+        .with_for_update(nowait=True)
     )
     await session.execute(
         select(AccountConnectionLink.id)
@@ -1540,15 +1547,15 @@ async def _get_account_for_closure(
             AccountConnectionLink.account_id == account_id,
         )
         .order_by(AccountConnectionLink.id)
-        .with_for_update()
+        .with_for_update(nowait=True)
     )
-    return await get_account(session, account_id, workspace_id, for_update=True)
+    return await get_account(session, account_id, workspace_id, for_update_nowait=True)
 
 
 async def close_account(
     session: AsyncSession, account_id: uuid.UUID, workspace_id: uuid.UUID
 ) -> Optional[Account]:
-    account = await _get_account_for_closure(session, account_id, workspace_id)
+    account = await get_account(session, account_id, workspace_id)
     if not account:
         return None
     if account.is_closed:
@@ -1572,7 +1579,15 @@ async def close_account(
 async def reopen_account(
     session: AsyncSession, account_id: uuid.UUID, workspace_id: uuid.UUID
 ) -> Optional[Account]:
-    account = await _get_account_for_closure(session, account_id, workspace_id)
+    try:
+        account = await _get_account_for_reopen(session, account_id, workspace_id)
+    except DBAPIError as exc:
+        # PostgreSQL lock_not_available (NOWAIT). Other database failures
+        # keep their normal error handling.
+        if getattr(exc.orig, "sqlstate", None) != "55P03":
+            raise
+        await session.rollback()
+        raise AccountConnectionBusyError("The connection is busy; try again in a moment") from exc
     if not account:
         return None
     if not account.is_closed:

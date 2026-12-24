@@ -28,6 +28,7 @@ import { isSplitByCategory, projectedSplitSource } from '@/lib/category-lines'
 import { ProjectedTransactionBadge } from '@/components/projected-transaction-badge'
 import { TransactionDialog, type TransactionSavePayload } from '@/components/transaction-dialog'
 import { extractApiError } from '@/lib/api-errors'
+import { isConnectionBusy } from '@/lib/sync-failure'
 import { TransferDialog } from '@/components/transfer-dialog'
 import { DatePickerInput } from '@/components/ui/date-picker-input'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
@@ -753,7 +754,13 @@ export default function AccountDetailPage() {
       invalidateFinancialQueries(queryClient)
       toast.success(t('accounts.accountReopened'))
     },
-    onError: () => toast.error(t('common.error')),
+    onError: (err) => {
+      if (isConnectionBusy(err)) {
+        toast.warning(t('accounts.connectionBusy'))
+      } else {
+        toast.error(t('common.error'))
+      }
+    },
   })
 
   const [ccSettingsOpen, setCcSettingsOpen] = useState(false)
