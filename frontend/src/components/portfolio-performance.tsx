@@ -336,7 +336,23 @@ export function PortfolioPerformance({
   }
   const [method, setMethod] = useState<PerformanceMethod>(lastSelection?.method ?? 'twr')
   const [scope, setScope] = useState<'all' | 'custom'>(lastSelection?.scope ?? 'all')
-  const [scopeOpen, setScopeOpen] = useState(false)
+  const [scopeOpen, setScopeVisible] = useState(false)
+  const scopeSearchRef = useRef<HTMLInputElement>(null)
+  const [scopeQuery, setScopeQuery] = useState('')
+  const [collapsedWallets, setCollapsedWallets] = useState<Set<string>>(new Set())
+  function setScopeOpen(open: boolean) {
+    setScopeVisible(open)
+    if (!open) setScopeQuery('')
+  }
+
+  function toggleCollapsed(id: string) {
+    setCollapsedWallets((previous) => {
+      const next = new Set(previous)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
   const [storedWalletIds, setSelectedWalletIds] = useState<string[]>(
     lastSelection?.walletIds ?? [],
   )
@@ -546,7 +562,21 @@ export function PortfolioPerformance({
     }
     return grouped
   }, [holdings])
-  const ungroupedHoldings = holdingsByGroup.get(null) ?? []
+  const scopeFilter = scopeQuery.trim().toLowerCase()
+  function visibleHoldings(id: string | null, name: string) {
+    const items = holdingsByGroup.get(id) ?? []
+    if (!scopeFilter || name.toLowerCase().includes(scopeFilter)) return items
+    return items.filter((asset) =>
+      [getAssetDisplayName(asset), asset.name, asset.ticker].some((value) =>
+        value?.toLowerCase().includes(scopeFilter),
+      ),
+    )
+  }
+  const visibleWallets = wallets
+    .map((wallet) => ({ wallet, items: visibleHoldings(wallet.id, wallet.name) }))
+    .filter(({ wallet, items }) => items.length || wallet.name.toLowerCase().includes(scopeFilter))
+  const ungroupedHoldings = visibleHoldings(null, t('assets.ungrouped'))
+
   // The holdings the chart is drawn from: the selection's within the active
   // collection (a saved selection may name holdings it hides), or the collection's.
   const holdingIdsInView = useMemo(() => {
@@ -1242,10 +1272,10 @@ export function PortfolioPerformance({
             </PopoverTrigger>
             <PopoverContent
               align="start"
-              className="max-h-[var(--radix-popover-content-available-height)] w-[min(26rem,calc(100vw-2rem))] overflow-y-auto p-0"
+              className="flex max-h-[var(--radix-popover-content-available-height)] flex-col w-[min(26rem,calc(100vw-2rem))] overflow-y-auto p-0"
               aria-label={t('assets.performanceScope')}
             >
-              <div className="border-b border-border p-4">
+              <div className="shrink-0 border-b border-border p-4">
                 <p className="mb-3 text-sm font-semibold">{t('assets.performanceScope')}</p>
                 <div className="flex flex-wrap gap-2">
                   <ScopeChip
@@ -1279,32 +1309,54 @@ export function PortfolioPerformance({
                 </div>
               </div>
               {scope === 'custom' && (
-                <div className="max-h-[min(24rem,45dvh)] space-y-3 overflow-y-auto overscroll-contain p-3">
-                  {wallets.map((wallet) => {
+                <div className="min-h-24 max-h-[min(24rem,45dvh)] space-y-3 overflow-y-auto overscroll-contain p-3">
+                  {visibleWallets.length === 0 && ungroupedHoldings.length === 0 && (
+                    <p role="status" className="py-4 text-center text-sm text-muted-foreground">
+                      {t('common.noResults')}
+                    </p>
+                  )}
+                  {visibleWallets.map(({ wallet, items }) => {
                     const walletSelected = selectedWalletIds.includes(wallet.id)
-                    const walletHoldings = holdingsByGroup.get(wallet.id) ?? []
+                    const expanded = !!scopeFilter || !collapsedWallets.has(wallet.id)
                     return (
                       <div key={wallet.id} className="space-y-1">
-                        <label className="flex min-h-10 cursor-pointer items-center gap-2 rounded-md px-2 text-sm font-medium hover:bg-muted/60">
-                          <input
-                            type="checkbox"
-                            checked={walletSelected}
-                            onChange={() => toggleWallet(wallet.id)}
-                            className="h-4 w-4 shrink-0 rounded border-border accent-primary"
-                          />
-                          <span
-                            className="h-2.5 w-2.5 shrink-0 rounded-full"
-                            style={{ backgroundColor: wallet.color }}
-                          />
-                          <span className="min-w-0 truncate">{wallet.name}</span>
-                        </label>
-                        {walletHoldings.map((holding) => (
+                        <div className="flex items-center">
+                          <label className="flex min-h-11 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md px-2 text-sm font-medium hover:bg-muted/60">
+                            <input
+                              type="checkbox"
+                              checked={walletSelected}
+                              onChange={() => toggleWallet(wallet.id)}
+                              className="h-4 w-4 shrink-0 rounded border-border accent-primary"
+                            />
+                            <span
+                              className="h-2.5 w-2.5 shrink-0 rounded-full"
+                              style={{ backgroundColor: wallet.color }}
+                            />
+                            <span className="min-w-0 truncate">{wallet.name}</span>
+                          </label>
+                          {items.length > 0 && !scopeFilter && (
+                            <Hint label={wallet.name}>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                className="size-11 shrink-0"
+                                aria-label={wallet.name}
+                                aria-expanded={expanded}
+                                onClick={() => toggleCollapsed(wallet.id)}
+                              >
+                                <ChevronDown className={expanded ? '' : '-rotate-90 rtl:rotate-90'} />
+                              </Button>
+                            </Hint>
+                          )}
+                        </div>
+                        {expanded && items.map((holding) => (
                           <label
                             key={holding.id}
-                            className={`ms-6 flex min-h-9 items-center gap-2 rounded-md px-2 text-sm ${
+                            className={`ms-6 flex min-h-11 items-center gap-2 rounded-md px-2 text-sm ${
                               walletSelected
                                 ? 'cursor-not-allowed text-muted-foreground/60'
-                                : 'cursor-pointer text-muted-foreground'
+                                : 'cursor-pointer text-muted-foreground hover:bg-muted/60'
                             }`}
                           >
                             <input
@@ -1328,7 +1380,7 @@ export function PortfolioPerformance({
                       {ungroupedHoldings.map((holding) => (
                         <label
                           key={holding.id}
-                          className="flex min-h-9 cursor-pointer items-center gap-2 rounded-md px-2 text-sm text-muted-foreground hover:bg-muted/60"
+                          className="flex min-h-11 cursor-pointer items-center gap-2 rounded-md px-2 text-sm text-muted-foreground hover:bg-muted/60"
                         >
                           <input
                             type="checkbox"
@@ -1393,15 +1445,69 @@ export function PortfolioPerformance({
                   </div>
                 </div>
               )}
-              <div className="flex items-center justify-between gap-3 border-t border-border p-3">
+              {scope === 'custom' && (
+                <div className="relative shrink-0 border-t border-border p-3">
+                  <Search className="absolute start-6 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+                  <Input
+                    ref={scopeSearchRef}
+                    type="search"
+                    className="h-11 ps-9 pe-12 [&::-webkit-search-cancel-button]:hidden"
+                    value={scopeQuery}
+                    onChange={(event) => setScopeQuery(event.target.value)}
+                    aria-label={t('cmdk.triggerShortLabel')}
+                    placeholder={t('cmdk.triggerShortLabel')}
+                  />
+                  {scopeQuery && (
+                    <Hint label={t('splitGroups.clearSearch')}>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="absolute end-3 top-3 size-11 text-muted-foreground"
+                        aria-label={t('splitGroups.clearSearch')}
+                        onClick={() => {
+                          setScopeQuery('')
+                          scopeSearchRef.current?.focus()
+                        }}
+                      >
+                        <X aria-hidden="true" />
+                      </Button>
+                    </Hint>
+                  )}
+                </div>
+              )}
+              <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-border p-3">
                 <p className="text-xs text-muted-foreground" aria-live="polite">
                   {scope === 'custom'
                     ? t('assets.performanceSelectionCount', { count: selectionCount })
                     : t('assets.performanceAllAssets')}
                 </p>
-                <Button size="sm" variant="secondary" onClick={() => setScopeOpen(false)}>
-                  {t('common.close')}
-                </Button>
+                <div className="ms-auto flex flex-wrap items-center gap-2">
+                  {scope === 'custom' && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="h-auto min-h-11 whitespace-normal sm:min-h-8"
+                      disabled={selectionCount === 0}
+                      onClick={() => {
+                        setSelectedWalletIds([])
+                        setSelectedAssetIds([])
+                        setEditingViewId(null)
+                      }}
+                    >
+                      {t('assets.performanceClearSelection')}
+                    </Button>
+                  )}
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    className="min-h-11 sm:min-h-8"
+                    onClick={() => setScopeOpen(false)}
+                  >
+                    {t('common.close')}
+                  </Button>
+                </div>
               </div>
             </PopoverContent>
           </Popover>
