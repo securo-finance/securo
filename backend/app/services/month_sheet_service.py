@@ -11,9 +11,11 @@ one amount, `outside`, so the sheet always ends on the real account balance.
 
 import uuid
 from collections import Counter, defaultdict
-from collections.abc import Awaitable, Callable, Iterable, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
 from datetime import date, timedelta, timezone
 from decimal import ROUND_HALF_UP, Decimal
+from itertools import groupby
 from typing import Literal, Optional
 
 from sqlalchemy import case, func, or_, select
@@ -46,7 +48,7 @@ from app.services._query_filters import (
     line_primary_or_amount,
     with_category_lines,
 )
-from app.services.card_bill_status_service import get_bill_settlements, get_current_settlements
+from app.services.card_bill_status_service import Settlement, get_bill_settlements, get_credit_for_month
 from app.services.card_credits import _CARD_PAYMENT_WORDS, is_card_payment_credit, tx_amount_in_account_currency
 from app.services.fx_rate_service import convert_or_none
 from app.services.text_similarity import normalize_words
@@ -60,6 +62,8 @@ _PAYMENT_WORDS = _CARD_PAYMENT_WORDS | {"bill", "pago", "pay"}
 _NAME_FILLERS = frozenset({"credit", "credito", "crédito", "de", "do", "da", "of", "del", "la"})
 #: A balance further ahead than this would be a guess built on guesses.
 _FURTHEST_BALANCE = timedelta(days=366)
+#: What is planned on a card for the bill due in a month: due dates and amounts.
+_PlannedFor = Callable[[date], Awaitable[Sequence[tuple[date, Decimal]]]]
 
 
 def _section(rows: Iterable[MonthSheetRow]) -> MonthSheetSection:
@@ -251,13 +255,8 @@ async def _movements(
 ) -> MonthSheet:
     """The month's four sections, without the balances around them."""
     end = _next_month(start)
-    accounts = [
-        account
-        for account in await session.scalars(
-            select(Account).where(Account.workspace_id == workspace_id)
-        )
-        if account_ids is None or account.id in account_ids
-    ]
+    everyone = list(await session.scalars(select(Account).where(Account.workspace_id == workspace_id)))
+    accounts = [account for account in everyone if account_ids is None or account.id in account_ids]
     cards = [account for account in accounts if account.type == "credit_card"]
     ledger = {
         account.id: account for account in accounts
@@ -268,20 +267,25 @@ async def _movements(
     # Nothing more happens on a closed account, whose balance is not counted.
     still_open = [account_id for account_id, account in ledger.items() if not account.is_closed]
 
-    purchases = await _planned_purchases(session, workspace_id, user_id, cards, start) if cards else {}
+    # A line's payment may be on a card left out of the chosen accounts.
+    lines = _credit_lines(cards, everyone)
+    purchases = await _planned_purchases(
+        session, workspace_id, user_id, [card for line in lines for card in line], start
+    ) if cards else {}
     bills = [
-        row for card in cards
+        row for line in lines
         for row in await _card_rows(
-            session, card, start, end, currency, purchases.get(card.id, []),
-            planned_for=_planner(session, workspace_id, user_id, card),
+            session, line, start, end, currency, purchases,
+            planned_for=lambda card: _planner(session, workspace_id, user_id, card),
         )
+        if row.account_id in card_ids
     ]
     # What each card's bill on the sheet still owes: a payment to the card
     # counts there, and only what it pays beyond that moves the forecast.
-    owed: dict[Optional[uuid.UUID], Decimal] = defaultdict(lambda: ZERO)
+    owed = _Owed({card.id: line[0].id for line in lines for card in line})
     for row in bills:
         if row.remaining > 0:
-            owed[row.account_id] += row.remaining
+            owed.add(row.account_id, row.remaining)
     rows, outside = await _ledger_rows(
         session, workspace_id, ledger, card_ids, card_words, owed, start, end, currency
     )
@@ -316,7 +320,7 @@ async def _ledger_rows(
     accounts: dict[uuid.UUID, Account],
     card_ids: set[uuid.UUID],
     card_words: dict[uuid.UUID, tuple[frozenset[str], ...]],
-    owed: dict[Optional[uuid.UUID], Decimal],
+    owed: "_Owed",
     start: date,
     end: date,
     currency: str,
@@ -441,7 +445,7 @@ async def _outside_ahead(
     accounts: dict[uuid.UUID, Account],
     card_ids: set[uuid.UUID],
     card_words: dict[uuid.UUID, tuple[frozenset[str], ...]],
-    owed: dict[Optional[uuid.UUID], Decimal],
+    owed: "_Owed",
     start: date,
     end: date,
     currency: str,
@@ -518,7 +522,7 @@ async def _outside_ahead(
             if tx.type != "debit":
                 continue
             # The bill on the sheet holds what it owes; the rest leaves too.
-            amount += _take_owed(owed, -amount, card)
+            amount += owed.take(-amount, card)
         elif tx.transfer_pair_id and legs[tx.transfer_pair_id] > 1:
             amount = nets[tx.transfer_pair_id] if tx.type == "debit" else ZERO
         elif tx.transfer_pair_id is None and tx.type == "debit" and _pays_a_card(
@@ -526,7 +530,7 @@ async def _outside_ahead(
         ) and (named := _named_card(card_words, tx.description, tx.original_description)) in owed:
             # Its words name a card whose bill is on the sheet: that bill holds
             # what it owes. A payment whose card is unknown leaves whole.
-            amount += _take_owed(owed, -amount, named)
+            amount += owed.take(-amount, named)
         if amount:
             items.append(MonthSheetOutside(
                 name=_short_name(tx, payee_name), category=category.name if category else None,
@@ -535,14 +539,29 @@ async def _outside_ahead(
     return items
 
 
-def _take_owed(owed: dict[Optional[uuid.UUID], Decimal], paid: Decimal, card: Optional[uuid.UUID]) -> Decimal:
-    """Take up to ``paid`` off what ``card``'s bill on the sheet owes, and say
-    how much was taken."""
-    taken = min(owed.get(card, ZERO), paid)
-    if taken > 0:
-        owed[card] -= taken
+class _Owed:
+    """What the card bills on the sheet still owe. The cards of a shared line
+    owe together: a payment to any of them settles them all."""
+
+    def __init__(self, line_of: Mapping[uuid.UUID, uuid.UUID]) -> None:
+        self._line_of = line_of
+        self._amounts: dict[Optional[uuid.UUID], Decimal] = defaultdict(lambda: ZERO)
+
+    def _key(self, card: Optional[uuid.UUID]) -> Optional[uuid.UUID]:
+        return self._line_of.get(card, card) if card is not None else None
+
+    def add(self, card: Optional[uuid.UUID], amount: Decimal) -> None:
+        self._amounts[self._key(card)] += amount
+
+    def __contains__(self, card: Optional[uuid.UUID]) -> bool:
+        return self._key(card) in self._amounts
+
+    def take(self, paid: Decimal, card: Optional[uuid.UUID]) -> Decimal:
+        """Take up to ``paid`` off what is owed, and say how much was taken."""
+        taken = max(ZERO, min(self._amounts.get(self._key(card), ZERO), paid))
+        if taken:
+            self._amounts[self._key(card)] -= taken
         return taken
-    return ZERO
 
 
 def _card_name_words(card: Account) -> tuple[frozenset[str], ...]:
@@ -636,7 +655,7 @@ async def _projected_rows(
     user_id: uuid.UUID,
     accounts: dict[uuid.UUID, Account],
     card_words: dict[uuid.UUID, tuple[frozenset[str], ...]],
-    owed: dict[Optional[uuid.UUID], Decimal],
+    owed: "_Owed",
     start: date,
     include_without_account: bool,
     currency: str,
@@ -709,7 +728,7 @@ async def _projected_rows(
         ):
             named = _named_card(card_words, item.description)
             if named in owed and cash:
-                rest -= _take_owed(owed, in_cash(rest), named) * whole / cash
+                rest -= owed.take(in_cash(rest), named) * whole / cash
         if rest:
             outside.append(MonthSheetOutside(
                 name=item.description, category=item.category_name, date=on,
@@ -736,9 +755,25 @@ async def _projected_rows(
     return rows, outside
 
 
+def _credit_lines(cards: Iterable[Account], accounts: Iterable[Account]) -> list[list[Account]]:
+    """``cards`` with the ones each shares its credit line with, as
+    `get_shared_line_bills` groups them: a closed card is on its own."""
+    shared: dict[str, list[Account]] = defaultdict(list)
+    for account in accounts:
+        if account.type == "credit_card" and not account.is_closed and account.shared_balance_group:
+            shared[account.shared_balance_group].append(account)
+    lines: dict[object, list[Account]] = {}
+    for card in cards:
+        if card.is_closed or not card.shared_balance_group:
+            lines[card.id] = [card]
+        else:
+            lines[card.shared_balance_group] = shared[card.shared_balance_group]
+    return list(lines.values())
+
+
 def _planner(
     session: AsyncSession, workspace_id: uuid.UUID, user_id: uuid.UUID, card: Account
-) -> Callable[[date], Awaitable[Sequence[tuple[date, Decimal]]]]:
+) -> _PlannedFor:
     """What recurring rules will charge on ``card`` for the bill due in a given month."""
     async def planned_for(month: date) -> Sequence[tuple[date, Decimal]]:
         purchases = await _planned_purchases(session, workspace_id, user_id, [card], month)
@@ -775,133 +810,241 @@ async def _planned_purchases(
     return purchases
 
 
+@dataclass
+class _Bill:
+    """A card's bill due in the month, in its own currency."""
+
+    due: date
+    total: Decimal
+    #: None when nothing says how it was paid.
+    paid: Optional[Decimal]
+    currency: str
+    #: Still taking purchases.
+    is_open: bool = False
+
+
+@dataclass
+class _CardBills:
+    """One card while its bills are read, from the oldest to the month's."""
+
+    card: Account
+    planned: Sequence[tuple[date, Decimal]]
+    planned_for: _PlannedFor
+    settlements: dict[uuid.UUID, Settlement]
+    #: By currency, what was paid beyond the bills read so far.
+    ahead: dict[str, Decimal] = field(default_factory=lambda: defaultdict(lambda: ZERO))
+    previous_due: Optional[date] = None
+    bills: list[_Bill] = field(default_factory=list)
+
+
 async def _card_rows(
     session: AsyncSession,
-    card: Account,
+    line: Sequence[Account],
     start: date,
     end: date,
     currency: str,
-    planned: Sequence[tuple[date, Decimal]] = (),
-    planned_for: Optional[Callable[[date], Awaitable[Sequence[tuple[date, Decimal]]]]] = None,
+    planned: Mapping[uuid.UUID, Sequence[tuple[date, Decimal]]],
+    planned_for: Callable[[Account], _PlannedFor],
 ) -> list[MonthSheetRow]:
-    """The card's bill due in the month: the published one, else its rows and
-    what is ``planned`` to be charged before it closes.
+    """The bills due in the month of the cards of one credit line, most often
+    a card alone: the published ones, else the cards' rows and what is
+    ``planned`` to be charged before they close.
 
     Money paid before a bill closes can make the bank publish it smaller, down
     to zero. It left the accounts all the same, so it is added back, as paid.
+
+    One payment settles every card of a shared line and lands on one of them,
+    so what a card received beyond its own bills pays the others'.
     """
-    published = (
-        await session.scalars(
-            select(CreditCardBill)
-            .where(
-                CreditCardBill.account_id == card.id,
-                # Every bill before: a payment ahead of the close shows there,
-                # and what was paid beyond one is carried from bill to bill.
-                CreditCardBill.due_date < end,
-            )
-            .order_by(CreditCardBill.due_date)
+    published: dict[uuid.UUID, list[CreditCardBill]] = defaultdict(list)
+    for bill in await session.scalars(
+        select(CreditCardBill)
+        .where(
+            CreditCardBill.account_id.in_([card.id for card in line]),
+            # Every bill before: a payment ahead of the close shows there,
+            # and what was paid beyond one is carried from bill to bill.
+            CreditCardBill.due_date < end,
         )
-    ).all()
+        .order_by(CreditCardBill.due_date)
+    ):
+        published[bill.account_id].append(bill)
     # A past month's balance ends with it, so later payments have not left it.
-    past = end <= app_today()
-    settlements = await get_bill_settlements(
-        session, card, published, paid_by=end - timedelta(days=1) if past else None,
-    )
+    paid_by = end - timedelta(days=1) if end <= app_today() else None
+    states = {
+        card.id: _CardBills(
+            card, planned.get(card.id, []), planned_for(card),
+            await get_bill_settlements(session, card, published[card.id], paid_by=paid_by),
+        )
+        for card in line
+    }
 
-    # (due date, total, paid, currency, whether it is still open to purchases)
-    found: list[tuple[date, Decimal, Optional[Decimal], str, bool]] = []
-    ahead: dict[str, Decimal] = {}
-    previous_due: Optional[date] = None
-    for bill in published:
-        code = bill.currency.upper()
-        paid_ahead = ahead.get(code, ZERO)
-        if paid_ahead and previous_due is not None and code == card.currency.upper():
-            # The months with no bill published between the two took their own
-            # purchases from the credit first.
-            paid_ahead = await _spend_credit(
-                session, card, paid_ahead, previous_due, bill.due_date.replace(day=1), planned_for,
-            )
-        previous_due = bill.due_date
-        settlement = settlements.get(bill.id)
-        # A payment the bank has not confirmed is still in the cash balance.
-        paid = settlement.paid_amount if settlement else None
-        billed = max(ZERO, Decimal(bill.total_amount))
-        # What was paid beyond this bill, with what was left from the ones
-        # before it, is ahead of the next one, less what this one took of it.
-        received = (paid or ZERO) + (settlement.paid_beyond if settlement else ZERO)
-        ahead[code] = max(ZERO, paid_ahead + received - billed)
-        if paid_ahead and bill.due_date < start:
-            month = bill.due_date.replace(day=1)
-            _, charged = await _bill_from_rows(session, card, month, _next_month(month))
+    by_month = sorted((bill for bills in published.values() for bill in bills), key=lambda b: b.due_date)
+    for month, bills in groupby(by_month, key=lambda bill: bill.due_date.replace(day=1)):
+        short: list[tuple[str, Decimal]] = []
+        for bill in bills:
+            short.append(await _read_bill(session, states[bill.account_id], bill, start, end))
+        if month < start:
+            for code, missing in short:
+                _take_ahead(states.values(), code, missing)
+
+    billed_ever = set(await session.scalars(
+        select(CreditCardBill.account_id)
+        .where(CreditCardBill.account_id.in_(states))
+        .distinct()
+    ))
+    for card_id, state in states.items():
+        if not state.bills:
+            await _read_rows(session, state, start, end, billed=card_id in billed_ever, paid_by=paid_by)
+    if len(states) > 1:
+        # What one card owes from before was paid through another.
+        for state in states.values():
+            for code, left in list(state.ahead.items()):
+                if left < 0:
+                    state.ahead[code] = left + _take_ahead(states.values(), code, -left)
+        for state in states.values():
+            for bill in state.bills:
+                if bill.paid is not None:
+                    bill.paid += _take_ahead(states.values(), bill.currency, bill.total - bill.paid)
+
+    return [
+        await _bill_row(session, state.card, bill, currency)
+        for state in states.values() for bill in state.bills if bill.total > 0
+    ]
+
+
+def _take_ahead(cards: Iterable[_CardBills], code: str, wanted: Decimal) -> Decimal:
+    """Take up to ``wanted`` from what the cards were paid beyond their bills."""
+    taken = ZERO
+    for state in cards:
+        part = min(max(ZERO, state.ahead[code]), wanted - taken)
+        if part > 0:
+            state.ahead[code] -= part
+            taken += part
+    return taken
+
+
+async def _read_bill(
+    session: AsyncSession, state: _CardBills, bill: CreditCardBill, start: date, end: date
+) -> tuple[str, Decimal]:
+    """Settle a published ``bill``, carrying what was paid beyond it. Says
+    what it is still short of, and in which currency."""
+    card = state.card
+    code = bill.currency.upper()
+    paid_ahead = state.ahead[code]
+    if paid_ahead and state.previous_due is not None and code == card.currency.upper():
+        # The months with no bill published between the two took their own
+        # purchases from the credit first.
+        paid_ahead = await _spend_credit(
+            session, card, paid_ahead, state.previous_due, bill.due_date.replace(day=1), state.planned_for,
+        )
+    state.previous_due = bill.due_date
+    settlement = state.settlements.get(bill.id)
+    # A payment the bank has not confirmed is still in the cash balance.
+    paid = settlement.paid_amount if settlement else None
+    billed = max(ZERO, Decimal(bill.total_amount))
+    # What was paid beyond this bill, with what was left from the ones
+    # before it, is ahead of the next one, less what this one took of it.
+    received = (paid or ZERO) + (settlement.paid_beyond if settlement else ZERO)
+    state.ahead[code] = max(ZERO, paid_ahead + received - billed)
+    short = max(ZERO, billed - received - paid_ahead) if settlement else ZERO
+    if paid_ahead and bill.due_date < start:
+        month = bill.due_date.replace(day=1)
+        _, charged = await _bill_from_rows(session, card, month, _next_month(month))
+        if _net_of_credit(billed, charged, paid_ahead):
+            # Published net of the credit: it took what its purchases used.
+            # Only a bill it took down to zero leaves some of it for the
+            # next one: a total above zero is what the bank says is still
+            # owed after all of it, whatever the rows here add up to.
+            used = paid_ahead if billed > 0 else min(paid_ahead, charged)
+            state.ahead[code] = paid_ahead - used + max(ZERO, received - billed)
+            short = max(ZERO, billed - received) if settlement else ZERO
+    if bill.due_date >= start:
+        total = billed
+        if paid_ahead:
+            # Some banks publish what is left to pay, some the whole bill:
+            # the bill's own purchases tell which one this is. Net of the
+            # credit, the bill was what its purchases took of it.
+            _, charged = await _bill_from_rows(session, card, start, end)
             if _net_of_credit(billed, charged, paid_ahead):
-                # Published net of the credit: it took what its purchases used.
-                # Only a bill it took down to zero leaves some of it for the
-                # next one: a total above zero is what the bank says is still
-                # owed after all of it, whatever the rows here add up to.
-                used = paid_ahead if billed > 0 else min(paid_ahead, charged)
-                ahead[code] = paid_ahead - used + max(ZERO, received - billed)
-        if bill.due_date >= start:
-            total = billed
-            if paid_ahead:
-                # Some banks publish what is left to pay, some the whole bill:
-                # the bill's own purchases tell which one this is. Net of the
-                # credit, the bill was what its purchases took of it.
-                _, charged = await _bill_from_rows(session, card, start, end)
-                if _net_of_credit(billed, charged, paid_ahead):
-                    total += min(paid_ahead, max(ZERO, charged - billed))
-                paid = min(total, (paid or ZERO) + paid_ahead)
-            found.append((bill.due_date, total, paid, code, False))
-    if not found:
-        current = (await get_current_settlements(session, [card])).get(card.id)
-        if current is not None and start <= current.due_date < end:
-            found.append((
-                current.due_date, current.total_amount,
-                current.paid_amount, current.currency, False,
-            ))
-        else:
-            due, total = await _bill_from_rows(session, card, start, end)
-            if due is None or due >= app_today():
-                total += sum((amount for _, amount in planned), ZERO)
-                due = max([*([due] if due else []), *(on for on, _ in planned)], default=None)
-            if due is not None and total > 0:
-                is_open = due >= app_today()
-                paid_ahead = ahead.get(card.currency.upper(), ZERO)
-                if published:
-                    paid_ahead = await _spend_credit(
-                        session, card, paid_ahead, published[-1].due_date, start, planned_for,
-                    )
-                found.append((due, total, paid_ahead if is_open else None, card.currency, is_open))
+                total += min(paid_ahead, max(ZERO, charged - billed))
+            paid = min(total, (paid or ZERO) + paid_ahead)
+        state.bills.append(_Bill(bill.due_date, total, paid, code))
+    return code, short
 
-    rows = []
-    for due, total, paid, bill_currency, is_open in found:
-        if total <= 0:
-            continue
-        if paid is None:
-            # Nothing says how a past bill was paid: it is taken as settled,
-            # as the account's page does not call it late either.
-            paid = total if due < app_today() else ZERO
-        paid = min(paid, total)
-        unconverted = None
-        if bill_currency.upper() != currency.upper():
-            _, rate = await convert_or_none(
-                session, Decimal("1"), bill_currency, currency, min(due, app_today()), allow_fetch=False
-            )
-            if rate is None:
-                unconverted = bill_currency.upper()
-            else:
-                total, paid = (total * rate).quantize(_CENT), (paid * rate).quantize(_CENT)
-        rows.append(MonthSheetRow(
-            kind="card",
-            account_id=card.id,
-            description=card.display_name or card.name,
-            date=due,
-            amount=total,
-            settled_amount=paid,
-            remaining=ZERO if unconverted else total - paid,
-            unconverted_currency=unconverted,
-            status="settled" if paid >= total else "partial" if paid > 0 else "open" if is_open else "waiting",
-        ))
-    return rows
+
+async def _read_rows(
+    session: AsyncSession, state: _CardBills, start: date, end: date, *, billed: bool, paid_by: Optional[date]
+) -> None:
+    """The month's bill of a card with none published for it. ``billed`` says
+    whether the card has any published bill."""
+    card, today, code = state.card, app_today(), state.card.currency.upper()
+    due, total = await _bill_from_rows(session, card, start, end)
+    closes: Optional[date] = None
+    if not billed:
+        # Nothing the bank says: the card's own payments tell what is owed.
+        state.ahead[code], closes = await get_credit_for_month(session, card, start, end, paid_by=paid_by)
+        if state.ahead[code] > 0:
+            state.ahead[code] = await _spend_planned(state, start)
+    elif state.previous_due is not None:
+        state.ahead[code] = await _spend_credit(
+            session, card, state.ahead[code], state.previous_due, start, state.planned_for,
+        )
+    if due is None or due >= today:
+        total += sum((amount for _, amount in state.planned), ZERO)
+        due = max([*([due] if due else []), *(on for on, _ in state.planned)], default=None)
+    if due is None or total <= 0:
+        return
+    if billed and due < today:
+        # The bank publishes this card's bills, but not this one. Nothing says
+        # how it was paid.
+        state.bills.append(_Bill(due, total, None, code))
+        return
+    paid = min(total, max(ZERO, state.ahead[code]))
+    state.ahead[code] -= paid
+    is_open = due >= today and (closes is None or closes > today)
+    state.bills.append(_Bill(due, total, paid, code, is_open))
+
+
+async def _spend_planned(state: _CardBills, until: date) -> Decimal:
+    """What is left of the card's credit after the purchases still planned for
+    the bills due before ``until``. As in `_spend_credit`, past the furthest
+    month with a balance none is counted."""
+    month = app_today().replace(day=1)
+    credit = state.ahead[state.card.currency.upper()]
+    if until > month + _FURTHEST_BALANCE:
+        return ZERO
+    while month < until and credit > 0:
+        credit -= sum((amount for _, amount in await state.planned_for(month)), ZERO)
+        month = _next_month(month)
+    return max(ZERO, credit)
+
+
+async def _bill_row(session: AsyncSession, card: Account, bill: _Bill, currency: str) -> MonthSheetRow:
+    due, total = bill.due, bill.total
+    # Nothing says how a past bill was paid: it is taken as settled, as the
+    # account's page does not call it late either.
+    paid = bill.paid if bill.paid is not None else total if due < app_today() else ZERO
+    paid = min(paid, total)
+    unconverted = None
+    if bill.currency != currency.upper():
+        _, rate = await convert_or_none(
+            session, Decimal("1"), bill.currency, currency, min(due, app_today()), allow_fetch=False
+        )
+        if rate is None:
+            unconverted = bill.currency
+        else:
+            total, paid = (total * rate).quantize(_CENT), (paid * rate).quantize(_CENT)
+    return MonthSheetRow(
+        kind="card",
+        account_id=card.id,
+        description=card.display_name or card.name,
+        date=due,
+        amount=total,
+        settled_amount=paid,
+        remaining=ZERO if unconverted else total - paid,
+        unconverted_currency=unconverted,
+        status="settled" if paid >= total else "partial" if paid > 0 else "open" if bill.is_open else "waiting",
+    )
 
 
 def _net_of_credit(billed: Decimal, charged: Decimal, paid_ahead: Decimal) -> bool:
@@ -916,7 +1059,7 @@ async def _spend_credit(
     credit: Decimal,
     last_due: date,
     until: date,
-    planned_for: Optional[Callable[[date], Awaitable[Sequence[tuple[date, Decimal]]]]] = None,
+    planned_for: Optional[_PlannedFor] = None,
 ) -> Decimal:
     """What is left of a card's ``credit`` from the bill due on ``last_due``
     once each month after it, up to ``until`` and with no bill published, took

@@ -1037,3 +1037,169 @@ async def test_credit_is_not_walked_past_the_furthest_balance(card, add, tx, she
 
     assert [(row.amount, row.remaining) for row in far.cards.rows] == [(Decimal("30.00"), Decimal("30.00"))]
     assert len(walked) < 20
+
+
+def _set_today(monkeypatch, today: date) -> None:
+    for service in ("month_sheet_service", "dashboard_service", "card_bill_status_service"):
+        monkeypatch.setattr(f"app.services.{service}.app_today", lambda: today)
+
+
+async def _pay_card(tx, checking, card, day, amount):
+    pair = {"transfer_pair_id": uuid.uuid4()}
+    await tx(checking, day, amount, description="Card payment", **pair)
+    await tx(card, day, amount, "credit", description="Payment", card_credit_kind="payment", **pair)
+
+
+@pytest.mark.parametrize("paid, remaining, expected, status", [
+    (None, "300.00", "200.00", "waiting"),
+    ("100.00", "200.00", "200.00", "partial"),
+    ("300.00", "0.00", "200.00", "settled"),
+])
+async def test_a_bill_without_a_published_one_stays_unpaid_past_its_due_date(
+    checking, card, tx, sheet, monkeypatch, paid, remaining, expected, status
+):
+    """Due on the 11th: the day after, it still owes what its payments did not cover."""
+    await tx(card, date(2026, 10, 20), "300.00", effective_date=date(2026, 11, 11))
+    if paid:
+        await _pay_card(tx, checking, card, date(2026, 11, 9), paid)
+
+    for today in (date(2026, 11, 11), date(2026, 11, 12)):
+        _set_today(monkeypatch, today)
+        result = await sheet()
+        (row,) = result.cards.rows
+        assert (row.amount, row.remaining, row.status) == (Decimal("300.00"), Decimal(remaining), status)
+        assert result.expected_balance == Decimal(expected)
+
+
+async def test_an_unpaid_older_bill_takes_the_payment_first(checking, card, tx, sheet):
+    await tx(card, date(2026, 9, 20), "100.00", effective_date=date(2026, 10, 11))
+    await tx(card, date(2026, 10, 20), "300.00", effective_date=date(2026, 11, 11))
+    await _pay_card(tx, checking, card, date(2026, 11, 9), "150.00")
+
+    (row,) = (await sheet()).cards.rows
+
+    assert (row.settled_amount, row.remaining) == (Decimal("50.00"), Decimal("250.00"))
+
+
+@pytest.mark.parametrize("synced", [False, True])
+async def test_a_bill_paid_before_it_closes_is_not_counted_twice(
+    add, checking, tx, sheet, monkeypatch, synced
+):
+    """300 bought on the 5th, paid on the 10th, closing on the 20th."""
+    connection = await add(
+        BankConnection, provider="test", external_id="c", institution_name="Bank", credentials={}, status="active",
+    )
+    card = await add(
+        Account, name="Card", type="credit_card", balance=Decimal("0"), currency="BRL",
+        statement_close_day=20, payment_due_day=28, connection_id=connection.id if synced else None,
+    )
+    await tx(card, date(2026, 11, 5), "300.00", effective_date=date(2026, 11, 28))
+    await _pay_card(tx, checking, card, date(2026, 11, 10), "300.00")
+
+    for today in (date(2026, 11, 12), date(2026, 11, 21), date(2026, 11, 29)):
+        _set_today(monkeypatch, today)
+        result = await sheet()
+        (row,) = result.cards.rows
+        assert (row.amount, row.settled_amount, row.remaining, row.status) == (
+            Decimal("300.00"), Decimal("300.00"), 0, "settled",
+        )
+        assert result.expected_balance == Decimal("200.00")
+
+
+async def test_rows_only_credit_is_used_once_by_the_purchases_planned(checking, card, rent, tx, sheet):
+    """150 paid on 100: December's planned 30 takes part of the 50 left, January the rest."""
+    await tx(card, date(2026, 10, 20), "100.00", effective_date=date(2026, 11, 11))
+    await _pay_card(tx, checking, card, date(2026, 11, 9), "150.00")
+    await rent(account_id=card.id, description="Subscription", amount=Decimal("30.00"))
+
+    december, january = await sheet(DECEMBER), await sheet(date(2027, 1, 1))
+
+    assert [(row.amount, row.remaining) for row in december.cards.rows] == [(Decimal("30.00"), 0)]
+    assert [(row.amount, row.remaining) for row in january.cards.rows] == [(Decimal("30.00"), Decimal("10.00"))]
+
+
+@pytest.fixture
+def shared_line(add):
+    """Two cards on one credit line, with their bills due in the month if given."""
+    async def _line(*totals):
+        cards = []
+        for name, total in zip(("First", "Second"), totals or (None, None)):
+            card = await add(
+                Account, name=name, type="credit_card", balance=Decimal("0"), currency="BRL",
+                statement_close_day=4, payment_due_day=20, shared_balance_group="line",
+            )
+            if total:
+                await add(CreditCardBill, account_id=card.id, due_date=date(2026, 11, 20),
+                          total_amount=Decimal(total), currency="BRL", external_id=f"nov-{name}")
+            cards.append(card)
+        return cards
+    return _line
+
+
+@pytest.mark.parametrize("payer", [0, 1])
+async def test_one_payment_settles_every_card_of_a_shared_line(session, checking, shared_line, tx, sheet, payer):
+    from app.services.card_bill_status_service import get_shared_line_bills
+
+    cards = await shared_line("200.00", "100.00")
+    await _pay_card(tx, checking, cards[payer], date(2026, 11, 10), "300.00")
+
+    result = await sheet()
+
+    assert await get_shared_line_bills(session, cards) == {"line": 0}
+    assert sorted((row.amount, row.remaining, row.status) for row in result.cards.rows) == [
+        (Decimal("100.00"), 0, "settled"), (Decimal("200.00"), 0, "settled"),
+    ]
+    assert result.expected_balance == Decimal("200.00")
+
+
+async def test_a_shared_line_paid_in_part_still_owes_the_rest(checking, shared_line, tx, sheet):
+    first, second = await shared_line("200.00", "100.00")
+    await _pay_card(tx, checking, first, date(2026, 11, 10), "250.00")
+
+    everything = await sheet()
+    only_second = await sheet(account_ids=[checking.id, second.id])
+
+    assert everything.expected_balance == Decimal("200.00")
+    # The payment is on a card left out, and pays this one all the same.
+    assert [(row.description, row.remaining) for row in only_second.cards.rows] == [("Second", Decimal("50.00"))]
+
+
+async def test_what_a_shared_line_used_is_not_ahead_of_the_next_bill(checking, shared_line, tx, sheet):
+    first, _ = await shared_line("200.00", "100.00")
+    await _pay_card(tx, checking, first, date(2026, 11, 10), "300.00")
+    await tx(first, date(2026, 11, 11), "80.00", effective_date=date(2026, 12, 20))
+
+    (row,) = (await sheet(DECEMBER)).cards.rows
+
+    assert (row.amount, row.remaining) == (Decimal("80.00"), Decimal("80.00"))
+
+
+async def test_a_pending_payment_of_a_shared_line_moves_the_forecast_once(checking, shared_line, tx, sheet):
+    first, _ = await shared_line("200.00", "100.00")
+    pair = {"transfer_pair_id": uuid.uuid4()}
+    await tx(checking, date(2026, 11, 18), "300.00", status="pending", **pair)
+    await tx(first, date(2026, 11, 18), "300.00", "credit", status="pending", **pair)
+
+    assert (await sheet()).expected_balance == Decimal("200.00")
+
+
+async def test_a_shared_line_without_published_bills_is_settled_together(checking, shared_line, tx, sheet):
+    first, second = await shared_line()
+    for month, due in ((9, date(2026, 10, 20)), (10, date(2026, 11, 20))):
+        await tx(first, date(2026, month, 20), "50.00", effective_date=due)
+        await tx(second, date(2026, month, 20), "30.00", effective_date=due)
+    await _pay_card(tx, checking, first, date(2026, 10, 10), "80.00")
+    await _pay_card(tx, checking, first, date(2026, 11, 10), "60.00")
+
+    result = await sheet()
+
+    assert sum(row.remaining for row in result.cards.rows) == Decimal("20.00")
+    assert result.expected_balance == Decimal("340.00")
+
+
+async def test_a_closed_card_keeps_its_own_bill(add, checking, shared_line, sheet, session):
+    first, second = await shared_line("200.00", "100.00")
+    second.is_closed = True
+    await session.commit()
+
+    assert {row.description for row in (await sheet()).cards.rows} == {"First", "Second"}
