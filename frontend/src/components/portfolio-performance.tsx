@@ -72,6 +72,7 @@ import {
 } from '@/lib/portfolio-performance-utils'
 import { getAssetProfit, getReturnOnCostByCurrency } from '@/lib/asset-profit'
 import { percentFormat } from '@/lib/format'
+import { normalizeText } from '@/lib/utils'
 import { CustomBenchmarkDialog } from '@/components/custom-benchmark-dialog'
 import { PerformancePriceHistoryNotice } from '@/components/price-history-fill'
 import { Button } from '@/components/ui/button'
@@ -562,19 +563,18 @@ export function PortfolioPerformance({
     }
     return grouped
   }, [holdings])
-  const scopeFilter = scopeQuery.trim().toLowerCase()
+  const scopeFilter = normalizeText(scopeQuery.trim())
+  const matchesScope = (value?: string | null) => normalizeText(value ?? '').includes(scopeFilter)
   function visibleHoldings(id: string | null, name: string) {
     const items = holdingsByGroup.get(id) ?? []
-    if (!scopeFilter || name.toLowerCase().includes(scopeFilter)) return items
+    if (!scopeFilter || matchesScope(name)) return items
     return items.filter((asset) =>
-      [getAssetDisplayName(asset), asset.name, asset.ticker].some((value) =>
-        value?.toLowerCase().includes(scopeFilter),
-      ),
+      [getAssetDisplayName(asset), asset.name, asset.ticker].some(matchesScope),
     )
   }
   const visibleWallets = wallets
     .map((wallet) => ({ wallet, items: visibleHoldings(wallet.id, wallet.name) }))
-    .filter(({ wallet, items }) => items.length || wallet.name.toLowerCase().includes(scopeFilter))
+    .filter(({ wallet, items }) => items.length || matchesScope(wallet.name))
   const ungroupedHoldings = visibleHoldings(null, t('assets.ungrouped'))
 
   // The holdings the chart is drawn from: the selection's within the active
@@ -1309,7 +1309,7 @@ export function PortfolioPerformance({
                 </div>
               </div>
               {scope === 'custom' && (
-                <div className="min-h-24 max-h-[min(24rem,45dvh)] space-y-2 overflow-y-auto overscroll-contain p-3">
+                <div className="min-h-24 h-[min(24rem,45dvh)] space-y-2 overflow-y-auto overscroll-contain p-3">
                   {visibleWallets.length === 0 && ungroupedHoldings.length === 0 && (
                     <p role="status" className="py-4 text-center text-[13px] text-muted-foreground">
                       {t('common.noResults')}
@@ -1335,19 +1335,17 @@ export function PortfolioPerformance({
                             <span className="min-w-0 truncate">{wallet.name}</span>
                           </label>
                           {items.length > 0 && !scopeFilter && (
-                            <Hint label={wallet.name}>
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon"
-                                className="size-11 shrink-0 pointer-fine:size-9"
-                                aria-label={wallet.name}
-                                aria-expanded={expanded}
-                                onClick={() => toggleCollapsed(wallet.id)}
-                              >
-                                <ChevronDown className={expanded ? '' : '-rotate-90 rtl:rotate-90'} />
-                              </Button>
-                            </Hint>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              className="size-11 shrink-0 pointer-fine:size-9"
+                              aria-label={wallet.name}
+                              aria-expanded={expanded}
+                              onClick={() => toggleCollapsed(wallet.id)}
+                            >
+                              <ChevronDown className={expanded ? '' : '-rotate-90 rtl:rotate-90'} />
+                            </Button>
                           )}
                         </div>
                         {expanded && items.map((holding) => (

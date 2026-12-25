@@ -809,7 +809,10 @@ describe('PortfolioPerformance', () => {
       period: '1y',
       method: 'twr',
     })
-    const { user } = renderPerformance()
+    const { user } = renderPerformance({
+      wallets: [{ ...wallets[0], name: 'Ações' }],
+      holdings: [holdings[0], { ...holdings[1], name: 'Réserve' }],
+    })
 
     expect(screen.getByRole('status')).toHaveTextContent('Select at least one wallet or asset')
     expect(assets.performance).not.toHaveBeenCalled()
@@ -817,27 +820,27 @@ describe('PortfolioPerformance', () => {
 
     const scope = screen.getByRole('dialog', { name: 'Portfolio scope' })
     const picker = within(scope)
-    const toggle = picker.getByRole('button', { name: 'Brokerage' })
+    const toggle = picker.getByRole('button', { name: 'Ações' })
     await user.click(toggle)
     expect(toggle).toHaveAttribute('aria-expanded', 'false')
     expect(picker.queryByText(/Apple/)).toBeNull()
     const search = picker.getByRole('searchbox')
     await user.type(search, 'aApL')
-    expect(picker.queryByText('Cash reserve')).toBeNull()
+    expect(picker.queryByText('Réserve')).toBeNull()
     await user.click(picker.getByRole('checkbox', { name: /Apple/ }))
     await user.click(picker.getByRole('button', { name: 'Clear search' }))
     expect(search).toHaveValue('')
     expect(search).toHaveFocus()
     expect(picker.queryByRole('button', { name: 'Clear search' })).toBeNull()
     expect(picker.queryByText(/Apple/)).toBeNull()
-    await user.type(search, 'broker')
+    await user.type(search, 'acoes')
     expect(picker.getByRole('checkbox', { name: /Apple/ })).toBeChecked()
     await user.type(search, 'xyz')
     expect(picker.getByText('No results')).toBeInTheDocument()
     await user.clear(search)
-    await user.type(search, 'cash')
-    expect(picker.queryByText('Brokerage')).toBeNull()
-    expect(picker.getByText('Cash reserve')).toBeInTheDocument()
+    await user.type(search, 'reserve')
+    expect(picker.queryByText('Ações')).toBeNull()
+    expect(picker.getByText('Réserve')).toBeInTheDocument()
   })
 
   it('clears wallets and individual assets even when search hides a selection', async () => {
