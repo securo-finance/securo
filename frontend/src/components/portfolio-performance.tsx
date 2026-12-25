@@ -1309,9 +1309,9 @@ export function PortfolioPerformance({
                 </div>
               </div>
               {scope === 'custom' && (
-                <div className="min-h-24 max-h-[min(24rem,45dvh)] space-y-3 overflow-y-auto overscroll-contain p-3">
+                <div className="min-h-24 max-h-[min(24rem,45dvh)] space-y-2 overflow-y-auto overscroll-contain p-3">
                   {visibleWallets.length === 0 && ungroupedHoldings.length === 0 && (
-                    <p role="status" className="py-4 text-center text-sm text-muted-foreground">
+                    <p role="status" className="py-4 text-center text-[13px] text-muted-foreground">
                       {t('common.noResults')}
                     </p>
                   )}
@@ -1319,14 +1319,14 @@ export function PortfolioPerformance({
                     const walletSelected = selectedWalletIds.includes(wallet.id)
                     const expanded = !!scopeFilter || !collapsedWallets.has(wallet.id)
                     return (
-                      <div key={wallet.id} className="space-y-1">
+                      <div key={wallet.id} className="space-y-0.5">
                         <div className="flex items-center">
-                          <label className="flex min-h-11 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md px-2 text-sm font-medium hover:bg-muted/60">
+                          <label className="flex min-h-11 pointer-fine:min-h-9 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md px-2 text-[13px] font-medium hover:bg-muted/60">
                             <input
                               type="checkbox"
                               checked={walletSelected}
                               onChange={() => toggleWallet(wallet.id)}
-                              className="h-4 w-4 shrink-0 rounded border-border accent-primary"
+                              className="size-3.5 shrink-0 rounded border-border accent-primary"
                             />
                             <span
                               className="h-2.5 w-2.5 shrink-0 rounded-full"
@@ -1340,7 +1340,7 @@ export function PortfolioPerformance({
                                 type="button"
                                 variant="ghost"
                                 size="icon"
-                                className="size-11 shrink-0"
+                                className="size-11 shrink-0 pointer-fine:size-9"
                                 aria-label={wallet.name}
                                 aria-expanded={expanded}
                                 onClick={() => toggleCollapsed(wallet.id)}
@@ -1353,7 +1353,7 @@ export function PortfolioPerformance({
                         {expanded && items.map((holding) => (
                           <label
                             key={holding.id}
-                            className={`ms-6 flex min-h-11 items-center gap-2 rounded-md px-2 text-sm ${
+                            className={`ms-6 flex min-h-11 pointer-fine:min-h-8 items-center gap-2 rounded-md px-2 text-[13px] ${
                               walletSelected
                                 ? 'cursor-not-allowed text-muted-foreground/60'
                                 : 'cursor-pointer text-muted-foreground hover:bg-muted/60'
@@ -1364,7 +1364,7 @@ export function PortfolioPerformance({
                               checked={walletSelected || selectedAssetIds.includes(holding.id)}
                               disabled={walletSelected}
                               onChange={() => toggleAsset(holding.id)}
-                              className="h-4 w-4 shrink-0 rounded border-border accent-primary"
+                              className="size-3.5 shrink-0 rounded border-border accent-primary"
                             />
                             {holdingLabel(holding)}
                           </label>
@@ -1373,20 +1373,20 @@ export function PortfolioPerformance({
                     )
                   })}
                   {ungroupedHoldings.length > 0 && (
-                    <div className="space-y-1">
+                    <div className="space-y-0.5">
                       <p className="text-xs font-semibold text-muted-foreground">
                         {t('assets.ungrouped')}
                       </p>
                       {ungroupedHoldings.map((holding) => (
                         <label
                           key={holding.id}
-                          className="flex min-h-11 cursor-pointer items-center gap-2 rounded-md px-2 text-sm text-muted-foreground hover:bg-muted/60"
+                          className="flex min-h-11 pointer-fine:min-h-8 cursor-pointer items-center gap-2 rounded-md px-2 text-[13px] text-muted-foreground hover:bg-muted/60"
                         >
                           <input
                             type="checkbox"
                             checked={selectedAssetIds.includes(holding.id)}
                             onChange={() => toggleAsset(holding.id)}
-                            className="h-4 w-4 shrink-0 rounded border-border accent-primary"
+                            className="size-3.5 shrink-0 rounded border-border accent-primary"
                           />
                           {holdingLabel(holding)}
                         </label>
@@ -1446,12 +1446,12 @@ export function PortfolioPerformance({
                 </div>
               )}
               {scope === 'custom' && (
-                <div className="relative shrink-0 border-t border-border p-3">
+                <div className="relative shrink-0 border-t border-border px-3 py-2">
                   <Search className="absolute start-6 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
                   <Input
                     ref={scopeSearchRef}
                     type="search"
-                    className="h-11 ps-9 pe-12 [&::-webkit-search-cancel-button]:hidden"
+                    className="h-11 ps-9 pe-12 pointer-fine:h-9 pointer-fine:pe-10 md:text-[13px] [&::-webkit-search-cancel-button]:hidden"
                     value={scopeQuery}
                     onChange={(event) => setScopeQuery(event.target.value)}
                     aria-label={t('cmdk.triggerShortLabel')}
@@ -1463,7 +1463,7 @@ export function PortfolioPerformance({
                         type="button"
                         variant="ghost"
                         size="icon"
-                        className="absolute end-3 top-3 size-11 text-muted-foreground"
+                        className="absolute end-3 top-2 size-11 text-muted-foreground pointer-fine:size-9"
                         aria-label={t('splitGroups.clearSearch')}
                         onClick={() => {
                           setScopeQuery('')
