@@ -1779,6 +1779,8 @@ async def _sync_holdings(
     investment data, and we don't want a brokerage hiccup to break the
     bank-account sync that just succeeded.
     """
+    from app.services.asset_transaction_service import restore_ledger_cost
+
     if holdings is None:
         holdings = await _fetch_holdings(session, connection, credentials, provider)
         if holdings is None:
@@ -2071,22 +2073,27 @@ async def _sync_holdings(
     # write takes, so a trade typed meanwhile is either seen here or waits for
     # this sync. By id, like the other writers that lock several holdings.
     reported_ids = {holding.external_id for holding in holdings}
-    market_priced = await session.scalars(
+    # The valuation is asked here, not of the rows read earlier: a ticker may
+    # have been linked since.
+    market_priced = list(await session.scalars(
         select(Asset)
         .where(
             Asset.id.in_([
                 asset.id
                 for external_id, asset in existing_by_external.items()
-                if external_id in reported_ids and asset.valuation_method == "market_price"
-            ])
+                if external_id in reported_ids
+            ]),
+            Asset.valuation_method == "market_price",
         )
         .order_by(Asset.id)
         .with_for_update()
         .execution_options(populate_existing=True)
-    )
-    costed_by_hand = await _assets_with_trades_of_other_source(
-        session, list(market_priced.all()), source
-    )
+    ))
+    costed_by_hand = await _assets_with_trades_of_other_source(session, market_priced, source)
+    # Earlier syncs wrote the provider's cost over the ledger's.
+    for asset in market_priced:
+        if asset.id in costed_by_hand:
+            await restore_ledger_cost(session, asset)
 
     for holding in holdings:
         seen.add(holding.external_id)
@@ -2193,9 +2200,12 @@ async def _sync_holdings(
         # evolution curve from day one — not just today's snapshot.
         # Idempotent: skips if any AssetValue already exists at that date.
         if holding.purchase_date and holding.purchase_price is not None:
-            await _ensure_historical_seed(
-                session, asset, holding.purchase_date, holding.purchase_price
-            )
+            if asset.id in costed_by_hand:
+                await _drop_historical_seed(session, asset, holding.purchase_date)
+            else:
+                await _ensure_historical_seed(
+                    session, asset, holding.purchase_date, holding.purchase_price
+                )
         # Respect a user-set sell_date: if they've marked the asset as
         # sold we stop recording new values even when the provider still
         # reports the position. Historical values stay; current totals
@@ -3031,6 +3041,32 @@ async def _ensure_historical_seed(
             source="sync",
         )
     )
+
+
+async def _drop_historical_seed(
+    session: AsyncSession, asset: Asset, purchase_date: date
+) -> None:
+    """Remove the seed of a holding whose cost is now the user's trades'.
+
+    `is_historical_seed` knows it by the holding's purchase date, which is now
+    the ledger's, so left on the provider's it would read as a real valuation.
+    The seed is the first value stored and, unlike a snapshot of a holding
+    with units, has no unit price.
+    """
+    first = await session.scalar(
+        select(AssetValue)
+        .where(AssetValue.asset_id == asset.id, reported_values())
+        .order_by(AssetValue.date, AssetValue.id)
+        .limit(1)
+    )
+    if (
+        first is not None
+        and first.date == purchase_date
+        and first.source == "sync"
+        and first.price is None
+        and first.amount == first.gross_amount
+    ):
+        await session.delete(first)
 
 
 async def _upsert_asset_value_for_today(

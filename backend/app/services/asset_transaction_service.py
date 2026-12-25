@@ -448,6 +448,25 @@ def _raise_if_too_large_to_store(transactions: list[AssetTransaction], asset: As
         )
 
 
+def _cache_cost(asset: Asset, pos: dict) -> None:
+    """Store what the ledger says the held units cost, and the gain it booked."""
+    asset.average_price = pos["average_price"]
+    asset.realized_gain = pos["realized_gain"].quantize(Decimal("0.01"))
+    asset.purchase_price = (
+        pos["cost_basis"].quantize(Decimal("0.01")) if pos["units"] > 0 else None
+    )
+    asset.purchase_date = pos["first_buy"]
+
+
+async def restore_ledger_cost(session: AsyncSession, asset: Asset) -> None:
+    """Put the ledger's cost back on a holding whose cost the bank's replaced.
+
+    Only the cost: the units, the sale and the values stay as they are, so it
+    never reopens a holding the user marked as sold.
+    """
+    _cache_cost(asset, _recompute(await _load_txs(session, asset.id, refresh=True)))
+
+
 async def recompute_and_cache(
     session: AsyncSession,
     asset: Asset,
@@ -493,12 +512,7 @@ async def recompute_and_cache(
         asset.units = provider_units
     else:
         asset.units = reported_units if keeps_units else pos["units"]
-    asset.average_price = pos["average_price"]
-    asset.realized_gain = pos["realized_gain"].quantize(Decimal("0.01"))
-    asset.purchase_price = (
-        pos["cost_basis"].quantize(Decimal("0.01")) if pos["units"] > 0 else None
-    )
-    asset.purchase_date = pos["first_buy"]
+    _cache_cost(asset, pos)
 
     if keeps_units:
         # Whether the position is open is the provider's to say, like its units:
@@ -889,8 +903,13 @@ def _holding_to_buy_into(matches: list[Asset], ticker: str) -> Optional[Asset]:
     hand-kept one, a synced match takes it, as a file import does, and keeps
     the units its provider reports. Two hand-kept ones, or two synced ones
     and none kept by hand, leave no right answer, so the person records the
-    buy on the holding they mean.
+    buy on the holding they mean. A synced one already sold is left out: the
+    bank closed that position, so the buy starts another.
     """
+    matches = [
+        asset for asset in matches
+        if asset.connection_id is None or not asset_service.is_sold(asset)
+    ]
     manual = [asset for asset in matches if asset.connection_id is None]
     if len(manual) > 1:
         raise HTTPException(
