@@ -13,6 +13,7 @@ from app.models.category import Category
 from app.models.credit_card_bill import CreditCardBill
 from app.models.fx_rate import FxRate
 from app.models.recurring_transaction import RecurringTransaction
+from app.models.reimbursement_allocation import ReimbursementAllocation
 from app.models.transaction import Transaction
 from app.models.transaction_category_line import TransactionCategoryLine
 from app.models.workspace import Workspace
@@ -1534,6 +1535,36 @@ async def test_a_payment_on_a_card_with_published_bills_covers_the_rows_of_its_l
     assert december.outside_ahead == []
 
 
+async def test_a_payment_of_the_month_on_a_synced_card_is_the_months(add, checking, tx, sheet, monkeypatch):
+    """What was paid before the month is read apart, and does not stand for it."""
+    card = await add(Account, name="Card", type="credit_card", balance=Decimal("0"), currency="BRL",
+                     statement_close_day=20, payment_due_day=28, connection_id=await _connection(add))
+    for month in (9, 10, 11):
+        await tx(card, date(2026, month, 5), "100.00", effective_date=date(2026, month, 28))
+        await _pay_card(tx, checking, card, date(2026, month, 10), "100.00")
+    _set_today(monkeypatch, date(2026, 11, 29))
+
+    result = await sheet()
+
+    (row,) = result.cards.rows
+    assert (row.paid_outside_month, result.result) == (0, Decimal("-100.00"))
+
+
+async def test_a_debt_from_before_the_history_takes_payments_for_a_cycle(add, checking, tx, sheet, monkeypatch):
+    """Paid a week after a synced history starts, the 900 is the bill before it."""
+    card = await add(Account, name="Card", type="credit_card", balance=Decimal("0"), currency="BRL",
+                     statement_close_day=20, payment_due_day=28, connection_id=await _connection(add))
+    await tx(card, date(2026, 10, 20), "900.00", source="opening_balance", effective_date=date(2026, 11, 28))
+    await tx(card, date(2026, 10, 23), "200.00", effective_date=date(2026, 11, 28))
+    await _pay_card(tx, checking, card, date(2026, 10, 27), "900.00")
+    await tx(card, date(2026, 11, 5), "100.00", effective_date=date(2026, 11, 28))
+    _set_today(monkeypatch, date(2026, 12, 2))
+
+    result = await sheet(DECEMBER)
+
+    assert [item.amount for item in result.outside_ahead] == [Decimal("-300.00")]
+
+
 @pytest.mark.parametrize("payer", [0, 1])
 async def test_what_a_line_paid_goes_to_the_payers_own_bill_first(checking, shared_line, tx, sheet, payer):
     cards = await shared_line()
@@ -1741,3 +1772,116 @@ async def test_what_a_rate_moved_is_the_part_nothing_names(add, session, tx, she
 
     assert [(i.name, i.date, i.amount) for i in result.outside_items] == [(None, None, Decimal("100.00"))]
     assert result.outside == Decimal("100.00")
+
+
+@pytest.fixture
+def link(session, test_workspace):
+    async def _link(anchor, counterpart, amount):
+        session.add(ReimbursementAllocation(
+            workspace_id=test_workspace.id, anchor_id=anchor.id,
+            counterpart_id=counterpart.id, amount=Decimal(amount),
+        ))
+        await session.commit()
+
+    return _link
+
+
+def _unmoved(result) -> tuple:
+    """What a reimbursement link never changes. A month ahead has no balance yet,
+    so what it lists ahead is all that is not in its result."""
+    ahead = sum(item.amount for item in result.outside_ahead) if result.balance is None else 0
+    return (
+        result.opening_balance, result.balance, result.expected_balance, result.days,
+        result.result + result.outside + ahead,
+    )
+
+
+def _sections(result) -> tuple:
+    return result.income.total, result.variable.total
+
+
+def _named(items) -> list:
+    return [(item.name, item.date, item.amount) for item in items]
+
+
+@pytest.mark.parametrize(("is_income", "linked", "sections"), [
+    (None, "1000.00", (0, "1000.00")),
+    (True, "1000.00", (0, "1000.00")),
+    (False, "1000.00", (0, "1000.00")),
+    (True, "400.00", ("600.00", "1000.00")),
+    (False, "400.00", (0, "400.00")),
+])
+async def test_a_reimbursement_is_listed_as_a_movement(add, checking, tx, sheet, link, is_income, linked, sections):
+    category = None if is_income is None else (await add(
+        Category, name="Back", icon="circle", color="#000000", is_income=is_income,
+    )).id
+    purchase = await tx(checking, date(2026, 11, 5), "1000.00")
+    payback = await tx(checking, date(2026, 11, 6), "1000.00", "credit", description="Ana", category_id=category)
+    before = await sheet()
+
+    await link(purchase, payback, linked)
+    result = await sheet()
+
+    assert _unmoved(result) == _unmoved(before)
+    assert _sections(result) == tuple(Decimal(total) for total in sections)
+    assert _named(result.outside_items) == [("Ana", date(2026, 11, 6), Decimal(linked))]
+
+
+@pytest.mark.parametrize(("on", "month"), [(date(2026, 11, 10), NOVEMBER), (date(2026, 12, 5), DECEMBER)])
+async def test_a_reimbursement_still_to_come_is_listed_ahead(checking, tx, sheet, link, on, month):
+    purchase = await tx(checking, date(2026, 11, 5), "1000.00")
+    payback = await tx(checking, on, "1000.00", "credit", description="Ana", status="pending")
+    before = await sheet(month)
+
+    await link(purchase, payback, "400.00")
+    result = await sheet(month)
+
+    assert _unmoved(result) == _unmoved(before)
+    assert result.income.total == Decimal("600.00")
+    assert [row.remaining for row in result.income.rows] == [Decimal("600.00")]
+    assert _named(result.outside_ahead) == [("Ana", on, Decimal("400.00"))]
+
+
+async def test_a_split_reimbursement_moves_its_part_of_each_line(
+    add, session, test_workspace, checking, tx, sheet, link
+):
+    """Half of the payback is income and half money back on spending."""
+    purchase = await tx(checking, date(2026, 11, 5), "1000.00")
+    payback = await tx(checking, date(2026, 11, 6), "1000.00", "credit", description="Ana")
+    for position, is_income in enumerate((True, False)):
+        category = await add(Category, name=f"Part {position}", icon="circle", color="#000000", is_income=is_income)
+        session.add(TransactionCategoryLine(
+            workspace_id=test_workspace.id, transaction_id=payback.id, category_id=category.id,
+            amount=Decimal("500.00"), position=position,
+        ))
+    payback.has_category_lines = True
+    await session.commit()
+    before = await sheet()
+
+    await link(purchase, payback, "400.00")
+    result = await sheet()
+
+    assert _unmoved(result) == _unmoved(before)
+    assert _sections(result) == (Decimal("300.00"), Decimal("700.00"))
+    assert _named(result.outside_items) == [("Ana", date(2026, 11, 6), Decimal("400.00"))]
+
+
+async def test_links_beyond_a_shrunk_reimbursement_move_no_more_than_it(checking, tx, sheet, link):
+    """A sync cut the payback from 1200 to 1000 after it was linked twice."""
+    payback = await tx(checking, date(2026, 11, 6), "1000.00", "credit", description="Ana")
+    for _ in range(2):
+        await link(await tx(checking, date(2026, 11, 5), "600.00"), payback, "600.00")
+
+    result = await sheet()
+
+    assert result.income.total == 0
+    assert _named(result.outside_items) == [("Ana", date(2026, 11, 6), Decimal("1000.00"))]
+
+
+async def test_a_link_to_an_ignored_purchase_changes_nothing(checking, tx, sheet, link):
+    purchase = await tx(checking, date(2026, 11, 5), "1000.00", is_ignored=True)
+    payback = await tx(checking, date(2026, 11, 6), "1000.00", "credit")
+    await link(purchase, payback, "1000.00")
+
+    assert (await sheet()).income.total == Decimal("1000.00")
+

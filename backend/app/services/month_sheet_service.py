@@ -8,7 +8,9 @@ not listed. Transfers, investments and ignored rows stay out, by the same
 filters as every other total (`_query_filters`). What they moved is told as
 one amount, `outside`, so the sheet always ends on the real account balance.
 A bill counts in a month's result only by what left the accounts in it, and a
-payment made in another month than its bill's is told in `outside`.
+payment made in another month than its bill's is told in `outside`. So is the
+part of a row that reimburses another one (ADR 0033), which is neither income
+nor money back on spending; the spending it paid back stays whole.
 """
 
 import uuid
@@ -22,6 +24,7 @@ from typing import Literal, Optional
 
 from sqlalchemy import case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.core.app_clock import app_timezone, app_today
 from app.core.config import get_settings
@@ -59,6 +62,7 @@ from app.services.card_bill_status_service import (
 )
 from app.services.card_credits import _CARD_PAYMENT_WORDS, is_card_payment_credit, tx_amount_in_account_currency
 from app.services.fx_rate_service import convert_or_none
+from app.services.reimbursement_netting import live_allocations_for, reimbursement_share_fractions
 from app.services.text_similarity import normalize_words
 from app.services.viewer_currency import viewer_currency
 
@@ -127,7 +131,7 @@ async def get_month_sheet(
     until = min(today, _next_month(start) - timedelta(days=1))
     sheet.balance = await cash(until)
     sheet.days = await _days(session, workspace_id, account_ids, start, until, sheet.balance, cash)
-    sheet.outside_items = await _outside_items(
+    sheet.outside_items += await _outside_items(
         session, workspace_id, account_ids, start, until, currency, paid,
     )
     # What no payment in the month accounts for did not leave in it.
@@ -379,7 +383,7 @@ async def _movements(
             owed.add(row.account_id, row.remaining)
     for card_id, amount in carried_of:
         owed.add(card_id, amount)
-    rows, outside = await _ledger_rows(
+    rows, reimbursed, outside = await _ledger_rows(
         session, workspace_id, ledger, card_ids, card_words, owed, start, end, currency
     )
     outside += carried
@@ -404,6 +408,7 @@ async def _movements(
         fixed=_section(row for row in rows if row.kind == "fixed"),
         cards=_section(bills),
         variable=_section(row for row in rows if row.kind == "variable"),
+        outside_items=reimbursed,
         outside_ahead=sorted(outside + outside_planned, key=lambda item: (item.date or start, item.name or "")),
     )
     return sheet, paid
@@ -464,12 +469,12 @@ async def _ledger_rows(
     start: date,
     end: date,
     currency: str,
-) -> tuple[list[MonthSheetRow], list[MonthSheetOutside]]:
-    """The month's rows of the cash accounts, and what is still to move without
-    being income or spending. A split row counts only its parts that are not
-    transfers."""
+) -> tuple[list[MonthSheetRow], list[MonthSheetOutside], list[MonthSheetOutside]]:
+    """The month's rows of the cash accounts, what of them moved the balance as
+    a reimbursement, and what is still to move without being income or
+    spending. A split row counts only its parts that are not transfers."""
     if not accounts:
-        return [], []
+        return [], [], []
     today = app_today()
     viewer = await viewer_currency(session, currency)
     result = await session.execute(
@@ -497,10 +502,14 @@ async def _ledger_rows(
         )
         .group_by(Transaction.id, RecurringTransaction.description, Payee.name)
     )
+    found = result.unique().all()
+    kept = await _kept_shares(session, workspace_id, [row[0].id for row in found], currency)
     rows = []
+    reimbursed: list[MonthSheetOutside] = []
+    reimbursing: list[MonthSheetOutside] = []
     counted: dict[uuid.UUID, Decimal] = {}
     rates: dict[str, Optional[Decimal]] = {}
-    for tx, total, own_total, back, bill_name, payee_name in result.unique().all():
+    for tx, total, own_total, back, bill_name, payee_name in found:
         total = Decimal(str(total or 0)).quantize(_CENT)
         if not total:
             continue
@@ -511,7 +520,8 @@ async def _ledger_rows(
         account = accounts[tx.account_id]
         unconverted = tx.amount_primary is None and tx.currency.upper() != currency.upper()
         remaining = ZERO
-        if not _in_balance(tx, account, today):
+        in_balance = _in_balance(tx, account, today)
+        if not in_balance:
             # The account is charged even while no rate gives the row an amount.
             if account.is_closed:
                 continue
@@ -521,11 +531,24 @@ async def _ledger_rows(
         spending: Literal["fixed", "variable"] = (
             "fixed" if tx.recurring_transaction_id is not None else "variable"
         )
+        name = bill_name or _short_name(tx, payee_name)
+        back = abs(Decimal(str(back or 0))).quantize(_CENT)
+        if tx.id in kept:
+            # The linked part moves the balance like any row, off the sheet's
+            # sections.
+            moved = total - _share(total, kept[tx.id])
+            to_move = remaining - _share(remaining, kept[tx.id])
+            total, remaining = total - moved, remaining - to_move
+            back = _share(back, kept[tx.id])
+            sign = 1 if tx.type == "credit" else -1
+            if not in_balance and to_move:
+                reimbursing.append(MonthSheetOutside(name=name, date=tx.date, amount=sign * to_move))
+            elif in_balance and moved and not unconverted:
+                reimbursed.append(MonthSheetOutside(name=name, date=tx.date, amount=sign * moved))
         parts: list[tuple[Literal["income", "fixed", "variable"], Decimal, Decimal]]
         if tx.type == "credit":
             # A credit in a category without `is_income` is money back on the
             # spending (ADR 0086): it comes off there instead of adding to income.
-            back = abs(Decimal(str(back or 0))).quantize(_CENT)
             back_remaining = _share(remaining, back / abs(total)) if remaining else ZERO
             parts = [
                 ("income", total - back, remaining - back_remaining),
@@ -541,7 +564,7 @@ async def _ledger_rows(
                 transaction_id=tx.id,
                 recurring_id=tx.recurring_transaction_id,
                 account_id=tx.account_id,
-                description=bill_name or _short_name(tx, payee_name),
+                description=name,
                 detail=tx.description,
                 date=tx.date,
                 amount=amount,
@@ -552,8 +575,29 @@ async def _ledger_rows(
                 can_settle=tx.status == "posted",
                 unconverted_currency=tx.currency.upper() if unconverted else None,
             ))
-    return rows, await _outside_ahead(
+    return rows, reimbursed, reimbursing + await _outside_ahead(
         session, workspace_id, accounts, card_ids, card_words, owed, start, end, currency, counted, rates
+    )
+
+
+async def _kept_shares(
+    session: AsyncSession, workspace_id: uuid.UUID, ids: list[uuid.UUID], currency: str
+) -> dict[uuid.UUID, Decimal]:
+    """For the rows among ``ids`` that reimburse others, the share of what each
+    counts that is not linked. A row is never both sides of a link."""
+    counterparts = {
+        allocation.counterpart_id
+        for allocation, _ in await live_allocations_for(session, ids, workspace_id)
+    } & set(ids)
+    if not counterparts:
+        return {}
+    rows = await session.scalars(
+        select(Transaction)
+        .options(selectinload(Transaction.category))
+        .where(Transaction.id.in_(counterparts))
+    )
+    return await reimbursement_share_fractions(
+        session, rows.unique().all(), clamp=True, in_primary=True, primary_currency=currency
     )
 
 

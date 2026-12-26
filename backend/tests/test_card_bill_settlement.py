@@ -570,6 +570,32 @@ async def _connect_closing_on_the_20th(card, session, today) -> None:
     await _connect(card, session)
 
 
+async def test_cards_of_different_lines_are_read_apart(card, session, client, auth_headers, today):
+    await _connect_closing_on_the_20th(card, session, today)
+    other = Account(
+        id=uuid.uuid4(), user_id=card.user_id, workspace_id=card.workspace_id, name="Other",
+        type="credit_card", balance=Decimal("0"), currency="BRL",
+        statement_close_day=20, payment_due_day=28, connection_id=card.account.connection_id,
+    )
+    session.add(other)
+    await session.commit()
+    for account_id in (card.id, other.id):
+        await card.row("100", date(2026, 11, 5), "debit", account_id=account_id)
+
+    listed = (await client.get("/api/accounts", headers=auth_headers)).json()
+
+    assert [a["current_bill"]["remaining_amount"] for a in listed] == [100, 100]
+
+
+async def test_a_payment_a_few_days_late_is_not_covered_by_an_opening_credit(card, session, today):
+    await _connect_closing_on_the_20th(card, session, today)
+    await card.row("300", date(2026, 9, 4), source="opening_balance")
+    await card.row("300", date(2026, 10, 5), "debit")
+    await card.row("300", date(2026, 11, 1), "debit")
+    await card.pay("300", date(2026, 11, 3))
+    assert _state(await card.current()) == ("open", 0, 0, 300)
+
+
 async def test_paying_down_old_debt_never_pays_the_new_purchases(card, session, today):
     """3000 from before the history, 300 bought and 700 paid every month."""
     await _connect_closing_on_the_20th(card, session, today)
