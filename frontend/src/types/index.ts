@@ -3588,6 +3588,9 @@ export interface MonthSheetRow {
   date: string
   amount: string
   settled_amount: string
+  /** The part of a card bill's `settled_amount` that did not leave the chosen
+   * accounts in this month. */
+  paid_outside_month: string
   remaining: string
   status: 'settled' | 'partial' | 'waiting' | 'planned' | 'open'
   can_settle: boolean

@@ -172,6 +172,8 @@ function listMovements(sheet: MonthSheet, unnamed: string): Movement[] {
     const sign = group === 'income' ? 1 : -1
     // A row with no rate still has what the account is charged for it.
     const charged = Number(row.remaining)
+    // What a settled bill moved in another month is not this month's cash.
+    const moved = left !== 0 ? left : Number(row.amount) - Number(row.paid_outside_month)
     return {
       // One transaction can sit in two sections (a split with money back).
       key: row.transaction_id
@@ -181,7 +183,9 @@ function listMovements(sheet: MonthSheet, unnamed: string): Movement[] {
       name: row.description,
       date: row.date,
       amount: sign * amount,
-      cash: row.unconverted_currency ? (charged ? sign * charged : undefined) : sign * amount,
+      cash: row.unconverted_currency
+        ? (charged ? sign * charged : undefined)
+        : (moved ? sign * moved : undefined),
       // Marked paid ahead of its date, a row with no rate still has its
       // charge to make: it stays among what is to come until the cash moves.
       upcoming: left !== 0 || charged !== 0,
@@ -215,13 +219,15 @@ function BalanceLine({ sheet, movements, money }: { sheet: MonthSheet; movements
   const dayOf = (iso: string) => Number(iso.slice(8, 10))
   const today = ahead ? 0 : running ? dayOf(sheet.today) : length
 
+  const isoOf = (day: number) => `${sheet.month.slice(0, 8)}${String(day).padStart(2, '0')}`
+
   const levels: number[] = [Number(sheet.opening_balance)]
   const real = new Map(sheet.days.map((day) => [dayOf(day.date), Number(day.balance)]))
   const expected = new Map<number, number>()
   for (const item of movements) {
     if (!item.upcoming || !item.date) continue
-    // What is late can only happen from now on.
-    const day = Math.max(dayOf(item.date), today + 1)
+    // What is late can only happen from now on, an earlier month's included.
+    const day = item.date < sheet.month ? today + 1 : Math.max(dayOf(item.date), today + 1)
     expected.set(Math.min(day, length), (expected.get(Math.min(day, length)) ?? 0) + item.amount)
   }
   for (let day = 1; day <= length; day++) {
@@ -260,12 +266,12 @@ function BalanceLine({ sheet, movements, money }: { sheet: MonthSheet; movements
     const moved = change(day)
     const groups = new Map<GroupKey, number>()
     for (const item of movements) {
-      if (item.date && dayOf(item.date) === day && Math.sign(item.amount) === Math.sign(moved)) {
+      if (item.date === isoOf(day) && Math.sign(item.amount) === Math.sign(moved)) {
         groups.set(item.group, (groups.get(item.group) ?? 0) + item.amount)
       }
     }
     const main = [...groups].sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]))[0]
-    return main ? t(`widgets.monthSheet.${main[0]}`) : dayLabel(`${sheet.month.slice(0, 8)}${String(day).padStart(2, '0')}`)
+    return main ? t(`widgets.monthSheet.${main[0]}`) : dayLabel(isoOf(day))
   }
   const signed = (value: number) => `${value > 0 ? '+' : '−'}${money(Math.abs(value))}`
   const notes = [
@@ -279,7 +285,7 @@ function BalanceLine({ sheet, movements, money }: { sheet: MonthSheet; movements
     const box = event.currentTarget.getBoundingClientRect()
     setActive(Math.max(1, Math.min(length, Math.ceil(((event.clientX - box.left) / box.width) * length))))
   }
-  const activeIso = active && `${sheet.month.slice(0, 8)}${String(active).padStart(2, '0')}`
+  const activeIso = active && isoOf(active)
   const label = 'pointer-events-none absolute whitespace-nowrap text-xs leading-4 text-muted-foreground'
   const strong = 'block text-[13px] font-semibold tabular-nums text-foreground'
 
@@ -332,7 +338,7 @@ function BalanceLine({ sheet, movements, money }: { sheet: MonthSheet; movements
               </div>
             )}
             <div className={cn(label, 'right-0 -translate-y-full text-right')} style={{ top: `calc(${y(Math.max(closing, ...levels.slice(-4)))}% - 8px)` }}>
-              {dayLabel(`${sheet.month.slice(0, 8)}${length}`)}
+              {dayLabel(isoOf(length))}
               <strong className={strong}>{money(closing)}</strong>
             </div>
           </>
@@ -404,6 +410,7 @@ function Movements({ sheet, movements, money }: { sheet: MonthSheet; movements: 
   // Nothing is expected of a past month, but a row can still be waiting in it.
   const past = sheet.balance !== null && sheet.expected_balance === null
   const upcoming = visible.filter((item) => item.upcoming)
+  const done = visible.filter((item) => !item.upcoming)
   const pill = 'inline-flex min-h-10 items-center gap-2 rounded-xl border px-3.5 text-sm font-medium transition-colors'
   const look = (selected: boolean) => cn(pill, selected ? 'border-primary bg-primary/10' : 'border-border hover:bg-muted')
 
@@ -422,7 +429,8 @@ function Movements({ sheet, movements, money }: { sheet: MonthSheet; movements: 
         ))}
       </div>
       {(!past || upcoming.length > 0) && list(upcoming.sort(byDate), t(past ? 'widgets.monthSheet.waiting' : 'widgets.monthSheet.upcoming'), t('widgets.monthSheet.nothingUpcoming'))}
-      {sheet.balance !== null && list(visible.filter((item) => !item.upcoming).sort(byDate).reverse(), t('widgets.monthSheet.past'), t('widgets.monthSheet.nothingPast'))}
+      {/* A month ahead has a past only when a bill of its was paid early. */}
+      {(sheet.balance !== null || done.length > 0) && list(done.sort(byDate).reverse(), t('widgets.monthSheet.past'), t('widgets.monthSheet.nothingPast'))}
     </div>
   )
 }
@@ -480,10 +488,13 @@ function MovementRow({ item, money: sheetMoney, onToggle, busy }: {
     settled ? 'widgets.monthSheet.markWaiting' : income ? 'widgets.monthSheet.markReceived' : 'widgets.monthSheet.markPaid',
   )
   const day = item.date && dayLabel(item.date)
+  const paidElsewhere = Number(row?.paid_outside_month ?? 0)
   // Being planned is what the list already says.
   const state = [
     row && !settled && row.status !== 'planned'
       && (row.status === 'partial' ? `${status} ${money(row.settled_amount)}` : status),
+    paidElsewhere !== 0 && t(paidElsewhere < Number(row!.amount)
+      ? 'widgets.monthSheet.partlyNotFromAccounts' : 'widgets.monthSheet.notFromAccounts'),
     item.currency && t('assets.noFxRate'),
   ].filter(Boolean).join(' · ')
 
@@ -517,7 +528,8 @@ function MovementRow({ item, money: sheetMoney, onToggle, busy }: {
           <span className="block truncate">{item.name}</span>
         )}
         {/* Narrow, the day goes under the name and leaves it the width. */}
-        <span className="block truncate text-xs text-muted-foreground">
+        {/* The note on where the money left from is read whole, on as many lines as it takes. */}
+        <span className={cn('block text-xs text-muted-foreground', !paidElsewhere && 'truncate')}>
           <span className="@xl:hidden">
             {/* A bill is dated by when it is due, which can be after it was paid. */}
             {row?.kind === 'card' ? t('widgets.monthSheet.due', { date: day }) : day}

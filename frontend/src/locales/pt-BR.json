@@ -5201,6 +5201,8 @@
       "received": "Recebido",
       "paid": "Pago",
       "partial": "Pago em parte",
+      "notFromAccounts": "Não saiu destas contas neste mês",
+      "partlyNotFromAccounts": "Parte não saiu destas contas neste mês",
       "waiting": "Aguardando",
       "planned": "Previsto",
       "open": "Fatura aberta",

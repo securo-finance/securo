@@ -5374,6 +5374,8 @@
       "received": "Prijaté",
       "paid": "Zaplatené",
       "partial": "Čiastočne zaplatené",
+      "notFromAccounts": "Tento mesiac nie z týchto účtov",
+      "partlyNotFromAccounts": "Časť tento mesiac nie z týchto účtov",
       "waiting": "Čaká",
       "planned": "Plánované",
       "open": "Otvorené vyúčtovanie",

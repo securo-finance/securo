@@ -5182,6 +5182,8 @@
       "received": "受取済み",
       "paid": "支払い済み",
       "partial": "一部支払い済み",
+      "notFromAccounts": "今月はこれらの口座から出ていません",
+      "partlyNotFromAccounts": "一部は今月これらの口座から出ていません",
       "waiting": "未確定",
       "planned": "予定",
       "open": "未確定の請求",

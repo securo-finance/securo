@@ -5182,6 +5182,8 @@
       "received": "已收取",
       "paid": "已支付",
       "partial": "部分支付",
+      "notFromAccounts": "本月未从这些账户支出",
+      "partlyNotFromAccounts": "部分金额本月未从这些账户支出",
       "waiting": "等待中",
       "planned": "计划中",
       "open": "未出账单",

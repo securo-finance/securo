@@ -5182,6 +5182,8 @@
       "received": "Beérkezett",
       "paid": "Kifizetve",
       "partial": "Részben kifizetve",
+      "notFromAccounts": "Ebben a hónapban nem ezekről a számlákról",
+      "partlyNotFromAccounts": "Egy része ebben a hónapban nem ezekről a számlákról",
       "waiting": "Függőben",
       "planned": "Tervezett",
       "open": "Nyitott kártyaszámla",

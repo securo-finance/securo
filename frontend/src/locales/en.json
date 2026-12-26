@@ -5182,6 +5182,8 @@
       "received": "Received",
       "paid": "Paid",
       "partial": "Partly paid",
+      "notFromAccounts": "Not from these accounts this month",
+      "partlyNotFromAccounts": "Part not from these accounts this month",
       "waiting": "Waiting",
       "planned": "Planned",
       "open": "Open bill",

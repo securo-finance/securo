@@ -5183,6 +5183,8 @@
       "received": "Erhalten",
       "paid": "Bezahlt",
       "partial": "Teilweise bezahlt",
+      "notFromAccounts": "Diesen Monat nicht von diesen Konten",
+      "partlyNotFromAccounts": "Teil diesen Monat nicht von diesen Konten",
       "waiting": "Ausstehend",
       "planned": "Geplant",
       "open": "Offene Abrechnung",

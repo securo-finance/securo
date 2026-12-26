@@ -5390,6 +5390,8 @@
       "received": "Přijato",
       "paid": "Zaplaceno",
       "partial": "Částečně zaplaceno",
+      "notFromAccounts": "Tento měsíc ne z těchto účtů",
+      "partlyNotFromAccounts": "Část tento měsíc ne z těchto účtů",
       "waiting": "Čeká",
       "planned": "Plánováno",
       "open": "Otevřené vyúčtování",

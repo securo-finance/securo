@@ -5224,6 +5224,8 @@
       "received": "התקבל",
       "paid": "שולם",
       "partial": "שולם חלקית",
+      "notFromAccounts": "לא יצא מחשבונות אלה החודש",
+      "partlyNotFromAccounts": "חלק לא יצא מחשבונות אלה החודש",
       "waiting": "ממתין",
       "planned": "מתוכנן",
       "open": "חיוב פתוח",

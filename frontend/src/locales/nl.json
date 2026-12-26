@@ -5184,6 +5184,8 @@
       "received": "Ontvangen",
       "paid": "Betaald",
       "partial": "Deels betaald",
+      "notFromAccounts": "Deze maand niet van deze rekeningen",
+      "partlyNotFromAccounts": "Deel deze maand niet van deze rekeningen",
       "waiting": "In afwachting",
       "planned": "Gepland",
       "open": "Open afschrift",

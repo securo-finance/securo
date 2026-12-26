@@ -24,7 +24,7 @@ function row(overrides: Partial<MonthSheetRow>): MonthSheetRow {
   return {
     kind: 'variable', transaction_id: overrides.description ?? 'tx', recurring_id: null, account_id: 'a',
     description: 'Row', detail: null, date: '2026-11-03', amount: '10.00', settled_amount: '10.00',
-    remaining: '0.00', status: 'settled', can_settle: true, ...overrides,
+    paid_outside_month: '0', remaining: '0.00', status: 'settled', can_settle: true, ...overrides,
   }
 }
 
@@ -230,6 +230,55 @@ describe('MonthSheetDetail', () => {
     const item = within(await list('upcoming')).getByText('Card').closest('li')!
     expect(item).toHaveTextContent(`−${usd(60)}`)
     expect(item).toHaveTextContent(`${t('widgets.monthSheet.partial')} ${usd(30)}`)
+  })
+
+  const bill = (overrides: Partial<MonthSheetRow>) => row({
+    kind: 'card', transaction_id: null, description: 'Card', date: '2026-11-20', amount: '90.00',
+    settled_amount: '90.00', can_settle: false, ...overrides,
+  })
+
+  it.each([
+    ['whole', '90.00', 'notFromAccounts', ''],
+    ['in part', '30.00', 'partlyNotFromAccounts', `Card−${usd(60)}`],
+  ])('keeps a bill paid %s from elsewhere listed, moving only what left these accounts this month', async (_, outside, note, moved) => {
+    open(sheet({ cards: section(bill({ paid_outside_month: outside })) }))
+
+    const item = within(await list('past')).getByText('Card').closest('li')!
+    expect(item).toHaveTextContent(`−${usd(90)}`)
+    expect(item).toHaveTextContent(t(`widgets.monthSheet.${note}`))
+    const chart = screen.getByRole('img', { name: /^Balance day by day/ })
+    chart.getBoundingClientRect = () => ({ left: 0, width: 300 }) as DOMRect
+    fireEvent.pointerMove(chart, { clientX: 195 })
+    expect(chart).toHaveTextContent('Nov 20')
+    expect(chart.textContent!.match(/Card−\D*[\d.,]+/)?.[0] ?? '').toBe(moved)
+  })
+
+  it('lists a bill already paid in a month still ahead', async () => {
+    open(sheet({
+      month: '2026-12-01', balance: null, days: [], outside_items: [], outside: '0',
+      cards: section(bill({ date: '2026-12-03', paid_outside_month: '90.00' })),
+    }))
+
+    expect(within(await list('past')).getByText('Card')).toBeInTheDocument()
+  })
+
+  it('carries an uncategorised bill left unpaid from an earlier month, from tomorrow on', async () => {
+    open(sheet({
+      expected_balance: '720.00',
+      outside_ahead: [{ name: 'Old card', category: null, date: '2026-10-28', amount: '-90.00' }],
+    }))
+
+    const item = within(await list('upcoming')).getByText('Old card').closest('li')!
+    expect(item).toHaveTextContent('Oct 28')
+    expect(item).toHaveTextContent(`−${usd(90)}`)
+    await userEvent.click(screen.getByRole('button', { name: new RegExp(`^${t('widgets.monthSheet.outside')}`) }))
+    expect(within(await list('upcoming')).getByText('Old card')).toBeInTheDocument()
+
+    // November 13 is tomorrow: the line already counts it, well before the 28th.
+    const chart = screen.getByRole('img', { name: /^Balance day by day/ })
+    chart.getBoundingClientRect = () => ({ left: 0, width: 300 }) as DOMRect
+    fireEvent.pointerMove(chart, { clientX: 125 })
+    expect(chart).toHaveTextContent(`Nov 13${usd(770)}`)
   })
 
   it('shows a month ahead only as what is to come', async () => {
