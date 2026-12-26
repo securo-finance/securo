@@ -4,13 +4,13 @@
  * the Performance tab's return on cost shows for that holding. It used to
  * build them with toFixed(1), so pt-BR read "+200.0%" next to "+200,00%".
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { screen } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { fireEvent, screen, within } from '@testing-library/react'
 
 import AssetsPage from '@/pages/assets'
 import { formatPercent } from '@/lib/format'
 import { renderWithProviders } from '@/test/utils'
-import type { Asset } from '@/types'
+import type { Asset, HoldingPerformance } from '@/types'
 
 const api = vi.hoisted(() => ({
   assets: {
@@ -18,6 +18,7 @@ const api = vi.hoisted(() => ({
     archivedCount: vi.fn(),
     portfolioTrend: vi.fn(),
     allTransactions: vi.fn(),
+    performance: vi.fn(),
     transactions: vi.fn(),
     values: vi.fn(),
     valueTrend: vi.fn(),
@@ -54,7 +55,7 @@ vi.mock('@/contexts/auth-context', () => ({
 }))
 
 vi.mock('@/contexts/workspace-context', () => ({
-  useWorkspace: () => ({ canWrite: true }),
+  useWorkspace: () => ({ canWrite: true, current: { id: 'workspace-1' } }),
 }))
 
 vi.mock('@/contexts/collection-filter-context', () => ({
@@ -111,6 +112,7 @@ beforeEach(() => {
   api.assets.archivedCount.mockResolvedValue({ count: 0, by_wallet: {}, ungrouped: 0 })
   api.assets.portfolioTrend.mockResolvedValue({ assets: [], trend: [], total: 0 })
   api.assets.allTransactions.mockResolvedValue([])
+  api.assets.performance.mockResolvedValue({ start_date: '2026-01-01', holdings: [] })
   api.assets.values.mockResolvedValue([])
   api.assets.valueTrend.mockResolvedValue([])
   api.assetGroups.list.mockResolvedValue([])
@@ -143,6 +145,80 @@ describe('Holdings list percentages', () => {
 
     await screen.findByText('Acme')
     expect(screen.getByText('-25,00%')).toBeInTheDocument()
+  })
+})
+
+describe('Period return', () => {
+  function mockPeriod(overrides: Partial<HoldingPerformance> = {}) {
+    // Manual value: the detail then shows only the cards and the value history.
+    api.assets.list.mockResolvedValue([makeHolding({ valuation_method: 'manual', ticker: null })])
+    api.assets.performance.mockResolvedValue({
+      start_date: '2026-01-01',
+      holdings: [
+        {
+          asset_id: 'asset-1',
+          name: 'Acme',
+          ticker: null,
+          currency: 'USD',
+          start_date: '2026-01-01',
+          end_date: '2026-06-01',
+          coverage_reason: 'period_start',
+          period_return_pct: 47,
+          contribution_pct: 4.25,
+          weight_start_pct: 34,
+          weight_end_pct: 36.5,
+          ...overrides,
+        },
+      ],
+    })
+  }
+
+  /** Opens the holding and returns its period cards. */
+  async function openCards() {
+    fireEvent.click(await screen.findByText('Acme'))
+    const panel = await screen.findByTestId('asset-detail-panel')
+    const label = await within(panel).findByText('Period return')
+    return label.parentElement!.parentElement!
+  }
+
+  afterEach(() => {
+    document.documentElement.removeAttribute('dir')
+  })
+
+  it.each([
+    ['pt-BR', '+47,00%', '36,50%'],
+    ['en-US', '+47.00%', '36.50%'],
+  ])('uses the number format of %s in the column and the cards', async (locale, period, weight) => {
+    display.locale = locale
+    mockPeriod()
+    renderWithProviders(<AssetsPage />, { route: '/assets' })
+
+    expect(await screen.findByText(period)).toBeInTheDocument()
+    const cards = await openCards()
+    expect(within(cards).getByText(period)).toHaveClass('text-emerald-600')
+    expect(within(cards).getByText(weight)).toBeInTheDocument()
+  })
+
+  it('keeps the sign in front of the number on a right-to-left page', async () => {
+    document.documentElement.dir = 'rtl'
+    mockPeriod()
+    renderWithProviders(<AssetsPage />, { route: '/assets' })
+
+    // The isolate stops the bidi algorithm from moving the "+" to the end.
+    expect(await screen.findByText('\u2066+47.00%\u2069')).toBeInTheDocument()
+    const cards = await openCards()
+    expect(within(cards).getByText('\u2066+47.00%\u2069')).toBeInTheDocument()
+    expect(within(cards).getByText('\u2066+4.25\u2069 pp')).toBeInTheDocument()
+  })
+
+  it('shows a missing return in the neutral color, not as a loss', async () => {
+    mockPeriod({ period_return_pct: null })
+    renderWithProviders(<AssetsPage />, { route: '/assets' })
+
+    const cards = await openCards()
+    const dash = within(cards).getByText('—')
+    expect(dash).toHaveClass('text-muted-foreground')
+    expect(dash).not.toHaveClass('text-rose-500')
   })
 })
 

@@ -9,6 +9,8 @@ import { renderWithProviders, t } from '@/test/utils'
 vi.mock('@/hooks/use-display-locale', () => ({
   useDateLocale: () => 'en-GB',
   useDisplayLocale: () => 'fr-FR',
+  useDisplayLocaleSettled: () => true,
+  useDisplayLocaleFailed: () => false,
 }))
 
 vi.mock('@/hooks/use-privacy-mode', () => ({

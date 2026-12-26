@@ -1058,14 +1058,14 @@ def _holding_contribution(
         ending_holding: float,
     ) -> None:
         nonlocal linked
-        if base_total <= _EMPTY_VALUE or base_holding <= 0:
+        if base_total <= _EMPTY_VALUE:
             return
         portfolio_interval = ending_total / base_total - 1.0
-        holding_interval = ending_holding / base_holding - 1.0
+        # Weight times return. Written as the change over the portfolio's base
+        # so a holding that enters at a value other than its cost still counts.
         linked += (
-            base_holding
+            (ending_holding - base_holding)
             / base_total
-            * holding_interval
             * _carino_factor(portfolio_interval)
         )
 
@@ -1138,7 +1138,7 @@ def _holding_contribution(
                 # Returning zero here would erase the holding's loss; omit the
                 # attribution rather than publish an unreconciled figure.
                 return None
-            linked_holding = ending_holding - holding_bought if held > 0 else held
+            linked_holding = ending_holding - holding_bought
             link(held_total, held, linked_total, linked_holding)
             if fee > 0 and ending_total > 0:
                 link(

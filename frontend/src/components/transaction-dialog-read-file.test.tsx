@@ -6,7 +6,7 @@ import { currencies, documentAi, payees, settings } from '@/lib/api'
 import { renderWithProviders } from '@/test/utils'
 import type { DocumentExtraction } from '@/types'
 
-vi.mock('@/hooks/use-display-locale', () => ({ useDateLocale: () => 'en-US', useDisplayLocale: () => 'en-US' }))
+vi.mock('@/hooks/use-display-locale', () => ({ useDateLocale: () => 'en-US', useDisplayLocale: () => 'en-US', useDisplayLocaleSettled: () => true, useDisplayLocaleFailed: () => false }))
 vi.mock('@/hooks/use-privacy-mode', () => ({ usePrivacyMode: () => ({ privacyMode: false, MASK: '••••' }) }))
 vi.mock('@/hooks/use-feature-flags', () => ({ useFeatureFlags: () => ({ documentAiEnabled: true }) }))
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }))

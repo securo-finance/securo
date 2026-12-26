@@ -801,6 +801,75 @@ describe('PortfolioPerformance', () => {
     expect(screen.queryByText(/as if you put in and took out the same money/)).not.toBeInTheDocument()
   })
 
+  it('reveals matching holdings while preserving wallet expansion and selection', async () => {
+    writeLastSelection(workspaceId, {
+      scope: 'custom',
+      walletIds: [],
+      assetIds: [],
+      period: '1y',
+      method: 'twr',
+    })
+    const { user } = renderPerformance({
+      wallets: [{ ...wallets[0], name: 'Ações' }],
+      holdings: [holdings[0], { ...holdings[1], name: 'Réserve' }],
+    })
+
+    expect(screen.getByRole('status')).toHaveTextContent('Select at least one wallet or asset')
+    expect(assets.performance).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: 'Select wallets and assets' }))
+
+    const scope = screen.getByRole('dialog', { name: 'Portfolio scope' })
+    const picker = within(scope)
+    const toggle = picker.getByRole('button', { name: 'Ações' })
+    await user.click(toggle)
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(picker.queryByText(/Apple/)).toBeNull()
+    const search = picker.getByRole('searchbox')
+    await user.type(search, 'aApL')
+    expect(picker.queryByText('Réserve')).toBeNull()
+    await user.click(picker.getByRole('checkbox', { name: /Apple/ }))
+    await user.click(picker.getByRole('button', { name: 'Clear search' }))
+    expect(search).toHaveValue('')
+    expect(search).toHaveFocus()
+    expect(picker.queryByRole('button', { name: 'Clear search' })).toBeNull()
+    expect(picker.queryByText(/Apple/)).toBeNull()
+    await user.type(search, 'acoes')
+    expect(picker.getByRole('checkbox', { name: /Apple/ })).toBeChecked()
+    await user.type(search, 'xyz')
+    expect(picker.getByText('No results')).toBeInTheDocument()
+    await user.clear(search)
+    await user.type(search, 'reserve')
+    expect(picker.queryByText('Ações')).toBeNull()
+    expect(picker.getByText('Réserve')).toBeInTheDocument()
+  })
+
+  it('clears wallets and individual assets even when search hides a selection', async () => {
+    writeLastSelection(workspaceId, {
+      scope: 'custom',
+      walletIds: [],
+      assetIds: [],
+      period: '1y',
+      method: 'twr',
+    })
+    const { user } = renderPerformance()
+    await user.click(screen.getByRole('button', { name: 'Select wallets and assets' }))
+    const picker = within(screen.getByRole('dialog', { name: 'Portfolio scope' }))
+    const clear = picker.getByRole('button', { name: 'Clear selection' })
+    expect(clear).toBeDisabled()
+    await user.click(picker.getByRole('checkbox', { name: 'Brokerage' }))
+    await user.click(picker.getByRole('checkbox', { name: 'Cash reserve' }))
+    const search = picker.getByRole('searchbox')
+    await user.type(search, 'cash')
+    await user.click(clear)
+    expect(search).toHaveValue('cash')
+    expect(clear).toBeDisabled()
+    expect(picker.getByRole('checkbox', { name: 'Cash reserve' })).not.toBeChecked()
+    await user.clear(search)
+    expect(picker.getByRole('checkbox', { name: 'Brokerage' })).not.toBeChecked()
+    expect(picker.getByRole('checkbox', { name: /Apple/ })).toBeEnabled()
+    expect(screen.getByRole('status')).toHaveTextContent('Select at least one wallet or asset')
+  })
+
   it('makes an empty custom selection actionable and includes wallet children without counting them twice', async () => {
     writeLastSelection(workspaceId, {
       scope: 'custom',

@@ -40,19 +40,20 @@ export const STATEMENT_SETTINGS_KEY = 'securo.reports.statement'
 export const STATEMENT_COLUMN_OPTIONS = [1, 2, 3, 4, 5, 6] as const
 const DEFAULT_SETTINGS: StatementSettings = { sort: 'default', columns: 3, showChange: true }
 
-export function loadStatementSettings(): StatementSettings {
+export function loadStatementSettings(defaultColumns = DEFAULT_SETTINGS.columns): StatementSettings {
+  const defaults = { ...DEFAULT_SETTINGS, columns: defaultColumns }
   try {
     const stored = JSON.parse(localStorage.getItem(STATEMENT_SETTINGS_KEY) ?? 'null')
-    if (!stored || typeof stored !== 'object') return DEFAULT_SETTINGS
+    if (!stored || typeof stored !== 'object') return defaults
     return {
-      sort: ['default', 'asc', 'desc'].includes(stored.sort) ? stored.sort : DEFAULT_SETTINGS.sort,
+      sort: ['default', 'asc', 'desc'].includes(stored.sort) ? stored.sort : defaults.sort,
       columns: (STATEMENT_COLUMN_OPTIONS as readonly number[]).includes(stored.columns)
         ? stored.columns
-        : DEFAULT_SETTINGS.columns,
-      showChange: typeof stored.showChange === 'boolean' ? stored.showChange : DEFAULT_SETTINGS.showChange,
+        : defaults.columns,
+      showChange: typeof stored.showChange === 'boolean' ? stored.showChange : defaults.showChange,
     }
   } catch {
-    return DEFAULT_SETTINGS
+    return defaults
   }
 }
 

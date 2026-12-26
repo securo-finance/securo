@@ -358,6 +358,11 @@ async def reopen_account(
 ):
     try:
         account = await account_service.reopen_account(session, account_id, ctx.workspace.id)
+    except account_service.AccountConnectionBusyError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"code": "connection_busy", "message": str(exc)},
+        ) from exc
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
     if not account:
