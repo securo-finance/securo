@@ -103,7 +103,12 @@ from app.providers.base import (
     fingerprints_match,
     prefer_fingerprint,
 )
-from app.providers.market_price import MarketPriceRateLimitedError
+from app.providers.market_price import (
+    MarketPriceProvider,
+    MarketPriceRateLimitedError,
+    get_market_price_provider,
+)
+from app.schemas.asset import MarketSymbolMatch, MarketSymbolQuote
 from app.services.provider_settings import ensure_account_unchanged, resolve_settings
 from app.services import asset_service, goal_allocation_service, goal_service, oauth_state
 from app.services import admin_service
@@ -1483,7 +1488,7 @@ class _CountedHolding:
     currency: str
 
 
-def _provider_sell_date_reverts(asset: Asset) -> bool:
+def _provider_sell_date_reverts(asset: Asset | "_HoldingAssetSnapshot") -> bool:
     """Whether a live payload clears this asset's sell date.
 
     Only a sell date the sync itself set for a provider withdrawal
@@ -1499,7 +1504,9 @@ def _provider_sell_date_reverts(asset: Asset) -> bool:
     )
 
 
-def _archive_sell_date_reverts(asset: Asset, connection_id: uuid.UUID) -> bool:
+def _archive_sell_date_reverts(
+    asset: Asset | "_HoldingAssetSnapshot", connection_id: uuid.UUID
+) -> bool:
     """Whether re-adopting this archived asset clears the sale date the sync
     gave it when the provider stopped sending the holding.
     """
@@ -1747,6 +1754,276 @@ async def _resolve_auto_invested_deductions(
     return _auto_invested_deductions(accounts_data, counted)
 
 
+class _PrefetchedMarketPriceProvider(MarketPriceProvider):
+    """Serves ticker quotes fetched in Phase 1 without outbound HTTP calls."""
+
+    name = "prefetched"
+
+    def __init__(
+        self,
+        outcomes: dict[
+            str, tuple[Optional[MarketSymbolQuote], Optional[BaseException]]
+        ],
+    ) -> None:
+        self._outcomes = outcomes
+
+    async def search(self, query: str, limit: int = 20) -> list[MarketSymbolMatch]:
+        return []
+
+    async def get_quote(self, symbol: str) -> Optional[MarketSymbolQuote]:
+        key = symbol.strip().upper()
+        if key not in self._outcomes:
+            return None
+        quote, exc = self._outcomes[key]
+        if exc is not None:
+            raise exc
+        return quote
+
+
+@dataclass
+class _PrefetchedHoldingsData:
+    closed_trades: dict[str, list[HoldingTradeData]] = field(default_factory=dict)
+    import_trades: dict[str, list[HoldingTradeData]] = field(default_factory=dict)
+    import_trades_succeeded: bool = False
+    market_provider: MarketPriceProvider = field(
+        default_factory=lambda: _PrefetchedMarketPriceProvider({})
+    )
+
+
+@dataclass(frozen=True)
+class _HoldingAssetSnapshot:
+    id: uuid.UUID
+    external_id: str
+    ticker: Optional[str]
+    sell_date: Optional[date]
+    is_archived: bool
+    connection_id: Optional[uuid.UUID]
+    valuation_method: str
+    external_metadata: Optional[dict]
+
+
+async def _prefetch_holdings_external_data(
+    session: AsyncSession,
+    connection: BankConnection,
+    credentials: dict,
+    holdings: list[HoldingData],
+    *,
+    retry_unresolved_trades: bool = False,
+    provider: BankProvider | None = None,
+) -> _PrefetchedHoldingsData:
+    """Fetch holding trades and ticker quotes before Phase 2 locks accounts.
+
+    Runs every outbound network call needed by ``_sync_holdings`` while no
+    checking/non-card ``Account`` row locks are held so concurrent user edits
+    never block behind slow trade or market-quote HTTP requests.
+    """
+    source = connection.provider
+    settings = connection.settings or {}
+    asset_rows = (
+        await session.execute(
+            select(
+                Asset.id,
+                Asset.external_id,
+                Asset.ticker,
+                Asset.sell_date,
+                Asset.is_archived,
+                Asset.connection_id,
+                Asset.valuation_method,
+                Asset.external_metadata,
+            ).where(
+                Asset.workspace_id == connection.workspace_id,
+                Asset.source == source,
+                Asset.external_id.isnot(None),
+            )
+        )
+    ).all()
+    existing_by_external: dict[str, _HoldingAssetSnapshot] = {
+        row.external_id: _HoldingAssetSnapshot(
+            id=row.id,
+            external_id=row.external_id,
+            ticker=row.ticker,
+            sell_date=row.sell_date,
+            is_archived=row.is_archived,
+            connection_id=row.connection_id,
+            valuation_method=row.valuation_method,
+            external_metadata=row.external_metadata,
+        )
+        for row in asset_rows
+        if row.external_id
+    }
+
+    prefetched = _PrefetchedHoldingsData()
+    trade_provider: BankProvider | None = None
+    if _HOLDING_TRADES in settings:
+        try:
+            trade_provider = provider or get_provider(
+                source, settings=await resolve_settings(session, connection.workspace_id)
+            )
+        except ValueError:
+            logger.exception("Provider %s is not configured; skipping trades", source)
+
+    if trade_provider is not None:
+        checked = set(settings.get(_CLOSED_HOLDING_TRADES) or [])
+        closed_targets = [
+            holding
+            for holding in holdings
+            if holding.is_withdrawn
+            and holding.trades is None
+            and holding.external_id not in existing_by_external
+            and (retry_unresolved_trades or holding.external_id not in checked)
+        ]
+        if closed_targets:
+            try:
+                prefetched.closed_trades = await trade_provider.get_holding_trades(
+                    credentials, closed_targets
+                )
+            except Exception:  # noqa: BLE001
+                logger.exception("Failed to fetch closed holding trades for %s", source)
+
+    quote_outcomes: dict[
+        str, tuple[Optional[MarketSymbolQuote], Optional[BaseException]]
+    ] = {}
+    market_provider = get_market_price_provider()
+    for holding in holdings:
+        if holding.is_withdrawn or not (holding.ticker_quotable and holding.ticker):
+            continue
+        existing = existing_by_external.get(holding.external_id)
+        if existing is not None:
+            if existing.ticker:
+                continue
+            effective_sell_date = (
+                None
+                if (
+                    _provider_sell_date_reverts(existing)
+                    or _archive_sell_date_reverts(existing, connection.id)
+                )
+                else existing.sell_date
+            )
+            if effective_sell_date is not None:
+                continue
+        symbol = holding.ticker.strip().upper()
+        if not symbol or symbol in quote_outcomes:
+            continue
+        try:
+            quote = await market_provider.get_quote(symbol)
+            quote_outcomes[symbol] = (quote, None)
+        except MarketPriceRateLimitedError as exc:
+            quote_outcomes[symbol] = (None, exc)
+            break
+        except Exception as exc:  # noqa: BLE001
+            quote_outcomes[symbol] = (None, exc)
+    prefetched.market_provider = _PrefetchedMarketPriceProvider(quote_outcomes)
+
+    if trade_provider is not None:
+        present = [
+            holding
+            for holding in holdings
+            if holding.trades is None
+            and _trade_target(holding) is not None
+            and not (
+                holding.is_withdrawn
+                and holding.external_id not in existing_by_external
+            )
+        ]
+        market_asset_ids = [
+            existing_by_external[holding.external_id].id
+            for holding in present
+            if holding.external_id in existing_by_external
+            and existing_by_external[holding.external_id].valuation_method
+            == "market_price"
+        ]
+        taken_over: set[uuid.UUID] = set()
+        if market_asset_ids:
+            taken_over = set(
+                (
+                    await session.scalars(
+                        select(AssetTransaction.asset_id)
+                        .where(
+                            AssetTransaction.asset_id.in_(market_asset_ids),
+                            AssetTransaction.source != source,
+                        )
+                        .distinct()
+                    )
+                ).all()
+            )
+        candidates = [
+            holding
+            for holding in present
+            if (
+                holding.external_id not in existing_by_external
+                or existing_by_external[holding.external_id].id not in taken_over
+            )
+        ]
+        candidate_asset_ids = [
+            existing_by_external[holding.external_id].id
+            for holding in candidates
+            if holding.external_id in existing_by_external
+        ]
+        stored_by_asset: dict[uuid.UUID, list[HoldingTradeData]] = {
+            aid: [] for aid in candidate_asset_ids
+        }
+        if candidate_asset_ids:
+            tx_rows = (
+                await session.execute(
+                    select(
+                        AssetTransaction.asset_id,
+                        AssetTransaction.external_id,
+                        AssetTransaction.kind,
+                        AssetTransaction.date,
+                        AssetTransaction.quantity,
+                        AssetTransaction.price,
+                        AssetTransaction.fee,
+                    ).where(
+                        AssetTransaction.asset_id.in_(candidate_asset_ids),
+                        AssetTransaction.source == source,
+                    )
+                )
+            ).all()
+            for row in tx_rows:
+                if row.external_id:
+                    stored_by_asset[row.asset_id].append(
+                        HoldingTradeData(
+                            external_id=row.external_id,
+                            kind="buy" if row.kind == "buy" else "sell",
+                            date=row.date,
+                            quantity=Decimal(str(row.quantity)),
+                            price=Decimal(str(row.price)),
+                            fee=Decimal(str(row.fee or 0)),
+                        )
+                    )
+        unmatched: dict[str, str] = dict(settings.get(_HOLDING_TRADES) or {})
+        today = app_today()
+        refresh = _trade_refresh_due(settings, today)
+        import_targets: list[HoldingData] = []
+        for holding in candidates:
+            existing = existing_by_external.get(holding.external_id)
+            ledger = (
+                stored_by_asset.get(existing.id, []) if existing is not None else []
+            )
+            adds_up = _reconciled_trades(holding, ledger) is not None
+            count = unmatched.get(holding.external_id)
+            checked_here = (
+                not retry_unresolved_trades
+                and count is not None
+                and Decimal(count) == _trade_target(holding)
+            )
+            if (not adds_up and not checked_here) or (
+                refresh and not holding.is_withdrawn
+            ):
+                import_targets.append(holding)
+        if import_targets:
+            try:
+                prefetched.import_trades = await trade_provider.get_holding_trades(
+                    credentials, import_targets
+                )
+            except Exception:  # noqa: BLE001
+                logger.exception("Failed to fetch holding trades for %s", source)
+            else:
+                prefetched.import_trades_succeeded = True
+
+    return prefetched
+
+
 async def _sync_holdings(
     session: AsyncSession,
     user_id: uuid.UUID,
@@ -1755,6 +2032,7 @@ async def _sync_holdings(
     holdings: Optional[list[HoldingData]] = None,
     retry_unresolved_trades: bool = False,
     provider: BankProvider | None = None,
+    prefetched: Optional[_PrefetchedHoldingsData] = None,
 ) -> None:
     """Fetch investment holdings from the provider and upsert them as Assets.
 
@@ -2027,16 +2305,20 @@ async def _sync_holdings(
     split_group_ids = {row[0] for row in sync_owned if row[1] and "::" in row[1]}
 
     existing_rows = await session.execute(
-        select(Asset).where(
+        select(Asset)
+        .where(
             Asset.workspace_id == connection.workspace_id,
             Asset.source == source,
         )
+        .execution_options(populate_existing=True)
     )
     existing_assets = list(existing_rows.scalars().all())
     existing_by_external: dict[str, Asset] = {
         asset.external_id: asset for asset in existing_assets if asset.external_id
     }
-    ticker_linker = _QuotableTickerLinker()
+    ticker_linker = _QuotableTickerLinker(
+        market_provider=prefetched.market_provider if prefetched is not None else None
+    )
     trade_provider: BankProvider | None = None
     if _HOLDING_TRADES in (connection.settings or {}):
         try:
@@ -2053,6 +2335,7 @@ async def _sync_holdings(
                 holdings,
                 existing_by_external,
                 retry_unresolved=retry_unresolved_trades,
+                prefetched_trades=prefetched.closed_trades if prefetched is not None else None,
             )
     archive_candidates: dict[str, Asset] = {
         asset.external_id: asset
@@ -2209,6 +2492,10 @@ async def _sync_holdings(
             holdings,
             synced_assets,
             retry_unresolved=retry_unresolved_trades,
+            prefetched_trades=prefetched.import_trades if prefetched is not None else None,
+            prefetched_succeeded=(
+                prefetched.import_trades_succeeded if prefetched is not None else None
+            ),
         )
 
     # Sync owns its wallets: drop any it emptied by re-attribution above
@@ -2535,6 +2822,7 @@ async def _fetch_first_listed_closed(
     holdings: list[HoldingData],
     existing_by_external: dict[str, Asset],
     retry_unresolved: bool = False,
+    prefetched_trades: Optional[dict[str, list[HoldingTradeData]]] = None,
 ) -> list[HoldingData]:
     """`holdings`, with the trades of those first listed already withdrawn.
 
@@ -2563,10 +2851,13 @@ async def _fetch_first_listed_closed(
     ]
     fetched: dict[str, list[HoldingTradeData]] = {}
     if targets:
-        try:
-            fetched = await provider.get_holding_trades(credentials, targets)
-        except Exception:  # noqa: BLE001
-            logger.exception("Failed to fetch closed holding trades for %s", connection.provider)
+        if prefetched_trades is not None:
+            fetched = prefetched_trades
+        else:
+            try:
+                fetched = await provider.get_holding_trades(credentials, targets)
+            except Exception:  # noqa: BLE001
+                logger.exception("Failed to fetch closed holding trades for %s", connection.provider)
 
     with_trades: dict[str, HoldingData] = {}
     for holding in targets:
@@ -2618,6 +2909,8 @@ async def _import_holding_trades(
     holdings: list[HoldingData],
     synced_assets: dict[str, Asset],
     retry_unresolved: bool = False,
+    prefetched_trades: Optional[dict[str, list[HoldingTradeData]]] = None,
+    prefetched_succeeded: Optional[bool] = None,
 ) -> None:
     """Fetch each holding's trades from the provider into its asset ledger.
 
@@ -2690,13 +2983,19 @@ async def _import_holding_trades(
     refreshed = settings.get(_HOLDING_TRADES_REFRESHED)
     fetched: dict[str, list[HoldingTradeData]] = {}
     if targets:
-        try:
-            fetched = await provider.get_holding_trades(credentials, targets)
-        except Exception:  # noqa: BLE001
-            logger.exception("Failed to fetch holding trades for %s", source)
+        if prefetched_trades is not None:
+            if prefetched_succeeded:
+                fetched = prefetched_trades
+                if refresh:
+                    refreshed = today.isoformat()
         else:
-            if refresh:
-                refreshed = today.isoformat()
+            try:
+                fetched = await provider.get_holding_trades(credentials, targets)
+            except Exception:  # noqa: BLE001
+                logger.exception("Failed to fetch holding trades for %s", source)
+            else:
+                if refresh:
+                    refreshed = today.isoformat()
 
     for holding in targets:
         trades = fetched.get(holding.external_id)
@@ -2794,8 +3093,11 @@ class _QuotableTickerLinker:
     for the next sync instead of piling on requests.
     """
 
-    def __init__(self) -> None:
+    def __init__(
+        self, market_provider: Optional[MarketPriceProvider] = None
+    ) -> None:
         self._rate_limited = False
+        self._market_provider = market_provider
 
     async def link(self, session: AsyncSession, asset: Asset, holding: HoldingData) -> None:
         if self._rate_limited or asset.ticker or not (holding.ticker_quotable and holding.ticker):
@@ -2809,7 +3111,11 @@ class _QuotableTickerLinker:
             # next sync never retries.
             async with session.begin_nested():
                 await asset_service.link_market_ticker(
-                    session, asset, holding.ticker, keep_existing=True
+                    session,
+                    asset,
+                    holding.ticker,
+                    keep_existing=True,
+                    market_provider=self._market_provider,
                 )
             return
         except asset_service.TickerLinkError as exc:
@@ -9191,12 +9497,37 @@ def _stored_bill_payments(bill: BillData) -> Optional[list[dict]]:
     ]
 
 
+async def _fetch_credit_card_bills(
+    provider,
+    credentials: dict,
+    account_external_id: str,
+    account_id: Optional[uuid.UUID] = None,
+) -> list[BillData]:
+    """Fetch credit-card bills from the provider without holding DB locks.
+
+    Failures are intentionally swallowed (logged at info): a non-regulado
+    Pluggy connection 4xx'es here, a temporary API hiccup shouldn't fail
+    the whole sync, and the cycle-math fallback already covers the gap.
+    """
+    try:
+        return list(await provider.get_bills(credentials, account_external_id) or [])
+    except Exception as e:  # noqa: BLE001 — provider failures must not fail sync
+        logger.info(
+            "Skipping credit-card bills sync for account %s: %s",
+            account_id or account_external_id,
+            e,
+        )
+        return []
+
+
 async def _sync_credit_card_bills(
     session: AsyncSession,
     user_id: uuid.UUID,
     account: Account,
     provider,
     credentials: dict,
+    *,
+    bills_data: Optional[list[BillData]] = None,
 ) -> dict[str, CreditCardBill]:
     """Fetch and upsert bills for a credit-card account.
 
@@ -9205,20 +9536,18 @@ async def _sync_credit_card_bills(
     expose bills, returns an empty dict — the read path then falls back to
     locally-computed cycle math via apply_effective_date.
 
-    Failures are intentionally swallowed (logged at info): a non-regulado
-    Pluggy connection 4xx'es here, a temporary API hiccup shouldn't fail
-    the whole sync, and the cycle-math fallback already covers the gap.
+    ``bills_data`` lets a caller pass bills it already fetched before taking
+    account locks; when omitted the provider is called here.
     """
     if account.type != "credit_card":
         return {}
 
-    try:
-        bills_data = await provider.get_bills(credentials, account.external_id)
-    except Exception as e:  # noqa: BLE001 — provider failures must not fail sync
-        logger.info(
-            "Skipping credit-card bills sync for account %s: %s", account.id, e
+    if bills_data is None:
+        if not account.external_id:
+            return {}
+        bills_data = await _fetch_credit_card_bills(
+            provider, credentials, account.external_id, account.id
         )
-        return {}
 
     if not bills_data:
         return {}
@@ -9895,6 +10224,29 @@ async def sync_connection(
         )
 
 
+@dataclass
+class _FetchedAccountData:
+    """Provider payload fetched for one account before taking account locks."""
+
+    account_id: Optional[uuid.UUID] = None
+    will_promote: bool = False
+    bills_data: list[BillData] = field(default_factory=list)
+    raw_transactions: list[TransactionData] = field(default_factory=list)
+    rate_limited: bool = False
+    retry_after: Optional[float] = None
+    since: Optional[date] = None
+    cancelled_ids: set[str] = field(default_factory=set)
+    is_incomplete: bool = False
+    is_under_covered: bool = False
+    is_truncated: bool = False
+    feed_came_whole: bool = True
+    raw_reread: list[TransactionData] = field(default_factory=list)
+    reread_read: bool = False
+    reread_from: Optional[date] = None
+    reread_unseen_ids: set[str] = field(default_factory=set)
+    reread_failed: bool = False
+
+
 async def _sync_connection(
     session: AsyncSession,
     connection_id: uuid.UUID,
@@ -9925,17 +10277,6 @@ async def _sync_connection(
     # Past the operator's date and above the connection number (ADR 0055):
     # nothing is fetched, nothing is disconnected.
     await quota_service.check_sync(session, workspace_id)
-
-    # Lock the connection's non-credit-card accounts before any transaction row,
-    # in ID order, with the lock pocket writers take. Credit cards cannot hold
-    # pockets; skipping them lets card edits proceed until the sync locks the
-    # specific row it is posting.
-    await session.execute(
-        select(Account.id)
-        .where(Account.connection_id == connection.id, Account.type != "credit_card")
-        .order_by(Account.id)
-        .with_for_update(key_share=True)
-    )
 
     # Authorization is workspace-scoped and happens before this service is
     # called. Data imported from a bank connection, however, must always be
@@ -10087,14 +10428,6 @@ async def _sync_connection(
             else None
         )
         transactions_fetched = 0
-        existing_linked_cards = await session.execute(
-            select(AccountCard.account_id, AccountCard.masked_number)
-            .join(Account, Account.id == AccountCard.account_id)
-            .where(Account.connection_id == connection.id)
-        )
-        known_linked_card_numbers: dict[uuid.UUID, set[str]] = {}
-        for account_id, masked_number in existing_linked_cards:
-            known_linked_card_numbers.setdefault(account_id, set()).add(masked_number)
         incoming_external_ids = {acc.external_id for acc in accounts_data}
         incoming_institution_external_ids = frozenset(
             acc.institution_external_id
@@ -10349,18 +10682,241 @@ async def _sync_connection(
                 conn_settings = reloaded_settings
                 failover_dedup_ids = _failover_dedup_account_ids(conn_settings)
                 connection_had_links = True
-                # Registration committed above and released our earlier account
-                # locks; re-acquire them before touching transaction rows so
-                # concurrent edits still lock accounts before rows.
-                await session.execute(
-                    select(Account.id)
-                    .where(Account.connection_id == connection.id, Account.type != "credit_card")
-                    .order_by(Account.id)
-                    .with_for_update(key_share=True)
+        # Phase 1: fetch bills, transactions, and by-date rereads for every
+        # active account BEFORE taking any account locks so concurrent edits
+        # never wait on slow outbound provider calls.
+        fetched_by_idx: dict[int, _FetchedAccountData] = {}
+        secondary_balance_account_ids: set[uuid.UUID] = set()
+        fetch_claimed_account_ids: set[uuid.UUID] = set()
+        for idx, acc_data in enumerate(accounts_data):
+            fetch_institution = await _resolve_institution(
+                session, connection.id, institution_cache, acc_data
+            )
+            fetch_account, fetch_link, fetch_status = await _resolve_sync_account(
+                session,
+                connection,
+                acc_data,
+                fetch_institution,
+                incoming_external_ids,
+                incoming_institution_external_ids,
+                fetch_claimed_account_ids,
+                rebind_existing=False,
+            )
+            if fetch_account is not None:
+                fetch_claimed_account_ids.add(fetch_account.id)
+            if fetch_status == "pending":
+                continue
+
+            will_promote = False
+            if fetch_status == "secondary":
+                if (
+                    fetch_account is None
+                    or fetch_link is None
+                    or fetch_account.is_closed
+                ):
+                    continue
+                will_promote = not await _has_healthy_primary_connection(
+                    session, fetch_account.id, connection.id
                 )
+                if not will_promote:
+                    secondary_balance_account_ids.add(fetch_account.id)
+                    continue
+
+            if fetch_account is not None and fetch_account.is_closed:
+                continue
+
+            account_type = (
+                fetch_account.type if fetch_account is not None else acc_data.type
+            )
+            bills_data: list[BillData] = []
+            if account_type == "credit_card":
+                bills_data = await _fetch_credit_card_bills(
+                    provider,
+                    credentials,
+                    acc_data.external_id,
+                    fetch_account.id if fetch_account is not None else None,
+                )
+
+            # Use the per-feed transaction checkpoint (`fetch_link.last_synced_at`)
+            # so a reopened account, a newly promoted secondary feed, or a newly
+            # independent account requests the full window it needs until its
+            # own import completes whole.
+            if fetch_status == "secondary" and will_promote:
+                feed_last_sync = None
+            elif fetch_link is not None:
+                feed_last_sync = fetch_link.last_synced_at
+            elif fetch_account is None:
+                feed_last_sync = (
+                    connection.last_sync_at if not connection_had_links else None
+                )
+            else:
+                feed_last_sync = connection.last_sync_at
+            if connection.last_sync_at is None:
+                feed_last_sync = None
+            since: Optional[date] = None
+            if feed_last_sync is not None and connection.last_sync_at is not None:
+                since = min(
+                    feed_last_sync.date(), connection.last_sync_at.date()
+                ) - timedelta(days=14)
+
+            fetched = _FetchedAccountData(
+                account_id=fetch_account.id if fetch_account is not None else None,
+                will_promote=will_promote,
+                bills_data=bills_data,
+                since=since,
+            )
+            try:
+                raw_txns = list(
+                    await provider.get_transactions(
+                        credentials,
+                        acc_data.external_id,
+                        since,
+                        payee_source=payee_source,
+                    )
+                )
+            except ProviderRateLimited as exc:
+                fetched.rate_limited = True
+                fetched.retry_after = exc.retry_after
+                # Record the throttle immediately so a hard failure on a later
+                # account's fetch still preserves this retry floor on rollback.
+                rate_limited_accounts.add(acc_data.external_id)
+                if exc.retry_after is not None:
+                    retry_after = max(retry_after or 0.0, exc.retry_after)
+                else:
+                    throttled_without_retry_after = True
+                fetched_by_idx[idx] = fetched
+                continue
+
+            fetched.raw_transactions = raw_txns
+            cancelled = getattr(provider, "cancelled_transaction_ids", None)
+            if isinstance(cancelled, dict):
+                fetched.cancelled_ids = set(
+                    cancelled.get(acc_data.external_id, set())
+                )
+            incomplete = getattr(provider, "incomplete_account_ids", None)
+            under_covered = getattr(provider, "under_covered_account_ids", None)
+            truncated = getattr(provider, "truncated_account_ids", None)
+            fetched.is_incomplete = (
+                isinstance(incomplete, set) and acc_data.external_id in incomplete
+            )
+            fetched.is_under_covered = (
+                isinstance(under_covered, set)
+                and acc_data.external_id in under_covered
+            )
+            fetched.is_truncated = (
+                isinstance(truncated, set) and acc_data.external_id in truncated
+            )
+            fetched.feed_came_whole = _feed_came_whole(
+                provider, acc_data.external_id
+            )
+
+            # Re-read by date the pending rows the listing above no longer returns,
+            # still before acquiring account locks.
+            if since is not None and rereads_by_date and fetch_account is not None:
+                seen_ids = {txn.external_id for txn in raw_txns} | fetched.cancelled_ids
+                prefetched_unseen = await _unseen_pending_dates(
+                    session,
+                    fetch_account.id,
+                    seen_ids,
+                    include_old=pending_catch_up,
+                )
+                reread_from = (
+                    min(prefetched_unseen.values()) - _PENDING_REREAD_LOOKBACK
+                    if prefetched_unseen
+                    else None
+                )
+                if reread_from is not None:
+                    fetched.reread_from = reread_from
+                    fetched.reread_unseen_ids = set(prefetched_unseen)
+                    try:
+                        fetched.raw_reread = list(
+                            await provider.get_transactions_by_date(
+                                credentials,
+                                acc_data.external_id,
+                                reread_from,
+                                payee_source=payee_source,
+                            )
+                        )
+                        fetched.reread_read = True
+                    except Exception as e:  # noqa: BLE001 - a failed re-read only delays promotion
+                        fetched.reread_failed = True
+                        logger.warning(
+                            "Skipping pending re-read for account %s: %s",
+                            fetch_account.id,
+                            e,
+                        )
+            fetched_by_idx[idx] = fetched
+
+        # Prefetch holding trade histories and market quotes while still in
+        # Phase 1 (before Phase 2 locks checking/non-card accounts) so Phase 3
+        # makes zero outbound HTTP calls under account locks.
+        prefetched_holdings: Optional[_PrefetchedHoldingsData] = None
+        if holdings is not None:
+            prefetched_holdings = await _prefetch_holdings_external_data(
+                session,
+                connection,
+                credentials,
+                holdings,
+                retry_unresolved_trades=retry_trade_import,
+                provider=provider,
+            )
+
+        if await is_suspended(session, workspace_id):
+            raise WorkspaceSuspendedError(SUSPENDED_DETAIL)
+
+        # Phase 2: lock all non-credit-card accounts this sync writes to in
+        # ascending ID order before touching any transaction row, with the
+        # lock pocket writers take. Credit cards cannot hold pockets; skipping
+        # them lets card edits proceed until the sync locks the specific row
+        # it is posting.
+        extra_lock_account_ids = {
+            fetched.account_id
+            for fetched in fetched_by_idx.values()
+            if fetched.account_id is not None
+        } | secondary_balance_account_ids
+        account_lock_filter = (
+            or_(
+                Account.connection_id == connection.id,
+                Account.id.in_(extra_lock_account_ids),
+            )
+            if extra_lock_account_ids
+            else (Account.connection_id == connection.id)
+        )
+        await session.execute(
+            select(Account.id)
+            .where(account_lock_filter, Account.type != "credit_card")
+            .order_by(Account.id)
+            .with_for_update(key_share=True)
+        )
+        # Reload Account (including credit cards and connection_links) and
+        # AccountConnectionLink rows fresh under the locks so Phase 3 sees
+        # any user edits committed while Phase 1 waited on the provider.
+        await session.scalars(
+            select(Account)
+            .where(account_lock_filter)
+            .options(selectinload(Account.connection_links))
+            .execution_options(populate_existing=True)
+        )
+        await session.scalars(
+            select(AccountConnectionLink)
+            .where(AccountConnectionLink.connection_id == connection.id)
+            .execution_options(populate_existing=True)
+        )
+
+        existing_linked_cards = await session.execute(
+            select(AccountCard.account_id, AccountCard.masked_number)
+            .join(Account, Account.id == AccountCard.account_id)
+            .where(Account.connection_id == connection.id)
+        )
+        known_linked_card_numbers: dict[uuid.UUID, set[str]] = {}
+        for account_id, masked_number in existing_linked_cards:
+            known_linked_card_numbers.setdefault(account_id, set()).add(masked_number)
+
+        # Phase 3: write accounts, bills, and transactions under the locks.
         unpublished_zero_cards: dict[uuid.UUID, Account] = {}
         reserve_accounts: list[tuple[Account, Optional[list[ReservedBalanceData]]]] = []
-        for acc_data in accounts_data:
+        for idx, acc_data in enumerate(accounts_data):
+            fetched = fetched_by_idx.get(idx)
             institution = await _resolve_institution(
                 session, connection.id, institution_cache, acc_data
             )
@@ -10391,15 +10947,16 @@ async def _sync_connection(
                     )
                 if account.is_closed:
                     continue
-                promoted = await _maybe_promote_secondary_link(
-                    session,
-                    account,
-                    active_link,
-                    connection,
-                    acc_data,
-                    user_id,
-                    institution=institution,
-                )
+                if fetched is not None and fetched.will_promote:
+                    promoted = await _maybe_promote_secondary_link(
+                        session,
+                        account,
+                        active_link,
+                        connection,
+                        acc_data,
+                        user_id,
+                        institution=institution,
+                    )
                 if not promoted:
                     if not account.is_closed:
                         account.balance = _provider_to_internal_balance(
@@ -10693,11 +11250,22 @@ async def _sync_connection(
             await _sync_reserved_balances(session, account, acc_data)
             reserve_accounts.append((account, acc_data.reserved_balances))
 
-            # Fetch the bills feed before transactions so transaction → bill
-            # FK resolution happens in-memory (no N+1). Empty dict for non-CC
-            # accounts or providers without /bills.
+            # An account closed during Phase 1 and reopened concurrently before
+            # Phase 2 has no prefetched payload; keep its balance updated and
+            # leave its checkpoint intact so the next sync fetches its history.
+            if fetched is None:
+                await sync_opening_balance_for_connected_account(session, account)
+                continue
+
+            # Persist bills prefetched in Phase 1 before transactions so
+            # transaction -> bill FK resolution happens in-memory (no N+1).
             bills_by_external_id = await _sync_credit_card_bills(
-                session, user_id, account, provider, credentials
+                session,
+                user_id,
+                account,
+                provider,
+                credentials,
+                bills_data=fetched.bills_data,
             )
 
             # Stored rows first: a pending row an older parser read the other
@@ -10711,40 +11279,8 @@ async def _sync_connection(
                 user_currency=user_currency,
             )
 
-            # Fetch and sync transactions. The 14-day rewind is on Pluggy's
-            # `createdAt` (when their row was inserted), so it picks up rows
-            # Pluggy ingested late but backdated. A row keeps its `createdAt`
-            # when it posts, so pending rows older than the window are
-            # re-read by date after this loop. Dedup on external_id below
-            # handles overlap cheaply.
-            #
-            # Use the per-feed transaction checkpoint (`active_link.last_synced_at`)
-            # so a newly promoted secondary feed or newly independent account
-            # after rejecting a pending link requests full history (`since=None`)
-            # until its own first transaction import completes whole.
-            feed_last_sync = (
-                active_link.last_synced_at
-                if active_link is not None
-                else connection.last_sync_at
-            )
-            if connection.last_sync_at is None:
-                feed_last_sync = None
-            since: Optional[date] = None
-            if feed_last_sync is not None and connection.last_sync_at is not None:
-                since = min(
-                    feed_last_sync.date(), connection.last_sync_at.date()
-                ) - timedelta(days=14)
-            try:
-                transactions_data = _for_account(
-                    provider,
-                    account,
-                    await provider.get_transactions(
-                        credentials, acc_data.external_id, since, payee_source=payee_source
-                    ),
-                    payee_source,
-                    holder=acc_data.holder,
-                )
-            except ProviderRateLimited as exc:
+            since = fetched.since
+            if fetched.rate_limited:
                 # The provider throttled this account's transaction fetch
                 # (PSD2 caps are per resource). Skip its transactions for this
                 # run instead of rolling back the accounts already imported:
@@ -10755,8 +11291,8 @@ async def _sync_connection(
                 rate_limited_accounts.add(acc_data.external_id)
                 if promoted:
                     pending_failover_dedup_ids.add(str(account.id))
-                if exc.retry_after is not None:
-                    retry_after = max(retry_after or 0.0, exc.retry_after)
+                if fetched.retry_after is not None:
+                    retry_after = max(retry_after or 0.0, fetched.retry_after)
                 else:
                     throttled_without_retry_after = True
                 logger.warning(
@@ -10772,6 +11308,14 @@ async def _sync_connection(
                     unpublished_zero_cards[account.id] = account
                 await sync_opening_balance_for_connected_account(session, account)
                 continue
+
+            transactions_data = _for_account(
+                provider,
+                account,
+                fetched.raw_transactions,
+                payee_source,
+                holder=acc_data.holder,
+            )
             transactions_fetched += 1
 
             # Every id the provider returned, pending ones included, so the
@@ -10781,23 +11325,12 @@ async def _sync_connection(
             }
             # Entries the bank lists as cancelled are not imported, but they
             # are still listed: a hold stored under one has not settled.
-            cancelled = getattr(provider, "cancelled_transaction_ids", None)
-            if isinstance(cancelled, dict):
-                live_txn_external_ids[account.id] |= cancelled.get(
-                    acc_data.external_id, set()
-                )
-            incomplete = getattr(provider, "incomplete_account_ids", None)
-            under_covered = getattr(provider, "under_covered_account_ids", None)
-            is_under_covered = (
-                isinstance(under_covered, set)
-                and acc_data.external_id in under_covered
-            )
-            if (
-                (isinstance(incomplete, set) and acc_data.external_id in incomplete)
-                or is_under_covered
-            ):
+            if fetched.cancelled_ids:
+                live_txn_external_ids[account.id] |= fetched.cancelled_ids
+            is_under_covered = fetched.is_under_covered
+            if fetched.is_incomplete or is_under_covered:
                 incomplete_fetch_account_ids.add(account.id)
-            if _feed_came_whole(provider, acc_data.external_id):
+            if fetched.feed_came_whole:
                 complete_feed_account_ids.add(account.id)
                 if active_link is not None:
                     active_link.last_synced_at = datetime.now(timezone.utc)
@@ -10815,10 +11348,7 @@ async def _sync_connection(
             # A fetch cut short, or one whose pages stopped before the last,
             # can't tell a pending hold that left the feed from one it never
             # reached, so it claims no holds.
-            truncated = getattr(provider, "truncated_account_ids", None)
-            partial_feed = account.id in incomplete_fetch_account_ids or (
-                isinstance(truncated, set) and acc_data.external_id in truncated
-            )
+            partial_feed = account.id in incomplete_fetch_account_ids or fetched.is_truncated
             claims_holds = connection.provider == "enable_banking" and not partial_feed
             # A pending row that left a complete feed was cancelled. Enable
             # Banking's feed always is; a provider plugin says so with
@@ -11377,41 +11907,31 @@ async def _sync_connection(
             elif account_failover_dedup:
                 pending_failover_dedup_ids.add(str(account.id))
 
-            # Re-read by date the pending rows the listing above no longer returns.
-            # The first sync lists everything, so it never needs this.
+            # Apply the by-date reread fetched in Phase 1 to any pending rows
+            # still unseen after the main listing above.
             seen_ids = live_txn_external_ids[account.id]
-            unseen_pending = (
-                await _unseen_pending_dates(
+            if fetched.reread_failed:
+                pending_catch_up_failed = True
+            reread_read = fetched.reread_read
+            reread_from = fetched.reread_from
+            unseen_pending: dict[str, date] = {}
+            reread: list[TransactionData] = []
+            if reread_read:
+                current_unseen = await _unseen_pending_dates(
                     session, account.id, seen_ids, include_old=pending_catch_up
                 )
-                if since is not None and rereads_by_date
-                else {}
-            )
-            reread: list[TransactionData] = []
-            reread_read = False
-            reread_from = (
-                min(unseen_pending.values()) - _PENDING_REREAD_LOOKBACK
-                if unseen_pending else None
-            )
-            if reread_from is not None:
-                try:
+                unseen_pending = {
+                    ext_id: tx_date
+                    for ext_id, tx_date in current_unseen.items()
+                    if ext_id in fetched.reread_unseen_ids
+                }
+                if fetched.raw_reread:
                     reread = _for_account(
                         provider,
                         account,
-                        await provider.get_transactions_by_date(
-                            credentials,
-                            acc_data.external_id,
-                            reread_from,
-                            payee_source=payee_source,
-                        ),
+                        fetched.raw_reread,
                         payee_source,
                         holder=acc_data.holder,
-                    )
-                    reread_read = True
-                except Exception as e:  # noqa: BLE001 - a failed re-read only delays promotion
-                    pending_catch_up_failed = True
-                    logger.warning(
-                        "Skipping pending re-read for account %s: %s", account.id, e
                     )
             if reread:
                 # Not added to live_txn_external_ids: a read from an arbitrary date can
@@ -11629,6 +12149,7 @@ async def _sync_connection(
                 holdings,
                 retry_unresolved_trades=retry_trade_import,
                 provider=provider,
+                prefetched=prefetched_holdings,
             )
         # A closed account the provider no longer sends: its reserves stop
         # counting too, as for one it still sends.
@@ -11966,15 +12487,16 @@ class _PlaceholderKeepsPockets(Exception):
 async def _lock_accounts_for_removal(
     session: AsyncSession, account_ids
 ) -> None:
-    """Lock accounts in ID order, as pocket writers and the sync take them.
+    """Lock non-credit-card accounts in ID order, as pocket writers and sync take them.
 
     Called with the connection already locked, so the order matches a sync
     (connection, then accounts) and pocket writers cannot add a pocket or an
-    assignment to these accounts until the removal commits.
+    assignment to these accounts until the removal commits. Credit cards cannot
+    hold pockets and are excluded from the account-level pocket lock.
     """
     await session.execute(
         select(Account.id)
-        .where(Account.id.in_(account_ids))
+        .where(Account.id.in_(account_ids), Account.type != "credit_card")
         .order_by(Account.id)
         .with_for_update(key_share=True)
     )
@@ -12261,8 +12783,144 @@ class ConnectionReconnectedError(Exception):
     """A sync was superseded by a concurrent reconnection of the connection."""
 
 
+async def _fallback_connection_ids(
+    session: AsyncSession, connection_id: uuid.UUID
+) -> set[uuid.UUID]:
+    """Connections with an active/pending fallback link on accounts owned by `connection_id`."""
+    return set(
+        (
+            await session.scalars(
+                select(AccountConnectionLink.connection_id)
+                .join(Account, Account.id == AccountConnectionLink.account_id)
+                .where(
+                    Account.connection_id == connection_id,
+                    AccountConnectionLink.connection_id != connection_id,
+                    AccountConnectionLink.status.in_(("active", "pending")),
+                )
+                .distinct()
+            )
+        ).all()
+    )
+
+
+async def _joint_peer_connection_ids(
+    session: AsyncSession, connection_id: uuid.UUID
+) -> set[uuid.UUID]:
+    """All connections sharing any joint account with `connection_id` in either direction."""
+    shared_account_ids = select(Account.id).where(
+        or_(
+            Account.connection_id == connection_id,
+            Account.id.in_(
+                select(AccountConnectionLink.account_id).where(
+                    AccountConnectionLink.connection_id == connection_id,
+                    AccountConnectionLink.status.in_(("active", "pending")),
+                )
+            ),
+        )
+    )
+    peer_from_links = set(
+        (
+            await session.scalars(
+                select(AccountConnectionLink.connection_id)
+                .where(
+                    AccountConnectionLink.account_id.in_(shared_account_ids),
+                    AccountConnectionLink.status.in_(("active", "pending")),
+                )
+                .distinct()
+            )
+        ).all()
+    )
+    peer_owners = {
+        cid
+        for cid in (
+            await session.scalars(
+                select(Account.connection_id)
+                .where(
+                    Account.id.in_(shared_account_ids),
+                    Account.connection_id.isnot(None),
+                )
+                .distinct()
+            )
+        ).all()
+        if cid is not None
+    }
+    return {connection_id, *peer_from_links, *peer_owners}
+
+
+async def _lock_connection_for_removal(
+    session: AsyncSession,
+    connection_id: uuid.UUID,
+    workspace_id: uuid.UUID,
+) -> tuple[Optional[BankConnection], dict[uuid.UUID, BankConnection]]:
+    """Lock `connection_id` and its joint peer connections in ascending ID order.
+
+    Acquiring the complete connection-lock set in ascending ID order before
+    locking the target connection prevents AB-BA deadlocks when two mutually
+    linked connections are unlinked or deleted concurrently.
+    """
+    target_exists = await session.scalar(
+        select(BankConnection.id).where(
+            BankConnection.id == connection_id,
+            BankConnection.workspace_id == workspace_id,
+        )
+    )
+    if target_exists is None:
+        return None, {}
+
+    class _RetryLock(Exception):
+        pass
+
+    class _TargetGone(Exception):
+        pass
+
+    extra_ids: set[uuid.UUID] = set()
+    locked_conns: dict[uuid.UUID, BankConnection] = {}
+    for _ in range(5):
+        conn_ids_to_lock = (
+            await _joint_peer_connection_ids(session, connection_id)
+        ) | extra_ids
+        try:
+            async with session.begin_nested():
+                locked_rows = (
+                    await session.scalars(
+                        select(BankConnection)
+                        .where(BankConnection.id.in_(conn_ids_to_lock))
+                        .order_by(BankConnection.id.asc())
+                        .with_for_update()
+                        .execution_options(populate_existing=True)
+                    )
+                ).all()
+                locked_conns = {conn.id: conn for conn in locked_rows}
+                target = locked_conns.get(connection_id)
+                if target is None or target.workspace_id != workspace_id:
+                    raise _TargetGone()
+                needed_after = await _fallback_connection_ids(session, connection_id)
+                missing = needed_after - set(locked_conns)
+                if missing:
+                    extra_ids |= missing
+                    raise _RetryLock()
+                break
+        except _TargetGone:
+            return None, {}
+        except _RetryLock:
+            continue
+    else:
+        raise ValueError("Connection links changed; retry this operation")
+
+    connection = await get_connection(
+        session, connection_id, workspace_id, for_update=False
+    )
+    if connection is None:
+        return None, {}
+    locked_conns[connection.id] = connection
+    return connection, locked_conns
+
+
 async def _detach_or_promote_joint_accounts(
-    session: AsyncSession, connection: BankConnection
+    session: AsyncSession,
+    connection: BankConnection,
+    *,
+    locked_conns: Optional[dict[uuid.UUID, BankConnection]] = None,
 ) -> None:
     """Promote surviving joint-account feeds before removing `connection`.
 
@@ -12276,31 +12934,21 @@ async def _detach_or_promote_joint_accounts(
     ``delete-orphan`` cascade never deletes joint accounts shared with
     another connection.
     """
-    fallback_conn_ids = (
-        await session.scalars(
-            select(AccountConnectionLink.connection_id)
-            .join(Account, Account.id == AccountConnectionLink.account_id)
-            .where(
-                Account.connection_id == connection.id,
-                AccountConnectionLink.connection_id != connection.id,
-                AccountConnectionLink.status.in_(("active", "pending")),
-            )
-            .distinct()
-        )
-    ).all()
-    conn_ids_to_lock = {connection.id, *fallback_conn_ids}
-    locked_conns = {
-        conn.id: conn
-        for conn in (
-            await session.scalars(
-                select(BankConnection)
-                .where(BankConnection.id.in_(conn_ids_to_lock))
-                .order_by(BankConnection.id.asc())
-                .with_for_update()
-                .execution_options(populate_existing=True)
-            )
-        ).all()
-    }
+    if locked_conns is None:
+        fallback_conn_ids = await _fallback_connection_ids(session, connection.id)
+        conn_ids_to_lock = {connection.id, *fallback_conn_ids}
+        locked_conns = {
+            conn.id: conn
+            for conn in (
+                await session.scalars(
+                    select(BankConnection)
+                    .where(BankConnection.id.in_(conn_ids_to_lock))
+                    .order_by(BankConnection.id.asc())
+                    .with_for_update()
+                    .execution_options(populate_existing=True)
+                )
+            ).all()
+        }
     primary_accounts = (
         await session.scalars(
             select(Account)
@@ -12419,10 +13067,14 @@ async def unlink_connection(
     surviving connection instead. Its assets are archived, as on a disconnect,
     and the connection and its institutions are deleted.
     """
-    connection = await get_connection(session, connection_id, workspace_id, for_update=True)
+    connection, locked_conns = await _lock_connection_for_removal(
+        session, connection_id, workspace_id
+    )
     if not connection:
         return False
-    await _detach_or_promote_joint_accounts(session, connection)
+    await _detach_or_promote_joint_accounts(
+        session, connection, locked_conns=locked_conns
+    )
     await _mark_reserve_assets_archived(session, connection_id)
     await session.execute(
         update(Asset).where(Asset.connection_id == connection_id).values(is_archived=True)
@@ -12477,12 +13129,13 @@ async def delete_connection(
     accounts. `commit=False` leaves the commit to the caller (a plugin being
     removed disconnects its connections inside the removal's transaction).
     """
-    connection = await get_connection(session, connection_id, workspace_id, for_update=True)
-    if not connection:
-        return False
-    await notification_service.connection_changed(session, connection, removed=True)
-
     if keep_accounts:
+        connection = await get_connection(
+            session, connection_id, workspace_id, for_update=True
+        )
+        if not connection:
+            return False
+        await notification_service.connection_changed(session, connection, removed=True)
         # Disconnecting keeps the accounts, their history, payees and
         # recurrings. The connection is archived rather than deleted so its
         # accounts stay linked to it: a later reconnect goes through the
@@ -12499,7 +13152,15 @@ async def delete_connection(
             await session.flush()
         return True
 
-    await _detach_or_promote_joint_accounts(session, connection)
+    connection, locked_conns = await _lock_connection_for_removal(
+        session, connection_id, workspace_id
+    )
+    if not connection:
+        return False
+    await notification_service.connection_changed(session, connection, removed=True)
+    await _detach_or_promote_joint_accounts(
+        session, connection, locked_conns=locked_conns
+    )
 
     # Archive synced investment assets rather than deleting them: the user
     # may still want to see their historical AssetValue trend, and if they

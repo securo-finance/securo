@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { localDateString } from '@/lib/date-utils'
 import { formatAmountInput, parseAmountInput } from '@/lib/format'
 import { useDisplayLocale, useDisplayLocaleSettled } from '@/hooks/use-display-locale'
+import { useHasModule } from '@/contexts/workspace-context'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -64,6 +65,8 @@ export function TransferDialog({
 }) {
   const { t } = useTranslation()
   const id = useId()
+  const hasModule = useHasModule()
+  const goalsEnabled = hasModule('goals')
   const locale = useDisplayLocale()
   // Until the number-format setting settles, the locale is only a fallback:
   // "1.000" would read as 1 under en-US and as 1000 once de-DE lands. The
@@ -270,23 +273,27 @@ export function TransferDialog({
             </div>
           )}
 
-          <PocketAllocator
-            accountId={fromAccountId}
-            transactionType="debit"
-            transactionAmount={amountReading.value ?? 0}
-            transactionStatus="posted"
-            value={fromGoalAllocations}
-            onChange={setFromGoalAllocations}
-          />
+          {goalsEnabled && (
+            <>
+              <PocketAllocator
+                accountId={fromAccountId}
+                transactionType="debit"
+                transactionAmount={amountReading.value ?? 0}
+                transactionStatus="posted"
+                value={fromGoalAllocations}
+                onChange={setFromGoalAllocations}
+              />
 
-          <PocketAllocator
-            accountId={toAccountId}
-            transactionType="credit"
-            transactionAmount={isCrossCurrency ? (destinationReading.value ?? 0) : (amountReading.value ?? 0)}
-            transactionStatus="posted"
-            value={toGoalAllocations}
-            onChange={setToGoalAllocations}
-          />
+              <PocketAllocator
+                accountId={toAccountId}
+                transactionType="credit"
+                transactionAmount={isCrossCurrency ? (destinationReading.value ?? 0) : (amountReading.value ?? 0)}
+                transactionStatus="posted"
+                value={toGoalAllocations}
+                onChange={setToGoalAllocations}
+              />
+            </>
+          )}
 
           <div className="space-y-2">
             <Label htmlFor={`${id}-description`}>{t('transactions.transferDescription')}</Label>

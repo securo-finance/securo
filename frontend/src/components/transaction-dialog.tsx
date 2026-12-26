@@ -2120,13 +2120,14 @@ function TransactionForm({
         )}
       </div>
 
-      {!isInstallment && (
+      {!isInstallment && hasModule('goals') && (
         <PocketAllocator
           accountId={accountId}
           transactionType={type}
           transactionAmount={parseAmountInput(amount, displayLocale) ?? 0}
           transactionStatus={status}
           isIgnored={isIgnored || selectedCategory?.is_ignored}
+          hideAmounts={canHideAmounts ? hideAmounts : undefined}
           value={goalAllocations}
           originalAllocations={transaction?.goal_allocations}
           onChange={(next) => {

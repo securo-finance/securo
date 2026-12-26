@@ -24,7 +24,10 @@ vi.mock('@/hooks/use-privacy-mode', () => ({
   usePrivacyMode: () => ({ mask: (value: string) => value, privacyMode: false, MASK: '***' }),
 }))
 vi.mock('@/contexts/auth-context', () => ({ useAuth: () => ({ user: { preferences: { currency_display: 'BRL' } } }) }))
-vi.mock('@/contexts/workspace-context', () => ({ useWorkspace: () => ({ canWrite: true }) }))
+vi.mock('@/contexts/workspace-context', () => ({
+  useWorkspace: () => ({ canWrite: true }),
+  useHasModule: () => () => true,
+}))
 
 const account = {
   id: 'acc-1', name: 'Conta', type: 'checking', currency: 'BRL', balance: 10, current_balance: 10,

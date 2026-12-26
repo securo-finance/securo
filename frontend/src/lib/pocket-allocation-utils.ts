@@ -1,4 +1,37 @@
+import { parseAmountInput } from '@/lib/format'
 import type { GoalAllocationInput } from '@/types'
+
+/** True when a number has at most two decimal places (the API's cent precision). */
+export function isWholeCents(amount: number): boolean {
+  return Number.isFinite(amount) && Math.round(amount * 100) / 100 === amount
+}
+
+export type PocketAllocationReading =
+  | { kind: 'empty' }
+  | { kind: 'valid'; amount: number }
+  | { kind: 'invalid_precision' }
+  | { kind: 'invalid_number' }
+
+/** Parse a typed pocket allocation in the display locale and enforce cent precision. */
+export function readPocketAllocationInput(
+  raw: string,
+  locale: string,
+): PocketAllocationReading {
+  if (raw.trim() === '') return { kind: 'empty' }
+  const parsed = parseAmountInput(raw, locale)
+  if (parsed == null || !Number.isFinite(parsed) || parsed < 0) {
+    return { kind: 'invalid_number' }
+  }
+  if (!isWholeCents(parsed)) {
+    return { kind: 'invalid_precision' }
+  }
+  if (parsed === 0) return { kind: 'empty' }
+  return { kind: 'valid', amount: parsed }
+}
+
+const toCents = (amount: number) => Math.round(amount * 100)
+// `+ 0` turns -0 into 0, so an exactly reserved account never shows "-0.00".
+const fromCents = (cents: number) => cents / 100 + 0
 
 export function pocketAllocationsAreValid(
   allocations: GoalAllocationInput[],
@@ -6,14 +39,10 @@ export function pocketAllocationsAreValid(
 ): boolean {
   if (allocations.length === 0) return true
   if (!Number.isFinite(transactionAmount) || transactionAmount <= 0) return false
-  const total = allocations.reduce((sum, item) => sum + item.amount, 0)
-  return allocations.every(item => item.amount > 0)
-    && total <= Math.abs(transactionAmount) + 0.0001
+  if (!allocations.every(item => item.amount > 0 && isWholeCents(item.amount))) return false
+  const totalCents = allocations.reduce((sum, item) => sum + toCents(item.amount), 0)
+  return totalCents <= toCents(Math.abs(transactionAmount))
 }
-
-const toCents = (amount: number) => Math.round(amount * 100)
-// `+ 0` turns -0 into 0, so an exactly reserved account never shows "-0.00".
-const fromCents = (cents: number) => cents / 100 + 0
 
 /** Pocket amounts added up in whole cents, free of float drift. */
 export function sumPocketAmounts(amounts: number[]): number {

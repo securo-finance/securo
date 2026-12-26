@@ -1,19 +1,44 @@
 import { fireEvent, screen } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { WorkspaceContext } from '@/contexts/workspace-context'
+import { goals as goalsApi } from '@/lib/api'
+import type { ModuleId } from '@/lib/modules'
 import { createTestQueryClient, renderWithProviders, t } from '@/test/utils'
 import type { Goal } from '@/types'
 import { PocketAllocator } from './pocket-allocator'
 import { pocketAllocationsAreValid } from '@/lib/pocket-allocation-utils'
 
+const env = vi.hoisted(() => ({
+  currencyDisplay: 'EUR',
+  privacyMode: false,
+}))
+
 vi.mock('@/contexts/auth-context', () => ({
-  useAuth: () => ({ user: { preferences: { language: 'en', currency_display: 'EUR' } } }),
+  useAuth: () => ({ user: { preferences: { language: 'en', currency_display: env.currencyDisplay } } }),
 }))
 
 vi.mock('@/hooks/use-timezone', () => ({
   useEffectiveTimezone: () => 'Europe/Berlin',
 }))
 
-afterEach(() => vi.useRealTimers())
+vi.mock('@/hooks/use-privacy-mode', () => ({
+  usePrivacyMode: () => ({
+    privacyMode: env.privacyMode,
+    togglePrivacyMode: vi.fn(),
+    mask: (value: string) => (env.privacyMode ? '•••••' : value),
+    MASK: '•••••',
+  }),
+}))
+
+beforeEach(() => {
+  env.currencyDisplay = 'EUR'
+  env.privacyMode = false
+})
+
+afterEach(() => {
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+})
 
 const pocket = {
   id: 'monitor', user_id: 'user', name: 'Monitor', target_amount: 500,
@@ -35,6 +60,12 @@ describe('pocketAllocationsAreValid', () => {
       { goal_id: 'a', amount: 60 },
       { goal_id: 'b', amount: 50 },
     ], 100)).toBe(false)
+  })
+
+  it('rejects assignments with more than two decimal places', () => {
+    expect(pocketAllocationsAreValid([
+      { goal_id: 'a', amount: 1.001 },
+    ], 10)).toBe(false)
   })
 })
 
@@ -132,9 +163,14 @@ it.each([
   )
 
   await user.click(screen.getByRole('button', { name: value.length ? 'Edit pockets' : 'Choose pockets' }))
-  fireEvent.change(screen.getByLabelText('Allocation for Monitor'), { target: { value: '50' } })
+  const input = screen.getByLabelText('Allocation for Monitor')
+  fireEvent.change(input, { target: { value: String(maximum) } })
+  expect(screen.queryByText('An allocation exceeds the amount available in that pocket.')).not.toBeInTheDocument()
+  if (maximum > 0) {
+    expect(screen.getByRole('button', { name: 'Apply' })).toBeEnabled()
+  }
 
-  expect(screen.getByLabelText('Allocation for Monitor')).toHaveAttribute('max', String(maximum))
+  fireEvent.change(input, { target: { value: '50' } })
   if (invalid) {
     expect(screen.getByText('An allocation exceeds the amount available in that pocket.')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Apply' })).toBeDisabled()
@@ -161,11 +197,12 @@ it.each([
   )
 
   await user.click(screen.getByRole('button', { name: 'Edit pockets' }))
-  expect(screen.getByLabelText('Allocation for Monitor')).toHaveAttribute('max', String(maximum))
   expect(screen.getByRole('button', { name: 'Apply' })).toBeEnabled()
   fireEvent.change(screen.getByLabelText('Allocation for Monitor'), { target: { value: typed } })
   expect(screen.queryByText('An allocation exceeds the amount available in that pocket.')).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Apply' })).toBeEnabled()
+  fireEvent.change(screen.getByLabelText('Allocation for Monitor'), { target: { value: String(maximum + 1) } })
+  expect(screen.getByRole('button', { name: 'Apply' })).toBeDisabled()
 })
 
 it('keeps a fully spent pocket available after clearing an edit draft', async () => {
@@ -188,7 +225,9 @@ it('keeps a fully spent pocket available after clearing an edit draft', async ()
   rerender(<PocketAllocator {...props} value={[]} />)
 
   await user.click(screen.getByRole('button', { name: 'Choose pockets' }))
-  expect(screen.getByLabelText('Allocation for Monitor')).toHaveAttribute('max', '50')
+  fireEvent.change(screen.getByLabelText('Allocation for Monitor'), { target: { value: '50' } })
+  expect(screen.queryByText('An allocation exceeds the amount available in that pocket.')).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Apply' })).toBeEnabled()
 })
 
 it('counts remaining calendar days in the workspace timezone across a DST change', async () => {
@@ -292,5 +331,228 @@ it('filters pockets without losing draft allocations', async () => {
   expect(screen.getByLabelText('Allocation for Holiday')).toBeInTheDocument()
 
   await user.clear(screen.getByRole('searchbox', { name: 'Search pockets...' }))
-  expect(screen.getByLabelText('Allocation for Monitor')).toHaveValue(75)
+  expect(screen.getByLabelText('Allocation for Monitor')).toHaveValue('75')
+})
+
+it('does not fetch goals or render when the goals module is disabled', () => {
+  const listGoals = vi.spyOn(goalsApi, 'list').mockResolvedValue([pocket])
+  const workspace = { canWrite: true, hasModule: (id: ModuleId) => id !== 'goals' }
+
+  renderWithProviders(
+    <WorkspaceContext.Provider
+      value={workspace as unknown as React.ContextType<typeof WorkspaceContext>}
+    >
+      <PocketAllocator
+        accountId="account"
+        transactionType="credit"
+        transactionAmount={100}
+        transactionStatus="posted"
+        value={[]}
+        onChange={vi.fn()}
+      />
+    </WorkspaceContext.Provider>,
+  )
+
+  expect(listGoals).not.toHaveBeenCalled()
+  expect(screen.queryByText(t('goals.transactionAllocation'))).not.toBeInTheDocument()
+})
+
+it.each([
+  { currency: 'USD', invalidInput: '1.001', validInput: '1.25', expected: 1.25 },
+  { currency: 'EUR', invalidInput: '1,001', validInput: '1,25', expected: 1.25 },
+])('rejects sub-cent precision "$invalidInput" ($currency) before Apply and accepts "$validInput"', async ({
+  currency,
+  invalidInput,
+  validInput,
+  expected,
+}) => {
+  env.currencyDisplay = currency
+  const queryClient = createTestQueryClient()
+  queryClient.setQueryData(['goals', 'pocket-allocator'], [{ ...pocket, currency }])
+  const onChange = vi.fn()
+  const { user } = renderWithProviders(
+    <PocketAllocator
+      accountId="account"
+      transactionType="credit"
+      transactionAmount={10}
+      transactionStatus="posted"
+      value={[]}
+      onChange={onChange}
+    />,
+    { queryClient },
+  )
+
+  await user.click(screen.getByRole('button', { name: 'Choose pockets' }))
+  const input = screen.getByLabelText('Allocation for Monitor')
+  fireEvent.change(input, { target: { value: invalidInput } })
+
+  expect(input).toHaveAttribute('aria-invalid', 'true')
+  expect(screen.getByRole('alert')).toHaveTextContent(t('goals.allocationMaxDecimals'))
+  expect(screen.getByRole('button', { name: 'Apply' })).toBeDisabled()
+  expect(onChange).not.toHaveBeenCalled()
+
+  fireEvent.change(input, { target: { value: validInput } })
+  expect(screen.queryByText(t('goals.allocationMaxDecimals'))).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Apply' })).toBeEnabled()
+
+  await user.click(screen.getByRole('button', { name: 'Apply' }))
+  expect(onChange).toHaveBeenCalledWith([{ goal_id: 'monitor', amount: expected }])
+})
+
+it('masks totals, pocket details, and saved assignment inputs in privacy mode until explicitly revealed', async () => {
+  env.privacyMode = true
+  env.currencyDisplay = 'USD'
+  const queryClient = createTestQueryClient()
+  queryClient.setQueryData(['goals', 'pocket-allocator'], [{
+    ...pocket,
+    currency: 'USD',
+    monthly_contribution: 25,
+  }])
+  const onChange = vi.fn()
+  const { user } = renderWithProviders(
+    <PocketAllocator
+      accountId="account"
+      transactionType="credit"
+      transactionAmount={200}
+      transactionStatus="posted"
+      value={[{ goal_id: 'monitor', amount: 50 }]}
+      originalAllocations={[{ goal_id: 'monitor', amount: 50 }]}
+      onChange={onChange}
+    />,
+    { queryClient },
+  )
+
+  // Inline summary hides allocated and remaining amounts.
+  expect(screen.getByText(/Allocated:/)).toHaveTextContent('•••••')
+  expect(screen.getByText(/Remaining:/)).toHaveTextContent('•••••')
+  expect(document.body).not.toHaveTextContent('50.00')
+  expect(document.body).not.toHaveTextContent('150.00')
+
+  // Opening the dialog keeps saved amounts and pocket details hidden behind read-only masked inputs.
+  await user.click(screen.getByRole('button', { name: 'Edit pockets' }))
+  const input = screen.getByLabelText('Allocation for Monitor')
+  expect(input).toHaveValue('•••••')
+  expect(input).toHaveAttribute('readonly')
+  expect(screen.getByText(t('goals.privacyHiddenHint'))).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Apply' })).toBeDisabled()
+  expect(document.body).not.toHaveTextContent('8%')
+  expect(document.body).not.toHaveTextContent('$40.00')
+  expect(document.body).not.toHaveTextContent('$500.00')
+  expect(document.body).not.toHaveTextContent('$25.00')
+
+  // Show/Hide button flips its own label and does not set aria-pressed.
+  const showButton = screen.getByRole('button', { name: t('privacy.show') })
+  expect(showButton).not.toHaveAttribute('aria-pressed')
+
+  // Explicitly revealing makes saved values and pocket row details visible and editable.
+  await user.click(showButton)
+  const hideButton = screen.getByRole('button', { name: t('privacy.hide') })
+  expect(hideButton).not.toHaveAttribute('aria-pressed')
+  expect(screen.getByLabelText('Allocation for Monitor')).toHaveValue('50')
+  expect(screen.getByLabelText('Allocation for Monitor')).not.toHaveAttribute('readonly')
+  expect(screen.getByRole('button', { name: 'Apply' })).toBeEnabled()
+  expect(document.body).toHaveTextContent('8%')
+  expect(document.body).toHaveTextContent('$40.00')
+  expect(document.body).toHaveTextContent('$500.00')
+  expect(document.body).toHaveTextContent('$25.00')
+
+  fireEvent.change(screen.getByLabelText('Allocation for Monitor'), { target: { value: '75' } })
+  await user.click(screen.getByRole('button', { name: 'Apply' }))
+  expect(onChange).toHaveBeenCalledWith([{ goal_id: 'monitor', amount: 75 }])
+
+  // Reopening resets reveal state back to hidden.
+  await user.click(screen.getByRole('button', { name: 'Edit pockets' }))
+  expect(screen.getByLabelText('Allocation for Monitor')).toHaveValue('•••••')
+  expect(screen.getByLabelText('Allocation for Monitor')).toHaveAttribute('readonly')
+})
+
+it('does not mask or lock typed amounts on a new transaction in privacy mode', async () => {
+  env.privacyMode = true
+  env.currencyDisplay = 'USD'
+  const queryClient = createTestQueryClient()
+  queryClient.setQueryData(['goals', 'pocket-allocator'], [{
+    ...pocket,
+    currency: 'USD',
+    monthly_contribution: 25,
+  }])
+  const onChange = vi.fn()
+  const { rerender, user } = renderWithProviders(
+    <PocketAllocator
+      accountId="account"
+      transactionType="credit"
+      transactionAmount={200}
+      transactionStatus="posted"
+      value={[]}
+      onChange={onChange}
+    />,
+    { queryClient },
+  )
+
+  expect(screen.getByText(/Allocated:/)).toHaveTextContent('$0.00')
+  expect(screen.getByText(/Remaining:/)).toHaveTextContent('$200.00')
+
+  await user.click(screen.getByRole('button', { name: 'Choose pockets' }))
+  expect(screen.queryByRole('button', { name: t('privacy.show') })).not.toBeInTheDocument()
+  expect(document.body).toHaveTextContent('8%')
+  expect(document.body).toHaveTextContent('$40.00')
+  expect(document.body).toHaveTextContent('$25.00')
+
+  fireEvent.change(screen.getByLabelText('Allocation for Monitor'), { target: { value: '60' } })
+  await user.click(screen.getByRole('button', { name: 'Apply' }))
+  expect(onChange).toHaveBeenCalledWith([{ goal_id: 'monitor', amount: 60 }])
+
+  // Reopening an unsaved draft still keeps the user's own typed amounts visible and editable.
+  rerender(
+    <PocketAllocator
+      accountId="account"
+      transactionType="credit"
+      transactionAmount={200}
+      transactionStatus="posted"
+      value={[{ goal_id: 'monitor', amount: 60 }]}
+      onChange={onChange}
+    />,
+  )
+  expect(screen.getByText(/Allocated:/)).toHaveTextContent('$60.00')
+  expect(screen.getByText(/Remaining:/)).toHaveTextContent('$140.00')
+  await user.click(screen.getByRole('button', { name: 'Edit pockets' }))
+  const input = screen.getByLabelText('Allocation for Monitor')
+  expect(input).toHaveValue('60')
+  expect(input).not.toHaveAttribute('readonly')
+  expect(screen.getByRole('button', { name: 'Apply' })).toBeEnabled()
+})
+
+it('respects hideAmounts=false when the parent dialog already revealed privacy amounts', async () => {
+  env.privacyMode = true
+  env.currencyDisplay = 'USD'
+  const queryClient = createTestQueryClient()
+  queryClient.setQueryData(['goals', 'pocket-allocator'], [{
+    ...pocket,
+    currency: 'USD',
+    monthly_contribution: 25,
+  }])
+  const { user } = renderWithProviders(
+    <PocketAllocator
+      accountId="account"
+      transactionType="credit"
+      transactionAmount={200}
+      transactionStatus="posted"
+      hideAmounts={false}
+      value={[{ goal_id: 'monitor', amount: 50 }]}
+      originalAllocations={[{ goal_id: 'monitor', amount: 50 }]}
+      onChange={vi.fn()}
+    />,
+    { queryClient },
+  )
+
+  expect(screen.getByText(/Allocated:/)).toHaveTextContent('$50.00')
+  expect(screen.getByText(/Remaining:/)).toHaveTextContent('$150.00')
+
+  await user.click(screen.getByRole('button', { name: 'Edit pockets' }))
+  expect(screen.queryByRole('button', { name: t('privacy.show') })).not.toBeInTheDocument()
+  const input = screen.getByLabelText('Allocation for Monitor')
+  expect(input).toHaveValue('50')
+  expect(input).not.toHaveAttribute('readonly')
+  expect(document.body).toHaveTextContent('8%')
+  expect(document.body).toHaveTextContent('$40.00')
+  expect(document.body).toHaveTextContent('$25.00')
 })

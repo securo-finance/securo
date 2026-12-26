@@ -6,6 +6,7 @@ import { isSplitByCategory } from '@/lib/category-lines'
 import type { Transaction, Account } from '@/types'
 import { AlertTriangle, ArrowLeftRight, CalendarClock, ChartNoAxesColumn, CircleDashed, Clock, Coins, EyeClosed, Paperclip, Repeat, WalletCards } from 'lucide-react'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
+import { useHasModule } from '@/contexts/workspace-context'
 import { TransactionFlagMarker } from '@/components/transaction-flag-marker'
 import { getAssetLabel } from '@/lib/asset-label'
 import { useTranslation } from 'react-i18next'
@@ -67,6 +68,7 @@ export function MobileTransactionRow({
 }: MobileTransactionRowProps) {
   const { mask } = usePrivacyMode()
   const { t } = useTranslation()
+  const hasModule = useHasModule()
   const descriptionButton = useRef<HTMLButtonElement>(null)
   const description = localizeOpeningBalance
     ? transactionDescription(tx.description, tx.source, t)
@@ -100,7 +102,7 @@ export function MobileTransactionRow({
   const showInstallmentBadge = tx.installment_number != null && tx.total_installments != null
   const showPendingBadge = shouldShowPendingBadge(tx)
   const showAttachmentIcon = (tx.attachment_count ?? 0) > 0
-  const pocketCount = tx.goal_allocations?.length ?? 0
+  const pocketCount = hasModule('goals') ? (tx.goal_allocations?.length ?? 0) : 0
   // The API sends the holdings a credit pays out for only with the assets
   // module on, so their presence is the switch.
   const showAssetLinkIcon = (tx.asset_links?.length ?? 0) > 0

@@ -334,7 +334,8 @@ export default function AccountDetailPage() {
   const { t, i18n } = useTranslation()
   const { mask, privacyMode, MASK } = usePrivacyMode()
   const { user } = useAuth()
-  const { canWrite } = useWorkspace()
+  const { canWrite, hasModule } = useWorkspace()
+  const goalsEnabled = hasModule?.('goals') ?? true
   const userCurrency = user?.preferences?.currency_display ?? 'USD'
   const locale = useDisplayLocale()
   const dateLocale = useDateLocale()
@@ -497,7 +498,7 @@ export default function AccountDetailPage() {
   const { data: pocketGoals } = useQuery({
     queryKey: ['goals', 'account-detail', id],
     queryFn: () => goalsApi.list(),
-    enabled: !!id,
+    enabled: !!id && goalsEnabled,
   })
 
   const { data: summary, isLoading: summaryLoading } = useQuery({
@@ -1003,9 +1004,11 @@ export default function AccountDetailPage() {
   }, [ledgerItems, ledger.hasNextPage, projectedRows, isCreditCard, summary, usePrimary, displayCurrency, openingBalance, ccRunningTotal])
 
   const totalBalance = (usePrimary ? summary?.current_balance_primary : undefined) ?? summary?.current_balance ?? 0
-  const accountPocketGoals = (pocketGoals ?? []).filter(
-    goal => goal.tracking_type === 'pocket' && goal.account_id === id,
-  )
+  const accountPocketGoals = goalsEnabled
+    ? (pocketGoals ?? []).filter(
+        goal => goal.tracking_type === 'pocket' && goal.account_id === id,
+      )
+    : []
   const pocketReserved = sumPocketAmounts(accountPocketGoals.map(goal => goal.current_amount))
   const pocketFree = pocketAvailable(summary?.current_balance ?? 0, pocketReserved)
   const projectedBalance = isCreditCard

@@ -13,6 +13,7 @@ import {
   Save,
   Upload,
   ShieldCheck,
+  X,
 } from 'lucide-react'
 
 import {
@@ -28,6 +29,7 @@ import { useDateLocale } from '@/hooks/use-display-locale'
 import { extractApiErrorAsync } from '@/lib/api-errors'
 import { parsePositiveInteger } from '@/lib/backup-validation'
 import { Button } from '@/components/ui/button'
+import { Hint } from '@/components/ui/tooltip'
 import {
   Card,
   CardContent,
@@ -57,6 +59,15 @@ import {
 
 const CONTENT_OPTIONS: BackupContent[] = ['both', 'configuration', 'data']
 const RESTORE_MODES: BackupRestoreMode[] = ['new_workspace', 'current_workspace']
+const SKIPPED_POCKETS_WARNING_RE = /^Skipped (\d+) pocket\(s\): a pocket is restored only together with its account\.$/
+
+function formatRestoreWarning(warning: string, t: TFunction): string {
+  const skippedPockets = SKIPPED_POCKETS_WARNING_RE.exec(warning)
+  if (skippedPockets) {
+    return t('backup.skippedPocketsWarning', { count: Number(skippedPockets[1]) })
+  }
+  return warning
+}
 
 function showError(error: unknown, fallback: string): void {
   void extractApiErrorAsync(error, fallback).then((message) => toast.error(message))
@@ -123,7 +134,7 @@ function PreviewSummary({ preview }: { preview: BackupPreview }) {
           {preview.warnings.map((warning) => (
             <p key={warning} className="flex gap-2">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-              <span>{warning}</span>
+              <span>{formatRestoreWarning(warning, t)}</span>
             </p>
           ))}
         </div>
@@ -160,6 +171,10 @@ export default function BackupPage() {
   const [storedMode, setStoredMode] = useState<BackupRestoreMode>('new_workspace')
   const [storedContent, setStoredContent] = useState<BackupContent>('both')
   const [storedConfirmation, setStoredConfirmation] = useState('')
+  const [restoreNotice, setRestoreNotice] = useState<{
+    workspaceName: string
+    warnings: string[]
+  } | null>(null)
 
   // Losing write access drops any restore in progress, so getting it back
   // never brings a filled-in RESTORE confirmation back with it.
@@ -268,6 +283,7 @@ export default function BackupPage() {
   }
 
   const restoreUploadMutation = useMutation({
+    onMutate: () => setRestoreNotice(null),
     mutationFn: () => {
       if (!uploadFile) throw new Error(t('backup.noFile'))
       return backupApi.restoreUpload(uploadFile, {
@@ -278,7 +294,13 @@ export default function BackupPage() {
       })
     },
     onSuccess: async (result) => {
-      toast.success(t('backup.restoreSuccess', { name: result.workspace_name }))
+      const warnings = result.warnings ?? []
+      if (warnings.length > 0) {
+        toast.success(t('backup.restoreSuccessWithWarnings', { name: result.workspace_name }))
+        setRestoreNotice({ workspaceName: result.workspace_name, warnings })
+      } else {
+        toast.success(t('backup.restoreSuccess', { name: result.workspace_name }))
+      }
       setUploadFile(null)
       uploadFileRef.current = null
       setUploadPreview(null)
@@ -292,6 +314,7 @@ export default function BackupPage() {
   })
 
   const restoreStoredMutation = useMutation({
+    onMutate: () => setRestoreNotice(null),
     mutationFn: () => {
       if (!storedRestore) throw new Error(t('backup.noBackupSelected'))
       return backupApi.restoreStored(storedRestore.id, {
@@ -301,7 +324,13 @@ export default function BackupPage() {
       })
     },
     onSuccess: async (result) => {
-      toast.success(t('backup.restoreSuccess', { name: result.workspace_name }))
+      const warnings = result.warnings ?? []
+      if (warnings.length > 0) {
+        toast.success(t('backup.restoreSuccessWithWarnings', { name: result.workspace_name }))
+        setRestoreNotice({ workspaceName: result.workspace_name, warnings })
+      } else {
+        toast.success(t('backup.restoreSuccess', { name: result.workspace_name }))
+      }
       setStoredRestore(null)
       setStoredConfirmation('')
       await refreshWorkspaces()
@@ -328,6 +357,44 @@ export default function BackupPage() {
       {!canWrite && (
         <div role="status" className="rounded-lg border bg-muted/30 px-3 py-2 text-sm text-muted-foreground">
           {t('backup.readOnlyNotice')}
+        </div>
+      )}
+
+      {restoreNotice && (
+        <div
+          role="alert"
+          className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-amber-950 dark:text-amber-200"
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex min-w-0 items-start gap-2.5">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <div className="min-w-0 space-y-1.5">
+                <p className="font-semibold">
+                  {t('backup.restoreWarningsTitle', { name: restoreNotice.workspaceName })}
+                </p>
+                <p className="text-xs leading-5 opacity-90">
+                  {t('backup.restoreWarningsDescription')}
+                </p>
+                <ul className="list-disc space-y-1 pl-4 text-xs leading-5">
+                  {restoreNotice.warnings.map((warning, idx) => (
+                    <li key={`${idx}-${warning}`}>{formatRestoreWarning(warning, t)}</li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+            <Hint label={t('common.close')}>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                className="size-11 shrink-0 text-amber-950 hover:bg-amber-500/15 hover:text-amber-950 sm:size-8 dark:text-amber-200 dark:hover:text-amber-100"
+                aria-label={t('common.close')}
+                onClick={() => setRestoreNotice(null)}
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </Button>
+            </Hint>
+          </div>
         </div>
       )}
 
@@ -467,6 +534,12 @@ export default function BackupPage() {
                   {restoreUploadMutation.isPending ? t('backup.restoring') : t('backup.restore')}
                 </Button>
               </div>
+              {uploadContent === 'configuration' && (
+                <div className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs leading-5 text-amber-950 dark:text-amber-200">
+                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>{t('backup.configurationPocketsNotice')}</span>
+                </div>
+              )}
               {uploadMode === 'current_workspace' && (
                 <div className="space-y-2 rounded-lg border border-destructive/40 bg-destructive/5 p-3">
                   <Label className="text-xs font-medium text-muted-foreground">{t('backup.confirmRestoreLabel')}</Label>
@@ -667,6 +740,12 @@ export default function BackupPage() {
                 </Select>
               </div>
             </div>
+            {storedContent === 'configuration' && (
+              <div className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs leading-5 text-amber-950 dark:text-amber-200">
+                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>{t('backup.configurationPocketsNotice')}</span>
+              </div>
+            )}
             {storedMode === 'current_workspace' && (
               <div className="rounded-lg border border-destructive/40 bg-destructive/5 p-3 space-y-2">
                 <Label>{t('backup.confirmRestoreLabel')}</Label>

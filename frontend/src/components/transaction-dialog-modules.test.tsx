@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { TransactionDialog } from '@/components/transaction-dialog'
 import { WorkspaceContext } from '@/contexts/workspace-context'
-import { currencies, fiscal, groups, payees, rules } from '@/lib/api'
+import { currencies, fiscal, goals, groups, payees, rules } from '@/lib/api'
 import type { ModuleId } from '@/lib/modules'
 import { renderWithProviders, t } from '@/test/utils'
 import type { Transaction } from '@/types'
@@ -44,6 +44,7 @@ function renderWith(off: ModuleId[], transaction: Transaction | null = null) {
   const listPayees = vi.spyOn(payees, 'list').mockResolvedValue([])
   const listGroups = vi.spyOn(groups, 'list').mockResolvedValue([])
   const listRules = vi.spyOn(rules, 'list').mockResolvedValue([])
+  const listGoals = vi.spyOn(goals, 'list').mockResolvedValue([])
   vi.spyOn(fiscal, 'taxIdKinds').mockResolvedValue({ jurisdiction: null, kinds: [], jurisdictions: [] })
   const workspace = { canWrite: true, hasModule: (id: ModuleId) => !off.includes(id) }
   renderWithProviders(
@@ -64,7 +65,7 @@ function renderWith(off: ModuleId[], transaction: Transaction | null = null) {
       />
     </WorkspaceContext.Provider>,
   )
-  return { listPayees, listGroups, listRules }
+  return { listPayees, listGroups, listRules, listGoals }
 }
 
 describe('TransactionDialog with modules off', () => {
@@ -113,5 +114,12 @@ describe('TransactionDialog with modules off', () => {
     renderWith(['recurring'])
     expect(await screen.findByLabelText(t('transactions.makeInstallment'))).toBeInTheDocument()
     expect(screen.queryByLabelText(t('transactions.makeRecurring'))).not.toBeInTheDocument()
+  })
+
+  it('skips fetching goals and hides the pocket allocator when the goals module is off', async () => {
+    const { listGoals } = renderWith(['goals'], TX)
+    expect(await screen.findByLabelText(t('transactions.description'))).toBeInTheDocument()
+    expect(listGoals).not.toHaveBeenCalled()
+    expect(screen.queryByText(t('goals.transactionAllocation'))).not.toBeInTheDocument()
   })
 })

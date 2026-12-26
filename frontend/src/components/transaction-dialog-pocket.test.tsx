@@ -1,12 +1,27 @@
 import { fireEvent, screen } from '@testing-library/react'
-import { expect, it, vi } from 'vitest'
+import { beforeEach, expect, it, vi } from 'vitest'
 import { TransactionDialog } from './transaction-dialog'
 import { createTestQueryClient, renderWithProviders, t } from '@/test/utils'
 import type { Category, Transaction, TransactionEditPayload } from '@/types'
 
+const env = vi.hoisted(() => ({ privacyMode: false }))
+
 vi.mock('@/contexts/auth-context', () => ({
   useAuth: () => ({ user: { preferences: { language: 'en', currency_display: 'EUR' } } }),
 }))
+
+vi.mock('@/hooks/use-privacy-mode', () => ({
+  usePrivacyMode: () => ({
+    privacyMode: env.privacyMode,
+    togglePrivacyMode: vi.fn(),
+    mask: (value: string) => (env.privacyMode ? '•••••' : value),
+    MASK: '•••••',
+  }),
+}))
+
+beforeEach(() => {
+  env.privacyMode = false
+})
 
 const draft = {
   description: 'Salary', amount: 100, date: '2026-09-28', type: 'credit',
@@ -60,7 +75,7 @@ it('retains allocations after selecting an ignored category and lets the user ex
   await user.click(screen.getByRole('option', { name: 'Ignored category' }))
 
   await user.click(screen.getByRole('button', { name: 'Edit pockets' }))
-  expect(screen.getByLabelText('Allocation for Monitor')).toHaveValue(50)
+  expect(screen.getByLabelText('Allocation for Monitor')).toHaveValue('50')
   expect(screen.getByRole('button', { name: 'Apply' })).toBeDisabled()
   fireEvent.change(screen.getByLabelText('Allocation for Monitor'), { target: { value: '' } })
   await user.click(screen.getByRole('button', { name: 'Apply' }))
@@ -163,4 +178,33 @@ it('restores the pocket assignments of a draft when installments are switched of
   expect(onSave.mock.calls[1][0]).toEqual(
     expect.objectContaining({ goal_allocations: draft.goal_allocations }),
   )
+})
+
+it('reveals pocket modal inputs and balances automatically after clicking Show in TransactionDialog', async () => {
+  env.privacyMode = true
+  const saved = {
+    ...draft, id: 'tx', goal_allocations: [{ id: 'allocation', goal_id: 'monitor', goal_name: 'Monitor', amount: 50 }],
+  } as unknown as Transaction
+  const { user } = renderDraft(saved)
+
+  expect(screen.getByText(/Allocated:/)).toHaveTextContent('•••••')
+  await user.click(screen.getByRole('button', { name: t('privacy.show') }))
+  expect(screen.getByText(/Allocated:/)).not.toHaveTextContent('•••••')
+
+  await user.click(screen.getByRole('button', { name: 'Edit pockets' }))
+  const input = screen.getByLabelText('Allocation for Monitor')
+  expect(input).toHaveValue('50')
+  expect(input).not.toHaveAttribute('readonly')
+  expect(document.body).toHaveTextContent('10%')
+})
+
+it('keeps new-transaction pocket drafts visible and editable in privacy mode', async () => {
+  env.privacyMode = true
+  const { user } = renderDraft(null)
+
+  expect(screen.getByText(/Allocated:/)).not.toHaveTextContent('•••••')
+  await user.click(screen.getByRole('button', { name: 'Edit pockets' }))
+  const input = screen.getByLabelText('Allocation for Monitor')
+  expect(input).toHaveValue('50')
+  expect(input).not.toHaveAttribute('readonly')
 })

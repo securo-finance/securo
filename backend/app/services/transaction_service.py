@@ -2363,6 +2363,30 @@ async def create_transfer(
     if not to_account:
         raise ValueError("Destination account not found")
 
+    if data.from_goal_allocations or data.to_goal_allocations:
+        # Lock pocket-eligible accounts before inserting transaction rows, in
+        # stable ID order, so opposite concurrent transfers and bank syncs
+        # cannot deadlock. Credit cards cannot hold pockets and are skipped so
+        # a transfer involving a card never contends with a card sync's UPDATE
+        # on the card account row.
+        locked_accounts = {
+            acc.id: acc
+            for acc in (
+                await session.scalars(
+                    select(Account)
+                    .where(
+                        Account.id.in_([from_account.id, to_account.id]),
+                        Account.type != "credit_card",
+                    )
+                    .order_by(Account.id)
+                    .with_for_update(key_share=True)
+                    .execution_options(populate_existing=True)
+                )
+            ).all()
+        }
+        from_account = locked_accounts.get(from_account.id, from_account)
+        to_account = locked_accounts.get(to_account.id, to_account)
+
     is_cross_currency = from_account.currency != to_account.currency
     if (
         not is_cross_currency
@@ -2452,15 +2476,6 @@ async def create_transfer(
         if credit_tx.amount and Decimal(str(credit_tx.amount)):
             credit_tx.fx_rate_used = debit_tx.amount_primary / Decimal(str(credit_tx.amount))
 
-    if data.from_goal_allocations or data.to_goal_allocations:
-        # Both legs commit together. Lock accounts in stable order so two
-        # opposite concurrent transfers cannot deadlock while reserving pockets.
-        await session.execute(
-            select(Account.id)
-            .where(Account.id.in_([from_account.id, to_account.id]))
-            .order_by(Account.id)
-            .with_for_update(key_share=True)
-        )
     if data.from_goal_allocations:
         await goal_allocation_service.replace_transaction_allocations(
             session, workspace_id, user_id, debit_tx, data.from_goal_allocations
@@ -3815,6 +3830,8 @@ async def bulk_update_category(
     category_id: Optional[uuid.UUID] = None,
     *,
     only_uncategorized: bool = False,
+    expected_category_id: Optional[uuid.UUID] = None,
+    prelocked_transactions: Optional[list[Transaction]] = None,
     commit: bool = True,
 ) -> int:
     """Set one category on these transactions.
@@ -3822,16 +3839,23 @@ async def bulk_update_category(
     `only_uncategorized` is for a category nobody typed (ADR 0076): it writes
     only rows still without a category, not a transfer leg and not ignored, checked in
     the update itself, so a person's choice made meanwhile is never replaced.
+    `expected_category_id` restricts the write (checked after locking) to rows
+    still carrying that category, so a concurrent recategorization is preserved.
+    `prelocked_transactions` lets a caller that already locked accounts and
+    transactions in global order (such as `delete_category`) reuse those locks.
     `commit=False` leaves the transaction open for a caller that writes more
     with it.
     """
     await _ensure_category_in_workspace(session, workspace_id, category_id)
-    transactions = list((await session.scalars(
-        select(Transaction).where(
-            Transaction.id.in_(transaction_ids), Transaction.workspace_id == workspace_id
-        )
-    )).all())
-    locked = await _lock_mutated_transactions(session, workspace_id, transactions)
+    if prelocked_transactions is not None:
+        locked = prelocked_transactions
+    else:
+        transactions = list((await session.scalars(
+            select(Transaction).where(
+                Transaction.id.in_(transaction_ids), Transaction.workspace_id == workspace_id
+            )
+        )).all())
+        locked = await _lock_mutated_transactions(session, workspace_id, transactions)
     # Principal entries keep no category, and a row split across categories
     # keeps its lines; skip both rather than fail the batch.
     target = [
@@ -3840,6 +3864,8 @@ async def bulk_update_category(
         Transaction.source != MORTGAGE_PRINCIPAL_SOURCE,
         Transaction.has_category_lines.is_(False),
     ]
+    if expected_category_id is not None:
+        target.append(Transaction.category_id == expected_category_id)
     if only_uncategorized:
         target += [
             Transaction.category_id.is_(None),

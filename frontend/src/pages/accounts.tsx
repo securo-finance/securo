@@ -446,11 +446,11 @@ export default function AccountsPage() {
       setEditingAccount(null)
       toast.success(t('accounts.updated'))
     },
-    onError: (_err, variables) => {
+    onError: (err, variables) => {
       const original = editingAccount?.type
       const crossesLoan = !!original && !!variables.type && variables.type !== original
         && (variables.type === 'loan' || original === 'loan')
-      toast.error(crossesLoan ? t('accounts.loanRetypeBlocked') : t('common.error'))
+      toast.error(crossesLoan ? t('accounts.loanRetypeBlocked') : extractApiError(err, t('common.error')))
     },
   })
 

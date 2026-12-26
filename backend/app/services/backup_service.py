@@ -18,7 +18,7 @@ from typing import Any, Optional
 import pyzipper
 from fastapi import HTTPException, status
 from pydantic import ValidationError
-from sqlalchemy import Date, DateTime, Numeric, delete, insert, or_, select, update
+from sqlalchemy import Date, DateTime, Numeric, delete, exists, insert, or_, select, update
 from sqlalchemy.dialects.postgresql import UUID as PgUUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -1854,11 +1854,18 @@ async def _clear_workspace_entities(
 
     # A Pocket's ledger belongs to its account: a restore that replaces the
     # accounts replaces every Pocket with them, even from an archive made
-    # before Pockets existed. One that keeps the accounts keeps the Pockets.
+    # before Pockets existed or one that omits goals.json. Unselected
+    # non-Pocket goals remain intact. One that keeps the accounts keeps the Pockets.
     pockets_follow_accounts = "accounts" in name_set
     if pockets_follow_accounts:
         await session.execute(
             delete(GoalAllocation).where(GoalAllocation.workspace_id == workspace_id)
+        )
+        await session.execute(
+            delete(Goal).where(
+                Goal.workspace_id == workspace_id,
+                Goal.tracking_type == "pocket",
+            )
         )
 
     delete_order = [
@@ -2453,6 +2460,64 @@ async def restore_backup_bytes(
 
             await _restore_preserved_references(session, preserved_references)
             await _restore_preserved_rows(session, preserved_rows)
+            if (
+                "categories" in names
+                or "goal_allocations" in names
+                or "transaction_category_lines" in names
+                or "recurring_transaction_category_lines" in names
+            ):
+                # Revalidate Pocket and split-category eligibility before
+                # committing rebound references (e.g. a configuration restore
+                # restoring an ignored or hidden category onto a live
+                # transaction or category split).
+                await session.flush()
+                ignored_category_ids = select(Category.id).where(
+                    Category.workspace_id == target_workspace.id,
+                    Category.is_ignored.is_(True),
+                )
+                split_with_ignored = exists(
+                    select(TransactionCategoryLine.id).where(
+                        TransactionCategoryLine.workspace_id == target_workspace.id,
+                        TransactionCategoryLine.transaction_id == Transaction.id,
+                        TransactionCategoryLine.category_id.in_(ignored_category_ids),
+                    )
+                )
+                ignored_allocated = await session.scalar(
+                    select(GoalAllocation.id)
+                    .join(Transaction, Transaction.id == GoalAllocation.transaction_id)
+                    .where(
+                        GoalAllocation.workspace_id == target_workspace.id,
+                        Transaction.workspace_id == target_workspace.id,
+                        or_(
+                            Transaction.category_id.in_(ignored_category_ids),
+                            split_with_ignored,
+                        ),
+                    )
+                    .limit(1)
+                )
+                if ignored_allocated is not None:
+                    raise ValueError("Remove pocket assignments before ignoring this category")
+                restricted_category_ids = select(Category.id).where(
+                    Category.workspace_id == target_workspace.id,
+                    or_(Category.is_ignored.is_(True), Category.is_hidden.is_(True)),
+                )
+                for line_model in (
+                    TransactionCategoryLine,
+                    RecurringTransactionCategoryLine,
+                ):
+                    split_restricted = await session.scalar(
+                        select(line_model.id)
+                        .where(
+                            line_model.workspace_id == target_workspace.id,
+                            line_model.category_id.in_(restricted_category_ids),
+                        )
+                        .limit(1)
+                    )
+                    if split_restricted is not None:
+                        raise ValueError(
+                            "This category is used in transactions split across "
+                            "categories. Change those splits first."
+                        )
             await session.refresh(target_workspace)
             response = BackupRestoreResult(
                 workspace_id=target_workspace.id,

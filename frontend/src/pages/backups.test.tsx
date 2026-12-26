@@ -268,6 +268,99 @@ describe('BackupPage', () => {
     expect(screen.getAllByRole('button', { name: t('backup.restore') })).not.toHaveLength(0)
     expect(screen.getByRole('button', { name: t('common.save') })).toBeInTheDocument()
   })
+
+  it('keeps skipped-pocket warnings visible after upload restore completes and clears selection', async () => {
+    api.previewUpload.mockResolvedValue({
+      ...preview('Config archive'),
+      content: 'configuration',
+      entity_counts: { goals: 2 },
+    })
+    api.restoreUpload.mockResolvedValue({
+      workspace_id: 'w2',
+      workspace_name: 'Config archive (restored)',
+      mode: 'new_workspace',
+      content: 'configuration',
+      restored_counts: { goals: 0 },
+      warnings: ['Skipped 2 pocket(s): a pocket is restored only together with its account.'],
+    })
+    const { container, user } = renderWithProviders(<BackupPage />)
+    const input = container.querySelector('input[type="file"]') as HTMLInputElement
+
+    await user.upload(input, new File(['zip'], 'config.zip', { type: 'application/zip' }))
+    expect(await screen.findByText(t('backup.configurationPocketsNotice'))).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: t('backup.restore') }))
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(
+      t('backup.restoreWarningsTitle', { name: 'Config archive (restored)' }),
+    )
+    expect(alert).toHaveTextContent(t('backup.skippedPocketsWarning', { count: 2 }))
+    expect(toast.success).toHaveBeenCalledWith(
+      t('backup.restoreSuccessWithWarnings', { name: 'Config archive (restored)' }),
+    )
+    expect(screen.getByText(t('backup.noFileSelected'))).toBeInTheDocument()
+
+    const closeButton = screen.getByRole('button', { name: t('common.close') })
+    expect(closeButton.className).toContain('size-11')
+    expect(closeButton.className).toContain('sm:size-8')
+    await user.click(closeButton)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('localizes skipped-pocket warnings in the upload preview summary as well', async () => {
+    api.previewUpload.mockResolvedValue({
+      ...preview('Config archive'),
+      content: 'configuration',
+      warnings: ['Skipped 1 pocket(s): a pocket is restored only together with its account.'],
+    })
+    const { container, user } = renderWithProviders(<BackupPage />)
+    const input = container.querySelector('input[type="file"]') as HTMLInputElement
+
+    await user.upload(input, new File(['zip'], 'config.zip', { type: 'application/zip' }))
+
+    expect(
+      await screen.findByText(t('backup.skippedPocketsWarning', { count: 1 })),
+    ).toBeInTheDocument()
+  })
+
+  it('keeps skipped-pocket warnings visible after stored-backup restore completes', async () => {
+    const configBackup: BackupItem = {
+      ...storedBackup,
+      id: 'backup-config',
+      filename: 'config-only.zip',
+      content: 'configuration',
+      entity_counts: { goals: 1 },
+    }
+    api.list.mockResolvedValue([configBackup])
+    api.restoreStored.mockResolvedValue({
+      workspace_id: 'w3',
+      workspace_name: 'Workspace (restored)',
+      mode: 'new_workspace',
+      content: 'configuration',
+      restored_counts: { goals: 0 },
+      warnings: ['Skipped 1 pocket(s): a pocket is restored only together with its account.'],
+    })
+    const { user } = renderWithProviders(<BackupPage />)
+
+    await screen.findByText('config-only.zip')
+    await user.click(screen.getAllByRole('button', { name: t('backup.restore') }).at(-1)!)
+    expect(await screen.findByRole('dialog')).toBeInTheDocument()
+    expect(screen.getByText(t('backup.configurationPocketsNotice'))).toBeInTheDocument()
+
+    const dialogButtons = screen.getAllByRole('button', { name: t('backup.restore') })
+    await user.click(dialogButtons.at(-1)!)
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(
+      t('backup.restoreWarningsTitle', { name: 'Workspace (restored)' }),
+    )
+    expect(alert).toHaveTextContent(t('backup.skippedPocketsWarning', { count: 1 }))
+    expect(toast.success).toHaveBeenCalledWith(
+      t('backup.restoreSuccessWithWarnings', { name: 'Workspace (restored)' }),
+    )
+  })
 })
 
 const storedBackup: BackupItem = {

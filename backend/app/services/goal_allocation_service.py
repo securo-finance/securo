@@ -62,22 +62,34 @@ async def _lock_allocation_state(
     )
     account_ids = {transaction.account_id for transaction in transactions}
     account_ids.update(row.goal.account_id for row in existing if row.goal.account_id is not None)
-    if not requested_goal_ids and not existing:
-        # Credit cards cannot hold pockets, so a card transaction with no
-        # existing or requested allocations does not need an account lock.
-        has_pocket_eligible = await session.scalar(
-            select(Account.id)
-            .where(
-                Account.id.in_(account_ids),
-                Account.workspace_id == workspace_id,
-                Account.type != "credit_card",
+    loaded_accounts = {
+        account.id: account
+        for account in (
+            await session.scalars(
+                select(Account)
+                .where(Account.id.in_(account_ids), Account.workspace_id == workspace_id)
+                .execution_options(populate_existing=True)
             )
-            .limit(1)
-        )
-        if has_pocket_eligible is None:
-            return {}, [], {}
-    accounts = {}
-    for account_id in sorted(account_ids, key=str):
+        ).all()
+    }
+    pocket_eligible_ids = {
+        account_id
+        for account_id in account_ids
+        if account_id not in loaded_accounts or loaded_accounts[account_id].type != "credit_card"
+    }
+    if not requested_goal_ids and not existing and not pocket_eligible_ids:
+        # Credit cards cannot hold pockets, so a card-only transaction batch
+        # with no existing or requested allocations does not need locks.
+        return {}, [], {}
+    # Credit cards cannot hold pockets, so never take FOR NO KEY UPDATE on a
+    # card account (even in mixed batches like deleting a checking <-> card
+    # transfer, where transaction rows may already be locked ahead of here).
+    accounts: dict[uuid.UUID, Account] = {
+        account_id: account
+        for account_id, account in loaded_accounts.items()
+        if account.type == "credit_card"
+    }
+    for account_id in sorted(pocket_eligible_ids, key=str):
         accounts[account_id] = await _lock_pocket_account(session, workspace_id, account_id)
 
     result = await session.execute(

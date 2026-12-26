@@ -1480,7 +1480,7 @@ export default function TransactionsPage() {
                 </span>
               </Link>
             ))}
-            {(tx.goal_allocations ?? []).map((allocation) => (
+            {hasModule('goals') && (tx.goal_allocations ?? []).map((allocation) => (
               <Link
                 key={allocation.id}
                 to={`/goals?goal=${allocation.goal_id}`}

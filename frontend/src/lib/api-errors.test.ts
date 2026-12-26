@@ -1,6 +1,7 @@
 import i18n from 'i18next'
 import { beforeAll, describe, expect, it } from 'vitest'
 
+import de from '@/locales/de.json'
 import en from '@/locales/en.json'
 import ptBR from '@/locales/pt-BR.json'
 
@@ -88,6 +89,7 @@ describe('localized API errors', () => {
       lng: 'en',
       fallbackLng: false,
       resources: {
+        de: { translation: de },
         en: { translation: en },
         'pt-BR': { translation: ptBR },
       },
@@ -379,5 +381,103 @@ describe('localized API errors', () => {
         apiError('The instance is at its database connection limit. Try again in a moment.'),
       ),
     ).toBe(expected)
+  })
+
+  it.each([
+    [
+      "Adjustment exceeds the account's available balance",
+      'O ajuste excede o saldo disponível da conta.',
+    ],
+    [
+      "Initial allocation exceeds the account's available balance",
+      'A alocação inicial excede o saldo disponível da conta.',
+    ],
+    [
+      "Pocket assignments exceed the account's available balance",
+      'As atribuições a Pockets excedem o saldo disponível da conta.',
+    ],
+    [
+      'Adjustment would make the pocket balance negative',
+      'O ajuste deixaria o saldo do Pocket negativo.',
+    ],
+    [
+      'Pocket withdrawal exceeds its reserved balance',
+      'A retirada do Pocket excede o saldo reservado.',
+    ],
+    [
+      "Remove this account's pockets before changing it to a credit card",
+      'Remova os Pockets desta conta antes de alterá-la para cartão de crédito.',
+    ],
+    [
+      'Remove pocket assignments before ignoring this category',
+      'Remova as atribuições a Pockets antes de ignorar esta categoria.',
+    ],
+    [
+      'Only active pockets can receive new reservations',
+      'Apenas Pockets ativos podem receber novas reservas.',
+    ],
+    [
+      'Only posted transactions can be assigned to pockets',
+      'Apenas transações efetivadas podem ser atribuídas a Pockets.',
+    ],
+    [
+      'Pocket assignments are not supported for installment series',
+      'Atribuições a Pockets não são suportadas para séries parceladas.',
+    ],
+  ])('translates pocket API error "%s" in pt-BR', async (message, expected) => {
+    await i18n.changeLanguage('pt-BR')
+
+    expect(extractApiError(apiError(message))).toBe(expected)
+  })
+
+  it('translates paired-transfer pocket errors including the nested reason', async () => {
+    await i18n.changeLanguage('pt-BR')
+
+    expect(
+      extractApiError(
+        apiError(
+          'Pocket assignments on the paired transfer are invalid: Only posted transactions can be assigned to pockets',
+        ),
+      ),
+    ).toBe(
+      'As atribuições a Pockets na transferência pareada são inválidas: Apenas transações efetivadas podem ser atribuídas a Pockets.',
+    )
+  })
+
+  it('translates zero pocket adjustment 422 validation detail', async () => {
+    await i18n.changeLanguage('pt-BR')
+
+    expect(
+      extractApiError(
+        apiError([{ loc: ['body', 'amount'], msg: 'Value error, amount must not be zero' }]),
+      ),
+    ).toBe('O valor do ajuste não pode ser zero.')
+  })
+
+  it.each([
+    ['en', 'Could not restore backup: Remove pocket assignments before ignoring this category.'],
+    ['de', 'Backup konnte nicht wiederhergestellt werden: Entferne zuerst alle Pocket-Zuweisungen, bevor du diese Kategorie ignorierst.'],
+    ['pt-BR', 'Não foi possível restaurar o backup: Remova as atribuições a Pockets antes de ignorar esta categoria.'],
+  ])('unwraps backup restore error and translates the nested reason in %s', async (language, expected) => {
+    await i18n.changeLanguage(language)
+
+    expect(
+      extractApiError(
+        apiError('Could not restore backup: Remove pocket assignments before ignoring this category'),
+      ),
+    ).toBe(expected)
+  })
+
+  it.each([
+    ['en', 'Transaction transfer changed; retry this operation', "The transaction's transfer changed. Try again."],
+    ['de', 'Transaction transfer changed; retry this operation', 'Die Umbuchung dieser Buchung hat sich geändert. Bitte versuche es erneut.'],
+    ['pt-BR', 'Transaction transfer changed; retry this operation', 'A transferência da transação mudou. Tente novamente.'],
+    ['en', 'Connection links changed; retry this operation', "The connection's account links changed. Try again."],
+    ['de', 'Connection links changed; retry this operation', 'Die Kontoverknüpfungen dieser Verbindung haben sich geändert. Bitte versuche es erneut.'],
+    ['pt-BR', 'Connection links changed; retry this operation', 'Os vínculos de contas da conexão mudaram. Tente novamente.'],
+  ])('translates retryable lock error "%s" in %s', async (language, message, expected) => {
+    await i18n.changeLanguage(language)
+
+    expect(extractApiError(apiError(message))).toBe(expected)
   })
 })

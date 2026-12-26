@@ -1886,9 +1886,12 @@ async def _transactions_for_rule_update(
     session: AsyncSession, workspace_id: uuid.UUID
 ) -> list[Transaction]:
     # Use the same account-before-transaction order as Pocket writes and sync.
+    # Credit cards cannot hold Pockets; skipping them matches sync's account
+    # locks so a rule run cannot lock a card before a checking account while
+    # sync holds the checking account and updates the card.
     await session.execute(
         select(Account.id)
-        .where(Account.workspace_id == workspace_id)
+        .where(Account.workspace_id == workspace_id, Account.type != "credit_card")
         .order_by(Account.id)
         .with_for_update(key_share=True)
     )

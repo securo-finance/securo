@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
+import { WorkspaceContext } from '@/contexts/workspace-context'
+import type { ModuleId } from '@/lib/modules'
 import { MobileTransactionRow } from './mobile-transaction-row'
 import type { Account, Category, Transaction } from '@/types'
 
@@ -240,5 +242,63 @@ describe('MobileTransactionRow holding payout icon', () => {
   it('stays hidden when the API sends no holdings (the assets module off)', () => {
     renderRow(makeTx({ asset_links: undefined }))
     expect(screen.queryByLabelText(/assetIncome.chipHint/)).not.toBeInTheDocument()
+  })
+})
+
+describe('MobileTransactionRow pocket badge', () => {
+  const allocations = [
+    {
+      id: 'alloc-1',
+      goal_id: 'g-1',
+      goal_name: 'Monitor',
+      transaction_id: 'tx-1',
+      amount: 50,
+      source: 'transaction' as const,
+      created_at: '',
+      updated_at: '',
+    },
+    {
+      id: 'alloc-2',
+      goal_id: 'g-2',
+      goal_name: 'Holiday',
+      transaction_id: 'tx-1',
+      amount: 25,
+      source: 'transaction' as const,
+      created_at: '',
+      updated_at: '',
+    },
+  ]
+
+  it('shows the pocket count and tooltip when the goals module is enabled', () => {
+    renderRow(makeTx({ goal_allocations: allocations }))
+    const badge = screen.getByTitle('Monitor, Holiday')
+    expect(badge).toHaveTextContent('2')
+    expect(screen.getByTestId('transaction-badges')).toContainElement(badge)
+  })
+
+  it('hides pocket badges and omits an empty badge row when the goals module is disabled', () => {
+    const workspace = { canWrite: true, hasModule: (id: ModuleId) => id !== 'goals' }
+    render(
+      <WorkspaceContext.Provider
+        value={workspace as unknown as React.ContextType<typeof WorkspaceContext>}
+      >
+        <MobileTransactionRow
+          tx={makeTx({ goal_allocations: allocations })}
+          account={makeAccount()}
+          groupName={undefined}
+          selected={false}
+          selectable={false}
+          canWrite={true}
+          highlighted={false}
+          locale="en"
+          userCurrency="USD"
+          onSelect={() => {}}
+          onClick={() => {}}
+        />
+      </WorkspaceContext.Provider>,
+    )
+
+    expect(screen.queryByTitle('Monitor, Holiday')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('transaction-badges')).not.toBeInTheDocument()
   })
 })

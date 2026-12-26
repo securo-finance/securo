@@ -795,3 +795,209 @@ async def test_ignore_rule_clears_a_deposit_together_with_its_spending(
     assert await session.scalar(
         select(GoalAllocation.id).where(GoalAllocation.goal_id == goal_id)
     ) is None
+
+
+async def test_bulk_update_category_expected_category_skips_reassigned_rows(
+    session, test_user, test_workspace, test_account
+):
+    from app.services.transaction_service import bulk_update_category
+
+    cat_a = Category(user_id=test_user.id, workspace_id=test_workspace.id, name="Cat A")
+    cat_b = Category(user_id=test_user.id, workspace_id=test_workspace.id, name="Cat B")
+    cat_c = Category(user_id=test_user.id, workspace_id=test_workspace.id, name="Cat C")
+    session.add_all([cat_a, cat_b, cat_c])
+    await session.flush()
+
+    tx_keep_a = Transaction(
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=test_account.id,
+        category_id=cat_a.id,
+        description="Still A",
+        amount=Decimal("20"),
+        currency=test_account.currency,
+        date=date.today(),
+        type="debit",
+        source="manual",
+    )
+    tx_moved_c = Transaction(
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=test_account.id,
+        category_id=cat_c.id,
+        description="Moved to C",
+        amount=Decimal("30"),
+        currency=test_account.currency,
+        date=date.today(),
+        type="debit",
+        source="manual",
+    )
+    session.add_all([tx_keep_a, tx_moved_c])
+    await session.commit()
+    tx_keep_a_id, tx_moved_c_id = tx_keep_a.id, tx_moved_c.id
+    cat_a_id, cat_b_id, cat_c_id = cat_a.id, cat_b.id, cat_c.id
+
+    updated = await bulk_update_category(
+        session,
+        test_workspace.id,
+        [tx_keep_a_id, tx_moved_c_id],
+        cat_b_id,
+        expected_category_id=cat_a_id,
+    )
+    assert updated == 1
+    session.expire_all()
+    kept = await session.get(Transaction, tx_keep_a_id)
+    moved = await session.get(Transaction, tx_moved_c_id)
+    assert kept is not None and kept.category_id == cat_b_id
+    assert moved is not None and moved.category_id == cat_c_id
+
+
+async def test_import_skips_allocation_validation_for_unallocated_placeholder(
+    client, auth_headers, test_account, test_user, session, monkeypatch
+):
+    from unittest.mock import AsyncMock
+
+    from app.services import goal_allocation_service, recurring_match_service
+
+    response = await post_transaction(
+        client, auth_headers, test_account, "Unallocated bill", "40", "debit"
+    )
+    assert response.status_code == 201
+    placeholder = await session.get(Transaction, uuid.UUID(response.json()["id"]))
+    assert placeholder is not None
+    placeholder.source = "recurring"
+    await session.commit()
+
+    validate_spy = AsyncMock(wraps=goal_allocation_service.validate_transaction_allocations)
+    monkeypatch.setattr(
+        goal_allocation_service, "validate_transaction_allocations", validate_spy
+    )
+    monkeypatch.setattr(
+        recurring_match_service,
+        "find_placeholder_for_incoming",
+        AsyncMock(return_value=placeholder),
+    )
+
+    imported, skipped, _, _ = await import_service.import_transactions(
+        session,
+        test_account.workspace_id,
+        test_user.id,
+        test_account.id,
+        [
+            TransactionImport(
+                description="Unallocated bill",
+                amount=Decimal("40"),
+                date=date.today(),
+                type="debit",
+                currency=test_account.currency,
+            )
+        ],
+        "csv",
+        detect_duplicates=False,
+    )
+    assert (imported, skipped) == (1, 0)
+    assert validate_spy.await_count == 0
+
+
+async def test_undo_import_rechecks_import_id_after_lock_and_preserves_adopted_row(
+    client, auth_headers, test_account, test_user, test_workspace, session, monkeypatch
+):
+    from sqlalchemy import update as sa_update
+
+    from app.models.import_log import ImportLog
+    from app.services import import_log_service
+
+    pocket = await create_pocket(client, auth_headers, test_account)
+    goal_id = uuid.UUID(pocket["id"])
+    log = ImportLog(
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=test_account.id,
+        filename="statement.csv",
+        format="csv",
+        transaction_count=2,
+        total_credit=Decimal("150"),
+        total_debit=Decimal("0"),
+    )
+    session.add(log)
+    await session.flush()
+
+    adopted = Transaction(
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=test_account.id,
+        description="Adopted by sync",
+        amount=Decimal("100"),
+        currency=test_account.currency,
+        date=date.today(),
+        type="credit",
+        source="csv",
+        import_id=log.id,
+    )
+    kept = Transaction(
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=test_account.id,
+        description="Still imported",
+        amount=Decimal("50"),
+        currency=test_account.currency,
+        date=date.today(),
+        type="credit",
+        source="csv",
+        import_id=log.id,
+    )
+    spending = Transaction(
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=test_account.id,
+        description="Spent from adopted",
+        amount=Decimal("80"),
+        currency=test_account.currency,
+        date=date.today(),
+        type="debit",
+        source="manual",
+    )
+    session.add_all([adopted, kept, spending])
+    await session.flush()
+    await replace_transaction_allocations(
+        session,
+        test_workspace.id,
+        test_user.id,
+        adopted,
+        [GoalAllocationInput(goal_id=goal_id, amount=Decimal("100"))],
+    )
+    await replace_transaction_allocations(
+        session,
+        test_workspace.id,
+        test_user.id,
+        spending,
+        [GoalAllocationInput(goal_id=goal_id, amount=Decimal("80"))],
+    )
+    await session.commit()
+    adopted_id, kept_id, log_id = adopted.id, kept.id, log.id
+
+    # Simulate a bank sync adopting `adopted` right as undo acquires the account lock.
+    real_lock = import_log_service._lock_pocket_account
+
+    async def adopt_on_lock(s, ws_id, acc_id):
+        await s.execute(
+            sa_update(Transaction)
+            .where(Transaction.id == adopted_id)
+            .values(import_id=None, source="sync")
+            .execution_options(synchronize_session=False)
+        )
+        return await real_lock(s, ws_id, acc_id)
+
+    monkeypatch.setattr(import_log_service, "_lock_pocket_account", adopt_on_lock)
+
+    await import_log_service.undo_transaction_import(session, test_workspace.id, log)
+
+    session.expire_all()
+    assert await session.get(ImportLog, log_id) is None
+    assert await session.get(Transaction, kept_id) is None
+    surviving = await session.get(Transaction, adopted_id)
+    assert surviving is not None
+    assert surviving.import_id is None
+    assert surviving.source == "sync"
+    assert len(surviving.goal_allocations) == 1
+    assert surviving.goal_allocations[0].amount == Decimal("100")

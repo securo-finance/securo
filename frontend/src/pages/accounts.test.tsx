@@ -9,6 +9,7 @@ import type { Account, BankConnection } from '@/types'
 
 const api = vi.hoisted(() => ({
   accountsList: vi.fn(),
+  updateAccount: vi.fn(),
   reopen: vi.fn(),
   connectionsList: vi.fn(),
   sync: vi.fn(),
@@ -36,7 +37,7 @@ const quota = vi.hoisted(() => ({
 }))
 
 vi.mock('@/lib/api', () => ({
-  accounts: { list: api.accountsList, reopen: api.reopen },
+  accounts: { list: api.accountsList, update: api.updateAccount, reopen: api.reopen },
   assets: { list: vi.fn().mockResolvedValue([]) },
   connections: {
     list: api.connectionsList,
@@ -100,7 +101,11 @@ vi.mock('@/components/account-page-actions', () => ({
     <button type="button" onClick={onConnectBank}>connect bank</button>
   ),
 }))
-vi.mock('@/components/account-row-actions', () => ({ AccountRowActions: () => null }))
+vi.mock('@/components/account-row-actions', () => ({
+  AccountRowActions: ({ accountName, onEdit }: { accountName: string; onEdit: () => void }) => (
+    <button type="button" onClick={onEdit}>edit {accountName}</button>
+  ),
+}))
 
 function makeConnection(overrides: Partial<BankConnection>): BankConnection {
   return {
@@ -1024,6 +1029,52 @@ describe('AccountDialog account types', () => {
     await user.click(screen.getByRole('button', { name: t('common.save') }))
 
     expect(onSave).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ type: 'loan' }))
+  })
+})
+
+describe('AccountsPage update errors', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    api.connectionsList.mockResolvedValue([])
+    api.pluginsInstalled.mockResolvedValue([])
+    api.pluginConnections.mockResolvedValue([])
+  })
+
+  it('surfaces the translated pocket error when retyping an account with pockets to a credit card', async () => {
+    const account = { ...makeAccount('conn-1'), connection_id: null, name: 'Pocket Checking' }
+    api.accountsList.mockImplementation((includeClosed: boolean) =>
+      Promise.resolve(includeClosed ? [] : [account]),
+    )
+    api.updateAccount.mockRejectedValue(
+      syncError(400, "Remove this account's pockets before changing it to a credit card"),
+    )
+
+    const { user } = renderWithProviders(<AccountsPage />, { route: '/accounts' })
+    await user.click(await screen.findByRole('button', { name: 'edit Pocket Checking' }))
+    const [accountType] = screen.getAllByRole('combobox')
+    await user.selectOptions(accountType, 'credit_card')
+    await user.click(screen.getByRole('button', { name: t('common.save') }))
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(t('goals.pocketErrors.removeBeforeCreditCard')),
+    )
+    expect(toast.error).not.toHaveBeenCalledWith(t('common.error'))
+  })
+
+  it('keeps the loan retype message when retyping across loan', async () => {
+    const account = { ...makeAccount('conn-1'), connection_id: null, name: 'Normal Checking' }
+    api.accountsList.mockImplementation((includeClosed: boolean) =>
+      Promise.resolve(includeClosed ? [] : [account]),
+    )
+    api.updateAccount.mockRejectedValue(syncError(400, 'Cannot convert to loan'))
+
+    const { user } = renderWithProviders(<AccountsPage />, { route: '/accounts' })
+    await user.click(await screen.findByRole('button', { name: 'edit Normal Checking' }))
+    const [accountType] = screen.getAllByRole('combobox')
+    await user.selectOptions(accountType, 'loan')
+    await user.click(screen.getByRole('button', { name: t('common.save') }))
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(t('accounts.loanRetypeBlocked')))
   })
 })
 

@@ -2687,9 +2687,10 @@ async def import_transactions(
         if placeholder and not placeholder.is_ignored:
             from app.services import goal_allocation_service
 
-            await goal_allocation_service.validate_transaction_allocations(
-                session, workspace_id, placeholder
-            )
+            if placeholder.goal_allocations:
+                await goal_allocation_service.validate_transaction_allocations(
+                    session, workspace_id, placeholder
+                )
             placeholder.source = source
             placeholder.external_id = txn_data.external_id
             placeholder.import_id = import_log.id
@@ -2795,14 +2796,15 @@ async def import_transactions(
                 placeholder.is_ignored = True
             if preview.hide_from_dashboard:
                 placeholder.hide_from_dashboard = True
-            try:
-                await goal_allocation_service.validate_transaction_allocations(
-                    session, workspace_id, placeholder
-                )
-            except ValueError:
-                await goal_allocation_service.clear_transaction_allocations(
-                    session, workspace_id, placeholder
-                )
+            if placeholder.goal_allocations:
+                try:
+                    await goal_allocation_service.validate_transaction_allocations(
+                        session, workspace_id, placeholder
+                    )
+                except ValueError:
+                    await goal_allocation_service.clear_transaction_allocations(
+                        session, workspace_id, placeholder
+                    )
             if placeholder.recurring_transaction_id:
                 bill = await session.scalar(select(RecurringTransaction).where(
                     RecurringTransaction.id == placeholder.recurring_transaction_id,

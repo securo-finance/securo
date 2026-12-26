@@ -997,3 +997,74 @@ async def test_delete_transfer_repoints_category_id_conditions_and_preserves_edi
         mode=backup_service.BackupRestoreMode.new_workspace,
     )
     assert restored.restored_counts["rules"] == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "error_msg",
+    [
+        "Transaction account changed; retry this operation",
+        "Transaction transfer changed; retry this operation",
+    ],
+)
+async def test_lock_category_transfer_scope_retries_transient_lock_race(
+    monkeypatch,
+    session: AsyncSession,
+    test_workspace,
+    test_categories: list[Category],
+    test_transactions: list[Transaction],
+    error_msg: str,
+):
+    from app.services import category_service, transaction_service
+
+    source, destination = test_categories[0], test_categories[1]
+    orig_lock = transaction_service._lock_mutated_transactions
+    calls = 0
+
+    async def flaky_lock(db, workspace_id, rows, new_account_id=None):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise ValueError(error_msg)
+        return await orig_lock(db, workspace_id, rows, new_account_id=new_account_id)
+
+    monkeypatch.setattr(transaction_service, "_lock_mutated_transactions", flaky_lock)
+
+    locked_source, locked_dest, locked_txs = (
+        await category_service._lock_category_transfer_scope(
+            session, test_workspace.id, source.id, destination.id
+        )
+    )
+    assert calls == 2
+    assert locked_source.id == source.id
+    assert locked_dest.id == destination.id
+    assert locked_txs
+
+
+@pytest.mark.asyncio
+async def test_lock_category_transfer_scope_reraises_when_lock_race_exhausts_retries(
+    monkeypatch,
+    session: AsyncSession,
+    test_workspace,
+    test_categories: list[Category],
+    test_transactions: list[Transaction],
+):
+    from app.services import category_service, transaction_service
+
+    source, destination = test_categories[0], test_categories[1]
+    calls = 0
+
+    async def always_racing_lock(db, workspace_id, rows, new_account_id=None):
+        nonlocal calls
+        calls += 1
+        raise ValueError("Transaction account changed; retry this operation")
+
+    monkeypatch.setattr(
+        transaction_service, "_lock_mutated_transactions", always_racing_lock
+    )
+
+    with pytest.raises(ValueError, match="Transaction account changed; retry this operation"):
+        await category_service._lock_category_transfer_scope(
+            session, test_workspace.id, source.id, destination.id
+        )
+    assert calls == 3

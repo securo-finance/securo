@@ -960,7 +960,7 @@ async def test_deleting_allocation_actor_preserves_reservations(
     pocket_state,
 ):
     user, workspace, account, goal, _ = pocket_state
-    editor = User(email="pocket-editor@example.com", hashed_password="unused")
+    editor = User(email="pocket-editor@example.com", hashed_password=user.hashed_password)
     session.add(editor)
     await session.flush()
     session.add_all(
@@ -992,7 +992,7 @@ async def test_deleting_a_member_keeps_their_deposit_that_funds_a_pocket(
 ):
     """A removed member's rows in a shared workspace stay, assignments with them."""
     user, workspace, account, goal, _ = pocket_state
-    editor = User(email="pocket-depositor@example.com", hashed_password="unused")
+    editor = User(email="pocket-depositor@example.com", hashed_password=user.hashed_password)
     session.add(editor)
     await session.flush()
     session.add(WorkspaceMember(workspace_id=workspace.id, user_id=editor.id, role="editor"))
@@ -1263,3 +1263,590 @@ async def test_rule_runs_lock_transactions_only_when_a_workspace_has_assignments
             await editor.rollback()
         assert [row.id for row in run.result()] == [transaction_id]
         await runner.rollback()
+
+
+async def test_apply_all_rules_does_not_deadlock_with_card_and_checking_sync(
+    session, postgres_sessions, test_user, test_workspace, test_connection
+):
+    """Rule runs skip credit cards, matching sync's non-card account lock order."""
+    from unittest.mock import AsyncMock, patch
+
+    from app.providers.base import AccountData, TransactionData
+    from app.services import rule_service
+    from app.services.connection_service import sync_connection
+
+    card_ext_id = "card-ext-deadlock-1"
+    checking_ext_id = "checking-ext-deadlock-1"
+    # Card UUID intentionally sorts BEFORE checking UUID so an unfiltered
+    # account lock in apply_all_rules would acquire card -> checking while
+    # sync holds checking -> updates card.
+    card = Account(
+        id=uuid.UUID("00000000-0000-0000-0000-000000000010"),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        connection_id=test_connection.id,
+        external_id=card_ext_id,
+        name="Synced Card",
+        type="credit_card",
+        balance=Decimal("-200"),
+        currency="BRL",
+    )
+    checking = Account(
+        id=uuid.UUID("ffffffff-ffff-ffff-ffff-ffffffff0010"),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        connection_id=test_connection.id,
+        external_id=checking_ext_id,
+        name="Synced Checking",
+        type="checking",
+        balance=Decimal("1000"),
+        currency="BRL",
+    )
+    session.add_all([card, checking])
+    await session.flush()
+    session.add(
+        Transaction(
+            user_id=test_user.id,
+            workspace_id=test_workspace.id,
+            account_id=checking.id,
+            description="Coffee",
+            amount=Decimal("10"),
+            currency="BRL",
+            date=date.today(),
+            type="debit",
+            source="sync",
+            external_id="checking-tx-1",
+        )
+    )
+    await session.commit()
+
+    holding, release = asyncio.Event(), asyncio.Event()
+
+    provider = AsyncMock()
+    provider.rereads_by_date = False
+    provider.refresh_credentials = AsyncMock(return_value={"token": "t"})
+    provider.get_institution_logo = AsyncMock(return_value=None)
+    provider.get_accounts = AsyncMock(
+        return_value=[
+            AccountData(
+                external_id=card_ext_id,
+                name=card.name,
+                type="credit_card",
+                balance=Decimal("-250"),
+                currency="BRL",
+            ),
+            AccountData(
+                external_id=checking_ext_id,
+                name=checking.name,
+                type="checking",
+                balance=Decimal("990"),
+                currency="BRL",
+            ),
+        ]
+    )
+    provider.get_bills = AsyncMock(return_value=[])
+    provider.get_holdings = AsyncMock(return_value=[])
+    provider.get_transactions = AsyncMock(
+        return_value=[
+            TransactionData(
+                external_id="card-tx-new-1",
+                description="CARD CHARGE",
+                amount=Decimal("50"),
+                date=date.today(),
+                type="debit",
+                currency="BRL",
+                status="posted",
+            )
+        ]
+    )
+    provider.get_transactions_by_date = AsyncMock(return_value=[])
+
+    class PausedAfterAccountLockSession(AsyncSession):
+        async def execute(self, statement, *args, **kwargs):
+            result = await super().execute(statement, *args, **kwargs)
+            for_update = getattr(statement, "_for_update_arg", None)
+            if for_update is not None and for_update.key_share and not holding.is_set():
+                # sync_connection now holds the non-card account lock (checking)
+                # and has not updated the credit card account row yet.
+                holding.set()
+                await release.wait()
+            return result
+
+    async def run_sync(worker):
+        with (
+            patch("app.services.connection_service.get_provider", return_value=provider),
+            patch("app.services.connection_service.detect_transfer_pairs", new_callable=AsyncMock),
+            patch("app.services.connection_service.stamp_primary_amount", new_callable=AsyncMock),
+            patch(
+                "app.services.connection_service.apply_rules_to_transaction",
+                new_callable=AsyncMock,
+            ),
+        ):
+            await sync_connection(worker, test_connection.id, test_workspace.id, test_user.id)
+
+    paused = async_sessionmaker(
+        postgres_sessions.kw["bind"], class_=PausedAfterAccountLockSession, expire_on_commit=False
+    )
+    async with (
+        paused() as syncer,
+        postgres_sessions() as rules_runner,
+        postgres_sessions() as observer,
+    ):
+        runner_pid = await _backend_pid(rules_runner)
+        async with asyncio.timeout(20):
+            async with asyncio.TaskGroup() as tasks:
+                tasks.create_task(run_sync(syncer))
+                await holding.wait()
+                tasks.create_task(rule_service.apply_all_rules(rules_runner, test_workspace.id))
+                await _wait_for_lock(observer, runner_pid)
+                release.set()
+
+    async with postgres_sessions() as fresh:
+        assert await fresh.scalar(select(Account.balance).where(Account.id == card.id)) == Decimal(
+            "-250"
+        )
+        assert await fresh.scalar(
+            select(Account.balance).where(Account.id == checking.id)
+        ) == Decimal("990")
+
+
+@pytest.mark.parametrize("with_pocket_allocation", [False, True], ids=["unallocated", "allocated"])
+async def test_deleting_checking_to_card_transfer_does_not_deadlock_with_card_sync(
+    session, postgres_sessions, pocket_state, with_pocket_allocation
+):
+    """Deleting a checking <-> card transfer never locks the card account row."""
+    user, workspace, checking, goal, _ = pocket_state
+    card = Account(
+        user_id=user.id,
+        workspace_id=workspace.id,
+        connection_id=checking.connection_id,
+        external_id="card-transfer-delete",
+        name="Synced Card",
+        type="credit_card",
+        balance=Decimal("-200"),
+        currency=checking.currency,
+    )
+    session.add(card)
+    await session.flush()
+    if with_pocket_allocation:
+        session.add(
+            GoalAllocation(
+                workspace_id=workspace.id,
+                goal_id=goal.id,
+                user_id=user.id,
+                amount=Decimal("200"),
+                source="opening",
+            )
+        )
+    pair_id = uuid.uuid4()
+    debit_tx = Transaction(
+        user_id=user.id,
+        workspace_id=workspace.id,
+        account_id=checking.id,
+        description="Card payment",
+        amount=Decimal("100"),
+        currency=checking.currency,
+        date=date.today(),
+        type="debit",
+        source="transfer",
+        transfer_pair_id=pair_id,
+    )
+    credit_tx = Transaction(
+        user_id=user.id,
+        workspace_id=workspace.id,
+        account_id=card.id,
+        description="Card payment",
+        amount=Decimal("100"),
+        currency=card.currency,
+        date=date.today(),
+        type="credit",
+        source="transfer",
+        transfer_pair_id=pair_id,
+    )
+    session.add_all([debit_tx, credit_tx])
+    await session.flush()
+    if with_pocket_allocation:
+        await replace_transaction_allocations(
+            session,
+            workspace.id,
+            user.id,
+            debit_tx,
+            [GoalAllocationInput(goal_id=goal.id, amount=Decimal("100"))],
+        )
+    await session.commit()
+    debit_id, credit_id, card_id, goal_id = debit_tx.id, credit_tx.id, card.id, goal.id
+
+    # Hold an UPDATE lock on the credit card account row (as a running card
+    # sync does). Deleting the transfer must not touch or wait on the card row.
+    async with postgres_sessions() as card_sync, postgres_sessions() as deleter:
+        await card_sync.execute(
+            update(Account).where(Account.id == card_id).values(balance=Decimal("-100"))
+        )
+        async with asyncio.timeout(10):
+            deleted = await delete_transaction(deleter, debit_id, workspace.id)
+        assert deleted is True
+        await card_sync.commit()
+
+    async with postgres_sessions() as fresh:
+        assert await fresh.get(Transaction, debit_id) is None
+        assert await fresh.get(Transaction, credit_id) is None
+        assert await _pocket_current_amount(fresh, goal_id) == (
+            Decimal("200") if with_pocket_allocation else Decimal("0")
+        )
+
+
+async def test_create_transfer_with_pocket_and_card_does_not_deadlock_with_card_sync(
+    session, postgres_sessions, test_user, test_workspace, test_connection
+):
+    """create_transfer skips credit cards when taking pocket account locks."""
+    card = Account(
+        id=uuid.UUID("00000000-0000-0000-0000-000000000020"),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        connection_id=test_connection.id,
+        external_id="card-ext-transfer-1",
+        name="Synced Card",
+        type="credit_card",
+        balance=Decimal("-300"),
+        currency="BRL",
+    )
+    checking = Account(
+        id=uuid.UUID("ffffffff-ffff-ffff-ffff-ffffffff0020"),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        connection_id=test_connection.id,
+        external_id="checking-ext-transfer-1",
+        name="Synced Checking",
+        type="checking",
+        balance=Decimal("1000"),
+        currency="BRL",
+    )
+    session.add_all([card, checking])
+    await session.flush()
+    goal = Goal(
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Card bill pocket",
+        target_amount=Decimal("500"),
+        currency="BRL",
+        tracking_type="pocket",
+        account_id=checking.id,
+    )
+    session.add(goal)
+    await session.flush()
+    session.add(
+        GoalAllocation(
+            workspace_id=test_workspace.id,
+            goal_id=goal.id,
+            user_id=test_user.id,
+            amount=Decimal("300"),
+            source="opening",
+        )
+    )
+    await session.commit()
+
+    # Case 1: card sync holds checking lock first (like sync_connection) and
+    # later updates the card row while create_transfer runs concurrently.
+    async with (
+        postgres_sessions() as syncer,
+        postgres_sessions() as transferer,
+        postgres_sessions() as observer,
+    ):
+        await syncer.execute(
+            select(Account.id)
+            .where(Account.id == checking.id)
+            .with_for_update(key_share=True)
+        )
+        transfer_pid = await _backend_pid(transferer)
+
+        async def do_transfer():
+            return await create_transfer(
+                transferer,
+                test_workspace.id,
+                test_user.id,
+                TransferCreate(
+                    from_account_id=checking.id,
+                    to_account_id=card.id,
+                    amount=Decimal("100"),
+                    date=date.today(),
+                    description="Pay card from pocket",
+                    from_goal_allocations=[
+                        GoalAllocationInput(goal_id=goal.id, amount=Decimal("100"))
+                    ],
+                ),
+            )
+
+        async with asyncio.timeout(20):
+            async with asyncio.TaskGroup() as tasks:
+                transfer_task = tasks.create_task(do_transfer())
+                await _wait_for_lock(observer, transfer_pid)
+                # Previously transferer held the card row lock here, causing a
+                # deadlock on this UPDATE.
+                await syncer.execute(
+                    update(Account).where(Account.id == card.id).values(balance=Decimal("-200"))
+                )
+                await syncer.commit()
+
+        debit_tx, credit_tx = transfer_task.result()
+        assert debit_tx.account_id == checking.id
+        assert credit_tx.account_id == card.id
+
+    # Case 2: card sync holds ONLY an UPDATE lock on the card row; a checking
+    # -> card transfer with Pocket assignments completes without waiting on it.
+    async with postgres_sessions() as card_sync, postgres_sessions() as transferer:
+        await card_sync.execute(
+            update(Account).where(Account.id == card.id).values(balance=Decimal("-150"))
+        )
+        async with asyncio.timeout(10):
+            debit2, credit2 = await create_transfer(
+                transferer,
+                test_workspace.id,
+                test_user.id,
+                TransferCreate(
+                    from_account_id=checking.id,
+                    to_account_id=card.id,
+                    amount=Decimal("50"),
+                    date=date.today(),
+                    description="Second payment",
+                    from_goal_allocations=[
+                        GoalAllocationInput(goal_id=goal.id, amount=Decimal("50"))
+                    ],
+                ),
+            )
+        assert debit2.account_id == checking.id
+        assert credit2.account_id == card.id
+        await card_sync.commit()
+
+    async with postgres_sessions() as fresh:
+        assert await _pocket_current_amount(fresh, goal.id) == Decimal("150")
+
+
+async def test_category_delete_merge_does_not_deadlock_with_pocket_assignment(
+    monkeypatch, session, postgres_sessions, pocket_state
+):
+    """Category merge locks Account -> Transaction -> Category, matching Pocket writes."""
+    from app.services import goal_allocation_service
+
+    user, workspace, _, goal, transaction = pocket_state
+    source = Category(user_id=user.id, workspace_id=workspace.id, name="Merge source")
+    destination = Category(user_id=user.id, workspace_id=workspace.id, name="Merge dest")
+    session.add_all([source, destination])
+    await session.flush()
+    transaction.category_id = source.id
+    await session.commit()
+    source_id, dest_id, tx_id, goal_id = source.id, destination.id, transaction.id, goal.id
+
+    holding, release = asyncio.Event(), asyncio.Event()
+    original_lock = goal_allocation_service._lock_allocation_state
+
+    async def pause_before_category_lock(*args, **kwargs):
+        result = await original_lock(*args, **kwargs)
+        if not holding.is_set():
+            holding.set()
+            await release.wait()
+        return result
+
+    monkeypatch.setattr(goal_allocation_service, "_lock_allocation_state", pause_before_category_lock)
+
+    async with (
+        postgres_sessions() as assigner,
+        postgres_sessions() as merger,
+        postgres_sessions() as observer,
+    ):
+        merger_pid = await _backend_pid(merger)
+
+        async def assign():
+            tx = await assigner.get(Transaction, tx_id)
+            await replace_transaction_allocations(
+                assigner,
+                workspace.id,
+                user.id,
+                tx,
+                [GoalAllocationInput(goal_id=goal_id, amount=Decimal("100"))],
+            )
+            await assigner.commit()
+
+        async with asyncio.timeout(20):
+            async with asyncio.TaskGroup() as tasks:
+                tasks.create_task(assign())
+                await holding.wait()
+                # assigner holds Account + Transaction and has NOT locked Category yet.
+                tasks.create_task(
+                    category_service.delete_category(
+                        merger, source_id, workspace.id, transfer_to_id=dest_id
+                    )
+                )
+                await _wait_for_lock(observer, merger_pid)
+                release.set()
+
+    async with postgres_sessions() as fresh:
+        assert await fresh.get(Category, source_id) is None
+        assert await fresh.scalar(
+            select(Transaction.category_id).where(Transaction.id == tx_id)
+        ) == dest_id
+        assert await _pocket_current_amount(fresh, goal_id) == Decimal("100")
+
+
+async def test_category_delete_merge_preserves_concurrently_reassigned_transaction(
+    session, postgres_sessions, pocket_state
+):
+    """A transaction moved A -> C after the merge's snapshot is not overwritten with B."""
+    from app.services.goal_service import _lock_pocket_account
+
+    user, workspace, account, _, tx1 = pocket_state
+    cat_a = Category(user_id=user.id, workspace_id=workspace.id, name="Source A")
+    cat_b = Category(user_id=user.id, workspace_id=workspace.id, name="Dest B")
+    cat_c = Category(user_id=user.id, workspace_id=workspace.id, name="Other C")
+    session.add_all([cat_a, cat_b, cat_c])
+    await session.flush()
+    tx1.category_id = cat_a.id
+    tx2 = Transaction(
+        user_id=user.id,
+        workspace_id=workspace.id,
+        account_id=account.id,
+        category_id=cat_a.id,
+        description="Concurrently moved",
+        amount=Decimal("50"),
+        currency=account.currency,
+        date=tx1.date,
+        type="debit",
+        source="manual",
+    )
+    session.add(tx2)
+    await session.commit()
+    a_id, b_id, c_id, tx1_id, tx2_id = cat_a.id, cat_b.id, cat_c.id, tx1.id, tx2.id
+
+    async with (
+        postgres_sessions() as mover,
+        postgres_sessions() as merger,
+        postgres_sessions() as observer,
+    ):
+        await _lock_pocket_account(mover, workspace.id, account.id)
+        await mover.execute(
+            update(Transaction).where(Transaction.id == tx2_id).values(category_id=c_id)
+        )
+        merger_pid = await _backend_pid(merger)
+        async with asyncio.timeout(20):
+            async with asyncio.TaskGroup() as tasks:
+                tasks.create_task(
+                    category_service.delete_category(
+                        merger, a_id, workspace.id, transfer_to_id=b_id
+                    )
+                )
+                await _wait_for_lock(observer, merger_pid)
+                await mover.commit()
+
+    async with postgres_sessions() as fresh:
+        assert await fresh.get(Category, a_id) is None
+        assert await fresh.scalar(
+            select(Transaction.category_id).where(Transaction.id == tx1_id)
+        ) == b_id
+        assert await fresh.scalar(
+            select(Transaction.category_id).where(Transaction.id == tx2_id)
+        ) == c_id
+
+
+async def test_undo_import_preserves_transaction_adopted_by_concurrent_sync(
+    session, postgres_sessions, pocket_state
+):
+    """After acquiring locks, undo skips any row adopted by sync meanwhile."""
+    from app.services import import_log_service
+    from app.services.goal_service import _lock_pocket_account
+
+    user, workspace, account, goal, _ = pocket_state
+    log = ImportLog(
+        user_id=user.id,
+        workspace_id=workspace.id,
+        account_id=account.id,
+        filename="concurrent.csv",
+        format="csv",
+        transaction_count=2,
+        total_credit=Decimal("150"),
+        total_debit=Decimal("0"),
+    )
+    session.add(log)
+    await session.flush()
+    adopted = Transaction(
+        user_id=user.id,
+        workspace_id=workspace.id,
+        account_id=account.id,
+        description="Adopted by concurrent sync",
+        amount=Decimal("100"),
+        currency=account.currency,
+        date=date.today(),
+        type="credit",
+        source="csv",
+        import_id=log.id,
+    )
+    kept = Transaction(
+        user_id=user.id,
+        workspace_id=workspace.id,
+        account_id=account.id,
+        description="Remains imported",
+        amount=Decimal("50"),
+        currency=account.currency,
+        date=date.today(),
+        type="credit",
+        source="csv",
+        import_id=log.id,
+    )
+    spending = Transaction(
+        user_id=user.id,
+        workspace_id=workspace.id,
+        account_id=account.id,
+        description="Spent from adopted deposit",
+        amount=Decimal("80"),
+        currency=account.currency,
+        date=date.today(),
+        type="debit",
+        source="manual",
+    )
+    session.add_all([adopted, kept, spending])
+    await session.flush()
+    await replace_transaction_allocations(
+        session,
+        workspace.id,
+        user.id,
+        adopted,
+        [GoalAllocationInput(goal_id=goal.id, amount=Decimal("100"))],
+    )
+    await replace_transaction_allocations(
+        session,
+        workspace.id,
+        user.id,
+        spending,
+        [GoalAllocationInput(goal_id=goal.id, amount=Decimal("80"))],
+    )
+    await session.commit()
+    adopted_id, kept_id, log_id, goal_id = adopted.id, kept.id, log.id, goal.id
+
+    async with (
+        postgres_sessions() as syncer,
+        postgres_sessions() as undoer,
+        postgres_sessions() as observer,
+    ):
+        await _lock_pocket_account(syncer, workspace.id, account.id)
+        await syncer.execute(
+            update(Transaction)
+            .where(Transaction.id == adopted_id)
+            .values(import_id=None, source="sync")
+        )
+        undo_pid = await _backend_pid(undoer)
+        undo_log = await undoer.get(ImportLog, log_id)
+        assert undo_log is not None
+        async with asyncio.timeout(20):
+            async with asyncio.TaskGroup() as tasks:
+                tasks.create_task(
+                    import_log_service.undo_transaction_import(undoer, workspace.id, undo_log)
+                )
+                await _wait_for_lock(observer, undo_pid)
+                await syncer.commit()
+
+    async with postgres_sessions() as fresh:
+        assert await fresh.get(ImportLog, log_id) is None
+        assert await fresh.get(Transaction, kept_id) is None
+        surviving = await fresh.get(Transaction, adopted_id)
+        assert surviving is not None
+        assert surviving.import_id is None
+        assert surviving.source == "sync"
+        assert await _pocket_current_amount(fresh, goal_id) == Decimal("20")

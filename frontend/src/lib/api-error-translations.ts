@@ -12,6 +12,40 @@ import { quotaMessageKey } from '@/lib/quota'
  */
 const KNOWN_MESSAGES: Record<string, string> = {
   'Remove pocket spending assignments before reducing its allocated deposits': 'goals.pocketSpendingDependsOnDeposit',
+  'A pocket requires a linked account': 'goals.pocketErrors.accountRequired',
+  'Pockets are not supported on credit card accounts': 'goals.pocketErrors.creditCardUnsupported',
+  "Initial allocation exceeds the account's available balance": 'goals.pocketErrors.initialExceedsAvailable',
+  'Pocket tracking type cannot be converted after creation': 'goals.pocketErrors.cannotConvertType',
+  "A pocket's linked account cannot be changed": 'goals.pocketErrors.accountImmutable',
+  'A pocket always uses its account currency': 'goals.pocketErrors.currencyFromAccount',
+  "A pocket's current amount is derived from its allocations": 'goals.pocketErrors.currentAmountDerived',
+  'Target amount must be greater than zero for pocket goals': 'goals.pocketErrors.targetMustBePositive',
+  'Only pocket goals can be adjusted': 'goals.pocketErrors.onlyPocketsAdjustable',
+  'Only active pockets can receive new reservations': 'goals.pocketErrors.onlyActiveReserve',
+  'Adjustment would make the pocket balance negative': 'goals.pocketErrors.adjustmentNegative',
+  "Adjustment exceeds the account's available balance": 'goals.pocketErrors.adjustmentExceedsAvailable',
+  'amount must not be zero': 'goals.pocketErrors.adjustmentNonZero',
+  'Transaction account changed; retry this operation': 'goals.pocketErrors.transactionAccountChanged',
+  'Transaction transfer changed; retry this operation': 'goals.pocketErrors.transactionTransferChanged',
+  'Connection links changed; retry this operation': 'accounts.connectionLinksChanged',
+  'Only posted transactions can be assigned to pockets': 'goals.pocketErrors.postedOnly',
+  'Mortgage principal entries cannot be assigned to pockets': 'goals.pocketErrors.mortgagePrincipal',
+  'Pocket assignments require a positive transaction amount': 'goals.pocketErrors.positiveAmountRequired',
+  'Ignored transactions cannot be assigned to pockets': 'goals.pocketErrors.ignoredTransaction',
+  'Pocket assignments exceed the transaction amount': 'goals.pocketErrors.exceedsTransaction',
+  'Pocket and transaction must use the same account': 'goals.pocketErrors.sameAccount',
+  'Pocket and transaction must use the same currency': 'goals.pocketErrors.sameCurrency',
+  'Pocket withdrawal exceeds its reserved balance': 'goals.pocketErrors.withdrawalExceedsReserved',
+  'Pocket assignments no longer match the transaction type': 'goals.pocketErrors.typeMismatch',
+  'A transaction can assign each pocket only once': 'goals.pocketErrors.duplicatePocket',
+  'Pocket not found': 'goals.pocketErrors.pocketNotFound',
+  'Synced opening balances cannot be assigned to pockets': 'goals.pocketErrors.syncedOpeningBalance',
+  'Only active pockets can receive transaction deposits': 'goals.pocketErrors.onlyActiveDeposit',
+  'Archived pockets cannot be used by a transaction': 'goals.pocketErrors.archivedUnavailable',
+  "Pocket assignments exceed the account's available balance": 'goals.pocketErrors.exceedsAvailable',
+  'Remove pocket assignments before ignoring this category': 'goals.pocketErrors.removeBeforeIgnoreCategory',
+  "Remove this account's pockets before changing it to a credit card": 'goals.pocketErrors.removeBeforeCreditCard',
+  'Pocket assignments are not supported for installment series': 'goals.pocketErrors.installmentsUnsupported',
   'These transactions changed since we asked. Check them again.': 'reconciliation.suggestionStale',
   'This charge is still pending at the bank. Accept it once it posts.': 'reconciliation.chargePending',
   'This recurring transaction has already ended. Move its end date to turn it back on.': 'recurring.alreadyEnded',
@@ -220,13 +254,36 @@ const KNOWN_CODES: Record<string, string> = {
   asset_income_currency_changed: 'assetIncome.errors.currencyChanged',
 }
 
+const PAIRED_TRANSFER_POCKET_PREFIX = 'Pocket assignments on the paired transfer are invalid: '
+const RESTORE_BACKUP_PREFIX = 'Could not restore backup: '
+
 /** Whether the API message is one the app knows and translates, even when
  *  its English translation reads the same as the message. */
 export function isKnownApiMessage(message: string): boolean {
-  return Boolean(knownKey(message))
+  return (
+    Boolean(knownKey(message))
+    || message.startsWith(PAIRED_TRANSFER_POCKET_PREFIX)
+    || message.startsWith(RESTORE_BACKUP_PREFIX)
+  )
 }
 
 export function translateApiMessage(message: string): string {
+  if (message.startsWith(PAIRED_TRANSFER_POCKET_PREFIX)) {
+    const key = 'goals.pocketErrors.pairedTransferInvalid'
+    if (i18n.isInitialized && i18n.exists(key)) {
+      const reason = translateApiMessage(message.slice(PAIRED_TRANSFER_POCKET_PREFIX.length))
+      return i18n.t(key, { reason })
+    }
+    return message
+  }
+  if (message.startsWith(RESTORE_BACKUP_PREFIX)) {
+    const key = 'backup.restoreFailedWithReason'
+    if (i18n.isInitialized && i18n.exists(key)) {
+      const reason = translateApiMessage(message.slice(RESTORE_BACKUP_PREFIX.length))
+      return i18n.t(key, { reason })
+    }
+    return message
+  }
   const key = knownKey(message)
   return key && i18n.isInitialized && i18n.exists(key) ? i18n.t(key) : message
 }

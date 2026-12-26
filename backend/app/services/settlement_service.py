@@ -747,7 +747,25 @@ async def delete_settlement(
             )
         ).all()
     )
-    for account_id in sorted(account_ids, key=str):
+    # Credit cards cannot hold Pockets; skipping them matches sync_connection
+    # and _lock_mutated_transactions so deleting a settlement spanning a synced
+    # card and a checking account cannot AB-BA deadlock with a card sync.
+    pocket_eligible_ids = (
+        set(
+            (
+                await session.scalars(
+                    select(Account.id).where(
+                        Account.id.in_(account_ids),
+                        Account.workspace_id == workspace_id,
+                        Account.type != "credit_card",
+                    )
+                )
+            ).all()
+        )
+        if account_ids
+        else set()
+    )
+    for account_id in sorted(pocket_eligible_ids, key=str):
         await _lock_pocket_account(session, workspace_id, account_id)
     # Both rows it may delete, then the settlement, in the order linking and
     # a credit's save lock them.

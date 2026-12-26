@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest'
 
-import { pocketAvailable, roundToCents, sumPocketAmounts, withdrawalCap } from './pocket-allocation-utils'
+import {
+  pocketAllocationsAreValid,
+  pocketAvailable,
+  roundToCents,
+  sumPocketAmounts,
+  withdrawalCap,
+} from './pocket-allocation-utils'
 
 describe('pocket amounts in whole cents', () => {
   it('sends an available balance the API accepts', () => {
@@ -36,5 +42,31 @@ describe('withdrawalCap', () => {
   it('does not count a saved deposit as money the withdrawal can take', () => {
     expect(withdrawalCap(40, 50, 100)).toBe(0)
     expect(withdrawalCap(40, 0, 100)).toBe(40)
+  })
+})
+
+describe('pocketAllocationsAreValid in whole cents', () => {
+  it('accepts exact cent sums that would drift in IEEE-754 floats', () => {
+    expect(
+      pocketAllocationsAreValid(
+        [
+          { goal_id: 'a', amount: 0.1 },
+          { goal_id: 'b', amount: 0.2 },
+        ],
+        0.3,
+      ),
+    ).toBe(true)
+  })
+
+  it('rejects allocations exceeding the transaction by a single cent', () => {
+    expect(
+      pocketAllocationsAreValid(
+        [
+          { goal_id: 'a', amount: 0.1 },
+          { goal_id: 'b', amount: 0.21 },
+        ],
+        0.3,
+      ),
+    ).toBe(false)
   })
 })

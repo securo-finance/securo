@@ -716,24 +716,124 @@ async def _move_category_lines(
     await session.flush()
 
 
+async def _lock_category_transfer_scope(
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    category_id: uuid.UUID,
+    transfer_to_id: uuid.UUID,
+) -> tuple[Category, Category, list[Transaction]]:
+    """Lock non-card accounts -> affected transactions -> source/dest categories.
+
+    Pocket assignments acquire locks in Account -> Transaction -> Category order,
+    so a category merge must lock affected accounts and transactions before
+    locking the source and destination category rows. If a concurrent writer
+    attaches another transaction to `category_id` before the category lock is
+    acquired, roll back the savepoint to release locks and retry cleanly.
+    """
+    from app.services.transaction_service import _lock_mutated_transactions
+
+    class _RetryLock(Exception):
+        pass
+
+    retryable_lock_errors = {
+        "Transaction account changed; retry this operation",
+        "Transaction transfer changed; retry this operation",
+    }
+
+    for attempt in range(3):
+        try:
+            async with session.begin_nested():
+                split_owner_ids = select(TransactionCategoryLine.transaction_id).where(
+                    TransactionCategoryLine.workspace_id == workspace_id,
+                    TransactionCategoryLine.category_id == category_id,
+                )
+                affected = list(
+                    (
+                        await session.scalars(
+                            select(Transaction).where(
+                                Transaction.workspace_id == workspace_id,
+                                or_(
+                                    Transaction.category_id == category_id,
+                                    Transaction.id.in_(split_owner_ids),
+                                ),
+                            )
+                        )
+                    ).all()
+                )
+                locked_transactions = (
+                    await _lock_mutated_transactions(session, workspace_id, affected)
+                    if affected
+                    else []
+                )
+                # Lock both source and destination rows in id order and refresh them
+                # from the database so concurrent merges of the same source (or
+                # opposite-direction merges) serialize cleanly and cannot double-stamp
+                # a canonical `source_key` (#466).
+                locked_result = await session.execute(
+                    select(Category)
+                    .where(
+                        Category.workspace_id == workspace_id,
+                        Category.id.in_((category_id, transfer_to_id)),
+                    )
+                    .order_by(Category.id)
+                    .with_for_update()
+                    .execution_options(populate_existing=True)
+                )
+                locked_rows = {row.id: row for row in locked_result.scalars().all()}
+                locked_source = locked_rows.get(category_id)
+                if locked_source is None:
+                    raise CategoryTransferError("Source category no longer exists.")
+                destination = locked_rows.get(transfer_to_id)
+                if not destination:
+                    raise CategoryTransferError("Destination category not found.")
+
+                locked_ids = {tx.id for tx in locked_transactions}
+                recheck_filters = [
+                    Transaction.workspace_id == workspace_id,
+                    or_(
+                        Transaction.category_id == category_id,
+                        Transaction.id.in_(split_owner_ids),
+                    ),
+                ]
+                if locked_ids:
+                    recheck_filters.append(Transaction.id.notin_(locked_ids))
+                newly_attached = await session.scalar(
+                    select(Transaction.id).where(*recheck_filters).limit(1)
+                )
+                if newly_attached is not None:
+                    raise _RetryLock()
+                return locked_source, destination, locked_transactions
+        except _RetryLock:
+            continue
+        except ValueError as exc:
+            if str(exc) in retryable_lock_errors and attempt < 2:
+                continue
+            raise
+    raise CategoryInUseError(
+        "Category is still in use and cannot be deleted. Remove its references first."
+    )
+
+
 async def _transfer_category_references(
     session: AsyncSession,
     workspace_id: uuid.UUID,
     category_id: uuid.UUID,
     destination_id: uuid.UUID,
+    locked_transactions: list[Transaction],
 ) -> None:
     """Point everything that used one category at another, without committing."""
     from app.services.transaction_service import bulk_update_category
 
-    transaction_ids = list((await session.scalars(
-        select(Transaction.id).where(
-            Transaction.workspace_id == workspace_id,
-            Transaction.category_id == category_id,
+    if locked_transactions:
+        await bulk_update_category(
+            session,
+            workspace_id,
+            [tx.id for tx in locked_transactions],
+            destination_id,
+            expected_category_id=category_id,
+            prelocked_transactions=locked_transactions,
+            commit=False,
         )
-    )).all())
-    await bulk_update_category(
-        session, workspace_id, transaction_ids, destination_id, commit=False
-    )
     await session.execute(
         sa_update(RecurringTransaction)
         .where(
@@ -806,28 +906,9 @@ async def delete_category(
     if transfer_to_id is not None:
         if transfer_to_id == category_id:
             raise CategoryTransferError("A category cannot be transferred into itself.")
-        # Lock both source and destination rows in id order and refresh them
-        # from the database so concurrent merges of the same source (or
-        # opposite-direction merges) serialize cleanly and cannot double-stamp
-        # a canonical `source_key` (#466).
-        locked_result = await session.execute(
-            select(Category)
-            .where(
-                Category.workspace_id == workspace_id,
-                Category.id.in_((category_id, transfer_to_id)),
-            )
-            .order_by(Category.id)
-            .with_for_update()
-            .execution_options(populate_existing=True)
+        category, destination, locked_transactions = await _lock_category_transfer_scope(
+            session, workspace_id, category_id, transfer_to_id
         )
-        locked_rows = {row.id: row for row in locked_result.scalars().all()}
-        locked_source = locked_rows.get(category_id)
-        if locked_source is None:
-            raise CategoryTransferError("Source category no longer exists.")
-        category = locked_source
-        destination = locked_rows.get(transfer_to_id)
-        if not destination:
-            raise CategoryTransferError("Destination category not found.")
         if (destination.is_ignored or destination.is_hidden) and await _used_in_category_lines(
             session, workspace_id, category_id
         ):
@@ -842,7 +923,7 @@ async def delete_category(
         ):
             raise CategoryTransferError(_CARD_CREDIT_TRANSFER)
         await _transfer_category_references(
-            session, workspace_id, category_id, transfer_to_id
+            session, workspace_id, category_id, transfer_to_id, locked_transactions
         )
         if _is_verified_default_duplicate(category, destination):
             other_holder = await session.scalar(
