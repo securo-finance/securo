@@ -18,6 +18,10 @@ class MonthSheetRow(BaseModel):
     date: _date
     amount: Decimal
     settled_amount: Decimal = Decimal("0")
+    #: The part of a card bill's `settled_amount` that did not leave the chosen
+    #: accounts in this month: paid in an earlier one, or with no payment of
+    #: theirs to show for it. It stays out of `result`.
+    paid_outside_month: Decimal = Decimal("0")
     #: What the account balance does not hold yet, whatever was marked by hand, at
     #: the rate the balance is read with.
     remaining: Decimal = Decimal("0")
@@ -66,10 +70,10 @@ class MonthSheet(BaseModel):
     #: What the cash accounts held when the month began. For a month ahead it is
     #: an expectation, and None when the month is too far to tell.
     opening_balance: Optional[Decimal] = None
-    #: What the sheet's rows moved so far (all of them, for a month ahead).
+    #: What the sheet's rows moved so far (all they will move, for a month ahead).
     result: Decimal = Decimal("0")
-    #: What moved the balance without being on the sheet: transfers, loans,
-    #: investments and ignored rows.
+    #: What moved the balance without counting on the sheet's rows: transfers,
+    #: loans, investments, card payments for another month's bill and ignored rows.
     outside: Decimal = Decimal("0")
     outside_items: list[MonthSheetOutside] = []
     #: The movements of that kind still to happen: a loan payment, an investment.

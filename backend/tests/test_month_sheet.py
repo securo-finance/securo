@@ -1203,3 +1203,188 @@ async def test_a_closed_card_keeps_its_own_bill(add, checking, shared_line, shee
     await session.commit()
 
     assert {row.description for row in (await sheet()).cards.rows} == {"First", "Second"}
+
+
+@pytest_asyncio.fixture
+async def late_card(add):
+    """Closes on the 20th, due on the 28th."""
+    return await add(
+        Account, name="Card", type="credit_card", balance=Decimal("0"), currency="BRL",
+        statement_close_day=20, payment_due_day=28,
+    )
+
+
+def _adds_up(result) -> bool:
+    """Opening balance, result and other movements end on the closing balance,
+    with every one of those movements named."""
+    named = sum(item.amount for item in result.outside_items)
+    return (
+        result.opening_balance + result.result + result.outside == result.balance
+        and named == result.outside
+        and all(item.name for item in result.outside_items)
+    )
+
+
+@pytest.mark.parametrize("published", [False, True])
+@pytest.mark.parametrize(("paid", "left"), [(None, "300.00"), ("100.00", "200.00")])
+async def test_an_unpaid_bill_is_carried_into_the_current_month_only(
+    add, checking, late_card, tx, sheet, monkeypatch, published, paid, left
+):
+    if published:
+        await add(CreditCardBill, account_id=late_card.id, external_id="nov", due_date=date(2026, 11, 28),
+                  total_amount=Decimal("300.00"), currency="BRL")
+    await tx(late_card, date(2026, 11, 5), "300.00", effective_date=date(2026, 11, 28))
+    if paid:
+        await _pay_card(tx, checking, late_card, date(2026, 11, 25), paid)
+    _set_today(monkeypatch, date(2026, 12, 1))
+
+    december, january = await sheet(DECEMBER), await sheet(date(2027, 1, 1))
+
+    assert [(item.name, item.date, item.amount) for item in december.outside_ahead] == [
+        ("Card", date(2026, 11, 28), -Decimal(left)),
+    ]
+    assert december.expected_balance == Decimal("200.00")
+    assert january.outside_ahead == []
+    assert january.opening_balance == Decimal("200.00")
+
+
+async def test_a_bill_paid_late_is_listed_in_the_month_it_was_paid(
+    checking, late_card, tx, sheet, monkeypatch
+):
+    await tx(late_card, date(2026, 11, 5), "300.00", effective_date=date(2026, 11, 28))
+    await _pay_card(tx, checking, late_card, date(2026, 12, 2), "300.00")
+    _set_today(monkeypatch, date(2026, 12, 3))
+
+    november, december = await sheet(), await sheet(DECEMBER)
+
+    assert [(row.amount, row.remaining) for row in november.cards.rows] == [
+        (Decimal("300.00"), Decimal("300.00")),
+    ]
+    assert [(item.name, item.date, item.amount) for item in december.outside_items] == [
+        ("Card payment", date(2026, 12, 2), Decimal("-300.00")),
+    ]
+    assert december.outside_ahead == []
+    assert december.expected_balance == Decimal("200.00")
+    assert _adds_up(november) and _adds_up(december)
+
+
+async def test_an_older_debt_of_a_shared_line_is_paid_before_the_months_bills(
+    checking, shared_line, tx, sheet
+):
+    """100 due on each card in October and November; October's 200 paid on the first."""
+    cards = await shared_line()
+    for card in cards:
+        for month, due in ((9, date(2026, 10, 20)), (10, date(2026, 11, 20))):
+            await tx(card, date(2026, month, 20), "100.00", effective_date=due)
+    await _pay_card(tx, checking, cards[0], date(2026, 10, 10), "200.00")
+
+    result = await sheet()
+
+    assert sum(row.remaining for row in result.cards.rows) == Decimal("200.00")
+    assert result.expected_balance == Decimal("100.00")
+
+
+@pytest.mark.parametrize("synced", [False, True])
+async def test_paying_before_the_close_every_month_owes_nothing(add, checking, tx, sheet, monkeypatch, synced):
+    """100 bought on the 5th and paid on the 10th of three months, closing on the 20th."""
+    connection = await add(
+        BankConnection, provider="test", external_id="c", institution_name="Bank", credentials={}, status="active",
+    )
+    card = await add(
+        Account, name="Card", type="credit_card", balance=Decimal("0"), currency="BRL",
+        statement_close_day=20, payment_due_day=28, connection_id=connection.id if synced else None,
+    )
+    for month in (9, 10, 11):
+        await tx(card, date(2026, month, 5), "100.00", effective_date=date(2026, month, 28))
+        await _pay_card(tx, checking, card, date(2026, month, 10), "100.00")
+
+    for today in (date(2026, 11, 12), date(2026, 11, 21), date(2026, 11, 29)):
+        _set_today(monkeypatch, today)
+        result = await sheet()
+        (row,) = result.cards.rows
+        assert (row.amount, row.remaining, row.status) == (Decimal("100.00"), 0, "settled")
+        assert result.outside_ahead == []
+        assert result.expected_balance == Decimal("200.00")
+
+
+@pytest.mark.parametrize("published", [False, True])
+@pytest.mark.parametrize("paid", ["1000.00", "400.00"])
+async def test_a_bill_paid_the_month_before_it_is_due_moves_no_money_then(
+    add, checking, tx, sheet, monkeypatch, published, paid
+):
+    """Due on December 3rd and paid, whole or in part, on November 28th."""
+    card = await add(
+        Account, name="Card", type="credit_card", balance=Decimal("0"), currency="BRL",
+        statement_close_day=26, payment_due_day=3,
+    )
+    await tx(checking, date(2026, 9, 2), "4500.00", "credit", source="opening_balance")
+    if published:
+        await add(CreditCardBill, account_id=card.id, external_id="dec", due_date=date(2026, 12, 3),
+                  total_amount=Decimal("1000.00"), currency="BRL")
+    await tx(card, date(2026, 11, 5), "1000.00", effective_date=date(2026, 12, 3))
+    await _pay_card(tx, checking, card, date(2026, 11, 28), paid)
+    _set_today(monkeypatch, date(2026, 11, 29))
+    ahead = await sheet(DECEMBER)
+    assert ahead.opening_balance + ahead.result == ahead.expected_balance == Decimal("4000.00")
+    _set_today(monkeypatch, date(2026, 12, 2))
+
+    november, december = await sheet(), await sheet(DECEMBER)
+
+    assert [(item.name, item.date, item.amount) for item in november.outside_items] == [
+        ("Card payment", date(2026, 11, 28), -Decimal(paid)),
+    ]
+    (row,) = december.cards.rows
+    assert (row.amount, row.settled_amount, row.paid_outside_month) == (
+        Decimal("1000.00"), Decimal(paid), Decimal(paid),
+    )
+    assert (december.result, december.outside, december.outside_items) == (0, 0, [])
+    assert december.expected_balance == Decimal("4000.00")
+    assert _adds_up(november) and _adds_up(december)
+
+
+async def test_a_transfer_to_an_investment_account_is_named(add, checking, tx, sheet):
+    broker = await add(Account, name="Broker", type="investment", balance=Decimal("0"), currency="BRL")
+    savings = await add(Account, name="Savings", type="savings", balance=Decimal("0"), currency="BRL")
+    for target, amount, name in ((broker, "200.00", "Invest"), (savings, "50.00", "Save")):
+        pair = {"transfer_pair_id": uuid.uuid4(), "description": name}
+        await tx(checking, date(2026, 11, 5), amount, **pair)
+        await tx(target, date(2026, 11, 5), amount, "credit", **pair)
+
+    result = await sheet()
+
+    # Between two cash accounts nothing leaves the sheet.
+    assert [(item.name, item.amount) for item in result.outside_items] == [("Invest", Decimal("-200.00"))]
+    assert _adds_up(result)
+
+
+async def test_a_shared_line_does_not_use_twice_the_credit_a_bill_was_published_net_of(
+    checking, shared_line, add, tx, sheet
+):
+    """150 paid on the first card's 100. Its next 70 of purchases are published
+    as 20, net of the 50: none of it is left for the second card."""
+    first, second = await shared_line()
+    for card, due, total in ((first, date(2026, 10, 20), "100.00"), (first, date(2026, 11, 20), "20.00"),
+                             (second, date(2026, 11, 20), "100.00")):
+        await add(CreditCardBill, account_id=card.id, external_id=f"{card.name}-{due}", due_date=due,
+                  total_amount=Decimal(total), currency="BRL")
+    await _pay_card(tx, checking, first, date(2026, 10, 10), "150.00")
+    await tx(first, date(2026, 10, 20), "70.00", effective_date=date(2026, 11, 20))
+
+    result = await sheet()
+
+    assert sorted((row.amount, row.remaining) for row in result.cards.rows) == [
+        (Decimal("70.00"), Decimal("20.00")), (Decimal("100.00"), Decimal("100.00")),
+    ]
+
+
+async def test_a_payment_of_a_bill_without_a_rate_is_listed_whole(add, checking, tx, sheet):
+    card = await add(Account, name="Card", type="credit_card", balance=Decimal("0"), currency="USD")
+    await add(CreditCardBill, account_id=card.id, external_id="nov", due_date=date(2026, 11, 11),
+              total_amount=Decimal("100.00"), currency="USD")
+    pair = {"transfer_pair_id": uuid.uuid4(), "description": "Card payment"}
+    await tx(checking, date(2026, 11, 9), "500.00", **pair)
+    await tx(card, date(2026, 11, 9), "100.00", "credit", currency="USD", card_credit_kind="payment", **pair)
+
+    result = await sheet()
+
+    assert [(item.name, item.amount) for item in result.outside_items] == [("Card payment", Decimal("-500.00"))]

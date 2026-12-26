@@ -444,23 +444,30 @@ def _closed_cycle(account: Account, today: date) -> Optional[_Cycle]:
     return _Cycle(close, due, previous, previous_due, oldest_due)
 
 
+def _owing_rows(account: Account, credits: Sequence[PaymentCredit]) -> tuple:
+    """The card's rows that say what it owes. The payments are left out by row:
+    a person can move one to another bill, and only its own date says what it
+    pays."""
+    return (
+        Transaction.account_id == account.id,
+        Transaction.id.not_in([c.transaction_id for c in credits]),
+        is_not_ignored(),
+        # A recurring payment the bank has not listed, as in `_payment_credits`.
+        not_(and_(
+            Transaction.source == "recurring",
+            Transaction.status == "pending",
+            Transaction.type == "credit",
+        )),
+    )
+
+
 async def _owed(
     session: AsyncSession, account: Account, credits: Sequence[PaymentCredit], *where
 ) -> Decimal:
-    """Charges less refunds. The payments are left out by row: a person can
-    move one to another bill, and only its own date says what it pays."""
+    """Charges less refunds."""
     signed = await session.scalar(
         select(func.coalesce(func.sum(signed_amount_expr(account.currency)), 0)).where(
-            Transaction.account_id == account.id,
-            Transaction.id.not_in([c.transaction_id for c in credits]),
-            is_not_ignored(),
-            # A recurring payment the bank has not listed, as in `_payment_credits`.
-            not_(and_(
-                Transaction.source == "recurring",
-                Transaction.status == "pending",
-                Transaction.type == "credit",
-            )),
-            *where,
+            *_owing_rows(account, credits), *where,
         )
     )
     return -Decimal(str(signed)).quantize(Decimal("0.01"))
@@ -493,7 +500,43 @@ async def _owed_at_close(
         Transaction.source != "opening_balance",
     )
     recent = previous - paid(cycle.previous_close, cycle.close)
-    return recent if recent > 0 else min(ZERO, max(recent, older))
+    by_cycle = recent if recent > 0 else min(ZERO, max(recent, older))
+    # The previous bill may have been paid before it closed.
+    return min(by_cycle, await _left_after_payments(session, account, credits, payments, cycle))
+
+
+async def _left_after_payments(
+    session: AsyncSession,
+    account: Account,
+    credits: Sequence[PaymentCredit],
+    payments: Sequence[Payment],
+    cycle: _Cycle,
+) -> Decimal:
+    """What was owed from before ``cycle`` once each payment made before its
+    close paid what had been charged by its day. Money beyond that paid rows
+    the history lacks, and is not kept. Negative is this cycle's own charges
+    paid ahead."""
+    rows = await session.execute(
+        select(
+            Transaction.date,
+            Transaction.effective_date,
+            Transaction.source,
+            signed_amount_expr(account.currency),
+        ).where(*_owing_rows(account, credits), Transaction.effective_date <= cycle.due)
+    )
+    events: list[tuple[date, bool, Decimal]] = []
+    current = ZERO
+    for on, counted_on, source, signed in rows.all():
+        owed = -Decimal(str(signed))
+        events.append((on, False, owed))
+        if counted_on > cycle.previous_due and source != "opening_balance":
+            current += owed
+    events += [(p.date, True, p.amount) for p in payments if not p.pending and p.date < cycle.close]
+    outstanding = ZERO
+    # A day's charges come before its payments.
+    for _, is_payment, amount in sorted(events, key=lambda event: event[:2]):
+        outstanding += -min(amount, max(ZERO, outstanding)) if is_payment else amount
+    return (outstanding - current).quantize(Decimal("0.01"))
 
 
 def _before(previous_due: date, due: date):

@@ -520,6 +520,16 @@ async def test_a_payment_ahead_of_the_close_reduces_the_bill(card, session, conn
     assert _state(await card.current()) == ("paid", 0, 0, 0)
 
 
+async def test_connected_card_paid_before_every_close_owes_only_the_newest_bill(card, session):
+    await _connect(card, session)
+    for month in (9, 10):
+        await card.row("300", date(2026, month, 20), "debit")
+        await card.pay("300", date(2026, month, 25))
+    await card.row("1000", date(2026, 11, 20), "debit")
+    await card.pay("1000", date(2026, 12, 8))
+    assert _state(await card.current()) == ("paid", 1000, 0, 0)
+
+
 @pytest.mark.parametrize("unseen", ["purchases", "carried debt"])
 async def test_paying_debt_from_before_the_history_does_not_reduce_the_bill(card, session, unseen):
     """The opening balance holds what was owed before the synced rows."""
