@@ -503,7 +503,6 @@ async def _owed_at_close(
 class _Row(NamedTuple):
     """One of a card's rows that say what it owes."""
 
-    transaction_id: uuid.UUID
     day: date
     #: The due date of the bill it is on.
     due: date
@@ -525,6 +524,9 @@ class _Debt:
 #: How long after a synced history starts a payment can still be for the bill
 #: that closed before it: one cycle.
 _UNSEEN_BILL_DAYS = timedelta(days=31)
+#: How long past due a charge still waits for its own payment before an opening
+#: credit covers it: longer than a late payment takes, shorter than a cycle.
+_LATE_PAYMENT_DAYS = timedelta(days=10)
 
 
 class CardHistory:
@@ -534,7 +536,7 @@ class CardHistory:
     def __init__(self) -> None:
         self._rows: dict[uuid.UUID, list[_Row]] = {}
         self._payments: dict[uuid.UUID, list[Payment]] = {}
-        self._read: dict[tuple, tuple[dict, dict]] = {}
+        self._read: dict[tuple, tuple[dict, dict, Decimal]] = {}
 
     async def load(self, session: AsyncSession, cards: Iterable[Account]) -> None:
         missing = {card.id: card for card in cards if card.id not in self._rows}
@@ -556,7 +558,7 @@ class CardHistory:
         for card_id, tx_id, day, due, source, signed in rows.all():
             if tx_id not in paying:
                 self._rows[card_id].append(
-                    _Row(tx_id, day, due, source == "opening_balance", -Decimal(str(signed)))
+                    _Row(day, due, source == "opening_balance", -Decimal(str(signed)))
                 )
 
     def payments(self, card: Account, paid_by: Optional[date] = None) -> list[Payment]:
@@ -586,7 +588,8 @@ class CardHistory:
         on whichever card, and money beyond that paid rows the history lacks.
         The synthetic opening balance, when a debt, is the bill that closed
         before the history: it takes payments first for one cycle and is never
-        carried. A credit one pays nothing.
+        carried. A credit one stands for payments the bank didn't list: it
+        covers what is `_LATE_PAYMENT_DAYS` past due when a payment arrives.
 
         A payment the bank didn't list leaves a bill unpaid here, so what is
         carried is never more than the line's whole ledger, opening balance
@@ -597,7 +600,7 @@ class CardHistory:
         key = (tuple(member.id for member in line), previous_due, close, paid_by)
         if key not in self._read:
             self._read[key] = self._pay_in_order(line, previous_due, close, paid_by)
-        unpaid, refunds = self._read[key]
+        unpaid, refunds, ledger = self._read[key]
         since = min(app_today(), due) - timedelta(days=RECENT_BILL_DAYS)
         older = [d for d in unpaid[card.id] if since <= d.due <= previous_due]
         current = sum(
@@ -606,13 +609,17 @@ class CardHistory:
         )
         current_unpaid = sum((d.left for d in unpaid[card.id] if previous_due < d.due <= due), ZERO)
         owed = sum((d.left for d in older), ZERO) - current + current_unpaid - refunds.get(card.id, ZERO)
+        # Paid ahead is only what the whole ledger also has: a payment can be
+        # for debt from before the history, which the charges here don't list.
+        owed = max(owed, min(ZERO, ledger))
         return owed.quantize(Decimal("0.01")), max((d.due for d in older), default=None)
 
     def _pay_in_order(
         self, line: Sequence[Account], previous_due: date, close: date, paid_by: Optional[date]
-    ) -> tuple[dict[uuid.UUID, list[_Debt]], dict[uuid.UUID, Decimal]]:
+    ) -> tuple[dict[uuid.UUID, list[_Debt]], dict[uuid.UUID, Decimal], Decimal]:
         """What of each card's charges the payments made before ``close`` left
-        unpaid, and the refunds that had nothing to take off."""
+        unpaid, the refunds that had nothing to take off, and what the line's
+        whole ledger says was owed before the bill."""
         rows = [(member.id, row) for member in line for row in self._rows[member.id]]
         payments = [
             p for member in line for p in self.payments(member, paid_by) if p.date < close
@@ -621,6 +628,8 @@ class CardHistory:
         ledger = sum(
             (row.owed for _, row in rows if row.opening or row.due <= previous_due), ZERO
         ) - sum((p.amount for p in payments), ZERO)
+        #: An opening credit: payments the bank did not list.
+        unlisted = sum((-row.owed for _, row in rows if row.opening and row.owed < 0), ZERO)
         #: Due on the last day a payment can be for them.
         openings = [
             _Debt(row.day + _UNSEEN_BILL_DAYS, row.day, 0, row.owed)
@@ -652,6 +661,14 @@ class CardHistory:
 
         for order, ((day, _, due), card_id, amount) in enumerate(events):
             if card_id is None:
+                late = sum(
+                    (d.left for heap in unpaid.values() for d in heap if d.due + _LATE_PAYMENT_DAYS < day),
+                    ZERO,
+                )
+                # The oldest first, so only the late ones are reached.
+                covered = min(unlisted, late)
+                pay(covered, list(unpaid))
+                unlisted -= covered
                 for opening in openings:
                     if day <= opening.due:
                         part = min(amount, opening.left)
@@ -675,7 +692,7 @@ class CardHistory:
             (d.left for heap in unpaid.values() for d in heap if d.due <= previous_due), ZERO
         )
         pay(owed_before - max(ZERO, ledger), list(unpaid))
-        return unpaid, refunds
+        return unpaid, refunds, ledger
 
 
 def _before(previous_due: date, due: date):

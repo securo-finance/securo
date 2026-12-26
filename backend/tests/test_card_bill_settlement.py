@@ -549,16 +549,76 @@ async def test_a_new_connection_pays_the_unseen_bill_before_the_open_one(card, s
     assert (_state(current), current["total_amount"]) == (("open", 0, 0, 300), 300)
 
 
-async def test_a_payment_the_bank_never_listed_is_not_owed_again(card, session):
-    """October's bill has no payment here, and the opening credit says the bank got it."""
+@pytest.mark.parametrize(("paid_on", "paid"), [(date(2026, 12, 8), 300), (date(2026, 11, 30), 0)])
+async def test_a_payment_the_bank_never_listed_is_not_owed_again(card, session, paid_on, paid):
+    """October's bill has no payment here, and the opening credit says the bank
+    got it. The next one can be paid after the close or before it."""
     await _connect(card, session)
     await card.row("300", date(2026, 9, 1), source="opening_balance")
     await card.row("300", date(2026, 9, 20), "debit")
     await card.pay("300", date(2026, 10, 8))
     await card.row("300", date(2026, 10, 20), "debit")
     await card.row("300", date(2026, 11, 20), "debit")
-    await card.pay("300", date(2026, 12, 8))
-    assert _state(await card.current()) == ("paid", 300, 0, 0)
+    await card.pay("300", paid_on)
+    assert _state(await card.current()) == ("paid", paid, 0, 0)
+
+
+async def _connect_closing_on_the_20th(card, session, today) -> None:
+    """Due on the 28th, read on November 26."""
+    card.account.statement_close_day, card.account.payment_due_day = 20, 28
+    today["today"] = date(2026, 11, 26)
+    await _connect(card, session)
+
+
+async def test_paying_down_old_debt_never_pays_the_new_purchases(card, session, today):
+    """3000 from before the history, 300 bought and 700 paid every month."""
+    await _connect_closing_on_the_20th(card, session, today)
+    await card.row("3000", date(2026, 7, 31), "debit", source="opening_balance")
+    for month in (8, 9, 10, 11):
+        await card.row("300", date(2026, month, 5), "debit")
+        await card.pay("700", date(2026, month, 10))
+    assert _state(await card.current()) == ("open", 0, 0, 300)
+
+
+async def test_old_debt_paid_long_after_the_history_starts_pays_no_new_purchase(card, session, today):
+    await _connect_closing_on_the_20th(card, session, today)
+    await card.row("900", date(2026, 8, 14), "debit", source="opening_balance")
+    await card.row("10", date(2026, 8, 15), "debit")
+    await card.pay("10", date(2026, 8, 24))
+    await card.row("200", date(2026, 10, 23), "debit")
+    await card.pay("900", date(2026, 10, 27))
+    await card.row("100", date(2026, 11, 5), "debit")
+    assert _state(await card.current()) == ("open", 0, 0, 300)
+
+
+@pytest.mark.parametrize("refunded_on", [date(2026, 10, 15), date(2026, 10, 25)])
+async def test_a_refund_on_a_synced_card_takes_its_part_of_the_older_bill(card, session, refunded_on):
+    """Listed before or after the purchase, 100 back leaves 200 of 300 to pay."""
+    await _connect(card, session)
+    await card.row("900", date(2026, 1, 5), "debit", source="opening_balance")
+    await card.row("100", refunded_on)
+    await card.row("300", date(2026, 10, 20), "debit")
+    await card.pay("200", date(2026, 11, 11))
+    await card.row("1000", date(2026, 11, 20), "debit")
+    await card.pay("1000", date(2026, 12, 8))
+    assert _state(await card.current()) == ("paid", 1000, 0, 0)
+
+
+async def test_an_ignored_purchase_of_a_synced_card_owes_nothing(card, session):
+    await _connect(card, session)
+    await card.row("300", date(2026, 10, 20), "debit", is_ignored=True)
+    await card.row("1000", date(2026, 11, 20), "debit")
+    await card.pay("1000", date(2026, 12, 8))
+    assert _state(await card.current()) == ("paid", 1000, 0, 0)
+
+
+async def test_a_purchase_paid_the_day_it_was_made_is_paid(card, session):
+    await _connect(card, session)
+    await card.row("300", date(2026, 10, 20), "debit")
+    await card.pay("300", date(2026, 10, 20))
+    await card.row("1000", date(2026, 11, 20), "debit")
+    await card.pay("1000", date(2026, 12, 8))
+    assert _state(await card.current()) == ("paid", 1000, 0, 0)
 
 
 async def test_a_payment_older_than_the_page_loads_is_not_a_refund(card, session):

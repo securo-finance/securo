@@ -1107,10 +1107,13 @@ async def _card_bills(
     for card_id, state in states.items():
         if card_id not in billed_ever and state.ahead[state.card.currency.upper()] > 0:
             state.ahead[state.card.currency.upper()] = await _spend_planned(state, start)
-    for state in states.values():
-        for bill in state.bills:
-            if bill.paid is not None and (bill.from_rows or len(states) > 1):
-                bill.paid += _take_ahead(own_first(state), bill.currency, bill.total - bill.paid)
+    # Every card's own bill comes before what it pays of another's.
+    for own in (True, False):
+        for state in states.values():
+            payers = [state] if own else list(states.values())
+            for bill in state.bills:
+                if bill.paid is not None and (bill.from_rows or len(states) > 1):
+                    bill.paid += _take_ahead(payers, bill.currency, bill.total - bill.paid)
 
     return list(states.values())
 

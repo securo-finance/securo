@@ -230,6 +230,10 @@ describe('MonthSheetDetail', () => {
     const item = within(await list('upcoming')).getByText('Card').closest('li')!
     expect(item).toHaveTextContent(`−${usd(60)}`)
     expect(item).toHaveTextContent(`${t('widgets.monthSheet.partial')} ${usd(30)}`)
+    const chart = screen.getByRole('img', { name: /^Balance day by day/ })
+    chart.getBoundingClientRect = () => ({ left: 0, width: 300 }) as DOMRect
+    fireEvent.pointerMove(chart, { clientX: 245 })
+    expect(chart).toHaveTextContent(`Card−${usd(60)}`)
   })
 
   const bill = (overrides: Partial<MonthSheetRow>) => row({
@@ -279,6 +283,19 @@ describe('MonthSheetDetail', () => {
     chart.getBoundingClientRect = () => ({ left: 0, width: 300 }) as DOMRect
     fireEvent.pointerMove(chart, { clientX: 125 })
     expect(chart).toHaveTextContent(`Nov 13${usd(770)}`)
+  })
+
+  it('names a fall by what happened that day, not by a bill of an earlier month', async () => {
+    const ahead = { date: '2026-11-20', amount: '3000.00', settled_amount: '0', remaining: '3000.00', status: 'planned' } as const
+    open(sheet({
+      income: section(), outside_items: [], outside: '0', days: [],
+      fixed: section(row({ ...ahead, kind: 'fixed', amount: '2000.00', remaining: '2000.00' })), variable: section(row(ahead)),
+      outside_ahead: [{ name: 'Old card', category: null, date: '2026-10-20', amount: '-4000.00' }],
+      opening_balance: '9500.00', balance: '9500.00', expected_balance: '500.00',
+    }))
+
+    const chart = await screen.findByRole('img', { name: /^Balance day by day/ })
+    expect(chart).toHaveTextContent(`${t('widgets.monthSheet.variable')}−${usd(5000)}`)
   })
 
   it('shows a month ahead only as what is to come', async () => {
