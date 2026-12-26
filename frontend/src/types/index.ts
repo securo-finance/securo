@@ -3576,3 +3576,56 @@ export interface AppNotificationList {
   total: number
   unread_count: number
 }
+
+/** A line of the month sheet widget. */
+export interface MonthSheetRow {
+  kind: 'income' | 'fixed' | 'card' | 'variable'
+  transaction_id: string | null
+  recurring_id: string | null
+  account_id: string | null
+  description: string
+  detail: string | null
+  date: string
+  amount: string
+  settled_amount: string
+  /** The part of a card bill's `settled_amount` that did not leave the chosen
+   * accounts in this month. */
+  paid_outside_month: string
+  remaining: string
+  status: 'settled' | 'partial' | 'waiting' | 'planned' | 'open'
+  can_settle: boolean
+  /** The currency the amounts are in when no rate brings them to the sheet's;
+   * the row is then out of every total. */
+  unconverted_currency?: string | null
+}
+
+export interface MonthSheetSection {
+  rows: MonthSheetRow[]
+  total: string
+}
+
+export interface MonthSheetOutside {
+  name: string | null
+  category: string | null
+  date: string | null
+  amount: string
+}
+
+export interface MonthSheet {
+  month: string
+  today: string
+  currency: string
+  income: MonthSheetSection
+  fixed: MonthSheetSection
+  cards: MonthSheetSection
+  variable: MonthSheetSection
+  opening_balance: string | null
+  result: string
+  outside: string
+  outside_items: MonthSheetOutside[]
+  /** Still to happen, and neither income nor spending: a loan payment. */
+  outside_ahead: MonthSheetOutside[]
+  days: { date: string; balance: string }[]
+  balance: string | null
+  expected_balance: string | null
+}

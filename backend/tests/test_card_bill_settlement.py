@@ -140,6 +140,22 @@ async def test_a_payment_listed_on_two_bills_counts_once(card):
     assert _state(await card.current()) == ("partial", 400, 0, 600)
 
 
+async def test_a_payment_listed_on_two_bills_under_two_ids_counts_once(card):
+    """A bank can list a payment on the bill before and on the bill after,
+    each time under an id of its own."""
+    await card.bill("700", date(2026, 11, 12), payments=[_listed("400.00", "2026-12-08", "p-1")])
+    await card.bill(payments=[_listed("400.00", "2026-12-08", "p-2")])
+    assert _state(await card.current()) == ("partial", 400, 0, 600)
+
+
+async def test_two_equal_payments_on_one_bill_stay_two_when_another_lists_one(card):
+    await card.bill("700", date(2026, 11, 12), payments=[_listed("400.00", "2026-12-08", "p-1")])
+    await card.bill(payments=[
+        _listed("400.00", "2026-12-08", "p-2"), _listed("400.00", "2026-12-08", "p-3"),
+    ])
+    assert _state(await card.current()) == ("partial", 800, 0, 200)
+
+
 async def test_a_payment_without_id_listed_on_two_bills_counts_once(card):
     payment = _listed("300.00", "2026-12-08", None)
     await card.bill("700", date(2026, 11, 12), payments=[payment])
@@ -504,6 +520,141 @@ async def test_a_payment_ahead_of_the_close_reduces_the_bill(card, session, conn
     assert _state(await card.current()) == ("paid", 0, 0, 0)
 
 
+async def test_connected_card_paid_before_every_close_owes_only_the_newest_bill(card, session):
+    await _connect(card, session)
+    for month in (9, 10):
+        await card.row("300", date(2026, month, 20), "debit")
+        await card.pay("300", date(2026, month, 25))
+    await card.row("1000", date(2026, 11, 20), "debit")
+    await card.pay("1000", date(2026, 12, 8))
+    assert _state(await card.current()) == ("paid", 1000, 0, 0)
+
+
+@pytest.mark.parametrize("opening", ["500", "1500"])
+async def test_an_opening_credit_of_a_synced_card_pays_no_bill(card, session, opening):
+    await _connect(card, session)
+    await card.row(opening, date(2026, 9, 1), source="opening_balance")
+    await card.row("1000", date(2026, 11, 20), "debit")
+    assert _state(await card.current()) == ("open", 0, 0, 1000)
+
+
+async def test_a_new_connection_pays_the_unseen_bill_before_the_open_one(card, session):
+    """The history starts after November's close: the 900 pays the bill before it."""
+    await _connect(card, session)
+    await card.row("900", date(2026, 11, 4), "debit", source="opening_balance")
+    await card.row("200", date(2026, 11, 5), "debit")
+    await card.pay("900", date(2026, 11, 10))
+    await card.row("100", date(2026, 11, 20), "debit")
+    current = await card.current()
+    assert (_state(current), current["total_amount"]) == (("open", 0, 0, 300), 300)
+
+
+@pytest.mark.parametrize(("paid_on", "paid"), [(date(2026, 12, 8), 300), (date(2026, 11, 30), 0)])
+async def test_a_payment_the_bank_never_listed_is_not_owed_again(card, session, paid_on, paid):
+    """October's bill has no payment here, and the opening credit says the bank
+    got it. The next one can be paid after the close or before it."""
+    await _connect(card, session)
+    await card.row("300", date(2026, 9, 1), source="opening_balance")
+    await card.row("300", date(2026, 9, 20), "debit")
+    await card.pay("300", date(2026, 10, 8))
+    await card.row("300", date(2026, 10, 20), "debit")
+    await card.row("300", date(2026, 11, 20), "debit")
+    await card.pay("300", paid_on)
+    assert _state(await card.current()) == ("paid", paid, 0, 0)
+
+
+async def _connect_closing_on_the_20th(card, session, today) -> None:
+    """Due on the 28th, read on November 26."""
+    card.account.statement_close_day, card.account.payment_due_day = 20, 28
+    today["today"] = date(2026, 11, 26)
+    await _connect(card, session)
+
+
+async def test_cards_of_different_lines_are_read_apart(card, session, client, auth_headers, today):
+    await _connect_closing_on_the_20th(card, session, today)
+    other = Account(
+        id=uuid.uuid4(), user_id=card.user_id, workspace_id=card.workspace_id, name="Other",
+        type="credit_card", balance=Decimal("0"), currency="BRL",
+        statement_close_day=20, payment_due_day=28, connection_id=card.account.connection_id,
+    )
+    session.add(other)
+    await session.commit()
+    for account_id in (card.id, other.id):
+        await card.row("100", date(2026, 11, 5), "debit", account_id=account_id)
+
+    listed = (await client.get("/api/accounts", headers=auth_headers)).json()
+
+    assert [a["current_bill"]["remaining_amount"] for a in listed] == [100, 100]
+
+
+async def test_a_payment_a_few_days_late_is_not_covered_by_an_opening_credit(card, session, today):
+    await _connect_closing_on_the_20th(card, session, today)
+    await card.row("300", date(2026, 9, 4), source="opening_balance")
+    await card.row("300", date(2026, 10, 5), "debit")
+    await card.row("300", date(2026, 11, 1), "debit")
+    await card.pay("300", date(2026, 11, 3))
+    assert _state(await card.current()) == ("open", 0, 0, 300)
+
+
+async def test_paying_down_old_debt_never_pays_the_new_purchases(card, session, today):
+    """3000 from before the history, 300 bought and 700 paid every month."""
+    await _connect_closing_on_the_20th(card, session, today)
+    await card.row("3000", date(2026, 7, 31), "debit", source="opening_balance")
+    for month in (8, 9, 10, 11):
+        await card.row("300", date(2026, month, 5), "debit")
+        await card.pay("700", date(2026, month, 10))
+    assert _state(await card.current()) == ("open", 0, 0, 300)
+
+
+async def test_old_debt_paid_long_after_the_history_starts_pays_no_new_purchase(card, session, today):
+    await _connect_closing_on_the_20th(card, session, today)
+    await card.row("900", date(2026, 8, 14), "debit", source="opening_balance")
+    await card.row("10", date(2026, 8, 15), "debit")
+    await card.pay("10", date(2026, 8, 24))
+    await card.row("200", date(2026, 10, 23), "debit")
+    await card.pay("900", date(2026, 10, 27))
+    await card.row("100", date(2026, 11, 5), "debit")
+    assert _state(await card.current()) == ("open", 0, 0, 300)
+
+
+@pytest.mark.parametrize("refunded_on", [date(2026, 10, 15), date(2026, 10, 25)])
+async def test_a_refund_on_a_synced_card_takes_its_part_of_the_older_bill(card, session, refunded_on):
+    """Listed before or after the purchase, 100 back leaves 200 of 300 to pay."""
+    await _connect(card, session)
+    await card.row("900", date(2026, 1, 5), "debit", source="opening_balance")
+    await card.row("100", refunded_on)
+    await card.row("300", date(2026, 10, 20), "debit")
+    await card.pay("200", date(2026, 11, 11))
+    await card.row("1000", date(2026, 11, 20), "debit")
+    await card.pay("1000", date(2026, 12, 8))
+    assert _state(await card.current()) == ("paid", 1000, 0, 0)
+
+
+async def test_an_ignored_purchase_of_a_synced_card_owes_nothing(card, session):
+    await _connect(card, session)
+    await card.row("300", date(2026, 10, 20), "debit", is_ignored=True)
+    await card.row("1000", date(2026, 11, 20), "debit")
+    await card.pay("1000", date(2026, 12, 8))
+    assert _state(await card.current()) == ("paid", 1000, 0, 0)
+
+
+async def test_a_purchase_paid_the_day_it_was_made_is_paid(card, session):
+    await _connect(card, session)
+    await card.row("300", date(2026, 10, 20), "debit")
+    await card.pay("300", date(2026, 10, 20))
+    await card.row("1000", date(2026, 11, 20), "debit")
+    await card.pay("1000", date(2026, 12, 8))
+    assert _state(await card.current()) == ("paid", 1000, 0, 0)
+
+
+async def test_a_payment_older_than_the_page_loads_is_not_a_refund(card, session):
+    await _connect(card, session)
+    await card.row("2400", date(2026, 1, 20), "debit", source="opening_balance")
+    await card.pay("2400", date(2026, 1, 25))
+    await card.row("1000", date(2026, 11, 20), "debit")
+    assert _state(await card.current()) == ("open", 0, 0, 1000)
+
+
 @pytest.mark.parametrize("unseen", ["purchases", "carried debt"])
 async def test_paying_debt_from_before_the_history_does_not_reduce_the_bill(card, session, unseen):
     """The opening balance holds what was owed before the synced rows."""
@@ -604,3 +755,103 @@ def test_plugin_bill_payments():
     assert Bill.model_validate(paid).to_data().payments == [
         BillPaymentData(Decimal("10"), date(2026, 12, 8), "BRL")
     ]
+
+
+# ---- A past month's cut-off (the month sheet) -------------------------------
+
+
+def _cutoff_card() -> Account:
+    return Account(
+        id=uuid.uuid4(), name="Card", type="credit_card", currency="BRL",
+        statement_close_day=3, payment_due_day=12,
+    )
+
+
+def _october_bill(account: Account, **fields) -> CreditCardBill:
+    return CreditCardBill(**{
+        "id": uuid.uuid4(), "account_id": account.id, "due_date": date(2026, 10, 12),
+        "total_amount": Decimal("90"), "currency": "BRL", **fields,
+    })
+
+
+def _credit(on, *, pending=False, confirmed_on=None) -> card_bill_status_service.PaymentCredit:
+    return card_bill_status_service.PaymentCredit(
+        transaction_id=uuid.uuid4(), currency="BRL", amount=Decimal("90"),
+        account_amount=Decimal("90"), date=on, pending=pending, confirmed_on=confirmed_on,
+    )
+
+
+def _paid_in_october(account, bill, credits) -> Decimal:
+    settlements = card_bill_status_service.settle_bills(
+        account, [bill], credits, date(2026, 11, 12), currencies={"BRL"}, paid_by=date(2026, 10, 31),
+    )
+    return settlements[bill.id].paid_amount
+
+
+@pytest.mark.parametrize(("ledger", "paid"), [(date(2026, 10, 31), Decimal("90")), (None, Decimal("0"))])
+def test_a_ledger_payment_keeps_its_date_when_the_bank_lists_it_a_day_later(ledger, paid):
+    account = _cutoff_card()
+    bill = _october_bill(account, payments=[_listed("90.00", "2026-11-01")])
+    credits = [_credit(ledger)] if ledger else []
+    assert _paid_in_october(account, bill, credits) == paid
+
+
+@pytest.mark.parametrize(("debited", "paid"), [(date(2026, 11, 2), Decimal("0")), (date(2026, 10, 31), Decimal("90"))])
+def test_a_pending_credit_counts_from_the_day_its_debit_posted(debited, paid):
+    account = _cutoff_card()
+    bill = _october_bill(account)
+    credits = [_credit(date(2026, 10, 31), confirmed_on=debited)]
+    assert _paid_in_october(account, bill, credits) == paid
+
+
+def test_a_cut_off_keeps_the_pair_the_merge_made():
+    """Two listed payments of 90 and one ledger credit: the credit is the
+    October 30 one, so the November 2 payment stays out of October."""
+    account = _cutoff_card()
+    bill = _october_bill(account, total_amount=Decimal("180"), payments=[
+        _listed("90.00", "2026-10-30", "p-1"), _listed("90.00", "2026-11-02", "p-2"),
+    ])
+    assert _paid_in_october(account, bill, [_credit(date(2026, 10, 31))]) == Decimal("90")
+
+
+def test_a_cut_off_settles_a_paid_bill_by_the_ledger_day():
+    """Listed after the next bill closed, a payment the ledger shows on October
+    31 still settles October's bill in October's sheet."""
+    account = _cutoff_card()
+    october = _october_bill(account)
+    november = CreditCardBill(
+        id=uuid.uuid4(), account_id=account.id, due_date=date(2026, 11, 12),
+        total_amount=Decimal("50"), currency="BRL", payments=[_listed("90.00", "2026-11-04")],
+    )
+    settlements = card_bill_status_service.settle_bills(
+        account, [october, november], [_credit(date(2026, 10, 31))], date(2026, 11, 12),
+        currencies={"BRL"}, paid_by=date(2026, 10, 31),
+    )
+    assert settlements[october.id].paid_amount == Decimal("90")
+
+
+async def test_a_cut_off_counts_a_payment_by_the_day_its_debit_posted(card, today):
+    """The bank lists a payment on October 31; the card's credit posts on
+    November 1, paired with the account's debit of October 31: October paid it."""
+    today["today"] = date(2026, 11, 12)
+    bill = CreditCardBill(
+        user_id=card.user_id, workspace_id=card.workspace_id, account_id=card.id,
+        due_date=date(2026, 10, 12), total_amount=Decimal("90"), currency="BRL",
+        external_id="bill-oct", payments=[_listed("90.00", "2026-10-31")],
+    )
+    card.session.add(bill)
+    checking = Account(
+        id=uuid.uuid4(), user_id=card.user_id, workspace_id=card.workspace_id, name="Checking",
+        type="checking", balance=Decimal("0"), currency="BRL",
+    )
+    card.session.add(checking)
+    await card.session.commit()
+    pair = uuid.uuid4()
+    await card.pay("90", date(2026, 11, 1), transfer_pair_id=pair)
+    await card.row("90", date(2026, 10, 31), type="debit", account_id=checking.id, transfer_pair_id=pair)
+
+    settlements = await card_bill_status_service.get_bill_settlements(
+        card.session, card.account, [bill], paid_by=date(2026, 10, 31),
+    )
+
+    assert settlements[bill.id].paid_amount == Decimal("90")

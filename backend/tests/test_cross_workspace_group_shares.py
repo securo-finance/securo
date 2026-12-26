@@ -832,3 +832,33 @@ async def test_converted_shares_count_in_cents_alike_in_every_view(
     assert rows[str(viewer_transport.id)] == pytest.approx(-2.01)
     assert stmt.expenses.totals[-1] == pytest.approx(-44.02)
     assert summary.monthly_expenses_primary == pytest.approx(44.02)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["cash", "accrual"])
+async def test_a_card_share_moves_with_the_requested_mode_in_both_totals(
+    session: AsyncSession, test_user, test_workspace, mode
+):
+    """A share of last month's card purchase billed this month counts in the
+    month the requested mode puts it, in the nominal total and the converted
+    one alike, and only once in the converted one."""
+    _group, me, friend, guest, guest_ws = await _trip_group(
+        session, test_user, test_workspace, linked_self=False
+    )
+    tx = await _record_split_expense(
+        session, guest, guest_ws, [me, friend], "60.00", "Concert"
+    )
+    this_month = date.today().replace(day=1)
+    last_month = (this_month - timedelta(days=1)).replace(day=1)
+    tx.date = last_month + timedelta(days=20)
+    tx.effective_date = this_month
+    await session.commit()
+
+    billed_in = this_month if mode == "accrual" else last_month
+    for month in (last_month, this_month):
+        summary = await dashboard_service.get_summary(
+            session, test_workspace.id, test_user.id, month=month, accounting_mode=mode,
+        )
+        expected = 30.0 if month == billed_in else 0.0
+        assert summary.monthly_expenses == pytest.approx(expected), month
+        assert summary.monthly_expenses_primary == pytest.approx(expected), month
