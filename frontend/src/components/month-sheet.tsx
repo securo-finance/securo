@@ -41,6 +41,9 @@ const STATUS_ICONS = {
 }
 
 const ROWS_SHOWN = 10
+// Days a chart label needs between itself and the closing balance's, at the end.
+const RISE_ROOM = 8
+const FALL_ROOM = 4
 
 /** One line of the month, with its amount signed by what it does to the balance. */
 interface Movement {
@@ -266,8 +269,9 @@ function BalanceLine({ sheet, movements, money }: { sheet: MonthSheet; movements
   }
   const signed = (value: number) => `${value > 0 ? '+' : '−'}${money(Math.abs(value))}`
   const notes = [
-    ...(change(rise) > 0 && matters(rise) ? [{ day: rise, from: rise, to: Math.min(length, rise + 3), end: false }] : []),
-    ...(change(fall) < 0 && matters(fall) && fall > 4 && Math.abs(fall - rise) > 5
+    // The rise is named to the right of its day, the fall to the left.
+    ...(change(rise) > 0 && matters(rise) && rise <= length - RISE_ROOM ? [{ day: rise, from: rise, to: Math.min(length, rise + 3), end: false }] : []),
+    ...(change(fall) < 0 && matters(fall) && fall > 4 && fall <= length - FALL_ROOM && Math.abs(fall - rise) > 5
       ? [{ day: fall, from: fall - 4, to: fall - 1, end: true }] : []),
   ]
 
@@ -320,8 +324,9 @@ function BalanceLine({ sheet, movements, money }: { sheet: MonthSheet; movements
                 <strong className={strong}>{signed(change(day))}</strong>
               </div>
             ))}
-            {running && today <= length - 8 && (
-              <div className={cn(label, '-translate-y-full ps-2.5')} style={{ left: `${nowX}%`, top: `calc(${y(Math.max(Number(sheet.balance), ...levels.slice(today + 1, today + 6)))}% - 8px)` }}>
+            {running && today <= length - RISE_ROOM && (
+              // A narrow chart has no room for it beside the closing balance late in the month.
+              <div className={cn(label, '-translate-y-full ps-2.5', today > length / 2 && 'hidden @2xl:block')} style={{ left: `${nowX}%`, top: `calc(${y(Math.max(Number(sheet.balance), ...levels.slice(today + 1, today + 6)))}% - 8px)` }}>
                 {t('widgets.monthSheet.today')}
                 <strong className={strong}>{money(sheet.balance!)}</strong>
               </div>

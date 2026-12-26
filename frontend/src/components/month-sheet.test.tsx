@@ -113,6 +113,41 @@ describe('MonthSheetDetail', () => {
     expect(chart).toHaveTextContent(`Nov 20${usd(810)}`)
   })
 
+  // November has 30 days; the closing balance is labelled at its right end.
+  it.each([
+    ['income', 'mid-month', 15, true],
+    ['income', 'with just enough room', 22, true],
+    ['income', 'a day too late', 23, false],
+    ['income', 'on the last day', 30, false],
+    ['variable', 'with just enough room', 26, true],
+    ['variable', 'a day too late', 27, false],
+    ['variable', 'on the last day', 30, false],
+  ] as const)('names a big %s day %s only if it clears the closing balance', async (group, _, day, named) => {
+    const amount = group === 'income' ? 4000 : -4000
+    open(sheet({
+      income: section(), fixed: section(), variable: section(), outside_items: [], outside: '0', days: [],
+      [group]: section(row({
+        kind: group, date: `2026-11-${day}`, amount: '4000.00', settled_amount: '0', remaining: '4000.00', status: 'planned',
+      })),
+      opening_balance: '5000.00', balance: '5000.00', expected_balance: String(5000 + amount),
+    }))
+
+    const chart = await screen.findByRole('img', { name: /^Balance day by day/ })
+    const name = within(chart).queryByText(t(`widgets.monthSheet.${group}`), { exact: false })
+    expect(name !== null).toBe(named)
+  })
+
+  // jsdom does not lay out: the class is what keeps it off a narrow chart.
+  it.each([
+    [15, false],
+    [16, true],
+  ])('leaves today unnamed on a narrow chart late in the month: day %i', async (day, hidden) => {
+    open(sheet({ today: `2026-11-${day}` }))
+
+    const chart = await screen.findByRole('img', { name: /^Balance day by day/ })
+    expect(within(chart).getByText(t('widgets.monthSheet.today')).classList.contains('hidden')).toBe(hidden)
+  })
+
   it('keeps what never happened in a past month in sight', async () => {
     open(sheet({
       month: '2026-10-01', expected_balance: null, fixed: section(),
