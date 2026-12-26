@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.account import Account
 from app.models.account_card import AccountCard
+from app.models.account_connection_link import AccountConnectionLink
 from app.models.account_reserved_balance import AccountReservedBalance
 from app.models.asset import Asset
 from app.models.bank_connection import BankConnection
@@ -8657,6 +8658,170 @@ async def test_sync_connection_does_not_recreate_closed_accounts(
     assert len(rows) == 1, "sync must not create a duplicate active row"
     assert rows[0].is_closed is True
     assert rows[0].balance == Decimal("500"), "closed accounts must not be touched by sync"
+
+
+@pytest.mark.asyncio
+async def test_reopening_connected_card_recovers_missed_history(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """A migrated closed feed can carry the connection's newer checkpoint."""
+    from app.core.app_clock import app_today
+    from app.services.account_service import close_account, reopen_account
+    from app.models.plugin_connection import PluginConnection
+    from app.plugins.connections import _since
+
+    conn = await _make_connection(session, test_user.id, "Cards Bank")
+    conn.last_sync_at = None
+    await session.commit()
+    conn_id, workspace_id, user_id = conn.id, test_workspace.id, test_user.id
+    provider = AsyncMock()
+    provider.refresh_credentials = AsyncMock(return_value={"token": "t"})
+    provider.get_accounts = AsyncMock(return_value=[
+        AccountData(
+            external_id=external_id, name="Card", type="credit_card",
+            balance=Decimal("0"), currency="BRL", masked_number="1234",
+        )
+        for external_id in ("card-a", "card-b")
+    ] + [
+        AccountData(
+            external_id="checking", name="Checking", type="checking",
+            balance=Decimal("0"), currency="BRL",
+        ),
+    ])
+    provider.get_bills = AsyncMock(return_value=[])
+    provider.get_holdings = AsyncMock(return_value=[])
+    old_purchase = TransactionData(
+        external_id="old-purchase", description="Purchase",
+        amount=Decimal("50"), date=app_today() - timedelta(days=125),
+        type="debit", currency="BRL",
+    )
+    missed_payment = TransactionData(
+        external_id="missed-payment", description="Bill payment",
+        amount=Decimal("50"), date=app_today() - timedelta(days=100),
+        type="credit", currency="BRL", card_credit_kind="payment",
+    )
+    bank_payment = TransactionData(
+        external_id="bank-payment", description="Bill payment",
+        amount=missed_payment.amount, date=missed_payment.date,
+        type="debit", currency="BRL",
+    )
+    history = [old_purchase]
+
+    async def get_transactions(credentials, external_id, since=None, payee_source="auto"):
+        if external_id == "card-a":
+            # Model the initial import before closure. When the missed payment
+            # appears, a default history pull only covers the latest 90 days.
+            if since is None and len(history) == 1:
+                return list(history)
+            start = since if since is not None else app_today() - timedelta(days=90)
+            return [txn for txn in history if txn.date >= start]
+        if external_id == "checking" and since is None:
+            return [bank_payment]
+        return []
+
+    provider.get_transactions = AsyncMock(side_effect=get_transactions)
+
+    async def checkpoints():
+        links = (await session.scalars(
+            select(AccountConnectionLink)
+            .where(AccountConnectionLink.connection_id == conn_id)
+            .execution_options(populate_existing=True)
+        )).all()
+        return {link.external_id: link.last_synced_at for link in links}
+
+    # Use real transfer detection; only the unrelated external FX write is mocked.
+    with patch("app.services.connection_service.get_provider", return_value=provider), \
+         patch("app.services.connection_service.stamp_primary_amount", new_callable=AsyncMock):
+        await sync_connection(session, conn_id, workspace_id, user_id)
+        assert all(call.args[2] is None for call in provider.get_transactions.await_args_list)
+        card = await session.scalar(select(Account).where(
+            Account.connection_id == conn_id, Account.external_id == "card-a"
+        ))
+        assert card is not None
+        card_id = card.id
+        await close_account(session, card_id, workspace_id)
+        closure = datetime.now(timezone.utc) - timedelta(days=120)
+        await session.execute(
+            update(Account).where(Account.id == card_id).values(closed_at=closure)
+        )
+        await session.commit()
+        expected_since = closure.date() - timedelta(days=14)
+        history.append(missed_payment)
+        provider.get_transactions.reset_mock()
+        await sync_connection(session, conn_id, workspace_id, user_id)
+        assert all(call.args[1] != "card-a" for call in provider.get_transactions.await_args_list)
+
+        # Migration 168 seeded closed links with the connection's timestamp,
+        # which can be newer than every missed transaction.
+        await session.execute(
+            update(AccountConnectionLink)
+            .where(AccountConnectionLink.account_id == card_id)
+            .values(last_synced_at=datetime.now(timezone.utc))
+        )
+        await session.commit()
+        before_reopen = await checkpoints()
+        assert before_reopen["card-a"] is not None
+        plugin = PluginConnection(bank_connection_id=conn_id, workspace_id=workspace_id)
+        assert await _since(session, plugin) is not None
+
+        reopened = await reopen_account(session, card_id, workspace_id)
+        assert reopened is not None
+        assert not reopened.is_closed
+        after_reopen = await checkpoints()
+        assert after_reopen["card-a"] is not None
+        assert after_reopen["card-a"].replace(tzinfo=timezone.utc) == closure
+        assert after_reopen["card-b"] == before_reopen["card-b"]
+        assert after_reopen["checking"] == before_reopen["checking"]
+        # Plugin history is fetched before the core pipeline, so its next call
+        # must request the wider window, too.
+        assert await _since(session, plugin) == expected_since.isoformat()
+
+        # A feed truncated by the provider must not advance its checkpoint.
+        provider.truncated_account_ids = {"card-a"}
+        provider.get_transactions.reset_mock()
+        await sync_connection(session, conn_id, workspace_id, user_id)
+        calls = {
+            call.args[1]: call.args[2]
+            for call in provider.get_transactions.await_args_list
+        }
+        assert calls["card-a"] == expected_since
+        assert calls["card-b"] is not None
+        assert (await checkpoints())["card-a"] == after_reopen["card-a"]
+
+        provider.truncated_account_ids = set()
+        provider.get_transactions.reset_mock()
+        await sync_connection(session, conn_id, workspace_id, user_id)
+        calls = {
+            call.args[1]: call.args[2]
+            for call in provider.get_transactions.await_args_list
+        }
+        assert calls["card-a"] == expected_since
+        completed_checkpoint = (await checkpoints())["card-a"]
+        assert completed_checkpoint is not None
+        assert completed_checkpoint.replace(tzinfo=timezone.utc) > closure
+        assert await _since(session, plugin) != expected_since.isoformat()
+
+        provider.get_transactions.reset_mock()
+        await sync_connection(session, conn_id, workspace_id, user_id)
+        assert all(call.args[2] is not None for call in provider.get_transactions.await_args_list)
+
+    imported = (await session.scalars(
+        select(Transaction.external_id).where(
+            Transaction.account_id == card_id, Transaction.source == "sync"
+        )
+    )).all()
+    assert len(imported) == 2
+    assert set(imported) == {"missed-payment", "old-purchase"}
+    cards = (await session.scalars(select(Account).where(
+        Account.connection_id == conn_id, Account.type == "credit_card"
+    ))).all()
+    assert len(cards) == 2 and all(not account.is_closed for account in cards)
+    payments = (await session.scalars(select(Transaction).where(
+        Transaction.external_id.in_(["missed-payment", "bank-payment"])
+    ))).all()
+    assert len(payments) == 2
+    assert payments[0].transfer_pair_id is not None
+    assert payments[0].transfer_pair_id == payments[1].transfer_pair_id
 
 
 # ---------------------------------------------------------------------------

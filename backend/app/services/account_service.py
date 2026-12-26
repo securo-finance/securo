@@ -16,6 +16,7 @@ from sqlalchemy import (
     update,
 )
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import contains_eager
 
 from app.core import row_security
@@ -95,6 +96,10 @@ LOAN_TERM_FIELDS = (
 )
 
 logger = logging.getLogger(__name__)
+
+
+class AccountConnectionBusyError(Exception):
+    """The account or one of its connections is locked by another operation."""
 
 
 def _loan_term_value(field: str, value):
@@ -885,8 +890,11 @@ async def get_credit_card_bills(
     return reads
 
 
-async def get_account(session: AsyncSession, account_id: uuid.UUID, workspace_id: uuid.UUID) -> Optional[Account]:
-    result = await session.execute(
+async def get_account(
+    session: AsyncSession, account_id: uuid.UUID, workspace_id: uuid.UUID,
+    *, for_update_nowait: bool = False,
+) -> Optional[Account]:
+    statement = (
         select(Account)
         .outerjoin(BankConnection)
         .options(contains_eager(Account.connection))
@@ -898,6 +906,11 @@ async def get_account(session: AsyncSession, account_id: uuid.UUID, workspace_id
             ),
         )
     )
+    if for_update_nowait:
+        statement = statement.with_for_update(of=Account, nowait=True).execution_options(
+            populate_existing=True
+        )
+    result = await session.execute(statement)
     return result.scalar_one_or_none()
 
 
@@ -1498,6 +1511,47 @@ async def delete_account(session: AsyncSession, account_id: uuid.UUID, workspace
     return True
 
 
+async def _get_account_for_reopen(
+    session: AsyncSession, account_id: uuid.UUID, workspace_id: uuid.UUID,
+) -> Optional[Account]:
+    """Lock the account's feeds for reopening without waiting for a sync."""
+    account = await get_account(session, account_id, workspace_id)
+    if account is None:
+        return None
+
+    # Sync and link resolution take the connection, link and account locks
+    # in that order. Take them before reading the account state again, so an
+    # in-flight sync cannot overwrite the history checkpoint reset on reopen.
+    # A sync can hold these locks while waiting for the bank; return busy
+    # instead of keeping the user's request waiting for that network call.
+    links = select(AccountConnectionLink.connection_id).where(
+        AccountConnectionLink.workspace_id == workspace_id,
+        AccountConnectionLink.account_id == account_id,
+    )
+    await session.execute(
+        select(BankConnection.id)
+        .where(
+            BankConnection.workspace_id == workspace_id,
+            or_(
+                BankConnection.id == account.connection_id,
+                BankConnection.id.in_(links),
+            ),
+        )
+        .order_by(BankConnection.id)
+        .with_for_update(nowait=True)
+    )
+    await session.execute(
+        select(AccountConnectionLink.id)
+        .where(
+            AccountConnectionLink.workspace_id == workspace_id,
+            AccountConnectionLink.account_id == account_id,
+        )
+        .order_by(AccountConnectionLink.id)
+        .with_for_update(nowait=True)
+    )
+    return await get_account(session, account_id, workspace_id, for_update_nowait=True)
+
+
 async def close_account(
     session: AsyncSession, account_id: uuid.UUID, workspace_id: uuid.UUID
 ) -> Optional[Account]:
@@ -1525,14 +1579,38 @@ async def close_account(
 async def reopen_account(
     session: AsyncSession, account_id: uuid.UUID, workspace_id: uuid.UUID
 ) -> Optional[Account]:
-    account = await get_account(session, account_id, workspace_id)
+    try:
+        account = await _get_account_for_reopen(session, account_id, workspace_id)
+    except DBAPIError as exc:
+        # PostgreSQL lock_not_available (NOWAIT). Other database failures
+        # keep their normal error handling.
+        if getattr(exc.orig, "sqlstate", None) != "55P03":
+            raise
+        await session.rollback()
+        raise AccountConnectionBusyError("The connection is busy; try again in a moment") from exc
     if not account:
         return None
     if not account.is_closed:
         raise ValueError("Account is not closed")
 
+    closed_at = account.closed_at
     account.is_closed = False
     account.closed_at = None
+    # In particular, migration 168 seeded even closed feeds from the
+    # connection's last sync rather than their last transaction fetch.
+    # Rewind only a checkpoint newer than the closure. An older or null
+    # checkpoint may already represent unfinished history. Keep the known
+    # date when possible: some providers' initial history window is shorter
+    # than the period the account was closed.
+    checkpoint = update(AccountConnectionLink).where(
+        AccountConnectionLink.workspace_id == workspace_id,
+        AccountConnectionLink.account_id == account_id,
+        AccountConnectionLink.status == "active",
+        AccountConnectionLink.is_primary_feed.is_(True),
+    )
+    if closed_at is not None:
+        checkpoint = checkpoint.where(AccountConnectionLink.last_synced_at > closed_at)
+    await session.execute(checkpoint.values(last_synced_at=closed_at))
 
     await session.commit()
     await session.refresh(account)
