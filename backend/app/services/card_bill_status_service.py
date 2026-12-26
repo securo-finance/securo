@@ -256,6 +256,12 @@ def _closed_on(bill: CreditCardBill, close_day: Optional[int]) -> Optional[date]
     return reported
 
 
+def _made_by(credit: PaymentCredit, today: date) -> bool:
+    """Whether the money left by ``today``: a card can date its side after the
+    debit that paid it."""
+    return min(credit.date, credit.confirmed_on or credit.date) <= today
+
+
 def _in_account_currency(credits: Iterable[PaymentCredit]) -> list[Payment]:
     return [
         Payment(c.account_amount, c.date, c.pending, c.confirmed_on)
@@ -551,7 +557,7 @@ class CardHistory:
         for card_id in missing:
             self._rows[card_id] = []
             self._payments[card_id] = _in_account_currency(
-                c for c in credits[card_id] if c.date <= today
+                c for c in credits[card_id] if _made_by(c, today)
             )
         rows = await session.execute(
             select(
@@ -739,9 +745,10 @@ async def get_credit_for_month(
         )
         paid = sum((p.amount for p in history.payments(account, paid_by) if p.date >= (close or start)), ZERO)
         return paid - older, close, older_due
-    credits = await _payment_credits(session, {account.id: account}, date.min)
+    credits = await _payment_credits(session, {account.id: account}, date.min, date.max)
+    today = app_today()
     payments = [
-        p for p in _in_account_currency(credits[account.id])
+        p for p in _in_account_currency(c for c in credits[account.id] if _made_by(c, today))
         if not p.pending and (paid_by is None or _cash_on(p) <= paid_by)
     ]
     older = await _owed(session, account, credits[account.id], _before(start - day, end - day))

@@ -104,29 +104,36 @@ async def get_month_sheet(
 
     history = CardHistory()
 
-    async def build(of: date) -> tuple[MonthSheet, "_Owed"]:
-        return await _movements(session, workspace_id, user_id, of, account_ids, currency, history)
+    async def build(
+        of: date, unpaid: Optional["_Owed"] = None
+    ) -> tuple[MonthSheet, "_Owed", "_Owed"]:
+        return await _movements(
+            session, workspace_id, user_id, of, account_ids, currency, history, unpaid
+        )
 
     async def cash(on: date) -> Decimal:
         return await _cash_balance(session, workspace_id, on, account_ids, currency)
 
     if start > this_month:
-        sheet, _ = await build(start)
-        sheet.result = _net(sheet, lambda row: row.amount - row.paid_outside_month)
-        if start > this_month + _FURTHEST_BALANCE:
-            return sheet
-        # A month ahead opens with what the months before it should leave.
-        opening = await cash(today)
+        near = start <= this_month + _FURTHEST_BALANCE
+        # A month ahead opens with what the months before it should leave. The
+        # bills they left unpaid are out of it, and a later payment is theirs.
+        opening = await cash(today) if near else ZERO
+        unpaid: Optional[_Owed] = None
         step = this_month
-        while step < start:
-            before, _ = await build(step)
+        while near and step < start:
+            before, _, unpaid = await build(step, unpaid)
             opening += _still_to_move(before)
             step = _next_month(step)
+        sheet, _, _ = await build(start, unpaid)
+        sheet.result = _net(sheet, lambda row: row.amount - row.paid_outside_month)
+        if not near:
+            return sheet
         sheet.opening_balance = opening
         sheet.expected_balance = opening + _still_to_move(sheet)
         return sheet
 
-    sheet, paid = await build(start)
+    sheet, paid, _ = await build(start)
     sheet.opening_balance = await cash(start - timedelta(days=1))
     until = min(today, _next_month(start) - timedelta(days=1))
     sheet.balance = await cash(until)
@@ -279,9 +286,11 @@ async def _movements(
     account_ids: Optional[list[uuid.UUID]],
     currency: str,
     history: CardHistory,
-) -> tuple[MonthSheet, "_Owed"]:
-    """The month's four sections, without the balances around them, and what of
-    each credit line's bills was paid in the month."""
+    unpaid: Optional["_Owed"],
+) -> tuple[MonthSheet, "_Owed", "_Owed"]:
+    """The month's four sections, without the balances around them, what of
+    each credit line's bills was paid in the month, and what of them no payment
+    covers yet. ``unpaid`` is that last part of the month before."""
     end = _next_month(start)
     everyone = list(await session.scalars(select(Account).where(Account.workspace_id == workspace_id)))
     accounts = [account for account in everyone if account_ids is None or account.id in account_ids]
@@ -374,7 +383,7 @@ async def _movements(
     paid = _Owed(line_of)
     # What each card's bill on the sheet still owes: a payment to the card
     # counts there, and only what it pays beyond that moves the forecast.
-    owed = _Owed(line_of)
+    owed = unpaid or _Owed(line_of)
     for row in bills:
         # A bill no rate converts is out of the totals, so it takes no payment.
         if not row.unconverted_currency:
@@ -411,7 +420,7 @@ async def _movements(
         outside_items=reimbursed,
         outside_ahead=sorted(outside + outside_planned, key=lambda item: (item.date or start, item.name or "")),
     )
-    return sheet, paid
+    return sheet, paid, owed
 
 
 async def _pending_in_balance(

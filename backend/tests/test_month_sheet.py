@@ -1426,6 +1426,37 @@ async def test_a_payment_dated_ahead_clears_no_older_debt_yet(
     assert (await sheet()).expected_balance == Decimal("100.00")
 
 
+@pytest.mark.parametrize("synced", [False, True])
+@pytest.mark.parametrize(("debited", "credited", "filed"), [
+    # Already out of the checking account; the card dates its side later.
+    (date(2026, 11, 20), date(2026, 11, 23), date(2026, 12, 28)),
+    # Filed by hand with the bill it pays.
+    (date(2026, 11, 25), date(2026, 11, 25), date(2026, 10, 28)),
+    # Paid only next month, which opens with the debt already out.
+    (date(2026, 12, 2), date(2026, 12, 2), date(2026, 12, 28)),
+])
+async def test_the_payment_of_an_older_bill_leaves_the_accounts_once(
+    add, checking, tx, sheet, monkeypatch, synced, debited, credited, filed
+):
+    """October's 300 and November's 100, read on November 22."""
+    card = await add(
+        Account, name="Card", type="credit_card", balance=Decimal("0"), currency="BRL",
+        statement_close_day=20, payment_due_day=28, connection_id=await _connection(add) if synced else None,
+    )
+    await tx(card, date(2026, 10, 5), "300.00", effective_date=date(2026, 10, 28))
+    await tx(card, date(2026, 11, 5), "100.00", effective_date=date(2026, 11, 28))
+    pair = {"transfer_pair_id": uuid.uuid4()}
+    await tx(checking, debited, "300.00", description="Card payment", **pair)
+    await tx(
+        card, credited, "300.00", "credit", description="Payment", card_credit_kind="payment",
+        effective_date=filed, **pair,
+    )
+    _set_today(monkeypatch, date(2026, 11, 22))
+
+    assert (await sheet()).expected_balance == Decimal("100.00")
+    assert (await sheet(DECEMBER)).expected_balance == Decimal("100.00")
+
+
 async def test_a_synced_shared_line_paid_before_the_close_owes_nothing(add, checking, tx, sheet, monkeypatch):
     """Two cards buy 100 each on the 5th; 200 is paid on the first on the 10th."""
     connection = await _connection(add)
