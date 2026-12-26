@@ -260,9 +260,8 @@ with the expected return worked out by hand:
 
 ## Known limitations
 
-- **Dividends are not counted** (see below). On the ex-date the price drop
-  shows as a loss and the cash paid out never appears, so dividend payers
-  look worse than they did.
+- **Dividends count only when recorded** on the holding or linked to their
+  credit (ADR 0100). One nobody recorded still shows as a loss on its ex-date.
 - **Splits** recorded as a `split` transaction change the shares held
   without moving money. Older ledgers that recorded the new shares as a buy
   at price 0 give the same result, as tested above.
@@ -312,13 +311,15 @@ with the expected return worked out by hand:
   shadow go negative would keep the spans equal; it is not done here.
 - **Benchmark fairness.** The Ibovespa is a total-return index (dividends
   reinvested), and the Índice DI compounds all of its income, so comparing
-  either with a price-only portfolio is unfair to the portfolio until
-  dividends land. `^GSPC` is price-only. For a portfolio of FIIs paying
+  either with a portfolio whose payouts are not recorded is unfair to the
+  portfolio. `^GSPC` is price-only. For a portfolio of FIIs paying
   about 0.7–1% a month, the gap is roughly 8–12 points a year.
 
 ## Future work: dividends and other income
 
-Not part of this change. Recorded here because it shapes the data model.
+Payouts are now recorded in a table of their own (ADR 0094) and counted as
+the model below says (ADR 0100). Expected income and reinvestment are still
+ideas. The rest of this section is the original note.
 
 ### The model
 

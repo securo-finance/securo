@@ -2501,8 +2501,8 @@
     "colInvested": "投資額",
     "colProceeds": "売却額",
     "colResult": "損益",
-    "soldRealized": "実現",
-    "soldTotalsTitle": "平均原価での実現損益。通貨ごとに換算せず合算",
+    "payouts": "配当・利息など",
+    "soldTotalsTitle": "平均原価での実現損益に、支払われたインカム（税引前）を加えたもの。通貨ごとに換算せず合算",
     "addBuys": "買付を追加",
     "ledgerTitle": "取引",
     "noLedgerYet": "この保有の取引はまだありません。",
@@ -2713,9 +2713,9 @@
     "benchmarkNoResults": "一致するベンチマークが見つかりません。",
     "changeBenchmark": "ベンチマークを変更",
     "performancePeriodReturn": "期間中の総リターン",
-    "performancePeriodReturnHelp": "選択した期間内の評価額の変化で、売買の影響を除いたものです。期間より前に買った銘柄は期間初日の評価額から計算するため、それ以前の取得価格は含まれません。",
+    "performancePeriodReturnHelp": "選択した期間内の評価額の変化に、支払われたインカムを加え、売買の影響を除いたものです。期間より前に買った銘柄は期間初日の評価額から計算するため、それ以前の取得価格は含まれません。",
     "performanceReturnOnCost": "取得価格に対するリターン",
-    "performanceReturnOnCostHelp": "最初の購入以降、支払った金額に対する損益です（保有銘柄一覧と同じ数値）。選択した期間には左右されず、配当は含みません。",
+    "performanceReturnOnCostHelp": "最初の購入以降、支払った金額に対する損益です（保有銘柄一覧と同じ数値）。選択した期間には左右されず、各銘柄に記録されたインカムを税引前で含みます。",
     "performanceReturnOnCostByHolding": "銘柄別（{{total}}）",
     "performanceValuationCoverage": "評価額の観測は{{date}}からです。以前のポートフォリオ評価額は不完全な場合があります。",
     "benchmarkReturn": "ベンチマークリターン",
@@ -2831,7 +2831,9 @@
     "priceHistorySearchFailed": "検索に失敗しました。",
     "priceHistoryResultAdjustedUnits": "取引は後の分割で調整された今日の単位で記録されていますが、価格は各日の気配値のまま保存されます。以前の取引をその日の単位で入力し、分割を記録してから、もう一度補完してください。",
     "priceHistoryResultTradesDisagree": "{{date}}より前は補完できません。それ以前のこのシンボルの価格が保有銘柄の取引と一致しません。取引が正しければ、データ元が株式分割として報告していないイベント(株主割当増資など)に合わせて過去の価格を調整している可能性があります。",
-    "performanceExcludesDividends": "リターンに配当は含まれません。記録されるのは購入、売却、株式分割のみです。"
+    "performanceIncludesIncome": "リターンには、保有銘柄に記録された配当、利息、その他のインカムが税引前で含まれます。",
+    "performanceIncomeHint": "銘柄から支払われたインカムは、そのリターンの一部として数えます。配当が出ると価格はたいてい同じくらい下がるため、両者が打ち消し合い、損失には見えません。権利落ち日に数え、入力がなければ支払日に数えます。実際に受け取ったインカムだけを記録してください。銘柄の中に残った分は、すでに評価額に表れています。",
+    "performanceBenchmarkIncomeHint": "比較に使う株式やファンドも、それぞれの配当を数えています。多くの指数は配当を含まないため、実際より悪く見えることがあります。"
   },
   "reports": {
     "cashScenario": {
@@ -5657,6 +5659,8 @@
   "assetIncome": {
     "sectionTitle": "インカム",
     "received": "受取額 {{net}}（税引前 {{gross}}）",
+    "yieldOnCost": "取得額に対する利回り {{value}}",
+    "yieldOnCostHelp": "過去12か月に受け取ったインカム（税引前）を、現在の保有分に支払った金額に対する割合で示します。",
     "add": "インカムを追加",
     "sectionEmpty": "配当・利息・クーポンですか?支払った保有に紐づけましょう。",
     "transactionTitle": "投資からの受取",

@@ -2502,8 +2502,8 @@
     "colInvested": "Investiert",
     "colProceeds": "Erlös",
     "colResult": "Ergebnis",
-    "soldRealized": "Realisiert",
-    "soldTotalsTitle": "Realisiertes Ergebnis zum Durchschnittspreis, je Währung summiert ohne Umrechnung",
+    "payouts": "Ausschüttungen",
+    "soldTotalsTitle": "Realisiertes Ergebnis zum Durchschnittspreis plus ausgezahlte Erträge vor Steuern, je Währung summiert ohne Umrechnung",
     "addBuys": "Käufe hinzufügen",
     "ledgerTitle": "Transaktionen",
     "noLedgerYet": "Noch keine Transaktionen für diesen Vermögenswert.",
@@ -2710,9 +2710,9 @@
     "benchmarkNoResults": "Keine passenden Benchmarks gefunden.",
     "changeBenchmark": "Vergleichsindex ändern",
     "performancePeriodReturn": "Bruttorendite im Zeitraum",
-    "performancePeriodReturnHelp": "Die Wertänderung im gewählten Zeitraum, bereinigt um Käufe und Verkäufe. Früher gekaufte Positionen starten mit ihrem Wert am ersten Tag des Zeitraums, der davor gezahlte Preis zählt also nicht.",
+    "performancePeriodReturnHelp": "Die Wertänderung im gewählten Zeitraum zuzüglich der ausgezahlten Erträge, bereinigt um Käufe und Verkäufe. Früher gekaufte Positionen starten mit ihrem Wert am ersten Tag des Zeitraums, der davor gezahlte Preis zählt also nicht.",
     "performanceReturnOnCost": "Rendite auf den Einstand",
-    "performanceReturnOnCostHelp": "Gewinn gegenüber dem gezahlten Preis seit dem ersten Kauf, wie in der Positionsliste. Sie hängt nicht vom gewählten Zeitraum ab und enthält keine Dividenden.",
+    "performanceReturnOnCostHelp": "Gewinn gegenüber dem gezahlten Preis seit dem ersten Kauf, wie in der Positionsliste. Sie hängt nicht vom gewählten Zeitraum ab und enthält die bei jeder Position erfassten Erträge vor Steuern.",
     "performanceReturnOnCostByHolding": "Nach Position ({{total}})",
     "performanceValuationCoverage": "Bewertungen werden ab {{date}} beobachtet. Frühere Portfoliowerte können unvollständig sein.",
     "benchmarkReturn": "Indexrendite",
@@ -2832,7 +2832,9 @@
     "priceHistorySearchFailed": "Die Suche ist fehlgeschlagen.",
     "priceHistoryResultAdjustedUnits": "Die Trades sind in heutigen Einheiten erfasst, um einen späteren Split bereinigt, während die Kurse so gespeichert werden, wie sie an jedem Tag notierten. Erfasse die früheren Trades in den Einheiten ihres Tages und den Split, dann ergänze erneut.",
     "priceHistoryResultTradesDisagree": "Vor dem {{date}} kann nichts ergänzt werden: Die Kurse dieses Symbols davor passen nicht zu den Transaktionen der Position. Wenn die Transaktionen stimmen, hat die Quelle ihre älteren Kurse wahrscheinlich für ein Ereignis angepasst, das sie nicht als Split meldet, etwa eine Bezugsrechtsemission.",
-    "performanceExcludesDividends": "Die Renditen enthalten keine Dividenden: Erfasst werden nur Käufe, Verkäufe und Splits."
+    "performanceIncludesIncome": "Die Renditen enthalten Dividenden, Zinsen und andere Erträge, die bei deinen Positionen erfasst sind, vor Steuern.",
+    "performanceIncomeHint": "Erträge, die dir eine Position ausgezahlt hat, zählen zu ihrer Rendite. Wird eine Dividende gezahlt, fällt der Kurs meist um etwa denselben Betrag. Beides gleicht sich aus und sieht nicht wie ein Verlust aus. Sie zählen am Ex-Tag oder am Zahlungstag, wenn kein Ex-Tag eingetragen ist. Erfasse nur Erträge, die dir ausgezahlt wurden: Was in der Position geblieben ist, steckt schon in ihrem Wert.",
+    "performanceBenchmarkIncomeHint": "Aktien und Fonds, mit denen du vergleichst, zählen ihre Dividenden ebenfalls mit. Viele Indizes lassen sie weg und können deshalb schlechter aussehen, als sie waren."
   },
   "reports": {
     "cashScenario": {
@@ -5658,6 +5660,8 @@
   "assetIncome": {
     "sectionTitle": "Erträge",
     "received": "Erhalten: {{net}} netto ({{gross}} brutto)",
+    "yieldOnCost": "Rendite auf den Einstand {{value}}",
+    "yieldOnCostHelp": "In den letzten 12 Monaten erhaltene Erträge vor Steuern, in Prozent dessen, was du für den heutigen Bestand gezahlt hast.",
     "add": "Ertrag hinzufügen",
     "sectionEmpty": "Ist das eine Dividende, Zinsen oder ein Kupon? Verknüpfe sie mit der Position, die sie ausgezahlt hat.",
     "transactionTitle": "Ausschüttung einer Position",

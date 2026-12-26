@@ -2501,8 +2501,8 @@
     "colInvested": "已投入",
     "colProceeds": "卖出所得",
     "colResult": "盈亏",
-    "soldRealized": "已实现",
-    "soldTotalsTitle": "按平均成本计算的已实现盈亏，分币种直接汇总而不做汇率换算",
+    "payouts": "现金分配",
+    "soldTotalsTitle": "按平均成本计算的已实现盈亏加上已派付的税前收入，分币种直接汇总而不做汇率换算",
     "addBuys": "添加买入记录",
     "ledgerTitle": "交易记录",
     "noLedgerYet": "此持仓暂无交易记录。",
@@ -2689,9 +2689,9 @@
     "benchmarkNoResults": "未找到匹配的基准指数。",
     "changeBenchmark": "更换基准指数",
     "performancePeriodReturn": "期间总收益率",
-    "performancePeriodReturnHelp": "所选期间内的价值变化，已剔除买入和卖出。期间之前买入的持仓从期间第一天的价值算起，因此此前支付的价格不计入。",
+    "performancePeriodReturnHelp": "所选期间内的价值变化加上已派付的收入，已剔除买入和卖出。期间之前买入的持仓从期间第一天的价值算起，因此此前支付的价格不计入。",
     "performanceReturnOnCost": "成本收益率",
-    "performanceReturnOnCostHelp": "自首次买入以来相对已付成本的盈亏，与持仓列表一致。它不受所选期间影响，也不包含股息。",
+    "performanceReturnOnCostHelp": "自首次买入以来相对已付成本的盈亏，与持仓列表一致。它不受所选期间影响，并包含每项持仓记录的收入（税前）。",
     "performanceReturnOnCostByHolding": "按持仓（{{total}}）",
     "performanceValuationCoverage": "估值从 {{date}} 开始观测。此前的投资组合数值可能不完整。",
     "benchmarkReturn": "基准指数收益",
@@ -2831,7 +2831,9 @@
     "priceHistorySearchFailed": "搜索失败。",
     "priceHistoryResultAdjustedUnits": "这些交易是按今天的单位记录的（已按之后的拆股调整），而价格按每天的报价保存。请按当日单位录入早期交易并记录拆股，然后重新补全。",
     "priceHistoryResultTradesDisagree": "{{date}}之前的数据无法补全:此代码在该日期之前的价格与持仓的交易不符。如果交易无误,数据源很可能针对一项未作为拆股报告的事件(例如配股)调整了较早的价格。",
-    "performanceExcludesDividends": "收益不包含股息：只记录买入、卖出和拆股。"
+    "performanceIncludesIncome": "收益包含您持仓中记录的股息、利息和其他收入（税前）。",
+    "performanceIncomeHint": "持仓付给您的收入计入它的收益。派发股息时，价格通常会下跌大致相同的金额，两者相互抵消，不会显示为亏损。收入在除息日计入；如果没有填写除息日，则在付款日计入。请只记录实际付给您的收入：如果收入留在持仓中，其价值已经体现了它。",
+    "performanceBenchmarkIncomeHint": "您用来比较的股票和基金也会计入各自的股息。许多指数不计股息，因此看起来可能比实际表现差。"
   },
   "reports": {
     "cashScenario": {
@@ -5657,6 +5659,8 @@
   "assetIncome": {
     "sectionTitle": "收入",
     "received": "已收到 {{net}} 净额（税前 {{gross}}）",
+    "yieldOnCost": "成本收益率 {{value}}",
+    "yieldOnCostHelp": "过去 12 个月收到的税前收入，占您为目前仍持有部分所付金额的百分比。",
     "add": "添加收入",
     "sectionEmpty": "这是股息、利息或票息吗?把它关联到支付它的持仓。",
     "transactionTitle": "投资派息",

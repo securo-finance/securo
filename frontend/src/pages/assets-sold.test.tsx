@@ -86,8 +86,10 @@ describe('Sold holdings on the Assets page', () => {
     await user.click(await screen.findByRole('button', { name: new RegExp(t('assets.soldAssets')) }))
 
     expect(await screen.findByText(t('assets.colAvgSellPrice'))).toBeVisible()
+    // Within the table: "Result" also names the section's total, above it.
+    const table = screen.getByRole('table', { name: t('assets.soldAssets') })
     for (const key of ['colDates', 'colAvgBuyPrice', 'colInvested', 'colProceeds', 'colResult']) {
-      expect(screen.getByText(t(`assets.${key}`))).toBeVisible()
+      expect(within(table).getByText(t(`assets.${key}`))).toBeVisible()
     }
     const row = screen.getByText('Acme Corp').closest('.grid') as HTMLElement
     for (const text of ['$10.00', '$12.50', '$1,000.00', '$1,250.00', '+$250.00', '+25.00%']) {

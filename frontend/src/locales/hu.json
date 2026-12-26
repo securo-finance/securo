@@ -2503,8 +2503,8 @@
     "colInvested": "Befektetve",
     "colProceeds": "Bevétel",
     "colResult": "Eredmény",
-    "soldRealized": "Realizált",
-    "soldTotalsTitle": "Realizált eredmény átlagköltségen, pénznemenként összegezve, átváltás nélkül",
+    "payouts": "Kifizetések",
+    "soldTotalsTitle": "Realizált eredmény átlagköltségen a kifizetésekkel együtt, adózás előtt, pénznemenként összegezve, átváltás nélkül",
     "addBuys": "vételek hozzáadása",
     "ledgerTitle": "Tranzakciók",
     "noLedgerYet": "Ehhez a pozícióhoz még nincs tranzakció.",
@@ -2711,9 +2711,9 @@
     "benchmarkNoResults": "Nem található megfelelő benchmark.",
     "changeBenchmark": "Benchmark módosítása",
     "performancePeriodReturn": "Bruttó hozam az időszakban",
-    "performancePeriodReturnHelp": "Az értékváltozás a kiválasztott időszakon belül, a vételek és eladások nélkül. A korábban vett pozíciók az időszak első napi értékükről indulnak, így az előtte fizetett ár nem számít bele.",
+    "performancePeriodReturnHelp": "Az értékváltozás a kiválasztott időszakon belül a kifizetésekkel együtt, a vételek és eladások nélkül. A korábban vett pozíciók az időszak első napi értékükről indulnak, így az előtte fizetett ár nem számít bele.",
     "performanceReturnOnCost": "Bekerülési érték szerinti hozam",
-    "performanceReturnOnCostHelp": "A nyereség a kifizetett árhoz képest az első vétel óta, ahogy a pozíciók listájában. Nem függ a kiválasztott időszaktól, és nem tartalmazza az osztalékot.",
+    "performanceReturnOnCostHelp": "A nyereség a kifizetett árhoz képest az első vétel óta, ahogy a pozíciók listájában. Nem függ a kiválasztott időszaktól, és tartalmazza az egyes pozícióknál rögzített kifizetéseket, adózás előtt.",
     "performanceReturnOnCostByHolding": "Pozíciónként ({{total}})",
     "performanceValuationCoverage": "Az értékelések {{date}} dátumtól figyelhetők meg. A korábbi portfólióértékek hiányosak lehetnek.",
     "benchmarkReturn": "Benchmark hozama",
@@ -2831,7 +2831,9 @@
     "priceHistorySearchFailed": "A keresés nem sikerült.",
     "priceHistoryResultAdjustedUnits": "A tranzakciók a mai, egy későbbi felosztással kiigazított egységekben vannak, míg az árakat a napi jegyzés szerint tároljuk. Rögzítsd a korábbi tranzakciókat a saját napjuk egységeiben és a felosztást, majd töltsd ki újra.",
     "priceHistoryResultTradesDisagree": "{{date}} előttre semmi sem tölthető ki: a szimbólum addigi árfolyamai nem egyeznek a pozíció tranzakcióival. Ha a tranzakciók helyesek, a forrás valószínűleg kiigazította a régebbi árfolyamokat egy olyan eseményre, amelyet nem jelent részvényfelosztásként, például egy jegyzési jogos tőkeemelésre.",
-    "performanceExcludesDividends": "A hozamok nem tartalmazzák az osztalékot: csak a vételek, eladások és részvényfelosztások vannak rögzítve."
+    "performanceIncludesIncome": "A hozamok tartalmazzák a pozícióidnál rögzített osztalékokat, kamatokat és egyéb kifizetéseket, adózás előtt.",
+    "performanceIncomeHint": "Amit egy pozíció kifizetett neked, az a hozamába számít. Osztalékfizetéskor az ár általában nagyjából ugyanennyivel csökken, így a kettő kiegyenlíti egymást, és nem tűnik veszteségnek. Az ex-dividend napon számít, vagy a kifizetés napján, ha azt nem adtad meg. Csak azt rögzítsd, amit ténylegesen kifizettek neked: ami a pozícióban maradt, azt az értéke már mutatja.",
+    "performanceBenchmarkIncomeHint": "Az összehasonlításhoz választott részvények és alapok is beleszámítják az osztalékaikat. Sok index kihagyja, ezért rosszabbnak tűnhet, mint amilyen valójában volt."
   },
   "reports": {
     "cashScenario": {
@@ -5657,6 +5659,8 @@
   "assetIncome": {
     "sectionTitle": "Kifizetések",
     "received": "Kapott: {{net}} nettó ({{gross}} bruttó)",
+    "yieldOnCost": "Költségarányos hozam {{value}}",
+    "yieldOnCostHelp": "Az elmúlt 12 hónapban kapott kifizetések adózás előtt, annak százalékában, amennyit a még meglévő állományért fizettél.",
     "add": "Kifizetés hozzáadása",
     "sectionEmpty": "Osztalék, kamat vagy kupon? Kapcsold ahhoz a pozícióhoz, amely kifizette.",
     "transactionTitle": "Befektetési kifizetés",

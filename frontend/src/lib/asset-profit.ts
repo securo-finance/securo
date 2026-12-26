@@ -11,17 +11,19 @@ type ProfitAsset = Pick<
   | 'sold_cost'
   | 'total_invested'
   | 'value_count'
+  | 'payout_total'
 >
 
 /**
  * A holding's profit and the cost it is measured against, in the holding's
- * currency: realized plus unrealized gain over what was paid for the units
- * held and sold. null when there is no gain to show; `cost` is null when
+ * currency: realized plus unrealized gain, plus what it paid out (before tax),
+ * over what was paid for the units held and sold. null when there is no gain to show; `cost` is null when
  * nothing says what was paid.
  */
 export function getAssetProfitAndCost(
   asset: ProfitAsset,
 ): { amount: number; cost: number | null } | null {
+  const payouts = asset.payout_total ?? 0
   if (asset.is_sold) {
     const amount = asset.realized_gain ?? (
       asset.sell_price != null && asset.purchase_price != null
@@ -29,7 +31,7 @@ export function getAssetProfitAndCost(
         : null
     )
     if (amount == null) return null
-    return { amount, cost: asset.sold_cost ?? asset.purchase_price ?? null }
+    return { amount: amount + payouts, cost: asset.sold_cost ?? asset.purchase_price ?? null }
   }
 
   const gainIsAvailable =
@@ -39,7 +41,7 @@ export function getAssetProfitAndCost(
   const unrealized = gainIsAvailable ? asset.gain_loss : null
   if (unrealized == null && asset.realized_gain == null) return null
 
-  const amount = (unrealized ?? 0) + (asset.realized_gain ?? 0)
+  const amount = (unrealized ?? 0) + (asset.realized_gain ?? 0) + payouts
   const heldCost = asset.total_invested ?? asset.purchase_price
   const cost = heldCost != null
     ? heldCost + (asset.sold_cost ?? 0)

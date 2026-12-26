@@ -2508,8 +2508,8 @@
     "colInvested": "Investido",
     "colProceeds": "Recebido",
     "colResult": "Resultado",
-    "soldRealized": "Realizado",
-    "soldTotalsTitle": "Resultado realizado a custo médio, somado por moeda sem converter",
+    "payouts": "Distribuições",
+    "soldTotalsTitle": "Resultado realizado a custo médio mais os rendimentos pagos, antes de impostos, somado por moeda sem converter",
     "addBuys": "add compras",
     "ledgerTitle": "Lançamentos",
     "noLedgerYet": "Nenhum lançamento para este ativo ainda.",
@@ -2719,9 +2719,9 @@
     "benchmarkNoResults": "Não foram encontrados benchmarks correspondentes.",
     "changeBenchmark": "Alterar índice",
     "performancePeriodReturn": "Rendibilidade bruta no período",
-    "performancePeriodReturnHelp": "A variação do valor dentro do período selecionado, descontadas compras e vendas. Ativos comprados antes partem do valor no primeiro dia do período, por isso o preço pago antes dele não é contado.",
+    "performancePeriodReturnHelp": "A variação do valor dentro do período selecionado mais os rendimentos pagos, descontadas compras e vendas. Ativos comprados antes partem do valor no primeiro dia do período, por isso o preço pago antes dele não é contado.",
     "performanceReturnOnCost": "Retorno sobre o custo",
-    "performanceReturnOnCostHelp": "Lucro sobre o valor pago, desde a primeira compra, como na lista de ativos. Não depende do período selecionado e não inclui dividendos.",
+    "performanceReturnOnCostHelp": "Lucro sobre o valor pago, desde a primeira compra, como na lista de ativos. Não depende do período selecionado e inclui os rendimentos registados em cada ativo, antes de impostos.",
     "performanceReturnOnCostByHolding": "Por ativo ({{total}})",
     "performanceValuationCoverage": "As avaliações começam em {{date}}. Os valores anteriores da carteira podem estar incompletos.",
     "benchmarkReturn": "Rentabilidade do índice",
@@ -2843,7 +2843,9 @@
     "priceHistorySearchFailed": "A pesquisa falhou.",
     "priceHistoryResultAdjustedUnits": "As transações estão nas unidades de hoje, ajustadas por um desdobramento posterior, e os preços são guardados como foram cotados em cada dia. Registe as transações antigas nas unidades da época e o desdobramento, depois preencha novamente.",
     "priceHistoryResultTradesDisagree": "Nada antes de {{date}} pode ser preenchido: os preços deste símbolo antes dessa data não coincidem com as operações do ativo. Se as operações estiverem corretas, a fonte terá ajustado os preços antigos por um evento que não indica como desdobramento, como um aumento de capital por subscrição.",
-    "performanceExcludesDividends": "Os retornos não incluem dividendos: só são registadas compras, vendas e desdobramentos."
+    "performanceIncludesIncome": "Os retornos incluem dividendos, juros e outros rendimentos registados nos seus ativos, antes de impostos.",
+    "performanceIncomeHint": "Os rendimentos que um ativo lhe pagou contam como parte do retorno dele. Quando um dividendo é pago, o preço costuma descer mais ou menos o mesmo valor, por isso os dois compensam-se em vez de parecer uma perda. Contam na data ex-dividendo, ou na data de pagamento se não a tiver preenchido. Registe só os rendimentos que lhe foram pagos: se ficaram no ativo, o valor dele já os mostra.",
+    "performanceBenchmarkIncomeHint": "As ações e os fundos com que compara também contam os seus dividendos. Muitos índices deixam os dividendos de fora, por isso podem parecer piores do que foram na realidade."
   },
   "reports": {
     "cashScenario": {
@@ -5684,6 +5686,8 @@
   "assetIncome": {
     "sectionTitle": "Rendimentos",
     "received": "Recebido {{net}} líquido ({{gross}} bruto)",
+    "yieldOnCost": "Rendimento sobre o custo {{value}}",
+    "yieldOnCostHelp": "Rendimentos recebidos nos últimos 12 meses, antes de impostos, em percentagem do que pagou pelo que ainda detém.",
     "add": "Adicionar rendimento",
     "sectionEmpty": "É um dividendo, juros ou cupão? Associe-o ao ativo que o pagou.",
     "transactionTitle": "Rendimento de investimento",

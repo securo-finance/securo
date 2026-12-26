@@ -2501,8 +2501,8 @@
     "colInvested": "Invested",
     "colProceeds": "Proceeds",
     "colResult": "Result",
-    "soldRealized": "Realized",
-    "soldTotalsTitle": "Realized result at average cost, added up per currency without converting",
+    "payouts": "Payouts",
+    "soldTotalsTitle": "Realized result at average cost plus the income paid, before tax, added up per currency without converting",
     "addBuys": "add buys",
     "ledgerTitle": "Transactions",
     "noLedgerYet": "No transactions for this holding yet.",
@@ -2709,9 +2709,9 @@
     "benchmarkNoResults": "No matching benchmarks found.",
     "changeBenchmark": "Change benchmark",
     "performancePeriodReturn": "Gross return in the period",
-    "performancePeriodReturnHelp": "The change in value within the selected period, net of buys and sells. Holdings bought earlier start from their value on the period's first day, so the price paid before it is not counted.",
+    "performancePeriodReturnHelp": "The change in value within the selected period plus the income paid out, net of buys and sells. Holdings bought earlier start from their value on the period's first day, so the price paid before it is not counted.",
     "performanceReturnOnCost": "Return on cost",
-    "performanceReturnOnCostHelp": "Profit over what was paid, since the first purchase, as in the holdings list. It does not depend on the selected period and does not include dividends.",
+    "performanceReturnOnCostHelp": "Profit over what was paid, since the first purchase, as in the holdings list. It does not depend on the selected period and includes the income recorded on each holding, before tax.",
     "performanceReturnOnCostByHolding": "By holding ({{total}})",
     "performanceValuationCoverage": "Valuations are observed from {{date}}. Earlier portfolio values may be incomplete.",
     "benchmarkReturn": "Benchmark return",
@@ -2831,7 +2831,9 @@
     "priceHistorySearchFailed": "The search failed.",
     "priceHistoryResultAdjustedUnits": "The trades are in today's units, adjusted for a later split, while prices are kept as they were quoted each day. Enter the earlier trades in the units of their day and record the split, then fill in again.",
     "priceHistoryResultTradesDisagree": "Nothing before {{date}} can be filled in: this symbol's prices before then don't match the holding's trades. If the trades are right, the source has likely adjusted its older prices for an event it doesn't report as a split, such as a rights issue.",
-    "performanceExcludesDividends": "Returns do not include dividends: only buys, sells and splits are recorded."
+    "performanceIncludesIncome": "Returns include the dividends, interest and other income recorded on your holdings, before tax.",
+    "performanceIncomeHint": "Income a holding paid you counts as part of its return. When a dividend goes out, the price usually drops by about the same amount, so the two cancel out instead of looking like a loss. It counts on the ex-dividend date, or on the payment date if you didn't fill that in. Only record income that was paid out to you: if it stayed in the holding, its value already shows it.",
+    "performanceBenchmarkIncomeHint": "The stocks and funds you compare with count their dividends too. Many indices leave dividends out, so they can look worse than they really did."
   },
   "reports": {
     "cashScenario": {
@@ -5657,6 +5659,8 @@
   "assetIncome": {
     "sectionTitle": "Income",
     "received": "Received {{net}} net ({{gross}} gross)",
+    "yieldOnCost": "Yield on cost {{value}}",
+    "yieldOnCostHelp": "Income received in the last 12 months, before tax, as a percentage of what you paid for what you still hold.",
     "add": "Add income",
     "sectionEmpty": "Is this a dividend, interest or coupon? Link it to the holding that paid it.",
     "transactionTitle": "Investment payout",
