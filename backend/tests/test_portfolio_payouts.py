@@ -139,7 +139,7 @@ pytestmark = pytest.mark.asyncio
 
 
 async def test_a_price_that_drops_by_its_payout_is_no_loss(book):
-    acme = await book.stock("ACME", {0: "10", 5: "9.5"})
+    acme = await book.stock("ACME", {0: "10", 5: "9.5", 7: "9.5"})
     await book.stock("FLAT", {0: "10", 5: "10"})
     before = await book.performance()
     assert before.portfolio_return == pytest.approx(-2.5)
