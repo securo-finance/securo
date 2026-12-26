@@ -9,6 +9,7 @@ import type { Account, BankConnection } from '@/types'
 
 const api = vi.hoisted(() => ({
   accountsList: vi.fn(),
+  reopen: vi.fn(),
   connectionsList: vi.fn(),
   sync: vi.fn(),
   deleteConnection: vi.fn(),
@@ -35,7 +36,7 @@ const quota = vi.hoisted(() => ({
 }))
 
 vi.mock('@/lib/api', () => ({
-  accounts: { list: api.accountsList },
+  accounts: { list: api.accountsList, reopen: api.reopen },
   assets: { list: vi.fn().mockResolvedValue([]) },
   connections: {
     list: api.connectionsList,
@@ -291,6 +292,29 @@ function syncError(status: number, detail: unknown) {
     response: { status, data: { detail } },
   })
 }
+
+describe('AccountsPage reopen closed account', () => {
+  it('keeps the account closed and offers retry when the connection is busy', async () => {
+    vi.clearAllMocks()
+    const closed = { ...makeAccount('conn-1'), is_closed: true }
+    api.accountsList.mockImplementation((includeClosed: boolean) =>
+      Promise.resolve(includeClosed ? [closed] : []),
+    )
+    api.connectionsList.mockResolvedValue([makeConnection({})])
+    api.pluginsInstalled.mockResolvedValue([])
+    api.pluginConnections.mockResolvedValue([])
+    api.reopen.mockRejectedValue(syncError(409, { code: 'connection_busy' }))
+
+    const { user } = renderWithProviders(<AccountsPage />, { route: '/accounts' })
+    await user.click(await screen.findByRole('button', { name: t('accounts.reopen') }))
+
+    await waitFor(() => expect(toast.warning).toHaveBeenCalledWith(t('accounts.connectionBusy')))
+    expect(api.reopen).toHaveBeenCalledWith(closed.id)
+    expect(toast.error).not.toHaveBeenCalled()
+    expect(toast.success).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: t('accounts.reopen') })).toBeEnabled()
+  })
+})
 
 describe('AccountsPage last sync failure', () => {
   beforeEach(() => {

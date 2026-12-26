@@ -107,6 +107,37 @@ def test_contribution_weights_opening_capital():
     assert contribution == pytest.approx(10 / 3)
 
 
+@pytest.mark.parametrize("fee", [0.0, 10.0])
+@pytest.mark.parametrize("first_value", [1200.0, 900.0])
+def test_first_day_gap_between_value_and_cost_is_contributed(first_value, fee):
+    days = [date(2026, 1, 1), date(2026, 3, 1), date(2026, 4, 1)]
+    bought = {days[1]: 1000.0 + fee}
+    fees = {days[1]: fee}
+    kept = [(day, 1000.0) for day in days]
+    added = [(days[0], 0.0), (days[1], first_value), (days[2], first_value)]
+    total = [(day, a + b) for (day, a), (_, b) in zip(kept, added)]
+    returns = time_weighted_returns(total, bought, {}, fees=fees)
+
+    def contribution(values, cash, holding_fees):
+        return _holding_contribution(
+            total,
+            returns,
+            values,
+            time_weighted_returns(values, cash, {}, fees=holding_fees),
+            days[0],
+            days[0],
+            {},
+            {},
+            portfolio_contributions=bought,
+            portfolio_fees=fees,
+            holding_contributions=cash,
+            holding_fees=holding_fees,
+        )
+
+    assert contribution(kept, {}, {}) == pytest.approx(0.0)
+    assert contribution(added, bought, fees) == pytest.approx(returns[-1][1])
+
+
 def test_time_weighted_return_neutralizes_contributions_and_withdrawals():
     start = date(2026, 1, 1)
     values = [
@@ -2085,6 +2116,73 @@ async def test_holding_added_midperiod_reports_since_added(
     assert sum(item.contribution_pct or 0.0 for item in by_name.values()) == pytest.approx(
         result.portfolio_return, abs=1e-5
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("first_value", "expected"), [("1200", 20.0), ("900", -10.0)]
+)
+async def test_manual_holding_worth_other_than_its_cost_on_day_one_contributes(
+    session: AsyncSession, test_user: User, test_workspace, first_value, expected
+):
+    start, bought, end = date(2026, 1, 1), date(2026, 3, 1), date(2026, 4, 30)
+    kept, added = (
+        Asset(
+            id=uuid.uuid4(),
+            user_id=test_user.id,
+            workspace_id=test_workspace.id,
+            name=name,
+            type="investment",
+            currency="BRL",
+            valuation_method="manual",
+        )
+        for name in ("Kept", "Added")
+    )
+    session.add_all([kept, added])
+    await session.flush()
+    session.add(
+        AssetTransaction(
+            asset_id=added.id,
+            workspace_id=test_workspace.id,
+            kind="buy",
+            quantity=Decimal("10"),
+            price=Decimal("100"),
+            date=bought,
+            source="manual",
+        )
+    )
+    session.add_all(
+        AssetValue(
+            asset_id=asset.id,
+            workspace_id=test_workspace.id,
+            amount=Decimal(amount),
+            date=day,
+            source="manual",
+        )
+        for asset, amount, day in (
+            (kept, "1000", start),
+            (kept, "1000", end),
+            (added, first_value, bought),
+            (added, first_value, end),
+        )
+    )
+    await session.commit()
+
+    result = await get_portfolio_performance_multi(
+        session,
+        test_workspace.id,
+        test_user.id,
+        "BRL",
+        [],
+        "max",
+        end_date=end,
+        include_holdings=True,
+    )
+
+    by_name = {item.name: item for item in result.holdings}
+    assert result.portfolio_return == pytest.approx(expected)
+    assert by_name["Kept"].contribution_pct == pytest.approx(0.0)
+    assert by_name["Added"].contribution_pct == pytest.approx(expected)
 
 
 @pytest.mark.asyncio
