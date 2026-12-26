@@ -6,7 +6,8 @@ payment credits on the card; one payment often shows up in both, so a credit
 that matches a listed payment is counted once.
 
 A card with no published bills is read from its own rows: the cycle's charges
-are the total, and payments go to the older debt first.
+are the total, and payments go to the older debt first. A synced history starts
+somewhere in the middle, so there `_synced_older` says what is owed from before.
 """
 
 import uuid
@@ -40,7 +41,7 @@ ZERO = Decimal("0")
 _SAME_PAYMENT_DAYS = 5
 
 #: Longest a bill stays the newest closed one, with room for a late due date.
-_RECENT_BILL_DAYS = 100
+RECENT_BILL_DAYS = 100
 
 BillStatus = Literal["open", "partial", "paid"]
 
@@ -402,7 +403,7 @@ async def get_bill_settlements(
     only what was paid by ``paid_by`` when given."""
     if not bills:
         return {}
-    since = min(bill.due_date for bill in bills) - timedelta(days=_RECENT_BILL_DAYS)
+    since = min(bill.due_date for bill in bills) - timedelta(days=RECENT_BILL_DAYS)
     credits = await _payment_credits(session, {account.id: account}, since)
     currencies = await _bill_currencies(session, [account.id])
     # The bill before the oldest one may be where the bank lists its payment.
@@ -444,13 +445,11 @@ def _closed_cycle(account: Account, today: date) -> Optional[_Cycle]:
     return _Cycle(close, due, previous, previous_due, oldest_due)
 
 
-def _owing_rows(account: Account, credits: Sequence[PaymentCredit]) -> tuple:
-    """The card's rows that say what it owes. The payments are left out by row:
-    a person can move one to another bill, and only its own date says what it
-    pays."""
+def _owing_rows() -> tuple:
+    """Which of a card's rows say what it owes. The payments are also left out,
+    by row: a person can move one to another bill, and only its own date says
+    what it pays."""
     return (
-        Transaction.account_id == account.id,
-        Transaction.id.not_in([c.transaction_id for c in credits]),
         is_not_ignored(),
         # A recurring payment the bank has not listed, as in `_payment_credits`.
         not_(and_(
@@ -467,7 +466,9 @@ async def _owed(
     """Charges less refunds."""
     signed = await session.scalar(
         select(func.coalesce(func.sum(signed_amount_expr(account.currency)), 0)).where(
-            *_owing_rows(account, credits), *where,
+            Transaction.account_id == account.id,
+            Transaction.id.not_in([c.transaction_id for c in credits]),
+            *_owing_rows(), *where,
         )
     )
     return -Decimal(str(signed)).quantize(Decimal("0.01"))
@@ -480,63 +481,101 @@ async def _owed_at_close(
     payments: Sequence[Payment],
     cycle: _Cycle,
 ) -> Decimal:
-    """What was owed from before ``cycle`` when it closed, by the whole ledger,
-    opening balance included. Negative is money paid ahead of the close."""
-    # An unconfirmed payment has not paid anything yet, whatever its date.
-    def paid(after: date, until: date) -> Decimal:
-        return sum((p.amount for p in payments if not p.pending and after <= p.date < until), ZERO)
-
-    older = await _owed(
-        session, account, credits, _before(cycle.previous_due, cycle.due)
-    ) - paid(date.min, cycle.close)
-    if account.connection_id is None:
+    """What was owed from before ``cycle`` when it closed. Negative is money
+    paid ahead of the close."""
+    if account.connection_id is not None:
+        older, _ = await _synced_older(
+            session, account, [account], [c.transaction_id for c in credits], payments,
+            previous_due=cycle.previous_due, due=cycle.due, close=cycle.close,
+        )
         return older
-    # A synced history starts somewhere in the middle: look one cycle back,
-    # and take as paid ahead only what the ledger also has.
-    previous = await _owed(
-        session, account, credits,
-        Transaction.effective_date > cycle.oldest_due,
-        Transaction.effective_date <= cycle.previous_due,
-        Transaction.source != "opening_balance",
-    )
-    recent = previous - paid(cycle.previous_close, cycle.close)
-    by_cycle = recent if recent > 0 else min(ZERO, max(recent, older))
-    # The previous bill may have been paid before it closed.
-    return min(by_cycle, await _left_after_payments(session, account, credits, payments, cycle))
+    # The whole ledger, opening balance included. An unconfirmed payment has
+    # not paid anything yet, whatever its date.
+    return await _owed(
+        session, account, credits, _before(cycle.previous_due, cycle.due)
+    ) - sum((p.amount for p in payments if not p.pending and p.date < cycle.close), ZERO)
 
 
-async def _left_after_payments(
+async def _synced_older(
     session: AsyncSession,
-    account: Account,
-    credits: Sequence[PaymentCredit],
+    card: Account,
+    line: Sequence[Account],
+    payment_ids: Sequence[uuid.UUID],
     payments: Sequence[Payment],
-    cycle: _Cycle,
-) -> Decimal:
-    """What was owed from before ``cycle`` once each payment made before its
-    close paid what had been charged by its day. Money beyond that paid rows
-    the history lacks, and is not kept. Negative is this cycle's own charges
-    paid ahead."""
-    rows = await session.execute(
-        select(
-            Transaction.date,
-            Transaction.effective_date,
-            Transaction.source,
-            signed_amount_expr(account.currency),
-        ).where(*_owing_rows(account, credits), Transaction.effective_date <= cycle.due)
-    )
-    events: list[tuple[date, bool, Decimal]] = []
+    *,
+    previous_due: date,
+    due: date,
+    close: date,
+) -> tuple[Decimal, Optional[date]]:
+    """What a synced ``card`` with no published bills owed from before the bill
+    due on ``due`` when it closed, and when the newest of that debt was due.
+    Negative is this bill's own charges paid ahead.
+
+    The rows of the whole credit ``line`` are read in order. Each payment made
+    before the close pays what had been charged by its day, the oldest bill
+    first, on whichever card. Money beyond that paid rows the history lacks and
+    is dropped. The synthetic opening balance stands for those rows, so it
+    neither owes nor pays. Debt is remembered as long as a published bill is,
+    `RECENT_BILL_DAYS` from its due date.
+    """
+    # (day, is a payment, due date, card (None for a payment), amount)
+    events: list[tuple[date, bool, date, Optional[uuid.UUID], Decimal]] = [
+        (p.date, True, p.date, None, p.amount)
+        for p in payments if not p.pending and p.date < close
+    ]
     current = ZERO
-    for on, counted_on, source, signed in rows.all():
-        owed = -Decimal(str(signed))
-        events.append((on, False, owed))
-        if counted_on > cycle.previous_due and source != "opening_balance":
-            current += owed
-    events += [(p.date, True, p.amount) for p in payments if not p.pending and p.date < cycle.close]
-    outstanding = ZERO
+    for member in line:
+        rows = await session.execute(
+            select(
+                Transaction.date, Transaction.effective_date, signed_amount_expr(member.currency)
+            ).where(
+                Transaction.account_id == member.id,
+                Transaction.id.not_in(payment_ids),
+                Transaction.source != "opening_balance",
+                *_owing_rows(),
+            )
+        )
+        for on, counted_on, signed in rows.all():
+            owed = -Decimal(str(signed))
+            events.append((on, False, counted_on, member.id, owed))
+            if member.id == card.id and previous_due < counted_on <= due:
+                current += owed
+
+    #: [due date, date, card, still unpaid]
+    unpaid: list[list] = []
+    #: Refunds that had nothing to take off yet, by card.
+    refunds: dict[uuid.UUID, Decimal] = defaultdict(lambda: ZERO)
+
+    def pay(amount: Decimal, debts: Iterable[list]) -> Decimal:
+        for debt in debts:
+            part = min(amount, debt[3])
+            debt[3] -= part
+            amount -= part
+        return amount
+
     # A day's charges come before its payments.
-    for _, is_payment, amount in sorted(events, key=lambda event: event[:2]):
-        outstanding += -min(amount, max(ZERO, outstanding)) if is_payment else amount
-    return (outstanding - current).quantize(Decimal("0.01"))
+    for on, _, counted_on, member_id, amount in sorted(events, key=lambda e: e[:3]):
+        oldest_first = sorted(unpaid, key=lambda debt: debt[:2])
+        if member_id is None:
+            pay(amount, oldest_first)
+        elif amount < 0:
+            own_first = sorted(oldest_first, key=lambda debt: debt[2] != member_id)
+            refunds[member_id] += pay(-amount, own_first)
+        else:
+            for holder in (member_id, *refunds):
+                part = min(amount, refunds[holder])
+                refunds[holder] -= part
+                amount -= part
+            if amount:
+                unpaid.append([counted_on, on, member_id, amount])
+
+    since = min(app_today(), due) - timedelta(days=RECENT_BILL_DAYS)
+    older = [d for d in unpaid if d[2] == card.id and since <= d[0] <= previous_due and d[3]]
+    current_unpaid = sum(
+        (d[3] for d in unpaid if d[2] == card.id and previous_due < d[0] <= due), ZERO
+    )
+    owed = sum((d[3] for d in older), ZERO) - current + current_unpaid - refunds[card.id]
+    return owed.quantize(Decimal("0.01")), max((d[0] for d in older), default=None)
 
 
 def _before(previous_due: date, due: date):
@@ -548,29 +587,53 @@ def _before(previous_due: date, due: date):
 
 
 async def get_credit_for_month(
-    session: AsyncSession, account: Account, start: date, end: date, *, paid_by: Optional[date] = None
-) -> tuple[Decimal, Optional[date]]:
+    session: AsyncSession, account: Account, start: date, end: date, *,
+    line: Sequence[Account], paid_by: Optional[date] = None,
+) -> tuple[Decimal, Optional[date], Optional[date]]:
     """For a card with no published bills: the confirmed payments left for the
     bill due from ``start`` until before ``end`` once the older debt took its
-    part, and the day that bill closes, when the card says.
+    part, the day that bill closes, when the card says, and when the newest of
+    the older debt was due. ``line`` is the cards of its credit line with no
+    published bills, itself included.
 
     Payments made before the close count as well as later ones. Negative is
     older debt still to pay. Unlike `_settle_from_rows`, a bill past due and
     not covered has its answer too: its caller asks about that very month.
     """
-    credits = (await _payment_credits(session, {account.id: account}, date.min))[account.id]
-    payments = [
-        p for p in _in_account_currency(credits)
-        if not p.pending and (paid_by is None or _cash_on(p) <= paid_by)
-    ]
+    synced = account.connection_id is not None
+    members = [c for c in line if c.connection_id is not None] if synced else [account]
+    credits = await _payment_credits(session, {c.id: c for c in members}, date.min)
+
+    def confirmed(of: Iterable[PaymentCredit]) -> list[Payment]:
+        return [
+            p for p in _in_account_currency(of)
+            if not p.pending and (paid_by is None or _cash_on(p) <= paid_by)
+        ]
+
+    payments = confirmed(credits[account.id])
     cycle = _cycle_due_in(account, start, end)
     close = cycle.close if cycle else None
-    if cycle is not None and account.connection_id is not None:
-        older = await _owed_at_close(session, account, credits, payments, cycle)
-        return sum((p.amount for p in payments if p.date >= cycle.close), ZERO) - older, close
     day = timedelta(days=1)
-    older = await _owed(session, account, credits, _before(start - day, end - day))
-    return sum((p.amount for p in payments), ZERO) - older, close
+    if synced:
+        # Without cycle days, a bill is what is charged in the month.
+        of_line = [credit for member in members for credit in credits[member.id]]
+        older, older_due = await _synced_older(
+            session, account, members, [c.transaction_id for c in of_line], confirmed(of_line),
+            previous_due=cycle.previous_due if cycle else start - day,
+            due=cycle.due if cycle else end - day,
+            close=close or start,
+        )
+        return sum((p.amount for p in payments if p.date >= (close or start)), ZERO) - older, close, older_due
+    older = await _owed(session, account, credits[account.id], _before(start - day, end - day))
+    older_due = await session.scalar(
+        select(func.max(Transaction.effective_date)).where(
+            Transaction.account_id == account.id,
+            Transaction.type == "debit",
+            Transaction.effective_date < start,
+            is_not_ignored(),
+        )
+    ) if older > 0 else None
+    return sum((p.amount for p in payments), ZERO) - older, close, older_due
 
 
 def _cycle_due_in(account: Account, start: date, end: date) -> Optional[_Cycle]:
@@ -629,7 +692,7 @@ async def get_current_settlements(
     if not cards:
         return {}
     today = app_today()
-    since = today - timedelta(days=_RECENT_BILL_DAYS)
+    since = today - timedelta(days=RECENT_BILL_DAYS)
     bills: dict[uuid.UUID, list[CreditCardBill]] = defaultdict(list)
     currencies = await _bill_currencies(session, cards)
     if currencies:
@@ -640,7 +703,7 @@ async def get_current_settlements(
         ):
             bills[bill.account_id].append(bill)
     # The oldest of those bills may have been paid well before its due date.
-    credits = await _payment_credits(session, cards, since - timedelta(days=_RECENT_BILL_DAYS))
+    credits = await _payment_credits(session, cards, since - timedelta(days=RECENT_BILL_DAYS))
 
     current: dict[uuid.UUID, Settlement] = {}
     for account_id, card in cards.items():
@@ -704,7 +767,7 @@ async def get_shared_line_bills(
         select(CreditCardBill)
         .where(
             CreditCardBill.account_id.in_(cards),
-            CreditCardBill.due_date >= today - timedelta(days=_RECENT_BILL_DAYS),
+            CreditCardBill.due_date >= today - timedelta(days=RECENT_BILL_DAYS),
         )
         .order_by(CreditCardBill.due_date)
     ):

@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-12
-- Amends: 0018
+- Amends: 0018, 0085
 
 ## Context
 
@@ -13,6 +13,9 @@ The card accounting mode (ADR 0018) is one setting for the whole instance, chang
 - `GET /api/dashboard/summary`, `GET /api/dashboard/projected-transactions` and `GET /api/transactions` take an optional `accounting_mode` (`cash` or `accrual`). It applies to that response only and is never stored on the server. Without it, the instance's setting decides, as before. In the summary it applies to every part of a total, the viewer's shares of other workspaces' rows included, in the nominal and the converted figure alike.
 - The month sheet (`backend/app/services/month_sheet_service.py`) does not read the mode at all. It follows the accounts: a card counts once, by the bill due in the month.
 - In that sheet a month's result holds only what left the accounts in the month: a bill paid earlier or later stays listed by its due date, and the payment is named in the month it was made. What a card still owes from bills due before the current month is carried into the current month only, since the months ahead open without it.
+  A bill is carried for as long as the account's page shows a published one (`RECENT_BILL_DAYS` from its due date), and a closed card carries none.
+- A synced card with no published bills (ADR 0085) is read the same way by the sheet and by the account's page: each payment pays what had been charged by its day, the oldest bill first, and money beyond that paid rows the history lacks. Its synthetic opening balance neither owes nor pays. The sheet reads the cards of a shared credit line together.
+- A card payment both sides still hold as pending, on a connected account whose balance the bank has already charged, is not taken from the sheet's expected balance again. The account's page still shows it as processing (ADR 0085).
 - The choice made on the dashboard is remembered in the browser. Reports, budgets and every other reader keep the instance's mode.
 
 ## Consequences

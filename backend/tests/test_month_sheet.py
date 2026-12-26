@@ -1390,3 +1390,117 @@ async def test_a_payment_of_a_bill_without_a_rate_is_listed_whole(add, checking,
     result = await sheet()
 
     assert [(item.name, item.amount) for item in result.outside_items] == [("Card payment", Decimal("-500.00"))]
+
+
+async def _connection(add) -> uuid.UUID:
+    return (await add(
+        BankConnection, provider="test", external_id=str(uuid.uuid4()), institution_name="Bank",
+        credentials={}, status="active",
+    )).id
+
+
+async def test_a_synced_shared_line_paid_before_the_close_owes_nothing(add, checking, tx, sheet, monkeypatch):
+    """Two cards buy 100 each on the 5th; 200 is paid on the first on the 10th."""
+    connection = await _connection(add)
+    cards = [
+        await add(Account, name=name, type="credit_card", balance=Decimal("0"), currency="BRL",
+                  statement_close_day=20, payment_due_day=28, shared_balance_group="line",
+                  connection_id=connection)
+        for name in ("First", "Second")
+    ]
+    for month in (9, 10, 11):
+        for card in cards:
+            await tx(card, date(2026, month, 5), "100.00", effective_date=date(2026, month, 28))
+        await _pay_card(tx, checking, cards[0], date(2026, month, 10), "200.00")
+
+    _set_today(monkeypatch, date(2026, 11, 29))
+    november = await sheet()
+    _set_today(monkeypatch, date(2026, 12, 2))
+    december = await sheet(DECEMBER)
+
+    assert [row.remaining for row in november.cards.rows] == [0, 0]
+    assert december.outside_ahead == []
+
+
+@pytest.mark.parametrize("synced", [False, True])
+async def test_unpaid_bills_of_two_months_stay_carried_by_the_newest_due_date(
+    add, checking, tx, sheet, monkeypatch, synced
+):
+    card = await add(
+        Account, name="Card", type="credit_card", balance=Decimal("0"), currency="BRL",
+        statement_close_day=20, payment_due_day=28,
+        connection_id=await _connection(add) if synced else None,
+    )
+    for month in (10, 11):
+        await tx(card, date(2026, month, 5), "100.00", effective_date=date(2026, month, 28))
+    _set_today(monkeypatch, date(2027, 1, 2))
+
+    january = await sheet(date(2027, 1, 1))
+
+    assert [(item.date, item.amount) for item in january.outside_ahead] == [
+        (date(2026, 11, 28), Decimal("-200.00")),
+    ]
+
+
+@pytest.mark.parametrize("published", [False, True])
+async def test_a_bill_unpaid_longer_than_the_account_page_shows_is_not_carried(
+    add, checking, tx, sheet, published
+):
+    """Due in June, seen in November, on a synced card."""
+    card = await add(
+        Account, name="Card", type="credit_card", balance=Decimal("0"), currency="BRL",
+        statement_close_day=20, payment_due_day=28, connection_id=await _connection(add),
+    )
+    if published:
+        await add(CreditCardBill, account_id=card.id, external_id="jun", due_date=date(2026, 6, 28),
+                  total_amount=Decimal("100.00"), currency="BRL")
+    await tx(card, date(2026, 6, 5), "100.00", effective_date=date(2026, 6, 28))
+
+    assert (await sheet()).outside_ahead == []
+
+
+@pytest.mark.parametrize("published", [False, True])
+async def test_a_closed_card_carries_no_old_debt(add, checking, late_card, tx, sheet, session, published):
+    if published:
+        await add(CreditCardBill, account_id=late_card.id, external_id="oct", due_date=date(2026, 10, 28),
+                  total_amount=Decimal("100.00"), currency="BRL")
+    await tx(late_card, date(2026, 10, 5), "100.00", effective_date=date(2026, 10, 28))
+    late_card.is_closed = True
+    await session.commit()
+
+    assert (await sheet()).outside_ahead == []
+
+
+async def test_a_bill_published_net_of_part_of_the_credit_still_owes_its_total(
+    checking, late_card, add, tx, sheet, monkeypatch
+):
+    """October paid 200 on 100. November's 80 of purchases are published as 5."""
+    for due, total in ((date(2026, 10, 28), "100.00"), (date(2026, 11, 28), "5.00")):
+        await add(CreditCardBill, account_id=late_card.id, external_id=str(due), due_date=due,
+                  total_amount=Decimal(total), currency="BRL")
+    await tx(late_card, date(2026, 10, 5), "100.00", effective_date=date(2026, 10, 28))
+    await tx(late_card, date(2026, 10, 25), "80.00", effective_date=date(2026, 11, 28))
+    await _pay_card(tx, checking, late_card, date(2026, 10, 26), "200.00")
+    _set_today(monkeypatch, date(2026, 11, 22))
+
+    result = await sheet()
+
+    assert [(row.amount, row.remaining) for row in result.cards.rows] == [(Decimal("80.00"), Decimal("5.00"))]
+    assert result.expected_balance == Decimal("295.00")
+
+
+@pytest.mark.parametrize("due", [date(2026, 10, 28), date(2026, 11, 28)])
+async def test_a_pending_payment_the_banks_balance_holds_is_not_taken_again(add, late_card, tx, sheet, due):
+    """Both sides of the payment are pending, on a bill due in the month or carried into it."""
+    bank = await add(Account, name="Bank", type="checking", balance=Decimal("900.00"), currency="BRL",
+                     connection_id=await _connection(add))
+    await add(CreditCardBill, account_id=late_card.id, external_id="bill", due_date=due,
+              total_amount=Decimal("100.00"), currency="BRL")
+    pair = {"transfer_pair_id": uuid.uuid4(), "status": "pending", "source": "sync"}
+    await tx(bank, date(2026, 11, 10), "100.00", **pair)
+    await tx(late_card, date(2026, 11, 10), "100.00", "credit", card_credit_kind="payment", **pair)
+
+    result = await sheet(account_ids=[bank.id, late_card.id])
+
+    assert result.expected_balance == result.balance == Decimal("900.00")
+    assert result.opening_balance + result.result + result.outside == result.balance
