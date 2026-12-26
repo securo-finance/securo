@@ -2914,7 +2914,20 @@ async def _lock_mutated_transactions(
     account_ids = {row.account_id for row in affected}
     if new_account_id:
         account_ids.add(new_account_id)
-    for account_id in sorted(account_ids, key=str):
+    # Credit cards cannot hold Pockets, so skipping them keeps edits on a card
+    # from waiting behind a running card sync that does not touch Pockets.
+    pocket_eligible_ids = set(
+        (
+            await session.scalars(
+                select(Account.id).where(
+                    Account.id.in_(account_ids),
+                    Account.workspace_id == workspace_id,
+                    Account.type != "credit_card",
+                )
+            )
+        ).all()
+    )
+    for account_id in sorted(pocket_eligible_ids, key=str):
         await _lock_pocket_account(session, workspace_id, account_id)
     locked = list((await session.scalars(
         query.order_by(Transaction.id).with_for_update(of=Transaction)

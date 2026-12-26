@@ -62,6 +62,20 @@ async def _lock_allocation_state(
     )
     account_ids = {transaction.account_id for transaction in transactions}
     account_ids.update(row.goal.account_id for row in existing if row.goal.account_id is not None)
+    if not requested_goal_ids and not existing:
+        # Credit cards cannot hold pockets, so a card transaction with no
+        # existing or requested allocations does not need an account lock.
+        has_pocket_eligible = await session.scalar(
+            select(Account.id)
+            .where(
+                Account.id.in_(account_ids),
+                Account.workspace_id == workspace_id,
+                Account.type != "credit_card",
+            )
+            .limit(1)
+        )
+        if has_pocket_eligible is None:
+            return {}, [], {}
     accounts = {}
     for account_id in sorted(account_ids, key=str):
         accounts[account_id] = await _lock_pocket_account(session, workspace_id, account_id)

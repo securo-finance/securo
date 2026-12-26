@@ -9926,13 +9926,13 @@ async def _sync_connection(
     # nothing is fetched, nothing is disconnected.
     await quota_service.check_sync(session, workspace_id)
 
-    # Lock the connection's accounts before any transaction row, in ID order,
-    # with the lock pocket writers take. Edits lock accounts first and rows
-    # second; a sync that only reached for an account lock after posting rows
-    # (opening balance, placeholders) deadlocked against them.
+    # Lock the connection's non-credit-card accounts before any transaction row,
+    # in ID order, with the lock pocket writers take. Credit cards cannot hold
+    # pockets; skipping them lets card edits proceed until the sync locks the
+    # specific row it is posting.
     await session.execute(
         select(Account.id)
-        .where(Account.connection_id == connection.id)
+        .where(Account.connection_id == connection.id, Account.type != "credit_card")
         .order_by(Account.id)
         .with_for_update(key_share=True)
     )
@@ -10354,7 +10354,7 @@ async def _sync_connection(
                 # concurrent edits still lock accounts before rows.
                 await session.execute(
                     select(Account.id)
-                    .where(Account.connection_id == connection.id)
+                    .where(Account.connection_id == connection.id, Account.type != "credit_card")
                     .order_by(Account.id)
                     .with_for_update(key_share=True)
                 )
