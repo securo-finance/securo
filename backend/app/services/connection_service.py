@@ -9500,7 +9500,7 @@ def _stored_bill_payments(bill: BillData) -> Optional[list[dict]]:
 async def _fetch_credit_card_bills(
     provider,
     credentials: dict,
-    account_external_id: str,
+    account_external_id: Optional[str],
     account_id: Optional[uuid.UUID] = None,
 ) -> list[BillData]:
     """Fetch credit-card bills from the provider without holding DB locks.
@@ -9543,8 +9543,6 @@ async def _sync_credit_card_bills(
         return {}
 
     if bills_data is None:
-        if not account.external_id:
-            return {}
         bills_data = await _fetch_credit_card_bills(
             provider, credentials, account.external_id, account.id
         )
