@@ -10,6 +10,7 @@ from app.core.database import get_async_session
 from app.core.workspace_context import WorkspaceContext, current_workspace
 from app.core.feature_flags import feature_flag
 from app.schemas.report import (
+    CashFlowScenarioRequest,
     CategoryStatementResponse,
     PluginReportResponse,
     PluginReportRow,
@@ -191,6 +192,28 @@ async def get_cash_flow(
         session, ctx.workspace.id, ctx.user_id, months, interval, ctx.user.primary_currency,
         baseline=baseline, account_ids=account_ids,
     )
+
+
+@router.post("/cash-flow/scenario", response_model=ReportResponse)
+async def get_cash_flow_scenario(
+    body: CashFlowScenarioRequest,
+    ctx: WorkspaceContext = Depends(current_workspace),
+    session: AsyncSession = Depends(get_async_session),
+):
+    """The cash flow report with one projected payment moved to another date.
+
+    A POST that writes nothing: the amount and dates belong in a body, because
+    a query string is written to browser history, proxy logs and server access
+    logs. Same read permission as GET /cash-flow.
+    """
+    try:
+        return await report_service.get_cash_flow_report(
+            session, ctx.workspace.id, ctx.user_id, body.months, body.interval,
+            ctx.user.primary_currency, baseline=body.baseline,
+            account_ids=body.account_ids, timing_change=body.timing_change(),
+        )
+    except report_service.InvalidCashFlowTimingChange as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @router.get("/category-statement", response_model=CategoryStatementResponse)

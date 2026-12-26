@@ -269,7 +269,7 @@ export function formatPercent(
   locale = 'en-US',
   options: { signed?: boolean; digits?: number } = {},
 ): string {
-  return percentFormat(locale, options).format(value / 100)
+  return ltrAmount(percentFormat(locale, options).format(value / 100))
 }
 
 /**

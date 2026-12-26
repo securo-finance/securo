@@ -188,7 +188,7 @@ describe('holdings list in privacy mode', () => {
 
     await screen.findByText('Index Fund')
     expect(api.assets.performance).toHaveBeenCalled()
-    expect(screen.queryByText('+12.5%')).not.toBeInTheDocument()
+    expect(screen.queryByText('+12.50%')).not.toBeInTheDocument()
     expect(screen.queryByText('+4.3 pp')).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByText('Index Fund'))

@@ -2842,6 +2842,19 @@
     "performanceExcludesDividends": "Returns do not include dividends: only buys, sells and splits are recorded."
   },
   "reports": {
+    "cashScenario": {
+      "title": "Compare payment timing",
+      "from": "Original payment date",
+      "to": "New payment date",
+      "amount": "Amount ({{currency}}): positive for income, negative for expense",
+      "compare": "Compare",
+      "scenario": "Scenario",
+      "shortfall": "First shortfall",
+      "noShortfall": "No shortfall",
+      "datesError": "Choose two future dates within the forecast.",
+      "amountError": "The amount exceeds the projected income or expenses on the original date.",
+      "error": "Could not compare payment timing."
+    },
     "section": "Analytics",
     "netWorth": "Net Worth",
     "trend": "Over Time",

@@ -2843,6 +2843,19 @@
     "performanceExcludesDividends": "Die Renditen enthalten keine Dividenden: Erfasst werden nur Käufe, Verkäufe und Splits."
   },
   "reports": {
+    "cashScenario": {
+      "title": "Zahlungszeitpunkte vergleichen",
+      "from": "Ursprüngliches Zahlungsdatum",
+      "to": "Neues Zahlungsdatum",
+      "amount": "Betrag ({{currency}}): positiv für Einnahmen, negativ für Ausgaben",
+      "compare": "Vergleichen",
+      "scenario": "Szenario",
+      "shortfall": "Erste Unterdeckung",
+      "noShortfall": "Keine Unterdeckung",
+      "datesError": "Wähle zwei zukünftige Daten innerhalb der Prognose.",
+      "amountError": "Der Betrag übersteigt die erwarteten Einnahmen oder Ausgaben am ursprünglichen Datum.",
+      "error": "Die Zahlungszeitpunkte konnten nicht verglichen werden."
+    },
     "section": "Analysen",
     "netWorth": "Nettovermögen",
     "trend": "Im Zeitverlauf",

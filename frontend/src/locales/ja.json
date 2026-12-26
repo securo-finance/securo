@@ -2842,6 +2842,19 @@
     "performanceExcludesDividends": "リターンに配当は含まれません。記録されるのは購入、売却、株式分割のみです。"
   },
   "reports": {
+    "cashScenario": {
+      "title": "支払時期を比較",
+      "from": "元の支払日",
+      "to": "新しい支払日",
+      "amount": "金額（{{currency}}）：収入は正、支出は負",
+      "compare": "比較",
+      "scenario": "シナリオ",
+      "shortfall": "最初の資金不足",
+      "noShortfall": "資金不足なし",
+      "datesError": "予測期間内の将来の日付を2つ選択してください。",
+      "amountError": "元の日付に予定されている収入または支出を超えています。",
+      "error": "支払時期を比較できませんでした。"
+    },
     "section": "分析",
     "netWorth": "純資産",
     "trend": "推移",

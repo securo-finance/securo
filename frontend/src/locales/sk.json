@@ -2976,6 +2976,19 @@
     "performanceExcludesDividends": "Výnosy nezahŕňajú dividendy: zaznamenávajú sa len nákupy, predaje a štiepenia akcií."
   },
   "reports": {
+    "cashScenario": {
+      "title": "Porovnať načasovanie platby",
+      "from": "Pôvodný dátum platby",
+      "to": "Nový dátum platby",
+      "amount": "Suma ({{currency}}): kladná pre príjem, záporná pre výdavok",
+      "compare": "Porovnať",
+      "scenario": "Scenár",
+      "shortfall": "Prvý nedostatok prostriedkov",
+      "noShortfall": "Bez nedostatku prostriedkov",
+      "datesError": "Vyberte dva budúce dátumy v období prognózy.",
+      "amountError": "Suma prevyšuje očakávané príjmy alebo výdavky v pôvodný deň.",
+      "error": "Načasovanie platby sa nepodarilo porovnať."
+    },
     "section": "Analytika",
     "netWorth": "Čisté imanie",
     "trend": "V čase",

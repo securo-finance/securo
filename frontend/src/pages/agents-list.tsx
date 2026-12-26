@@ -86,7 +86,7 @@ export default function AgentsListPage() {
         title={t('agents.title')}
         action={
           canWrite ? (
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Link to="/agents/connections">
                 <Button variant="outline" size="sm" className="gap-1.5 h-8">
                   <Plug size={13} /> {t('agents.connections.manage')}

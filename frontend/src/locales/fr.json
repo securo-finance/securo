@@ -2855,6 +2855,19 @@
     "performanceExcludesDividends": "Les rendements n'incluent pas les dividendes : seuls les achats, les ventes et les divisions sont enregistrés."
   },
   "reports": {
+    "cashScenario": {
+      "title": "Comparer les dates de paiement",
+      "from": "Date de paiement initiale",
+      "to": "Nouvelle date de paiement",
+      "amount": "Montant ({{currency}}) : positif pour une entrée, négatif pour une sortie",
+      "compare": "Comparer",
+      "scenario": "Scénario",
+      "shortfall": "Premier déficit",
+      "noShortfall": "Aucun déficit",
+      "datesError": "Choisissez deux dates futures dans la période prévisionnelle.",
+      "amountError": "Le montant dépasse les entrées ou les sorties prévues à la date initiale.",
+      "error": "Impossible de comparer les dates de paiement."
+    },
     "section": "Analyses",
     "netWorth": "Valeur nette",
     "trend": "Dans le temps",

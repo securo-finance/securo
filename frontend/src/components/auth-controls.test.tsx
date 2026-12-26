@@ -5,7 +5,7 @@
  * reachable on both menu surfaces while enrollment stays hidden.
  */
 import { screen, waitFor, within } from '@testing-library/react'
-import { beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { AppLayout } from './app-layout'
 import { TwoFactorSetup } from './two-factor-setup'
 import { renderWithProviders, t } from '@/test/utils'
@@ -87,8 +87,16 @@ function openMenu(surface: string) {
     : screen.getByRole('button', { name: /Synthetic workspace/ })
 }
 
+const matchMedia = window.matchMedia
+let desktopViewport = true
+
 beforeEach(() => {
   vi.clearAllMocks()
+  desktopViewport = true
+  vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
+    ...matchMedia(query),
+    matches: desktopViewport && query === '(min-width: 64rem)',
+  }))
   localStorage.removeItem('securo.sidebar.collapsed')
   state.user = { ...state.user, is_2fa_enabled: true }
   state.auth.oidcConfig.mockResolvedValue({
@@ -103,21 +111,16 @@ beforeEach(() => {
   state.auth.deletePasskey.mockResolvedValue(undefined)
 })
 
+afterEach(() => vi.restoreAllMocks())
+
 it.each([
   ['top bar', true],
   ['phone header', false],
 ])('mounts one bell, in the %s', (_place, desktop) => {
-  const real = window.matchMedia
-  const media = vi
-    .spyOn(window, 'matchMedia')
-    .mockImplementation((query) => ({ ...real(query), matches: desktop && query === '(min-width: 64rem)' }))
-  try {
-    renderWithProviders(<AppLayout />)
-    const bell = screen.getByTestId('bell')
-    expect(bell.closest('main') !== null).toBe(desktop)
-  } finally {
-    media.mockRestore()
-  }
+  desktopViewport = desktop
+  renderWithProviders(<AppLayout />)
+  const bell = screen.getByTestId('bell')
+  expect(bell.closest('main') !== null).toBe(desktop)
 })
 
 it('collapses the desktop sidebar and persists the preference', async () => {
@@ -149,6 +152,7 @@ it('restores a collapsed desktop sidebar from local storage', () => {
 it.each(['desktop', 'mobile'])(
   'keeps 2FA and passkey removal reachable from the %s menu in OIDC-only mode',
   async (surface) => {
+    desktopViewport = surface === 'desktop'
     const { user } = renderWithProviders(<AppLayout />)
     await waitFor(() => expect(state.auth.oidcConfig).toHaveBeenCalled())
 
@@ -188,6 +192,7 @@ it.each(['desktop', 'mobile'])(
 it.each(['desktop', 'mobile'])(
   'still offers the full local credential menu on the %s surface',
   async (surface) => {
+    desktopViewport = surface === 'desktop'
     state.auth.oidcConfig.mockResolvedValue({ enabled: false, local_auth_enabled: true })
     state.user = { ...state.user, is_2fa_enabled: false }
     const { user } = renderWithProviders(<AppLayout />)

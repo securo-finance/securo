@@ -9,11 +9,12 @@ import { DatePickerInput } from '@/components/ui/date-picker-input'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { useAmountNotation } from '@/hooks/use-amount-reader'
 import { useEffectiveTimezone } from '@/hooks/use-timezone'
 import { accounts, categories as categoriesApi, categoryGroups as categoryGroupsApi } from '@/lib/api'
 import { extractApiError } from '@/lib/api-errors'
 import { todayInTimezone } from '@/lib/date-utils'
-import { formatCurrency } from '@/lib/format'
+import { formatAmountInput, formatCurrency, roundHalfUp } from '@/lib/format'
 import { invalidateFinancialQueries } from '@/lib/invalidate-queries'
 
 /**
@@ -40,7 +41,9 @@ export function LoanBalanceDialog({
   const queryClient = useQueryClient()
   // The backend checks the date against today in the workspace timezone.
   const today = todayInTimezone(useEffectiveTimezone())
-  const [balance, setBalance] = useState(String(currentDebt))
+  // Typed and read in the workspace number format: "10.250,40" in pt-BR.
+  const notation = useAmountNotation()
+  const [balance, setBalance] = useState(() => formatAmountInput(currentDebt, notation.locale, 2))
   // Follows the workspace date until the user picks one.
   const [pickedDate, setPickedDate] = useState<string | null>(null)
   const date = pickedDate ?? today
@@ -51,7 +54,12 @@ export function LoanBalanceDialog({
   const { data: groupList = [] } = useQuery({ queryKey: ['categoryGroups'], queryFn: categoryGroupsApi.list, enabled: open })
 
   const money = (value: number) => formatCurrency(value, currency, locale)
-  const statement = balance.trim() === '' ? NaN : Number(balance)
+  // The balance is stored in cents: a third decimal is refused, not rounded
+  // one way here and another on the server.
+  const typed = balance.trim() === '' ? null : notation.read(balance)
+  const read = typed !== null && roundHalfUp(typed, 2) === typed ? typed : null
+  const unreadable = balance.trim() !== '' && read === null
+  const statement = read ?? NaN
   const valid = Number.isFinite(statement) && statement >= 0 && description.trim() !== '' && date !== ''
   // The ledger is only known for today here; on another date the backend
   // compares with the balance on that day.
@@ -96,13 +104,18 @@ export function LoanBalanceDialog({
               <Label htmlFor="loan-statement-balance">{t('loans.adjustBalance')}</Label>
               <Input
                 id="loan-statement-balance"
-                type="number"
-                step="0.01"
-                min="0"
+                inputMode="decimal"
                 value={balance}
                 onChange={(event) => setBalance(event.target.value)}
+                aria-invalid={unreadable || undefined}
+                aria-describedby={unreadable ? 'loan-statement-balance-error' : undefined}
                 required
               />
+              {unreadable && (
+                <p id="loan-statement-balance-error" role="alert" className="text-xs text-destructive">
+                  {t('common.invalidAmount', { example: formatAmountInput(1234.56, notation.locale, 2, 2) })}
+                </p>
+              )}
             </div>
             <div className="space-y-1">
               <Label>{t('loans.adjustDate')}</Label>

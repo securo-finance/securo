@@ -32,7 +32,7 @@ from app.api.reports import (
     _reject_unsupported_fiscal_year_report,
     _resolve_custom_range,
 )
-from app.core.app_clock import today_in, use_resolved_timezone
+from app.core.app_clock import app_today, today_in, use_resolved_timezone
 from app.services.report_service import (
     _add_months,
     _date_points,
@@ -2417,6 +2417,106 @@ async def test_cash_flow_api_trend_point_shape(client, auth_headers, test_transa
         assert "outflow" in p["breakdowns"]
         assert "value" in p
         assert "date" in p
+
+
+@pytest.mark.parametrize(("amount", "expected_date", "expected_low"), [
+    ("1000.25", 10, "-500.25"),
+    ("-1500.25", 3, "-1000.25"),
+])
+@pytest.mark.asyncio
+async def test_cash_flow_timing_scenario_compares_the_same_daily_forecast(
+    client, auth_headers, session, test_user, amount, expected_date, expected_low,
+):
+    today = app_today()
+    month = _next_first_of_month(today)
+    income_date, bill_date, later_date = (month.replace(day=day) for day in (5, 10, 15))
+    account = await _make_manual_account(session, test_user.id, "Synthetic timing")
+    await _add_txn(
+        session, test_user.id, account.id, 500, "credit", today, source="opening_balance",
+    )
+    await _make_recurring(
+        session, test_user.id, account.id,
+        amount=1000.25, txn_type="credit", day_of_month=5,
+        next_occurrence=income_date, end_date=income_date,
+    )
+    await _make_recurring(
+        session, test_user.id, account.id,
+        amount=1000.25, txn_type="debit", day_of_month=10,
+        next_occurrence=bill_date, end_date=bill_date,
+    )
+    # An earlier bill moves only the requested amount, regardless of a second
+    # bill scheduled on the same original date.
+    if amount.startswith("-"):
+        await _make_recurring(
+            session, test_user.id, account.id,
+            amount=500.0, txn_type="debit", day_of_month=10,
+            next_occurrence=bill_date, end_date=bill_date,
+        )
+    params = {"months": 1, "interval": "monthly", "account_ids": [str(account.id)]}
+    unchanged = (await client.get(
+        "/api/reports/cash-flow", params=params, headers=auth_headers,
+    )).json()
+    path = "/api/reports/cash-flow/scenario"
+    body = {
+        **params,
+        "amount": amount,
+        "from_date": (bill_date if amount.startswith("-") else income_date).isoformat(),
+        "to_date": (month.replace(day=3) if amount.startswith("-") else later_date).isoformat(),
+    }
+    response = await client.post(path, json=body, headers=auth_headers)
+    assert response.status_code == 200
+    data = response.json()
+    assert data["meta"]["scenario"] == {
+        "runway_date": month.replace(day=expected_date).isoformat(),
+        "lowest_balance_date": month.replace(day=expected_date).isoformat(),
+        "lowest_balance": expected_low,
+    }
+    data["meta"]["scenario"] = None
+    assert data == unchanged
+
+    body["amount"] = "-1500.26" if amount.startswith("-") else "1000.26"
+    rejected = await client.post(path, json=body, headers=auth_headers)
+    assert rejected.status_code == 422
+    assert rejected.json()["detail"] == "cash_flow_scenario_exceeds_scheduled_amount"
+    body["from_date"] = today.isoformat()
+    rejected = await client.post(path, json=body, headers=auth_headers)
+    assert rejected.status_code == 422
+    assert rejected.json()["detail"] == "cash_flow_scenario_dates_outside_forecast"
+
+
+@pytest.mark.asyncio
+async def test_cash_flow_scenario_keeps_the_payment_out_of_the_query_string(
+    client, auth_headers, viewer_auth_headers,
+):
+    """The scenario is a body, never query parameters, so access logs that
+    record the request line do not carry the amount or dates."""
+    today = app_today()
+    body = {
+        "months": 1, "interval": "daily",
+        "from_date": (today + timedelta(days=2)).isoformat(),
+        "to_date": (today + timedelta(days=4)).isoformat(),
+        "amount": "12.34",
+    }
+    response = await client.post(
+        "/api/reports/cash-flow/scenario", json=body, headers=viewer_auth_headers,
+    )
+    # A viewer may read the forecast; nothing is scheduled to move here.
+    assert response.status_code == 422
+    assert response.json()["detail"] == "cash_flow_scenario_exceeds_scheduled_amount"
+    assert "12.34" not in str(response.request.url)
+    # The GET report no longer takes scenario parameters.
+    ignored = await client.get(
+        "/api/reports/cash-flow",
+        params={"months": 1, "scenario_amount": "12.34"},
+        headers=auth_headers,
+    )
+    assert ignored.status_code == 200
+    assert ignored.json()["meta"]["scenario"] is None
+    too_precise = await client.post(
+        "/api/reports/cash-flow/scenario", json={**body, "amount": "1.001"},
+        headers=auth_headers,
+    )
+    assert too_precise.status_code == 422
 
 
 # ---------------------------------------------------------------------------

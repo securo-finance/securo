@@ -2844,6 +2844,19 @@
     "performanceExcludesDividends": "Rendementen bevatten geen dividenden: alleen aankopen, verkopen en splitsingen worden vastgelegd."
   },
   "reports": {
+    "cashScenario": {
+      "title": "Betaalmomenten vergelijken",
+      "from": "Oorspronkelijke betaaldatum",
+      "to": "Nieuwe betaaldatum",
+      "amount": "Bedrag ({{currency}}): positief voor inkomsten, negatief voor uitgaven",
+      "compare": "Vergelijken",
+      "scenario": "Scenario",
+      "shortfall": "Eerste tekort",
+      "noShortfall": "Geen tekort",
+      "datesError": "Kies twee toekomstige datums binnen de prognose.",
+      "amountError": "Het bedrag is hoger dan de verwachte inkomsten of uitgaven op de oorspronkelijke datum.",
+      "error": "De betaalmomenten konden niet worden vergeleken."
+    },
     "section": "Analyses",
     "netWorth": "Netto waarde",
     "trend": "Na verloop van tijd",

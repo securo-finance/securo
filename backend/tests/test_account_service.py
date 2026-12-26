@@ -10,13 +10,14 @@ Directly exercises the service functions to ensure full coverage of:
 - _account_balance_at / _account_daily_balance_series
 """
 import uuid
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.account import Account
+from app.models.account_connection_link import AccountConnectionLink
 from app.models.category import Category
 from app.models.fx_rate import FxRate
 from app.models.goal import Goal
@@ -683,6 +684,48 @@ async def test_reopen_account(session: AsyncSession, test_user, test_workspace):
     assert reopened is not None
     assert reopened.is_closed is False
     assert reopened.closed_at is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("checkpoint_days_ago", "known_closure", "expected_days_ago"),
+    [(5, True, 120), (150, True, 150), (None, True, None), (5, False, None)],
+)
+async def test_reopen_migrated_connected_account_resets_feed_checkpoint(
+    session: AsyncSession, test_account, test_workspace,
+    checkpoint_days_ago, known_closure, expected_days_ago,
+):
+    """Rewind migrated closed feeds without discarding an older checkpoint."""
+    assert test_account.connection_id is not None
+    assert test_account.external_id is not None
+    await close_account(session, test_account.id, test_workspace.id)
+    now = datetime.now(timezone.utc)
+    test_account.closed_at = now - timedelta(days=120) if known_closure else None
+    link = AccountConnectionLink(
+        workspace_id=test_workspace.id,
+        account_id=test_account.id,
+        connection_id=test_account.connection_id,
+        external_id=test_account.external_id,
+        is_primary_feed=True,
+        status="active",
+        last_synced_at=(
+            now - timedelta(days=checkpoint_days_ago)
+            if checkpoint_days_ago is not None else None
+        ),
+    )
+    session.add(link)
+    await session.commit()
+
+    reopened = await reopen_account(session, test_account.id, test_workspace.id)
+    assert reopened is not None
+    await session.refresh(link)
+    if expected_days_ago is None:
+        assert link.last_synced_at is None
+    else:
+        assert link.last_synced_at is not None
+        assert link.last_synced_at.replace(tzinfo=timezone.utc) == now - timedelta(days=expected_days_ago)
+    assert link.is_primary_feed
+    assert link.account_id == reopened.id
 
 
 @pytest.mark.asyncio

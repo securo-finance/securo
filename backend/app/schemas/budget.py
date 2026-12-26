@@ -94,6 +94,8 @@ class BudgetVsActual(BaseModel):
     group_id: Optional[uuid.UUID] = None
     group_name: Optional[str] = None
     budget_amount: Optional[Decimal] = None
+    # A positive limit can also round to zero in the viewer's currency.
+    budget_cleared: bool = Field(default=False, exclude=True)
     actual_amount: Decimal
     projected_amount: Decimal = Decimal("0")
     prev_month_amount: Decimal = Decimal("0")

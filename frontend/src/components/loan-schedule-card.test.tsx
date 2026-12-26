@@ -18,6 +18,8 @@ vi.mock('@/lib/api', () => ({
 // The date picker reads the display locale from the signed-in user.
 vi.mock('@/hooks/use-display-locale', () => ({
   useDisplayLocale: () => 'en-US',
+  useDisplayLocaleSettled: () => true,
+  useDisplayLocaleFailed: () => false,
   useDateLocale: () => 'en-US',
 }))
 
