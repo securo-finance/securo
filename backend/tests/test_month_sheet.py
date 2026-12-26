@@ -1326,6 +1326,7 @@ async def test_a_bill_paid_the_month_before_it_is_due_moves_no_money_then(
     _set_today(monkeypatch, date(2026, 11, 29))
     ahead = await sheet(DECEMBER)
     assert ahead.opening_balance + ahead.result == ahead.expected_balance == Decimal("4000.00")
+    assert ahead.cards.total == Decimal("1000.00") - Decimal(paid)
     _set_today(monkeypatch, date(2026, 12, 2))
 
     november, december = await sheet(), await sheet(DECEMBER)
@@ -1337,6 +1338,7 @@ async def test_a_bill_paid_the_month_before_it_is_due_moves_no_money_then(
     assert (row.amount, row.settled_amount, row.paid_outside_month) == (
         Decimal("1000.00"), Decimal(paid), Decimal(paid),
     )
+    assert december.cards.total == Decimal("1000.00") - Decimal(paid)
     assert (december.result, december.outside, december.outside_items) == (0, 0, [])
     assert december.expected_balance == Decimal("4000.00")
     assert _adds_up(november) and _adds_up(december)

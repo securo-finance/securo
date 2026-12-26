@@ -37,6 +37,8 @@ class MonthSheetRow(BaseModel):
 
 class MonthSheetSection(BaseModel):
     rows: list[MonthSheetRow]
+    #: What the rows take from or bring to the chosen accounts in this month: the
+    #: part of a card bill in `paid_outside_month` is not in it.
     total: Decimal
 
 

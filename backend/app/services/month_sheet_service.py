@@ -72,7 +72,10 @@ def _section(rows: Iterable[MonthSheetRow]) -> MonthSheetSection:
     ordered = sorted(rows, key=lambda row: (row.date, row.description.lower()))
     return MonthSheetSection(
         rows=ordered,
-        total=sum((row.amount for row in ordered if not row.unconverted_currency), ZERO),
+        total=sum(
+            (row.amount - row.paid_outside_month for row in ordered if not row.unconverted_currency),
+            ZERO,
+        ),
     )
 
 
@@ -122,9 +125,9 @@ async def get_month_sheet(
     # What no payment in the month accounts for did not leave in it.
     for row in sheet.cards.rows:
         if not row.unconverted_currency:
-            row.paid_outside_month += paid.take(
-                row.settled_amount - row.paid_outside_month, row.account_id
-            )
+            elsewhere = paid.take(row.settled_amount - row.paid_outside_month, row.account_id)
+            row.paid_outside_month += elsewhere
+            sheet.cards.total -= elsewhere
     sheet.result = _net(sheet, _moved)
     sheet.outside = sheet.balance - sheet.opening_balance - sheet.result
     # What moved the balance and nothing names.
