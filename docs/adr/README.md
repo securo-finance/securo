@@ -104,6 +104,7 @@ Each file here records one decision about how Securo is built: what we chose, wh
 | [0088](0088-a-removed-payee-is-recorded-on-the-synced-row.md) | A removed payee is recorded on the synced row, so a newer parser links only rows nobody emptied |
 | [0089](0089-plugin-catalog-offers-the-newest-release-that-runs.md) | The plugin catalog offers the newest release this Securo can run |
 | [0090](0090-holding-period-returns.md) | Holding period returns come from the portfolio performance engine |
+| [0091](0091-asset-classes-are-independent-of-wallets.md) | Asset classes and allocation targets are independent of wallets |
 | [0092](0092-provider-name-and-user-display-name-are-separate.md) | Provider names keep syncing; a separate user display name survives syncs |
 | [0093](0093-reserved-balances-as-assets.md) | A connection can count its reserved balances as assets |
 | [0094](0094-asset-payouts-in-their-own-table.md) | A holding's payouts live in their own table and can be linked to the credits that brought them in |

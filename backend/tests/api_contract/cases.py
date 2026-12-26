@@ -41,6 +41,7 @@ PARAM_WORLD_KEYS = {
 
 # Same parameter name, different resource, depending on the route prefix.
 PARAM_WORLD_KEYS_BY_PREFIX = {
+    "/api/asset-classes/": {"class_id": "asset_class_id"},
     "/api/asset-groups/": {"group_id": "asset_group_id"},
     "/api/category-groups/": {"group_id": "category_group_id"},
     # A payout is linked from a credit; the world's first transaction is a debit.
@@ -113,6 +114,7 @@ BODY_OVERRIDES: dict[tuple[str, str], Callable[[dict], Any]] = {
     # (required fields only) is empty, which is refused.
     ("POST", "/api/agents/{agent_id}/chat"): lambda w: {"content": PLACEHOLDER_CHAT},
     ("PUT", "/api/asset-groups/order"): lambda w: {"group_ids": [w["asset_group_id"]]},
+    ("PUT", "/api/asset-classes/order"): lambda w: {"class_ids": [w["asset_class_id"]]},
     ("PUT", "/api/assets/order"): lambda w: {"asset_ids": [w["asset_id"]]},
     ("POST", "/api/assets/{asset_id}/incomes"): lambda w: {
         "income_type": "dividend", "amount": "12.50", "tax_withheld": "1.50", "date": "2026-04-28",
