@@ -29,6 +29,8 @@ from app.core.money import (
     quantize_bounded_conversion,
 )
 from app.models.asset import (
+    PROVIDER_COST_DATE_METADATA_KEY,
+    PROVIDER_COST_METADATA_KEY,
     PROVIDER_SELL_DATE_METADATA_KEY,
     PROVIDER_VALUE_DATE_METADATA_KEY,
     PROVIDER_VALUE_METADATA_KEY,
@@ -1779,7 +1781,7 @@ async def _sync_holdings(
     investment data, and we don't want a brokerage hiccup to break the
     bank-account sync that just succeeded.
     """
-    from app.services.asset_transaction_service import restore_ledger_cost
+    from app.services.asset_transaction_service import settle_synced_cost
 
     if holdings is None:
         holdings = await _fetch_holdings(session, connection, credentials, provider)
@@ -2068,7 +2070,7 @@ async def _sync_holdings(
     seen: set[str] = set()
     # Every asset this sync wrote, for the holdings' trades below.
     synced_assets: dict[str, Asset] = {}
-    # Holdings whose cost is the user's: the same ones `_ledger_candidates`
+    # Holdings whose cost the user's trades may set: the same ones `_ledger_candidates`
     # leaves the provider's trades out of. Read under the lock every ledger
     # write takes, so a trade typed meanwhile is either seen here or waits for
     # this sync. By id, like the other writers that lock several holdings.
@@ -2090,10 +2092,6 @@ async def _sync_holdings(
         .execution_options(populate_existing=True)
     ))
     costed_by_hand = await _assets_with_trades_of_other_source(session, market_priced, source)
-    # Earlier syncs wrote the provider's cost over the ledger's.
-    for asset in market_priced:
-        if asset.id in costed_by_hand:
-            await restore_ledger_cost(session, asset)
 
     for holding in holdings:
         seen.add(holding.external_id)
@@ -2141,9 +2139,12 @@ async def _sync_holdings(
             withdrawn_metadata = dict(_provider_metadata(holding) or {})
             if provider_sell_date is not None:
                 withdrawn_metadata[_PROVIDER_SELL_DATE_METADATA_KEY] = provider_sell_date
+            _carry_provider_cost(existing.external_metadata, withdrawn_metadata)
             existing.external_metadata = withdrawn_metadata or None
             existing.connection_id = connection.id
             synced_assets[holding.external_id] = existing
+            if existing.id in costed_by_hand:
+                await settle_synced_cost(session, existing)
             continue
 
         # A provider-reported closure is reversible. The prior raw status is
@@ -2160,7 +2161,6 @@ async def _sync_holdings(
         asset = await _upsert_asset_from_holding(
             session, existing, holding, user_id, connection.id, source,
             workspace_id=connection.workspace_id,
-            keeps_cost=existing is not None and existing.id in costed_by_hand,
         )
         synced_assets[holding.external_id] = asset
         if asset.group_id is not None:
@@ -2199,13 +2199,14 @@ async def _sync_holdings(
         # Seed a historical value at purchase_date so users get a real
         # evolution curve from day one — not just today's snapshot.
         # Idempotent: skips if any AssetValue already exists at that date.
-        if holding.purchase_date and holding.purchase_price is not None:
-            if asset.id in costed_by_hand:
-                await _drop_historical_seed(session, asset, holding.purchase_date)
-            else:
-                await _ensure_historical_seed(
-                    session, asset, holding.purchase_date, holding.purchase_price
-                )
+        # With hand trades, the cost and that value follow whether the trades
+        # cover the units just written (#2683).
+        if asset.id in costed_by_hand:
+            await settle_synced_cost(session, asset)
+        elif holding.purchase_date and holding.purchase_price is not None:
+            await _ensure_historical_seed(
+                session, asset, holding.purchase_date, holding.purchase_price
+            )
         # Respect a user-set sell_date: if they've marked the asset as
         # sold we stop recording new values even when the provider still
         # reports the position. Historical values stay; current totals
@@ -2793,7 +2794,12 @@ def _provider_metadata(holding: HoldingData) -> Optional[dict]:
     return {
         key: value
         for key, value in (holding.metadata or {}).items()
-        if key not in (PROVIDER_VALUE_DATE_METADATA_KEY, PROVIDER_VALUE_METADATA_KEY)
+        if key not in (
+            PROVIDER_VALUE_DATE_METADATA_KEY,
+            PROVIDER_VALUE_METADATA_KEY,
+            PROVIDER_COST_METADATA_KEY,
+            PROVIDER_COST_DATE_METADATA_KEY,
+        )
     } or None
 
 
@@ -2811,7 +2817,19 @@ def _holding_metadata(holding: HoldingData) -> Optional[dict]:
         # Kept so unlinking a ticker can put the provider's figure back at once
         # (asset_service.unlink_market_ticker) instead of waiting for a sync.
         metadata[PROVIDER_VALUE_METADATA_KEY] = str(holding.current_value)
+    if holding.purchase_price is not None:
+        metadata[PROVIDER_COST_METADATA_KEY] = str(holding.purchase_price)
+    if holding.purchase_date is not None:
+        metadata[PROVIDER_COST_DATE_METADATA_KEY] = holding.purchase_date.isoformat()
     return metadata or None
+
+
+def _carry_provider_cost(previous: Optional[dict], metadata: dict) -> None:
+    """Keep the cost and purchase day the provider reported before: like the
+    columns, they are not wiped by a later payload that leaves them out."""
+    for key in (PROVIDER_COST_METADATA_KEY, PROVIDER_COST_DATE_METADATA_KEY):
+        if key in (previous or {}):
+            metadata.setdefault(key, (previous or {})[key])
 
 
 class _QuotableTickerLinker:
@@ -2905,15 +2923,12 @@ async def _upsert_asset_from_holding(
     connection_id: uuid.UUID,
     source: str,
     workspace_id: uuid.UUID,
-    keeps_cost: bool = False,
 ) -> Asset:
     """Create or update an Asset from a HoldingData payload.
 
     Synced fields (provider name, currency, quantity, purchase_price, maturity,
     metadata) are always overwritten. `display_name` is the user's field and
     is deliberately never touched here, so an alias survives every sync.
-    `keeps_cost` leaves the purchase price and date alone: the trades the user
-    recorded on the holding set them (#2683).
     Provider-reported withdrawal is handled by the caller via `sell_date`, not
     here; it sees a withdrawn holding only when the holding's trades show the
     position it closed, and its ledger then sets `sell_date`. It never flips
@@ -2961,7 +2976,9 @@ async def _upsert_asset_from_holding(
     # A sale date the sync set keeps its marker, so the ledger replay that
     # may follow does not take it for one the user entered.
     previous_marker = (asset.external_metadata or {}).get(_PROVIDER_SELL_DATE_METADATA_KEY)
-    asset.external_metadata = _holding_metadata(holding)
+    metadata = _holding_metadata(holding) or {}
+    _carry_provider_cost(asset.external_metadata, metadata)
+    asset.external_metadata = metadata or None
     if asset.sell_date is not None and previous_marker == asset.sell_date.isoformat():
         asset.external_metadata = {
             **(asset.external_metadata or {}),
@@ -2986,9 +3003,9 @@ async def _upsert_asset_from_holding(
     # first-seen value is better than wiping data we already have.
     if holding.quantity is not None:
         asset.units = holding.quantity
-    if holding.purchase_price is not None and not keeps_cost:
+    if holding.purchase_price is not None:
         asset.purchase_price = holding.purchase_price
-    if holding.purchase_date and not keeps_cost:
+    if holding.purchase_date:
         asset.purchase_date = holding.purchase_date
     if holding.isin:
         asset.isin = holding.isin

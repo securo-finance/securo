@@ -26,10 +26,13 @@ from app.core.app_clock import app_timezone, app_today
 from app.models.asset import (
     ASSET_PRICE_DECIMALS,
     ASSET_QUANTITY_DECIMALS,
+    PROVIDER_COST_DATE_METADATA_KEY,
+    PROVIDER_COST_METADATA_KEY,
     PROVIDER_SELL_DATE_METADATA_KEY,
     Asset,
 )
 from app.models.asset_transaction import AssetTransaction
+from app.models.asset_value import AssetValue
 from app.providers.market_price import MarketPriceProvider, get_market_price_provider
 from app.schemas.asset import (
     AssetBuyCreate,
@@ -458,13 +461,82 @@ def _cache_cost(asset: Asset, pos: dict) -> None:
     asset.purchase_date = pos["first_buy"]
 
 
-async def restore_ledger_cost(session: AsyncSession, asset: Asset) -> None:
-    """Put the ledger's cost back on a holding whose cost the bank's replaced.
+async def _keep_provider_cost(session: AsyncSession, asset: Asset) -> None:
+    """Note the provider's cost before the ledger's takes its place, on a
+    holding last synced before the sync noted it (ADR 0101).
 
-    Only the cost: the units, the sale and the values stay as they are, so it
+    Only a cost the sync also dated as a value on its purchase day is known to
+    be the provider's.
+    """
+    metadata = asset.external_metadata or {}
+    if (
+        asset.connection_id is None
+        or PROVIDER_COST_METADATA_KEY in metadata
+        or asset.purchase_price is None
+        or asset.purchase_date is None
+    ):
+        return
+    seed = await session.scalar(
+        select(AssetValue.id)
+        .where(
+            AssetValue.asset_id == asset.id,
+            AssetValue.date == asset.purchase_date,
+            AssetValue.source == "sync",
+            AssetValue.price.is_(None),
+            AssetValue.amount == asset.purchase_price,
+            AssetValue.gross_amount == asset.purchase_price,
+        )
+        .limit(1)
+    )
+    if seed is not None:
+        asset.external_metadata = {
+            **metadata,
+            PROVIDER_COST_METADATA_KEY: str(asset.purchase_price),
+            PROVIDER_COST_DATE_METADATA_KEY: asset.purchase_date.isoformat(),
+        }
+
+
+async def _cache_synced_cost(
+    session: AsyncSession, asset: Asset, txs: list[AssetTransaction], pos: dict
+) -> None:
+    """Cache the ledger's cost, unless the holding has one from its provider and
+    the ledger's units are not the holding's (ADR 0101).
+
+    Trades that cover only part of the position, or none of it, say nothing
+    about what the whole of it cost: the provider's cost, purchase day and the
+    value on that day stay.
+    """
+    from app.services.connection_service import _drop_historical_seed, _ensure_historical_seed
+
+    _cache_cost(asset, pos)
+    metadata = asset.external_metadata or {}
+    cost = metadata.get(PROVIDER_COST_METADATA_KEY)
+    if asset.connection_id is None or cost is None:
+        return
+    day = metadata.get(PROVIDER_COST_DATE_METADATA_KEY)
+    bought_on = date.fromisoformat(day) if day else None
+    units = _d(asset.units)
+    largest = max([abs(units), *(_d(tx.quantity) for tx in txs)])
+    if txs and asset_service._same_units(pos["units"], units, largest):
+        if bought_on is not None:
+            await _drop_historical_seed(session, asset, bought_on)
+        return
+    asset.average_price = None
+    asset.purchase_price = Decimal(cost)
+    asset.purchase_date = bought_on
+    if bought_on is not None:
+        await _ensure_historical_seed(session, asset, bought_on, Decimal(cost))
+
+
+async def settle_synced_cost(session: AsyncSession, asset: Asset) -> None:
+    """Choose between the ledger's cost and the provider's after a sync wrote
+    the holding.
+
+    Only the cost: the units, the sale and today's value stay as they are, so it
     never reopens a holding the user marked as sold.
     """
-    _cache_cost(asset, _recompute(await _load_txs(session, asset.id, refresh=True)))
+    txs = await _load_txs(session, asset.id, refresh=True)
+    await _cache_synced_cost(session, asset, txs, _recompute(txs))
 
 
 async def recompute_and_cache(
@@ -512,7 +584,11 @@ async def recompute_and_cache(
         asset.units = provider_units
     else:
         asset.units = reported_units if keeps_units else pos["units"]
-    _cache_cost(asset, pos)
+    if from_sync:
+        _cache_cost(asset, pos)
+    else:
+        await _keep_provider_cost(session, asset)
+        await _cache_synced_cost(session, asset, txs, pos)
 
     if keeps_units:
         # Whether the position is open is the provider's to say, like its units:
