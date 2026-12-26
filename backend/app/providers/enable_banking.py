@@ -458,6 +458,27 @@ def rekeyed_txn_id(
     return None
 
 
+#: What `_txn_fingerprint` reads of an entry, besides the account uid.
+_FINGERPRINT_KEYS = (
+    "booking_date", "value_date", "transaction_date", "transaction_amount",
+    "credit_debit_indicator", "remittance_information",
+    "creditor", "creditor_account", "creditor_name",
+    "debtor", "debtor_account", "debtor_name",
+)
+
+
+def fingerprint_fields(raw: Any) -> dict:
+    """The part of an entry without a reference its uid-scoped id is made of,
+    empty for an entry with one. Enough for `rekeyed_txn_id` to give the id
+    again under another account uid once the rest of the payload is gone."""
+    if not isinstance(raw, dict):
+        return {}
+    entry_ref = (raw.get("entry_reference") or "").strip()
+    if entry_ref and entry_ref != "0":
+        return {}
+    return {key: raw[key] for key in _FINGERPRINT_KEYS if raw.get(key) is not None}
+
+
 # Identical entries on one day past this many are not re-keyed.
 _MAX_REKEYED_REPEATS = 64
 

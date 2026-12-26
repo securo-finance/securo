@@ -400,6 +400,7 @@ EXCLUDED_WORKSPACE_TABLES: dict[str, str] = {
     "notification_deliveries": "messages already sent, or about to be, about this instance's state",
     "recurring_detection_states": "when the recurring detection last ran; the next run starts it again",
     "recurring_dismissals": "detected recurring patterns a person deleted; at worst one is detected again and deleted once more",
+    "deleted_synced_transactions": "provider ids of synced rows a person deleted; bank connections are not backed up, so at worst a new connection's sync brings one back to delete again",
 }
 
 

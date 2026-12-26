@@ -682,3 +682,26 @@ async def test_catch_up_skips_future_and_ignored_rows(
     connection = await session.get(BankConnection, conn_id)
     assert connection is not None
     assert PENDING_CATCH_UP_KEY in (connection.settings or {})
+
+
+@pytest.mark.asyncio
+async def test_reread_does_not_rekey_a_pending_row_to_an_id_the_person_deleted(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """The person deleted the posted entry; its pending twin must not adopt
+    the deleted id, or the next sync would match that entry again (#2277)."""
+    from app.models.deleted_synced_transaction import DeletedSyncedTransaction
+
+    conn, account = await _setup(session, test_user.id)
+    pending = _add_tx(session, test_user.id, account, "pending-id", 30)
+    session.add(DeletedSyncedTransaction(
+        workspace_id=test_workspace.id, account_id=account.id, external_id="posted-id"
+    ))
+    await session.commit()
+
+    provider = _provider(reread=[_posted("posted-id", 30, description="PURCHASE pending-id")])
+    await _sync(session, conn, test_workspace.id, test_user.id, provider)
+
+    await session.refresh(pending)
+    assert pending.external_id == "pending-id"
+    assert pending.status == "pending"
