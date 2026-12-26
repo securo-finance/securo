@@ -2767,7 +2767,7 @@
     "synced": "Synchronizováno",
     "syncedFrom": "Synchronizováno z {{source}}",
     "syncedReadOnly": "Synchronizovaná aktiva spravuje připojení",
-    "syncedTradesSetCost": "Připojení udržuje počet jednotek této pozice. Nákupy a prodeje zadané zde určují jen její náklady a výnos.",
+    "syncedTradesSetCost": "Připojení udržuje počet jednotek této pozice. Pokud hlásí i její náklady, nákupy a prodeje zadané zde je nahradí, jen když dají dohromady tento počet.",
     "linkTicker": "Propojit ticker",
     "linkTickerTitle": "Propojit tržní ticker",
     "linkTickerHint": "Připojení dál dodává počet kusů. Ticker přidá tržní cenu, logo a denní aktualizaci ceny a další synchronizace ho zachovají.",

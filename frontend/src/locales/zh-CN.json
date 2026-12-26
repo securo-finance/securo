@@ -2619,7 +2619,7 @@
     "synced": "已同步",
     "syncedFrom": "同步自 {{source}}",
     "syncedReadOnly": "已同步的资产由银行连接自动管理",
-    "syncedTradesSetCost": "该持仓的数量由连接保持。在此记录的买入和卖出只用于确定其成本和收益。",
+    "syncedTradesSetCost": "该持仓的数量由连接保持。如果连接也提供成本，只有当在此记录的买入和卖出合计等于该数量时，才会取代该成本。",
     "linkTicker": "关联代码",
     "linkTickerTitle": "关联市场代码",
     "linkTickerHint": "数量仍由银行连接提供。代码会带来市场价格、标志和每日价格刷新，之后的同步会保留它。",

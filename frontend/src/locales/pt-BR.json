@@ -2630,7 +2630,7 @@
     "synced": "Sincronizado",
     "syncedFrom": "Sincronizado via {{source}}",
     "syncedReadOnly": "Ativos sincronizados são gerenciados pela conexão",
-    "syncedTradesSetCost": "A conexão mantém a quantidade deste ativo. Compras e vendas lançadas aqui só definem o custo e o retorno.",
+    "syncedTradesSetCost": "A conexão mantém a quantidade deste ativo. Se ela também informa um custo, as compras e vendas lançadas aqui só o substituem quando somam essa quantidade.",
     "linkTicker": "Vincular código",
     "linkTickerTitle": "Vincular código de mercado",
     "linkTickerHint": "A conexão continua dona da quantidade. O código traz o preço de mercado, o logo e a atualização diária de preço, e os próximos syncs mantêm o vínculo.",
