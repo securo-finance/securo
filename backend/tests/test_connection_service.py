@@ -37,6 +37,7 @@ from app.providers.enable_banking import (
     _txn_fingerprint,
     strip_card_hold_stamp,
 )
+from app.services.installment_projection_service import is_projection as is_installment_projection
 from app.services.text_similarity import token_overlap
 from app.services.connection_service import (
     _find_existing_connected_account,
@@ -8496,6 +8497,8 @@ async def test_oauth_callback_persists_installment_metadata(
         )
         .order_by(Transaction.external_id)
     )).scalars().all()
+    # The parcels still to come are projected beside it (they have their own tests).
+    rows = [t for t in rows if not is_installment_projection(t)]
     assert len(rows) == 2
 
     parcel = next(t for t in rows if t.external_id == "inst-tx-1")
