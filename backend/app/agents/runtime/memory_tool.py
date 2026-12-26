@@ -136,7 +136,7 @@ _LEARN_PROMPT = (
     "'With me, keep it formal.' -> {\"operations\": [{\"op\": \"add\", \"scope\": \"person\", "
     "\"agent_only\": true, \"content\": \"Wants this assistant to keep a formal tone\"}]}\n"
     "'When do I get paid?' -> {\"operations\": []}\n"
-    "'Make me a R$ 400 budget for delivery.' -> {\"operations\": []} (a one-off request: the "
+    "'Make me a 400 budget for delivery.' -> {\"operations\": []} (a one-off request: the "
     "budget is the action, it is not a lasting fact about the person)\n"
     "'Prefers weekly reports' is a lasting preference, so 'I prefer weekly reports.' -> "
     "{\"operations\": [{\"op\": \"add\", \"scope\": \"person\", \"agent_only\": false, \"content\": "

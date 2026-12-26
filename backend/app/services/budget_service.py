@@ -668,6 +668,7 @@ async def get_budget_vs_actual(
             projected_prev_month_amount=projected_prev,
             percentage_used=percentage,
             is_recurring=is_recurring,
+            currency=primary_currency,
         ))
 
     return sorted(comparisons, key=lambda x: float(x.actual_amount), reverse=True)

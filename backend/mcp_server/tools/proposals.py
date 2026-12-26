@@ -1792,7 +1792,7 @@ async def propose_run_routine(
     description=_PROPOSAL_PREFACE
     + (
         "Build a preview for creating a savings/financial goal (e.g. "
-        "'set a R$10k goal for travel')."
+        "'set a 10k goal for travel')."
     ),
     parameters={
         "type": "object",
@@ -1829,8 +1829,13 @@ async def propose_create_goal(
     color: str | None = None,
     apply: bool = False,
 ) -> dict[str, Any]:
+    raw_currency = (
+        await budget_service._primary_currency(session, ctx.user_id)
+        if currency is None
+        else currency
+    )
     try:
-        resolved_currency = parse_supported_currency("BRL" if currency is None else currency)
+        resolved_currency = parse_supported_currency(raw_currency)
     except ValueError as exc:
         return {"error": str(exc)}
     resolved_deadline = parse_date(deadline) if deadline else None
