@@ -112,3 +112,4 @@ Each file here records one decision about how Securo is built: what we chose, wh
 | [0099](0099-rules-link-credits-to-holdings.md) | A rule can link a credit to a holding |
 | [0100](0100-returns-count-payouts.md) | Returns count what a holding paid out, on its ex-date and before tax |
 | [0101](0101-hand-trades-give-a-synced-holding-its-cost.md) | Trades typed by hand give a synced holding its cost; the provider keeps its units |
+| [0102](0102-a-read-can-ask-for-the-other-card-accounting-mode.md) | A read can ask for the other card accounting mode |
