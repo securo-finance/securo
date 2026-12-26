@@ -52,6 +52,7 @@ from app.services._query_filters import (
 )
 from app.services.card_bill_status_service import (
     RECENT_BILL_DAYS,
+    CardHistory,
     Settlement,
     get_bill_settlements,
     get_credit_for_month,
@@ -97,8 +98,10 @@ async def get_month_sheet(
     user = await session.get(User, user_id)
     currency = user.primary_currency if user else get_settings().default_currency
 
+    history = CardHistory()
+
     async def build(of: date) -> tuple[MonthSheet, "_Owed"]:
-        return await _movements(session, workspace_id, user_id, of, account_ids, currency)
+        return await _movements(session, workspace_id, user_id, of, account_ids, currency, history)
 
     async def cash(on: date) -> Decimal:
         return await _cash_balance(session, workspace_id, on, account_ids, currency)
@@ -271,6 +274,7 @@ async def _movements(
     start: date,
     account_ids: Optional[list[uuid.UUID]],
     currency: str,
+    history: CardHistory,
 ) -> tuple[MonthSheet, "_Owed"]:
     """The month's four sections, without the balances around them, and what of
     each credit line's bills was paid in the month."""
@@ -300,7 +304,7 @@ async def _movements(
             for state in await _card_bills(
                 session, line, start, end, purchases,
                 planned_for=lambda card: _planner(session, workspace_id, user_id, card),
-                paid_by=paid_by,
+                paid_by=paid_by, history=history,
             )
         ]
 
@@ -1024,6 +1028,7 @@ async def _card_bills(
     planned: Mapping[uuid.UUID, Sequence[tuple[date, Decimal]]],
     planned_for: Callable[[Account], _PlannedFor],
     paid_by: Optional[date],
+    history: CardHistory,
 ) -> list[_CardBills]:
     """The bills due in the month of the cards of one credit line, most often
     a card alone: the published ones, else the cards' rows and what is
@@ -1078,11 +1083,13 @@ async def _card_bills(
         .where(CreditCardBill.account_id.in_(states))
         .distinct()
     ))
-    rows_only = [state.card for card_id, state in states.items() if card_id not in billed_ever]
+    # A payment on any card of the line can be for another's rows.
+    cards = [state.card for state in states.values()]
     for card_id, state in states.items():
         if not state.bills:
             await _read_rows(
-                session, state, start, end, billed=card_id in billed_ever, line=rows_only, paid_by=paid_by,
+                session, state, start, end, billed=card_id in billed_ever, line=cards,
+                history=history, paid_by=paid_by,
             )
 
     def own_first(state: _CardBills) -> list[_CardBills]:
@@ -1176,7 +1183,7 @@ async def _read_bill(
 
 async def _read_rows(
     session: AsyncSession, state: _CardBills, start: date, end: date, *, billed: bool,
-    line: Sequence[Account], paid_by: Optional[date],
+    line: Sequence[Account], history: CardHistory, paid_by: Optional[date],
 ) -> None:
     """The month's bill of a card with none published for it. ``billed`` says
     whether the card has any published bill."""
@@ -1186,7 +1193,7 @@ async def _read_rows(
     if not billed:
         # Nothing the bank says: the card's own payments tell what is owed.
         credit, closes, older_due = await get_credit_for_month(
-            session, card, start, end, line=line, paid_by=paid_by
+            session, card, start, end, line=line, history=history, paid_by=paid_by
         )
         state.ahead[code] = max(ZERO, credit)
         if credit < 0:

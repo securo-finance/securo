@@ -538,6 +538,37 @@ async def test_an_opening_credit_of_a_synced_card_pays_no_bill(card, session, op
     assert _state(await card.current()) == ("open", 0, 0, 1000)
 
 
+async def test_a_new_connection_pays_the_unseen_bill_before_the_open_one(card, session):
+    """The history starts after November's close: the 900 pays the bill before it."""
+    await _connect(card, session)
+    await card.row("900", date(2026, 11, 4), "debit", source="opening_balance")
+    await card.row("200", date(2026, 11, 5), "debit")
+    await card.pay("900", date(2026, 11, 10))
+    await card.row("100", date(2026, 11, 20), "debit")
+    current = await card.current()
+    assert (_state(current), current["total_amount"]) == (("open", 0, 0, 300), 300)
+
+
+async def test_a_payment_the_bank_never_listed_is_not_owed_again(card, session):
+    """October's bill has no payment here, and the opening credit says the bank got it."""
+    await _connect(card, session)
+    await card.row("300", date(2026, 9, 1), source="opening_balance")
+    await card.row("300", date(2026, 9, 20), "debit")
+    await card.pay("300", date(2026, 10, 8))
+    await card.row("300", date(2026, 10, 20), "debit")
+    await card.row("300", date(2026, 11, 20), "debit")
+    await card.pay("300", date(2026, 12, 8))
+    assert _state(await card.current()) == ("paid", 300, 0, 0)
+
+
+async def test_a_payment_older_than_the_page_loads_is_not_a_refund(card, session):
+    await _connect(card, session)
+    await card.row("2400", date(2026, 1, 20), "debit", source="opening_balance")
+    await card.pay("2400", date(2026, 1, 25))
+    await card.row("1000", date(2026, 11, 20), "debit")
+    assert _state(await card.current()) == ("open", 0, 0, 1000)
+
+
 @pytest.mark.parametrize("unseen", ["purchases", "carried debt"])
 async def test_paying_debt_from_before_the_history_does_not_reduce_the_bill(card, session, unseen):
     """The opening balance holds what was owed before the synced rows."""

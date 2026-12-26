@@ -1504,3 +1504,31 @@ async def test_a_pending_payment_the_banks_balance_holds_is_not_taken_again(add,
 
     assert result.expected_balance == result.balance == Decimal("900.00")
     assert result.opening_balance + result.result + result.outside == result.balance
+
+
+async def test_a_payment_on_a_card_with_published_bills_covers_the_rows_of_its_line(
+    add, checking, tx, sheet, monkeypatch
+):
+    """100 a month on each of two synced cards, both paid through the one that
+    publishes its bills, before the close."""
+    connection = await _connection(add)
+    billed, rows_only = [
+        await add(Account, name=name, type="credit_card", balance=Decimal("0"), currency="BRL",
+                  statement_close_day=20, payment_due_day=28, shared_balance_group="line",
+                  connection_id=connection)
+        for name in ("Billed", "Rows")
+    ]
+    for month in (8, 9, 10, 11):
+        for card in (billed, rows_only):
+            await tx(card, date(2026, month, 5), "100.00", effective_date=date(2026, month, 28))
+        await add(CreditCardBill, account_id=billed.id, external_id=str(month), due_date=date(2026, month, 28),
+                  total_amount=Decimal("100.00"), currency="BRL")
+        await _pay_card(tx, checking, billed, date(2026, month, 10), "200.00")
+
+    _set_today(monkeypatch, date(2026, 11, 29))
+    november = await sheet()
+    _set_today(monkeypatch, date(2026, 12, 2))
+    december = await sheet(DECEMBER)
+
+    assert [row.remaining for row in november.cards.rows] == [0, 0]
+    assert december.outside_ahead == []
