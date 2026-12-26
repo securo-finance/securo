@@ -2630,6 +2630,7 @@
     "synced": "Sincronizzato",
     "syncedFrom": "Sincronizzato da {{source}}",
     "syncedReadOnly": "I beni sincronizzati sono gestiti dalla connessione",
+    "syncedTradesSetCost": "La connessione mantiene le quote di questo titolo. Se comunica anche un costo, gli acquisti e le vendite registrati qui lo sostituiscono solo quando corrispondono a quelle quote.",
     "linkTicker": "Collega ticker",
     "linkTickerTitle": "Collega un ticker di mercato",
     "linkTickerHint": "La connessione continua a fornire la quantità. Il ticker aggiunge il prezzo di mercato, il logo e l'aggiornamento giornaliero del prezzo, e le sincronizzazioni successive lo mantengono.",

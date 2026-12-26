@@ -1,23 +1,25 @@
-"""Hand-recorded trades never replace the position a bank connection reports."""
+"""Hand-recorded trades give a synced holding its cost, never its position.
+
+The units stay the ones the bank connection reports (#1874); the buys and
+sells typed by hand set the average price and the cost (#2683).
+"""
 import uuid
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 
 import pytest
 import pytest_asyncio
-from sqlalchemy import select
+from sqlalchemy import select, update
 
-from app.models.asset import Asset
+from app.models.asset import PROVIDER_SELL_DATE_METADATA_KEY, Asset
 from app.models.asset_transaction import AssetTransaction
+from app.models.asset_value import AssetValue
 from app.models.import_log import ImportLog
 from app.services import asset_import_service
 
 pytestmark = pytest.mark.asyncio
 
-REFUSAL = (
-    "This holding is synced from a bank connection, "
-    "so its trades can't be added or edited by hand."
-)
 BUY = {"kind": "buy", "quantity": 1, "price": 20, "date": "2026-01-01"}
 
 
@@ -34,51 +36,942 @@ async def synced(request, session, test_user, test_workspace, test_connection) -
     await session.commit()
     return asset
 
+@pytest_asyncio.fixture
+async def market(session, test_user, test_workspace, test_connection) -> Asset:
+    """A synced holding priced from the market: the one that takes hand trades."""
+    asset = Asset(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Petrobras", type="stock", currency="BRL", units=Decimal("100"),
+        valuation_method="market_price", ticker="PETR4.SA",
+        last_price=Decimal("30"), connection_id=test_connection.id,
+        source="test", external_id="holding-1",
+    )
+    session.add(asset)
+    await session.commit()
+    return asset
+
+
+async def _post(client, auth_headers, asset, **body):
+    return await client.post(
+        f"/api/assets/{asset.id}/transactions", headers=auth_headers, json={**BUY, **body}
+    )
+
+
+async def _ledger(session):
+    return (await session.execute(select(AssetTransaction))).scalars().all()
+
 
 async def _row(session, asset, kind="buy", quantity="1", **fields) -> AssetTransaction:
     row = AssetTransaction(
         asset_id=asset.id, workspace_id=asset.workspace_id, kind=kind,
-        quantity=Decimal(quantity), price=Decimal("20"), fee=Decimal("0"),
-        **{"date": date(2026, 1, 1), "source": "manual", **fields},
+        quantity=Decimal(quantity), fee=Decimal("0"),
+        **{"price": Decimal("20"), "date": date(2026, 1, 1), "source": "manual", **fields},
     )
     session.add(row)
     await session.commit()
     return row
 
 
-@pytest.mark.parametrize("kind", ["buy", "sell"])
-async def test_adding_a_trade_is_refused(client, auth_headers, session, synced, kind):
+async def test_a_buy_by_hand_sets_the_cost_and_keeps_the_units(
+    client, auth_headers, session, market
+):
+    resp = await _post(client, auth_headers, market, quantity=100, price=20, fee=5)
+    assert resp.status_code == 201, resp.text
+    assert resp.json()["units"] == 100
+    await session.refresh(market)
+    assert market.units == 100
+    assert market.average_price == Decimal("20.05")
+    assert [row.source for row in await _ledger(session)] == ["manual"]
+
+
+async def test_two_buys_by_hand_average_their_prices(client, auth_headers, session, market):
+    for price, day in (("20", "2026-01-01"), ("30", "2026-02-01")):
+        resp = await _post(client, auth_headers, market, quantity=50, price=price, date=day)
+        assert resp.status_code == 201, resp.text
+    await session.refresh(market)
+    assert market.units == 100
+    assert market.average_price == Decimal("25")
+
+
+async def test_a_sell_by_hand_records_the_gain_and_keeps_the_units(
+    client, auth_headers, session, market
+):
+    await _row(session, market, quantity="10")
+    resp = await _post(client, auth_headers, market, kind="sell", quantity=4, price=25, date="2026-02-01")
+    assert resp.status_code == 201, resp.text
+    await session.refresh(market)
+    assert market.units == 100
+    assert market.realized_gain == Decimal("20")
+    assert market.sell_date is None
+
+
+async def test_selling_every_hand_bought_unit_keeps_the_holding_open(
+    client, auth_headers, session, market
+):
+    """The hand ledger is flat, but the bank still holds 100: never sold."""
+    await _row(session, market, quantity="10")
+    resp = await _post(client, auth_headers, market, kind="sell", quantity=10, price=25, date="2026-02-01")
+    assert resp.status_code == 201, resp.text
+    await session.refresh(market)
+    assert market.units == 100
+    assert market.sell_date is None
+    assert market.average_price is None
+    assert market.realized_gain == Decimal("50")
+
+
+async def test_a_sell_beyond_the_hand_buys_is_refused(client, auth_headers, session, market):
+    """The ledger checks its own units, not the provider's."""
+    resp = await _post(client, auth_headers, market, kind="sell")
+    assert resp.status_code == 422, resp.text
+    assert "only 0 held" in resp.json()["detail"]
+    assert await _ledger(session) == []
+
+
+async def test_a_split_is_still_refused(client, auth_headers, session, market):
+    await _row(session, market)
     resp = await client.post(
-        f"/api/assets/{synced.id}/transactions", headers=auth_headers, json={**BUY, "kind": kind}
+        f"/api/assets/{market.id}/transactions", headers=auth_headers,
+        json={"kind": "split", "old_units": 1, "new_units": 2, "date": "2026-02-01"},
     )
-    assert (resp.status_code, resp.json()["detail"]) == (422, REFUSAL)
-    await session.refresh(synced)
-    assert synced.units == 100
-    assert (await session.execute(select(AssetTransaction))).first() is None
+    assert resp.status_code == 422, resp.text
+    assert resp.json()["detail"].startswith("Splits can only be recorded")
+    await session.refresh(market)
+    assert market.units == 100
 
 
-async def test_buying_by_ticker_into_it_is_refused(client, auth_headers, session, synced):
-    synced.valuation_method = "market_price"  # the only kind a ticker matches
+async def test_buying_by_ticker_lands_on_it_and_keeps_the_units(
+    client, auth_headers, session, market
+):
+    resp = await client.post(
+        "/api/assets/buy", headers=auth_headers,
+        json={"ticker": "PETR4.SA", "quantity": 1, "price": 20, "date": "2026-01-01"},
+    )
+    assert resp.status_code == 201, resp.text
+    assert resp.json()["id"] == str(market.id)
+    await session.refresh(market)
+    assert market.units == 100
+    assert market.average_price == Decimal("20")
+
+
+async def test_buy_by_ticker_with_two_synced_holdings_asks_which(
+    client, auth_headers, session, market, test_user, test_workspace, test_connection
+):
+    twin = Asset(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Petrobras", type="stock", currency="BRL", units=Decimal("50"),
+        valuation_method="market_price", ticker="PETR4.SA",
+        last_price=Decimal("30"), connection_id=test_connection.id,
+        source="test", external_id="holding-2",
+    )
+    session.add(twin)
     await session.commit()
     resp = await client.post(
         "/api/assets/buy", headers=auth_headers,
         json={"ticker": "PETR4.SA", "quantity": 1, "price": 20, "date": "2026-01-01"},
     )
-    assert (resp.status_code, resp.json()["detail"]) == (422, REFUSAL)
-    await session.refresh(synced)
-    assert synced.units == 100
+    assert resp.status_code == 409, resp.text
+    assert resp.json()["detail"] == (
+        "This wallet has 2 synced holdings of PETR4.SA. Record the buy on the holding itself."
+    )
+    assert await _ledger(session) == []
 
 
-async def test_only_the_note_of_an_existing_trade_can_be_edited(
-    client, auth_headers, session, synced
+async def test_a_hand_trade_can_be_edited(client, auth_headers, session, market):
+    row = await _row(session, market)
+    url = f"/api/assets/transactions/{row.id}"
+    resp = await client.patch(url, headers=auth_headers, json={"quantity": 5, "price": 30})
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["units"] == 100
+    await session.refresh(market)
+    assert market.average_price == Decimal("30")
+
+
+async def test_a_hand_buy_survives_the_next_sync(session, market, test_connection):
+    """The provider's history is not mirrored on top of the typed buy."""
+    from typing import cast
+
+    from app.providers.base import BankProvider, HoldingData, HoldingTradeData
+    from app.services import asset_transaction_service
+    from app.services.connection_service import _import_holding_trades
+
+    await _row(session, market, quantity="100")
+    await asset_transaction_service.recompute_and_cache(session, market)
+    test_connection.settings = {"holding_trades": {}}
+    await session.commit()
+
+    class _Provider:
+        async def get_holding_trades(self, credentials, holdings):
+            trade = HoldingTradeData(
+                external_id="t1", kind="buy", date=date(2026, 1, 1),
+                quantity=Decimal("100"), price=Decimal("25"),
+            )
+            return {holding.external_id: [trade] for holding in holdings}
+
+    holding = HoldingData(
+        external_id="holding-1", name="Petrobras", currency="BRL",
+        current_value=Decimal("3000"), quantity=Decimal("100"),
+    )
+    await _import_holding_trades(
+        session, test_connection, cast(BankProvider, _Provider()), {}, [holding],
+        {"holding-1": market},
+    )
+    await session.commit()
+    await session.refresh(market)
+    assert market.units == 100
+    assert market.average_price == Decimal("20")
+    assert market.purchase_price == Decimal("2000.00")
+    assert [row.source for row in await _ledger(session)] == ["manual"]
+
+
+async def _sync(session, connection, monkeypatch, **holding) -> None:
+    """One sync in which the provider reports the `market` holding."""
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from app.providers.base import HoldingData
+    from app.services import connection_service
+
+    reported = replace(
+        HoldingData(
+            external_id="holding-1", name="Petrobras", currency="BRL",
+            current_value=Decimal("3000"), quantity=Decimal("100"),
+        ),
+        **holding,
+    )
+    provider = SimpleNamespace(
+        name="test", get_holdings=AsyncMock(return_value=[reported])
+    )
+    monkeypatch.setattr(connection_service, "get_provider", lambda name, **_: provider)
+    connection.provider = "test"
+    await connection_service._sync_holdings(session, connection.user_id, connection, {})
+    provider.get_holdings.assert_awaited_once()
+    await session.commit()
+
+
+@pytest.mark.parametrize("path", ["add", "edit"])
+async def test_a_hand_trade_never_reopens_a_holding_the_bank_closed(
+    client, auth_headers, session, market, test_connection, monkeypatch, path
 ):
-    row = await _row(session, synced)
+    """The closing day stays the one the sync recorded, also after the next one."""
+    row = await _row(session, market) if path == "edit" else None
+    closed_on = date(2026, 3, 1)
+    market.sell_date = closed_on
+    market.sell_price = Decimal("2900")
+    market.external_metadata = {PROVIDER_SELL_DATE_METADATA_KEY: closed_on.isoformat()}
+    await session.commit()
+
+    if row is not None:
+        resp = await client.patch(
+            f"/api/assets/transactions/{row.id}", headers=auth_headers, json={"price": 30}
+        )
+    else:
+        resp = await _post(client, auth_headers, market)
+    assert resp.status_code in (200, 201), resp.text
+    assert resp.json()["id"] == str(market.id)
+    assert resp.json()["is_sold"] is True
+    await session.refresh(market)
+    assert (market.sell_date, market.sell_price) == (closed_on, Decimal("2900"))
+    assert market.average_price == Decimal("30" if path == "edit" else "20")
+    # No value is stored after the closing day.
+    assert (await session.scalars(select(AssetValue))).all() == []
+
+    await _sync(
+        session, test_connection, monkeypatch,
+        quantity=Decimal("0"), current_value=Decimal("0"), is_withdrawn=True,
+    )
+    await session.refresh(market)
+    assert market.sell_date == closed_on
+    assert (market.external_metadata or {})[PROVIDER_SELL_DATE_METADATA_KEY] == closed_on.isoformat()
+
+
+async def _closed_by_the_bank(session, asset, closed_on=date(2026, 3, 1)) -> date:
+    asset.sell_date = closed_on
+    asset.external_metadata = {PROVIDER_SELL_DATE_METADATA_KEY: closed_on.isoformat()}
+    await session.commit()
+    return closed_on
+
+
+async def _buy_by_ticker(client, auth_headers):
+    return await client.post(
+        "/api/assets/buy", headers=auth_headers,
+        json={"ticker": "PETR4.SA", "quantity": 1, "price": 20, "date": "2026-04-01"},
+    )
+
+
+async def test_buying_a_ticker_again_after_the_bank_closed_it_opens_a_new_holding(
+    client, auth_headers, session, market, test_connection, monkeypatch
+):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from app.schemas.asset import MarketSymbolQuote
+    from app.services import asset_transaction_service
+
+    closed_on = await _closed_by_the_bank(session, market)
+    quote = MarketSymbolQuote(
+        symbol="PETR4.SA", name="Petrobras", price=30.0, currency="BRL", quote_type="EQUITY",
+    )
+    monkeypatch.setattr(
+        asset_transaction_service, "get_market_price_provider",
+        lambda: SimpleNamespace(get_quote=AsyncMock(return_value=quote)),
+    )
+
+    resp = await _buy_by_ticker(client, auth_headers)
+    assert resp.status_code == 201, resp.text
+    opened = resp.json()
+    assert opened["id"] != str(market.id)
+    assert (opened["units"], opened["is_sold"], opened["connection_id"]) == (1, False, None)
+
+    await _sync(
+        session, test_connection, monkeypatch,
+        quantity=Decimal("0"), current_value=Decimal("0"), is_withdrawn=True,
+    )
+    await session.refresh(market)
+    assert (market.units, market.sell_date) == (100, closed_on)
+    assert [str(row.asset_id) for row in await _ledger(session)] == [opened["id"]]
+    listed = (await client.get("/api/assets", headers=auth_headers)).json()
+    assert [a["units"] for a in listed if a["id"] == opened["id"]] == [1]
+
+
+async def test_buy_by_ticker_picks_the_open_holding_next_to_a_closed_one(
+    client, auth_headers, session, market, test_user, test_workspace, test_connection
+):
+    """One closed and one open synced holding are no longer two to choose from."""
+    still_held = Asset(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Petrobras", type="stock", currency="BRL", units=Decimal("50"),
+        valuation_method="market_price", ticker="PETR4.SA",
+        last_price=Decimal("30"), connection_id=test_connection.id,
+        source="test", external_id="holding-2",
+    )
+    session.add(still_held)
+    await _closed_by_the_bank(session, market)
+    resp = await _buy_by_ticker(client, auth_headers)
+    assert resp.status_code == 201, resp.text
+    assert (resp.json()["id"], resp.json()["units"]) == (str(still_held.id), 50)
+
+
+BANK = {"purchase_price": Decimal("2500"), "purchase_date": date(2025, 6, 1)}
+
+
+async def _cost(session, asset) -> tuple[Decimal | None, date | None]:
+    await session.refresh(asset)
+    return asset.purchase_price, asset.purchase_date
+
+
+async def _bank_day_values(session) -> list[Decimal]:
+    query = select(AssetValue.amount).where(AssetValue.date == BANK["purchase_date"])
+    return list((await session.scalars(query)).all())
+
+
+BANKS_COST = (Decimal("2500"), date(2025, 6, 1))
+PARTIAL_LEDGERS_COST = (Decimal("100"), date(2026, 1, 1))
+LEDGERS_COST = (Decimal("2000"), date(2026, 1, 1))
+
+
+@pytest.mark.parametrize(
+    "held, orders, expected",
+    [
+        ("100", [("buy", "100")], LEDGERS_COST),
+        # Within the rounding the trades of a position are allowed.
+        ("100", [("buy", "99.99995")], (Decimal("2000"), date(2026, 1, 1))),
+        ("100", [("buy", "99.999")], BANKS_COST),
+        ("100", [("buy", "5")], BANKS_COST),
+        ("100", [("buy", "5"), ("sell", "5")], BANKS_COST),
+        ("0", [("buy", "5"), ("sell", "5")], BANKS_COST),
+        ("100", [("buy", "120")], BANKS_COST),
+        # The allowance follows the largest lot, not the position.
+        ("100", [("buy", "1000"), ("sell", "899.9995")], (Decimal("2000.01"), date(2026, 1, 1))),
+    ],
+    ids=[
+        "whole", "rounding", "beyond-rounding", "partial", "cancelled-out",
+        "cancelled-out-of-none", "more-than-held", "large-lot",
+    ],
+)
+async def test_the_sync_takes_the_ledgers_cost_only_when_it_covers_the_position(
+    session, market, test_connection, monkeypatch, held, orders, expected
+):
+    """Imported before the sync, over the cost an earlier one wrote."""
+    for kind, quantity in orders:
+        await _row(session, market, kind=kind, quantity=quantity, source="import")
+
+    await _sync(session, test_connection, monkeypatch, quantity=Decimal(held), **BANK)
+
+    assert await _cost(session, market) == expected
+    assert market.units == Decimal(held)
+    assert (market.average_price is None) == (expected == BANKS_COST)
+    assert await _bank_day_values(session) == ([Decimal("2500")] if expected == BANKS_COST else [])
+
+
+async def test_adding_editing_and_deleting_settle_the_cost_without_a_sync(
+    client, auth_headers, session, market, test_connection, monkeypatch
+):
+    await _sync(session, test_connection, monkeypatch, **BANK)
+
+    resp = await _post(client, auth_headers, market, quantity=5, price=20)
+    assert resp.status_code == 201, resp.text
+    assert await _cost(session, market) == BANKS_COST
+    assert await _bank_day_values(session) == [Decimal("2500")]
+
+    url = f"/api/assets/transactions/{(await _ledger(session))[0].id}"
+    resp = await client.patch(url, headers=auth_headers, json={"quantity": 100})
+    assert resp.status_code == 200, resp.text
+    assert await _cost(session, market) == LEDGERS_COST
+    assert await _bank_day_values(session) == []
+
+    resp = await client.patch(url, headers=auth_headers, json={"quantity": 5})
+    assert resp.status_code == 200, resp.text
+    assert await _cost(session, market) == BANKS_COST
+    assert await _bank_day_values(session) == [Decimal("2500")]
+
+    await client.patch(url, headers=auth_headers, json={"quantity": 100})
+    resp = await client.delete(url, headers=auth_headers)
+    assert resp.status_code in (200, 204), resp.text
+    assert await _cost(session, market) == BANKS_COST
+    assert await _bank_day_values(session) == [Decimal("2500")]
+
+
+async def test_importing_and_undoing_settle_the_cost_without_a_sync(
+    session, market, test_connection, monkeypatch, test_user, test_workspace
+):
+    from app.schemas.asset_import import AssetOrderImport
+
+    await _sync(session, test_connection, monkeypatch, **BANK)
+    summary = await asset_import_service.import_orders(
+        session, test_workspace.id, test_user.id,
+        [AssetOrderImport(
+            row=2, ticker="PETR4.SA", kind="buy", date=date(2026, 1, 1),
+            quantity=Decimal("5"), price=Decimal("20"),
+        )],
+        group_id=market.group_id,
+    )
+    assert summary["imported"] == 1, summary
+    assert await _cost(session, market) == BANKS_COST
+    assert await _bank_day_values(session) == [Decimal("2500")]
+
+    log = await session.get(ImportLog, uuid.UUID(summary["import_log_id"]))
+    await asset_import_service.undo_import(session, test_workspace.id, log)
+    assert await _cost(session, market) == BANKS_COST
+
+
+async def test_a_position_that_stops_matching_goes_back_to_the_banks_cost(
+    client, auth_headers, session, market, test_connection, monkeypatch
+):
+    resp = await _post(client, auth_headers, market, quantity=100, price=20)
+    assert resp.status_code == 201, resp.text
+    await _sync(session, test_connection, monkeypatch, **BANK)
+    assert await _cost(session, market) == LEDGERS_COST
+
+    await _sync(session, test_connection, monkeypatch, quantity=Decimal("120"), **BANK)
+    assert await _cost(session, market) == BANKS_COST
+    assert await _bank_day_values(session) == [Decimal("2500")]
+
+    # A later payload without the cost does not lose the one reported.
+    await _sync(session, test_connection, monkeypatch, quantity=Decimal("120"))
+    assert await _cost(session, market) == BANKS_COST
+
+
+async def test_the_bank_starting_to_report_a_cost_replaces_a_partial_ledgers(
+    client, auth_headers, session, market, test_connection, monkeypatch
+):
+    await _sync(session, test_connection, monkeypatch)
+    resp = await _post(client, auth_headers, market, quantity=5, price=20)
+    assert resp.status_code == 201, resp.text
+    assert await _cost(session, market) == PARTIAL_LEDGERS_COST
+
+    await _sync(session, test_connection, monkeypatch, **BANK)
+    assert await _cost(session, market) == BANKS_COST
+
+
+async def test_a_closure_keeps_the_banks_cost_to_go_back_to(
+    client, auth_headers, session, market, test_connection, monkeypatch
+):
+    await _sync(session, test_connection, monkeypatch, **BANK)
+    resp = await _post(client, auth_headers, market, quantity=5, price=20)
+    assert resp.status_code == 201, resp.text
+
+    await _sync(
+        session, test_connection, monkeypatch,
+        quantity=Decimal("0"), current_value=Decimal("0"), is_withdrawn=True,
+    )
+    url = f"/api/assets/transactions/{(await _ledger(session))[0].id}"
+    resp = await client.patch(url, headers=auth_headers, json={"price": 30})
+    assert resp.status_code == 200, resp.text
+    assert await _cost(session, market) == BANKS_COST
+
+
+async def _left_by_an_earlier_sync(session, asset, price="2500") -> None:
+    """The cost on the row and the value dated on its day, with no notes."""
+    asset.purchase_price, asset.purchase_date = Decimal(price), date(2025, 6, 1)
+    session.add(AssetValue(
+        asset_id=asset.id, amount=Decimal("2500"), gross_amount=Decimal("2500"),
+        date=date(2025, 6, 1), source="sync",
+    ))
+    await session.commit()
+
+
+# The bank's cost moves after a partial redemption; the dated value does not.
+@pytest.mark.parametrize("price", ["2500", "2400"], ids=["as-dated", "changed-since"])
+async def test_a_holding_synced_before_the_cost_was_noted_keeps_it(
+    client, auth_headers, session, market, price
+):
+    await _left_by_an_earlier_sync(session, market, price)
+
+    resp = await _post(client, auth_headers, market, quantity=5, price=20)
+    assert resp.status_code == 201, resp.text
+    assert await _cost(session, market) == (Decimal(price), date(2025, 6, 1))
+    assert await _bank_day_values(session) == [Decimal("2500")]
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [{}, {"is_withdrawn": True, "quantity": Decimal("0"), "current_value": Decimal("0")}],
+    ids=["no-cost", "withdrawn"],
+)
+async def test_a_sync_without_a_cost_keeps_the_one_of_an_earlier_sync(
+    session, market, test_connection, monkeypatch, payload
+):
+    await _left_by_an_earlier_sync(session, market)
+    await _row(session, market, quantity="5", source="import")
+    market.realized_gain = Decimal("0")
+    await session.commit()
+
+    await _sync(session, test_connection, monkeypatch, **payload)
+
+    assert await _cost(session, market) == BANKS_COST
+
+
+@pytest.mark.parametrize(
+    "reported, expected",
+    [("2400", Decimal("2400")), ("0", Decimal("2500"))],
+    ids=["another-cost", "zero"],
+)
+async def test_a_closure_takes_the_cost_its_payload_reports(
+    client, auth_headers, session, market, test_connection, monkeypatch, reported, expected
+):
+    await _sync(session, test_connection, monkeypatch, **BANK)
+    resp = await _post(client, auth_headers, market, quantity=5, price=20)
+    assert resp.status_code == 201, resp.text
+
+    await _sync(
+        session, test_connection, monkeypatch, quantity=Decimal("0"),
+        current_value=Decimal("0"), is_withdrawn=True, purchase_price=Decimal(reported),
+    )
+
+    assert (await _cost(session, market))[0] == expected
+
+
+async def test_a_zero_cost_from_the_provider_is_no_cost(
+    client, auth_headers, session, market, test_connection, monkeypatch
+):
+    await _sync(
+        session, test_connection, monkeypatch, **{**BANK, "purchase_price": Decimal("0")}
+    )
+    # A zero is no value to start the chart from either.
+    assert await _bank_day_values(session) == []
+    resp = await _post(client, auth_headers, market, quantity=5, price=20)
+    assert resp.status_code == 201, resp.text
+    assert await _cost(session, market) == PARTIAL_LEDGERS_COST
+
+
+async def test_the_zero_value_an_earlier_sync_dated_goes_when_the_ledger_takes_over(
+    client, auth_headers, session, market
+):
+    market.purchase_price, market.purchase_date = Decimal("0"), date(2025, 6, 1)
+    session.add(AssetValue(
+        asset_id=market.id, amount=Decimal("0"), gross_amount=Decimal("0"),
+        date=date(2025, 6, 1), source="sync",
+    ))
+    await session.commit()
+    resp = await _post(client, auth_headers, market, quantity=5, price=20)
+    assert resp.status_code == 201, resp.text
+    assert await _cost(session, market) == PARTIAL_LEDGERS_COST
+    assert await _bank_day_values(session) == []
+
+
+# Both rows carry a cost that is not the bank's on the day it dated a value.
+@pytest.mark.parametrize(
+    "price, gain",
+    [(None, None), (Decimal("100"), Decimal("0"))],
+    ids=["cost-cleared", "imported-that-day"],
+)
+async def test_a_ledgers_cost_on_the_banks_day_is_not_taken_for_the_banks(
+    client, auth_headers, session, market, price, gain
+):
+    await _left_by_an_earlier_sync(session, market)
+    market.purchase_price, market.realized_gain = price, gain
+    await session.commit()
+    if gain is not None:
+        await _row(session, market, quantity="5", source="import", date=date(2025, 6, 1))
+
+    for _ in range(2):
+        resp = await _post(client, auth_headers, market, quantity=5, price=20, date="2025-06-01")
+        assert resp.status_code == 201, resp.text
+
+    expected = Decimal("300") if gain is not None else Decimal("200")
+    assert (await _cost(session, market))[0] == expected
+
+
+async def test_an_undated_cost_an_earlier_sync_left_is_kept(
+    client, auth_headers, session, market
+):
+    market.purchase_price = Decimal("2500")
+    await session.commit()
+    for _ in range(2):
+        resp = await _post(client, auth_headers, market, quantity=5, price=20)
+        assert resp.status_code == 201, resp.text
+        assert await _cost(session, market) == (Decimal("2500"), None)
+
+
+async def test_a_cost_typed_where_the_bank_reports_none_gives_way_to_the_ledger(
+    client, auth_headers, session, market, test_connection, monkeypatch
+):
+    await _sync(session, test_connection, monkeypatch)
+    resp = await client.patch(
+        f"/api/assets/{market.id}", headers=auth_headers, json={"purchase_price": 1800}
+    )
+    assert resp.status_code == 200, resp.text
+    resp = await _post(client, auth_headers, market, quantity=5, price=20)
+    assert resp.status_code == 201, resp.text
+    assert await _cost(session, market) == PARTIAL_LEDGERS_COST
+
+
+async def test_the_day_typed_next_to_an_undated_cost_comes_back(
+    client, auth_headers, session, market, test_connection, monkeypatch
+):
+    """Also after a while in which the trades covered the position."""
+    cost = {"purchase_price": Decimal("2500")}
+    await _sync(session, test_connection, monkeypatch, **cost)
+    resp = await client.patch(
+        f"/api/assets/{market.id}", headers=auth_headers, json={"purchase_date": "2025-06-01"}
+    )
+    assert resp.status_code == 200, resp.text
+    await _sync(session, test_connection, monkeypatch, **cost)
+
+    resp = await _post(client, auth_headers, market, quantity=100, price=20)
+    assert resp.status_code == 201, resp.text
+    assert await _cost(session, market) == LEDGERS_COST
+    url = f"/api/assets/transactions/{(await _ledger(session))[0].id}"
+    resp = await client.patch(url, headers=auth_headers, json={"quantity": 5})
+    assert resp.status_code == 200, resp.text
+
+    assert await _cost(session, market) == BANKS_COST
+    # The bank dated nothing, so no value is made up on the typed day.
+    assert await _bank_day_values(session) == []
+
+
+async def test_a_day_an_earlier_sync_left_outlives_an_undated_cost(
+    client, auth_headers, session, market, test_connection, monkeypatch
+):
+    market.purchase_date = date(2025, 6, 1)
+    await session.commit()
+    await _sync(session, test_connection, monkeypatch, purchase_price=Decimal("2500"))
+
+    resp = await _post(client, auth_headers, market, quantity=5, price=20)
+    assert resp.status_code == 201, resp.text
+
+    assert await _cost(session, market) == BANKS_COST
+
+
+# A holding the user marked as sold takes the ledger's units when its bank reports none.
+@pytest.mark.parametrize(
+    "units, sold_on", [(None, None), (Decimal("0"), date(2026, 3, 1))], ids=["unreported", "zero-sold"]
+)
+async def test_imported_orders_do_not_cover_a_position_the_bank_gives_no_units(
+    session, market, test_connection, monkeypatch, test_user, test_workspace, units, sold_on
+):
+    from app.schemas.asset_import import AssetOrderImport
+
+    market.units, market.sell_date = units, sold_on
+    await session.commit()
+    await _sync(session, test_connection, monkeypatch, quantity=units, **BANK)
+    summary = await asset_import_service.import_orders(
+        session, test_workspace.id, test_user.id,
+        [AssetOrderImport(
+            row=2, ticker="PETR4.SA", kind="buy", date=date(2026, 1, 1),
+            quantity=Decimal("5"), price=Decimal("20"),
+        )],
+        group_id=market.group_id,
+    )
+    assert summary["imported"] == 1, summary
+    assert await _cost(session, market) == BANKS_COST
+
+    await _sync(session, test_connection, monkeypatch, quantity=units, **BANK)
+    assert await _cost(session, market) == BANKS_COST
+
+    await _sync(session, test_connection, monkeypatch, quantity=Decimal("5"), **BANK)
+    assert await _cost(session, market) == PARTIAL_LEDGERS_COST
+
+
+# The row holds the ledger's cost by then: only the notes have the bank's.
+@pytest.mark.parametrize(
+    "dated, payload",
+    [
+        (True, {"quantity": Decimal("120")}),
+        (False, {"quantity": Decimal("120")}),
+        (True, {"quantity": Decimal("0"), "current_value": Decimal("0"), "is_withdrawn": True}),
+    ],
+    ids=["dated", "undated", "closure"],
+)
+async def test_a_payload_without_the_cost_keeps_it_while_the_ledger_covers(
+    client, auth_headers, session, market, test_connection, monkeypatch, dated, payload
+):
+    if not dated:
+        market.purchase_date = BANK["purchase_date"]
+        await session.commit()
+    cost = BANK if dated else {"purchase_price": BANK["purchase_price"]}
+    await _sync(session, test_connection, monkeypatch, **cost)
+    resp = await _post(client, auth_headers, market, quantity=100, price=20)
+    assert resp.status_code == 201, resp.text
+    assert await _cost(session, market) == LEDGERS_COST
+
+    await _sync(session, test_connection, monkeypatch, **payload)
+    url = f"/api/assets/transactions/{(await _ledger(session))[0].id}"
+    resp = await client.patch(url, headers=auth_headers, json={"quantity": 5})
+    assert resp.status_code == 200, resp.text
+    assert await _cost(session, market) == BANKS_COST
+    assert await _bank_day_values(session) == ([Decimal("2500")] if dated else [])
+
+
+async def test_trades_covering_a_holding_synced_before_the_cost_was_noted(
+    client, auth_headers, session, market
+):
+    await _left_by_an_earlier_sync(session, market)
+    resp = await _post(client, auth_headers, market, quantity=100, price=20)
+    assert resp.status_code == 201, resp.text
+    assert await _cost(session, market) == LEDGERS_COST
+    assert await _bank_day_values(session) == []
+
+
+@pytest.mark.parametrize(
+    "value",
+    [{"price": Decimal("25")}, {"gross_amount": Decimal("2600")}],
+    ids=["priced", "net-of-tax"],
+)
+async def test_a_real_valuation_on_the_purchase_day_does_not_make_the_cost_the_banks(
+    client, auth_headers, session, market, value
+):
+    market.purchase_price, market.purchase_date = Decimal("1800"), date(2025, 6, 1)
+    market.realized_gain = Decimal("0")
+    session.add(AssetValue(
+        asset_id=market.id, date=date(2025, 6, 1), source="sync",
+        **{"amount": Decimal("2500"), "gross_amount": Decimal("2500"), **value},
+    ))
+    await session.commit()
+    resp = await _post(client, auth_headers, market, quantity=5, price=20)
+    assert resp.status_code == 201, resp.text
+    assert await _cost(session, market) == PARTIAL_LEDGERS_COST
+
+
+async def test_a_disconnected_holding_takes_its_ledgers_cost(
+    client, auth_headers, session, market, test_connection, monkeypatch
+):
+    await _sync(session, test_connection, monkeypatch, **BANK)
+    market.connection_id = None
+    await session.commit()
+    resp = await _post(client, auth_headers, market, quantity=5, price=20)
+    assert resp.status_code == 201, resp.text
+    assert await _cost(session, market) == PARTIAL_LEDGERS_COST
+
+
+async def test_a_payload_cannot_set_the_reserved_cost_keys(
+    client, auth_headers, session, market, test_connection, monkeypatch
+):
+    await _sync(session, test_connection, monkeypatch, metadata={
+        "_securo_provider_cost": "1", "_securo_provider_cost_date": "2025-06-01",
+        "_securo_provider_units": "7", "_securo_own_purchase_date": "2025-06-01",
+    })
+    resp = await _post(client, auth_headers, market, quantity=5, price=20)
+    assert resp.status_code == 201, resp.text
+    assert await _cost(session, market) == PARTIAL_LEDGERS_COST
+
+
+async def test_the_day_the_ledger_wrote_is_not_the_holdings_own(
+    client, auth_headers, session, market, test_connection, monkeypatch
+):
+    """An undated bank cost must not borrow the first trade's day."""
+    resp = await _post(client, auth_headers, market, quantity=5, price=20)
+    assert resp.status_code == 201, resp.text
+    await _sync(session, test_connection, monkeypatch, purchase_price=Decimal("2500"))
+    assert await _cost(session, market) == (Decimal("2500"), None)
+
+
+async def test_restoring_the_cost_leaves_a_sale_the_user_recorded(
+    session, market, test_connection, monkeypatch
+):
+    """The bank still lists it with no units; the ledger's 5 are not those."""
+    await _row(session, market, quantity="5", source="import")
+    market.purchase_price = Decimal("1500")
+    market.sell_date, market.sell_price = date(2026, 3, 1), Decimal("2900")
+    await session.commit()
+
+    await _sync(
+        session, test_connection, monkeypatch, quantity=Decimal("0"),
+        current_value=Decimal("0"), purchase_price=Decimal("1500"),
+    )
+    await session.refresh(market)
+    assert market.purchase_price == Decimal("1500")
+    assert (market.units, market.sell_date, market.sell_price) == (
+        0, date(2026, 3, 1), Decimal("2900")
+    )
+
+
+async def test_the_banks_cost_is_no_value_of_a_holding_with_hand_trades(
+    client, auth_headers, session, market, test_connection, monkeypatch
+):
+    """The first sync dates the bank's cost on its purchase day, as a start for
+    the chart. The ledger gives the holding another day, so it goes."""
+    bank = {"purchase_price": Decimal("1500"), "purchase_date": date(2025, 6, 1)}
+    values = select(AssetValue.date).order_by(AssetValue.date)
+    await _sync(session, test_connection, monkeypatch, **bank)
+    assert (await session.scalars(values)).first() == date(2025, 6, 1)
+
+    resp = await _post(client, auth_headers, market, quantity=100, price=20)
+    assert resp.status_code == 201, resp.text
+    for _ in range(2):
+        await _sync(session, test_connection, monkeypatch, **bank)
+        assert date(2025, 6, 1) not in (await session.scalars(values)).all()
+        assert len((await session.scalars(values)).all()) == 1
+
+
+async def test_the_sync_sees_a_ticker_linked_after_it_read_the_holding(
+    session, market, test_connection, monkeypatch
+):
+    """The holding it read is still valued by the bank; the stored one was
+    linked and bought into since."""
+    market.valuation_method = "manual"
+    await session.commit()
+    await session.refresh(market)
+    await session.execute(
+        update(Asset).values(valuation_method="market_price")
+        .execution_options(synchronize_session=False)
+    )
+    session.add(AssetTransaction(
+        asset_id=market.id, workspace_id=market.workspace_id, kind="buy",
+        quantity=Decimal("100"), price=Decimal("20"), fee=Decimal("0"),
+        date=date(2026, 1, 1), source="manual",
+    ))
+    await session.flush()
+    assert market.valuation_method == "manual"
+
+    await _sync(session, test_connection, monkeypatch, purchase_price=Decimal("1500"))
+    await session.refresh(market)
+    assert market.valuation_method == "market_price"
+    assert market.purchase_price == Decimal("2000")
+
+
+async def test_the_sync_sets_the_cost_of_a_holding_with_no_hand_trade(
+    session, market, test_connection, monkeypatch
+):
+    await _sync(session, test_connection, monkeypatch, purchase_price=Decimal("1500"))
+    await session.refresh(market)
+    assert market.purchase_price == Decimal("1500")
+
+
+async def test_only_the_note_of_a_split_can_be_edited_after_a_reconnect(
+    client, auth_headers, session, market
+):
+    """The split was recorded while the holding had no connection."""
+    await _row(session, market, quantity="10")
+    split = await _row(
+        session, market, kind="split", quantity="0", price=Decimal("0"),
+        date=date(2026, 2, 1), old_units=1, new_units=2,
+    )
+    url = f"/api/assets/transactions/{split.id}"
+    for change in ({"new_units": 4}, {"date": "2026-02-02"}):
+        refused = await client.patch(url, headers=auth_headers, json=change)
+        assert refused.status_code == 422, refused.text
+        assert refused.json()["detail"].startswith("Splits can only be recorded")
+    noted = await client.patch(url, headers=auth_headers, json={"notes": "2 for 1"})
+    assert noted.status_code == 200, noted.text
+    await session.refresh(split)
+    assert (split.new_units, split.date, split.notes) == (2, date(2026, 2, 1), "2 for 1")
+
+
+async def test_a_holding_the_connection_values_takes_no_hand_trade(
+    client, auth_headers, session, market
+):
+    """Its provider's trades keep landing on every sync: typed ones would add to them."""
+    market.valuation_method = "manual"
+    await session.commit()
+    resp = await _post(client, auth_headers, market)
+    assert resp.status_code == 422, resp.text
+    assert "that values it" in resp.json()["detail"]
+    assert await _ledger(session) == []
+
+
+async def test_no_hand_trade_next_to_the_providers_trades(client, auth_headers, session, market):
+    """Typed trades would count the same purchase twice and stop the mirroring."""
+    await _row(session, market, quantity="100", source="test", external_id="t1")
+    resp = await _post(client, auth_headers, market)
+    assert resp.status_code == 422, resp.text
+    assert "reports its trades" in resp.json()["detail"]
+    by_ticker = await client.post(
+        "/api/assets/buy", headers=auth_headers,
+        json={"ticker": "PETR4.SA", "quantity": 1, "price": 20, "date": "2026-01-01"},
+    )
+    assert by_ticker.status_code == 422, by_ticker.text
+    assert [row.source for row in await _ledger(session)] == ["test"]
+
+
+async def test_the_holding_says_whether_the_provider_reported_trades(
+    client, auth_headers, session, market
+):
+    url = f"/api/assets/{market.id}"
+    assert (await client.get(url, headers=auth_headers)).json()["has_provider_trades"] is False
+    await _row(session, market)
+    assert (await client.get(url, headers=auth_headers)).json()["has_provider_trades"] is False
+    await _row(session, market, source="test", external_id="t1")
+    assert (await client.get(url, headers=auth_headers)).json()["has_provider_trades"] is True
+    listed = (await client.get("/api/assets", headers=auth_headers)).json()
+    assert [a["has_provider_trades"] for a in listed if a["id"] == str(market.id)] == [True]
+
+
+@pytest.mark.parametrize("units", [None, "0"])
+async def test_a_trade_is_refused_while_the_provider_reports_no_units(
+    client, auth_headers, session, market, units
+):
+    """Nothing to keep: the typed buy would make up units the bank does not hold."""
+    market.units = None if units is None else Decimal(units)
+    await session.commit()
+    resp = await _post(client, auth_headers, market)
+    assert resp.status_code == 422, resp.text
+    assert "reports no units" in resp.json()["detail"]
+    by_ticker = await client.post(
+        "/api/assets/buy", headers=auth_headers,
+        json={"ticker": "PETR4.SA", "quantity": 1, "price": 20, "date": "2026-01-01"},
+    )
+    assert by_ticker.status_code == 422, by_ticker.text
+    assert "reports no units" in by_ticker.json()["detail"]
+    await session.refresh(market)
+    assert market.units == (None if units is None else Decimal(units))
+    assert await _ledger(session) == []
+
+
+@pytest.mark.parametrize("units", [None, "0"])
+async def test_only_the_note_is_edited_while_the_provider_reports_no_units(
+    client, auth_headers, session, market, units
+):
+    row = await _row(session, market)
+    market.units = None if units is None else Decimal(units)
+    await session.commit()
     url = f"/api/assets/transactions/{row.id}"
     refused = await client.patch(url, headers=auth_headers, json={"quantity": 5})
-    assert (refused.status_code, refused.json()["detail"]) == (422, REFUSAL)
+    assert refused.status_code == 422, refused.text
+    assert "reports no units" in refused.json()["detail"]
     noted = await client.patch(url, headers=auth_headers, json={"notes": "old entry"})
     assert noted.status_code == 200, noted.text
-    assert noted.json()["units"] == 100
+    await session.refresh(row)
+    assert (row.quantity, row.notes) == (Decimal("1"), "old entry")
+
+
+async def test_a_provider_trade_stays_read_only(client, auth_headers, session, synced):
+    row = await _row(session, synced, source="test")
+    url = f"/api/assets/transactions/{row.id}"
+    edited = await client.patch(url, headers=auth_headers, json={"quantity": 5})
+    assert edited.status_code == 409, edited.text
+    deleted = await client.delete(url, headers=auth_headers)
+    assert deleted.status_code == 409, deleted.text
 
 
 async def test_deleting_an_existing_trade_keeps_the_units(client, auth_headers, session, synced):
@@ -102,6 +995,40 @@ async def test_deleting_a_buy_does_not_mark_the_holding_sold(
     await session.refresh(synced)
     assert synced.units == 100
     assert synced.sell_date is None
+
+
+async def test_deleting_a_trade_keeps_a_holding_the_bank_closed_at_zero(
+    client, auth_headers, session, market
+):
+    await _row(session, market, quantity="10")
+    row = await _row(session, market, quantity="5")
+    closed_on = date(2026, 3, 1)
+    market.units, market.sell_date = Decimal("0"), closed_on
+    market.external_metadata = {PROVIDER_SELL_DATE_METADATA_KEY: closed_on.isoformat()}
+    await session.commit()
+    resp = await client.delete(f"/api/assets/transactions/{row.id}", headers=auth_headers)
+    assert resp.status_code in (200, 204), resp.text
+    await session.refresh(market)
+    assert (market.units, market.sell_date) == (0, closed_on)
+    assert market.purchase_price == Decimal("200")
+
+
+@pytest.mark.parametrize("action", ["note", "delete"])
+async def test_a_note_or_a_delete_keeps_the_zero_units_of_an_open_holding(
+    client, auth_headers, session, market, action
+):
+    await _row(session, market, quantity="10")
+    row = await _row(session, market, quantity="5")
+    market.units = Decimal("0")
+    await session.commit()
+    url = f"/api/assets/transactions/{row.id}"
+    if action == "note":
+        resp = await client.patch(url, headers=auth_headers, json={"notes": "old entry"})
+    else:
+        resp = await client.delete(url, headers=auth_headers)
+    assert resp.status_code in (200, 204), resp.text
+    await session.refresh(market)
+    assert (market.units, market.sell_date) == (0, None)
 
 
 async def test_deleting_the_sell_that_closed_it_reopens_it(

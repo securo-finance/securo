@@ -2630,6 +2630,7 @@
     "synced": "Synchronisé",
     "syncedFrom": "Synchronisé depuis {{source}}",
     "syncedReadOnly": "Les actifs synchronisés sont gérés par la connexion",
+    "syncedTradesSetCost": "La connexion conserve les unités de cet actif. Si elle indique aussi un coût, les achats et ventes saisis ici ne le remplacent que lorsqu'ils totalisent ces unités.",
     "linkTicker": "Associer un ticker",
     "linkTickerTitle": "Associer un ticker de marché",
     "linkTickerHint": "La connexion continue de fournir la quantité. Le ticker apporte le prix du marché, le logo et la mise à jour quotidienne du prix, et les synchronisations suivantes le conservent.",

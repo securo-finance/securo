@@ -239,6 +239,33 @@ describe('AddHoldingTransactionDialog', () => {
   })
 })
 
+describe('Selling more than the holding has now', () => {
+  // 10 bought, 8 sold, 2 left at the bank: the sell of 8 is history, and only
+  // the server knows the buys behind it.
+  it.each([
+    ['is left to the server on a synced holding', 'conn-1', true],
+    ['is blocked on a holding kept by hand', null, false],
+  ])('%s', async (_label, connectionId, saved) => {
+    const { user } = renderDialog(makeHolding({ units: 2, connection_id: connectionId }))
+    await user.click(screen.getByRole('button', { name: t('assets.txSell') }))
+    await user.type(screen.getByLabelText(t('assets.quantity')), '8')
+    await user.type(screen.getByLabelText(t('assets.unitPrice')), '10')
+
+    const save = screen.getByRole('button', { name: t('common.save') })
+    if (!saved) {
+      expect(save).toBeDisabled()
+      return
+    }
+    expect(screen.queryByText(t('assets.oversellWarning', { available: '2' }))).not.toBeInTheDocument()
+    await user.click(save)
+    await waitFor(() =>
+      expect(api.assets.addTransaction).toHaveBeenCalledExactlyOnceWith('asset-1', {
+        kind: 'sell', quantity: 8, price: 10, fee: 0, date: '2026-10-27',
+      }),
+    )
+  })
+})
+
 describe('HoldingLedger', () => {
   it.each([
     ['still synced', 'conn-1', false],
@@ -316,8 +343,8 @@ describe('Transactions tab', () => {
     date: '2026-10-20',
   })
 
-  async function openTransactionsTab(transactions: AssetTransaction[] = []) {
-    api.assets.list.mockResolvedValue([apple, microsoft])
+  async function openTransactionsTab(transactions: AssetTransaction[] = [], first = apple) {
+    api.assets.list.mockResolvedValue([first, microsoft])
     api.assets.allTransactions.mockResolvedValue(transactions)
     const view = renderWithProviders(<AssetsPage />, { route: '/assets' })
     // Holdings are in once their rows show; the dialog picks its holding from them.
@@ -393,6 +420,18 @@ describe('Transactions tab', () => {
         date: '2026-10-20',
       }),
     )
+  })
+
+  it.each([
+    ['a trade of a synced holding that takes hand trades', makeTransaction(), {}, true],
+    ['a trade of a synced holding with no units', makeTransaction(), { units: 0 }, false],
+    ['a trade next to the bank trades', makeTransaction(), { has_provider_trades: true }, false],
+    ['a split of a synced holding', splitEntry, {}, false],
+  ])('offers to edit %s only when it can be saved', async (_label, tx, overrides, editable) => {
+    await openTransactionsTab([tx], makeHolding({ connection_id: 'conn-1', ...overrides }))
+
+    expect(await screen.findByTitle(t('common.delete'))).toBeInTheDocument()
+    expect(screen.queryByTitle(t('common.edit')) !== null).toBe(editable)
   })
 
   it('offers no split while editing a buy', async () => {

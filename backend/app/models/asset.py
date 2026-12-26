@@ -38,6 +38,14 @@ PROVIDER_SELL_DATE_METADATA_KEY = "_securo_provider_sell_date"
 # holding. A holding priced from a linked ticker shows units x quote instead,
 # so unlinking the ticker restores today's point from this figure.
 PROVIDER_VALUE_METADATA_KEY = "_securo_provider_value"
+# external_metadata keys for what a synced holding had before trades typed on
+# it cached their own cost on the row, put back when those trades don't cover
+# the position (ADR 0101): the cost, purchase day and units its provider
+# reported, and the purchase day the row had when the provider never dated one.
+PROVIDER_COST_METADATA_KEY = "_securo_provider_cost"
+PROVIDER_COST_DATE_METADATA_KEY = "_securo_provider_cost_date"
+PROVIDER_UNITS_METADATA_KEY = "_securo_provider_units"
+OWN_PURCHASE_DATE_METADATA_KEY = "_securo_own_purchase_date"
 # Asset.external_id prefix of a reserve synced as an asset (ADR 0093).
 RESERVE_ASSET_EXTERNAL_ID_PREFIX = "reserved:"
 # external_metadata key set on a reserve asset the sync archived (the reserve

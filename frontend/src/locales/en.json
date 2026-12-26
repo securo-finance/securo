@@ -2619,6 +2619,7 @@
     "synced": "Synced",
     "syncedFrom": "Synced from {{source}}",
     "syncedReadOnly": "Synced assets are managed by the connection",
+    "syncedTradesSetCost": "The connection keeps this holding's units. If it also reports a cost, the buys and sells recorded here replace it only when they add up to those units.",
     "linkTicker": "Link ticker",
     "linkTickerTitle": "Link a market ticker",
     "linkTickerHint": "The connection keeps the quantity. The ticker adds the market price, the logo and the daily price refresh, and later syncs keep it.",
