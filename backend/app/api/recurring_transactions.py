@@ -23,6 +23,8 @@ from app.schemas.recurring_price_change import (
 )
 from app.schemas.recurring_transaction import (
     HolidayCalendarCountry,
+    RecurringGenerateNow,
+    RecurringGenerateNowRead,
     RecurringMonthSummary,
     RecurringTransactionCreate,
     RecurringTransactionRead,
@@ -185,3 +187,31 @@ async def generate_recurring_transactions(
         session, ctx.user_id, include_manual=True, workspace_id=ctx.workspace.id
     )
     return {"generated": count}
+
+
+@router.post("/{recurring_id}/generate", response_model=RecurringGenerateNowRead)
+async def generate_recurring_transaction_now(
+    recurring_id: uuid.UUID,
+    data: RecurringGenerateNow,
+    ctx: WorkspaceContext = Depends(current_writable_workspace),
+    session: AsyncSession = Depends(get_async_session),
+):
+    """Generate this bill's next occurrence now, whether or not it came due.
+
+    The body names the occurrence asked for; a bill that moved on since
+    answers 409 instead of generating the one after it.
+    """
+    try:
+        result = await recurring_transaction_service.generate_next(
+            session, recurring_id, ctx.workspace.id, data.next_occurrence
+        )
+    except recurring_transaction_service.RecurringNotGeneratableError as e:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e))
+    except MoneyOutOfRange as e:
+        # The row's amount in the primary currency does not fit the column.
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(e))
+    if result is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Recurring transaction not found")
+    return RecurringGenerateNowRead(
+        generated=result.generated, linked=result.linked, recurring=result.recurring
+    )

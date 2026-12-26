@@ -1671,6 +1671,20 @@ export const recurring = {
     const { data } = await api.post('/recurring-transactions/generate')
     return data
   },
+  /**
+   * Generate one bill's next occurrence now, whether or not its date has come.
+   * `nextOccurrence` is the one the row showed: the API refuses (409) when the
+   * bill has moved on since, instead of generating the one after it.
+   */
+  generateNow: async (
+    id: string,
+    nextOccurrence: string,
+  ): Promise<{ generated: number; linked: number; recurring: RecurringTransaction }> => {
+    const { data } = await api.post(`/recurring-transactions/${id}/generate`, {
+      next_occurrence: nextOccurrence,
+    })
+    return data
+  },
   holidayCalendars: async (): Promise<HolidayCalendarCountry[]> => {
     const { data } = await api.get('/recurring-transactions/holiday-calendars')
     return data
