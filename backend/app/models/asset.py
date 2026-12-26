@@ -40,9 +40,8 @@ PROVIDER_SELL_DATE_METADATA_KEY = "_securo_provider_sell_date"
 PROVIDER_VALUE_METADATA_KEY = "_securo_provider_value"
 # external_metadata keys for what a synced holding had before trades typed on
 # it cached their own cost on the row, put back when those trades don't cover
-# the position (ADR 0101): the cost and purchase day its provider reported (or
-# the cost the user typed over it), the units it reported, and the purchase day
-# the row had when the provider never dated one.
+# the position (ADR 0101): the cost, purchase day and units its provider
+# reported, and the purchase day the row had when the provider never dated one.
 PROVIDER_COST_METADATA_KEY = "_securo_provider_cost"
 PROVIDER_COST_DATE_METADATA_KEY = "_securo_provider_cost_date"
 PROVIDER_UNITS_METADATA_KEY = "_securo_provider_units"

@@ -3053,6 +3053,8 @@ async def _ensure_historical_seed(
     column cannot hold is left out with a warning: one bad holding must not
     fail the sync of the whole connection (issue #642).
     """
+    if purchase_price <= 0:
+        return
     try:
         seed_amount = bounded_asset_value(purchase_price, "purchase_price")
     except MoneyOutOfRange as exc:

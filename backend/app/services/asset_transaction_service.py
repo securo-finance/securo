@@ -462,50 +462,37 @@ def _cache_cost(asset: Asset, pos: dict) -> None:
     asset.purchase_date = pos["first_buy"]
 
 
-async def _note_own_cost(session: AsyncSession, asset: Asset) -> None:
+async def _note_own_cost(
+    session: AsyncSession, asset: Asset, txs: list[AssetTransaction]
+) -> None:
     """Note what a synced holding has of its own before the ledger's cost takes
     its place on the row (ADR 0101).
 
-    The sync notes what its payload reports. This covers the rest: the
-    purchase day of a row no ledger has written yet (those carry no realized
-    gain), and a holding synced before the notes existed, where the value the
-    sync dated on the purchase day shows that day and cost are the provider's.
+    The sync notes what its payload reports. This covers the purchase day of a
+    row no ledger has written yet (those carry no realized gain), and a holding
+    last synced before the notes existed, which has no reported units.
     """
     from app.services.connection_service import _historical_seed
 
-    if asset.connection_id is None or asset.purchase_date is None:
+    if asset.connection_id is None:
         return
     metadata = dict(asset.external_metadata or {})
-    day = asset.purchase_date.isoformat()
-    if asset.realized_gain is None:
-        metadata.setdefault(OWN_PURCHASE_DATE_METADATA_KEY, day)
-    if await _historical_seed(session, asset, asset.purchase_date) is not None:
-        metadata.setdefault(PROVIDER_COST_DATE_METADATA_KEY, day)
-        if _d(asset.purchase_price) > 0:
-            metadata.setdefault(PROVIDER_COST_METADATA_KEY, str(asset.purchase_price))
-    asset.external_metadata = metadata or None
-
-
-async def keep_typed_cost(session: AsyncSession, asset: Asset, changes: dict) -> None:
-    """A cost or purchase day the user types on a synced holding is what comes
-    back when trades don't cover it, until the provider reports another
-    (ADR 0101). Called before the edit is applied to the row.
-    """
-    await _note_own_cost(session, asset)
-    metadata = dict(asset.external_metadata or {})
-    if "purchase_price" in changes:
-        typed = _d(changes["purchase_price"])
-        # Only over a provider's cost: with none, the ledger sets it.
-        if typed != _d(asset.purchase_price) and PROVIDER_COST_METADATA_KEY in metadata:
-            if typed > 0:
-                metadata[PROVIDER_COST_METADATA_KEY] = str(typed)
-            else:
-                del metadata[PROVIDER_COST_METADATA_KEY]
-    if "purchase_date" in changes and changes["purchase_date"] != asset.purchase_date:
-        metadata.pop(PROVIDER_COST_DATE_METADATA_KEY, None)
-        metadata.pop(OWN_PURCHASE_DATE_METADATA_KEY, None)
-        if changes["purchase_date"] is not None:
-            metadata[OWN_PURCHASE_DATE_METADATA_KEY] = changes["purchase_date"].isoformat()
+    unwritten = asset.realized_gain is None
+    seeded = False
+    if asset.purchase_date is not None:
+        day = asset.purchase_date.isoformat()
+        if unwritten:
+            metadata.setdefault(OWN_PURCHASE_DATE_METADATA_KEY, day)
+        # The value the sync dated on the purchase day shows that the row is
+        # the provider's, unless a ledger may have written that day itself.
+        seeded = (
+            unwritten or asset.purchase_date not in {tx.date for tx in txs}
+        ) and await _historical_seed(session, asset, asset.purchase_date) is not None
+        if seeded:
+            metadata.setdefault(PROVIDER_COST_DATE_METADATA_KEY, day)
+    never_synced_since = unwritten and PROVIDER_UNITS_METADATA_KEY not in metadata
+    if (seeded or never_synced_since) and _d(asset.purchase_price) > 0:
+        metadata.setdefault(PROVIDER_COST_METADATA_KEY, str(asset.purchase_price))
     asset.external_metadata = metadata or None
 
 
@@ -521,23 +508,17 @@ async def _cache_synced_cost(
     """
     from app.services.connection_service import _drop_historical_seed, _ensure_historical_seed
 
-    await _note_own_cost(session, asset)
     _cache_cost(asset, pos)
+    if asset.connection_id is None:
+        return
     metadata = asset.external_metadata or {}
     cost = metadata.get(PROVIDER_COST_METADATA_KEY)
-    if asset.connection_id is None or cost is None:
-        return
     day = metadata.get(PROVIDER_COST_DATE_METADATA_KEY)
     bank_day = date.fromisoformat(day) if day else None
     held = _d(metadata.get(PROVIDER_UNITS_METADATA_KEY, asset.units))
     largest = max([held, *(_d(tx.quantity) for tx in txs)])
-    # The rounding allowance has a floor that would cover a tiny position
-    # whole, so the gap is also at most 1% of it. No units, nothing to cover.
-    if (
-        held > 0
-        and asset_service._same_units(pos["units"], held, largest)
-        and abs(pos["units"] - held) <= held * Decimal("0.01")
-    ):
+    # No units, nothing to cover: a flat ledger is not a match.
+    if cost is None or (held > 0 and asset_service._same_units(pos["units"], held, largest)):
         if bank_day is not None:
             await _drop_historical_seed(session, asset, bank_day)
         return
@@ -557,6 +538,7 @@ async def settle_synced_cost(session: AsyncSession, asset: Asset) -> None:
     never reopens a holding the user marked as sold.
     """
     txs = await _load_txs(session, asset.id, refresh=True)
+    await _note_own_cost(session, asset, txs)
     await _cache_synced_cost(session, asset, txs, _recompute(txs))
 
 
@@ -601,6 +583,9 @@ async def recompute_and_cache(
     txs = list(result.scalars().all())
     pos = _recompute(txs)
 
+    if not from_sync:
+        # Before the units key below: its absence says no sync wrote it since.
+        await _note_own_cost(session, asset, txs)
     if asset.connection_id is not None and not from_sync and not keeps_units:
         # The ledger's units are about to replace the provider's: keep those,
         # none included, for the cost to be measured against.

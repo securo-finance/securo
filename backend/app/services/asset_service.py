@@ -1641,10 +1641,6 @@ async def update_asset(
     if is_ledger:
         for key in _LEDGER_DERIVED_FIELDS:
             update_data.pop(key, None)
-    elif asset.connection_id is not None and update_data.keys() & {"purchase_price", "purchase_date"}:
-        from app.services import asset_transaction_service
-
-        await asset_transaction_service.keep_typed_cost(session, asset, update_data)
 
     date_changed = (
         ("purchase_date" in update_data and update_data["purchase_date"] != asset.purchase_date)
