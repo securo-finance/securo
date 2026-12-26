@@ -814,6 +814,16 @@ def test_a_cut_off_keeps_the_pair_the_merge_made():
     assert _paid_in_october(account, bill, [_credit(date(2026, 10, 31))]) == Decimal("90")
 
 
+def test_a_cut_off_tells_two_equal_payments_of_a_day_apart():
+    """Listed on the same day, the ledger has one in October and one in November."""
+    account = _cutoff_card()
+    bill = _october_bill(account, total_amount=Decimal("180"), payments=[
+        _listed("90.00", "2026-11-01", "p-1"), _listed("90.00", "2026-11-01", "p-2"),
+    ])
+    credits = [_credit(date(2026, 10, 31)), _credit(date(2026, 11, 2))]
+    assert _paid_in_october(account, bill, credits) == Decimal("90")
+
+
 def test_a_cut_off_settles_a_paid_bill_by_the_ledger_day():
     """Listed after the next bill closed, a payment the ledger shows on October
     31 still settles October's bill in October's sheet."""

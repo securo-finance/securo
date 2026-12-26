@@ -533,6 +533,8 @@ async def _ledger_rows(
         )
         name = bill_name or _short_name(tx, payee_name)
         back = abs(Decimal(str(back or 0))).quantize(_CENT)
+        # Read before the linked part comes off, which can leave less than a cent.
+        returned = back / abs(total)
         if tx.id in kept:
             # The linked part moves the balance like any row, off the sheet's
             # sections.
@@ -549,7 +551,7 @@ async def _ledger_rows(
         if tx.type == "credit":
             # A credit in a category without `is_income` is money back on the
             # spending (ADR 0086): it comes off there instead of adding to income.
-            back_remaining = _share(remaining, back / abs(total)) if remaining else ZERO
+            back_remaining = _share(remaining, returned)
             parts = [
                 ("income", total - back, remaining - back_remaining),
                 (spending, -back, -back_remaining),
@@ -557,7 +559,7 @@ async def _ledger_rows(
         else:
             parts = [(spending, total, remaining)]
         for kind, amount, left in parts:
-            if not amount:
+            if not amount and not left:
                 continue
             rows.append(MonthSheetRow(
                 kind=kind,

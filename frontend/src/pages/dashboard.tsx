@@ -354,7 +354,7 @@ export default function DashboardPage() {
     const stored = readStored('securo.dashboard.overviewMode')
     return stored === 'cash' || stored === 'accrual' ? stored : undefined
   })
-  const showDetail = overviewDetailed && !noAccounts
+  const showDetail = overviewDetailed && !noAccounts && shows('overview')
   const { data: instanceMode } = useQuery({
     queryKey: ['admin', 'accounting-mode'],
     queryFn: () => admin.accountingMode(),

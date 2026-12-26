@@ -130,7 +130,7 @@ export function MonthSheetDetail({ scope, spending, savings, netWorth, accrual, 
     <div className="flex flex-col gap-6">
       {isError && <Failed onRetry={() => void refetch()} />}
       {isLoading && <Skeleton className="h-64 w-full" />}
-      {sheet && sheet.opening_balance !== null && <BalanceLine sheet={sheet} movements={cashMovements(movements)} money={money} />}
+      {sheet && sheet.opening_balance !== null && <BalanceLine key={sheet.month} sheet={sheet} movements={cashMovements(movements)} money={money} />}
       <div className="grid items-start gap-6 @3xl:grid-cols-[minmax(0,1fr)_16rem] @5xl:gap-10">
         <div className="min-w-0">
           {isLoading && <Skeleton className="h-64 w-full" />}

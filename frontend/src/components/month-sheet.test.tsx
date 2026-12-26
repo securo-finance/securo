@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 
 import type { DashboardScope } from '@/components/dashboard-widgets'
 import { MonthSheetDetail, MonthSheetStory } from '@/components/month-sheet'
@@ -111,6 +112,30 @@ describe('MonthSheetDetail', () => {
     expect(chart).toHaveTextContent(`Market−${usd(40)}`)
     fireEvent.pointerMove(chart, { clientX: 195 })
     expect(chart).toHaveTextContent(`Nov 20${usd(810)}`)
+  })
+
+  it('lets go of the day pointed at when the month changes', async () => {
+    const october = sheet({ month: '2026-10-01', days: [], balance: '100.00', expected_balance: null })
+    api.dashboard.monthSheet.mockImplementation(async (month: string) => (month === '2026-10-01' ? october : sheet()))
+    const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } })
+    client.setQueryData(['dashboard', 'month-sheet', '2026-11', null], sheet())
+    const detail = (month: string) => (
+      <QueryClientProvider client={client}>
+        <WorkspaceContext.Provider value={{ canWrite: true } as never}>
+          <MonthSheetDetail scope={{ ...scope, month }} spending={null} savings={null} netWorth={null} accrual={false} onAccrualChange={vi.fn()} />
+        </WorkspaceContext.Provider>
+      </QueryClientProvider>
+    )
+    const { rerender } = renderWithProviders(detail('2026-10'))
+    const chart = await screen.findByRole('img', { name: /^Balance day by day/ })
+    chart.getBoundingClientRect = () => ({ left: 0, width: 310 }) as DOMRect
+    fireEvent.pointerMove(chart, { clientX: 309 })
+    expect(chart).toHaveTextContent('Oct 31')
+
+    rerender(detail('2026-11'))
+
+    const next = await screen.findByRole('img', { name: t('widgets.monthSheet.chart', { opening: usd(100), closing: usd(810) }) })
+    expect(next).not.toHaveTextContent('NaN')
   })
 
   // November has 30 days; the closing balance is labelled at its right end.

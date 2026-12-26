@@ -1400,6 +1400,32 @@ async def _connection(add) -> uuid.UUID:
     )).id
 
 
+@pytest.mark.parametrize("paired", [True, False])
+@pytest.mark.parametrize("synced", [False, True])
+async def test_a_payment_dated_ahead_clears_no_older_debt_yet(
+    add, checking, tx, sheet, monkeypatch, synced, paired
+):
+    """October's 300 is unpaid on the 22nd, and its payment is dated the 25th."""
+    card = await add(
+        Account, name="Card", type="credit_card", balance=Decimal("0"), currency="BRL",
+        statement_close_day=20, payment_due_day=28, connection_id=await _connection(add) if synced else None,
+    )
+    await tx(card, date(2026, 10, 5), "300.00", effective_date=date(2026, 10, 28))
+    await tx(card, date(2026, 11, 5), "100.00", effective_date=date(2026, 11, 28))
+    ahead = date(2026, 11, 25)
+    pair = {"transfer_pair_id": uuid.uuid4()} if paired else {}
+    # Made after the close, it is filed with the next bill.
+    await tx(
+        card, ahead, "300.00", "credit", description="Payment", card_credit_kind="payment",
+        effective_date=date(2026, 12, 28), **pair,
+    )
+    if paired:
+        await tx(checking, ahead, "300.00", description="Card payment", **pair)
+    _set_today(monkeypatch, date(2026, 11, 22))
+
+    assert (await sheet()).expected_balance == Decimal("100.00")
+
+
 async def test_a_synced_shared_line_paid_before_the_close_owes_nothing(add, checking, tx, sheet, monkeypatch):
     """Two cards buy 100 each on the 5th; 200 is paid on the first on the 10th."""
     connection = await _connection(add)
@@ -1840,6 +1866,31 @@ async def test_a_reimbursement_still_to_come_is_listed_ahead(checking, tx, sheet
     assert result.income.total == Decimal("600.00")
     assert [row.remaining for row in result.income.rows] == [Decimal("600.00")]
     assert _named(result.outside_ahead) == [("Ana", on, Decimal("400.00"))]
+
+
+@pytest.mark.parametrize("is_income", [True, False])
+async def test_a_reimbursement_left_under_a_cent_keeps_the_cash_it_moves(
+    add, session, tx, sheet, link, is_income
+):
+    """0.01 of a dollar stays unlinked: nothing at the row's stamp, 0.05 at the balance's rate."""
+    account = await add(Account, name="Abroad", type="checking", balance=Decimal("0"), currency="USD")
+    await tx(account, date(2026, 9, 1), "100.00", "credit", currency="USD", source="opening_balance")
+    session.add(FxRate(base_currency="USD", quote_currency="BRL", date=date(2026, 10, 1), rate=Decimal("5"), source="test"))
+    category = await add(Category, name="Back", icon="circle", color="#000000", is_income=is_income)
+    stamped = {"currency": "USD", "amount_primary": Decimal("0.49")}
+    purchase = await tx(account, date(2026, 11, 5), "1.00", **stamped)
+    payback = await tx(
+        account, date(2026, 11, 10), "1.00", "credit", description="Ana", status="pending",
+        category_id=category.id, **stamped,
+    )
+    before = await sheet()
+
+    await link(purchase, payback, "0.99")
+    result = await sheet()
+
+    assert _unmoved(result) == _unmoved(before)
+    (row,) = [r for r in (*result.income.rows, *result.variable.rows) if r.transaction_id == payback.id]
+    assert (abs(row.amount), abs(row.remaining)) == (0, Decimal("0.05"))
 
 
 async def test_a_split_reimbursement_moves_its_part_of_each_line(

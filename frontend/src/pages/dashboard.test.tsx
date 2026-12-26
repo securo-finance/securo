@@ -257,6 +257,15 @@ describe('Dashboard detailed balance', () => {
     expect(screen.getByText(t('widgets.monthSheet.inAccounts')).nextElementSibling).toHaveTextContent(formatCurrency(1000, 'USD', 'en-US'))
   })
 
+  it('does not read the month sheet once the balance card is off the dashboard', async () => {
+    localStorage.setItem('securo.dashboard.overviewDetailed', 'true')
+    layouts.saved = { dashboard: [{ id: 'uncategorized' }] }
+    openMarch()
+
+    await waitFor(() => expect(api.dashboard.summary).toHaveBeenCalled())
+    expect(api.dashboard.monthSheet).not.toHaveBeenCalled()
+  })
+
   it('asks for the chosen accounting mode only while detailed, keeps the figures meanwhile, and remembers both', async () => {
     const { unmount } = openMarch()
     await userEvent.click(await screen.findByRole('button', { name: t('dashboard.detailedView') }))

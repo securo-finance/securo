@@ -30,6 +30,8 @@ _ROUTE_RESOURCES: dict[str, tuple[str, ...]] = {
         "/api/mortgage-payments",
         "/api/import-logs",
         "/api/reconciliation",
+        # Lists the month's rows, unlike the totals of the other dashboard routes.
+        "/api/dashboard/month-sheet",
     ),
     "categories": ("/api/categories", "/api/category-groups"),
     "payees": ("/api/payees",),

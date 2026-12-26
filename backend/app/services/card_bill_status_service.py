@@ -242,7 +242,8 @@ def _listed_payments(bills: Iterable[CreditCardBill]) -> dict[str, list[Payment]
             most[entry] = max(most[entry], times)
     by_currency: dict[str, list[Payment]] = defaultdict(list)
     for (currency, payment), times in most.items():
-        by_currency[currency] += [payment] * times
+        # Each its own object: `_paid_by` tells equal payments apart by identity.
+        by_currency[currency] += [replace(payment) for _ in range(times)]
     return by_currency
 
 
@@ -332,9 +333,10 @@ def _settle_one_currency(
 
 
 async def _payment_credits(
-    session: AsyncSession, accounts: dict[uuid.UUID, Account], since: date
+    session: AsyncSession, accounts: dict[uuid.UUID, Account], since: date,
+    until: Optional[date] = None,
 ) -> dict[uuid.UUID, list[PaymentCredit]]:
-    """The bill payments received by each card from ``since`` to today."""
+    """The bill payments received by each card from ``since`` to ``until``, today by default."""
     # A card lists the rows of its open bill as pending. The posted debit a
     # payment is paired with shows the money already left.
     other_leg = aliased(Transaction)
@@ -355,7 +357,7 @@ async def _payment_credits(
             Transaction.account_id.in_(accounts),
             Transaction.type == "credit",
             Transaction.date >= since,
-            Transaction.date <= app_today(),
+            Transaction.date <= (until or app_today()),
             Transaction.source != "opening_balance",
             # Pending, a recurring row only holds the place of the bank's.
             or_(Transaction.source != "recurring", Transaction.status == "posted"),
@@ -542,11 +544,15 @@ class CardHistory:
         missing = {card.id: card for card in cards if card.id not in self._rows}
         if not missing:
             return
-        credits = await _payment_credits(session, missing, date.min)
+        # One dated ahead pays nothing yet, and is no refund either.
+        credits = await _payment_credits(session, missing, date.min, date.max)
+        today = app_today()
         paying = {c.transaction_id for own in credits.values() for c in own}
         for card_id in missing:
             self._rows[card_id] = []
-            self._payments[card_id] = _in_account_currency(credits[card_id])
+            self._payments[card_id] = _in_account_currency(
+                c for c in credits[card_id] if c.date <= today
+            )
         rows = await session.execute(
             select(
                 Transaction.account_id, Transaction.id, Transaction.date, Transaction.effective_date,
