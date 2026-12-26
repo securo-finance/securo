@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { isAxiosError } from 'axios'
-import { CheckIcon, ChevronDownIcon, Coins, Eye, Link2, Pencil, Plus, RefreshCw, Trash2, X } from 'lucide-react'
+import { CheckIcon, ChevronDownIcon, Coins, Eye, HelpCircle, Link2, Pencil, Plus, RefreshCw, Trash2, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -26,10 +26,11 @@ import { WorkspaceContext } from '@/contexts/workspace-context'
 import { assets as assetsApi } from '@/lib/api'
 import { extractApiError } from '@/lib/api-errors'
 import { getAssetLabel, sortHoldings } from '@/lib/asset-label'
-import { formatAmountInput, formatCurrency, parseAmountInput } from '@/lib/format'
+import { formatAmountInput, formatCurrency, formatPercent, parseAmountInput } from '@/lib/format'
 import { invalidateFinancialQueries } from '@/lib/invalidate-queries'
 import { localDateString } from '@/lib/date-utils'
 import { cn, normalizeText } from '@/lib/utils'
+import { InfoTip, INFO_TIP_TAP_AREA } from '@/components/ui/info-tip'
 import { parsePercent, taxForRate } from '@/lib/withholding'
 import { useDateLocale, useDisplayLocale } from '@/hooks/use-display-locale'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
@@ -621,8 +622,8 @@ export function AssetIncomeSection({
   // keeps the rows it already has.
   const failed = isError && !data
 
-  // A payout changes what its credit's chip and link dialog show; the
-  // holding's own figures don't read payouts.
+  // A payout changes what its credit's chip and link dialog show, and the
+  // holding's return and yield.
   const refresh = () => invalidateFinancialQueries(queryClient)
 
   const remove = useMutation({
@@ -650,6 +651,20 @@ export function AssetIncomeSection({
                 net: mask(formatCurrency(Number(data.received_net), data.currency, locale)),
                 gross: mask(formatCurrency(Number(data.received_gross ?? data.received_net), data.currency, locale)),
               })}
+            </p>
+          )}
+          {asset.yield_on_cost != null && (
+            <p className="flex items-center gap-1 text-xs text-muted-foreground tabular-nums">
+              {t('assetIncome.yieldOnCost', { value: mask(formatPercent(asset.yield_on_cost, locale)) })}
+              <InfoTip label={t('assetIncome.yieldOnCostHelp')}>
+                <button
+                  type="button"
+                  aria-label={t('assetIncome.yieldOnCostHelp')}
+                  className={cn('inline-flex rounded-sm transition-colors hover:text-foreground', INFO_TIP_TAP_AREA)}
+                >
+                  <HelpCircle size={12} aria-hidden="true" />
+                </button>
+              </InfoTip>
             </p>
           )}
         </div>

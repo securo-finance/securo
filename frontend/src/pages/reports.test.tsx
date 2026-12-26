@@ -1,7 +1,9 @@
+import type { ContextType } from 'react'
 import { Link } from 'react-router-dom'
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 
+import { WorkspaceContext } from '@/contexts/workspace-context'
 import ReportsPage from '@/pages/reports'
 import { loadReportsRange, saveReportsRange } from '@/lib/remembered-range'
 import { i18n, renderWithProviders, t } from '@/test/utils'
@@ -17,6 +19,7 @@ const api = vi.hoisted(() => ({
     netWorth: vi.fn(),
     incomeExpenses: vi.fn(),
     cashFlow: vi.fn(),
+    cashFlowScenario: vi.fn(),
     dataRange: vi.fn(),
     plugin: vi.fn(),
   },
@@ -45,13 +48,14 @@ vi.mock('@/lib/api', () => ({
   reports: api.reports, timezones: api.timezones, uiLayouts: api.uiLayouts, info: api.info, plugins: api.plugins,
 }))
 
+const dateFormat = vi.hoisted(() => ({ locale: 'en-US' }))
 // The number format the page writes in. Tests that read a pt-BR value set it
 // and the shared afterEach puts it back.
 const display = vi.hoisted(() => ({ locale: 'en-US' }))
 
 vi.mock('@/hooks/use-display-locale', () => ({
   useDisplayLocale: () => display.locale,
-  useDateLocale: () => 'en-US',
+  useDateLocale: () => dateFormat.locale,
 }))
 
 vi.mock('@/contexts/auth-context', () => ({
@@ -66,6 +70,13 @@ const privacy = vi.hoisted(() => ({ on: false }))
 
 vi.mock('@/hooks/use-privacy-mode', () => ({
   usePrivacyMode: () => ({ mask: (value: string) => (privacy.on ? '••••' : value), privacyMode: privacy.on, MASK: '••••' }),
+}))
+
+// Only the cash flow scenario form uses it; the calendar has its own tests.
+vi.mock('@/components/ui/date-picker-input', () => ({
+  DatePickerInput: ({ id, value, onChange }: { id: string; value: string; onChange: (date: string) => void }) => (
+    <input id={id} type="date" value={value} onChange={(event) => onChange(event.target.value)} />
+  ),
 }))
 
 function emptyReport(type: string): ReportResponse {
@@ -85,6 +96,7 @@ beforeEach(() => {
   layouts.saved = {}
   layouts.saves = []
   privacy.on = false
+  dateFormat.locale = 'en-US'
   api.reports.netWorth.mockResolvedValue(emptyReport('net_worth'))
   api.reports.incomeExpenses.mockResolvedValue(emptyReport('income_expenses'))
   api.reports.cashFlow.mockResolvedValue(emptyReport('cash_flow'))
@@ -416,6 +428,43 @@ describe('Reports page — query failure', () => {
     await user.click(screen.getByRole('button', { name: t('reports.range6m') }))
     await waitFor(() => expect(screen.queryByText('end_date must be on or before today')).not.toBeInTheDocument())
     expect(screen.getByRole('button', { name: t('reports.range6m') })).toHaveClass('bg-primary')
+  })
+})
+
+describe('Reports page, cash flow scenario', () => {
+  const page = (workspace: { requestWorkspaceId: string; current: { id: string } | null }) => (
+    <WorkspaceContext.Provider value={workspace as unknown as ContextType<typeof WorkspaceContext>}>
+      <ReportsPage />
+    </WorkspaceContext.Provider>
+  )
+
+  it('is pinned to the stored workspace while the workspace list is loading', async () => {
+    const report = emptyReport('cash_flow')
+    api.reports.cashFlowScenario.mockResolvedValue({
+      ...report,
+      meta: {
+        ...report.meta,
+        scenario: { runway_date: null, lowest_balance: '500.00', lowest_balance_date: '2026-09-20' },
+      },
+    })
+    const { user, rerender } = renderWithProviders(page({ requestWorkspaceId: 'ws-1', current: null }))
+    await user.click(await screen.findByRole('button', { name: t('reports.cashFlow') }))
+    await user.click(await screen.findByText(t('reports.cashScenario.title')))
+    fireEvent.change(screen.getByLabelText(t('reports.cashScenario.from')), { target: { value: '2026-09-20' } })
+    fireEvent.change(screen.getByLabelText(t('reports.cashScenario.to')), { target: { value: '2026-09-25' } })
+    fireEvent.change(screen.getByLabelText(t('reports.cashScenario.amount', { currency: 'USD' })), { target: { value: '100' } })
+    await user.click(screen.getByRole('button', { name: t('reports.cashScenario.compare') }))
+    await screen.findByRole('table')
+    expect(api.reports.cashFlowScenario.mock.calls[0][1]).toBe('ws-1')
+
+    // The list arrives and confirms the same workspace: the form is kept.
+    rerender(page({ requestWorkspaceId: 'ws-1', current: { id: 'ws-1' } }))
+    expect(screen.getByRole('table')).toBeInTheDocument()
+    expect(screen.getByLabelText(t('reports.cashScenario.from'))).toHaveValue('2026-09-20')
+
+    // Another workspace starts an empty form.
+    rerender(page({ requestWorkspaceId: 'ws-2', current: { id: 'ws-2' } }))
+    expect(screen.getByLabelText(t('reports.cashScenario.from'))).toHaveValue('')
   })
 })
 
@@ -1126,38 +1175,42 @@ describe('Reports page arranged from the library', () => {
   })
 })
 
-describe('Reports page period bar on a phone', () => {
-  const TABS = ['Net Worth', 'Income vs Expenses', 'Cash Flow', 'Money Map']
+describe('Reports page controls on a phone', () => {
+  const matchMedia = window.matchMedia
 
-  it('keeps the presets in a bar that scrolls instead of widening the page', async () => {
-    // Two years of data: the year picker shows up, which is the widest the bar
-    // gets on a phone.
+  beforeEach(() => {
+    vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
+      ...matchMedia(query),
+      matches: query === '(width < 40rem)',
+    }))
+  })
+
+  afterEach(() => vi.mocked(window.matchMedia).mockRestore())
+
+  it('lets users change the report, year, and interval with the compact controls', async () => {
+    dateFormat.locale = 'en-GB'
     api.reports.dataRange.mockResolvedValue({ min_date: '2024-01-01', max_date: '2026-09-12' })
     const { user } = renderWithProviders(<ReportsPage />)
-    await waitFor(() => expect(api.reports.netWorth).toHaveBeenCalled())
+    const report = screen.getByRole('combobox', { name: t('nav.reports') })
+    const range = screen.getByRole('combobox', { name: t('assets.colDates') })
+    const interval = screen.getByRole('combobox', { name: t('recurring.frequency') })
 
-    // The tab bar is the row that ends with the button to choose reports.
-    const tabBar = screen.getByRole('button', { name: t('library.manageReports') }).parentElement!
-    for (const tab of TABS) {
-      await user.click(within(tabBar).getByRole('button', { name: tab }))
-      const bar = screen.queryByTestId('reports-range-bar')
-      expect(bar, `${tab} keeps the range bar`).not.toBeNull()
-      // The bar stays inside the page and scrolls inside itself. A row that
-      // grew past the viewport instead made the whole page scroll sideways.
-      expect(bar).toHaveClass('min-w-0', 'max-w-full', 'overflow-x-auto')
-      // The buttons keep their width, so the overflow belongs to the bar.
-      const buttons = within(bar!).getAllByRole('button')
-      expect(buttons.length).toBeGreaterThanOrEqual(3)
-      for (const button of buttons) expect(button).toHaveClass('shrink-0')
-      // The two that fell off the screen are still there to reach, in the tabs
-      // that offer them: Cash Flow has no custom range and no year picker.
-      if (tab !== 'Cash Flow') {
-        expect(within(bar!).getByRole('button', { name: t('reports.customRange') })).toBeInTheDocument()
-        expect(
-          within(bar!).getByRole('button', { name: new RegExp(`^(${t('reports.year')})`) }),
-        ).toBeInTheDocument()
-      }
-    }
+    expect(screen.getByRole('heading', { name: t('nav.reports'), level: 1 })).toBeInTheDocument()
+    expect(within(report).getByRole('option', { name: t('reports.moneyMap') })).toBeInTheDocument()
+    expect(within(interval).getByRole('option', { name: t('assets.monthly') })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: t('reports.customRange') })).toBeInTheDocument()
+    await within(range).findByRole('option', { name: '2024' })
+    await user.selectOptions(range, 'year:2024')
+    await user.selectOptions(interval, 'weekly')
+    expect(range).toHaveValue('year:2024')
+    expect(screen.getByTestId('reports-period-label')).toHaveTextContent('01 Jan 2024 - 31 Dec 2024')
+    expect(interval).toHaveValue('weekly')
+
+    await user.selectOptions(report, 'cash_flow')
+    await waitFor(() => expect(api.reports.cashFlow).toHaveBeenCalled())
+    expect(screen.queryByRole('button', { name: t('reports.customRange') })).not.toBeInTheDocument()
+    expect(within(range).queryByRole('option', { name: '2024' })).not.toBeInTheDocument()
+    expect(within(interval).queryByRole('option', { name: t('assets.yearly') })).not.toBeInTheDocument()
   })
 
   it('moves the change below a long negative value instead of past the card, and keeps the sign on the value', async () => {

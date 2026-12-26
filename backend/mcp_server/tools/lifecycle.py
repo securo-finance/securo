@@ -122,8 +122,14 @@ async def list_recurring_transactions(
         "ledger: `average_price` and `total_invested` are null, but "
         "`gain_loss` can still come from a purchase price entered on the "
         "holding itself, and `realized_gain` reads 0 once a ledger has been "
-        "emptied. `current_value` and the cost fields are in the holding's "
-        "own `currency`. "
+        "emptied. `gain_loss` and `realized_gain` are price only: add "
+        "`payout_total` (dividends, interest and other payouts, before tax; "
+        "null with none) for the total return. `yield_on_cost` is the income "
+        "of the last twelve months as a percentage of cost, null when units "
+        "were sold in that time. "
+        "`current_value`, the cost fields, `gain_loss`, `realized_gain` and "
+        "`payout_total` are in the holding's own `currency`: never add "
+        "`payout_total` to a `_primary` figure. "
         "For totals across holdings use `current_value_primary` and "
         "`gain_loss_primary`, already converted to the user's "
         "`primary_currency` (returned alongside the items). They are null "
@@ -178,6 +184,8 @@ async def list_assets(
             "gain_loss": num(d.get("gain_loss")),
             "gain_loss_primary": num(d.get("gain_loss_primary")),
             "realized_gain": num(d.get("realized_gain")),
+            "payout_total": num(d.get("payout_total")),
+            "yield_on_cost": num(d.get("yield_on_cost")),
             "transaction_count": int(d.get("transaction_count") or 0),
             "is_archived": bool(d.get("is_archived", False)),
         })
@@ -191,7 +199,10 @@ async def list_assets(
         "benchmark comparison and risk metrics with the same engine as the "
         "Assets > Performance screen. Use for 'how did my portfolio do?', "
         "'compare my investments with the S&P 500' or 'show my Sharpe ratio'. "
-        "Returns cover the requested period and use the workspace's currency. "
+        "Returns cover the requested period, count the payouts recorded on the "
+        "holdings (dividends, interest) before tax, and use the workspace's "
+        "currency. Payouts in `unconverted_payout_currencies` are left out for "
+        "lack of an exchange rate. "
         "The summary omits the chart series by default; set include_series true "
         "only when the individual portfolio and benchmark points are needed. "
         "Use list_assets for current holdings and cost basis, not this tool."

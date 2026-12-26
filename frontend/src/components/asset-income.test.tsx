@@ -771,6 +771,21 @@ describe('AssetIncomeSection', () => {
     expect(screen.getByRole('dialog')).toHaveTextContent(t('assetIncome.addTitle'))
   })
 
+  it('shows the yield on cost, hidden in privacy mode like other figures', async () => {
+    vi.mocked(assets.incomes).mockResolvedValue(list([payout]))
+    const { rerender } = renderWithProviders(
+      <AssetIncomeSection asset={{ ...acme, yield_on_cost: 5.25 }} canWrite mask={(v) => v} />,
+    )
+    expect(await screen.findByText(t('assetIncome.yieldOnCost', { value: '5.25%' }))).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: t('assetIncome.yieldOnCostHelp') })).toBeInTheDocument()
+
+    rerender(<AssetIncomeSection asset={{ ...acme, yield_on_cost: 5.25 }} canWrite mask={() => '••••'} />)
+    expect(screen.getByText(t('assetIncome.yieldOnCost', { value: '••••' }))).toBeInTheDocument()
+
+    rerender(<AssetIncomeSection asset={acme} canWrite mask={(v) => v} />)
+    expect(screen.queryByRole('button', { name: t('assetIncome.yieldOnCostHelp') })).not.toBeInTheDocument()
+  })
+
   it('stays out of the way of a viewer when there is nothing to show', async () => {
     vi.mocked(assets.incomes).mockResolvedValue(list([], { received_gross: null, received_net: null }))
     renderWithProviders(<AssetIncomeSection asset={beta} canWrite={false} mask={(v) => v} />)

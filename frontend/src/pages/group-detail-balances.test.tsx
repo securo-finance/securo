@@ -276,7 +276,7 @@ describe('GroupDetailPage balances', () => {
     expect(row).toHaveTextContent('40 / 100')
     await user.click(row)
 
-    expect(within(dialog).getByRole('spinbutton')).toHaveValue(40)
+    expect(within(dialog).getByRole('textbox', { name: t('splitGroups.amount') })).toHaveValue('40.00')
     await user.click(within(dialog).getByRole('button', { name: t('common.save') }))
 
     expect(api.createSettlement).toHaveBeenCalledWith('g1', expect.objectContaining({

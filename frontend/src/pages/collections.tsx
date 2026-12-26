@@ -93,14 +93,14 @@ export default function CollectionsPage() {
         ) : (
           <div className="divide-y divide-border/40">
             {list.map((c) => (
-              <div key={c.id} className="flex items-center gap-4 px-5 py-3.5 hover:bg-muted/30 transition-colors">
+              <div key={c.id} className="flex items-center gap-3 px-4 py-3.5 transition-colors hover:bg-muted/30 sm:gap-4 sm:px-5">
                 <span className="h-8 w-8 shrink-0 rounded-lg" style={{ backgroundColor: `${c.color}22` }}>
                   <span className="flex h-full w-full items-center justify-center">
                     <FolderOpen size={16} style={{ color: c.color }} />
                   </span>
                 </span>
                 <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium text-foreground truncate">{c.name}</p>
+                  <p className="break-words text-sm font-medium text-foreground sm:truncate">{c.name}</p>
                   <p className="text-xs text-muted-foreground">
                     {t('collections.accountCount', { count: c.account_count })}
                     {c.wallet_count > 0 && ` · ${t('collections.walletCount', { count: c.wallet_count })}`}

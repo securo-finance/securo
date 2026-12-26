@@ -2020,6 +2020,10 @@ export interface Asset {
   average_sell_price?: number | null
   sold_cost?: number | null
   sale_proceeds?: number | null
+  /** Everything the holding paid out that its return counts, before tax, in its own currency. */
+  payout_total?: number | null
+  /** Income of the last twelve months over what the units held cost, as a percentage. */
+  yield_on_cost?: number | null
 }
 
 /** One order read from a broker CSV, before it reaches a holding. */
@@ -2154,7 +2158,8 @@ export interface AssetIncomeFigures {
  * received payouts only, return of capital left out. */
 export interface AssetIncomeSummary extends AssetIncomeFigures {
   currency: string
-  /** Every month of the period (its first day), with its net split two ways. */
+  /** Every month of the period (its first day), with its net split two ways;
+   * past 50 years, only the months with income. */
   months: (AssetIncomeFigures & {
     month: string
     by_type: Partial<Record<AssetIncomeType, string>>
@@ -2386,6 +2391,8 @@ export interface PortfolioPerformance {
   holdings?: HoldingPerformance[]
   money_weighted?: MoneyWeightedSeries | null
   risk?: PortfolioRisk | null
+  /** Payouts in these currencies are left out: no exchange rate converts them. */
+  unconverted_payout_currencies?: string[]
 }
 
 export interface AssetPriceRefreshResult {
@@ -2556,6 +2563,12 @@ export interface ReportDataPoint {
   composition?: ReportCompositionItem[]
 }
 
+export interface CashFlowTimingChange {
+  from_date: string
+  to_date: string
+  amount: string
+}
+
 export interface ReportMeta {
   type: string
   series_keys: string[]
@@ -2567,6 +2580,7 @@ export interface ReportMeta {
   runway_date?: string | null
   lowest_balance?: number | null
   lowest_balance_date?: string | null
+  scenario?: { runway_date: string | null; lowest_balance: string; lowest_balance_date: string } | null
   held_installments?: number | null
 }
 

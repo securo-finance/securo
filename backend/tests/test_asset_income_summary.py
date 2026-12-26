@@ -209,6 +209,32 @@ async def test_a_period_lists_its_months_from_the_start(client, auth_headers, se
 
 
 @pytest.mark.asyncio
+async def test_a_mistyped_year_lists_only_the_months_with_income(client, auth_headers, session, make_asset):
+    acme = await make_asset("Acme")
+    await _pay(session, acme, "20", date(2026, 11, 3))
+    await _pay(session, acme, "10", date(202, 11, 3))
+
+    # A start date far in the past is the same long list.
+    for params in ({}, {"start_date": "0001-01-01"}):
+        body = await _summary(client, auth_headers, **params)
+        assert [(m["month"], Decimal(m["net"])) for m in body["months"]] == [
+            ("0202-11-01", Decimal("10")),
+            ("2026-11-01", Decimal("20")),
+        ]
+        assert Decimal(body["net"]) == Decimal("30")
+
+
+@pytest.mark.asyncio
+async def test_fifty_years_still_list_every_month(client, auth_headers, session, make_asset):
+    acme = await make_asset("Acme")
+    await _pay(session, acme, "10", date(1977, 1, 3))
+    assert len((await _summary(client, auth_headers))["months"]) == 600
+
+    await _pay(session, acme, "10", date(1976, 12, 3))
+    assert len((await _summary(client, auth_headers))["months"]) == 2
+
+
+@pytest.mark.asyncio
 async def test_each_payout_converts_at_its_payment_date(client, auth_headers, session, make_asset):
     usco = await make_asset("Usco", currency="USD")
     acme = await make_asset("Acme")
