@@ -2,7 +2,7 @@
  * On a managed instance the agents pages send home asking for the chat
  * (ADR 0064): the layout opens it with the workspace's assistant, once.
  */
-import { screen, waitFor } from '@testing-library/react'
+import { screen } from '@testing-library/react'
 import { Route, Routes } from 'react-router-dom'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { AgentsRoute } from './agents-route'
@@ -63,7 +63,9 @@ vi.mock('@/components/backup-dialog', () => ({ BackupDialog: () => null }))
 function renderFromAgentsPage() {
   return renderWithProviders(
     <Routes>
-      <Route path="/" element={<AppLayout />} />
+      <Route path="/" element={<AppLayout />}>
+        <Route index element={<h1>Dashboard content</h1>} />
+      </Route>
       <Route path="/agents" element={<AgentsRoute><div>agents page</div></AgentsRoute>} />
     </Routes>,
     { route: '/agents' },
@@ -85,7 +87,7 @@ it('lands home without the chat for someone who cannot use it', async () => {
   state.canWrite = false
   renderFromAgentsPage()
 
-  await waitFor(() => expect(screen.getByRole('button', { name: /Synthetic workspace/ })).toBeInTheDocument())
+  expect(await screen.findByRole('heading', { name: 'Dashboard content' })).toBeInTheDocument()
   expect(screen.queryByText('assistant chat')).not.toBeInTheDocument()
   expect(screen.queryByText('agents page')).not.toBeInTheDocument()
 })

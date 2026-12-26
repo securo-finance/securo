@@ -340,6 +340,7 @@ export default function AccountDetailPage() {
   const isMobile = useIsMobile()
   const queryClient = useQueryClient()
   const [dialogOpen, setDialogOpen] = useState(false)
+  const editorReturnFocus = useRef<HTMLButtonElement | null>(null)
   const [editingTx, setEditingTx] = useState<Transaction | null>(null)
   const [transferDialogOpen, setTransferDialogOpen] = useState(false)
   const {
@@ -1057,19 +1058,19 @@ export default function AccountDetailPage() {
         {/* Breadcrumb */}
         <Link
           to="/accounts"
-          className="inline-flex items-center text-xs font-medium text-muted-foreground hover:text-foreground transition-colors"
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
         >
-          <ArrowLeft className="h-3.5 w-3.5 me-1" />
+          <ArrowLeft aria-hidden="true" className="size-3.5 rtl:rotate-180" />
           {t('accounts.backToAccounts')}
         </Link>
 
         {/* Title row */}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0">
-            <h1 className="text-2xl sm:text-3xl font-semibold text-foreground tracking-tight truncate">
+            <h1 className="break-words text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
               {getAccountName(account)}
             </h1>
-            <div className="flex items-center gap-2 mt-1 overflow-hidden">
+            <div className="mt-1 flex flex-wrap items-center gap-2">
               <span className="text-xs font-medium text-muted-foreground">
                 {t(`accounts.type${account.type.split('_').map(s => s[0].toUpperCase() + s.slice(1)).join('')}`, account.type)}
               </span>
@@ -1112,7 +1113,7 @@ export default function AccountDetailPage() {
             </div>
           </div>
           {!account.is_closed && canWrite && (
-            <div className="flex shrink-0 items-center gap-2">
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
               <Button
                 variant="outline"
                 size="sm"
@@ -1129,22 +1130,22 @@ export default function AccountDetailPage() {
             </div>
           )}
         </div>
-        <div className="flex items-center gap-2 sm:gap-3">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
           {isCreditCard ? (
             <div className="flex items-center gap-1">
               <button
                 type="button"
-                className="h-8 w-8 flex items-center justify-center rounded-lg border border-border bg-card text-muted-foreground hover:border-border hover:text-foreground transition-all"
+                className="grid size-11 shrink-0 place-items-center rounded-lg border border-border bg-card text-muted-foreground transition-colors hover:text-foreground sm:size-8"
                 onClick={() => shiftCycleBy(-1)}
                 title={t('accounts.previousCycle')}
               >
-                <ChevronLeft size={16} />
+                <ChevronLeft aria-hidden="true" className="size-4 rtl:rotate-180" />
               </button>
               <Popover>
                 <PopoverTrigger asChild>
                   <button
                     type="button"
-                    className="inline-flex items-center justify-center gap-2 min-w-[140px] border border-border rounded-lg px-3 py-1.5 text-sm bg-card text-foreground hover:bg-muted/50 transition-all cursor-pointer capitalize"
+                    className="inline-flex min-h-11 min-w-0 flex-1 cursor-pointer items-center justify-center rounded-lg border border-border bg-card px-3 py-1.5 text-center text-sm text-foreground capitalize transition-colors hover:bg-muted/50 sm:min-h-8 sm:min-w-[140px]"
                   >
                     {activeBill
                       ? format(parseISO(activeBill.due_date + 'T00:00:00'), 'MMM yyyy', {
@@ -1176,11 +1177,11 @@ export default function AccountDetailPage() {
               </Popover>
               <button
                 type="button"
-                className="h-8 w-8 flex items-center justify-center rounded-lg border border-border bg-card text-muted-foreground hover:border-border hover:text-foreground transition-all"
+                className="grid size-11 shrink-0 place-items-center rounded-lg border border-border bg-card text-muted-foreground transition-colors hover:text-foreground sm:size-8"
                 onClick={() => shiftCycleBy(1)}
                 title={t('accounts.nextCycle')}
               >
-                <ChevronRight size={16} />
+                <ChevronRight aria-hidden="true" className="size-4 rtl:rotate-180" />
               </button>
             </div>
           ) : (
@@ -1479,7 +1480,7 @@ export default function AccountDetailPage() {
           <div className="@container mb-6">
           <div className="grid grid-cols-2 @4xl:grid-cols-3 gap-2 sm:gap-4" data-testid="card-summary-row">
             <div className="col-span-2 @4xl:col-span-1 bg-card rounded-xl border border-border shadow-sm p-3 sm:p-4 overflow-hidden">
-              <p className="text-[10px] sm:text-xs font-medium text-muted-foreground mb-1 truncate">
+              <p className="mb-1 text-xs font-medium text-muted-foreground">
                 {t('accounts.cycleBillTotal')}
               </p>
               <p className="text-[length:clamp(0.7rem,3.5vw,1.25rem)] sm:text-2xl font-bold tabular-nums text-foreground whitespace-nowrap">
@@ -1501,7 +1502,7 @@ export default function AccountDetailPage() {
               )}
             </div>
             <div className="bg-card rounded-xl border border-border shadow-sm p-3 sm:p-4 overflow-hidden">
-              <p className="text-[10px] sm:text-xs font-medium text-muted-foreground mb-1 flex flex-wrap items-center gap-1">
+              <p className="text-xs font-medium text-muted-foreground mb-1 flex flex-wrap items-center gap-1">
                 <span className="min-w-0 break-words">{t('accounts.availableCredit')}</span>
                 <span className="inline-flex items-center px-1 py-0 rounded text-[8px] sm:text-[9px] font-bold uppercase tracking-wide bg-muted text-muted-foreground shrink-0">
                   {t('accounts.currentTag')}
@@ -1514,7 +1515,7 @@ export default function AccountDetailPage() {
               </p>
             </div>
             <div className="bg-card rounded-xl border border-border shadow-sm p-3 sm:p-4 overflow-hidden">
-              <p className="text-[10px] sm:text-xs font-medium text-muted-foreground mb-1 truncate">
+              <p className="mb-1 text-xs font-medium text-muted-foreground">
                 {t('accounts.dueDate')}
               </p>
               <p className="text-[length:clamp(0.7rem,3.5vw,1.25rem)] sm:text-2xl font-bold tabular-nums text-foreground">
@@ -1907,11 +1908,12 @@ export default function AccountDetailPage() {
                       onSelect={() => {}}
                       showPayee
                       localizeOpeningBalance
-                      onClick={(clickedTx) => {
+                      onClick={(clickedTx, returnFocusTo) => {
                         // The opening-balance row is synthetic; the desktop
                         // table makes it non-clickable and mobile must match.
                         if (clickedTx.source === 'opening_balance') return
                         if (!clickedTx.is_shared && canWrite) {
+                          editorReturnFocus.current = returnFocusTo ?? null
                           setEditingTx(clickedTx)
                           setDialogOpen(true)
                         }
@@ -2073,6 +2075,7 @@ export default function AccountDetailPage() {
 
       <TransactionDialog
         open={dialogOpen}
+        returnFocusRef={editorReturnFocus}
         onClose={() => {
           setDialogOpen(false)
           setEditingTx(null)

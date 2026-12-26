@@ -105,6 +105,7 @@ import { getAssetDisplayName, getAssetLabel } from '@/lib/asset-label'
 import { LinkTickerDialog } from '@/components/link-ticker-dialog'
 import { LOAN_COLLATERAL_TYPES } from '@/lib/property-equity'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
+import { useMediaQuery } from '@/hooks/use-media-query'
 import { useAuth } from '@/contexts/auth-context'
 import { useWorkspace } from '@/contexts/workspace-context'
 import { useCollapsedState } from '@/contexts/collapsed-state'
@@ -591,6 +592,7 @@ function TradeNumberFields({
 
 export default function AssetsPage() {
   const { t } = useTranslation()
+  const compact = useMediaQuery('(width < 40rem)')
   const navigate = useNavigate()
   const locale = useDisplayLocale()
   // Until the number-format setting settles the locale is only a fallback, so
@@ -2328,10 +2330,47 @@ export default function AssetsPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        section={t('assets.title')}
+        section={<span className="hidden sm:inline">{t('assets.title')}</span>}
         title={t('assets.title')}
         action={
-          canWrite ? (
+          canWrite && compact ? (
+            <div className="flex items-center gap-2">
+              <Button onClick={openCreate} className="min-h-11 gap-1.5">
+                <Plus size={16} />
+                {t('assets.addAsset')}
+              </Button>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="outline"
+                    size="icon"
+                    className="size-11"
+                    aria-label={t('invoices.moreActions')}
+                  >
+                    <EllipsisVertical size={16} />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem className="min-h-11" onSelect={openCreateWallet}>
+                    <Wallet size={16} />
+                    {t('assets.newWallet')}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem className="min-h-11" onSelect={() => navigate('/import?tab=investments')}>
+                    <Upload size={16} />
+                    {t('assetImport.action')}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    className="min-h-11"
+                    onSelect={() => refreshAllPricesMutation.mutate(workspace?.id ?? null)}
+                    disabled={refreshAllPricesMutation.isPending}
+                  >
+                    <RefreshCw size={16} />
+                    {t('assets.refreshAllPrices')}
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+          ) : canWrite ? (
             <div className="flex flex-wrap items-center gap-2">
               <Button
                 onClick={() => refreshAllPricesMutation.mutate(workspace?.id ?? null)}

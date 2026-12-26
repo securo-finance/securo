@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useId, useMemo, useRef, useState } from 'react'
 import { formatAccountMask, getAccountLabel, getAccountName } from '@/lib/account-utils'
 import { getConnectionName } from '@/lib/connection-utils'
 import {
@@ -496,6 +496,63 @@ export default function AccountsPage() {
     (a) => a.connection_id === null && !activeLinksByAccountId.has(a.id),
   )
 
+  const renderOpenAccount = (acc: Account, connectionId?: string) => {
+    const cfg = getAccountTypeConfig(acc.type)
+    const bal = Number(acc.current_balance)
+    const isCC = acc.type === 'credit_card'
+    const isJoint = connectionId !== undefined && (activeLinksByAccountId.get(acc.id)?.length ?? 0) > 1
+    const accountMask = formatAccountMask(acc)
+    return (
+      <div key={acc.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-y-1.5 px-4 py-3 transition-colors hover:bg-muted/50 sm:flex sm:items-center sm:gap-x-2 sm:px-5">
+        <Link to={`/accounts/${acc.id}`} className="flex min-w-0 flex-1 items-start gap-3 sm:items-center">
+          <AccountIcon account={acc} />
+          <div className="min-w-0 flex-1">
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5 sm:flex-nowrap">
+              <p className="min-w-0 break-words text-sm font-medium text-foreground sm:truncate">{getAccountName(acc)}</p>
+              {isJoint && (
+                <Badge variant="secondary" className="inline-flex h-4 shrink-0 items-center gap-1 px-1.5 py-0 text-[10px]">
+                  <Users className="h-2.5 w-2.5" />
+                  {acc.connection_id === connectionId ? t('accounts.jointAccount') : t('accounts.jointSecondaryFeed')}
+                </Badge>
+              )}
+            </div>
+            <p className="text-xs text-muted-foreground">
+              {t(cfg.label)}
+              {accountMask && <> · <span className="tabular-nums">{accountMask}</span></>}
+              {acc.shared_balance_group && <> · <span>{t('accounts.sharedCreditBalance')}</span></>}
+              {isCC && <CardBillNotice card={acc} />}
+            </p>
+          </div>
+        </Link>
+        <div className="col-span-2 col-start-1 row-start-2 min-w-0 ps-11 sm:shrink-0 sm:ps-0 sm:text-end">
+          <p className={`text-sm font-semibold tabular-nums ${(acc.type === 'credit_card' ? bal > 0 : bal < 0) ? 'text-rose-500' : 'text-foreground'}`}>
+            {mask(formatCurrency(bal, acc.currency, locale))}
+          </p>
+          {isCC && acc.available_credit != null ? (
+            <p className="text-[10px] text-muted-foreground tabular-nums">
+              {t('accounts.availableCredit')}: {mask(formatCurrency(Number(acc.available_credit), acc.currency, locale))}
+            </p>
+          ) : acc.balance_primary != null && acc.currency !== userCurrency && (
+            <p className="text-[10px] text-muted-foreground tabular-nums">
+              {mask(formatCurrency(acc.balance_primary, userCurrency, locale))}
+            </p>
+          )}
+        </div>
+        {canWrite && (
+          <div className="col-start-2 row-start-1">
+            <AccountRowActions
+              accountName={getAccountName(acc)}
+              onEdit={() => { setEditingAccount(acc); setDialogOpen(true) }}
+              onClose={() => setClosingAccountId(acc.id)}
+              onDelete={connectionId === undefined ? () => setDeletingId(acc.id) : undefined}
+              deletePending={deleteMutation.isPending}
+            />
+          </div>
+        )}
+      </div>
+    )
+  }
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -530,51 +587,7 @@ export default function AccountsPage() {
             </div>
             {manualAccounts.length > 0 ? (
               <div className="divide-y divide-muted">
-                {manualAccounts.map((acc) => {
-                  const cfg = getAccountTypeConfig(acc.type)
-                  const bal = Number(acc.current_balance)
-                  const isCC = acc.type === 'credit_card'
-                  const accountMask = formatAccountMask(acc)
-                  return (
-                    <div key={acc.id} className="group flex items-center px-5 py-3 hover:bg-muted/50 transition-colors">
-                      <Link to={`/accounts/${acc.id}`} className="flex items-center gap-3 flex-1 min-w-0">
-                        <AccountIcon account={acc} />
-                        <div className="min-w-0 flex-1">
-                          <p className="text-sm font-medium text-foreground truncate">{getAccountName(acc)}</p>
-                          <p className="text-xs text-muted-foreground">
-                            {t(cfg.label)}
-                            {accountMask && <> · <span className="tabular-nums">{accountMask}</span></>}
-                            {acc.shared_balance_group && <> · <span>{t('accounts.sharedCreditBalance')}</span></>}
-                            {isCC && <CardBillNotice card={acc} />}
-                          </p>
-                        </div>
-                      </Link>
-                      <div className="shrink-0 text-end">
-                        <p className={`text-xs sm:text-sm font-semibold tabular-nums ${(acc.type === 'credit_card' ? bal > 0 : bal < 0) ? 'text-rose-500' : 'text-foreground'}`}>
-                          {mask(formatCurrency(bal, acc.currency, locale))}
-                        </p>
-                        {isCC && acc.available_credit != null ? (
-                          <p className="text-[10px] text-muted-foreground tabular-nums">
-                            {t('accounts.availableCredit')}: {mask(formatCurrency(Number(acc.available_credit), acc.currency, locale))}
-                          </p>
-                        ) : acc.balance_primary != null && acc.currency !== userCurrency && (
-                          <p className="text-[10px] text-muted-foreground tabular-nums">
-                            {mask(formatCurrency(acc.balance_primary, userCurrency, locale))}
-                          </p>
-                        )}
-                      </div>
-                      {canWrite && (
-                        <AccountRowActions
-                          accountName={getAccountName(acc)}
-                          onEdit={() => { setEditingAccount(acc); setDialogOpen(true) }}
-                          onClose={() => setClosingAccountId(acc.id)}
-                          onDelete={() => setDeletingId(acc.id)}
-                          deletePending={deleteMutation.isPending}
-                        />
-                      )}
-                    </div>
-                  )
-                })}
+                {manualAccounts.map((acc) => renderOpenAccount(acc))}
               </div>
             ) : (
               <div className="px-5 py-8 text-center">
@@ -607,8 +620,8 @@ export default function AccountsPage() {
                 return (
                   <div key={conn.id} className="bg-card rounded-xl border border-border shadow-sm">
                     {/* Connection header */}
-                    <div className="flex items-center justify-between px-5 py-3.5 border-b border-border">
-                      <div className="flex items-center gap-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3.5 sm:px-5">
+                      <div className="flex min-w-0 flex-1 items-center gap-3">
                         {/* One bank's favicon would misrepresent a multi-
                             institution link — fall back to the generic icon. */}
                         {conn.plugin_id && !conn.logo_url ? (
@@ -624,8 +637,8 @@ export default function AccountsPage() {
                           />
                         )}
                         <div>
-                          <div className="flex items-center gap-2">
-                            <p className="text-sm font-semibold text-foreground">{getConnectionName(conn, t)}</p>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="min-w-0 break-words text-sm font-semibold text-foreground">{getConnectionName(conn, t)}</p>
                             <Badge
                               variant={conn.status === 'active' ? 'default' : 'secondary'}
                               className={
@@ -679,7 +692,7 @@ export default function AccountsPage() {
                         </div>
                       </div>
                       {canWrite && (
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5 max-sm:w-full max-sm:justify-end">
                           <Button
                             variant="ghost"
                             size="sm"
@@ -722,8 +735,8 @@ export default function AccountsPage() {
                             <RefreshCw size={14} className={syncPending ? 'animate-spin' : ''} />
                             {needsReconnect && (
                               <TriangleAlert
-                                size={10}
-                                className="absolute -end-0.5 -top-0.5 rounded-full bg-card text-amber-500"
+                                aria-hidden="true"
+                                className="absolute end-0.5 top-0.5 size-2.5 rounded-full bg-card text-amber-500"
                               />
                             )}
                           </Button>
@@ -822,59 +835,7 @@ export default function AccountsPage() {
                     {/* Accounts list */}
                     {connAccounts.length > 0 ? (
                       <div className="divide-y divide-muted">
-                        {connAccounts.map((acc) => {
-                          const cfg = getAccountTypeConfig(acc.type)
-                          const bal = Number(acc.current_balance)
-                          const isCC = acc.type === 'credit_card'
-                          const accountMask = formatAccountMask(acc)
-                          const isJoint = (activeLinksByAccountId.get(acc.id)?.length ?? 0) > 1
-                          return (
-                            <div key={acc.id} className="group flex items-center px-5 py-3 hover:bg-muted/50 transition-colors">
-                              <Link to={`/accounts/${acc.id}`} className="flex items-center gap-3 flex-1 min-w-0">
-                                <AccountIcon account={acc} />
-                                <div className="min-w-0 flex-1">
-                                  <div className="flex items-center gap-1.5 min-w-0">
-                                    <p className="text-sm font-medium text-foreground truncate">{getAccountName(acc)}</p>
-                                    {isJoint && (
-                                      <Badge variant="secondary" className="text-[10px] px-1.5 py-0 h-4 shrink-0 inline-flex items-center gap-1">
-                                        <Users className="h-2.5 w-2.5" />
-                                        {acc.connection_id === conn.id ? t('accounts.jointAccount') : t('accounts.jointSecondaryFeed')}
-                                      </Badge>
-                                    )}
-                                  </div>
-                                  <p className="text-xs text-muted-foreground">
-                                    {t(cfg.label)}
-                                    {accountMask && <> · <span className="tabular-nums">{accountMask}</span></>}
-                                    {acc.shared_balance_group && <> · <span>{t('accounts.sharedCreditBalance')}</span></>}
-                                    {isCC && <CardBillNotice card={acc} />}
-                                  </p>
-                                </div>
-                              </Link>
-                              <div className="shrink-0 text-end">
-                                <p className={`text-xs sm:text-sm font-semibold tabular-nums ${(acc.type === 'credit_card' ? bal > 0 : bal < 0) ? 'text-rose-500' : 'text-foreground'}`}>
-                                  {mask(formatCurrency(bal, acc.currency, locale))}
-                                </p>
-                                {isCC && acc.available_credit != null ? (
-                                  <p className="text-[10px] text-muted-foreground tabular-nums">
-                                    {t('accounts.availableCredit')}: {mask(formatCurrency(Number(acc.available_credit), acc.currency, locale))}
-                                  </p>
-                                ) : acc.balance_primary != null && acc.currency !== userCurrency && (
-                                  <p className="text-[10px] text-muted-foreground tabular-nums">
-                                    {mask(formatCurrency(acc.balance_primary, userCurrency, locale))}
-                                  </p>
-                                )}
-                              </div>
-                              {canWrite && (
-                                <AccountRowActions
-                                  accountName={getAccountName(acc)}
-                                  onEdit={() => { setEditingAccount(acc); setDialogOpen(true) }}
-                                  onClose={() => setClosingAccountId(acc.id)}
-                                  deletePending={deleteMutation.isPending}
-                                />
-                              )}
-                            </div>
-                          )
-                        })}
+                        {connAccounts.map((acc) => renderOpenAccount(acc, conn.id))}
                       </div>
                     ) : (
                       <div className="px-5 py-4">
@@ -902,10 +863,10 @@ export default function AccountsPage() {
               <div className="divide-y divide-muted">
                 {closedAccounts.map((acc) => {
                   return (
-                    <div key={acc.id} className="flex items-center px-5 py-3">
+                    <div key={acc.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-y-1.5 px-4 py-3 sm:flex sm:items-center sm:px-5">
                       <div className="flex items-center gap-3 flex-1 min-w-0">
                         <AccountIcon account={acc} />
-                        <p className="text-sm font-medium text-muted-foreground truncate">{getAccountLabel(acc)}</p>
+                        <p className="min-w-0 break-words text-sm font-medium text-muted-foreground sm:truncate">{getAccountLabel(acc)}</p>
                       </div>
                       {canWrite && (
                         <Button
@@ -918,7 +879,7 @@ export default function AccountsPage() {
                           {t('accounts.reopen')}
                         </Button>
                       )}
-                      <p className="text-sm font-semibold tabular-nums text-muted-foreground w-32 text-end">
+                      <p className="col-span-2 col-start-1 row-start-2 ps-11 text-sm font-semibold tabular-nums text-muted-foreground sm:w-32 sm:ps-0 sm:text-end">
                         {mask(formatCurrency(Number(acc.current_balance), acc.currency, locale))}
                       </p>
                     </div>
@@ -1260,6 +1221,7 @@ export function AccountDialog({
   loading: boolean
 }) {
   const { t } = useTranslation()
+  const formId = useId()
   const { user } = useAuth()
   const timeZone = useEffectiveTimezone()
   const hasModule = useHasModule()
@@ -1445,13 +1407,14 @@ export function AccountDialog({
           className="space-y-4"
         >
           <div className="space-y-2">
-            <Label>{t('accounts.accountName')}</Label>
-            <Input value={name} onChange={(e) => setName(e.target.value)} required disabled={!!account?.connection_id} />
+            <Label htmlFor={`${formId}-name`}>{t('accounts.accountName')}</Label>
+            <Input id={`${formId}-name`} value={name} onChange={(e) => setName(e.target.value)} required disabled={!!account?.connection_id} />
           </div>
           {account?.connection_id && (
             <div className="space-y-2">
-              <Label>{t('accounts.displayName')}</Label>
+              <Label htmlFor={`${formId}-display-name`}>{t('accounts.displayName')}</Label>
               <Input
+                id={`${formId}-display-name`}
                 value={displayName}
                 onChange={(e) => setDisplayName(e.target.value)}
                 placeholder={name}
@@ -1461,8 +1424,9 @@ export function AccountDialog({
           )}
           {account?.connection_id && (
             <div className="space-y-2">
-              <Label>{t('accounts.accountType')}</Label>
+              <Label htmlFor={`${formId}-type`}>{t('accounts.accountType')}</Label>
               <select
+                id={`${formId}-type`}
                 className="w-full border border-border rounded-lg px-3 py-2 text-sm bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
                 value={type}
                 onChange={(e) => setType(e.target.value)}
@@ -1476,10 +1440,11 @@ export function AccountDialog({
           )}
           {!account?.connection_id && (
             <>
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid gap-4 min-[370px]:grid-cols-2">
                 <div className="space-y-2">
-                  <Label>{t('accounts.accountType')}</Label>
+                  <Label htmlFor={`${formId}-type`}>{t('accounts.accountType')}</Label>
                   <select
+                    id={`${formId}-type`}
                     className="w-full border border-border rounded-lg px-3 py-2 text-sm bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
                     value={type}
                     onChange={(e) => setType(e.target.value)}
@@ -1493,8 +1458,9 @@ export function AccountDialog({
                   )}
                 </div>
                 <div className="space-y-2">
-                  <Label>{t('accounts.currency')}</Label>
+                  <Label htmlFor={`${formId}-currency`}>{t('accounts.currency')}</Label>
                   <select
+                    id={`${formId}-currency`}
                     className="w-full border border-border rounded-lg px-3 py-2 text-sm bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
                     value={effectiveCurrency}
                     onChange={(e) => setCurrency(e.target.value)}
@@ -1505,7 +1471,7 @@ export function AccountDialog({
                   </select>
                 </div>
               </div>
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid gap-4 min-[370px]:grid-cols-2">
                 <div className="space-y-2">
                   <AmountField
                     label={type === 'credit_card'
@@ -1522,8 +1488,10 @@ export function AccountDialog({
                   />
                 </div>
                 <div className="space-y-2">
-                  <Label>{t('accounts.balanceDate')}</Label>
+                  <Label id={`${formId}-balance-date-label`} htmlFor={`${formId}-balance-date`}>{t('accounts.balanceDate')}</Label>
                   <DatePickerInput
+                    id={`${formId}-balance-date`}
+                    labelledBy={`${formId}-balance-date-label`}
                     value={effectiveBalanceDate}
                     onChange={(date) => {
                       setBalanceDate(date)
@@ -1542,8 +1510,9 @@ export function AccountDialog({
           )}
           {type === 'loan' && (
             <div className="space-y-2">
-              <Label>{t('accounts.securedProperty')}</Label>
+              <Label htmlFor={`${formId}-secured-asset`}>{t('accounts.securedProperty')}</Label>
               <select
+                id={`${formId}-secured-asset`}
                 className="w-full border border-border rounded-lg px-3 py-2 text-sm bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
                 value={securedAssetId}
                 onChange={(e) => setSecuredAssetId(e.target.value)}
@@ -1561,8 +1530,8 @@ export function AccountDialog({
                 <summary className="cursor-pointer text-sm font-medium">{t('accounts.loanTerms')}</summary>
                 <div className="grid grid-cols-2 gap-3 pt-3">
                   <div className="space-y-1">
-                    <Label>{t('accounts.loanKind')}</Label>
-                    <select className="w-full border border-border rounded-lg px-3 py-2 text-sm bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-primary" value={loanTerms.kind} onChange={(e) => setLoanTerm('kind', e.target.value)}>
+                    <Label htmlFor={`${formId}-loan-kind`}>{t('accounts.loanKind')}</Label>
+                    <select id={`${formId}-loan-kind`} className="w-full border border-border rounded-lg px-3 py-2 text-sm bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-primary" value={loanTerms.kind} onChange={(e) => setLoanTerm('kind', e.target.value)}>
                       <option value="">{t('accounts.loanKindNone')}</option>
                       {LOAN_KINDS.map((kind) => (
                         <option key={kind} value={kind}>{t(`accounts.loanKinds.${kind}`)}</option>
@@ -1592,24 +1561,24 @@ export function AccountDialog({
                     />
                   </div>
                   <div className="space-y-1">
-                    <Label>{t('accounts.loanRatePeriod')}</Label>
-                    <select className="w-full border border-border rounded-lg px-3 py-2 text-sm bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-primary" value={loanTerms.period} onChange={(e) => setLoanTerm('period', e.target.value as LoanRatePeriod)}>
+                    <Label htmlFor={`${formId}-loan-period`}>{t('accounts.loanRatePeriod')}</Label>
+                    <select id={`${formId}-loan-period`} className="w-full border border-border rounded-lg px-3 py-2 text-sm bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-primary" value={loanTerms.period} onChange={(e) => setLoanTerm('period', e.target.value as LoanRatePeriod)}>
                       <option value="monthly">{t('accounts.loanRatePeriods.monthly')}</option>
                       <option value="yearly_effective">{t('accounts.loanRatePeriods.yearly_effective')}</option>
                       <option value="yearly_nominal">{t('accounts.loanRatePeriods.yearly_nominal')}</option>
                     </select>
                   </div>
                   <div className="space-y-1">
-                    <Label>{t('accounts.loanTermMonths')}</Label>
-                    <Input type="number" step="1" min="1" max="600" value={loanTerms.term} onChange={(e) => setLoanTerm('term', e.target.value)} />
+                    <Label htmlFor={`${formId}-loan-term`}>{t('accounts.loanTermMonths')}</Label>
+                    <Input id={`${formId}-loan-term`} type="number" step="1" min="1" max="600" value={loanTerms.term} onChange={(e) => setLoanTerm('term', e.target.value)} />
                   </div>
                   <div className="space-y-1">
-                    <Label>{t('accounts.loanFirstPayment')}</Label>
-                    <DatePickerInput value={loanTerms.firstPayment} onChange={(value) => setLoanTerm('firstPayment', value)} className="w-full justify-start" />
+                    <Label id={`${formId}-loan-first-payment-label`} htmlFor={`${formId}-loan-first-payment`}>{t('accounts.loanFirstPayment')}</Label>
+                    <DatePickerInput id={`${formId}-loan-first-payment`} labelledBy={`${formId}-loan-first-payment-label`} value={loanTerms.firstPayment} onChange={(value) => setLoanTerm('firstPayment', value)} className="w-full justify-start" />
                   </div>
                   <div className="space-y-1 col-span-2">
-                    <Label>{t('accounts.loanAmortization')}</Label>
-                    <select className="w-full border border-border rounded-lg px-3 py-2 text-sm bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-primary" value={loanTerms.amortization} onChange={(e) => setLoanTerm('amortization', e.target.value as LoanAmortization)}>
+                    <Label htmlFor={`${formId}-loan-amortization`}>{t('accounts.loanAmortization')}</Label>
+                    <select id={`${formId}-loan-amortization`} className="w-full border border-border rounded-lg px-3 py-2 text-sm bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-primary" value={loanTerms.amortization} onChange={(e) => setLoanTerm('amortization', e.target.value as LoanAmortization)}>
                       <option value="price">{t('accounts.loanAmortizations.price')}</option>
                       <option value="sac">{t('accounts.loanAmortizations.sac')}</option>
                     </select>
@@ -1701,8 +1670,9 @@ export function AccountDialog({
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-2">
-                  <Label>{t('accounts.statementCloseDay')}</Label>
+                  <Label htmlFor={`${formId}-statement-close-day`}>{t('accounts.statementCloseDay')}</Label>
                   <Input
+                    id={`${formId}-statement-close-day`}
                     type="number"
                     min="1"
                     max="31"
@@ -1712,8 +1682,9 @@ export function AccountDialog({
                   />
                 </div>
                 <div className="space-y-2">
-                  <Label>{t('accounts.paymentDueDay')}</Label>
+                  <Label htmlFor={`${formId}-payment-due-day`}>{t('accounts.paymentDueDay')}</Label>
                   <Input
+                    id={`${formId}-payment-due-day`}
                     type="number"
                     min="1"
                     max="31"
