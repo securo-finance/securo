@@ -14,6 +14,7 @@ import pytest
 import pytest_asyncio
 
 from app.models.account import Account
+from app.models.account_card import AccountCard
 from app.models.credit_card_bill import CreditCardBill
 from app.models.fx_rate import FxRate
 from app.models.transaction import CARD_PAYMENT, Transaction
@@ -73,6 +74,7 @@ async def _listed(client, headers, card) -> dict:
     one = (await client.get(f"/api/accounts/{card.id}", headers=headers)).json()
     row = next(a for a in listed if a["id"] == str(card.id))
     assert one["open_bill_total"] == row["open_bill_total"]
+    assert one["line_open_bill_total"] == row["line_open_bill_total"]
     return row
 
 
@@ -207,3 +209,93 @@ async def test_a_bill_that_fails_to_total_leaves_the_list_up(
     assert response.status_code == 200
     row = next(a for a in response.json() if a["id"] == str(card.id))
     assert row["open_bill_total"] is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("other_card", [False, True])
+async def test_shared_line_without_upcoming_bill_uses_cycle_only_for_one_card(
+    client, auth_headers, session, card, other_card
+):
+    # The December bill was paid, the January bill is not published yet, and
+    # the provider marks the card as belonging to a consolidated credit line.
+    card.shared_balance_group = "consolidated-test"
+    card.statement_close_day, card.payment_due_day = 1, 8
+    # Physical and virtual cards on the same account share one bill; their
+    # linked-card records must not make this look like a multi-account line.
+    session.add_all([
+        AccountCard(workspace_id=card.workspace_id, account_id=card.id, masked_number=last_four)
+        for last_four in ("1111", "2222", "3333")
+    ])
+    if other_card:
+        session.add(Account(
+            id=uuid.uuid4(), user_id=card.user_id, workspace_id=card.workspace_id,
+            name="Another Card", type="credit_card", balance=Decimal("0"), currency="BRL",
+            shared_balance_group=card.shared_balance_group,
+            statement_close_day=1, payment_due_day=8,
+        ))
+    session.add(CreditCardBill(
+        user_id=card.user_id, workspace_id=card.workspace_id, account_id=card.id,
+        external_id="last-bill", due_date=date(2026, 12, 8),
+        total_amount=Decimal("1000.00"), currency="BRL",
+    ))
+    await session.commit()
+    await _row(session, card, "1000.00", date(2026, 11, 20),
+               effective_date=date(2026, 12, 8))
+    await _row(session, card, "1000.00", date(2026, 12, 4), type="credit",
+               card_credit_kind=CARD_PAYMENT, effective_date=date(2027, 1, 8))
+    await _row(session, card, "300.00", date(2026, 12, 5),
+               effective_date=date(2027, 1, 8))
+    await _row(session, card, "900.00", date(2027, 1, 5),
+               effective_date=date(2027, 2, 8))
+
+    row = await _listed(client, auth_headers, card)
+
+    assert row["shared_balance_group"] == "consolidated-test"
+    if other_card:
+        # Even the detail route must know that the line has another card.
+        assert row["open_bill_total"] is None
+        assert row["line_open_bill_total"] is None
+    else:
+        page = (await client.get(
+            f"/api/accounts/{card.id}/summary",
+            params={"from": "2026-12-01", "to": "2026-12-31", "unbilled_only": "true"},
+            headers=auth_headers,
+        )).json()
+        assert row["current_bill"]["status"] == "paid"
+        assert row["open_bill_total"] == pytest.approx(300.00)
+        assert row["open_bill_total"] == pytest.approx(page["projected_expenses"])
+        assert row["line_open_bill_total"] == pytest.approx(300.00)
+
+
+@pytest.mark.asyncio
+async def test_single_card_line_with_published_bill_preserves_line_settlement(
+    client, auth_headers, session, card
+):
+    card.shared_balance_group = "consolidated-test"
+    await session.commit()
+    await _published_bill(session, card)
+    await _row(session, card, "400.00", date(2026, 12, 8), type="credit",
+               card_credit_kind=CARD_PAYMENT)
+
+    row = await _listed(client, auth_headers, card)
+
+    # The published bill remains the face value on the sidebar, while the
+    # dashboard uses the remaining amount of the line, as before.
+    assert row["open_bill_total"] == pytest.approx(1000.00)
+    assert row["line_open_bill_total"] == pytest.approx(600.00)
+
+
+@pytest.mark.asyncio
+async def test_single_card_line_without_cycle_days_remains_unknown(
+    client, auth_headers, session, card
+):
+    card.shared_balance_group = "consolidated-test"
+    card.statement_close_day = None
+    card.payment_due_day = None
+    await session.commit()
+    await _row(session, card, "150.00", date(2026, 12, 4))
+
+    row = await _listed(client, auth_headers, card)
+
+    assert row["open_bill_total"] is None
+    assert row["line_open_bill_total"] is None
