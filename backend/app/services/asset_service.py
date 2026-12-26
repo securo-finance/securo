@@ -20,6 +20,7 @@ from app.models.asset import (
     ASSET_PRICE_DECIMALS,
     ASSET_QUANTITY_DECIMALS,
     LOAN_COLLATERAL_TYPES,
+    ARCHIVED_BY_SYNC_METADATA_KEY,
     PROVIDER_SELL_DATE_METADATA_KEY,
     PROVIDER_VALUE_DATE_METADATA_KEY,
     PROVIDER_VALUE_METADATA_KEY,
@@ -1633,7 +1634,11 @@ async def update_asset(
     metadata = asset.external_metadata or {}
     sync_keys: tuple[str, ...] = ()
     if "is_archived" in update_data:
-        sync_keys = (RESERVE_ARCHIVED_BY_SYNC_METADATA_KEY, RESERVE_KEPT_SALE_DATE_METADATA_KEY)
+        sync_keys = (
+            RESERVE_ARCHIVED_BY_SYNC_METADATA_KEY,
+            RESERVE_KEPT_SALE_DATE_METADATA_KEY,
+            ARCHIVED_BY_SYNC_METADATA_KEY,
+        )
     if sell_date_changed:
         # Changed or cleared, the date is the user's, and so is the archive:
         # the sync no longer dates or restores the asset.

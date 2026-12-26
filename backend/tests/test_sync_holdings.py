@@ -24,8 +24,15 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.app_clock import app_today
-from app.models.asset import PROVIDER_VALUE_DATE_METADATA_KEY, Asset
+from app.models.asset import (
+    ARCHIVED_BY_SYNC_METADATA_KEY,
+    PROVIDER_SELL_DATE_METADATA_KEY,
+    PROVIDER_VALUE_DATE_METADATA_KEY,
+    PROVIDER_VALUE_METADATA_KEY,
+    Asset,
+)
 from app.models.asset_group import AssetGroup
+from app.models.asset_transaction import AssetTransaction
 from app.models.asset_value import AssetValue
 from app.models.bank_connection import BankConnection
 from app.models.user import User
@@ -45,7 +52,10 @@ from app.services.asset_service import (
     update_asset,
     get_asset_values_at,
 )
-from app.services.connection_service import _sync_holdings
+from app.services.connection_service import (
+    _resolve_auto_invested_deductions,
+    _sync_holdings,
+)
 from app.services.report_service import get_net_worth_report
 
 
@@ -129,6 +139,7 @@ def _holding(
     *,
     external_id: str = "h-1",
     name: str = "CDB NU",
+    currency: str = "BRL",
     current_value: Decimal = Decimal("1000.00"),
     purchase_price: Optional[Decimal] = Decimal("900.00"),
     purchase_date: Optional[date] = None,
@@ -140,7 +151,7 @@ def _holding(
     return HoldingData(
         external_id=external_id,
         name=name,
-        currency="BRL",
+        currency=currency,
         current_value=current_value,
         quantity=quantity,
         purchase_price=purchase_price,
@@ -165,6 +176,27 @@ async def _values_for(session: AsyncSession, asset_id) -> list[AssetValue]:
         select(AssetValue).where(AssetValue.asset_id == asset_id).order_by(AssetValue.date)
     )
     return list(rows.scalars().all())
+
+
+async def _record_open_buy(
+    session: AsyncSession,
+    asset: Asset,
+    quantity: Decimal = Decimal("10"),
+    *,
+    source: str = "manual",
+) -> None:
+    session.add(
+        AssetTransaction(
+            asset_id=asset.id,
+            workspace_id=asset.workspace_id,
+            kind="buy",
+            quantity=quantity,
+            price=Decimal("400"),
+            date=app_today() - timedelta(days=10),
+            source=source,
+        )
+    )
+    await session.commit()
 
 
 # ---------------------------------------------------------------------------
@@ -262,6 +294,488 @@ async def test_withdrawn_existing_asset_gets_sell_date(
     # Historical values preserved; no zero appended.
     assert len(values_after) == len(values_before)
     assert all(v.amount != Decimal("0") for v in values_after)
+
+
+@pytest.mark.asyncio
+async def test_withdrawn_payload_keeps_existing_asset_with_open_ledger(
+    session: AsyncSession, test_user: User, mock_connection: BankConnection
+):
+    """A total-withdrawal status cannot erase a position the ledger still holds.
+
+    A provider can report TOTAL_WITHDRAWAL with zero quantity without a
+    closing trade. The local ledger is stronger evidence that the position is
+    still open.
+    """
+    purchase_date = app_today() - timedelta(days=10)
+    _MockProvider._holdings = [
+        _holding(
+            external_id="h-1",
+            current_value=Decimal("500"),
+            quantity=Decimal("10"),
+            purchase_price=Decimal("400"),
+            purchase_date=purchase_date,
+        )
+    ]
+
+    assert mock_connection.credentials is not None
+    await _sync_holdings(session, test_user.id, mock_connection, mock_connection.credentials)
+    await session.commit()
+    [asset] = await _assets_for(session, test_user)
+    await _record_open_buy(session, asset)
+    values_before = [
+        (value.id, value.date, value.amount)
+        for value in await _values_for(session, asset.id)
+    ]
+
+    _MockProvider._holdings = [
+        _holding(
+            external_id="h-1",
+            current_value=Decimal("0"),
+            quantity=Decimal("0"),
+            is_withdrawn=True,
+        )
+    ]
+    await _sync_holdings(session, test_user.id, mock_connection, mock_connection.credentials)
+    await session.commit()
+    await session.refresh(asset)
+
+    assert asset.sell_date is None
+    assert asset.units == Decimal("10")
+    assert asset.is_archived is False
+    assert asset.external_metadata is not None
+    assert asset.external_metadata["status"] == "TOTAL_WITHDRAWAL"
+    assert [
+        (value.id, value.date, value.amount)
+        for value in await _values_for(session, asset.id)
+    ] == values_before
+
+
+@pytest.mark.asyncio
+async def test_withdrawn_payload_closes_existing_asset_with_provider_only_ledger(
+    session: AsyncSession, test_user: User, mock_connection: BankConnection
+):
+    """The provider's own trades are not independent evidence against withdrawal."""
+    _MockProvider._holdings = [
+        _holding(external_id="h-1", current_value=Decimal("500"), quantity=Decimal("10"))
+    ]
+    assert mock_connection.credentials is not None
+    await _sync_holdings(session, test_user.id, mock_connection, mock_connection.credentials)
+    await session.commit()
+    [asset] = await _assets_for(session, test_user)
+    await _record_open_buy(session, asset, source="mock")
+
+    _MockProvider._holdings = [
+        _holding(
+            external_id="h-1",
+            current_value=Decimal("0"),
+            quantity=Decimal("0"),
+            is_withdrawn=True,
+        )
+    ]
+    await _sync_holdings(session, test_user.id, mock_connection, mock_connection.credentials)
+    await session.commit()
+    await session.refresh(asset)
+
+    assert asset.sell_date == app_today()
+    assert asset.external_metadata is not None
+    assert asset.external_metadata["status"] == "TOTAL_WITHDRAWAL"
+
+
+@pytest.mark.asyncio
+async def test_withdrawn_preserved_holding_deducts_auto_invested_balance(
+    session: AsyncSession, test_user: User, mock_connection: BankConnection
+):
+    """Preserving a holding must keep its value out of the account cash total."""
+    _MockProvider._holdings = [
+        _holding(external_id="h-1", current_value=Decimal("500"), quantity=Decimal("10"))
+    ]
+    assert mock_connection.credentials is not None
+    await _sync_holdings(session, test_user.id, mock_connection, mock_connection.credentials)
+    await session.commit()
+    [asset] = await _assets_for(session, test_user)
+    await _record_open_buy(session, asset)
+
+    account = AccountData(
+        external_id="acc-1",
+        name="Checking",
+        type="checking",
+        balance=Decimal("1000"),
+        currency="BRL",
+        auto_invested_balance=Decimal("500"),
+    )
+    withdrawn = _holding(
+        external_id="h-1",
+        current_value=Decimal("0"),
+        quantity=Decimal("0"),
+        is_withdrawn=True,
+    )
+
+    deducted = await _resolve_auto_invested_deductions(
+        session, mock_connection, [withdrawn], [account]
+    )
+
+    assert deducted == {"acc-1": Decimal("500")}
+
+
+@pytest.mark.asyncio
+async def test_withdrawn_preserved_holding_uses_stored_asset_currency(
+    session: AsyncSession, test_user: User, mock_connection: BankConnection
+):
+    """A provider currency mismatch cannot relabel the retained valuation."""
+    _MockProvider._holdings = [
+        _holding(
+            external_id="h-1",
+            currency="USD",
+            current_value=Decimal("500"),
+            quantity=Decimal("10"),
+        )
+    ]
+    assert mock_connection.credentials is not None
+    await _sync_holdings(session, test_user.id, mock_connection, mock_connection.credentials)
+    await session.commit()
+    [asset] = await _assets_for(session, test_user)
+    await _record_open_buy(session, asset)
+
+    account = AccountData(
+        external_id="acc-1",
+        name="Checking",
+        type="checking",
+        balance=Decimal("1000"),
+        currency="USD",
+        auto_invested_balance=Decimal("500"),
+    )
+    withdrawn = _holding(
+        external_id="h-1",
+        currency="BRL",
+        current_value=Decimal("0"),
+        quantity=Decimal("0"),
+        is_withdrawn=True,
+    )
+
+    deducted = await _resolve_auto_invested_deductions(
+        session, mock_connection, [withdrawn], [account]
+    )
+
+    assert deducted == {"acc-1": Decimal("500")}
+
+
+@pytest.mark.asyncio
+async def test_withdrawn_preserved_holding_reopens_archived_reconnected_asset(
+    session: AsyncSession, test_user: User, mock_connection: BankConnection
+):
+    """The deduction decision and the reconnect lifecycle must agree."""
+    _MockProvider._holdings = [
+        _holding(external_id="h-1", current_value=Decimal("500"), quantity=Decimal("10"))
+    ]
+    assert mock_connection.credentials is not None
+    await _sync_holdings(session, test_user.id, mock_connection, mock_connection.credentials)
+    await session.commit()
+    [asset] = await _assets_for(session, test_user)
+    await _record_open_buy(session, asset)
+
+    archived_connection = BankConnection(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=asset.workspace_id,
+        provider="mock",
+        external_id="old-item",
+        institution_name="Old Mock Bank",
+        credentials={},
+        status="active",
+        created_at=datetime.now(timezone.utc),
+    )
+    session.add(archived_connection)
+    asset.connection_id = archived_connection.id
+    asset.is_archived = True
+    await session.commit()
+
+    account = AccountData(
+        external_id="acc-1",
+        name="Checking",
+        type="checking",
+        balance=Decimal("1000"),
+        currency="BRL",
+        auto_invested_balance=Decimal("500"),
+    )
+    withdrawn = _holding(
+        external_id="h-1",
+        current_value=Decimal("0"),
+        quantity=Decimal("0"),
+        is_withdrawn=True,
+    )
+    deducted = await _resolve_auto_invested_deductions(
+        session, mock_connection, [withdrawn], [account]
+    )
+    assert deducted == {"acc-1": Decimal("500")}
+
+    _MockProvider._holdings = [withdrawn]
+    await _sync_holdings(session, test_user.id, mock_connection, mock_connection.credentials)
+    await session.commit()
+    await session.refresh(asset)
+
+    assert asset.is_archived is False
+    assert asset.sell_date is None
+
+
+@pytest.mark.asyncio
+async def test_sync_archive_marker_survives_an_active_return_then_heals_on_withdrawal(
+    session: AsyncSession, test_user: User, mock_connection: BankConnection
+):
+    """A sync-archived holding that comes back ACTIVE keeps the marker
+    naming the sync as the one who archived it, so a later same-connection
+    withdrawal with an open ledger still heals the archive."""
+    _MockProvider._holdings = [
+        _holding(external_id="h-1", current_value=Decimal("500"), quantity=Decimal("10"))
+    ]
+    assert mock_connection.credentials is not None
+    await _sync_holdings(session, test_user.id, mock_connection, mock_connection.credentials)
+    await session.commit()
+    [asset] = await _assets_for(session, test_user)
+    await _record_open_buy(session, asset)
+
+    # The provider stops sending it: the sync archives it and stamps a date.
+    _MockProvider._holdings = []
+    await _sync_holdings(session, test_user.id, mock_connection, mock_connection.credentials)
+    await session.commit()
+    await session.refresh(asset)
+    assert asset.is_archived is True
+    assert (asset.external_metadata or {}).get(ARCHIVED_BY_SYNC_METADATA_KEY) is True
+
+    # It returns ACTIVE, still archived; the snapshot replacement must
+    # keep the archive marker, not just the sale-date marker.
+    _MockProvider._holdings = [
+        _holding(external_id="h-1", current_value=Decimal("500"), quantity=Decimal("10"))
+    ]
+    await _sync_holdings(session, test_user.id, mock_connection, mock_connection.credentials)
+    await session.commit()
+    await session.refresh(asset)
+    assert asset.is_archived is True
+    assert (asset.external_metadata or {}).get(ARCHIVED_BY_SYNC_METADATA_KEY) is True
+
+    # Then it comes back withdrawn with the ledger still open: heal it.
+    _MockProvider._holdings = [
+        _holding(
+            external_id="h-1",
+            current_value=Decimal("0"),
+            quantity=Decimal("0"),
+            is_withdrawn=True,
+        )
+    ]
+    await _sync_holdings(session, test_user.id, mock_connection, mock_connection.credentials)
+    await session.commit()
+    await session.refresh(asset)
+    assert asset.is_archived is False
+    assert asset.sell_date is None
+
+
+@pytest.mark.asyncio
+async def test_withdrawn_preserved_holding_keeps_cached_provider_valuation(
+    session: AsyncSession, test_user: User, mock_connection: BankConnection
+):
+    """A preserved position keeps the provider figure available for later unlinking."""
+    value_date = app_today() - timedelta(days=1)
+    _MockProvider._holdings = [
+        _holding(
+            external_id="h-1",
+            current_value=Decimal("500"),
+            quantity=Decimal("10"),
+            value_date=value_date,
+        )
+    ]
+    assert mock_connection.credentials is not None
+    await _sync_holdings(session, test_user.id, mock_connection, mock_connection.credentials)
+    await session.commit()
+    [asset] = await _assets_for(session, test_user)
+    await _record_open_buy(session, asset)
+
+    _MockProvider._holdings = [
+        _holding(
+            external_id="h-1",
+            current_value=Decimal("0"),
+            quantity=Decimal("0"),
+            is_withdrawn=True,
+        )
+    ]
+    await _sync_holdings(session, test_user.id, mock_connection, mock_connection.credentials)
+    await session.commit()
+    await session.refresh(asset)
+
+    assert asset.sell_date is None
+    assert asset.external_metadata is not None
+    assert asset.external_metadata["status"] == "TOTAL_WITHDRAWAL"
+    assert asset.external_metadata[PROVIDER_VALUE_METADATA_KEY] == "500"
+    assert asset.external_metadata[PROVIDER_VALUE_DATE_METADATA_KEY] == value_date.isoformat()
+
+
+@pytest.mark.asyncio
+async def test_withdrawn_payload_heals_position_closed_by_sync_marker(
+    session: AsyncSession, test_user: User, mock_connection: BankConnection
+):
+    """Existing false closures recover when their open ledger still disagrees."""
+    _MockProvider._holdings = [
+        _holding(external_id="h-1", current_value=Decimal("500"), quantity=Decimal("10"))
+    ]
+    assert mock_connection.credentials is not None
+    await _sync_holdings(session, test_user.id, mock_connection, mock_connection.credentials)
+    await session.commit()
+    [asset] = await _assets_for(session, test_user)
+    await _record_open_buy(session, asset)
+
+    sync_sell_date = app_today() - timedelta(days=1)
+    asset.sell_date = sync_sell_date
+    asset.external_metadata = {
+        "status": "TOTAL_WITHDRAWAL",
+        PROVIDER_SELL_DATE_METADATA_KEY: sync_sell_date.isoformat(),
+    }
+    await session.commit()
+    _MockProvider._holdings = [
+        _holding(
+            external_id="h-1",
+            current_value=Decimal("0"),
+            quantity=Decimal("0"),
+            is_withdrawn=True,
+        )
+    ]
+
+    await _sync_holdings(session, test_user.id, mock_connection, mock_connection.credentials)
+    await session.commit()
+    await session.refresh(asset)
+
+    assert asset.sell_date is None
+    assert asset.units == Decimal("10")
+
+
+@pytest.mark.asyncio
+async def test_withdrawn_payload_preserves_user_sell_date_with_open_ledger(
+    session: AsyncSession, test_user: User, mock_connection: BankConnection
+):
+    """A user-entered sale remains authoritative over both provider and ledger."""
+    _MockProvider._holdings = [
+        _holding(external_id="h-1", current_value=Decimal("500"), quantity=Decimal("10"))
+    ]
+    assert mock_connection.credentials is not None
+    await _sync_holdings(session, test_user.id, mock_connection, mock_connection.credentials)
+    await session.commit()
+    [asset] = await _assets_for(session, test_user)
+    await _record_open_buy(session, asset)
+
+    user_sell_date = app_today() - timedelta(days=5)
+    asset.sell_date = user_sell_date
+    await session.commit()
+    _MockProvider._holdings = [
+        _holding(
+            external_id="h-1",
+            current_value=Decimal("0"),
+            quantity=Decimal("0"),
+            is_withdrawn=True,
+        )
+    ]
+
+    await _sync_holdings(session, test_user.id, mock_connection, mock_connection.credentials)
+    await session.commit()
+    await session.refresh(asset)
+
+    assert asset.sell_date == user_sell_date
+
+
+@pytest.mark.asyncio
+async def test_withdrawn_payload_keeps_rounding_closed_position_closed(
+    session: AsyncSession, test_user: User, mock_connection: BankConnection
+):
+    """A ledger residual inside the trade tolerance is closed, not reopened."""
+    _MockProvider._holdings = [
+        _holding(external_id="h-1", current_value=Decimal("500"), quantity=Decimal("10"))
+    ]
+    assert mock_connection.credentials is not None
+    await _sync_holdings(session, test_user.id, mock_connection, mock_connection.credentials)
+    await session.commit()
+    [asset] = await _assets_for(session, test_user)
+
+    buy_date = app_today() - timedelta(days=10)
+    sell_date = app_today() - timedelta(days=1)
+    session.add_all(
+        [
+            AssetTransaction(
+                asset_id=asset.id,
+                workspace_id=asset.workspace_id,
+                kind="buy",
+                quantity=Decimal("10"),
+                price=Decimal("100"),
+                date=buy_date,
+                source="manual",
+            ),
+            AssetTransaction(
+                asset_id=asset.id,
+                workspace_id=asset.workspace_id,
+                kind="sell",
+                quantity=Decimal("9.99999"),
+                price=Decimal("110"),
+                date=sell_date,
+                source="manual",
+            ),
+        ]
+    )
+    asset.units = Decimal("0")
+    asset.sell_date = sell_date
+    asset.external_metadata = {
+        "status": "TOTAL_WITHDRAWAL",
+        PROVIDER_SELL_DATE_METADATA_KEY: sell_date.isoformat(),
+    }
+    await session.commit()
+    _MockProvider._holdings = [
+        _holding(
+            external_id="h-1",
+            current_value=Decimal("0"),
+            quantity=Decimal("0"),
+            is_withdrawn=True,
+        )
+    ]
+
+    await _sync_holdings(session, test_user.id, mock_connection, mock_connection.credentials)
+    await session.commit()
+    await session.refresh(asset)
+
+    assert asset.sell_date == sell_date
+    assert asset.units == Decimal("0")
+
+
+@pytest.mark.asyncio
+async def test_withdrawn_payload_preserves_trade_importer_closed_position(
+    session: AsyncSession, test_user: User, mock_connection: BankConnection
+):
+    """A cached zero from reconciled trades outranks a conflicting ledger replay."""
+    _MockProvider._holdings = [
+        _holding(external_id="h-1", current_value=Decimal("500"), quantity=Decimal("10"))
+    ]
+    assert mock_connection.credentials is not None
+    await _sync_holdings(session, test_user.id, mock_connection, mock_connection.credentials)
+    await session.commit()
+    [asset] = await _assets_for(session, test_user)
+    await _record_open_buy(session, asset)
+
+    sync_sell_date = app_today() - timedelta(days=1)
+    asset.units = Decimal("0")
+    asset.sell_date = sync_sell_date
+    asset.external_metadata = {
+        "status": "TOTAL_WITHDRAWAL",
+        PROVIDER_SELL_DATE_METADATA_KEY: sync_sell_date.isoformat(),
+    }
+    await session.commit()
+    _MockProvider._holdings = [
+        _holding(
+            external_id="h-1",
+            current_value=Decimal("0"),
+            quantity=Decimal("0"),
+            is_withdrawn=True,
+        )
+    ]
+
+    await _sync_holdings(session, test_user.id, mock_connection, mock_connection.credentials)
+    await session.commit()
+    await session.refresh(asset)
+
+    assert asset.sell_date == sync_sell_date
+    assert asset.units == Decimal("0")
 
 
 @pytest.mark.asyncio

@@ -45,6 +45,12 @@ RESERVE_ASSET_EXTERNAL_ID_PREFIX = "reserved:"
 # unlinked), so the sync may bring it back (ADR 0093). An archive or restore
 # by the user clears it, so the sync never undoes the user's choice.
 RESERVE_ARCHIVED_BY_SYNC_METADATA_KEY = "archived_by_sync"
+# external_metadata key set on a holding the sync archived because the
+# provider stopped sending it, so the sync may unarchive it again when the
+# same connection reports the position withdrawn with an open ledger. An
+# archive by the user clears it, so the sync never undoes the user's choice
+# even when an earlier withdrawal stamped the sale date.
+ARCHIVED_BY_SYNC_METADATA_KEY = "holding_archived_by_sync"
 # external_metadata key holding the sale date switch-off took off a reserve
 # asset whose reserve had left: off, the reserve does not count; back on,
 # the date returns and the past is as it was (ADR 0093). An archive or
