@@ -369,28 +369,34 @@ LEDGERS_COST = (Decimal("2000"), date(2026, 1, 1))
 
 
 @pytest.mark.parametrize(
-    "orders, expected",
+    "held, orders, expected",
     [
-        ([("buy", "100")], LEDGERS_COST),
+        ("100", [("buy", "100")], LEDGERS_COST),
         # Within the rounding the trades of a position are allowed.
-        ([("buy", "99.99995")], (Decimal("2000"), date(2026, 1, 1))),
-        ([("buy", "99.999")], BANKS_COST),
-        ([("buy", "5")], BANKS_COST),
-        ([("buy", "5"), ("sell", "5")], BANKS_COST),
+        ("100", [("buy", "99.99995")], (Decimal("2000"), date(2026, 1, 1))),
+        ("100", [("buy", "99.999")], BANKS_COST),
+        ("100", [("buy", "5")], BANKS_COST),
+        ("100", [("buy", "5"), ("sell", "5")], BANKS_COST),
+        ("0", [("buy", "5"), ("sell", "5")], BANKS_COST),
+        # The rounding floor alone would cover this whole position.
+        ("0.0001", [("buy", "0.00001")], BANKS_COST),
     ],
-    ids=["whole", "rounding", "beyond-rounding", "partial", "cancelled-out"],
+    ids=[
+        "whole", "rounding", "beyond-rounding", "partial", "cancelled-out",
+        "cancelled-out-of-none", "tiny",
+    ],
 )
 async def test_the_sync_takes_the_ledgers_cost_only_when_it_covers_the_position(
-    session, market, test_connection, monkeypatch, orders, expected
+    session, market, test_connection, monkeypatch, held, orders, expected
 ):
     """Imported before the sync, over the cost an earlier one wrote."""
     for kind, quantity in orders:
         await _row(session, market, kind=kind, quantity=quantity, source="import")
 
-    await _sync(session, test_connection, monkeypatch, **BANK)
+    await _sync(session, test_connection, monkeypatch, quantity=Decimal(held), **BANK)
 
     assert await _cost(session, market) == expected
-    assert market.units == 100
+    assert market.units == Decimal(held)
     assert (market.average_price is None) == (expected == BANKS_COST)
     assert await _bank_day_values(session) == ([Decimal("2500")] if expected == BANKS_COST else [])
 
@@ -492,21 +498,152 @@ async def test_a_closure_keeps_the_banks_cost_to_go_back_to(
     assert await _cost(session, market) == BANKS_COST
 
 
-async def test_a_holding_synced_before_the_cost_was_noted_keeps_it(
-    client, auth_headers, session, market
-):
-    """What an earlier sync left: the cost on the row and dated as a value."""
-    market.purchase_price, market.purchase_date = BANKS_COST
+async def _left_by_an_earlier_sync(session, asset, price="2500") -> None:
+    """The cost on the row and the value dated on its day, with no notes."""
+    asset.purchase_price, asset.purchase_date = Decimal(price), date(2025, 6, 1)
     session.add(AssetValue(
-        asset_id=market.id, amount=Decimal("2500"), gross_amount=Decimal("2500"),
+        asset_id=asset.id, amount=Decimal("2500"), gross_amount=Decimal("2500"),
         date=date(2025, 6, 1), source="sync",
     ))
     await session.commit()
 
+
+# The bank's cost moves after a partial redemption; the dated value does not.
+@pytest.mark.parametrize("price", ["2500", "2400"], ids=["as-dated", "changed-since"])
+async def test_a_holding_synced_before_the_cost_was_noted_keeps_it(
+    client, auth_headers, session, market, price
+):
+    await _left_by_an_earlier_sync(session, market, price)
+
     resp = await _post(client, auth_headers, market, quantity=5, price=20)
     assert resp.status_code == 201, resp.text
-    assert await _cost(session, market) == BANKS_COST
+    assert await _cost(session, market) == (Decimal(price), date(2025, 6, 1))
     assert await _bank_day_values(session) == [Decimal("2500")]
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [{}, {"is_withdrawn": True, "quantity": Decimal("0"), "current_value": Decimal("0")}],
+    ids=["no-cost", "withdrawn"],
+)
+async def test_a_sync_without_a_cost_keeps_the_one_of_an_earlier_sync(
+    session, market, test_connection, monkeypatch, payload
+):
+    await _left_by_an_earlier_sync(session, market)
+    await _row(session, market, quantity="5", source="import")
+
+    await _sync(session, test_connection, monkeypatch, **payload)
+
+    assert await _cost(session, market) == BANKS_COST
+
+
+@pytest.mark.parametrize(
+    "reported, expected",
+    [("2400", Decimal("2400")), ("0", Decimal("2500"))],
+    ids=["another-cost", "zero"],
+)
+async def test_a_closure_takes_the_cost_its_payload_reports(
+    client, auth_headers, session, market, test_connection, monkeypatch, reported, expected
+):
+    await _sync(session, test_connection, monkeypatch, **BANK)
+    resp = await _post(client, auth_headers, market, quantity=5, price=20)
+    assert resp.status_code == 201, resp.text
+
+    await _sync(
+        session, test_connection, monkeypatch, quantity=Decimal("0"),
+        current_value=Decimal("0"), is_withdrawn=True, purchase_price=Decimal(reported),
+    )
+
+    assert (await _cost(session, market))[0] == expected
+
+
+async def test_a_zero_cost_from_the_provider_is_no_cost(
+    client, auth_headers, session, market, test_connection, monkeypatch
+):
+    await _sync(session, test_connection, monkeypatch, purchase_price=Decimal("0"))
+    resp = await _post(client, auth_headers, market, quantity=5, price=20)
+    assert resp.status_code == 201, resp.text
+    assert await _cost(session, market) == (Decimal("100"), date(2026, 1, 1))
+
+
+async def test_the_day_typed_next_to_an_undated_cost_comes_back(
+    client, auth_headers, session, market, test_connection, monkeypatch
+):
+    """Also after a while in which the trades covered the position."""
+    cost = {"purchase_price": Decimal("2500")}
+    await _sync(session, test_connection, monkeypatch, **cost)
+    resp = await client.patch(
+        f"/api/assets/{market.id}", headers=auth_headers, json={"purchase_date": "2025-06-01"}
+    )
+    assert resp.status_code == 200, resp.text
+    await _sync(session, test_connection, monkeypatch, **cost)
+
+    resp = await _post(client, auth_headers, market, quantity=100, price=20)
+    assert resp.status_code == 201, resp.text
+    assert await _cost(session, market) == LEDGERS_COST
+    url = f"/api/assets/transactions/{(await _ledger(session))[0].id}"
+    resp = await client.patch(url, headers=auth_headers, json={"quantity": 5})
+    assert resp.status_code == 200, resp.text
+
+    assert await _cost(session, market) == BANKS_COST
+    # The bank dated nothing, so no value is made up on the typed day.
+    assert await _bank_day_values(session) == []
+
+
+async def test_a_day_an_earlier_sync_left_outlives_an_undated_cost(
+    client, auth_headers, session, market, test_connection, monkeypatch
+):
+    market.purchase_date = date(2025, 6, 1)
+    await session.commit()
+    await _sync(session, test_connection, monkeypatch, purchase_price=Decimal("2500"))
+
+    resp = await _post(client, auth_headers, market, quantity=5, price=20)
+    assert resp.status_code == 201, resp.text
+
+    assert await _cost(session, market) == BANKS_COST
+
+
+async def test_a_cost_typed_over_the_banks_is_the_one_that_comes_back(
+    client, auth_headers, session, market, test_connection, monkeypatch
+):
+    await _sync(session, test_connection, monkeypatch, **BANK)
+    resp = await client.patch(
+        f"/api/assets/{market.id}", headers=auth_headers, json={"purchase_price": 1800}
+    )
+    assert resp.status_code == 200, resp.text
+    await _sync(session, test_connection, monkeypatch)
+
+    resp = await _post(client, auth_headers, market, quantity=5, price=20)
+    assert resp.status_code == 201, resp.text
+
+    assert await _cost(session, market) == (Decimal("1800"), date(2025, 6, 1))
+
+
+# A holding the user marked as sold takes the ledger's units when its bank reports none.
+@pytest.mark.parametrize(
+    "units, sold_on", [(None, None), (Decimal("0"), date(2026, 3, 1))], ids=["unreported", "zero-sold"]
+)
+async def test_imported_orders_do_not_cover_a_position_the_bank_gives_no_units(
+    session, market, test_connection, monkeypatch, test_user, test_workspace, units, sold_on
+):
+    from app.schemas.asset_import import AssetOrderImport
+
+    market.units, market.sell_date = units, sold_on
+    await session.commit()
+    await _sync(session, test_connection, monkeypatch, quantity=units, **BANK)
+    summary = await asset_import_service.import_orders(
+        session, test_workspace.id, test_user.id,
+        [AssetOrderImport(
+            row=2, ticker="PETR4.SA", kind="buy", date=date(2026, 1, 1),
+            quantity=Decimal("5"), price=Decimal("20"),
+        )],
+        group_id=market.group_id,
+    )
+    assert summary["imported"] == 1, summary
+    assert await _cost(session, market) == BANKS_COST
+
+    await _sync(session, test_connection, monkeypatch, quantity=units, **BANK)
+    assert await _cost(session, market) == BANKS_COST
 
 
 async def test_restoring_the_cost_leaves_a_sale_the_user_recorded(
@@ -545,24 +682,6 @@ async def test_the_banks_cost_is_no_value_of_a_holding_with_hand_trades(
         await _sync(session, test_connection, monkeypatch, **bank)
         assert date(2025, 6, 1) not in (await session.scalars(values)).all()
         assert len((await session.scalars(values)).all()) == 1
-
-
-async def test_the_next_sync_keeps_the_cost_typed_by_hand(
-    client, auth_headers, session, market, test_connection, monkeypatch
-):
-    """The provider's own purchase price does not replace the cost of trades
-    that cover the position."""
-    resp = await _post(client, auth_headers, market, quantity=100, price=20)
-    assert resp.status_code == 201, resp.text
-
-    await _sync(
-        session, test_connection, monkeypatch,
-        purchase_price=Decimal("1500"), purchase_date=date(2025, 6, 1),
-    )
-    await session.refresh(market)
-    assert market.units == 100
-    assert market.purchase_price == Decimal("2000")
-    assert market.purchase_date == date(2026, 1, 1)
 
 
 async def test_the_sync_sees_a_ticker_linked_after_it_read_the_holding(

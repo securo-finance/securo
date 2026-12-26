@@ -32,6 +32,8 @@ from app.models.asset import (
     PROVIDER_COST_DATE_METADATA_KEY,
     PROVIDER_COST_METADATA_KEY,
     PROVIDER_SELL_DATE_METADATA_KEY,
+    PROVIDER_UNITS_METADATA_KEY,
+    OWN_PURCHASE_DATE_METADATA_KEY,
     PROVIDER_VALUE_DATE_METADATA_KEY,
     PROVIDER_VALUE_METADATA_KEY,
     RESERVE_ARCHIVED_BY_SYNC_METADATA_KEY,
@@ -2139,7 +2141,8 @@ async def _sync_holdings(
             withdrawn_metadata = dict(_provider_metadata(holding) or {})
             if provider_sell_date is not None:
                 withdrawn_metadata[_PROVIDER_SELL_DATE_METADATA_KEY] = provider_sell_date
-            _carry_provider_cost(existing.external_metadata, withdrawn_metadata)
+            withdrawn_metadata.update(_reported_cost(holding))
+            _carry_own_cost(existing.external_metadata, withdrawn_metadata)
             existing.external_metadata = withdrawn_metadata or None
             existing.connection_id = connection.id
             synced_assets[holding.external_id] = existing
@@ -2799,6 +2802,8 @@ def _provider_metadata(holding: HoldingData) -> Optional[dict]:
             PROVIDER_VALUE_METADATA_KEY,
             PROVIDER_COST_METADATA_KEY,
             PROVIDER_COST_DATE_METADATA_KEY,
+            PROVIDER_UNITS_METADATA_KEY,
+            OWN_PURCHASE_DATE_METADATA_KEY,
         )
     } or None
 
@@ -2817,17 +2822,32 @@ def _holding_metadata(holding: HoldingData) -> Optional[dict]:
         # Kept so unlinking a ticker can put the provider's figure back at once
         # (asset_service.unlink_market_ticker) instead of waiting for a sync.
         metadata[PROVIDER_VALUE_METADATA_KEY] = str(holding.current_value)
-    if holding.purchase_price is not None:
-        metadata[PROVIDER_COST_METADATA_KEY] = str(holding.purchase_price)
-    if holding.purchase_date is not None:
-        metadata[PROVIDER_COST_DATE_METADATA_KEY] = holding.purchase_date.isoformat()
+    if holding.quantity is not None:
+        metadata[PROVIDER_UNITS_METADATA_KEY] = str(holding.quantity)
+    metadata.update(_reported_cost(holding))
     return metadata or None
 
 
-def _carry_provider_cost(previous: Optional[dict], metadata: dict) -> None:
-    """Keep the cost and purchase day the provider reported before: like the
-    columns, they are not wiped by a later payload that leaves them out."""
-    for key in (PROVIDER_COST_METADATA_KEY, PROVIDER_COST_DATE_METADATA_KEY):
+def _reported_cost(holding: HoldingData) -> dict[str, str]:
+    """The cost and purchase day a payload reports. A zero cost is none: it is
+    what a closed position or a provider with nothing to say sends."""
+    reported = {}
+    if holding.purchase_price is not None and holding.purchase_price > 0:
+        reported[PROVIDER_COST_METADATA_KEY] = str(holding.purchase_price)
+    if holding.purchase_date is not None:
+        reported[PROVIDER_COST_DATE_METADATA_KEY] = holding.purchase_date.isoformat()
+    return reported
+
+
+def _carry_own_cost(previous: Optional[dict], metadata: dict) -> None:
+    """Keep what was noted before: like the columns, it is not wiped by a later
+    payload that leaves it out."""
+    for key in (
+        PROVIDER_COST_METADATA_KEY,
+        PROVIDER_COST_DATE_METADATA_KEY,
+        PROVIDER_UNITS_METADATA_KEY,
+        OWN_PURCHASE_DATE_METADATA_KEY,
+    ):
         if key in (previous or {}):
             metadata.setdefault(key, (previous or {})[key])
 
@@ -2977,7 +2997,7 @@ async def _upsert_asset_from_holding(
     # may follow does not take it for one the user entered.
     previous_marker = (asset.external_metadata or {}).get(_PROVIDER_SELL_DATE_METADATA_KEY)
     metadata = _holding_metadata(holding) or {}
-    _carry_provider_cost(asset.external_metadata, metadata)
+    _carry_own_cost(asset.external_metadata, metadata)
     asset.external_metadata = metadata or None
     if asset.sell_date is not None and previous_marker == asset.sell_date.isoformat():
         asset.external_metadata = {
@@ -3060,15 +3080,13 @@ async def _ensure_historical_seed(
     )
 
 
-async def _drop_historical_seed(
+async def _historical_seed(
     session: AsyncSession, asset: Asset, purchase_date: date
-) -> None:
-    """Remove the seed of a holding whose cost is now the user's trades'.
+) -> Optional[AssetValue]:
+    """The value `_ensure_historical_seed` stored on that day, if it is there.
 
-    `is_historical_seed` knows it by the holding's purchase date, which is now
-    the ledger's, so left on the provider's it would read as a real valuation.
     The seed is the first value stored and, unlike a snapshot of a holding
-    with units, has no unit price.
+    with units, has no unit price. Its amount may differ from today's cost.
     """
     first = await session.scalar(
         select(AssetValue)
@@ -3083,7 +3101,21 @@ async def _drop_historical_seed(
         and first.price is None
         and first.amount == first.gross_amount
     ):
-        await session.delete(first)
+        return first
+    return None
+
+
+async def _drop_historical_seed(
+    session: AsyncSession, asset: Asset, purchase_date: date
+) -> None:
+    """Remove the seed of a holding whose cost is now the user's trades'.
+
+    `is_historical_seed` knows it by the holding's purchase date, which is now
+    the ledger's, so left on the provider's it would read as a real valuation.
+    """
+    seed = await _historical_seed(session, asset, purchase_date)
+    if seed is not None:
+        await session.delete(seed)
 
 
 async def _upsert_asset_value_for_today(
