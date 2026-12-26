@@ -85,7 +85,12 @@ _SYNCED_FIXED_INCOME_TYPES = {
 }
 # Unit-price moves beyond this ratio between two snapshots look like a split
 # or reverse split, where the share count changes without any cash moving.
+# Where no share count says which, a balance that falls further than this is
+# taken as money leaving (``snapshot_balance_flows``).
 _SPLIT_PRICE_RATIO = 0.6
+# Prices are stored to 6 decimals: a unit price this close to the previous
+# one has not moved.
+_PRICE_NOISE = 1e-4
 # Amounts are money: anything this small left after a sale is float residue.
 _HELD_DUST = 1e-6
 # A portfolio worth less than half a cent holds nothing.
@@ -157,7 +162,7 @@ def snapshot_position_flows(
             continue
         flow = (qty - prev_qty) * unit_value
         # Prices are stored to 6 decimals; ignore that rounding noise.
-        if abs(flow) <= 1e-4 * value:
+        if abs(flow) <= _PRICE_NOISE * value:
             continue
         flows.append((point_date, flow))
     return flows
@@ -172,18 +177,44 @@ def snapshot_balance_flows(
     Where two consecutive snapshots both carry a share count, only a change
     in shares moves money, as in ``snapshot_position_flows``: a balance that
     dips and recovers on the same shares is a market move both ways, not a
-    redemption followed by a gain. Without a share count the balance alone
-    has to decide, and a decrease is taken as a redemption so moving money
-    to another holding does not read as a loss.
+    redemption followed by a gain.
+
+    Without a share count on both sides the balance has to decide, and what
+    it says depends on the holding. One whose unit price only grows (a CDB,
+    a fund reported as one unit) falls only when money leaves, so a decrease
+    is taken as a redemption and moving money to another holding does not
+    read as a loss. One whose unit price was seen falling on other snapshots
+    is marked to market (a Treasury bond). Its snapshots without a count are
+    the ones stored before the unit price was kept, or on a day the provider
+    left it out; taking each fall there as a redemption and each recovery as
+    a gain compounds into a return the holding never had. So there a decrease
+    is a price move, unless it is larger than a price could move between two
+    snapshots, which is still a redemption.
     """
+    marked_to_market = _unit_price_falls(points)
     flows: list[tuple[date, float]] = []
     for previous, current in zip(points, points[1:]):
         (_, prev_value, prev_qty), (point_date, value, qty) = previous, current
         if prev_qty and qty:
             flows.extend(snapshot_position_flows([previous, current]))
         elif prev_value > value:
+            if marked_to_market and value >= prev_value * _SPLIT_PRICE_RATIO:
+                continue
             flows.append((point_date, value - prev_value))
     return flows
+
+
+def _unit_price_falls(points: list[tuple[date, float, Optional[float]]]) -> bool:
+    """Whether a holding's unit price fell between two of its snapshots.
+
+    Only snapshots with a share count have a unit price. A fall the size of
+    a split is the share count changing, not the price.
+    """
+    prices = [value / qty for _, value, qty in points if qty and value > 0]
+    return any(
+        _SPLIT_PRICE_RATIO <= current / previous < 1 - _PRICE_NOISE
+        for previous, current in zip(prices, prices[1:])
+    )
 
 
 def snapshot_reserve_flows(points: list[tuple[date, float]]) -> list[tuple[date, float]]:
