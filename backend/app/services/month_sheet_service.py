@@ -685,7 +685,7 @@ async def _outside_ahead(
         )
         and counted.get(tx.id, ZERO) < 1
     ]
-    card_pairs = await _card_pairs(session, workspace_id, [tx for tx, _, _ in waiting], card_ids)
+    card_pairs = await _card_pairs(session, workspace_id, [tx for tx, _, _ in waiting], card_ids | owed.cards)
     amounts: dict[uuid.UUID, Decimal] = {}
     for tx, _, _ in waiting:
         whole = await _cash_worth(session, tx, accounts[tx.account_id], currency, rates)
@@ -702,9 +702,7 @@ async def _outside_ahead(
     for tx, category, payee_name in sorted(waiting, key=lambda row: (row[0].date, str(row[0].id))):
         amount = amounts[tx.id]
         card = card_pairs.get(tx.transfer_pair_id)
-        if card is not None and card in owed:
-            if tx.type != "debit":
-                continue
+        if card is not None and card in owed and tx.type == "debit":
             # The bill on the sheet holds what it owes; the rest leaves too.
             amount += owed.take(-amount, card)
         elif tx.transfer_pair_id and legs[tx.transfer_pair_id] > 1:
@@ -730,6 +728,11 @@ class _Owed:
     def __init__(self, line_of: Mapping[uuid.UUID, uuid.UUID]) -> None:
         self._line_of = line_of
         self._amounts: dict[Optional[uuid.UUID], Decimal] = defaultdict(lambda: ZERO)
+
+    @property
+    def cards(self) -> set[uuid.UUID]:
+        """Every card of the lines, those left out of the chosen accounts too."""
+        return set(self._line_of)
 
     def _key(self, card: Optional[uuid.UUID]) -> Optional[uuid.UUID]:
         return self._line_of.get(card, card) if card is not None else None

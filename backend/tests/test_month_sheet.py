@@ -1457,6 +1457,60 @@ async def test_the_payment_of_an_older_bill_leaves_the_accounts_once(
     assert (await sheet(DECEMBER)).expected_balance == Decimal("100.00")
 
 
+async def _november_card(add, name="Card", **fields):
+    return await add(
+        Account, name=name, type="credit_card", balance=Decimal("0"), currency="BRL",
+        statement_close_day=20, payment_due_day=28, **fields,
+    )
+
+
+async def test_a_published_bill_is_paid_the_day_its_debit_posted(add, checking, tx, sheet, monkeypatch):
+    """The card dates its side after today."""
+    card = await _november_card(add)
+    await add(
+        CreditCardBill, account_id=card.id, external_id="b", due_date=date(2026, 11, 28),
+        total_amount=Decimal("300.00"), currency="BRL",
+    )
+    pair = {"transfer_pair_id": uuid.uuid4()}
+    await tx(checking, date(2026, 11, 21), "300.00", description="Card payment", **pair)
+    await tx(
+        card, date(2026, 11, 23), "300.00", "credit", description="Payment", card_credit_kind="payment", **pair,
+    )
+    _set_today(monkeypatch, date(2026, 11, 22))
+
+    assert (await sheet()).expected_balance == Decimal("200.00")
+
+
+@pytest.mark.parametrize(("day", "due", "november", "december"), [
+    (date(2026, 11, 25), date(2026, 12, 28), "600.00", "400.00"),
+    (date(2026, 12, 22), date(2027, 1, 28), "400.00", "600.00"),
+])
+async def test_money_taken_from_a_card_with_a_bill_still_comes_in(
+    add, checking, tx, sheet, monkeypatch, day, due, november, december
+):
+    card = await _november_card(add)
+    await tx(card, date(2026, 11, 5), "100.00", effective_date=date(2026, 11, 28))
+    pair = {"transfer_pair_id": uuid.uuid4()}
+    await tx(card, day, "200.00", description="Withdrawal", effective_date=due, **pair)
+    await tx(checking, day, "200.00", "credit", description="From card", **pair)
+    _set_today(monkeypatch, date(2026, 11, 22))
+
+    assert (await sheet()).expected_balance == Decimal(november)
+    assert (await sheet(DECEMBER)).expected_balance == Decimal(december)
+
+
+async def test_a_payment_ahead_on_a_line_card_left_out_pays_the_chosen_one(
+    add, checking, tx, sheet, monkeypatch
+):
+    first = await _november_card(add, "First", shared_balance_group="line")
+    second = await _november_card(add, "Second", shared_balance_group="line")
+    await tx(second, date(2026, 11, 5), "100.00", effective_date=date(2026, 11, 28))
+    await _pay_card(tx, checking, first, date(2026, 11, 25), "100.00")
+    _set_today(monkeypatch, date(2026, 11, 22))
+
+    assert (await sheet(account_ids=[checking.id, second.id])).expected_balance == Decimal("400.00")
+
+
 async def test_a_synced_shared_line_paid_before_the_close_owes_nothing(add, checking, tx, sheet, monkeypatch):
     """Two cards buy 100 each on the 5th; 200 is paid on the first on the 10th."""
     connection = await _connection(add)

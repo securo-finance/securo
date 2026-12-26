@@ -414,7 +414,8 @@ async def get_bill_settlements(
     if not bills:
         return {}
     since = min(bill.due_date for bill in bills) - timedelta(days=RECENT_BILL_DAYS)
-    credits = await _payment_credits(session, {account.id: account}, since)
+    today = app_today()
+    credits = await _payment_credits(session, {account.id: account}, since, date.max)
     currencies = await _bill_currencies(session, [account.id])
     # The bill before the oldest one may be where the bank lists its payment.
     sources = await session.scalars(
@@ -423,7 +424,7 @@ async def get_bill_settlements(
         )
     )
     settlements = settle_bills(
-        account, sources.all(), credits[account.id], app_today(),
+        account, sources.all(), [c for c in credits[account.id] if _made_by(c, today)], today,
         currencies=currencies[account.id], paid_by=paid_by,
     )
     return {bill.id: settlements[bill.id] for bill in bills if bill.id in settlements}
