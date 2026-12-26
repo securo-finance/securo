@@ -21,6 +21,7 @@ const api = vi.hoisted(() => ({
   categoryGroups: { list: vi.fn() },
   accounts: { list: vi.fn() },
   currencies: { list: vi.fn() },
+  payees: { list: vi.fn().mockResolvedValue([]) },
   recurring: {
     list: vi.fn(),
     create: vi.fn(),
@@ -37,6 +38,8 @@ const privacy = vi.hoisted(() => ({ enabled: false }))
 const display = vi.hoisted(() => ({ locale: 'en-US' }))
 
 vi.mock('@/lib/api', () => api)
+// The card-detected section has its own tests; these cover price history.
+vi.mock('@/components/card-recurring-section', () => ({ CardRecurringSection: () => null }))
 
 vi.mock('@/hooks/use-display-locale', () => ({
   useDisplayLocale: () => display.locale,
@@ -84,6 +87,14 @@ const netflix: RecurringTransaction = {
   next_occurrence: '2026-04-01',
   amount_primary: null,
   fx_rate_used: null,
+  business_day: null,
+  count_saturdays: false,
+  holiday_calendar: null,
+  grace_days: 0,
+  match_keywords: null,
+  payee_id: null,
+  follow_last_amount: false,
+  amount_tolerance_percent: 0,
 }
 
 const gym: RecurringTransaction = {
@@ -192,7 +203,10 @@ describe('Recurring price history', () => {
       `${formatCurrency(39.9, 'BRL', locale)} → ${formatCurrency(45.9, 'BRL', locale)}`,
       { normalizer: value => value }
     )).toBeInTheDocument()
-    expect(within(seriesRow('Netflix')).getByText('4/1/2026')).toBeInTheDocument()
+    // The next date column (description, amount, frequency, next date, ...);
+    // the name cell repeats the date for phones.
+    const nextDateCell = within(seriesRow('Netflix')).getAllByRole('cell')[3]
+    expect(within(nextDateCell).getByText('4/1/2026')).toBeInTheDocument()
   })
 
   it('shows an error instead of unnamed recent events when the series list fails', async () => {
@@ -545,10 +559,10 @@ describe('Recurring maintainer correction regressions', () => {
   })
 
   const effects = [
-    ['debit', 'increase', increaseEvent, 'text-rose-500'],
-    ['debit', 'decrease', decreaseEvent, 'text-emerald-600'],
-    ['credit', 'increase', increaseEvent, 'text-emerald-600'],
-    ['credit', 'decrease', decreaseEvent, 'text-rose-500'],
+    ['debit', 'increase', increaseEvent, 'text-rose-700'],
+    ['debit', 'decrease', decreaseEvent, 'text-emerald-700'],
+    ['credit', 'increase', increaseEvent, 'text-emerald-700'],
+    ['credit', 'decrease', decreaseEvent, 'text-rose-700'],
   ] as const
 
   for (const surface of ['Recent', 'history'] as const) {
@@ -569,7 +583,7 @@ describe('Recurring maintainer correction regressions', () => {
       const directionKey = event.direction === 'increase' ? 'priceChangeIncrease' : 'priceChangeDecrease'
       const indicator = within(row).getByText(t(`recurring.${directionKey}`))
       expect(indicator).toHaveClass(color)
-      expect(indicator).not.toHaveClass(color === 'text-rose-500' ? 'text-emerald-600' : 'text-rose-500')
+      expect(indicator).not.toHaveClass(color === 'text-rose-700' ? 'text-emerald-700' : 'text-rose-700')
       expect(indicator.querySelector('svg')).toHaveClass(
         event.direction === 'increase' ? 'lucide-trending-up' : 'lucide-trending-down'
       )
@@ -608,7 +622,7 @@ describe('Recurring maintainer correction regressions', () => {
     const row = await screen.findByTestId('price-change-row')
     const indicator = within(row).getByText(t('recurring.priceChangeIncrease'))
     expect(indicator).toHaveClass('text-muted-foreground')
-    expect(indicator).not.toHaveClass('text-rose-500', 'text-emerald-600')
+    expect(indicator).not.toHaveClass('text-rose-700', 'text-emerald-700')
   })
 
   it('keeps the generic history badge economically neutral', async () => {
@@ -622,6 +636,6 @@ describe('Recurring maintainer correction regressions', () => {
     const dialog = await screen.findByRole('dialog')
     const badge = await within(dialog).findByText(t('recurring.priceChangeBadge'))
     expect(badge).toHaveClass('text-muted-foreground')
-    expect(badge).not.toHaveClass('text-rose-500', 'text-emerald-600')
+    expect(badge).not.toHaveClass('text-rose-700', 'text-emerald-700')
   })
 })

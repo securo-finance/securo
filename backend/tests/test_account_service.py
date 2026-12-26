@@ -10,14 +10,16 @@ Directly exercises the service functions to ensure full coverage of:
 - _account_balance_at / _account_daily_balance_series
 """
 import uuid
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.account import Account
+from app.models.account_connection_link import AccountConnectionLink
 from app.models.category import Category
+from app.models.fx_rate import FxRate
 from app.models.goal import Goal
 from app.models.import_log import ImportLog
 from app.models.recurring_transaction import RecurringTransaction
@@ -685,6 +687,48 @@ async def test_reopen_account(session: AsyncSession, test_user, test_workspace):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("checkpoint_days_ago", "known_closure", "expected_days_ago"),
+    [(5, True, 120), (150, True, 150), (None, True, None), (5, False, None)],
+)
+async def test_reopen_migrated_connected_account_resets_feed_checkpoint(
+    session: AsyncSession, test_account, test_workspace,
+    checkpoint_days_ago, known_closure, expected_days_ago,
+):
+    """Rewind migrated closed feeds without discarding an older checkpoint."""
+    assert test_account.connection_id is not None
+    assert test_account.external_id is not None
+    await close_account(session, test_account.id, test_workspace.id)
+    now = datetime.now(timezone.utc)
+    test_account.closed_at = now - timedelta(days=120) if known_closure else None
+    link = AccountConnectionLink(
+        workspace_id=test_workspace.id,
+        account_id=test_account.id,
+        connection_id=test_account.connection_id,
+        external_id=test_account.external_id,
+        is_primary_feed=True,
+        status="active",
+        last_synced_at=(
+            now - timedelta(days=checkpoint_days_ago)
+            if checkpoint_days_ago is not None else None
+        ),
+    )
+    session.add(link)
+    await session.commit()
+
+    reopened = await reopen_account(session, test_account.id, test_workspace.id)
+    assert reopened is not None
+    await session.refresh(link)
+    if expected_days_ago is None:
+        assert link.last_synced_at is None
+    else:
+        assert link.last_synced_at is not None
+        assert link.last_synced_at.replace(tzinfo=timezone.utc) == now - timedelta(days=expected_days_ago)
+    assert link.is_primary_feed
+    assert link.account_id == reopened.id
+
+
+@pytest.mark.asyncio
 async def test_reopen_not_closed_raises(session: AsyncSession, test_user, test_workspace):
     """Reopening a non-closed account raises ValueError."""
     account = await _make_account(session, test_user.id, "Open")
@@ -1076,6 +1120,49 @@ async def test_get_account_summary_bill_payment_of_prior_debt_leaves_cycle_total
     assert summary is not None
     assert summary["monthly_expenses"] == pytest.approx(1000.0)
     assert summary["projected_expenses"] == pytest.approx(1000.0)
+
+
+@pytest.mark.asyncio
+async def test_get_account_summary_card_carries_credit_left_by_earlier_cycles(
+    session: AsyncSession, test_user, test_workspace
+):
+    """A credit an earlier cycle left on the card comes back as
+    `carried_credit`, so the bill total can match the card's balance:
+    100 spent and 25 refunded now, 25 left over from last month, owe 50
+    (#2345)."""
+    account = await _make_account(session, test_user.id, "CC Carried", acc_type="credit_card")
+    today = date.today()
+    last_month = today.replace(day=1) - timedelta(days=1)
+
+    await _add_txn(session, test_user.id, account.id, 25, "credit", last_month)
+    await _add_txn(session, test_user.id, account.id, 100, "debit", today)
+    await _add_txn(session, test_user.id, account.id, 25, "credit", today)
+
+    summary = await get_account_summary(session, account.id, test_workspace.id)
+    assert summary is not None
+    assert summary["projected_expenses"] == pytest.approx(75.0)
+    assert summary["carried_credit"] == pytest.approx(25.0)
+    assert summary["projected_expenses"] - summary["carried_credit"] == pytest.approx(
+        -summary["current_balance"]
+    )
+
+
+@pytest.mark.asyncio
+async def test_get_account_summary_card_carries_no_old_debt(
+    session: AsyncSession, test_user, test_workspace
+):
+    """Older debt is paid on its own bill: it never adds to this one."""
+    account = await _make_account(session, test_user.id, "CC Old Debt", acc_type="credit_card")
+    today = date.today()
+    last_month = today.replace(day=1) - timedelta(days=1)
+
+    await _add_txn(session, test_user.id, account.id, 800, "debit", last_month)
+    await _add_txn(session, test_user.id, account.id, 100, "debit", today)
+
+    summary = await get_account_summary(session, account.id, test_workspace.id)
+    assert summary is not None
+    assert summary["carried_credit"] == pytest.approx(0.0)
+    assert summary["projected_expenses"] == pytest.approx(100.0)
 
 
 @pytest.mark.asyncio
@@ -1475,6 +1562,98 @@ async def test_sync_opening_balance_ignores_other_currency_opening(
     assert foreign_opening.amount == Decimal("50.00")
     assert foreign_opening.currency == "USD"
     assert foreign_opening.type == "debit"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("left_out_by", ["row", "category"])
+async def test_keep_balance_as_manual_counts_an_ignored_opening_again(
+    session, test_user, test_workspace, test_connection, left_out_by
+):
+    """An ignored opening is left out of a manual balance, so the offset has to bring it back.
+
+    It stays the account's only opening: editing the account expects one.
+    """
+    account = await _make_account(
+        session, test_user.id, "Checking", balance="500.00", connection_id=test_connection.id
+    )
+    today = date.today()
+    await _add_txn(session, test_user.id, account.id, 12.34, "credit", today - timedelta(days=5))
+    opening = await _add_txn(
+        session, test_user.id, account.id, 487.66, "credit", today - timedelta(days=6), source="opening_balance"
+    )
+    if left_out_by == "row":
+        opening.is_ignored = True
+    else:
+        ignored = Category(
+            user_id=test_user.id, workspace_id=account.workspace_id, name="Left out", is_ignored=True
+        )
+        session.add(ignored)
+        await session.flush()
+        opening.category_id = ignored.id
+    account.connection_id = None
+    await session.commit()
+
+    await keep_balance_as_manual(session, account, Decimal("500.00"))
+    await session.commit()
+
+    summary = await get_account_summary(session, account.id, account.workspace_id)
+    assert summary is not None
+    assert Decimal(str(summary["current_balance"])) == Decimal("500.00")
+    await update_account(session, account.id, account.workspace_id, AccountUpdate(balance=Decimal("600.00")))
+
+
+@pytest.mark.asyncio
+async def test_keep_balance_as_manual_converts_the_new_opening_amount(
+    session, test_user, test_workspace, test_connection
+):
+    """Reports read the converted amount, so it can't stay the one of the old opening."""
+    assert test_user.primary_currency == "BRL"
+    day = date.today() - timedelta(days=6)
+    session.add(FxRate(base_currency="USD", quote_currency="BRL", date=day, rate=Decimal("5"), source="test"))
+    account = await _make_account(
+        session, test_user.id, "Dollars", balance="500.00", currency="USD", connection_id=test_connection.id
+    )
+    opening = await _add_txn(
+        session, test_user.id, account.id, 100, "credit", day, source="opening_balance", currency="USD"
+    )
+    opening.amount_primary, opening.fx_rate_used = Decimal("500.00"), Decimal("5")
+    account.connection_id = None
+    await session.commit()
+
+    await keep_balance_as_manual(session, account, Decimal("500.00"))
+    await session.commit()
+
+    await session.refresh(opening)
+    assert (opening.amount, opening.amount_primary) == (Decimal("500.00"), Decimal("2500.00"))
+
+
+@pytest.mark.asyncio
+async def test_keep_balance_as_manual_converts_an_opening_moved_out_of_the_future(
+    session, test_user, test_workspace, test_connection
+):
+    """The date picks the rate, so a moved opening converts again even when its amount stays."""
+    assert test_user.primary_currency == "BRL"
+    oldest = date.today() - timedelta(days=5)
+    opening_day = oldest - timedelta(days=1)
+    session.add(FxRate(base_currency="USD", quote_currency="BRL", date=opening_day, rate=Decimal("6.1"), source="test"))
+    account = await _make_account(
+        session, test_user.id, "Dollars", balance="500.00", currency="USD", connection_id=test_connection.id
+    )
+    await _add_txn(session, test_user.id, account.id, 70, "credit", oldest, currency="USD")
+    opening = await _add_txn(
+        session, test_user.id, account.id, 430, "credit", date.today() + timedelta(days=10),
+        source="opening_balance", currency="USD",
+    )
+    opening.amount_primary, opening.fx_rate_used = Decimal("2150.00"), Decimal("5")
+    account.connection_id = None
+    await session.commit()
+
+    await keep_balance_as_manual(session, account, Decimal("500.00"))
+    await session.commit()
+
+    await session.refresh(opening)
+    assert (opening.date, opening.amount) == (opening_day, Decimal("430.00"))
+    assert opening.amount_primary == Decimal("2623.00")
 
 
 @pytest.mark.asyncio

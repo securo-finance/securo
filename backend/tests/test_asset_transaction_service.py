@@ -245,14 +245,19 @@ def test_recompute_applies_a_split_before_the_trades_of_its_day():
 
 
 @pytest.mark.parametrize(
-    "held,after",
-    [("10", "3.333333"), ("20", "6.666666")],  # the second would round to ...667
+    "held,after,legacy_precision",
+    [
+        ("10", "3.33333333", False),
+        ("20", "6.66666666", False),  # half-up would round this up
+        ("10", "3.333333", True),  # a pre-upgrade sale must still close the position
+    ],
 )
-def test_recompute_rounds_split_units_down_to_six_decimals(held, after):
+def test_recompute_rounds_split_units_down_to_the_ledger_precision(held, after, legacy_precision):
     # A 3 → 1 reverse split leaves repeating decimals; rounded down, the position
     # can still be sold out whole.
     buy = _tx("buy", held, "10", date(2026, 1, 1))
     split = _split(3, 1, date(2026, 2, 1))
+    split.legacy_quantity_precision = legacy_precision
     assert _recompute([buy, split])["units"] == Decimal(after)
 
     sell = _tx("sell", after, "12", date(2026, 3, 1))
@@ -363,20 +368,20 @@ async def test_add_buys_sets_units_average_and_cost_basis(session, test_workspac
 async def test_a_quantity_with_more_decimals_than_the_column_is_stored_rounded(
     session, test_workspace, market_asset
 ):
-    """The column keeps six decimals. Rounding before the checks and the insert
+    """The column keeps eight decimals. Rounding before the checks and the insert
     means the ledger that was validated is the ledger that is stored, on any
     database."""
     await asset_transaction_service.add_transaction(
         session, market_asset.id, test_workspace.id,
         AssetTransactionCreate(
-            kind="buy", quantity=Decimal("0.1234567"), price=Decimal("20"),
+            kind="buy", quantity=Decimal("0.123456785"), price=Decimal("20"),
             date=date(2026, 1, 1),
         ),
     )
     row = (await session.execute(select(AssetTransaction))).scalar_one()
-    assert row.quantity == Decimal("0.123457")
+    assert row.quantity == Decimal("0.12345679")
     await session.refresh(market_asset)
-    assert market_asset.units == Decimal("0.123457")
+    assert market_asset.units == Decimal("0.12345679")
 
 
 @pytest.mark.asyncio
@@ -1264,14 +1269,14 @@ async def test_a_second_split_is_judged_on_the_holding_it_leaves(session, test_w
 async def test_a_split_with_a_fraction_of_a_unit_is_still_refused(
     session, test_workspace, market_asset
 ):
-    """The column rounds to six decimals, but the check on a split's quantity
-    reads what was entered: 0.0000004 is not the zero "no quantity" looks like."""
+    """The column rounds to eight decimals, but the check on a split's quantity
+    reads what was entered: 0.000000004 is not the zero "no quantity" looks like."""
     await _buy(session, test_workspace, market_asset, "10", "100", date(2026, 1, 1))
 
     with pytest.raises(HTTPException) as exc:
         await _add_split(
             session, test_workspace, market_asset, 1, 2, date(2026, 2, 1),
-            quantity=Decimal("0.0000004"),
+            quantity=Decimal("0.000000004"),
         )
 
     assert exc.value.status_code == 422
@@ -1290,7 +1295,7 @@ async def test_editing_a_split_to_a_fraction_of_a_unit_is_refused(
     with pytest.raises(HTTPException) as exc:
         await asset_transaction_service.update_transaction(
             session, split.id, test_workspace.id,
-            AssetTransactionUpdate(quantity=Decimal("0.0000004")),
+            AssetTransactionUpdate(quantity=Decimal("0.000000004")),
         )
 
     assert exc.value.status_code == 422

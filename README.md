@@ -13,13 +13,19 @@
   <a href="https://www.gnu.org/licenses/agpl-3.0"><img src="https://img.shields.io/badge/License-AGPL--3.0-blue.svg" alt="License: AGPL-3.0" /></a>
   <a href="https://discord.gg/rUqTKtQ9S4"><img src="https://img.shields.io/badge/Discord-Join%20the%20community-5865F2?logo=discord&logoColor=white" alt="Join our Discord" /></a>
   <br />
-  <a href="https://usesecuro.com/">Website</a> · <a href="https://demo.usesecuro.com/">Demo</a> · <a href="https://www.usesecuro.com/roadmap">Roadmap</a> · <a href="https://docs.usesecuro.com/">Docs</a> · <a href="https://discord.gg/rUqTKtQ9S4">Discord</a> · <a href="https://cal.com/tassio/15min">Talk to the maintainer</a>
+  <a href="https://usesecuro.com/">Website</a> · <a href="https://demo.usesecuro.com/">Demo</a> · <a href="https://github.com/securo-finance/securo-android-app">Android</a> · <a href="https://www.usesecuro.com/roadmap">Roadmap</a> · <a href="https://docs.usesecuro.com/">Docs</a> · <a href="https://discord.gg/rUqTKtQ9S4">Discord</a> · <a href="https://cal.com/tassio/15min">Talk to the maintainer</a>
 </p>
 
-<h3 align="center">Finance apps want your data. This one doesn't.</h3>
+<h3 align="center">Your money in order, your mind at peace.</h3>
 
 <p align="center">
-We believe personal finance should actually be <em>personal</em>. No corporation should sit between you and your financial data. Securo is an open-source finance manager that runs on your own infrastructure, giving you full visibility into your accounts, spending, and habits, without surrendering a single byte to third parties. Take back control.
+Securo is an open-source finance manager for your personal life and your small business. It helps you reach your financial goals without losing sleep over money. Your banks, cards, investments and budgets come together in one place, your transactions are categorized and you see where your money is going. It runs on your own server, so your data stays yours.
+</p>
+
+<p align="center">
+  <a href="https://play.google.com/store/apps/details?id=com.usesecuro.securoapp"><img src="docs/badges/google-play.png" height="48" alt="Get it on Google Play" /></a>
+  &nbsp;
+  <img src="docs/badges/app-store-coming-soon.svg" height="48" alt="Coming soon on the App Store" />
 </p>
 
 ## Quick Start
@@ -55,6 +61,7 @@ Open [http://localhost:3000](http://localhost:3000) and create an account. That'
 - Goals and savings targets with progress tracking
 - Asset management with valuation tracking and growth rules
 - Portfolio performance: time-weighted returns, compared against market indices from Yahoo Finance and the Índice DI from the Central Bank of Brazil (Ipeadata as a fallback). These are only contacted when you search for or compare against an index; `PERFORMANCE_BENCHMARKS_ENABLED=false` turns them off
+- Holdings added after they were bought can have the missing days filled in from their symbol's daily closes on Yahoo Finance, on request, so their value and return follow the market from the first purchase.
 - Reports: Net Worth and Income vs Expenses with category sparklines
 - Notifications in the app for what needs you, each kind on or off per person
 - Multi-currency support with automatic FX conversion
@@ -82,16 +89,19 @@ retain their original bank date in the transaction list.
 
 ## Optional capabilities
 
-Everything beyond the core is off by default, needs a single env flag, and costs nothing until you turn it on. Full setup guides live in the [documentation](https://docs.usesecuro.com/):
+Everything beyond the core is off by default and costs nothing until you turn it on. Full setup guides live in the [documentation](https://docs.usesecuro.com/):
 
-- **Bank sync**: Pluggy for Brazilian banks, Enable Banking for ~2500 European PSD2 banks, and SimpleFIN for US and international banks. [Setup guides](https://docs.usesecuro.com/docs/features/bank-sync/) Administrators can also set the credentials in the app, under **Admin Settings → Bank connections**, without a restart ([provider settings](docs/provider-settings.md)).
-- **Login & security**: passkeys (Touch ID, Face ID, security keys), TOTP two-factor, and OIDC single sign-on with account linking and provider role sync. Signing out also ends the provider's session (RP-initiated logout, using its `end_session_endpoint` or `OIDC_LOGOUT_URL`). With `EMAIL_ENABLED` and your own SMTP server (or a hosted email API, `EMAIL_PROVIDER=resend`), the sign-in page also offers password recovery by email, and an administrator can rewrite the message under **Admin Settings → Email**; while the switch is off, the recovery endpoint answers 503 instead of pretending a mail went out. [Guide](https://docs.usesecuro.com/docs/features/security/)
-- **Exchange rates**: an [Open Exchange Rates](https://openexchangerates.org/) app id, set as `OPENEXCHANGERATES_APP_ID` in `.env` or under **Admin Settings → Exchange rates**, enables automatic currency conversion; without one, cross-currency amounts fall back to 1:1 with a visual warning. One app id serves the whole instance, and historical rows are sampled once per month of data, so the free plan (1,000 requests/month) fits a small install; a public instance with open sign-up needs at least the Developer plan (US$ 12/month). Use one app id per environment so their quotas don't mix. [Details](https://docs.usesecuro.com/docs/deployment/docker/)
-- **Timezone**: balances, budgets, and due dates turn over at midnight in your application timezone, set once in Admin Settings, with per-workspace overrides. [Details](https://docs.usesecuro.com/docs/features/workspaces/)
-- **Attachment storage**: attachments and invoice logos stay on local disk by default; set `STORAGE_PROVIDER=s3` to keep them in a private S3-compatible bucket instead. [Guide](https://docs.usesecuro.com/docs/deployment/docker/#storing-attachments-in-s3)
-- **Plugins**: install community plugins into a workspace from the plugin catalog, with a preview before anything changes. A plugin's icon is served by Securo, which reads it from the catalog, so browsing never sends your browser anywhere else. Data plugins add categories and rules and need only `PLUGINS_ENABLED=true`. Plugins with code, such as sync from a service you use, also need the `plugins` Compose profile: they run in their own containers, without the core secrets or the database, and can reach only the hosts they declare.
-- **Document reading**: import a statement from a PDF, read a receipt photo into a transaction, or fill a new transaction from the file you attach. It reads with one of your AI Agents LLM connections: pick it in the workspace settings, or with "Use for document reading" on the connection. Every row goes through the same review as a file import, and a statement is checked against its own opening and closing balances. Documents go to that connection's provider; with Ollama running on the same machine as Securo, they never leave it.
-- **AI Agents**: self-hosted assistants over your data, multi-provider, with tool use and a per-agent knowledge base. [Guide](https://docs.usesecuro.com/docs/features/agents/)
+- **Bank sync**: Pluggy (Brazil) and Enable Banking (European PSD2 banks), with credentials in `.env` or under **Admin Settings → Bank connections**; a native app returns from a bank's page to an address listed in `PLUGGY_APP_OAUTH_REDIRECT_URIS` (comma-separated, default `com.usesecuro.securoapp://pluggy-oauth`, empty turns it off); SimpleFIN (US and international) with `SIMPLEFIN_ENABLED=true` and a setup token per connection. [Guides](https://docs.usesecuro.com/docs/features/bank-sync/)
+- **Login & security**: passkeys, TOTP two-factor and OIDC single sign-on; password recovery by email with `EMAIL_ENABLED`. [Guide](https://docs.usesecuro.com/docs/features/security/)
+- **Exchange rates**: automatic currency conversion with an Open Exchange Rates app id in `OPENEXCHANGERATES_APP_ID`. [Details](https://docs.usesecuro.com/docs/deployment/docker/)
+- **Timezone**: the day turns over at midnight in the application timezone, set in Admin Settings, with per-workspace overrides. [Details](https://docs.usesecuro.com/docs/features/workspaces/)
+- **Attachment storage**: local disk by default, or a private S3-compatible bucket with `STORAGE_PROVIDER=s3`. [Guide](https://docs.usesecuro.com/docs/deployment/docker/#storing-attachments-in-s3)
+- **Plugins**: community plugins from a catalog with `PLUGINS_ENABLED=true`; plugins with code also need the `plugins` Compose profile and `PLUGINS_RUNNER_URL`. [Guide](https://docs.usesecuro.com/docs/features/plugins/)
+- **AI agents**: self-hosted assistants over your data, with tools, MCP servers, routines and memory, with `AGENTS_ENABLED=true`. [Guide](https://docs.usesecuro.com/docs/features/agents/)
+- **Document reading**: PDF statements and receipt photos read by one of your AI providers, picked in the workspace settings. [Guide](https://docs.usesecuro.com/docs/features/agents/#document-reading)
+- **Voice input**: dictate chat messages through a transcription model, turned on per workspace under **Voice input**. [Guide](https://docs.usesecuro.com/docs/features/agents/#voice-input)
+- **Agent for what the rules miss**: with agents on, an agent can suggest or set the category no rule matched, chosen on the last line of the rules. ([ADR 0076](docs/adr/0076-an-agent-for-what-the-rules-miss.md))
+- **Hosted instances**: `MANAGED_INSTANCE`, with `ACCOUNT_MANAGEMENT_URL` (account link), `MANAGED_ASSISTANT_*` (one assistant per workspace) and `MANAGED_CATEGORY_FALLBACK*`, is for operators running Securo as a service; see `.env.example`.
 
 ## AI-Assisted Development
 

@@ -106,12 +106,72 @@ describe('localized API errors', () => {
   })
 
   it.each([
+    ['en', 'This recurring transaction has already ended. Move its end date to turn it back on.'],
+    ['pt-BR', 'Esta recorrência já terminou. Mude a data de fim para ativá-la de novo.'],
+  ])('shows the ended recurring transaction error in %s', async (language, expected) => {
+    await i18n.changeLanguage(language)
+    const message = 'This recurring transaction has already ended. Move its end date to turn it back on.'
+
+    expect(extractApiError(apiError(message))).toBe(expected)
+  })
+
+  it.each([
+    ['en', 'The end date cannot be before the start date.'],
+    ['pt-BR', 'A data de fim não pode ser anterior à data de início.'],
+  ])('shows the recurring end before start error in %s', async (language, expected) => {
+    await i18n.changeLanguage(language)
+
+    expect(extractApiError(apiError('end_date cannot be before start_date'))).toBe(expected)
+  })
+
+  it.each([
     ['en', 'Enter a valid http or https endpoint URL'],
     ['pt-BR', 'Informe uma URL de endpoint http ou https válida'],
   ])('shows the invalid connection base URL error in %s', async (language, expected) => {
     await i18n.changeLanguage(language)
 
     expect(extractApiError(apiError('Enter a valid http or https endpoint URL'))).toBe(expected)
+  })
+
+  it.each([
+    ['en', 'Category group is still referenced by rules and cannot be deleted. Update or remove those rules first.'],
+    ['pt-BR', 'O grupo de categorias ainda é usado por regras e não pode ser excluído. Atualize ou remova essas regras primeiro.'],
+  ])('shows the category group referenced by rules error in %s', async (language, expected) => {
+    await i18n.changeLanguage(language)
+
+    expect(
+      extractApiError(
+        apiError(
+          'Category group is still referenced by rules and cannot be deleted. Update or remove those rules first.',
+        ),
+      ),
+    ).toBe(expected)
+  })
+
+  // The fixed answers that replaced an unexpected error's own text (task 645).
+  it.each([
+    ['The goal could not be saved. Try again.', 'Não foi possível salvar a meta. Tente de novo.'],
+    [
+      'The bank provider could not complete the request. Try again in a moment.',
+      'O provedor bancário não conseguiu concluir o pedido. Tente de novo em instantes.',
+    ],
+    ['The sync failed. Try again in a moment.', 'A sincronização falhou. Tente de novo em instantes.'],
+  ])('shows the fixed error "%s" in pt-BR', async (message, expected) => {
+    await i18n.changeLanguage('pt-BR')
+
+    expect(extractApiError(apiError(message))).toBe(expected)
+  })
+
+  // The goal routes' own refusals (#763).
+  it.each([
+    ['Goal not found', 'Esta meta não existe mais.'],
+    ['Linked account not found', 'A conta vinculada não foi encontrada.'],
+    ['Linked asset not found', 'O ativo vinculado não foi encontrado.'],
+    ['Linked wallet not found', 'A carteira vinculada não foi encontrada.'],
+  ])('shows the goal refusal "%s" in pt-BR', async (message, expected) => {
+    await i18n.changeLanguage('pt-BR')
+
+    expect(extractApiError(apiError(message))).toBe(expected)
   })
 
   // A refused undo carries the numbers the user needs to act on, so the

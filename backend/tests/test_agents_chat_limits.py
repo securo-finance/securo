@@ -71,7 +71,7 @@ def _mock_redis():
 
     with patch("app.core.redis.get_redis", _fake_get_redis), \
          patch("app.core.rate_limit.get_redis", _fake_get_redis), \
-         patch("app.api.custom_auth.get_redis", _fake_get_redis), \
+         patch("app.services.session_service.get_redis", _fake_get_redis), \
          patch("app.api.two_factor.get_redis", _fake_get_redis):
         yield counters
 
@@ -102,14 +102,15 @@ def test_message_content_is_capped_at_4000_characters():
 
 
 @pytest.mark.parametrize(
-    ("content", "expected_in_message"),
+    ("content", "expected_loc", "expected_in_message"),
     [
-        pytest.param("x" * 4001, "4000", id="too-long"),
-        pytest.param("", "at least 1 character", id="empty"),
+        pytest.param("x" * 4001, ["body", "content"], "4000", id="too-long"),
+        # Empty is allowed only with a file attached (ADR 0067).
+        pytest.param("", ["body"], "Write a message or attach a file", id="empty"),
     ],
 )
 async def test_invalid_message_content_is_refused_with_422(
-    client: AsyncClient, auth_headers, content: str, expected_in_message: str
+    client: AsyncClient, auth_headers, content: str, expected_loc: list[str], expected_in_message: str
 ):
     response = await client.post(
         _chat_url(),
@@ -119,7 +120,7 @@ async def test_invalid_message_content_is_refused_with_422(
 
     assert response.status_code == 422
     detail = response.json()["detail"]
-    assert detail[0]["loc"] == ["body", "content"]
+    assert detail[0]["loc"] == expected_loc
     assert expected_in_message in detail[0]["msg"]
 
 

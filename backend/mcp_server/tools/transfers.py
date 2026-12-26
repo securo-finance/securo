@@ -18,7 +18,7 @@ from sqlalchemy.orm import selectinload
 
 from app.models.account import Account
 from app.models.transaction import Transaction
-from app.services import transaction_service
+from app.services import asset_income_service, transaction_service
 from app.services.transfer_detection_service import unlink_transfer_pair
 from mcp_server.auth import CallContext
 from mcp_server.registry import tool
@@ -226,6 +226,11 @@ async def propose_link_transfer(
         return {"error": "transactions must be in different accounts"}
     if {tx.type for tx in txs} != {"debit", "credit"}:
         return {"error": "transactions must be one debit and one credit"}
+    for tx in txs:
+        try:
+            await asset_income_service.ensure_can_be_transfer(session, tx.id)
+        except asset_income_service.IncomeLinkError as exc:
+            return {**exc.detail(), "error": exc.message, "transaction_id": str(tx.id)}
 
     preview = {
         "kind": "link_transfer",

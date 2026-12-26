@@ -373,7 +373,7 @@ async def test_the_same_templates_answer_400_and_save_nothing(
 ):
     response = await client.put(
         "/api/admin/email",
-        json={"templates": {"en": template}},
+        json={"first_access_templates": {}, "templates": {"en": template}},
         headers=admin_auth_headers,
     )
 
@@ -508,7 +508,7 @@ async def test_only_an_admin_reads_or_writes_it(client: AsyncClient, viewer_auth
     ).status_code == 403
     assert (
         await client.put(
-            "/api/admin/email", json={"templates": {}}, headers=viewer_auth_headers
+            "/api/admin/email", json={"first_access_templates": {}, "templates": {}}, headers=viewer_auth_headers
         )
     ).status_code == 403
 
@@ -532,7 +532,7 @@ async def test_the_state_names_the_provider_in_use(client: AsyncClient, admin_au
 async def test_an_invalid_template_answers_400(client: AsyncClient, admin_auth_headers, email_on):
     response = await client.put(
         "/api/admin/email",
-        json={"templates": {"en": {"subject": "Reset", "body": "Open {link} with {secret}."}}},
+        json={"first_access_templates": {}, "templates": {"en": {"subject": "Reset", "body": "Open {link} with {secret}."}}},
         headers=admin_auth_headers,
     )
     assert response.status_code == 400
@@ -557,7 +557,7 @@ async def test_an_empty_body_answers_400_instead_of_clearing(
     must not wipe the templates that are in use."""
     await client.put(
         "/api/admin/email",
-        json={"templates": {"en": {"subject": "Mine", "body": VALID_BODY}}},
+        json={"first_access_templates": {}, "templates": {"en": {"subject": "Mine", "body": VALID_BODY}}},
         headers=admin_auth_headers,
     )
     empty = await client.put(
@@ -576,7 +576,7 @@ async def test_a_subject_with_a_line_break_answers_400(
 ):
     response = await client.put(
         "/api/admin/email",
-        json={"templates": {"en": {"subject": "Reset\npassword", "body": "Open {link}."}}},
+        json={"first_access_templates": {}, "templates": {"en": {"subject": "Reset\npassword", "body": "Open {link}."}}},
         headers=admin_auth_headers,
     )
 
@@ -596,6 +596,7 @@ async def test_a_subject_with_any_line_break_answers_400(
     response = await client.put(
         "/api/admin/email",
         json={
+            "first_access_templates": {},
             "templates": {
                 "en": {"subject": f"Reset{line_break}password", "body": "Open {link}."}
             }
@@ -614,7 +615,7 @@ async def test_a_subject_with_an_unpaired_surrogate_answers_400(
     """It cannot be stored or echoed back; accepted, it answered 500."""
     response = await client.put(
         "/api/admin/email",
-        content='{"templates": {"en": {"subject": "Reset", "body": "Open \\ud800 {link}."}}}',
+        content='{"first_access_templates": {}, "templates": {"en": {"subject": "Reset", "body": "Open \\ud800 {link}."}}}',
         headers={**admin_auth_headers, "Content-Type": "application/json"},
     )
 
@@ -643,7 +644,7 @@ async def test_an_empty_object_answers_400_instead_of_clearing(
     the templates that are in use."""
     await client.put(
         "/api/admin/email",
-        json={"templates": {"en": {"subject": "Mine", "body": VALID_BODY}}},
+        json={"first_access_templates": {}, "templates": {"en": {"subject": "Mine", "body": VALID_BODY}}},
         headers=admin_auth_headers,
     )
 
@@ -660,11 +661,11 @@ async def test_clearing_the_templates_returns_to_the_built_in_text(
 ):
     await client.put(
         "/api/admin/email",
-        json={"templates": {"en": {"subject": "Mine", "body": VALID_BODY}}},
+        json={"first_access_templates": {}, "templates": {"en": {"subject": "Mine", "body": VALID_BODY}}},
         headers=admin_auth_headers,
     )
     cleared = await client.put(
-        "/api/admin/email", json={"templates": {}}, headers=admin_auth_headers
+        "/api/admin/email", json={"first_access_templates": {}, "templates": {}}, headers=admin_auth_headers
     )
     assert cleared.status_code == 200
     assert cleared.json()["templates"] == email_service.DEFAULT_TEMPLATES
@@ -709,6 +710,7 @@ async def test_the_saved_template_is_what_the_recipient_reads(
     saved = await client.put(
         "/api/admin/email",
         json={
+            "first_access_templates": {},
             "templates": {
                 "pt": {
                     "subject": "{app_name}: nova senha",
@@ -740,7 +742,7 @@ async def test_a_language_without_a_saved_template_keeps_the_built_in_text(
 ):
     await client.put(
         "/api/admin/email",
-        json={"templates": {"en": {"subject": "Mine", "body": VALID_BODY}}},
+        json={"first_access_templates": {}, "templates": {"en": {"subject": "Mine", "body": VALID_BODY}}},
         headers=admin_auth_headers,
     )
 
@@ -772,7 +774,7 @@ async def test_saving_the_templates_leaves_a_record_of_who_and_what(
     """
     saved = await client.put(
         "/api/admin/email",
-        json={"templates": {"en": {"subject": "New password", "body": VALID_BODY}}},
+        json={"first_access_templates": {}, "templates": {"en": {"subject": "New password", "body": VALID_BODY}}},
         headers=admin_auth_headers,
     )
     assert saved.status_code == 200, saved.text
@@ -806,10 +808,10 @@ async def test_clearing_the_templates_is_recorded_with_what_it_replaced(
 ):
     saved = {"subject": "New password", "body": VALID_BODY}
     await client.put(
-        "/api/admin/email", json={"templates": {"en": saved}}, headers=admin_auth_headers
+        "/api/admin/email", json={"first_access_templates": {}, "templates": {"en": saved}}, headers=admin_auth_headers
     )
     cleared = await client.put(
-        "/api/admin/email", json={"templates": {}}, headers=admin_auth_headers
+        "/api/admin/email", json={"first_access_templates": {}, "templates": {}}, headers=admin_auth_headers
     )
     assert cleared.status_code == 200, cleared.text
     assert cleared.json()["templates"] == email_service.DEFAULT_TEMPLATES
@@ -823,7 +825,7 @@ async def test_clearing_the_templates_is_recorded_with_what_it_replaced(
 async def test_an_unchanged_save_says_so_instead_of_inventing_a_change(
     client: AsyncClient, admin_auth_headers, session, email_on
 ):
-    body = {"templates": {"en": {"subject": "New password", "body": VALID_BODY}}}
+    body = {"first_access_templates": {}, "templates": {"en": {"subject": "New password", "body": VALID_BODY}}}
     await client.put("/api/admin/email", json=body, headers=admin_auth_headers)
     again = await client.put("/api/admin/email", json=body, headers=admin_auth_headers)
     assert again.status_code == 200, again.text
@@ -839,7 +841,7 @@ async def test_a_refused_template_saves_nothing_and_leaves_no_record(
 ):
     response = await client.put(
         "/api/admin/email",
-        json={"templates": {"en": {"subject": "Reset", "body": "Open {link} with {secret}."}}},
+        json={"first_access_templates": {}, "templates": {"en": {"subject": "Reset", "body": "Open {link} with {secret}."}}},
         headers=admin_auth_headers,
     )
 
@@ -856,6 +858,7 @@ async def test_a_field_the_templates_do_not_take_never_reaches_the_record(
     response = await client.put(
         "/api/admin/email",
         json={
+            "first_access_templates": {},
             "templates": {
                 "en": {"subject": "Reset", "body": VALID_BODY, "api_key": "re_live_secret"}
             }
@@ -883,7 +886,7 @@ async def test_the_save_and_its_record_commit_together(
     with pytest.raises(RuntimeError):
         await client.put(
             "/api/admin/email",
-            json={"templates": {"en": {"subject": "New password", "body": VALID_BODY}}},
+            json={"first_access_templates": {}, "templates": {"en": {"subject": "New password", "body": VALID_BODY}}},
             headers=admin_auth_headers,
         )
 

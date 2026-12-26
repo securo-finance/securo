@@ -23,7 +23,7 @@ export type MobileBulkSelectionActionsProps = {
   transferDisabled: boolean
   transferTitle: string
   onCategoryChange: (value: string) => void
-  onOpenGroup: () => void
+  onOpenGroup?: () => void
   // True when every selected row is flagged, so the action unflags them.
   allFlagged: boolean
   flagPending: boolean
@@ -100,9 +100,11 @@ function BulkActionItems(props: MobileBulkSelectionActionsProps) {
   const { t } = useTranslation()
   return (
     <>
-      <DropdownMenuItem disabled={props.groupPending} onSelect={props.onOpenGroup}>
-        <Users size={15} />{t('transactions.addToGroup')}
-      </DropdownMenuItem>
+      {props.onOpenGroup && (
+        <DropdownMenuItem disabled={props.groupPending} onSelect={props.onOpenGroup}>
+          <Users size={15} />{t('transactions.addToGroup')}
+        </DropdownMenuItem>
+      )}
       <DropdownMenuItem disabled={props.flagPending} onSelect={props.onToggleFlag}>
         <Flag size={15} />{props.allFlagged ? t('transactions.unflagAction') : t('transactions.flagAction')}
       </DropdownMenuItem>

@@ -1,15 +1,44 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  compactTickStep,
   formatAmountInput,
   formatCompactCurrency,
+  formatCompactNumber,
   formatCurrency,
+  formatOutflow,
   formatSignedAmount,
+  formatUnits,
   parseAmountInput,
+  readTypedAmount,
   resolveDateLocale,
   resolveDateOrder,
   resolveDisplayLocale,
+  roundHalfUp,
+  unitsInputValue,
 } from '@/lib/format'
+
+describe('formatUnits', () => {
+  it('writes the smallest quantity as a plain decimal in the account language', () => {
+    expect(formatUnits(0.00000001, 'pt-BR')).toBe('0,00000001')
+    expect(formatUnits(0.00000001, 'en-US')).toBe('0.00000001')
+    expect(formatUnits(1.628024, 'pt-BR')).toBe('1,628024')
+  })
+
+  it('keeps whole and two-decimal quantities as before', () => {
+    expect(formatUnits(10, 'pt-BR')).toBe('10')
+    expect(formatUnits(12500, 'en-US')).toBe('12500')
+    expect(formatUnits(2.5, 'en-US')).toBe('2.5')
+  })
+})
+
+describe('unitsInputValue', () => {
+  it('fills a number input without an exponent', () => {
+    expect(unitsInputValue(0.00000001)).toBe('0.00000001')
+    expect(unitsInputValue(10)).toBe('10')
+    expect(unitsInputValue(null)).toBe('')
+  })
+})
 
 /**
  * Intl separates the symbol from the digits with a non-breaking or narrow
@@ -41,6 +70,8 @@ describe('resolveDisplayLocale', () => {
     expect(resolveDisplayLocale('auto', 'ZAR')).toBe('en-ZA')
     expect(resolveDisplayLocale('auto', 'GEL')).toBe('en-GE')
     expect(resolveDisplayLocale('auto', 'ILS')).toBe('en-IL')
+    expect(resolveDisplayLocale('auto', 'TZS')).toBe('en-TZ')
+    expect(resolveDisplayLocale('auto', 'MAD')).toBe('de-DE')
   })
 
   it('treats a missing number format like auto', () => {
@@ -174,13 +205,20 @@ describe('formatCurrency', () => {
 })
 
 describe('formatSignedAmount', () => {
-  it('prefixes credits with + and debits with -', () => {
+  it('prefixes credits with + and debits with the minus sign', () => {
     expect(formatSignedAmount(100, 'credit', 'USD', 'en-US')).toBe('+$100.00')
-    expect(formatSignedAmount(100, 'debit', 'USD', 'en-US')).toBe('-$100.00')
+    expect(formatSignedAmount(100, 'debit', 'USD', 'en-US')).toBe('\u2212$100.00')
+  })
+
+  it('writes a debit with the same minus sign as formatOutflow', () => {
+    const debit = normalize(formatSignedAmount(120, 'debit', 'BRL', 'pt-BR'))
+    expect(debit).toBe('\u2212R$ 120,00')
+    expect(debit).toBe(normalize(formatOutflow(120, 'BRL', 'pt-BR')))
+    expect(debit).not.toContain('-')
   })
 
   it('takes the sign from the type, not from a stored negative amount', () => {
-    expect(formatSignedAmount(-100, 'debit', 'USD', 'en-US')).toBe('-$100.00')
+    expect(formatSignedAmount(-100, 'debit', 'USD', 'en-US')).toBe('\u2212$100.00')
     expect(formatSignedAmount(-100, 'credit', 'USD', 'en-US')).toBe('+$100.00')
     // any type other than debit counts as positive, like the rule engine
     expect(formatSignedAmount(100, 'other', 'USD', 'en-US')).toBe('+$100.00')
@@ -236,8 +274,89 @@ describe('parseAmountInput', () => {
     expect(parseAmountInput('-', 'en-US')).toBeNull()
   })
 
+  it('reads the other mark as the decimal point when it cannot be grouping (#2517)', () => {
+    expect(parseAmountInput('5.25', 'ro-RO')).toBe(5.25)
+    expect(parseAmountInput('10.25', 'de-DE')).toBe(10.25)
+    expect(parseAmountInput('-0.5', 'pt-BR')).toBe(-0.5)
+    expect(parseAmountInput('12,50', 'en-US')).toBe(12.5)
+    // Three digits after it is still a thousands group, and two marks stay grouping.
+    expect(parseAmountInput('1.500', 'ro-RO')).toBe(1500)
+    expect(parseAmountInput('1,500', 'en-US')).toBe(1500)
+    expect(parseAmountInput('1.234.567', 'de-DE')).toBe(1234567)
+    expect(parseAmountInput('1,00,000', 'en-IN')).toBe(100000)
+    // After a lone zero three digits are decimals too: "0.025" is a rate, not 25.
+    expect(parseAmountInput('0.025', 'pt-BR')).toBe(0.025)
+    expect(parseAmountInput('-0.025', 'de-DE')).toBe(-0.025)
+    expect(parseAmountInput('0,025', 'en-US')).toBe(0.025)
+    expect(parseAmountInput('0.025.000', 'pt-BR')).toBeNull()
+    expect(parseAmountInput('01.500', 'pt-BR')).toBeNull()
+    // A longer tail is a badly placed group, not a tiny amount.
+    expect(parseAmountInput('0,0001', 'en-US')).toBeNull()
+    // A dot under space grouping is still refused, not guessed (#1072).
+    expect(parseAmountInput('5.25', 'fr-FR')).toBeNull()
+    // Both marks: the locale decides, as before.
+    expect(parseAmountInput('1.234,5', 'de-DE')).toBe(1234.5)
+  })
+
+  it('reads the minus sign and direction marks Intl writes (#2517)', () => {
+    for (const locale of ['sv-SE', 'nb-NO', 'fi-FI', 'he-IL']) {
+      expect(parseAmountInput(formatAmountInput(-5.25, locale), locale)).toBe(-5.25)
+    }
+    expect(parseAmountInput('\u22125,25', 'sv-SE')).toBe(-5.25)
+  })
+
   it('survives a malformed locale', () => {
     expect(parseAmountInput('1.5', 'not a locale')).toBe(1.5)
+  })
+
+  it('refuses a thousands mark that is not followed by a full group', () => {
+    // Saved as 12345 and 1250 before: a misplaced mark must not become another number.
+    expect(parseAmountInput('1.2345', 'pt-BR')).toBeNull()
+    expect(parseAmountInput('1.2345', 'de-DE')).toBeNull()
+    expect(parseAmountInput('1.2345,67', 'pt-BR')).toBeNull()
+    expect(parseAmountInput('12,5,0', 'en-US')).toBeNull()
+    expect(parseAmountInput('1,2,3', 'en-US')).toBeNull()
+    expect(parseAmountInput('1,23,456', 'en-US')).toBeNull()
+    expect(parseAmountInput('1 234 5', 'fr-FR')).toBeNull()
+    // A first group longer than the locale's groups is misplaced too.
+    expect(parseAmountInput('1234.567', 'pt-BR')).toBeNull()
+    expect(parseAmountInput('1234,567.5', 'en-US')).toBeNull()
+    expect(parseAmountInput('.500', 'de-DE')).toBeNull()
+    expect(parseAmountInput('123,456.78', 'en-IN')).toBeNull()
+    expect(parseAmountInput('12,345.78', 'en-IN')).toBe(12345.78)
+    expect(parseAmountInput('123,456.78', 'en-US')).toBe(123456.78)
+    // Groups where the locale writes them still read, en-IN's included.
+    expect(parseAmountInput('12.345', 'pt-BR')).toBe(12345)
+    expect(parseAmountInput('1.234.567,89', 'pt-BR')).toBe(1234567.89)
+    expect(parseAmountInput('1,234,567.89', 'en-US')).toBe(1234567.89)
+    expect(parseAmountInput('12,34,567.89', 'en-IN')).toBe(1234567.89)
+    expect(parseAmountInput('1 234 567,89', 'fr-FR')).toBe(1234567.89)
+    expect(parseAmountInput('- 1 234,5', 'fr-FR')).toBe(-1234.5)
+    // Spaces typed under a locale that does not group with them are dropped, as before.
+    expect(parseAmountInput('1 234,56', 'pt-BR')).toBe(1234.56)
+  })
+
+  it('keeps reading the amounts QA confirmed on #2523', () => {
+    expect(parseAmountInput('1.234,56', 'de-DE')).toBe(1234.56)
+    expect(parseAmountInput('5,25', 'de-DE')).toBe(5.25)
+    expect(parseAmountInput('1.200,50', 'de-DE')).toBe(1200.5)
+    expect(parseAmountInput('9.876,5', 'ro-RO')).toBe(9876.5)
+    expect(parseAmountInput('0,99', 'ro-RO')).toBe(0.99)
+    expect(parseAmountInput('2.000,75', 'ro-RO')).toBe(2000.75)
+    expect(parseAmountInput('1 234,56', 'fr-FR')).toBe(1234.56)
+    expect(parseAmountInput('12,3', 'fr-FR')).toBe(12.3)
+    expect(parseAmountInput('48,00', 'fr-FR')).toBe(48)
+    expect(parseAmountInput('1,234.56', 'en-US')).toBe(1234.56)
+  })
+})
+
+describe('readTypedAmount', () => {
+  it('refuses a signed "1.234" too when the format is only a guess', () => {
+    for (const text of ['-1.234', '-1,234', '\u22121.234', '- 1.234']) {
+      expect(readTypedAmount(text, 'pt-BR', true)).toBeNull()
+    }
+    expect(readTypedAmount('-1.234', 'pt-BR')).toBe(-1234)
+    expect(readTypedAmount('-1,23', 'pt-BR', true)).toBe(-1.23)
   })
 })
 
@@ -268,6 +387,64 @@ describe('formatAmountInput', () => {
 
   it('falls back to a dot format on a malformed locale', () => {
     expect(formatAmountInput(1.5, 'not a locale')).toBe('1.50')
+    expect(formatAmountInput(0.075, 'not a locale', 4)).toBe('0.0750')
+  })
+})
+
+describe('formatCompactNumber', () => {
+  it('goes past millions to billions and trillions', () => {
+    // Hand-built suffixes stopped at "M": ten billion read "10000.0M" and the
+    // 56px axis clipped it to "0000.0M".
+    expect(formatCompactNumber(9.9e9, 'en-US')).toBe('9.9B')
+    expect(formatCompactNumber(1e10, 'en-US')).toBe('10B')
+    expect(formatCompactNumber(1e13, 'en-US')).toBe('10T')
+  })
+
+  it('uses the locale forms', () => {
+    expect(normalize(formatCompactNumber(9.9e9, 'pt-BR'))).toBe('9,9 bi')
+    expect(normalize(formatCompactNumber(1e10, 'pt-BR'))).toBe('10 bi')
+    expect(normalize(formatCompactNumber(1e13, 'pt-BR'))).toBe('10 tri')
+  })
+
+  it('keeps small ticks and the sign', () => {
+    expect(formatCompactNumber(950, 'en-US')).toBe('950')
+    expect(formatCompactNumber(12_500, 'en-US')).toBe('12.5K')
+    expect(formatCompactNumber(-2_400_000, 'en-US')).toBe('-2.4M')
+  })
+
+  it('stays short enough for the axis at every magnitude', () => {
+    for (const value of [9.9e9, 1e10, 1e13, -1e13]) {
+      expect(normalize(formatCompactNumber(value, 'pt-BR')).length).toBeLessThanOrEqual(7)
+    }
+  })
+
+  it('tells close ticks apart on a narrow range', () => {
+    // A value chart scaled to its own min and max puts 1.00B to 1.04B on
+    // the axis: one decimal turned every tick into "1B".
+    const ticks = [1e9, 1.01e9, 1.02e9, 1.03e9, 1.04e9]
+    const step = compactTickStep([1e9, 1.04e9])
+    expect(ticks.map(v => formatCompactNumber(v, 'en-US', step))).toEqual([
+      '1B', '1.01B', '1.02B', '1.03B', '1.04B',
+    ])
+    expect(ticks.map(v => normalize(formatCompactNumber(v, 'pt-BR', step)))).toEqual([
+      '1 bi', '1,01 bi', '1,02 bi', '1,03 bi', '1,04 bi',
+    ])
+  })
+
+  it('tells quarter steps apart', () => {
+    const ticks = [1e9, 1.0025e9, 1.005e9, 1.0075e9, 1.01e9]
+    const step = compactTickStep(ticks)
+    expect(ticks.map(v => formatCompactNumber(v, 'en-US', step))).toEqual([
+      '1B', '1.0025B', '1.005B', '1.0075B', '1.01B',
+    ])
+  })
+
+  it('keeps the short form when the range is wide', () => {
+    const step = compactTickStep([0, 1e10])
+    expect(formatCompactNumber(7.5e9, 'en-US', step)).toBe('7.5B')
+    expect(formatCompactNumber(0, 'en-US', step)).toBe('0')
+    expect(compactTickStep([5e9, 5e9])).toBeUndefined()
+    expect(compactTickStep([])).toBeUndefined()
   })
 })
 
@@ -298,5 +475,57 @@ describe('formatCompactCurrency', () => {
 
   it('falls back to a dollar format on a malformed locale', () => {
     expect(normalize(formatCompactCurrency(1500, 'USD', 'not a locale'))).toBe('$1.5K')
+  })
+})
+
+describe('formatOutflow', () => {
+  it('writes money out with one minus sign', () => {
+    expect(normalize(formatOutflow(1234.56, 'BRL', 'pt-BR'))).toBe('\u2212R$ 1.234,56')
+    expect(formatOutflow(1234.56, 'USD', 'en-US')).toBe('\u2212$1,234.56')
+  })
+
+  it('writes outflows below zero as money back, never with two signs', () => {
+    expect(normalize(formatOutflow(-65.14, 'BRL', 'pt-BR'))).toBe('+R$ 65,14')
+    expect(formatOutflow(-65.14, 'USD', 'en-US')).toBe('+$65.14')
+  })
+
+  it('leaves amounts that round to zero unsigned', () => {
+    expect(formatOutflow(0, 'USD', 'en-US')).toBe('$0.00')
+    expect(formatOutflow(-0.004, 'USD', 'en-US')).toBe('$0.00')
+    expect(normalize(formatOutflow(0.4, 'JPY', 'ja-JP'))).toBe(normalize(formatCurrency(0, 'JPY', 'ja-JP')))
+  })
+
+  it('keeps the sign on an amount half a unit from zero, which still formats as one unit', () => {
+    expect(formatOutflow(-0.005, 'USD', 'en-US')).toBe('+$0.01')
+    expect(formatOutflow(0.005, 'USD', 'en-US')).toBe('\u2212$0.01')
+    expect(normalize(formatOutflow(-0.5, 'JPY', 'ja-JP'))).toBe(`+${normalize(formatCurrency(1, 'JPY', 'ja-JP'))}`)
+  })
+})
+
+describe('roundHalfUp', () => {
+  it('rounds half up on the decimal digits', () => {
+    expect(roundHalfUp(1.005, 2)).toBe(1.01)
+    expect(roundHalfUp(1.0049999, 2)).toBe(1)
+    expect(roundHalfUp(-10.255, 2)).toBe(-10.26)
+  })
+
+  it('keeps a value below 1e-6 when the places reach it', () => {
+    // String(1e-7) is "1e-7": read as text it lost its digits and became 0.
+    expect(roundHalfUp(1e-7, 8)).toBe(1e-7)
+    expect(roundHalfUp(9e-7, 6)).toBe(0.000001)
+    expect(roundHalfUp(-3e-8, 8)).toBe(-3e-8)
+  })
+
+  it('still rounds a tiny value to zero at fewer places', () => {
+    expect(roundHalfUp(1e-7, 2)).toBe(0)
+    expect(roundHalfUp(4e-7, 6)).toBe(0)
+  })
+
+  it('rounds a tiny value once, not again after spelling it out', () => {
+    // toFixed(7) wrote 0.00000046 as 0.0000005, which then rounded up.
+    expect(roundHalfUp(0.00000046, 6)).toBe(0)
+    expect(roundHalfUp(0.0000000049, 8)).toBe(0)
+    expect(roundHalfUp(0.0000000146, 8)).toBe(0.00000001)
+    expect(roundHalfUp(0.00000055, 6)).toBe(0.000001)
   })
 })

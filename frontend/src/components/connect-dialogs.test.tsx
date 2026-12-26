@@ -6,7 +6,7 @@ import { ConnectorSelectDialog } from './connector-select-dialog'
 import { OAuthConnectDialog } from './oauth-connect-dialog'
 import { BankConnectDialog } from './bank-connect-dialog'
 
-const api = vi.hoisted(() => ({ getProviders: vi.fn(), listInstitutions: vi.fn(), getReconnectToken: vi.fn(), getConnectToken: vi.fn(), handleCallback: vi.fn(), sync: vi.fn(), toastError: vi.fn(), catalog: vi.fn() }))
+const api = vi.hoisted(() => ({ getProviders: vi.fn(), getProviderCatalog: vi.fn(),listInstitutions: vi.fn(), getReconnectToken: vi.fn(), getConnectToken: vi.fn(), handleCallback: vi.fn(), sync: vi.fn(), toastError: vi.fn(), catalog: vi.fn() }))
 const authState = vi.hoisted(() => ({ isAdmin: true }))
 vi.mock('@/lib/api', () => ({ connections: api, auth: api, plugins: { catalog: api.catalog } }))
 vi.mock('@/contexts/auth-context', () => ({ useAuth: () => ({ user: { is_superuser: authState.isAdmin } }) }))
@@ -23,7 +23,12 @@ vi.mock('react-pluggy-connect', () => ({
   ),
 }))
 
-beforeEach(() => { vi.resetAllMocks(); authState.isAdmin = true })
+beforeEach(() => {
+  vi.resetAllMocks()
+  authState.isAdmin = true
+  // A self-hosted instance: the dialog's catalog is the provider list.
+  api.getProviderCatalog.mockImplementation(async () => ({ providers: await api.getProviders(), managed: false }))
+})
 
 it('links each unconfigured connector to admin setup without selecting it', async () => {
   api.getProviders.mockResolvedValue([

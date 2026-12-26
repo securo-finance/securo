@@ -4,7 +4,7 @@ type CategoryReference = {
 }
 
 type RuleReference = {
-  actions: Array<{ op: string; value: string }>
+  actions: Array<{ op: string; value: unknown }>
 }
 
 export function findCategoryReference<T extends CategoryReference>(
@@ -15,7 +15,8 @@ export function findCategoryReference<T extends CategoryReference>(
 }
 
 export function getRuleCategoryId(rule: RuleReference): string | null {
-  return rule.actions.find((action) => action.op === 'set_category' && action.value)?.value ?? null
+  const value = rule.actions.find((action) => action.op === 'set_category' && action.value)?.value
+  return typeof value === 'string' ? value : null
 }
 
 export function getRuleCategoryName<T extends CategoryReference>(

@@ -1,8 +1,14 @@
 """Tests for account closure and reopen endpoints (Phase 2)."""
+import time
+from datetime import date, datetime
+from unittest.mock import AsyncMock
+
 import pytest
 from httpx import AsyncClient
 
 from app.models.account import Account
+from app.services import account_service
+from app.services.dashboard_service import _open_on
 
 
 @pytest.mark.asyncio
@@ -83,6 +89,22 @@ async def test_reopen_closed_account(client: AsyncClient, auth_headers):
     data = reopen_resp.json()
     assert data["is_closed"] is False
     assert data["closed_at"] is None
+
+
+@pytest.mark.asyncio
+async def test_reopen_busy_connection_returns_conflict(
+    client: AsyncClient, auth_headers, test_account: Account, monkeypatch,
+):
+    await client.post(f"/api/accounts/{test_account.id}/close", headers=auth_headers)
+    monkeypatch.setattr(
+        account_service, "reopen_account",
+        AsyncMock(side_effect=account_service.AccountConnectionBusyError(
+            "The connection is busy; try again in a moment"
+        )),
+    )
+    response = await client.post(f"/api/accounts/{test_account.id}/reopen", headers=auth_headers)
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "connection_busy"
 
 
 @pytest.mark.asyncio
@@ -171,3 +193,16 @@ async def test_closed_account_excluded_from_dashboard_balance(client: AsyncClien
     summary_resp = await client.get("/api/dashboard/summary", headers=auth_headers)
     total_after = sum(float(v) for v in summary_resp.json()["total_balance"].values())
     assert total_after == 0.0
+
+
+def test_open_on_reads_naive_closed_at_as_utc(monkeypatch):
+    """00:30 UTC on the 6th is still the 5th in Sao Paulo, so the account was closed that day."""
+    monkeypatch.setenv("TZ", "America/Sao_Paulo")
+    tzset = getattr(time, "tzset", lambda: None)
+    tzset()
+    try:
+        account = Account(type="checking", is_closed=True, closed_at=datetime(2026, 12, 6, 0, 30))
+        assert not _open_on(account, date(2026, 12, 5))
+    finally:
+        monkeypatch.undo()
+        tzset()

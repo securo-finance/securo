@@ -1,14 +1,18 @@
 import { useState } from 'react'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { screen } from '@testing-library/react'
 
 import { InvoiceInstallmentsEditor } from '@/components/invoice-installments-editor'
 import { renderWithProviders, t } from '@/test/utils'
 import type { InstallmentInput } from '@/types'
 
+const display = vi.hoisted(() => ({ locale: 'en-US' }))
+
 vi.mock('@/hooks/use-display-locale', () => ({
-  useDisplayLocale: () => 'en-US',
-  useDateLocale: () => 'en-US',
+  useDisplayLocale: () => display.locale,
+  useDateLocale: () => display.locale,
+  useDisplayLocaleSettled: () => true,
+  useDisplayLocaleFailed: () => false,
 }))
 
 function Harness({ total = 3000, initial = null }: { total?: number; initial?: InstallmentInput[] | null }) {
@@ -26,6 +30,31 @@ function Harness({ total = 3000, initial = null }: { total?: number; initial?: I
 }
 
 describe('InvoiceInstallmentsEditor', () => {
+  beforeEach(() => {
+    display.locale = 'en-US'
+  })
+
+  it('seeds and checks the amounts in the reader\'s notation', async () => {
+    display.locale = 'pt-BR'
+    const { user } = renderWithProviders(<Harness />)
+    await user.click(screen.getByRole('switch'))
+    expect(screen.getByTestId('installment-amount-0')).toHaveValue('1500,00')
+    expect(screen.getByTestId('installments-check')).toHaveTextContent(/3\.000,00/)
+    await user.clear(screen.getByTestId('installment-amount-1'))
+    await user.type(screen.getByTestId('installment-amount-1'), '1.499,99')
+    // Read as 1499.99, not as nothing: one cent short.
+    expect(screen.getByTestId('installments-check')).toHaveTextContent(/2\.999,99/)
+  })
+
+  it('says beside the row when an amount cannot be read', async () => {
+    const { user } = renderWithProviders(<Harness />)
+    await user.click(screen.getByRole('switch'))
+    await user.clear(screen.getByTestId('installment-amount-1'))
+    await user.type(screen.getByTestId('installment-amount-1'), '15abc')
+    expect(screen.getByTestId('installment-amount-1')).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByRole('alert')).toHaveTextContent(t('common.invalidAmount', { example: '1234.56' }))
+  })
+
   it('is one switch, off, until asked', () => {
     renderWithProviders(<Harness />)
     expect(screen.getByRole('switch')).toBeInTheDocument()

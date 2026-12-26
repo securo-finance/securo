@@ -16,6 +16,7 @@ const api = vi.hoisted(() => ({
 vi.mock('@/lib/api', () => api)
 vi.mock('@/hooks/use-display-locale', () => ({
   useDisplayLocale: () => 'en-US',
+  useDisplayLocaleSettled: () => true,
   useDateLocale: () => 'en-US',
 }))
 vi.mock('@/hooks/use-privacy-mode', () => ({
@@ -39,7 +40,7 @@ function asset(overrides: Partial<Asset>): Asset {
   return {
     id: 'asset-1', user_id: 'user-1', name: 'CDB Banco', type: 'other', currency: 'BRL',
     units: null, valuation_method: 'manual', purchase_date: null, purchase_price: null,
-    sell_date: null, sell_price: null, growth_type: null, growth_rate: null,
+    sell_date: null, sell_price: null, is_sold: false, growth_type: null, growth_rate: null,
     growth_frequency: null, growth_start_date: null, is_archived: false, position: 0,
     current_value: 1000, current_value_primary: 1000, gain_loss: null, gain_loss_primary: null,
     value_count: 0, source: 'manual', connection_id: null, isin: null, maturity_date: null,
@@ -84,6 +85,25 @@ describe('Deleting an asset a bank connection imported', () => {
     // closes and the holding leaves the list once the list is refetched.
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     await waitFor(() => expect(screen.queryByText('CDB Banco')).not.toBeInTheDocument())
+  })
+
+  it('points a reserve at the reserves switch, not at asset import', async () => {
+    api.assets.list.mockResolvedValue([
+      asset({
+        name: 'Cofrinho', source: 'pluggy', connection_id: 'conn-1',
+        external_id: 'reserved:acc-1:cofrinho:BRL',
+      }),
+    ])
+    const user = userEvent.setup()
+    renderWithProviders(<AssetsPage />)
+
+    await screen.findByText('Cofrinho')
+    await user.click(screen.getByRole('button', { name: `${t('common.more')}: Cofrinho` }))
+    await user.click(await screen.findByRole('menuitem', { name: t('common.delete') }))
+
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText(t('assets.confirmDeleteReserve'))).toBeVisible()
+    expect(within(dialog).queryByText(t('assets.confirmDeleteSynced'))).not.toBeInTheDocument()
   })
 
   it('does not warn about a sync for a manual asset', async () => {

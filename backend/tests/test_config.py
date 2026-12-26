@@ -255,7 +255,19 @@ EMAIL_COMPOSE_KEYS = (
     "SMTP_PASSWORD",
     "EMAIL_FROM",
     "PASSWORD_RESET_TOKEN_MINUTES",
+    "FIRST_ACCESS_TOKEN_MINUTES",
 )
+
+
+def test_first_access_lifetime_must_be_positive(monkeypatch):
+    monkeypatch.setenv("FIRST_ACCESS_TOKEN_MINUTES", "0")
+    with pytest.raises(ValueError, match="FIRST_ACCESS_TOKEN_MINUTES"):
+        Settings(_env_file=None)
+
+
+def test_first_access_lasts_longer_than_recovery_by_default():
+    settings = Settings(_env_file=None)
+    assert settings.first_access_token_minutes > settings.password_reset_token_minutes
 
 
 @pytest.mark.parametrize("compose_file", ["docker-compose.yml", "docker-compose.prod.yml"])
@@ -271,3 +283,15 @@ def test_compose_forwards_every_email_setting(compose_file: str):
         assert f"\n  {key}: ${{{key}:-" in block, f"{compose_file} does not forward {key}"
     assert "\n  EMAIL_PROVIDER: ${EMAIL_PROVIDER:-smtp}" in block
     assert "\n  RESEND_API_URL: ${RESEND_API_URL:-https://api.resend.com}" in block
+
+
+@pytest.mark.parametrize("compose_file", ["docker-compose.yml", "docker-compose.prod.yml"])
+def test_compose_forwards_every_pluggy_webhook_setting(compose_file: str):
+    """Without these the webhook route never mounts in a compose install, and
+    the rotation switch never reaches the container that answers Pluggy."""
+    compose = Path(__file__).resolve().parents[2] / compose_file
+    text = compose.read_text()
+    block = text[text.index("x-backend-env: &backend-env") : text.index("\nx-backend-base:")]
+    assert "\n  PLUGGY_WEBHOOK_SECRET: ${PLUGGY_WEBHOOK_SECRET:-}" in block
+    assert "\n  PLUGGY_WEBHOOK_SECRET_PREVIOUS: ${PLUGGY_WEBHOOK_SECRET_PREVIOUS:-}" in block
+    assert "\n  PLUGGY_WEBHOOK_ROTATING: ${PLUGGY_WEBHOOK_ROTATING:-false}" in block

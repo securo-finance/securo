@@ -13,6 +13,7 @@ from app.services.recurring_detector_service import (
     compute_next_occurrence,
     detect_recurring_patterns,
     is_likely_subscription,
+    merchant_key,
     normalize_merchant_name,
 )
 
@@ -25,6 +26,22 @@ def test_normalize_merchant_name():
     assert normalize_merchant_name("AMZN MKTP US*1A2B3C4D") != ""
     assert normalize_merchant_name(None) == "Unknown"
     assert normalize_merchant_name("") == "Unknown"
+
+
+def test_normalize_merchant_name_keeps_words_apart_around_an_asterisk():
+    # Banks glue the processor to the merchant; the merchant must stay a word.
+    assert normalize_merchant_name("EBN*SPOTIFY") == "EBN SPOTIFY"
+    assert normalize_merchant_name("EBN *SPOTIFY") == "EBN SPOTIFY"
+    assert normalize_merchant_name("IFD*RESTAURANTE BOM") == "IFD RESTAURANTE BOM"
+    assert normalize_merchant_name("STORE#1234ABC") == "STORE"
+
+
+def test_merchant_key_ignores_the_space_left_by_a_removed_asterisk():
+    # The space keeps words apart in the name; it must not change the group.
+    assert normalize_merchant_name("ACME*US") == "ACME US"
+    assert merchant_key("ACME*US") == merchant_key("ACMEUS") == "acmeus"
+    assert normalize_merchant_name("ACME CA*") == "ACME"
+    assert merchant_key("ACME CA*") == merchant_key("ACME CA") == "acme"
 
 
 
@@ -294,3 +311,139 @@ async def test_detector_needs_more_than_two_charges_for_a_weekly_pattern(session
         session, ws.id, min_occurrences=2, reference_date=date(2026, 7, 10)
     )
     assert result.items == []
+
+
+def test_merchant_key_ignores_spacing_and_punctuation():
+    # Banks print the same merchant with or without spaces and dots around
+    # the separators, e.g. "EBN*SPOTIFY" one month and "EBN   *SPOTIFY" the next.
+    assert merchant_key("EBN*SPOTIFY") == merchant_key("EBN         *SPOTIFY")
+    assert merchant_key("Apple.Com/Bill") == merchant_key("Applecombill") == merchant_key("Apple.Com/Bill.")
+    assert merchant_key("Netflix") != merchant_key("Spotify")
+
+
+def test_merchant_key_keeps_emoji_and_symbols_apart():
+    # An emoji is how someone told two places apart, not punctuation.
+    assert merchant_key("Café ☕") != merchant_key("Café 🍕")
+    assert merchant_key("Café ☕") == merchant_key("Café  ☕")
+    # The emoji's presentation selector is not part of the merchant.
+    assert merchant_key("Café ☕️") == merchant_key("Café ☕")
+    assert merchant_key("☕") != merchant_key("🍕")
+    # A skin tone is part of the emoji, not a separator.
+    assert merchant_key("👍🏽") != merchant_key("👍🏿")
+    assert merchant_key("Bar 👍🏽") != merchant_key("Bar 👍🏿")
+    # Other modifier symbols stay punctuation.
+    assert merchant_key("Apple´s") == merchant_key("Apples")
+
+
+@pytest.mark.asyncio
+async def test_detector_keeps_merchants_told_apart_by_an_emoji(session):
+    user_id, ws, account = await _detector_workspace(session, "Emoji WS")
+    for month in range(5, 12):
+        session.add(_posted_tx(
+            user_id, ws.id, account.id, None, "15.00", date(2026, month, 10),
+            description="Café ☕",
+        ))
+        session.add(_posted_tx(
+            user_id, ws.id, account.id, None, "70.00", date(2026, month, 18),
+            description="Café 🍕",
+        ))
+    await session.commit()
+
+    result = await detect_recurring_patterns(
+        session, ws.id, min_occurrences=3, reference_date=date(2026, 12, 1)
+    )
+
+    by_amount = sorted(result.items, key=lambda item: item.average_amount)
+    assert [item.average_amount for item in by_amount] == [Decimal("15.00"), Decimal("70.00")]
+    assert all(item.cadence == CadenceEnum.MONTHLY for item in by_amount)
+    assert all(item.occurrence_count == 7 for item in by_amount)
+
+
+@pytest.mark.asyncio
+async def test_detector_groups_a_merchant_printed_two_ways(session):
+    user_id, ws, account = await _detector_workspace(session, "Spacing WS")
+    spellings = ["EBN*SPOTIFY", "EBN         *SPOTIFY"]
+    for i in range(6):
+        session.add(_posted_tx(
+            user_id, ws.id, account.id, None, "40.90", date(2026, 1 + i, 17),
+            description=spellings[i % 2],
+        ))
+    await session.commit()
+
+    result = await detect_recurring_patterns(
+        session, ws.id, min_occurrences=3, reference_date=date(2026, 7, 1)
+    )
+    assert len(result.items) == 1
+    item = result.items[0]
+    assert item.cadence == CadenceEnum.MONTHLY
+    assert item.occurrence_count == 6
+
+
+@pytest.mark.asyncio
+async def test_detector_expected_amount_ignores_a_one_off_bonus(session):
+    # #2355: the third payday carries a bonus of 0.8X; the mean would be 1.27X.
+    user_id, ws, account = await _detector_workspace(session, "Bonus Month WS")
+    for tx_date, amount in (
+        (date(2026, 6, 25), "1000.00"),
+        (date(2026, 7, 25), "1000.00"),
+        (date(2026, 8, 25), "1800.00"),
+    ):
+        session.add(_posted_tx(user_id, ws.id, account.id, "Acme Payroll", amount, tx_date, type="credit"))
+    await session.commit()
+
+    result = await detect_recurring_patterns(session, ws.id, reference_date=date(2026, 9, 1))
+
+    [item] = result.items
+    assert item.average_amount == Decimal("1000.00")
+
+
+# Fifteen unrelated purchases at one store, 64 to 590, on irregular days (two
+# of them on the same day) within the forecast's 180-day lookback: the median (401.20) sits above the mean (349.11), so the spread measured around
+# the median looked steadier than it is and pushed the series past the cut.
+_IRREGULAR_STORE_GAPS = (4, 27, 11, 3, 27, 11, 0, 4, 9, 13, 3, 6, 27, 0)
+_IRREGULAR_STORE_AMOUNTS = (
+    "489.90", "412.90", "64.00", "529.50", "590.00", "78.30", "455.10", "401.20",
+    "120.00", "361.74", "298.40", "520.00", "95.60", "447.80", "372.15",
+)
+
+
+def irregular_store_purchases(user_id, workspace_id, account_id, payee="Tok&Stok", start=date(2026, 5, 4)):
+    """The purchases of the irregular store series, and the day of the last one."""
+    tx_date, txs = start, []
+    for gap, amount in zip((0, *_IRREGULAR_STORE_GAPS), _IRREGULAR_STORE_AMOUNTS, strict=True):
+        tx_date += timedelta(days=gap)
+        txs.append(_posted_tx(user_id, workspace_id, account_id, payee, amount, tx_date))
+    return txs, tx_date
+
+
+@pytest.mark.asyncio
+async def test_detector_leaves_out_irregular_purchases_at_one_store(session):
+    user_id, ws, account = await _detector_workspace(session, "Irregular Store WS")
+    txs, last = irregular_store_purchases(user_id, ws.id, account.id)
+    session.add_all(txs)
+    await session.commit()
+
+    result = await detect_recurring_patterns(
+        session, ws.id, lookback_days=180, reference_date=last + timedelta(days=25),
+    )
+
+    assert result.items == []
+
+
+@pytest.mark.asyncio
+async def test_detector_keeps_a_steady_amount_on_the_irregular_store_days(session):
+    # The same days at one price: the amounts, not the days, keep the store out.
+    user_id, ws, account = await _detector_workspace(session, "Irregular Store Steady WS")
+    txs, last = irregular_store_purchases(user_id, ws.id, account.id)
+    for tx in txs:
+        tx.amount = tx.amount_primary = Decimal("361.74")
+    session.add_all(txs)
+    await session.commit()
+
+    result = await detect_recurring_patterns(
+        session, ws.id, lookback_days=180, reference_date=last + timedelta(days=25),
+    )
+
+    [item] = result.items
+    assert item.cadence == CadenceEnum.BI_WEEKLY
+    assert item.status == SubscriptionStatusEnum.PENDING

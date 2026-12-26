@@ -7,6 +7,7 @@ metadata:
 data:
   FRONTEND_URL: {{ include "securo.frontendUrl" . | quote }}
   BACKUP_STORAGE_SHARED: {{ .Values.persistence.backups.enabled | quote }}
+  DB_JIT: {{ .Values.postgresql.jit | default "off" | quote }}
   PLUGGY_OAUTH_REDIRECT_URI: {{ default (include "securo.oauthRedirectUri" .) .Values.config.pluggyOauthRedirectUri | quote }}
   ENABLE_BANKING_OAUTH_REDIRECT_URI: {{ default (include "securo.oauthRedirectUri" .) .Values.config.enableBankingOauthRedirectUri | quote }}
   {{- range $key, $value := .Values.config }}

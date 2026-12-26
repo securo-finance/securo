@@ -21,6 +21,10 @@ from app.models.account import Account
 from app.models.account_card import AccountCard
 from app.models.account_reserved_balance import AccountReservedBalance
 from app.models.asset import Asset
+from app.models.asset_income import AssetIncome
+from app.services.asset_income_service import paid_on_value
+from app.models.asset_transaction import AssetTransaction
+from app.models.asset_value import AssetValue
 from app.models.budget import Budget
 from app.models.category import Category
 from app.models.mortgage_payment_allocation import (
@@ -135,8 +139,52 @@ async def _seed_money(
         masked_number="4242",
         label="Additional card",
     )
-    session.add_all([opening, payment, recurring, reserved, card])
+    dividend = Transaction(
+        id=uuid.uuid4(),
+        user_id=user.id,
+        workspace_id=workspace.id,
+        account_id=checking.id,
+        description="Rent from Home",
+        amount=Decimal("80.00"),
+        currency="USD",
+        date=date(2026, 6, 5),
+        effective_date=date(2026, 6, 5),
+        type="credit",
+        source="manual",
+        status="posted",
+    )
+    session.add_all([opening, payment, recurring, reserved, card, dividend])
     await session.flush()
+    # A payout linked to a credit, and one entered on the holding (#2457).
+    session.add_all(
+        [
+            AssetIncome(
+                workspace_id=workspace.id,
+                asset_id=home.id,
+                income_type="other",
+                currency="USD",
+                amount=Decimal("100.00"),
+                tax_withheld=Decimal("20.00"),
+                # Paid on the credit's date, read through it.
+                date=None,
+                cash_transaction_id=dividend.id,
+                cash_amount=Decimal("80.00"),
+                cash_basis="net",
+            ),
+            AssetIncome(
+                workspace_id=workspace.id,
+                asset_id=home.id,
+                income_type="other",
+                # Recorded before the asset's currency changed: the restore
+                # must keep the row's own currency, not take the asset's.
+                currency="EUR",
+                amount=Decimal("55.55"),
+                tax_withheld=Decimal("0"),
+                date=date(2026, 5, 5),
+                ex_date=date(2026, 5, 1),
+            ),
+        ]
+    )
     session.add_all(
         [
             RecurringTransactionCategoryLine(
@@ -290,7 +338,31 @@ async def _money(session: AsyncSession, workspace_id: uuid.UUID) -> dict:
             )
         ).scalars()
     )
+    assets = {
+        a.id: a.name
+        for a in (
+            await session.execute(select(Asset).where(Asset.workspace_id == workspace_id))
+        ).scalars()
+    }
+    incomes = sorted(
+        (
+            assets[row.asset_id],
+            row.income_type,
+            row.currency,
+            row.amount,
+            row.tax_withheld,
+            paid_on_value(row, transactions.get(row.cash_transaction_id)),
+            row.ex_date,
+            transactions[row.cash_transaction_id].description if row.cash_transaction_id else "",
+            row.cash_amount or Decimal("0"),
+            row.cash_basis,
+        )
+        for row in (
+            await session.execute(select(AssetIncome).where(AssetIncome.workspace_id == workspace_id))
+        ).scalars()
+    )
     return {
+        "incomes": incomes,
         "balances": balances,
         "reserved": reserved,
         "cards": cards,
@@ -334,6 +406,11 @@ async def test_round_trip_into_a_new_workspace_keeps_every_amount(
     assert before["allocations"][0][4] == Decimal("167.76")
     assert before["allocations"][0][5] == MORTGAGE_PRINCIPAL_SOURCE
     assert before["cards"] == [("Checking", "4242", "Additional card")]
+    assert len(before["incomes"]) == 2
+    # The linked payout reads its date from the credit, before and after.
+    assert ("Home", "other", "USD", Decimal("100.00"), Decimal("20.00"), date(2026, 6, 5)) in [
+        row[:6] for row in before["incomes"]
+    ]
     assert before["reserved"] == [("Checking", "cofrinho-1", "Emergency fund", "USD", Decimal("1250.40"))]
 
     archive = await client.get("/api/export/backup", headers=auth_headers)
@@ -380,6 +457,54 @@ async def test_round_trip_into_the_current_workspace_keeps_every_amount(
     )
 
     assert await _money(session, ws_id) == before
+
+
+@pytest.mark.parametrize("currency,marked", [("ILA", False), ("ILS", True), ("ILS", False)])
+async def test_restore_keeps_tase_prices_and_history_in_shekels(
+    session, test_user, test_workspace, currency, marked,
+):
+    asset_id = str(uuid.uuid4())
+    old = currency == "ILA"
+    holding = {
+        "id": asset_id, "name": "Teva", "type": "stock", "ticker": "TEVA.TA",
+        "currency": currency, "last_price": "6540" if old else "65.40",
+        "units": "10", "growth_type": "percentage", "growth_rate": "2",
+    }
+    if not old:
+        holding["legacy_agorot_imports"] = marked
+    child = {"asset_id": asset_id, "date": "2026-01-15"}
+    archive = backup_service.build_backup_archive({
+        "metadata.json": {
+            "format_version": backup_service.FORMAT_VERSION, "content": "data",
+            "workspace_id": str(test_workspace.id), "workspace_name": test_workspace.name,
+            "entity_counts": {"assets": 1, "asset_values": 1, "asset_transactions": 1},
+        },
+        "assets.json": [holding],
+        "asset_values.json": [{
+            **child, "amount": "65400" if old else "654", "price": holding["last_price"],
+        }],
+        "asset_transactions.json": [{
+            **child, "kind": "buy", "quantity": "10", "price": "6000" if old else "60",
+            "fee": "50" if old else "0.50",
+            **({"source_currency": "ILA", "source_price": "6000"} if marked else {}),
+        }],
+    })
+    result = await backup_service.restore_backup_bytes(
+        session, data=archive, target_user_id=test_user.id, current_workspace=test_workspace,
+        content=backup_service.BackupContent.data, mode=backup_service.BackupRestoreMode.new_workspace,
+    )
+    asset = (await session.scalars(select(Asset).where(Asset.workspace_id == result.workspace_id))).one()
+    trade = (await session.scalars(select(AssetTransaction).where(AssetTransaction.asset_id == asset.id))).one()
+    value = (await session.scalars(select(AssetValue).where(AssetValue.asset_id == asset.id))).one()
+    assert (asset.currency, asset.legacy_agorot_imports, asset.last_price) == (
+        "ILS", old or marked, Decimal("65.40"),
+    )
+    assert (asset.units, asset.growth_rate) == (10, 2)
+    assert (value.amount, value.price) == (654, Decimal("65.40"))
+    assert (trade.quantity, trade.price, trade.fee) == (10, 60, Decimal("0.50"))
+    assert (trade.source_currency, trade.source_price) == (
+        ("ILA", 6000) if old or marked else (None, None)
+    )
 
 
 async def test_configuration_restore_keeps_the_splits_of_existing_transactions(
@@ -575,10 +700,30 @@ async def test_round_trip_keeps_the_currency_a_budget_was_typed_in(
 
     archive = await client.get("/api/export/backup", headers=auth_headers)
     assert archive.status_code == 200
-    assert backup_service.FORMAT_VERSION == "1.2"
+    assert backup_service.FORMAT_VERSION == "1.4"
 
     restored_workspace_id = await _restore_into_a_new_workspace(
         client, auth_headers, archive.content
     )
 
     assert await _budget_rows(session, restored_workspace_id) == [(Decimal("900.00"), "EUR")]
+
+
+async def test_a_backup_from_a_newer_release_is_refused(
+    client: AsyncClient, auth_headers, session: AsyncSession, test_workspace: Workspace
+):
+    """A newer format can hold tables this release does not know: restoring
+    it would leave them out and still report success."""
+    archive = await client.get("/api/export/backup", headers=auth_headers)
+    assert archive.status_code == 200
+    newer = _patch_archive(archive.content, format_version="99.0")
+
+    restored = await client.post(
+        "/api/backups/restore-upload",
+        files={"file": ("backup.zip", newer, "application/zip")},
+        data={"content": "both", "mode": "new_workspace"},
+        headers=auth_headers,
+    )
+
+    assert restored.status_code == 400
+    assert "newer Securo" in restored.json()["detail"]

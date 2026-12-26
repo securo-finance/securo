@@ -1,16 +1,50 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { ImageOff } from 'lucide-react'
+import { readmeImageSrc } from '@/lib/plugin-readme-images'
 
 type NodeProps = { children?: ReactNode }
 
+/** An image the README may not load, or one that failed to: a link to it, named by its alt text. */
+function ImageLink({ href, label }: { href?: string; label: string }) {
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer nofollow"
+      className="inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-xs text-muted-foreground hover:text-foreground"
+    >
+      <ImageOff size={12} />
+      {label}
+    </a>
+  )
+}
+
+/** An image from the plugin's own repository at the pinned commit; a link again if it doesn't load. */
+function ReadmeImage({ src, alt }: { src: string; alt: string }) {
+  const [failed, setFailed] = useState(false)
+  if (failed) return <ImageLink href={src} label={alt || src} />
+  return (
+    <img
+      src={src}
+      alt={alt}
+      loading="lazy"
+      referrerPolicy="no-referrer"
+      onError={() => setFailed(true)}
+      className="my-2 inline-block h-auto max-w-full rounded-md border"
+    />
+  )
+}
+
 /**
- * A plugin's README. Raw HTML is never rendered, and images are shown as
- * links instead of loaded: an image would be fetched from wherever its
- * author hosts it, telling that host who opened the plugin.
+ * A plugin's README. Raw HTML is never rendered. An image loads only from the
+ * plugin's own GitHub repository at the commit the catalog pinned (ADR 0074);
+ * any other is shown as a link, because loading it would tell its host who
+ * opened the plugin.
  */
-export function PluginReadme({ markdown, base }: { markdown: string; base: string }) {
+export function PluginReadme({ markdown, repository, commit }: { markdown: string; repository: string; commit: string }) {
+  const base = `${repository}/blob/${commit}/`
   /** Relative links point into the repository at the pinned commit, not into Securo. */
   const resolve = (href: unknown): string | undefined => {
     if (typeof href !== 'string' || !href) return undefined
@@ -46,17 +80,14 @@ export function PluginReadme({ markdown, base }: { markdown: string; base: strin
               {children}
             </a>
           ),
-          img: ({ src, alt }: { src?: unknown; alt?: string }) => (
-            <a
-              href={resolve(src)}
-              target="_blank"
-              rel="noopener noreferrer nofollow"
-              className="inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-xs text-muted-foreground hover:text-foreground"
-            >
-              <ImageOff size={12} />
-              {alt || src?.toString()}
-            </a>
-          ),
+          img: ({ src, alt }: { src?: unknown; alt?: string }) => {
+            const allowed = readmeImageSrc(src, repository, commit)
+            return allowed ? (
+              <ReadmeImage src={allowed} alt={alt ?? ''} />
+            ) : (
+              <ImageLink href={resolve(src)} label={alt || String(src ?? '')} />
+            )
+          },
           hr: () => <hr className="my-5 border-border" />,
           code: ({ children, className }: NodeProps & { className?: string }) =>
             className ? (

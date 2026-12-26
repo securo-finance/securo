@@ -36,6 +36,8 @@ vi.mock('@/lib/api', () => ({
 vi.mock('@/hooks/use-display-locale', () => ({
   useDisplayLocale: () => 'en-US',
   useDateLocale: () => 'en-US',
+  useDisplayLocaleSettled: () => true,
+  useDisplayLocaleFailed: () => false,
 }))
 
 let canWrite = true
@@ -263,7 +265,7 @@ describe('InvoiceScheduleDetailPage', () => {
     await user.click(screen.getByTestId('term-save'))
     expect(api.invoiceSchedules.addTerm).toHaveBeenCalledWith('sched-1', {
       effective_from: '2026-03-05',
-      lines: [{ description: 'Retainer', quantity: '1', unit_price: '3200' }],
+      lines: [{ description: 'Retainer', quantity: '1', unit_price: '3200.00' }],
       discount: '0.00',
     })
   })
@@ -288,5 +290,75 @@ describe('InvoiceScheduleDetailPage', () => {
       description: 'Design', quantity: '1', unit: null, unit_price: '3000.00',
       product_id: 'design', price_id: null,
     })
+  })
+})
+
+describe('InvoiceScheduleDetailPage price change dialog on a short screen', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    canWrite = true
+    api.invoiceSchedules.get.mockResolvedValue(schedule())
+    api.invoiceSchedules.invoices.mockResolvedValue([invoice()])
+    api.invoiceSchedules.periods.mockResolvedValue([])
+    api.invoices.settings.mockResolvedValue({ default_payment_terms_days: 30, tax_fields: 'hidden', number_prefix: 'INV-' })
+    api.invoices.list.mockResolvedValue([])
+    api.payees.list.mockResolvedValue([])
+  })
+
+  // Same layout as the new schedule dialog: the line editor grows with each
+  // line, so on a phone the body scrolls and Save stays on screen.
+  it('scrolls the body and keeps Save outside it', async () => {
+    const { user } = render()
+    await screen.findByText('Plano Pro')
+    await user.click(screen.getByTestId('schedule-change-price'))
+    const body = await screen.findByTestId('term-dialog-body')
+    expect(body).toHaveClass('min-h-0', 'flex-1', 'overflow-y-auto')
+    // The body's own parent is the dialog: a wrapper between them would
+    // take the flex layout away and the body would stop scrolling.
+    expect(body.parentElement).toBe(screen.getByRole('dialog'))
+    expect(screen.getByRole('dialog')).toHaveClass('flex', 'flex-col', 'max-h-[calc(100dvh-2rem)]', 'overflow-hidden')
+    expect(body).toContainElement(screen.getByTestId('term-from-input'))
+    expect(body).not.toContainElement(screen.getByTestId('term-save'))
+  })
+
+  // Select triggers are w-fit by default: in the narrow grid columns of a
+  // 390 px phone they ran past the dialog's edge. Each one fills its column.
+  it('keeps the edit dialog selects inside their columns', async () => {
+    const { user } = render()
+    await screen.findByText('Plano Pro')
+    await user.click(screen.getByTestId('schedule-more-actions'))
+    await user.click(await screen.findByTestId('schedule-edit'))
+    expect(await screen.findByTestId('edit-schedule-client')).toHaveClass('w-full', 'min-w-0')
+    // The dialog is a grid: its body has to be allowed to shrink below a
+    // long client name, and the frequency row takes two columns on a phone.
+    expect(screen.getByTestId('edit-schedule-body')).toHaveClass('min-w-0')
+    const timingRow = screen.getByTestId('edit-schedule-frequency').parentElement?.parentElement
+    expect(timingRow).toHaveClass('grid-cols-2', 'sm:grid-cols-3')
+    expect(timingRow).not.toHaveClass('grid-cols-3')
+    expect(await screen.findByTestId('edit-schedule-frequency')).toHaveClass('w-full')
+    expect(screen.getByTestId('edit-schedule-end-type')).toHaveClass('w-full')
+  })
+
+  // Same layout as the term dialog: on a short screen (browser bar or
+  // keyboard open) the body scrolls and Save stays on screen.
+  it('scrolls the edit dialog body and keeps Save outside it', async () => {
+    const { user } = render()
+    await screen.findByText('Plano Pro')
+    await user.click(screen.getByTestId('schedule-more-actions'))
+    await user.click(await screen.findByTestId('schedule-edit'))
+    const body = await screen.findByTestId('edit-schedule-body')
+    expect(body).toHaveClass('min-h-0', 'flex-1', 'overflow-y-auto')
+    expect(body.parentElement).toBe(screen.getByRole('dialog'))
+    expect(screen.getByRole('dialog')).toHaveClass('flex', 'flex-col', 'max-h-[calc(100dvh-2rem)]', 'overflow-hidden')
+    expect(body).toContainElement(screen.getByTestId('edit-schedule-name'))
+    expect(body).not.toContainElement(screen.getByTestId('edit-schedule-save'))
+  })
+
+  it('keeps the end dialog reason select inside its column', async () => {
+    const { user } = render()
+    await screen.findByText('Plano Pro')
+    await user.click(screen.getByTestId('schedule-more-actions'))
+    await user.click(await screen.findByTestId('schedule-end'))
+    expect(await screen.findByTestId('end-schedule-reason')).toHaveClass('w-full')
   })
 })

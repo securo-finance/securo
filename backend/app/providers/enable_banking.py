@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 import httpx
-from jose import jwt
+import jwt
 
 from app.agents.services.crypto import decrypt, encrypt
 from app.core.config import Settings, get_settings
@@ -39,6 +39,10 @@ from app.providers.base import (
     SessionExpiredError,
     TransactionData,
     default_oauth_redirect_uri,
+    fingerprint_uses_current_key,
+    fingerprint_uses_fallback_key,
+    hash_account_identifier,
+    hash_account_identifier_with_fallbacks,
     mask_last4,
 )
 from app.providers.psu import current_psu_context
@@ -268,6 +272,63 @@ def _parse_iso_date(value: Any) -> Optional[date]:
         return None
 
 
+# How far a value date may precede the booking date and still be taken as the
+# day of the entry. A card purchase books a few working days later; a value
+# date further back is a back-valued correction or a bad payload, and the
+# booking date stays.
+MAX_VALUE_DATE_LEAD = timedelta(days=7)
+
+
+def _plausible_date(value: Any) -> Optional[date]:
+    """A payload date, or None when it is missing or a placeholder: a date at
+    or before 1970 is no real entry's, the same floor `_merge_sync_metadata`
+    treats as a placeholder."""
+    parsed = _parse_iso_date(value)
+    return parsed if parsed is not None and parsed.year > 1970 else None
+
+
+def booking_date(raw: dict) -> Optional[date]:
+    """The booking date a payload carries, unless missing or a placeholder."""
+    return _plausible_date(raw.get("booking_date"))
+
+
+def transaction_date(raw: dict) -> Optional[date]:
+    """The transaction date a payload carries, unless missing or a placeholder."""
+    return _plausible_date(raw.get("transaction_date"))
+
+
+def dated_by_booking_only(raw: dict) -> bool:
+    """Whether a payload carries neither a transaction nor a value date, so
+    nothing tells its entry's day apart from the day it booked."""
+    return not (
+        _plausible_date(raw.get("transaction_date"))
+        or _plausible_date(raw.get("value_date"))
+    )
+
+
+def entry_date(raw: dict) -> Optional[date]:
+    """The day an entry happened, from the dates its payload carries.
+
+    The transaction date is the day of the operation itself, so it wins.
+    Without it, the earlier of the value and booking dates is the closest to
+    that day: a card purchase made on Saturday has Saturday's value date and
+    is booked on Monday, while a bank that sets a later value date (interest
+    on a card statement, a forward-dated credit) still keeps the booking date.
+    A value date more than `MAX_VALUE_DATE_LEAD` before the booking date
+    does not win either.
+    """
+    txn_date = _plausible_date(raw.get("transaction_date"))
+    if txn_date:
+        return txn_date
+    value = _plausible_date(raw.get("value_date"))
+    booking = booking_date(raw)
+    if value and booking:
+        if booking - MAX_VALUE_DATE_LEAD <= value < booking:
+            return value
+        return booking
+    return value or booking
+
+
 def _join_remittance(value: Any) -> str:
     if isinstance(value, list):
         return " ".join(str(v) for v in value if v).strip()
@@ -287,6 +348,19 @@ _ING_SEPA_PREFIX = re.compile(
 def strip_sepa_prefix(text: str) -> str:
     """`text` without ING's SEPA key prefix, for rows stored before it was dropped."""
     return _ING_SEPA_PREFIX.sub("", text, count=1).strip()
+
+
+# Some banks open the remittance text of a pending card purchase with the
+# moment it was authorised, month-day and time: Bank Norwegian (NO) holds
+# "11-27 12:30:34 SHOP OSLO NO" and books it as "SHOP OSLO NO". The stamp
+# is the hold's own; the booked entry never carries it.
+_CARD_HOLD_STAMP = re.compile(r"^\s*\d{2}-\d{2} \d{2}:\d{2}:\d{2}\s+")
+
+
+def strip_card_hold_stamp(text: str) -> str:
+    """`text` without a card hold's authorisation stamp, for comparing a hold
+    with the booked entry that settles it."""
+    return _CARD_HOLD_STAMP.sub("", text, count=1).strip()
 
 
 def _description_remittance(value: Any) -> str:
@@ -356,6 +430,36 @@ def is_account_txn_id(account_uid: str, external_id: Optional[str], raw: Any) ->
         return True
     return external_id == _txn_fingerprint(account_uid, raw)
 
+
+
+def rekeyed_txn_id(
+    old_uid: str, new_uid: str, external_id: Optional[str], raw: Any
+) -> Optional[str]:
+    """The id the new account uid gives an entry stored under the old one.
+
+    Only an entry without a reference has a uid-scoped id. A repeat of an
+    identical entry carries `_repeat_external_id` of that fingerprint, and
+    moves to the same repeat of the new one. Returns None when `external_id`
+    is neither the old uid's fingerprint of `raw` nor a repeat of it, so ids
+    from an entry reference, or set by anything else, are left alone.
+    """
+    if not isinstance(raw, dict) or not external_id:
+        return None
+    entry_ref = (raw.get("entry_reference") or "").strip()
+    if entry_ref and entry_ref != "0":
+        return None
+    old_id = _txn_fingerprint(old_uid, raw)
+    new_id = _txn_fingerprint(new_uid, raw)
+    if external_id == old_id:
+        return new_id
+    for occurrence in range(1, _MAX_REKEYED_REPEATS + 1):
+        if external_id == _repeat_external_id(old_id, occurrence):
+            return _repeat_external_id(new_id, occurrence)
+    return None
+
+
+# Identical entries on one day past this many are not re-keyed.
+_MAX_REKEYED_REPEATS = 64
 
 def _canonical_amount(amount_obj: Any) -> str:
     """Canonical string for an EB amount.
@@ -494,18 +598,55 @@ DEFAULT_PSU_HEADERS = ("Psu-Ip-Address", "Psu-User-Agent")
 ACCOUNT_DETAILS_KEY = "account_details"
 
 
-def _details_summary(raw: dict) -> dict[str, Optional[str]]:
+def _stable_account_id(raw: dict) -> Optional[str]:
+    """Session-independent account identifier from an Enable Banking payload.
+
+    Only the primary ``identification_hash`` is accepted as a stable account ID:
+    secondary aliases in ``identification_hashes`` are not guaranteed unique
+    across distinct accounts at the same bank.
+    """
+    ident = raw.get("identification_hash")
+    if isinstance(ident, str) and ident.strip():
+        return ident.strip()
+    return None
+
+
+_DISPLAY_FALLBACK_ASPSP_NAMES = frozenset({"bank"})
+
+
+def _aspsp_institution_key(aspsp: Optional[dict]) -> Optional[str]:
+    """Institution scope for Enable Banking fingerprints (ASPSP name + country)."""
+    if not isinstance(aspsp, dict):
+        return None
+    name = aspsp.get("name")
+    country = aspsp.get("country")
+    clean_name = " ".join(name.strip().lower().split()) if isinstance(name, str) else ""
+    clean_country = country.strip().upper() if isinstance(country, str) else ""
+    if not clean_name or clean_name in _DISPLAY_FALLBACK_ASPSP_NAMES:
+        return None
+    return f"{clean_country}:{clean_name}" if clean_country else clean_name
+
+
+def _details_summary(
+    raw: dict, *, institution: Optional[str] = None
+) -> dict[str, Optional[str]]:
     """The part of an account's details payload the sync uses.
 
-    The masked number is kept rather than the identifier itself, so the cache
-    holds nothing the account row does not already show.
+    The masked number and keyed HMAC fingerprint are kept rather than the
+    identifier itself, so the cache holds nothing the account row does not
+    already show and never exposes a raw IBAN.
     """
     name = raw.get("display_name") or raw.get("product") or raw.get("name")
+    ident = _account_identifier(raw)
     return {
         "name": name if isinstance(name, str) else None,
         "cash_account_type": raw.get("cash_account_type"),
         "currency": raw.get("currency"),
-        "masked_number": mask_last4(_account_identifier(raw)),
+        "masked_number": mask_last4(ident),
+        "account_fingerprint": hash_account_identifier(
+            "enable_banking", ident, institution=institution
+        ),
+        "account_fingerprint_scope": institution,
     }
 
 
@@ -625,6 +766,7 @@ class EnableBankingProvider(BankProvider):
         # of the connection being synced. None while unknown.
         self._required_psu_headers: Optional[list[str]] = None
         self._institution_name = "The bank"
+        self._institution_key: Optional[str] = None
         # Accounts whose transactions this sync fetched only in part; the
         # sync then leaves last_sync_at alone so the rest is asked for again.
         self.incomplete_account_ids: set[str] = set()
@@ -652,6 +794,7 @@ class EnableBankingProvider(BankProvider):
             self._required_psu_headers = [h for h in required if isinstance(h, str)]
         if isinstance(aspsp.get("name"), str) and aspsp["name"]:
             self._institution_name = aspsp["name"]
+        self._institution_key = _aspsp_institution_key(aspsp)
 
     @property
     def name(self) -> str:
@@ -989,19 +1132,27 @@ class EnableBankingProvider(BankProvider):
             )
 
         aspsp = data.get("aspsp") or {}
-        institution_name = aspsp.get("name") or "Bank"
+        raw_aspsp_name = aspsp.get("name")
+        clean_aspsp_name = (
+            raw_aspsp_name.strip()
+            if isinstance(raw_aspsp_name, str) and raw_aspsp_name.strip()
+            else None
+        )
+        institution_key = _aspsp_institution_key(aspsp)
+        institution_name = clean_aspsp_name or "Bank"
         access = data.get("access") or {}
         valid_until = access.get("valid_until")
         stored_aspsp: dict[str, Any] = {
-            "name": institution_name,
+            "name": clean_aspsp_name,
             "country": aspsp.get("country"),
         }
         required_psu_headers = await self._lookup_required_psu_headers(
-            aspsp.get("name"), aspsp.get("country")
+            clean_aspsp_name, aspsp.get("country")
         )
         if required_psu_headers is not None:
             stored_aspsp["required_psu_headers"] = required_psu_headers
         self._use_credentials({"aspsp": stored_aspsp})
+        self._institution_key = institution_key
 
         accounts: list[AccountData] = []
         account_details: dict[str, dict] = {}
@@ -1013,11 +1164,18 @@ class EnableBankingProvider(BankProvider):
             # authorization code is single-use, so failing here would make a
             # reconnect start over at the bank. The next sync reads the balance.
             accounts.append(
-                await self._build_account(raw_acc, tolerate_presence_refusal=True)
+                await self._build_account(
+                    raw_acc,
+                    _stable_account_id(raw_acc),
+                    institution=institution_key,
+                    tolerate_presence_refusal=True,
+                )
             )
             uid = raw_acc.get("uid") or raw_acc.get("account_uid")
             if uid:
-                account_details[uid] = _details_summary(raw_acc)
+                account_details[uid] = _details_summary(
+                    raw_acc, institution=institution_key
+                )
 
         encrypted_session = encrypt(session_id) or session_id
         credentials: dict[str, Any] = {
@@ -1053,6 +1211,7 @@ class EnableBankingProvider(BankProvider):
         raw: dict,
         stable_external_id: Optional[str] = None,
         *,
+        institution: Optional[str] = None,
         tolerate_presence_refusal: bool = False,
         require_balance: bool = False,
     ) -> AccountData:
@@ -1066,11 +1225,13 @@ class EnableBankingProvider(BankProvider):
         # EB doesn't include balances in the session payload; fetch separately.
         balance = Decimal("0")
         available_credit: Optional[Decimal] = None
+        non_card_balance: Optional[Decimal] = None
         try:
             bal_resp = await self._request("GET", f"/accounts/{uid}/balances")
             balances = bal_resp.get("balances") or []
             if is_card:
                 balance, available_credit, picked = _card_balance(balances, credit_limit)
+                non_card_balance = _balance_decimal(_pick_balance(balances))
             else:
                 picked = _pick_balance(balances)
                 balance = _balance_decimal(picked)
@@ -1093,6 +1254,11 @@ class EnableBankingProvider(BankProvider):
             or raw.get("name")
             or "Account"
         )
+        ident = _account_identifier(raw)
+        inst_scope = institution if institution is not None else self._institution_key
+        account_fingerprint, fallback_fingerprints = hash_account_identifier_with_fallbacks(
+            "enable_banking", ident, institution=inst_scope
+        )
         return AccountData(
             external_id=uid,
             name=name,
@@ -1101,14 +1267,22 @@ class EnableBankingProvider(BankProvider):
             currency=currency,
             credit_limit=credit_limit,
             available_credit=available_credit,
-            masked_number=mask_last4(_account_identifier(raw)),
+            non_card_balance=non_card_balance,
+            masked_number=mask_last4(ident),
             # From the session payload: `uid` is scoped to one session, this
             # hash is what lets a later session find the same account again.
             stable_external_id=stable_external_id,
+            account_fingerprint=account_fingerprint,
+            fallback_account_fingerprints=fallback_fingerprints,
         )
 
     async def _build_cached_account(
-        self, uid: str, cached: dict, stable_external_id: Optional[str]
+        self,
+        uid: str,
+        cached: dict,
+        stable_external_id: Optional[str],
+        *,
+        institution: Optional[str] = None,
     ) -> AccountData:
         """An account named from cached details; only its balance is fetched.
 
@@ -1125,10 +1299,27 @@ class EnableBankingProvider(BankProvider):
                 "cash_account_type": cached.get("cash_account_type"),
             },
             stable_external_id,
+            institution=institution,
             require_balance=True,
         )
         masked = cached.get("masked_number")
         account.masked_number = masked if isinstance(masked, str) else None
+        fp = cached.get("account_fingerprint")
+        inst_scope = institution if institution is not None else self._institution_key
+        if (
+            isinstance(fp, str)
+            and inst_scope is not None
+            and cached.get("account_fingerprint_scope") == inst_scope
+        ):
+            if fingerprint_uses_current_key(fp):
+                account.account_fingerprint = fp
+            elif fingerprint_uses_fallback_key(fp):
+                account.account_fingerprint = None
+                account.fallback_account_fingerprints = (fp,)
+            else:
+                account.account_fingerprint = None
+        else:
+            account.account_fingerprint = None
         return account
 
     # ----- account / transaction fetches -----
@@ -1190,9 +1381,10 @@ class EnableBankingProvider(BankProvider):
         # in the same payload we just fetched, so carry it through; otherwise a
         # reconnect re-keys every account and the sync duplicates them all.
         stable_external_ids = {
-            entry.get("uid"): entry.get("identification_hash")
+            uid: _stable_account_id(entry)
             for entry in (data.get("accounts_data") or [])
-            if isinstance(entry, dict) and entry.get("uid")
+            if isinstance(entry, dict)
+            and (uid := entry.get("uid") or entry.get("account_uid"))
         }
         # A background sync names known accounts from the cached details:
         # banks cap unattended calls per endpoint (often 4 a day), and some do
@@ -1202,6 +1394,28 @@ class EnableBankingProvider(BankProvider):
         if not isinstance(cached_details, dict):
             cached_details = {}
             credentials[ACCOUNT_DETAILS_KEY] = cached_details
+        data_aspsp = data.get("aspsp")
+        raw_aspsp: dict[str, Any] = data_aspsp if isinstance(data_aspsp, dict) else {}
+        creds_aspsp_val = credentials.get("aspsp")
+        cred_aspsp: dict[str, Any] = (
+            creds_aspsp_val if isinstance(creds_aspsp_val, dict) else {}
+        )
+        raw_aspsp_key = _aspsp_institution_key(raw_aspsp)
+        if raw_aspsp_key is not None:
+            raw_country = raw_aspsp.get("country")
+            cred_country = cred_aspsp.get("country")
+            institution_key = _aspsp_institution_key(
+                {
+                    "name": raw_aspsp.get("name"),
+                    "country": (
+                        raw_country.strip()
+                        if isinstance(raw_country, str) and raw_country.strip()
+                        else cred_country
+                    ),
+                }
+            )
+        else:
+            institution_key = _aspsp_institution_key(cred_aspsp) or self._institution_key
         # Present means the requests carry the user's headers: a user-present
         # sync that cannot send them reaches the bank as a background one.
         user_present = bool(self._present_psu_headers())
@@ -1217,17 +1431,25 @@ class EnableBankingProvider(BankProvider):
                     # rather than syncing a zero balance.
                     result.append(
                         await self._build_cached_account(
-                            uid, cached, stable_external_ids.get(uid)
+                            uid,
+                            cached,
+                            stable_external_ids.get(uid),
+                            institution=institution_key,
                         )
                     )
                     continue
                 details = await self._request("GET", f"/accounts/{uid}/details")
-                cached_details[uid] = _details_summary(details)
+                cached_details[uid] = _details_summary(
+                    details, institution=institution_key
+                )
                 # A balance that cannot be read is skipped like the cached
                 # path above, never synced as a 0.00 over the real one.
                 result.append(
                     await self._build_account(
-                        details, stable_external_ids.get(uid), require_balance=True
+                        details,
+                        stable_external_ids.get(uid),
+                        institution=institution_key,
+                        require_balance=True,
                     )
                 )
             except ProviderRateLimited as exc:
@@ -1648,16 +1870,9 @@ class EnableBankingProvider(BankProvider):
         txn_type = "debit" if indicator == "DBIT" else "credit"
         amount = amount.copy_abs()
         currency = amount_obj.get("currency") or "EUR"
-        # The date the operation happened wins over the dates the bank adds
-        # while processing it: a card purchase made on the 1st and booked on
-        # the 3rd belongs to the 1st. Booking then value date are the fallback
-        # for the institutions that fill only those. The identity below still
-        # hashes all three, so this choice does not move any row's id.
-        booking = _parse_iso_date(raw.get("booking_date"))
-        value = _parse_iso_date(raw.get("value_date"))
-        txn_date = (
-            _parse_iso_date(raw.get("transaction_date")) or booking or value
-        )
+        # The identity below hashes all three dates, so which one is chosen
+        # does not move any row's id.
+        txn_date = entry_date(raw)
         if not txn_date:
             return None
         additional_value = raw.get("additional_information")

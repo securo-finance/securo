@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import get_jwt_strategy
 from app.models.user import User
+from tests.invitation_helpers import invite, token_of
 
 pytestmark = pytest.mark.asyncio
 
@@ -131,7 +132,7 @@ async def test_the_owner_confirmation_is_refused_instead_of_failing(
     assert test_user.email == "test@example.com"
 
 
-async def test_the_invite_adds_the_person_instead_of_failing(
+async def test_the_invitation_is_accepted_instead_of_failing(
     client: AsyncClient,
     auth_headers: dict,
     test_workspace,
@@ -139,14 +140,20 @@ async def test_the_invite_adds_the_person_instead_of_failing(
 ):
     accounts = await _two_accounts_for_one_address(session)
 
-    response = await client.post(
-        f"/api/workspaces/{test_workspace.id}/members",
-        json={"email": ADDRESS, "role": "editor"},
-        headers=auth_headers,
-    )
+    sent = await invite(client, auth_headers, test_workspace.id, ADDRESS)
+    assert sent.status_code == 201, sent.text
+    token = token_of(sent.json())
 
-    assert response.status_code == 201, response.text
-    assert response.json()["email"] in {account.email for account in accounts}
+    # Creating an account from the link is refused: the address has one.
+    new = await client.post(
+        "/api/invitations/accept-new", json={"token": token, "password": "supersecret123"}
+    )
+    assert new.status_code == 409, new.text
+    # Either spelling, signed in, accepts it.
+    accepted = await client.post(
+        "/api/invitations/accept", json={"token": token}, headers=await _headers_for(accounts[0])
+    )
+    assert accepted.status_code == 200, accepted.text
     # None of the doors created a third account for the same mailbox.
     assert await _accounts_for_the_address(session) == 2
 

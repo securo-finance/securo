@@ -9,8 +9,15 @@ from app.core.database import get_async_session
 from app.core.workspace_context import WorkspaceContext, current_workspace
 from app.api.reports import plugin_view_response
 from app.schemas.report import PluginReportResponse
-from app.schemas.dashboard import DashboardSummary, SpendingByCategory, MonthlyTrend, ProjectedTransaction, BalanceHistory
-from app.services import dashboard_service
+from app.schemas.dashboard import (
+    BalanceHistory,
+    DashboardSummary,
+    GettingStartedProgress,
+    MonthlyTrend,
+    ProjectedTransaction,
+    SpendingByCategory,
+)
+from app.services import dashboard_service, getting_started_service
 
 router = APIRouter(prefix="/api/dashboard", tags=["dashboard"])
 
@@ -28,6 +35,16 @@ async def get_summary(
         session, ctx.workspace.id, ctx.user_id, month, balance_date, account_ids,
         asset_group_ids,
     )
+
+
+@router.get("/getting-started", response_model=GettingStartedProgress)
+async def get_getting_started(
+    ctx: WorkspaceContext = Depends(current_workspace),
+    session: AsyncSession = Depends(get_async_session),
+):
+    """The first steps this workspace has taken, read from its own rows."""
+    progress = await getting_started_service.get_progress(session, ctx.workspace.id)
+    return GettingStartedProgress(**progress.__dict__)
 
 
 @router.get("/spending-by-category", response_model=list[SpendingByCategory])
@@ -59,12 +76,17 @@ async def get_balance_history(
     month: Optional[date] = Query(None),
     account_ids: Optional[list[uuid.UUID]] = Query(None),
     comparison_months: Optional[list[date]] = Query(None),
+    netting: bool = Query(
+        True,
+        description="Count rows linked by reimbursements for the user's share only, not the money that passed through. Ignored when `account_ids` is given: the response's `netted` says what was applied.",
+    ),
     ctx: WorkspaceContext = Depends(current_workspace),
     session: AsyncSession = Depends(get_async_session),
 ) -> BalanceHistory:
     try:
         return await dashboard_service.get_balance_history(
-            session, ctx.workspace.id, ctx.user_id, month, account_ids, comparison_months
+            session, ctx.workspace.id, ctx.user_id, month, account_ids, comparison_months,
+            netting=netting,
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc

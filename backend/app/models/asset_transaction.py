@@ -3,11 +3,12 @@ from datetime import date as _date, datetime
 from decimal import Decimal
 from typing import TYPE_CHECKING, Optional
 
-from sqlalchemy import CheckConstraint, Date, DateTime, ForeignKey, Integer, Numeric, String, func
+from sqlalchemy import Boolean, CheckConstraint, Date, DateTime, ForeignKey, Integer, Numeric, String, false, func
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
+from app.models.asset import ASSET_QUANTITY_DECIMALS
 
 if TYPE_CHECKING:
     from app.models.asset import Asset
@@ -46,7 +47,10 @@ class AssetTransaction(Base):
         UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="CASCADE"), index=True
     )
     kind: Mapped[str] = mapped_column(String(8))  # buy, sell, split
-    quantity: Mapped[Decimal] = mapped_column(Numeric(precision=18, scale=6))
+    quantity: Mapped[Decimal] = mapped_column(Numeric(precision=20, scale=ASSET_QUANTITY_DECIMALS))
+    # Existing trades were rounded to six decimals and existing splits replay
+    # at that precision so an already closed position stays closed.
+    legacy_quantity_precision: Mapped[bool] = mapped_column(Boolean, server_default=false())
     price: Mapped[Decimal] = mapped_column(Numeric(precision=28, scale=12))  # per-share, asset currency
     fee: Mapped[Decimal] = mapped_column(Numeric(precision=15, scale=2), default=Decimal("0"))
     date: Mapped[_date] = mapped_column(Date, index=True)

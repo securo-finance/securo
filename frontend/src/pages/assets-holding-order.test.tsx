@@ -1,12 +1,19 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, screen, waitFor } from '@testing-library/react'
 
+import i18n from '@/lib/i18n'
 import AssetsPage from '@/pages/assets'
 import { renderWithProviders, t } from '@/test/utils'
 import type { Asset } from '@/types'
 
 const api = vi.hoisted(() => ({
-  assets: { list: vi.fn(), portfolioTrend: vi.fn(), reorder: vi.fn(), values: vi.fn() },
+  assets: {
+    list: vi.fn(),
+    portfolioTrend: vi.fn(),
+    performance: vi.fn(),
+    reorder: vi.fn(),
+    values: vi.fn(),
+  },
   assetGroups: { list: vi.fn(), reorder: vi.fn() },
   accounts: { list: vi.fn() },
   currencies: { list: vi.fn() },
@@ -14,11 +21,13 @@ const api = vi.hoisted(() => ({
 }))
 const toast = vi.hoisted(() => ({ success: vi.fn(), info: vi.fn(), error: vi.fn() }))
 const workspace = vi.hoisted(() => ({ canWrite: true }))
+const displayLocale = vi.hoisted(() => ({ value: 'en-US' }))
 
 vi.mock('@/lib/api', () => api)
 vi.mock('sonner', () => ({ toast }))
 vi.mock('@/hooks/use-display-locale', () => ({
-  useDisplayLocale: () => 'en-US',
+  useDisplayLocale: () => displayLocale.value,
+  useDisplayLocaleSettled: () => true,
   useDateLocale: () => 'en-US',
 }))
 vi.mock('@/hooks/use-privacy-mode', () => ({
@@ -29,7 +38,10 @@ vi.mock('@/contexts/auth-context', () => ({
   useAuth: () => ({ user: { is_superuser: false, preferences: { currency_display: 'USD' } } }),
 }))
 vi.mock('@/contexts/workspace-context', () => ({
-  useWorkspace: () => ({ canWrite: workspace.canWrite }),
+  useWorkspace: () => ({
+    canWrite: workspace.canWrite,
+    current: { id: 'workspace-1' },
+  }),
 }))
 vi.mock('@/contexts/collection-filter-context', () => ({
   useCollectionFilter: () => ({ activeWalletIds: null }),
@@ -42,7 +54,7 @@ function holding(name: string, overrides: Partial<Asset> = {}): Asset {
   return {
     id: name.toLowerCase(), user_id: 'user-1', name, type: 'investment', currency: 'USD',
     units: null, valuation_method: 'manual', purchase_date: null, purchase_price: null,
-    sell_date: null, sell_price: null, growth_type: null, growth_rate: null,
+    sell_date: null, sell_price: null, is_sold: false, growth_type: null, growth_rate: null,
     growth_frequency: null, growth_start_date: null, is_archived: false, position: 0,
     current_value: 100, current_value_primary: 100, gain_loss: null, gain_loss_primary: null,
     value_count: 1, source: 'manual', connection_id: null, isin: null, maturity_date: null,
@@ -75,9 +87,11 @@ async function renderPage() {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  displayLocale.value = 'en-US'
   workspace.canWrite = true
   api.assets.list.mockResolvedValue(HOLDINGS)
   api.assets.portfolioTrend.mockResolvedValue({ assets: [], trend: [], total: 0 })
+  api.assets.performance.mockResolvedValue({ holdings: [] })
   api.assets.values.mockResolvedValue([])
   api.assetGroups.list.mockResolvedValue([])
   api.accounts.list.mockResolvedValue([])
@@ -85,7 +99,102 @@ beforeEach(() => {
   api.fxRates.status.mockResolvedValue({ configured: false })
 })
 
+afterEach(async () => {
+  await i18n.changeLanguage('en')
+})
+
 describe('Holding ordering', () => {
+  it('shows the flow-adjusted return for the page period', async () => {
+    api.assets.performance.mockResolvedValue({
+      start_date: '2026-01-01',
+      holdings: [
+        {
+          asset_id: 'alpha',
+          name: 'Alpha',
+          ticker: null,
+          currency: 'USD',
+          start_date: '2026-06-01',
+          end_date: '2026-12-13',
+          coverage_reason: 'since_added',
+          period_return_pct: 12.5,
+          contribution_pct: 4.25,
+          weight_start_pct: 34,
+          weight_end_pct: 36,
+        },
+      ],
+    })
+    await renderPage()
+
+    expect(await screen.findByText('+12.50%')).toBeInTheDocument()
+    expect(screen.getByText('+4.3 pp')).toBeInTheDocument()
+    expect(screen.getByText(t('assets.performanceSinceAdded'))).toBeInTheDocument()
+    expect(api.assets.performance).toHaveBeenCalledWith(
+      [],
+      'max',
+      null,
+      undefined,
+      undefined,
+      'workspace-1',
+      'twr',
+      true,
+      undefined,
+      undefined,
+    )
+  })
+
+  it('localizes percentage points in both contribution displays', async () => {
+    displayLocale.value = 'fr-FR'
+    await i18n.changeLanguage('fr-FR')
+    api.assets.performance.mockResolvedValue({
+      start_date: '2026-01-01',
+      holdings: [
+        {
+          asset_id: 'alpha',
+          name: 'Alpha',
+          ticker: null,
+          currency: 'USD',
+          start_date: '2026-06-01',
+          end_date: '2026-12-13',
+          coverage_reason: 'since_added',
+          period_return_pct: 12.5,
+          contribution_pct: 4.25,
+          weight_start_pct: 34,
+          weight_end_pct: 36,
+        },
+      ],
+    })
+    await renderPage()
+
+    expect(await screen.findByText('+4,3 pt')).toBeInTheDocument()
+    fireEvent.click(screen.getByText('Alpha'))
+    expect(await screen.findByText('+4,25 pt')).toBeInTheDocument()
+  })
+
+  it('distinguishes missing valuation history from a new holding', async () => {
+    api.assets.performance.mockResolvedValue({
+      start_date: '2026-01-01',
+      holdings: [
+        {
+          asset_id: 'alpha',
+          name: 'Alpha',
+          ticker: null,
+          currency: 'USD',
+          start_date: '2026-06-01',
+          end_date: '2026-12-13',
+          coverage_reason: 'valuation_history',
+          period_return_pct: 12.5,
+          contribution_pct: 4.25,
+          weight_start_pct: 34,
+          weight_end_pct: 36,
+        },
+      ],
+    })
+    await renderPage()
+
+    expect(await screen.findByText(t('assets.performancePartialHistory'))).toBeInTheDocument()
+    expect(screen.queryByText(t('assets.performanceSinceAdded'))).not.toBeInTheDocument()
+  })
+
   it('moves a holding down from its menu and saves the order', async () => {
     api.assets.reorder.mockReturnValue(new Promise<void>(() => {}))
     await renderPage()

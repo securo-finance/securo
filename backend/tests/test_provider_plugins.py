@@ -91,7 +91,9 @@ from decimal import Decimal  # noqa: E402
 
 from sqlalchemy import select  # noqa: E402
 
+from app.core.app_clock import app_today  # noqa: E402
 from app.models.account import Account  # noqa: E402
+from app.models.account_card import AccountCard  # noqa: E402
 from app.models.account_reserved_balance import AccountReservedBalance  # noqa: E402
 from app.models.asset import Asset  # noqa: E402
 from app.models.bank_connection import BankConnection  # noqa: E402
@@ -184,6 +186,20 @@ async def test_a_transaction_brings_its_notes(session: AsyncSession, bank_connec
     assert notes == {"t1": "Ihr Einkauf bei Example Shop, order 123-4567890", "t2": None}
 
 
+@pytest.mark.asyncio
+async def test_a_transaction_brings_the_card_it_was_charged_on(session: AsyncSession, bank_connection, test_user):
+    """One credit-card account can have several cards: the ending a plugin sends lands on the row and the account
+    learns the card, as for a native provider."""
+    data = payload_data(holdings=None)
+    data["accounts"][0].update(external_id="C1:BRL", name="Card", type="credit_card", currency="BRL")
+    data["accounts"][0]["transactions"][0]["card_masked_number"] = "4242"
+    await _pipeline(session, bank_connection, data, test_user)
+    (account,) = await _rows(session, Account, connection_id=bank_connection.id)
+    endings = {t.external_id: t.card_masked_number for t in await _rows(session, Transaction, account_id=account.id)}
+    assert endings == {"t1": "4242", "t2": None}
+    assert [c.masked_number for c in await _rows(session, AccountCard, account_id=account.id)] == ["4242"]
+
+
 def _account_txns(*transactions: dict[str, Any]) -> dict[str, Any]:
     return payload_data(transactions=list(transactions), holdings=None)
 
@@ -191,8 +207,16 @@ def _account_txns(*transactions: dict[str, Any]) -> dict[str, Any]:
 def _txn(
     external_id: str, *, status: str = "posted", notes: str | None = None, amount: str = "12.34"
 ) -> dict[str, Any]:
-    txn = {"external_id": external_id, "description": "Example Shop", "amount": amount,
-           "date": "2026-11-14", "type": "debit", "status": status}
+    # Keep the date inside the 14-day complete-feed sync window relative to
+    # `app_today()` (ADR 0009) so cancelled-hold expiry tests do not age out.
+    txn = {
+        "external_id": external_id,
+        "description": "Example Shop",
+        "amount": amount,
+        "date": (app_today() - timedelta(days=1)).isoformat(),
+        "type": "debit",
+        "status": status,
+    }
     if notes is not None:
         txn["notes"] = notes
     return txn
@@ -309,6 +333,22 @@ async def test_a_plugin_corrects_its_text_on_rows_nobody_edited(session: AsyncSe
     assert (row.description, row.payee, row.notes) == ("EXAMPLE SHOP", "EXAMPLE SHOP", "Ihr Einkauf")
     payee = await session.get(Payee, row.payee_id) if row.payee_id else None
     assert payee is not None and payee.name == "EXAMPLE SHOP"
+
+
+@pytest.mark.asyncio
+async def test_a_plugin_raw_data_cannot_set_securo_sync_keys(session: AsyncSession, bank_connection, test_user):
+    """Reserved `securo_*` keys in a plugin transaction's `raw_data` are dropped
+    so a plugin cannot spoof sync bookkeeping like `securo_sync_payee` (#2511)."""
+    raw_data = {"securo_sync_payee": "x", "bank_ref": "r1"}
+    await _pipeline(session, bank_connection, _with_text(payee="OLD", raw_data=raw_data), test_user)
+    await _pipeline(session, bank_connection, _with_text(payee="NEW", raw_data=raw_data), test_user)
+    row = await _t1(session, bank_connection)
+    assert row.payee == "NEW"
+    payee = await session.get(Payee, row.payee_id) if row.payee_id else None
+    assert payee is not None and payee.name == "NEW"
+    assert row.raw_data is not None
+    assert row.raw_data["bank_ref"] == "r1"
+    assert "securo_sync_payee" not in row.raw_data
 
 
 @pytest.mark.asyncio
@@ -760,6 +800,31 @@ async def test_an_update_during_the_call_does_not_vouch_for_the_old_reply(
 
 
 @pytest.mark.asyncio
+async def test_a_suspension_during_the_run_is_raised_and_keeps_only_the_secrets(
+    session: AsyncSession, ids, provider_catalog, plugin_runner
+):
+    """ADR 0052: nothing is written, and the run is never recorded as a sync."""
+    from app.services.connection_service import WorkspaceSuspendedError
+
+    connection = await _provider_connection(session, ids)
+    before = connection.status
+
+    async def suspended(*args, **kwargs):
+        raise WorkspaceSuspendedError("suspended")
+
+    with (
+        patch("app.services.connection_service.sync_connection", new=suspended),
+        pytest.raises(WorkspaceSuspendedError),
+    ):
+        await connections.sync(session, connection)
+    await session.refresh(connection)
+    assert (connection.status, connection.failures, connection.state) == (before, 0, {})
+    assert vault.unseal(connection.secrets)["refreshed"] == "1"
+    bank = await _bank(session, connection)
+    assert (bank.status, bank.last_sync_at) == ("active", None)
+
+
+@pytest.mark.asyncio
 async def test_nothing_fetched_keeps_the_cursor_and_writes_nothing(
     session: AsyncSession, ids, provider_catalog, plugin_runner
 ):
@@ -874,7 +939,7 @@ async def _disconnected_like_a_bank(session, bank_id: uuid.UUID, asset_id: uuid.
 @pytest.mark.asyncio
 async def test_removing_the_connection_disconnects_its_bank(session: AsyncSession, ids, provider_catalog, plugin_runner):
     connection, bank_id, asset_id = await _synced(session, ids)
-    await connections.delete(session, connection)
+    await connections.delete(session, connection, keep_records=False)
     await _disconnected_like_a_bank(session, bank_id, asset_id)
 
 
@@ -945,7 +1010,7 @@ async def test_an_update_that_starts_providing_adds_the_bank_connection(session:
 
 @pytest.mark.asyncio
 async def test_bank_connections_api_syncs_and_disconnects_through_the_plugin(
-    client: AsyncClient, auth_headers: dict, provider_catalog, plugin_runner, monkeypatch
+    client: AsyncClient, auth_headers: dict, provider_catalog, plugin_runner, sync_locks, monkeypatch
 ):
     monkeypatch.setattr("app.api.plugins._queue_sync", lambda connection_id: None)
     plan = (await client.get(f"/api/plugins/{PLUGIN}/plan", params={"action": "install"}, headers=auth_headers)).json()
@@ -960,6 +1025,11 @@ async def test_bank_connections_api_syncs_and_disconnects_through_the_plugin(
 
     (bank,) = (await client.get("/api/connections", headers=auth_headers)).json()
     assert bank["provider"] == provider_name(PLUGIN) and bank["display_name"] == "Main"
+    lock = f"plugin-sync:{created.json()['connection']['id']}"
+    sync_locks.add(lock)  # a routine is running
+    busy = await client.post(f"/api/connections/{bank['id']}/sync", headers=auth_headers)
+    assert busy.status_code == 409 and busy.json()["detail"]["code"] == "connection_busy"
+    sync_locks.discard(lock)
     synced = await client.post(f"/api/connections/{bank['id']}/sync", headers=auth_headers)
     assert synced.status_code == 200, synced.text
     assert synced.json()["sync_outcome"] == "refreshed" and synced.json()["last_sync_at"]
@@ -1009,6 +1079,104 @@ async def _api_connected(client: AsyncClient, auth_headers: dict, values: dict) 
     )
     assert created.status_code == 201, created.text
     return created.json()["connection"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("route", "params", "kept"),
+    [
+        ("bank", {}, True),
+        ("bank", {"keep_accounts": "true"}, True),
+        ("bank", {"keep_accounts": "false"}, False),
+        ("plugin", {}, True),
+    ],
+)
+async def test_disconnecting_a_plugin_bank_deletes_its_records_only_when_asked(
+    client: AsyncClient, auth_headers: dict, session, provider_catalog, plugin_runner, monkeypatch, route, params, kept
+):
+    monkeypatch.setattr("app.api.plugins._queue_sync", lambda connection_id: None)
+    connection = await _api_connected(client, auth_headers, {"api_key": "k"})
+    (bank,) = (await client.get("/api/connections", headers=auth_headers)).json()
+    assert (await client.post(f"/api/connections/{bank['id']}/sync", headers=auth_headers)).status_code == 200
+    (account,) = await _rows(session, Account, connection_id=uuid.UUID(bank["id"]))
+    account_id = account.id
+    edited = next(t for t in await _rows(session, Transaction, account_id=account_id) if t.external_id == "t1")
+    edited_id = edited.id
+    patched = await client.patch(
+        f"/api/transactions/{edited_id}", json={"description": "My own words", "notes": "kept"}, headers=auth_headers
+    )
+    assert patched.status_code == 200, patched.text
+
+    url = f"/api/connections/{bank['id']}" if route == "bank" else f"/api/plugins/connections/{connection['id']}"
+    assert (await client.delete(url, params=params, headers=auth_headers)).status_code == 204
+
+    session.expire_all()
+    assert (await client.get("/api/connections", headers=auth_headers)).json() == []
+    assert (await client.get("/api/plugins/connections", headers=auth_headers)).json() == []
+    left = await session.get(Account, account_id)
+    transactions = await _rows(session, Transaction, account_id=account_id)
+    if not kept:
+        assert left is None and transactions == []
+        return
+    assert left is not None and left.connection_id is None
+    assert {"t1", "t2"} <= {t.external_id for t in transactions}
+    edited = await session.get(Transaction, edited_id)
+    assert (edited.description, edited.notes) == ("My own words", "kept")
+    detail = await account_service.get_account_summary(session, account_id, left.workspace_id)
+    assert detail is not None and Decimal(str(detail["current_balance"])) == Decimal("500.00")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("account_type", ["checking", "credit_card", "loan"])
+@pytest.mark.parametrize("edit", [{"status": "pending"}, "future", "delete"])
+async def test_keeping_a_bank_keeps_its_balance_after_its_opening_was_edited(
+    client: AsyncClient, auth_headers: dict, session, bank_connection, test_user, account_type, edit
+):
+    """The transactions calendar opens the opening balance, where it can be edited or deleted."""
+    today = app_today()
+    future = (today + timedelta(days=10)).isoformat()
+    data = {"contract": 1, "holdings": None, "accounts": [{
+        "external_id": "A", "name": "Account", "type": account_type, "balance": "500.00", "currency": "USD",
+        "transactions": [{"external_id": "later", "description": "Scheduled", "amount": "30.00", "type": "debit", "date": future}],
+    }]}
+    bank_id, workspace_id = bank_connection.id, bank_connection.workspace_id
+    await _pipeline(session, bank_connection, data, test_user)
+    (account,) = await _rows(session, Account, connection_id=bank_id)
+    account_id = account.id
+    openings = select(Transaction).where(Transaction.account_id == account_id, Transaction.source == "opening_balance")
+    opening = (await session.execute(openings)).scalar_one()
+    url = f"/api/transactions/{opening.id}"
+    if edit == "delete":
+        response = await client.delete(url, headers=auth_headers)
+    else:
+        response = await client.patch(url, json={"date": future} if edit == "future" else edit, headers=auth_headers)
+    assert response.is_success, response.text
+    session.expire_all()
+
+    assert await connection_service.unlink_connection(session, bank_id, workspace_id)
+    await session.commit()
+    session.expire_all()
+
+    expected = Decimal("500.00") if account_type == "checking" else Decimal("-500.00")
+    summary = await account_service.get_account_summary(session, account_id, workspace_id)
+    assert summary is not None and Decimal(str(summary["current_balance"])) == expected
+    opening = (await session.execute(openings)).scalar_one()
+    assert opening.status == "posted" and opening.date <= today
+
+
+@pytest.mark.asyncio
+async def test_connecting_a_kept_plugin_bank_again_adds_new_accounts(
+    session: AsyncSession, ids, provider_catalog, plugin_runner
+):
+    """What the disconnect dialog says: the kept accounts stay manual, and a new connection brings its own."""
+    connection, bank_id, asset_id = await _synced(session, ids)
+    await connections.delete(session, connection)
+    await _unlinked_keeping_records(session, bank_id, asset_id)
+
+    again, _ = await _connect(session, *ids)
+    await connections.sync(session, again)
+    accounts = (await session.scalars(select(Account).where(Account.external_id == "A1:USD"))).all()
+    assert {a.connection_id for a in accounts} == {None, again.bank_connection_id}
 
 
 @pytest.mark.asyncio
@@ -1200,3 +1368,41 @@ async def test_a_stale_pending_entry_does_not_duplicate_its_posted_row(session: 
     (account,) = await _rows(session, Account, connection_id=bank_connection.id)
     rows = await _rows(session, Transaction, account_id=account.id)
     assert [(row.external_id, row.status) for row in rows] == [("p2", "posted")]
+
+
+@pytest.mark.asyncio
+async def test_a_plugin_sync_that_writes_transactions_queues_recurring_detection(
+    session: AsyncSession, ids, provider_catalog, plugin_runner, recurring_detection_queue
+):
+    """ADR 0077: the records a plugin returns go through the bank sync, which
+    queues one detection run after its commit; the first one is a first sync,
+    and a sync that adds nothing queues nothing."""
+    workspace_id, _ = ids
+    connection = await _provider_connection(session, ids)
+    calls: list[tuple[tuple, bool]] = []
+    recurring_detection_queue.side_effect = lambda *args: calls.append((args, session.in_transaction()))
+
+    await connections.sync(session, connection)
+
+    bank = await _bank(session, connection)
+    (account,) = await _rows(session, Account, connection_id=bank.id)
+    assert calls == [((str(workspace_id), [str(account.id)], "first_sync", None), False)]
+
+    await connections.sync(session, connection)
+    assert len(calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_plugin_sync_survives_a_failing_queue(
+    session: AsyncSession, ids, provider_catalog, plugin_runner, recurring_detection_queue
+):
+    connection = await _provider_connection(session, ids)
+    recurring_detection_queue.side_effect = ConnectionError("broker down")
+
+    await connections.sync(session, connection)
+
+    assert (connection.status, connection.last_error) == ("active", None)
+    recurring_detection_queue.assert_called_once()
+    bank = await _bank(session, connection)
+    (account,) = await _rows(session, Account, connection_id=bank.id)
+    assert len(await _rows(session, Transaction, account_id=account.id)) == 2

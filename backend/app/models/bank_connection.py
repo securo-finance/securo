@@ -11,6 +11,7 @@ from app.core.database import Base
 if TYPE_CHECKING:
     from app.models.user import User
     from app.models.account import Account
+    from app.models.account_connection_link import AccountConnectionLink
     from app.models.institution import Institution
 
 
@@ -42,6 +43,12 @@ class BankConnection(Base):
     # the connections API can summarize them without async lazy loads.
     institutions: Mapped[list["Institution"]] = relationship(
         back_populates="connection", cascade="all, delete-orphan", lazy="selectin"
+    )
+    account_links: Mapped[list["AccountConnectionLink"]] = relationship(
+        back_populates="connection",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        lazy="selectin",
     )
 
     @property
@@ -77,4 +84,7 @@ SYNC_FAILURE_CODES = (
     "reauthorize_at_provider",
     "rate_limited",
     "provider_error",
+    # The provider read the connection but left a product out (issue #2481):
+    # Pluggy's Open Finance monthly limit, for one. Nothing to do but wait.
+    "partial_sync",
 )

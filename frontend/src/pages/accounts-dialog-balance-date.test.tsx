@@ -6,6 +6,11 @@ import type { Account } from '@/types'
 
 const timezone = vi.hoisted(() => ({ value: 'UTC' as string | undefined }))
 vi.mock('@/hooks/use-timezone', () => ({ useEffectiveTimezone: () => timezone.value }))
+vi.mock('@/hooks/use-display-locale', () => ({
+  useDisplayLocale: () => 'en-US',
+  useDisplayLocaleSettled: () => true,
+  useDateLocale: () => 'en-US',
+}))
 vi.mock('@/contexts/auth-context', () => ({ useAuth: () => ({ user: null }) }))
 vi.mock('@/lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api')>()),
@@ -73,7 +78,7 @@ it('uses the workspace date when an existing manual balance changes', () => {
     expect(workspaceDate).not.toBe(localDate)
     const onSave = renderDialog(manual)
 
-    fireEvent.change(screen.getByRole('spinbutton'), { target: { value: '1200' } })
+    fireEvent.change(screen.getByLabelText(t('accounts.balance')), { target: { value: '1200' } })
 
     expect(screen.getByLabelText('balance date')).toHaveValue(workspaceDate)
     fireEvent.click(screen.getByRole('button', { name: t('common.save') }))
@@ -87,7 +92,7 @@ it('uses the workspace date when an existing manual balance changes', () => {
 it('allows a different date to be selected after changing the balance', () => {
   const onSave = renderDialog(manual)
 
-  fireEvent.change(screen.getByRole('spinbutton'), { target: { value: '1200' } })
+  fireEvent.change(screen.getByLabelText(t('accounts.balance')), { target: { value: '1200' } })
   fireEvent.change(screen.getByLabelText('balance date'), { target: { value: '2026-07-15' } })
   fireEvent.click(screen.getByRole('button', { name: t('common.save') }))
 
@@ -97,8 +102,8 @@ it('allows a different date to be selected after changing the balance', () => {
 it('restores the saved date when the balance returns to its saved value', () => {
   const onSave = renderDialog(manual)
 
-  fireEvent.change(screen.getByRole('spinbutton'), { target: { value: '1200' } })
-  fireEvent.change(screen.getByRole('spinbutton'), { target: { value: '1000' } })
+  fireEvent.change(screen.getByLabelText(t('accounts.balance')), { target: { value: '1200' } })
+  fireEvent.change(screen.getByLabelText(t('accounts.balance')), { target: { value: '1000' } })
 
   expect(screen.getByLabelText('balance date')).toHaveValue('2026-08-01')
   fireEvent.click(screen.getByRole('button', { name: t('common.save') }))
@@ -110,7 +115,7 @@ it('waits for the workspace timezone before dating a changed balance', () => {
   try {
     const onSave = renderDialog(manual)
 
-    fireEvent.change(screen.getByRole('spinbutton'), { target: { value: '1200' } })
+    fireEvent.change(screen.getByLabelText(t('accounts.balance')), { target: { value: '1200' } })
 
     expect(screen.getByLabelText('balance date')).toHaveValue('2026-08-01')
     fireEvent.click(screen.getByRole('button', { name: t('common.save') }))
@@ -124,7 +129,7 @@ it('keeps a selected date when entering a new account balance', () => {
   renderDialog(null)
 
   fireEvent.change(screen.getByLabelText('balance date'), { target: { value: '2026-07-15' } })
-  fireEvent.change(screen.getByRole('spinbutton'), { target: { value: '1200' } })
+  fireEvent.change(screen.getByLabelText(t('accounts.balance')), { target: { value: '1200' } })
 
   expect(screen.getByLabelText('balance date')).toHaveValue('2026-07-15')
 })
@@ -136,4 +141,15 @@ it('always sends the date for a new account', () => {
   fireEvent.click(screen.getByRole('button', { name: t('common.save') }))
 
   expect(onSave.mock.calls[0][0]).toHaveProperty('balance_date')
+})
+
+it('keeps the saved date when the balance is only spaces', () => {
+  const onSave = renderDialog(manual)
+
+  fireEvent.change(screen.getByLabelText(t('accounts.balance')), { target: { value: '   ' } })
+
+  expect(screen.getByLabelText('balance date')).toHaveValue('2026-08-01')
+  fireEvent.click(screen.getByRole('button', { name: t('common.save') }))
+  expect(onSave.mock.calls[0][0]).not.toHaveProperty('balance_date')
+  expect(onSave.mock.calls[0][0].balance).toBeUndefined()
 })

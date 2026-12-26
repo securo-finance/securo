@@ -1,16 +1,20 @@
 import csv
 import hashlib
 import io
+import posixpath
 import re
 import unicodedata
 import uuid
+from collections import deque
+from dataclasses import dataclass
+import zipfile
 from collections.abc import Awaitable, Callable, Collection
 from typing import Optional
 import warnings
 import xml.etree.ElementTree as ET
 from xml.parsers import expat
 from datetime import date, datetime, timedelta
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 from bs4 import XMLParsedAsHTMLWarning
 from ofxparse import OfxParser
@@ -23,7 +27,8 @@ from app.models.account import Account
 from app.models.bank_connection import BankConnection
 from app.models.category import Category
 from app.models.rule import Rule
-from app.models.transaction import Transaction
+from app.models.recurring_transaction import RecurringTransaction
+from app.models.transaction import Transaction, statement_rows_of, with_statement_row
 from app.models.user import User
 from pydantic import ValidationError
 
@@ -32,14 +37,23 @@ from app.schemas.transaction_category_line import (
     TransactionCategoryLineInput,
     TransactionCategoryLinesInput,
 )
-from app.services import category_line_service, reconciliation_service, recurring_match_service
+from app.services import (
+    asset_income_service,
+    category_line_service,
+    reconciliation_service,
+    recurring_detection_service,
+    recurring_match_service,
+)
+from app.services.connection_service import LOCAL_IMPORT_SOURCES
 from app.services.credit_card_service import apply_effective_date
 from app.services.category_service import get_assignable_category_ids
 from app.services.rule_engine import apply_rule_actions, evaluate_conditions, merge_notes
 from app.services.rule_service import (
     apply_rules_to_transaction,
+    carry_deferred_actions,
     load_workspace_rules,
     preview_rules_for_transaction,
+    settle_rows_by_rule,
 )
 from app.services.fx_rate_service import stamp_account_amount, stamp_primary_amount
 from app.services.payee_service import get_or_create_payee
@@ -58,15 +72,26 @@ _OFX_BALANCE_ROW_DESCRIPTIONS = (
 )
 
 
+def _drop_nul(text: str) -> str:
+    """Remove U+0000 from a statement's text.
+
+    A stray NUL byte in a bank export is noise, never data, and Postgres
+    refuses it in text: left in, the preview showed it and the import of the
+    whole file was refused (#1135).
+    """
+    return text.replace("\x00", "")
+
+
 def _decode_ofx_bytes(content: bytes) -> tuple[str, str]:
     """Decode OFX content to text, trying UTF-8 then falling back to Latin-1.
 
     Returns (text, encoding) so callers can re-encode consistently later.
     """
     try:
-        return content.decode("utf-8"), "utf-8"
+        text, encoding = content.decode("utf-8"), "utf-8"
     except UnicodeDecodeError:
-        return content.decode("latin-1"), "latin-1"
+        text, encoding = content.decode("latin-1"), "latin-1"
+    return _drop_nul(text), encoding
 
 
 def _patch_empty_fitids(text: str) -> str:
@@ -151,13 +176,17 @@ def _normalize_ofx_encoding(text: str, encoding: str) -> str:
     if not raw_match:
         return text
 
-    raw_value = raw_match.group(2).strip().upper().replace("-", "").replace(" ", "")
+    raw_value = raw_match.group(2).strip()
 
     # Only the three exact values that ofxparse 0.21 handles are left alone.
+    # It strips the value and compares it as is, case and hyphen included, so
+    # "UTF - 8", "UTF8" and "utf-8" crash it like any other unknown value.
     # Everything else — including valid IANA names like ISO-8859-1 — must be
     # rewritten so ofxparse doesn't crash on the UnboundLocalError.
-    if raw_value in ("USASCII", "UNICODE", "UTF8"):
+    if raw_value in ("USASCII", "UNICODE", "UTF-8"):
         return text
+
+    raw_value = raw_value.upper().replace("-", "").replace(" ", "")
 
     # Unknown or unsupported encoding — rewrite to match the actual byte
     # encoding so ofxparse decodes consistently.
@@ -260,6 +289,50 @@ def is_document_file(filename: str, content: bytes) -> bool:
     )
 
 
+#: How a Brazilian statement memo names a transfer before its counterparty
+#: ("Transferência recebida pelo Pix - <name> - <document> - <bank>"), folded.
+_MEMO_TRANSFER_KINDS = frozenset(
+    {
+        "transferencia recebida",
+        "transferencia enviada",
+        "transferencia recebida pelo pix",
+        "transferencia enviada pelo pix",
+    }
+)
+#: A CPF, masked or not ("•••.444.777-••", "***.444.777-**", "111.444.777-35"),
+#: or a CNPJ ("11.222.333/0001-81"), in ASCII digits.
+_MEMO_DOCUMENT = re.compile(
+    r"^(?:[0-9•*xX]{3}\.[0-9]{3}\.[0-9]{3}-[0-9•*xX]{2}"
+    r"|[0-9]{2}\.[0-9]{3}\.[0-9]{3}/[0-9]{4}-[0-9]{2})$"
+)
+
+
+def _fold(text: str) -> str:
+    decomposed = unicodedata.normalize("NFKD", text)
+    return " ".join(
+        "".join(c for c in decomposed if not unicodedata.combining(c)).casefold().split()
+    )
+
+
+def _memo_counterparty(memo: str | None) -> Optional[str]:
+    """The counterparty a transfer memo names, or None.
+
+    Nubank, and banks with its layout, send no <NAME> on a Pix and write
+    "<kind> - <name> - <document> - <bank, branch and account>" in the memo.
+    Only that exact shape is read: a known transfer kind first, a CPF or CNPJ
+    third and the bank after it, so a name is never guessed out of free text.
+    """
+    if not memo:
+        return None
+    parts = [part.strip() for part in memo.split(" - ")]
+    if len(parts) < 4 or not parts[3] or _fold(parts[0]) not in _MEMO_TRANSFER_KINDS:
+        return None
+    name, document = parts[1], parts[2]
+    if not name or _MEMO_DOCUMENT.match(name) or not _MEMO_DOCUMENT.match(document):
+        return None
+    return name
+
+
 def parse_ofx(content: bytes) -> list[TransactionImport]:
     """Parse OFX file content and return transactions."""
     content = _preprocess_ofx(content)
@@ -286,7 +359,9 @@ def parse_ofx(content: bytes) -> list[TransactionImport]:
 
     for account in ofx.accounts:
         for txn in account.statement.transactions:
-            raw_payee = getattr(txn, 'payee', None) or None
+            # Without a <NAME>, a transfer memo may still name the counterparty;
+            # as the payee it lets a synced copy of the row be recognised.
+            raw_payee = getattr(txn, 'payee', None) or _memo_counterparty(txn.memo)
             description = txn.memo or txn.payee or "Unknown"
             if _is_balance_summary_row(description):
                 continue
@@ -314,6 +389,7 @@ _QIF_FALLBACK_DATE_FORMATS = [
     '%m/%d/%Y', '%d/%m/%Y', '%Y-%m-%d',
     "%m/%d'%Y", "%m/%d'%y",
     '%m/%d/%y', '%d/%m/%y',
+    '%b %d, %Y', '%B %d, %Y', '%b %d, %y', '%b %d %Y',
 ]
 # Quicken pads a one-digit year with a space: 3/ 1' 8 is 2008-03-01
 _QIF_SPACE_PADDED_YEAR = re.compile(r"'\s+(\d)$")
@@ -667,9 +743,35 @@ def parse_camt(content: bytes) -> tuple[list[TransactionImport], list[FailedRow]
 
 DATE_FORMAT_MAP = {
     'DD/MM/YYYY': '%d/%m/%Y',
+    'DD/MM/YY': '%d/%m/%y',
     'MM/DD/YYYY': '%m/%d/%Y',
+    'MM/DD/YY': '%m/%d/%y',
+    'M/DD/YYYY': '%m/%d/%Y',
+    'M/D/YYYY': '%m/%d/%Y',
+    'M/DD/YY': '%m/%d/%y',
+    'M/D/YY': '%m/%d/%y',
+    'MMM DD, YYYY': '%b %d, %Y',
+    'MMM D, YYYY': '%b %d, %Y',
+    'MMMM DD, YYYY': '%B %d, %Y',
+    'MMMM D, YYYY': '%B %d, %Y',
+    'MMM DD, YY': '%b %d, %y',
     'YYYY-MM-DD': '%Y-%m-%d',
 }
+
+_TRAILING_TIME_RE = re.compile(
+    r"[ T]\d{1,2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:\s*(?:AM|PM))?(?:\s*(?:[Zz]|UTC|GMT|[+-]\d{2}:?\d{2}))?$",
+    re.IGNORECASE,
+)
+
+
+def _normalize_date_input(date_str: str) -> str:
+    """Normalize whitespace, optional trailing time, and month abbrev punctuation."""
+    s = re.sub(r"\s+", " ", date_str.strip())
+    s = _TRAILING_TIME_RE.sub("", s).strip()
+    # Normalize "Sep. 5, 2026" / "Sept 5, 2026" / "Sept. 5, 2026" -> "Sep 5, 2026"
+    s = re.sub(r"^([A-Za-z]{3,4})\.\s+", r"\1 ", s)
+    s = re.sub(r"^Sept\b", "Sep", s, flags=re.IGNORECASE)
+    return s
 
 # Securo fields a CSV column can be mapped to. Used to validate the
 # user-supplied column_mapping and to drive the import-UI dropdowns.
@@ -696,20 +798,659 @@ def _decode_text(content: bytes) -> str:
     as in _normalize_ofx_encoding; Latin-1 maps them to C1 controls, which the
     amount parser strips, so a minus sign would be lost. cp1252 leaves 0x81,
     0x8D, 0x8F, 0x90 and 0x9D undefined, so Latin-1 is the last resort.
+    A NUL byte is dropped (see _drop_nul).
     """
     try:
-        return content.decode('utf-8-sig')
+        text = content.decode('utf-8-sig')
     except UnicodeDecodeError:
-        pass
-    try:
-        return content.decode('cp1252')
-    except UnicodeDecodeError:
-        return content.decode('latin-1')
+        try:
+            text = content.decode('cp1252')
+        except UnicodeDecodeError:
+            text = content.decode('latin-1')
+    return _drop_nul(text)
 
 
 def _decode_csv(content: bytes) -> str:
     """A CSV upload: see _decode_text."""
     return _decode_text(content)
+
+
+_XLSX_MAX_XML_BYTES = 50 * 1024 * 1024
+_XLSX_MAX_COLUMNS = 16_384  # Excel's maximum column count (XFD)
+_XLSX_MAX_CELLS = 5_000_000
+# Built-in formats that show a date. 18-21 and 45-47 show only a time (h:mm,
+# mm:ss, [h]:mm:ss), whose serial is a fraction of a day: read as a date it
+# would land on 1899-12-30, so those cells stay plain values.
+_XLSX_BUILTIN_DATE_IDS = set(range(14, 18)) | {22} | set(range(27, 37)) | set(range(50, 59))
+_XLSX_BUILTIN_TIME_IDS = set(range(18, 22)) | set(range(45, 48))
+_XLSX_QUOTED_OR_BRACKETED = re.compile(r'"[^"]*"|\[[^\]]*\]|\\.')
+_XLSX_CELL_REF = re.compile(r'^([A-Za-z]+)')
+_XLSX_OLE2_MAGIC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
+_XLSX_DATE_FORMAT_TOKEN = re.compile(r'(?:yy|dd|mm|[ymd]\s*[/.\-]\s*[ymd])')
+# Hours or seconds in the format text, once quoted text and brackets are gone.
+_XLSX_TIME_TOKEN = re.compile(r'[hs]')
+# Elapsed time ([h], [mm], [ss]) lives in brackets. It is turned into an "h"
+# before the other brackets go, so the ":mm" after "[h]" still reads as
+# minutes and "[mm]" never reads as a month.
+_XLSX_ELAPSED_TIME_TOKEN = re.compile(r'\[(?:h+|m+|s+)\]', re.IGNORECASE)
+# Excel refuses a number format longer than this; a longer code is no format
+# Excel wrote, and the regexes below are not run on it.
+_XLSX_MAX_FORMAT_CODE_LEN = 255
+_XLSX_FRACTIONAL_SECONDS = re.compile(r's\.0+')
+# "m" is minutes right after hours or right before seconds, a month anywhere else.
+_XLSX_AM_PM = re.compile(r'am/pm|a/p')
+_XLSX_MINUTES_AFTER_HOUR = re.compile(r'(h+[^a-z]*)m+')
+_XLSX_MINUTES_BEFORE_SECONDS = re.compile(r'm+([^a-z]*s)')
+# A serial this large is no time of day (27 years of elapsed hours); it stays as typed.
+_XLSX_MAX_TIME_SERIAL = 10_000
+
+
+def _xlsx_read_entry(zf: zipfile.ZipFile, name: str) -> bytes:
+    """Read an entry from an XLSX zip archive with an uncompressed size cap."""
+    info = zf.getinfo(name)
+    if info.file_size > _XLSX_MAX_XML_BYTES:
+        raise ValueError("XLSX entry exceeds maximum allowed size")
+    with zf.open(info, "r") as fh:
+        data = fh.read(_XLSX_MAX_XML_BYTES + 1)
+    if len(data) > _XLSX_MAX_XML_BYTES:
+        raise ValueError("XLSX entry exceeds maximum allowed size")
+    return data
+
+
+def _xlsx_col_index(ref: str) -> int:
+    """Convert an Excel cell reference (e.g. 'C5') to a 0-based column index."""
+    match = _XLSX_CELL_REF.match(ref)
+    if not match:
+        return 0
+    idx = 0
+    for ch in match.group(1).upper():
+        idx = idx * 26 + (ord(ch) - ord('A') + 1)
+    return idx - 1
+
+
+def _xlsx_format_kind(format_code: str) -> str | None:
+    """"date", "time" (a time with no year or day: hh:mm, [h]:mm:ss) or None."""
+    if len(format_code) > _XLSX_MAX_FORMAT_CODE_LEN:
+        return None
+    cleaned = _XLSX_QUOTED_OR_BRACKETED.sub("", _XLSX_ELAPSED_TIME_TOKEN.sub("h", format_code)).lower()
+    cleaned_no_subsec = _XLSX_FRACTIONAL_SECONDS.sub("s", cleaned)
+    if "0" in cleaned_no_subsec or "#" in cleaned_no_subsec:
+        return None
+    no_minutes = _XLSX_MINUTES_BEFORE_SECONDS.sub(
+        r"\1", _XLSX_MINUTES_AFTER_HOUR.sub(r"\1", _XLSX_AM_PM.sub("", cleaned_no_subsec))
+    )
+    time_only = not re.search(r'[ymd]', no_minutes) and bool(_XLSX_TIME_TOKEN.search(cleaned_no_subsec))
+    if time_only:
+        return "time"
+    return "date" if _XLSX_DATE_FORMAT_TOKEN.search(cleaned_no_subsec) else None
+
+
+def _xlsx_is_date_format(format_code: str) -> bool:
+    """Return True if a custom Excel number format code represents a date."""
+    return _xlsx_format_kind(format_code) == "date"
+
+
+def _xlsx_time_text(raw_num: str) -> str:
+    """A time-only cell's serial (a fraction of a day) as the time it shows.
+
+    "hh:mm", or "hh:mm:ss" when it has seconds; a serial of a day or more is
+    elapsed time, so the hours go past 24. Anything else stays as it is.
+    """
+    try:
+        serial = Decimal(raw_num)
+    except (InvalidOperation, ValueError):
+        return raw_num
+    if not serial.is_finite() or serial < 0 or serial >= _XLSX_MAX_TIME_SERIAL:
+        return raw_num
+    total = int((serial * 86400).to_integral_value(rounding=ROUND_HALF_UP))
+    hours, rest = divmod(total, 3600)
+    minutes, seconds = divmod(rest, 60)
+    if seconds:
+        return f"{hours:02d}:{minutes:02d}:{seconds:02d}"
+    return f"{hours:02d}:{minutes:02d}"
+
+
+def _xlsx_date_style_indices(
+    zf: zipfile.ZipFile, name_map: dict[str, str]
+) -> tuple[set[int], set[int]]:
+    """Return the cellXfs style indices that show a date, and those that show only a time."""
+    styles_name = name_map.get("xl/styles.xml")
+    if not styles_name:
+        return set(), set()
+    root = ET.fromstring(_xlsx_read_entry(zf, styles_name))
+    custom_date_ids: set[int] = set()
+    custom_time_ids: set[int] = set()
+    for nf in root.findall(".//{*}numFmts/{*}numFmt"):
+        nf_id = nf.attrib.get("numFmtId")
+        if not (nf_id and nf_id.isdigit()):
+            continue
+        kind = _xlsx_format_kind(nf.attrib.get("formatCode", ""))
+        if kind == "date":
+            custom_date_ids.add(int(nf_id))
+        elif kind == "time":
+            custom_time_ids.add(int(nf_id))
+
+    style_xf_num_ids: list[int | None] = []
+    for xf in root.findall(".//{*}cellStyleXfs/{*}xf"):
+        nf_id = xf.attrib.get("numFmtId")
+        style_xf_num_ids.append(int(nf_id) if nf_id and nf_id.isdigit() else None)
+
+    date_styles: set[int] = set()
+    time_styles: set[int] = set()
+    for idx, xf in enumerate(root.findall(".//{*}cellXfs/{*}xf")):
+        nf_id = xf.attrib.get("numFmtId")
+        num_id: int | None = int(nf_id) if nf_id and nf_id.isdigit() else None
+        if num_id is None:
+            xf_id = xf.attrib.get("xfId")
+            if xf_id and xf_id.isdigit() and int(xf_id) < len(style_xf_num_ids):
+                num_id = style_xf_num_ids[int(xf_id)]
+        if num_id is None:
+            continue
+        if num_id in _XLSX_BUILTIN_DATE_IDS or num_id in custom_date_ids:
+            date_styles.add(idx)
+        elif num_id in _XLSX_BUILTIN_TIME_IDS or num_id in custom_time_ids:
+            time_styles.add(idx)
+    return date_styles, time_styles
+
+
+# A high and low surrogate escape stand for one character; any other escape
+# stands for itself.
+# The marker is a lowercase "_x" (ST_Xstring); the hex digits take either case.
+_XLSX_ESCAPE = re.compile(
+    r'_x([Dd][89ABab][0-9A-Fa-f]{2})__x([Dd][C-Fc-f][0-9A-Fa-f]{2})_|_x([0-9A-Fa-f]{4})_'
+)
+
+
+def _xlsx_unescape(match: re.Match[str]) -> str:
+    high, low, code = match.groups()
+    if high:
+        return chr(0x10000 + ((int(high, 16) - 0xD800) << 10) + (int(low, 16) - 0xDC00))
+    point = int(code, 16)
+    if 0xD800 <= point <= 0xDFFF:
+        # A lone surrogate has no UTF-8 form: keep the escape as typed.
+        return match.group(0)
+    return chr(point)
+
+
+def _xlsx_text(raw: str) -> str:
+    """One `<t>` element's text with Excel's `_xHHHH_` escapes read back (ST_Xstring).
+
+    XML cannot hold most control characters, so Excel writes them as
+    `_xHHHH_`, and `_x005F_` stands for an underscore that starts a literal
+    "_xHHHH_". A U+0000 escape is dropped, as in the other formats. Each
+    `<t>` is its own value, so rich-text runs are read one by one and joined
+    after.
+    """
+    if "_x" not in raw:
+        return raw
+    return _drop_nul(_XLSX_ESCAPE.sub(_xlsx_unescape, raw))
+
+
+def _xlsx_rich_text(el: ET.Element) -> str:
+    """The text of a shared string (`<si>`) or an inline string (`<is>`).
+
+    Only its own `<t>` and the `<t>` of its `<r>` runs count; phonetic runs
+    (`<rPh>`) are reading hints, not part of the value.
+    """
+    parts: list[str] = []
+    for child in el:
+        tag = child.tag.rsplit("}", 1)[-1]
+        if tag == "t":
+            parts.append(_xlsx_text(child.text or ""))
+        elif tag == "r":
+            parts.extend(_xlsx_text(t_el.text or "") for t_el in child.findall("{*}t"))
+    return "".join(parts)
+
+
+def _xlsx_shared_strings(zf: zipfile.ZipFile, name_map: dict[str, str]) -> list[str]:
+    """Read shared strings from xl/sharedStrings.xml if present."""
+    ss_name = name_map.get("xl/sharedstrings.xml")
+    if not ss_name:
+        return []
+    root = ET.fromstring(_xlsx_read_entry(zf, ss_name))
+    strings: list[str] = []
+    for si in root.findall("{*}si"):
+        strings.append(_xlsx_rich_text(si))
+    return strings
+
+
+def _xlsx_normalize_target(target: str) -> str:
+    clean = target.replace("\\", "/").lstrip("/")
+    if not clean.lower().startswith("xl/"):
+        clean = posixpath.normpath(posixpath.join("xl", clean))
+    else:
+        clean = posixpath.normpath(clean)
+    return clean
+
+
+def _xlsx_candidate_sheets_and_epoch(
+    zf: zipfile.ZipFile, name_map: dict[str, str]
+) -> tuple[list[str], date]:
+    """Return ordered worksheet archive paths (visible first) and the workbook date epoch."""
+    epoch = date(1899, 12, 30)
+    visible_paths: list[str] = []
+    hidden_paths: list[str] = []
+
+    wb_name = name_map.get("xl/workbook.xml")
+    rels_name = name_map.get("xl/_rels/workbook.xml.rels")
+    rel_targets: dict[str, str] = {}
+    if rels_name:
+        rels = ET.fromstring(_xlsx_read_entry(zf, rels_name))
+        for rel in rels.findall("{*}Relationship"):
+            rel_id = rel.attrib.get("Id")
+            target = rel.attrib.get("Target")
+            if rel_id and target:
+                normalized = _xlsx_normalize_target(target)
+                actual = name_map.get(normalized.lower())
+                if actual:
+                    rel_targets[rel_id] = actual
+
+    if wb_name:
+        wb = ET.fromstring(_xlsx_read_entry(zf, wb_name))
+        wb_pr = wb.find(".//{*}workbookPr")
+        if wb_pr is not None and wb_pr.attrib.get("date1904") in ("1", "true", "True"):
+            epoch = date(1904, 1, 1)
+
+        for sheet_el in wb.findall(".//{*}sheets/{*}sheet"):
+            rel_id = next(
+                (v for k, v in sheet_el.attrib.items() if k.endswith("}id") or k == "r:id"),
+                None,
+            )
+            path = rel_targets.get(rel_id) if rel_id else None
+            if not path:
+                continue
+            state = (sheet_el.attrib.get("state") or "").lower()
+            if state in ("hidden", "veryhidden"):
+                hidden_paths.append(path)
+            else:
+                visible_paths.append(path)
+
+    seen = set(visible_paths) | set(hidden_paths)
+    fallback = sorted(
+        actual
+        for lower, actual in name_map.items()
+        if lower.startswith("xl/worksheets/") and lower.endswith(".xml") and actual not in seen
+    )
+    candidates = visible_paths + fallback + hidden_paths
+    if not candidates:
+        raise ValueError("No worksheet found in XLSX file")
+    return candidates, epoch
+
+
+def _xlsx_parse_sheet_rows(
+    sheet_xml: bytes,
+    shared_strings: list[str],
+    date_styles: set[int],
+    epoch: date,
+    time_styles: set[int],
+) -> list[list[str]]:
+    """Extract non-empty rows from a single worksheet XML payload."""
+    sheet_root = ET.fromstring(sheet_xml)
+    raw_rows: list[dict[int, str]] = []
+    min_col: int | None = None
+
+    for row_el in sheet_root.findall(".//{*}sheetData/{*}row"):
+        cells: dict[int, str] = {}
+        next_col = 0
+        for c_el in row_el.findall("{*}c"):
+            ref = c_el.attrib.get("r", "")
+            col_idx = _xlsx_col_index(ref) if ref else next_col
+            if col_idx < 0 or col_idx >= _XLSX_MAX_COLUMNS:
+                raise ValueError("XLSX cell coordinate exceeds maximum allowed column range")
+            next_col = col_idx + 1
+
+            cell_type = c_el.attrib.get("t", "")
+            style_attr = c_el.attrib.get("s", "")
+            style_idx = int(style_attr) if style_attr.isdigit() else -1
+
+            value = ""
+            if cell_type == "s":
+                v_el = c_el.find("{*}v")
+                if v_el is not None and v_el.text and v_el.text.strip().isdigit():
+                    s_idx = int(v_el.text.strip())
+                    if 0 <= s_idx < len(shared_strings):
+                        value = shared_strings[s_idx]
+            elif cell_type == "inlineStr":
+                is_el = c_el.find("{*}is")
+                if is_el is not None:
+                    value = _xlsx_rich_text(is_el)
+            elif cell_type == "b":
+                v_el = c_el.find("{*}v")
+                if v_el is not None and v_el.text is not None:
+                    value = "TRUE" if v_el.text.strip() == "1" else "FALSE"
+            elif cell_type == "e":
+                v_el = c_el.find("{*}v")
+                raw_err = (v_el.text or "").strip() if v_el is not None else ""
+                value = raw_err if raw_err.startswith("#") else f"#{raw_err or 'ERROR!'}"
+            elif cell_type in ("str", "d"):
+                v_el = c_el.find("{*}v")
+                if v_el is not None and v_el.text is not None:
+                    value = v_el.text
+            else:
+                v_el = c_el.find("{*}v")
+                if v_el is not None and v_el.text is not None:
+                    raw_num = v_el.text.strip()
+                    if style_idx in date_styles:
+                        try:
+                            serial = float(raw_num)
+                            value = (epoch + timedelta(days=int(serial))).isoformat()
+                        except (ValueError, OverflowError):
+                            value = raw_num
+                    elif style_idx in time_styles:
+                        value = _xlsx_time_text(raw_num)
+                    else:
+                        value = raw_num
+                else:
+                    is_el = c_el.find("{*}is")
+                    if is_el is not None:
+                        value = _xlsx_rich_text(is_el)
+
+            if value.strip():
+                cells[col_idx] = value
+                min_col = col_idx if min_col is None else min(min_col, col_idx)
+
+        if cells:
+            raw_rows.append(cells)
+
+    if not raw_rows or min_col is None:
+        return []
+
+    total_cells = sum(max(cells) - min_col + 1 for cells in raw_rows)
+    if total_cells > _XLSX_MAX_CELLS:
+        raise ValueError("XLSX worksheet exceeds maximum allowed cell count")
+
+    rows: list[list[str]] = []
+    for cells in raw_rows:
+        max_col = max(cells)
+        rows.append([cells.get(i, "") for i in range(min_col, max_col + 1)])
+    return rows
+
+
+_TABULAR_HEADER_GROUPS: tuple[frozenset[str], ...] = (
+    frozenset({"date", "data", "dt", "transaction_date", "transaction date", "posting date", "post date", "value date", "booking date", "data_transacao", "data da transacao", "data lancamento"}),
+    frozenset({"description", "descricao", "desc", "memo", "historico", "lancamento"}),
+    frozenset({"amount", "valor", "value", "quantia", "inflow", "outflow", "credit", "debit", "credito", "debito"}),
+    frozenset({"type", "tipo", "transaction type", "transaction_type"}),
+    frozenset({"category", "categoria"}),
+    frozenset({"currency", "moeda", "currency_code"}),
+    frozenset({"payee", "merchant", "beneficiary", "beneficiario", "pagador"}),
+    frozenset({"notes", "nota", "observacao"}),
+)
+
+
+def _header_match_score(row: list[str]) -> int:
+    folded_cells = {" ".join(_fold_header(cell).split()) for cell in row if cell.strip()}
+    return sum(1 for group in _TABULAR_HEADER_GROUPS if folded_cells & group)
+
+
+def _xlsx_trim_leading_banner_rows(rows: list[list[str]]) -> list[list[str]]:
+    """Skip bank-statement title/metadata rows above the tabular header row."""
+    if not rows:
+        return rows
+    scan_limit = min(len(rows), 25)
+    if _header_match_score(rows[0]) < 2:
+        for idx in range(1, scan_limit):
+            non_empty = sum(1 for c in rows[idx] if c.strip())
+            if non_empty >= 2 and _header_match_score(rows[idx]) >= 2:
+                return rows[idx:]
+        if sum(1 for c in rows[0] if c.strip()) == 1:
+            for idx in range(1, scan_limit):
+                if sum(1 for c in rows[idx] if c.strip()) >= 2:
+                    return rows[idx:]
+    return rows
+
+
+def _xlsx_extract_rows(content: bytes) -> list[list[str]]:
+    """Extract cleaned tabular rows from the first non-empty worksheet of an XLSX file."""
+    if content.startswith(_XLSX_OLE2_MAGIC):
+        raise ValueError(
+            "Legacy .xls or encrypted Excel files are not supported. "
+            "Save the file as an unencrypted .xlsx or .csv."
+        )
+    try:
+        zf_ctx = zipfile.ZipFile(io.BytesIO(content))
+    except zipfile.BadZipFile as exc:
+        raise ValueError("Invalid XLSX file") from exc
+
+    with zf_ctx as zf:
+        name_map = {name.lower(): name for name in zf.namelist()}
+        sheet_paths, epoch = _xlsx_candidate_sheets_and_epoch(zf, name_map)
+        shared_strings = _xlsx_shared_strings(zf, name_map)
+        date_styles, time_styles = _xlsx_date_style_indices(zf, name_map)
+
+        rows: list[list[str]] = []
+        for sheet_path in sheet_paths:
+            rows = _xlsx_parse_sheet_rows(
+                _xlsx_read_entry(zf, sheet_path),
+                shared_strings,
+                date_styles,
+                epoch,
+                time_styles,
+            )
+            if rows:
+                break
+
+    if not rows:
+        return []
+
+    rows = _xlsx_trim_leading_banner_rows(rows)
+    # Collapse multiline whitespace inside header cells (Excel wrapped headers).
+    rows[0] = [" ".join(cell.split()) for cell in rows[0]]
+    return rows
+
+
+def _rows_to_csv_bytes(rows: list[list[str]]) -> bytes:
+    if not rows:
+        return b""
+    buf = io.StringIO()
+    writer = csv.writer(buf, dialect=csv.excel)
+    writer.writerows(rows)
+    return buf.getvalue().encode("utf-8")
+
+
+def _xlsx_header_columns(rows: list[list[str]]) -> list[str]:
+    if not rows:
+        return []
+    return [cell.strip() for cell in rows[0] if cell and cell.strip()]
+
+
+def xlsx_to_csv_bytes(content: bytes) -> bytes:
+    """Extract the first non-empty worksheet of an XLSX file into UTF-8 CSV bytes."""
+    return _rows_to_csv_bytes(_xlsx_extract_rows(content))
+
+
+def detect_xlsx_columns(content: bytes) -> list[str]:
+    """Return the header column names from the first non-empty worksheet of an XLSX file."""
+    return _xlsx_header_columns(_xlsx_extract_rows(content))
+
+
+def parse_xlsx(
+    content: bytes,
+    date_format: str | None = None,
+    flip_amount: bool = False,
+    inflow_column: str | None = None,
+    outflow_column: str | None = None,
+    column_mapping: dict[str, str] | None = None,
+) -> tuple[list[TransactionImport], list[FailedRow]]:
+    """Parse an XLSX file's first non-empty worksheet and return transactions."""
+    csv_bytes = xlsx_to_csv_bytes(content)
+    return parse_csv(
+        csv_bytes,
+        date_format=date_format,
+        flip_amount=flip_amount,
+        inflow_column=inflow_column,
+        outflow_column=outflow_column,
+        column_mapping=column_mapping,
+        _dialect=csv.excel,
+        _allow_iso_dates=True,
+    )
+
+
+@dataclass(slots=True)
+class ParsedImportFile:
+    """Result of detecting and parsing an uploaded statement file for preview."""
+
+    transactions: list[TransactionImport]
+    failed_rows: list[FailedRow]
+    detected_format: str
+    csv_columns: list[str]
+    parse_error: str | None = None
+
+
+def _parse_tabular_file(
+    content: bytes,
+    *,
+    is_xlsx: bool,
+    date_format: str | None = None,
+    flip_amount: bool = False,
+    inflow_column: str | None = None,
+    outflow_column: str | None = None,
+    column_mapping: dict[str, str] | None = None,
+) -> ParsedImportFile:
+    """Parse CSV or XLSX once, returning both transactions and header columns."""
+    fmt = "xlsx" if is_xlsx else "csv"
+    if is_xlsx:
+        rows = _xlsx_extract_rows(content)
+        columns = _xlsx_header_columns(rows)
+        csv_bytes = _rows_to_csv_bytes(rows)
+        dialect: type[csv.Dialect] | None = csv.excel
+    else:
+        csv_bytes = content
+        dialect = None
+        try:
+            columns = detect_csv_columns(content)
+        except Exception:
+            columns = []
+
+    try:
+        txns, failed = parse_csv(
+            csv_bytes,
+            date_format=date_format,
+            flip_amount=flip_amount,
+            inflow_column=inflow_column,
+            outflow_column=outflow_column,
+            column_mapping=column_mapping,
+            _dialect=dialect,
+            _allow_iso_dates=is_xlsx,
+        )
+        return ParsedImportFile(
+            transactions=txns,
+            failed_rows=failed,
+            detected_format=fmt,
+            csv_columns=columns,
+        )
+    except ValueError as tabular_err:
+        # The file's columns couldn't be auto-mapped. As long as we can
+        # still read its headers, return a soft failure so the UI can
+        # show the column-mapping dropdowns instead of a hard error.
+        if not columns:
+            raise
+        return ParsedImportFile(
+            transactions=[],
+            failed_rows=[],
+            detected_format=fmt,
+            csv_columns=columns,
+            parse_error=str(tabular_err),
+        )
+
+
+def parse_import_file(
+    content: bytes,
+    filename: str = "",
+    *,
+    date_format: str | None = None,
+    flip_amount: bool = False,
+    inflow_column: str | None = None,
+    outflow_column: str | None = None,
+    column_mapping: dict[str, str] | None = None,
+) -> ParsedImportFile:
+    """Detect format (by extension or content) and parse an uploaded statement file."""
+    lower = filename.lower()
+    if lower.endswith(".ofx") or lower.endswith(".qfx"):
+        return ParsedImportFile(
+            transactions=parse_ofx(content),
+            failed_rows=[],
+            detected_format="ofx",
+            csv_columns=[],
+        )
+    if lower.endswith(".qif"):
+        txns, failed = parse_qif(content, date_format=date_format)
+        return ParsedImportFile(
+            transactions=txns,
+            failed_rows=failed,
+            detected_format="qif",
+            csv_columns=[],
+        )
+    if lower.endswith(".xml") or lower.endswith(".camt"):
+        txns, failed = parse_camt(content)
+        return ParsedImportFile(
+            transactions=txns,
+            failed_rows=failed,
+            detected_format="camt",
+            csv_columns=[],
+        )
+    if lower.endswith(".csv") or lower.endswith(".xlsx") or lower.endswith(".xls"):
+        return _parse_tabular_file(
+            content,
+            is_xlsx=not lower.endswith(".csv"),
+            date_format=date_format,
+            flip_amount=flip_amount,
+            inflow_column=inflow_column,
+            outflow_column=outflow_column,
+            column_mapping=column_mapping,
+        )
+
+    # Unknown extension: detect by content
+    if content[:2] == b"PK" or content.startswith(_XLSX_OLE2_MAGIC):
+        return _parse_tabular_file(
+            content,
+            is_xlsx=True,
+            date_format=date_format,
+            flip_amount=flip_amount,
+            inflow_column=inflow_column,
+            outflow_column=outflow_column,
+            column_mapping=column_mapping,
+        )
+    try:
+        return ParsedImportFile(
+            transactions=parse_ofx(content),
+            failed_rows=[],
+            detected_format="ofx",
+            csv_columns=[],
+        )
+    except Exception:
+        pass
+    try:
+        txns, failed = parse_qif(content, date_format=date_format)
+        return ParsedImportFile(
+            transactions=txns,
+            failed_rows=failed,
+            detected_format="qif",
+            csv_columns=[],
+        )
+    except Exception:
+        pass
+    try:
+        txns, failed = parse_camt(content)
+        return ParsedImportFile(
+            transactions=txns,
+            failed_rows=failed,
+            detected_format="camt",
+            csv_columns=[],
+        )
+    except Exception:
+        pass
+    txns, failed = parse_csv(content)
+    try:
+        columns = detect_csv_columns(content)
+    except Exception:
+        columns = []
+    return ParsedImportFile(
+        transactions=txns,
+        failed_rows=failed,
+        detected_format="csv",
+        csv_columns=columns,
+    )
 
 
 def detect_csv_columns(content: bytes) -> list[str]:
@@ -730,6 +1471,43 @@ def _fold_header(name: str) -> str:
     return "".join(ch for ch in decomposed if not unicodedata.combining(ch)).lower()
 
 
+# Words for money in and money out that a type column may hold besides the plain
+# "credit" and "debit". A cell has to be one of them whole, compared through
+# _fold. The broker lists in asset_import_service do not fit: "c" is a buy there.
+# Words for how money moved ("Pix", "Pagamento", "Débito automático") are left
+# out on purpose: they say nothing about the direction.
+_CREDIT_WORDS = frozenset({
+    "credito",  # pt, es
+    "credit",   # fr "Crédit"
+    "receita",  # pt "income"
+    "entrada",  # pt, es "money in"
+    "income",
+    "ingreso",  # es "income"
+    "cr", "c",  # abbreviations; "CR" after an amount is read the same way
+})
+_DEBIT_WORDS = frozenset({
+    "debito",   # pt, es
+    "debit",    # fr "Débit"
+    "despesa",  # pt "expense"
+    "saida",    # pt "Saída", "money out"
+    "expense",
+    "gasto",    # pt, es "spending"
+    "egreso",   # es "money out"
+    "dr", "d",  # abbreviations; "DR" after an amount is read the same way
+})
+
+
+def _has_negative_amount(cells, decimal_separator: str | None) -> bool:
+    """Whether any readable amount cell of a column is below zero."""
+    for cell in cells:
+        try:
+            if Decimal(normalize_amount(cell, decimal_separator)) < 0:
+                return True
+        except Exception:
+            continue  # Not a number: the row loop reports it.
+    return False
+
+
 def parse_csv(
     content: bytes,
     date_format: str | None = None,
@@ -737,6 +1515,8 @@ def parse_csv(
     inflow_column: str | None = None,
     outflow_column: str | None = None,
     column_mapping: dict[str, str] | None = None,
+    _dialect: type[csv.Dialect] | csv.Dialect | None = None,
+    _allow_iso_dates: bool = False,
     ) -> tuple[list[TransactionImport], list[FailedRow]]:
     """Parse CSV file content and return transactions.
 
@@ -752,14 +1532,18 @@ def parse_csv(
       present here overrides auto-detection; unmapped fields still auto-detect.
     """
     text = _decode_csv(content)
-    dialect = _sniff_csv_dialect(text)
+    dialect = _dialect or _sniff_csv_dialect(text)
     reader = csv.DictReader(io.StringIO(text), dialect=dialect)
 
     # Normalize field names
     fieldnames = [f.lower().strip() if f is not None else "" for f in (reader.fieldnames or [])]
 
     # Map common column names
-    date_cols = ['date', 'data', 'dt', 'transaction_date', 'data_transacao']
+    date_cols = [
+        'date', 'data', 'dt', 'transaction_date', 'transaction date',
+        'posting date', 'post date', 'value date', 'booking date',
+        'data_transacao', 'data da transacao', 'data lancamento',
+    ]
     desc_cols = ['description', 'descricao', 'desc', 'memo', 'historico', 'lancamento']
     amount_cols = ['amount', 'valor', 'value', 'quantia']
     type_cols = ['type', 'tipo', 'transaction type', 'transaction_type']
@@ -839,7 +1623,7 @@ def parse_csv(
 
     if not date_col or not desc_col:
         raise ValueError(
-            f"Could not detect CSV columns. Found: {', '.join(fieldnames)}. "
+            f"Could not detect the date and description columns. Found: {', '.join(fieldnames)}. "
             f"Expected columns like: date, description, amount (or Portuguese equivalents: data, descricao, valor)"
         )
     if not use_split and not amount_col:
@@ -851,8 +1635,14 @@ def parse_csv(
     # Determine date formats to try
     if date_format and date_format in DATE_FORMAT_MAP:
         date_formats = [DATE_FORMAT_MAP[date_format]]
+        if _allow_iso_dates and '%Y-%m-%d' not in date_formats:
+            date_formats.append('%Y-%m-%d')
     else:
-        date_formats = ['%Y-%m-%d', '%d/%m/%Y', '%d-%m-%Y', '%m/%d/%Y', '%d.%m.%Y']
+        date_formats = [
+            '%Y-%m-%d', '%Y/%m/%d', '%d/%m/%Y', '%d/%m/%y', '%d-%m-%Y',
+            '%m/%d/%Y', '%m/%d/%y', '%d.%m.%Y',
+            '%b %d, %Y', '%B %d, %Y', '%b %d, %y', '%b %d %Y',
+        ]
         # Pick the slash order once per file, as for QIF: trying each row on
         # its own reads MM/DD dates with a day <= 12 as DD/MM.
         saw_day_first, saw_month_first = _slash_date_order(
@@ -862,7 +1652,11 @@ def parse_csv(
             if k is not None and v is not None and k.lower().strip() == date_col
         )
         if saw_month_first and not saw_day_first:
-            date_formats = ['%Y-%m-%d', '%m/%d/%Y', '%d-%m-%Y', '%d/%m/%Y', '%d.%m.%Y']
+            date_formats = [
+                '%Y-%m-%d', '%Y/%m/%d', '%m/%d/%Y', '%m/%d/%y', '%d-%m-%Y',
+                '%d/%m/%Y', '%d/%m/%y', '%d.%m.%Y',
+                '%b %d, %Y', '%B %d, %Y', '%b %d, %y', '%b %d %Y',
+            ]
 
     # Decide the decimal separator once per file from every amount cell, so
     # "25,000" next to "1,500.50" reads as twenty-five thousand rather than
@@ -873,6 +1667,19 @@ def parse_csv(
         for r in csv.DictReader(io.StringIO(text), dialect=dialect)
         for k, v in r.items()
         if k is not None and k.lower().strip() in amount_fields
+    )
+
+    # "Crédito" and "Débito" can also name how a purchase was paid. When the
+    # amounts carry signs, or the user asked to negate them, the sign is the
+    # direction, so _CREDIT_WORDS and _DEBIT_WORDS are only read without either.
+    read_type_words = bool(type_col) and not flip_amount and not _has_negative_amount(
+        (
+            v
+            for r in csv.DictReader(io.StringIO(text), dialect=dialect)
+            for k, v in r.items()
+            if k is not None and k.lower().strip() == amount_col
+        ),
+        decimal_separator,
     )
 
     transactions = []
@@ -892,16 +1699,25 @@ def parse_csv(
         }
 
         # Parse date. Bank exports like Revolut's add a time ("2024-01-16 09:12:40"),
-        # which the date-only formats would reject.
+        # which _normalize_date_input strips without breaking space-separated month names
+        # like "Dec 05, 2026". If that normalized value still doesn't parse (e.g.
+        # "2024-01-16 Tue" or "2024-01-16 09:12:40 CET"), fall back to the first token.
         date_str = row[date_col].strip()
-        date_part = re.split(r"[ T]", date_str, maxsplit=1)[0]
+        date_part = _normalize_date_input(date_str)
+        candidates = [date_part]
+        first_token = re.split(r"[ T]", date_str, maxsplit=1)[0]
+        if first_token and first_token != date_part:
+            candidates.append(first_token)
         txn_date = None
-        for fmt in date_formats:
-            try:
-                txn_date = datetime.strptime(date_part, fmt).date()
+        for candidate in candidates:
+            for fmt in date_formats:
+                try:
+                    txn_date = datetime.strptime(candidate, fmt).date()
+                    break
+                except ValueError:
+                    continue
+            if txn_date:
                 break
-            except ValueError:
-                continue
 
         if not txn_date:
             failed_rows.append(FailedRow(line_number=reader.line_num, description=row.get(desc_col, "").strip(), raw_value=date_str, error_reason="invalid_date"))
@@ -968,6 +1784,10 @@ def parse_csv(
             raw_type = row.get(type_col, '').strip().lower() if type_col else ''
             if raw_type in ('credit', 'debit'):
                 txn_type = raw_type
+            elif read_type_words and _fold(raw_type) in _CREDIT_WORDS:
+                txn_type = "credit"
+            elif read_type_words and _fold(raw_type) in _DEBIT_WORDS:
+                txn_type = "debit"
             else:
                 txn_type = "credit" if amount > 0 else "debit"
             amount = abs(amount)
@@ -1104,6 +1924,7 @@ async def enrich_with_category_suggestions(
     categories = category_result.scalars().all()
     assignable_categories = await get_assignable_category_ids(session, workspace_id)
     category_name_map = {str(c.id): c.name for c in categories}
+    category_group_map = {c.id: c.group_id for c in categories}
     category_name_to_id = {
         c.name.strip().lower(): c.id
         for c in categories
@@ -1117,6 +1938,15 @@ async def enrich_with_category_suggestions(
         if txn.category_lines:
             # A split from an export keeps its own categories.
             continue
+        csv_cat_id = (
+            category_name_to_id.get(txn.category_name.strip().lower())
+            if txn.category_name
+            else None
+        )
+        # Seed the proxy with the file's own category so category and
+        # category-group conditions see it (e.g. "category is not Rent"
+        # skips a row the CSV already labels Rent), while keeping
+        # `category_set=False` so a matching `set_category` rule still wins.
         proxy: Transaction = Transaction(
             description=txn.description,
             amount=txn.amount,
@@ -1126,14 +1956,19 @@ async def enrich_with_category_suggestions(
             account_id=None,
             payee_id=None,
             notes=None,
-            category_id=None,
+            category_id=csv_cat_id,
         )
         category_set = False
 
         for rule in rules:
             conditions = rule.conditions or []
             actions = rule.actions or []
-            if evaluate_conditions(rule.conditions_op, conditions, proxy):
+            if evaluate_conditions(
+                rule.conditions_op,
+                conditions,
+                proxy,
+                category_group_map=category_group_map,
+            ):
                 category_set = apply_rule_actions(
                     actions,
                     proxy,
@@ -1141,12 +1976,6 @@ async def enrich_with_category_suggestions(
                     assignable_category_ids=assignable_categories,
                 )
 
-        # If rules did not set a category, apply the CSV category if found
-        if not category_set and txn.category_name:
-            csv_cat_id = category_name_to_id.get(txn.category_name.strip().lower())
-            if csv_cat_id:
-                proxy.category_id = csv_cat_id
-                category_set = True
         if proxy.category_id:
             txn.suggested_category_id = proxy.category_id
             txn.suggested_category_name = category_name_map.get(str(proxy.category_id))
@@ -1156,7 +1985,7 @@ async def enrich_with_category_suggestions(
 
 def _cents(value: Decimal) -> Decimal:
     """A conversion as `Numeric(15, 2)` stores it, rounded before it is bounded:
-    9999999999999.9918 fits as 9999999999999.99 (issue #422)."""
+    9999999999999.9918 fits as 9999999999999.99 (issue #1795)."""
     return as_stored_amount(value)
 
 
@@ -1203,17 +2032,103 @@ async def _ensure_categories_in_workspace(
 # A row a connection already brought in is a duplicate of a file row a few
 # days apart (`find_unique_transaction_match` and its default tolerance).
 _SYNCED_SOURCES = frozenset({"sync"})
+
+
+def _records_statement_row(
+    recorded: dict,
+    txn_data: TransactionImport,
+    utc_dated_import_ids: Collection[uuid.UUID],
+    *,
+    exact: bool = False,
+) -> bool:
+    """Whether a statement row a stored row records (STATEMENT_ROWS_KEY) is
+    this file row: its FITID, text and counterparty (when both name one, in
+    any letter case; `exact`, also when one names no one), on its date, or a
+    day off for a row a UTC-dated import stored."""
+    if not txn_data.external_id or (recorded.get("external_id"), recorded.get("description")) != (
+        txn_data.external_id,
+        txn_data.description,
+    ):
+        return False
+    payees = (str(recorded.get("payee") or "").casefold(), (txn_data.payee_raw or "").casefold())
+    if payees[0] != payees[1] and (exact or all(payees)):
+        return False
+    try:
+        on = date.fromisoformat(str(recorded.get("date")))
+    except ValueError:
+        return False
+    return on == txn_data.date or (
+        recorded.get("import_id") in {str(i) for i in utc_dated_import_ids}
+        and abs((on - txn_data.date).days) <= 1
+    )
+
+def _fitid_identity(
+    row: Transaction, txn_data: TransactionImport, utc_dated_import_ids: Collection[uuid.UUID]
+) -> Optional[bool]:
+    """Whether a stored row is a file row's by its FITID: True when they name
+    the same counterparty, False when one side names none, None when it is
+    not. Ownership and lookup both ask this, so they never disagree.
+
+    A row that records the statement rows it stands for is matched by those
+    records. A row still carrying the FITID it was imported with (a placeholder
+    an import upgraded among them) is matched by it, with the counterparty
+    its records name when it kept another payee. A synced row's or an adopted
+    row's id is the provider's, not a FITID.
+    """
+    if (
+        not txn_data.external_id
+        or row.type != txn_data.type
+        or _cents(row.amount) != _cents(txn_data.amount)
+    ):
+        return None
+    recorded = statement_rows_of(row.raw_data)
+    identity: Optional[bool] = None
+    for r in recorded:
+        if _records_statement_row(r, txn_data, utc_dated_import_ids, exact=True):
+            return True
+        if identity is None and _records_statement_row(r, txn_data, utc_dated_import_ids):
+            identity = False
+    if identity is not None:
+        return identity
+    if (
+        row.external_id != txn_data.external_id
+        or row.source in _SYNCED_SOURCES and recorded
+        or row.source in LOCAL_IMPORT_SOURCES and row.import_id is None
+    ):
+        return None
+    if not (
+        row.date == txn_data.date
+        or (row.import_id in utc_dated_import_ids and abs((row.date - txn_data.date).days) <= 1)
+    ):
+        return None
+    named = {
+        str(r.get("payee")).casefold()
+        for r in recorded
+        if r.get("external_id") == txn_data.external_id and r.get("payee")
+    } or ({row.payee.casefold()} if row.payee else set())
+    payee = (txn_data.payee_raw or "").casefold()
+    if payee and payee in named:
+        return True
+    if not named and not payee:
+        # Nothing names either side: a record of this FITID under another
+        # memo is another entry, which the record already stands for.
+        if any(r.get("external_id") == txn_data.external_id for r in recorded):
+            return None
+        return True
+    if not named or not payee:
+        return False
+    return None
+
+
 _MATCH_REACH_DAYS = 3
 
 
 class _StatementRows:
-    """The account's rows around the file's dates, and the rows this import adds.
+    """The account's rows around the file's dates.
 
     Duplicate detection asks, for every file row, whether the account
-    already holds it, a row this same file added included. Loaded once and
-    kept up to date as rows land, the rows answer that in memory, on the
-    terms the per-row query used. They are the session's own objects, so a
-    placeholder an earlier row upgraded is seen as it now is.
+    already holds it. Loaded once, before any row lands, the rows answer
+    that in memory, on the terms the per-row query used.
     """
 
     def __init__(self, rows: list[Transaction]):
@@ -1235,14 +2150,13 @@ class _StatementRows:
         )
         return cls(list(result.scalars().all()))
 
-    def add(self, transaction: Transaction) -> None:
-        self.rows.append(transaction)
-
     def duplicate_of(
         self,
         txn_data: TransactionImport,
         utc_dated_import_ids: Collection[uuid.UUID],
         matched_existing_ids: Collection[uuid.UUID],
+        owned_by_file: Collection[uuid.UUID] = (),
+        exact_owners: Collection[uuid.UUID] = (),
     ) -> Optional[Transaction]:
         """The first row the file row repeats, or None.
 
@@ -1265,24 +2179,49 @@ class _StatementRows:
         the query rounded the file's amount to the column's scale, and a row
         this import added matches as it will be written.
         """
+        # A stored row that records the statement rows it stands for (a row a
+        # sync adopted from an import, a synced row a statement row was
+        # skipped against) is that FITID's row on the same day and text, and
+        # no other FITID's. A row a sync adopted before that was recorded has
+        # lost its FITID: it is recognised by its fields, and only when no
+        # row has the FITID itself, since it may be another entry's.
+        statement_key = txn_data.external_id or None
+        # A match where one side names no counterparty (a row imported before
+        # names were read, a record of an unnamed row) is taken only when no
+        # row matches with the same counterparty, stands for one entry, and is
+        # never a row some file row matches with its own counterparty.
+        def lenient_free(row: Transaction) -> bool:
+            return row.id not in matched_existing_ids and row.id not in exact_owners
+
+        lenient_match: Optional[Transaction] = None
+        adopted_match: Optional[Transaction] = None
         for row in self.rows:
             if row.type != txn_data.type or _cents(row.amount) != _cents(txn_data.amount):
                 continue
-            if txn_data.external_id:
-                if row.external_id != txn_data.external_id:
-                    continue
-                if row.date == txn_data.date or (
-                    row.import_id in utc_dated_import_ids
-                    and abs((row.date - txn_data.date).days) <= 1
-                ):
-                    return row
-            elif (
+            fields_match = (
                 row.date == txn_data.date
                 and row.id not in matched_existing_ids
                 and txn_data.description in (row.description, row.original_description)
-            ):
+            )
+            if statement_key:
+                if (
+                    row.source in LOCAL_IMPORT_SOURCES
+                    and row.import_id is None
+                    and not statement_rows_of(row.raw_data)
+                ):
+                    if adopted_match is None and fields_match:
+                        adopted_match = row
+                    continue
+                identity = _fitid_identity(row, txn_data, utc_dated_import_ids)
+                if identity:
+                    return row
+                if identity is False and lenient_match is None and lenient_free(row):
+                    lenient_match = row
+            elif fields_match and row.id not in owned_by_file:
+                # A row recording a statement row this file lists is that
+                # row's; recording another, it is any format's match.
                 return row
-        return None
+        return lenient_match or adopted_match
 
 
 async def import_transactions(
@@ -1371,10 +2310,11 @@ async def import_transactions(
 
     imported = 0
     landed: list[Transaction] = []
+    # Recurring placeholders a row of the file filled, shared with the new rows.
+    upgraded: list[Transaction] = []
     skipped = 0
-    matched_existing_ids: set[uuid.UUID] = set()
     effective_format = (detected_format or source or "").lower()
-    should_detect_duplicates = detect_duplicates if effective_format == "csv" else True
+    should_detect_duplicates = detect_duplicates if effective_format in ("csv", "xlsx") else True
     # Imports parsed before OFX offsets were dropped: only their rows may sit
     # one day off the bank's date (see the FITID lookup below).
     utc_dated_import_ids: list[uuid.UUID] = []
@@ -1416,38 +2356,240 @@ async def import_transactions(
     importing_user = await session.get(User, user_id)  # noqa: F841
     payee_ids: dict[str, uuid.UUID] = {}
 
-    for txn_data in included:
-        # Resolve currency: CSV value > account currency
-        txn_currency = txn_data.currency or account_currency
+    # What each file row is, decided for the whole file before any row lands,
+    # so that no row's outcome depends on what an earlier row did on its way
+    # in (a copy it took, a placeholder it upgraded). Every skipped row maps
+    # to the row it repeats; the loop below only carries the decisions out.
+    #
+    # 1. Rows the account already holds: `duplicate_of` against the stored
+    #    rows, in file order, a row matched by its fields matched once.
+    # 2. Repeats within the file. A row with a FITID repeats an earlier one
+    #    with the same FITID, date, type, amount and counterparty (some banks
+    #    reuse a FITID for entries of one day to different people). A row without one repeats, by its fields, an earlier file row
+    #    with a FITID the account does not hold, each such row repeated once;
+    #    identical rows without a FITID are distinct entries.
+    # 3. Synced rows the rest repeat, paired as many as can be, nearest day
+    #    first: matched row by row, the first row reached took any synced row
+    #    in reach, so with one counterparty and amount on nearby days it could
+    #    take another day's copy and leave that day's row to land twice. A
+    #    synced row recording a statement row this file lists is that row's
+    #    (step 1 gives it to that row, and no row without a FITID takes it by
+    #    its fields first); one recording any other FITID is no FITID row's.
+    # 4. Anything left lands.
+    skip_against: dict[int, Transaction] = {}
+    in_file_repeat: set[int] = set()
+    recorded_by: dict[int, Transaction] = {}
+    if should_detect_duplicates:
+        by_fitid: dict[str, list[TransactionImport]] = {}
+        for txn_data in included:
+            if txn_data.external_id:
+                by_fitid.setdefault(txn_data.external_id, []).append(txn_data)
+        # Stored rows a file row is by its FITID (a record, the FITID it
+        # still carries) are that row's: no row takes them by its fields
+        # first; and those it is with the same counterparty, no row takes by
+        # a FITID match where one side names no one.
+        owned_here: set[uuid.UUID] = set()
+        exact_owners: set[uuid.UUID] = set()
+        for row in statement_rows.rows:
+            fitids = {row.external_id} | {
+                str(r.get("external_id")) for r in statement_rows_of(row.raw_data)
+            }
+            identities = {
+                _fitid_identity(row, txn_data, utc_dated_import_ids)
+                for fitid in fitids
+                for txn_data in by_fitid.get(fitid or "", ())
+            }
+            if True in identities:
+                exact_owners.add(row.id)
+            if identities - {None}:
+                owned_here.add(row.id)
 
-        if should_detect_duplicates:
-            # Prefer an external ID (OFX FITID), with date retained because some
-            # Brazilian cards reuse one purchase FITID across monthly installments,
-            # and amount and type retained because some banks reuse one FITID for
-            # several distinct entries posted on the same day. The date may differ
-            # by one day only for rows of imports parsed before OFX offsets were
-            # dropped, which can sit on the neighbouring day. Any other row a day
-            # apart is a distinct entry (a recurring fee under one FITID), whether
-            # this run or an overlapping earlier statement added it.
-            # Formats without unique IDs fall back to transaction fields; compare
-            # both descriptions because rules may have changed the displayed one.
-            duplicate = statement_rows.duplicate_of(
-                txn_data, utc_dated_import_ids, matched_existing_ids
+        def same_counterparty(a: TransactionImport, b: TransactionImport) -> bool:
+            # One parser read both rows: a name on one and none on the other
+            # is a difference, not a gap. With no name on either, the text is
+            # all that tells two merchants apart.
+            if not (a.payee_raw or b.payee_raw):
+                return a.description == b.description
+            return (a.payee_raw or "").casefold() == (b.payee_raw or "").casefold()
+
+        def fields_of(txn_data: TransactionImport) -> tuple:
+            return (txn_data.date, txn_data.type, _cents(txn_data.amount), txn_data.description)
+
+        claimed: set[uuid.UUID] = set()
+        entries: list[int] = []  # rows neither held nor repeats, in file order
+        repeatable: dict[tuple, int] = {}  # FITID entries not yet repeated, by fields
+        fitid_entries: dict[tuple, list[int]] = {}  # every FITID entry, by fields
+        pending_repeats: list[int] = []  # rows without a FITID that may repeat one
+        seen_fitids: dict[str, list[TransactionImport]] = {}
+        for index, txn_data in enumerate(included):
+            if txn_data.external_id:
+                # A repeat of an earlier row of the file is that row, whatever
+                # the account holds (an adopted row matched by its fields, say).
+                earlier_rows = seen_fitids.setdefault(txn_data.external_id, [])
+                repeats = any(
+                    earlier.date == txn_data.date
+                    and earlier.type == txn_data.type
+                    and _cents(earlier.amount) == _cents(txn_data.amount)
+                    and same_counterparty(earlier, txn_data)
+                    for earlier in earlier_rows
+                )
+                earlier_rows.append(txn_data)
+                if repeats:
+                    in_file_repeat.add(index)
+                    continue
+            held = statement_rows.duplicate_of(
+                txn_data, utc_dated_import_ids, claimed, owned_here, exact_owners
             )
-            if not duplicate:
-                duplicate = await find_unique_transaction_match(
+            if held is not None:
+                skip_against[index] = held
+                claimed.add(held.id)
+                continue
+            if not txn_data.external_id and repeatable.get(fields_of(txn_data)):
+                repeatable[fields_of(txn_data)] -= 1
+                pending_repeats.append(index)
+                in_file_repeat.add(index)
+                continue
+            entries.append(index)
+            if txn_data.external_id:
+                repeatable[fields_of(txn_data)] = repeatable.get(fields_of(txn_data), 0) + 1
+                fitid_entries.setdefault(fields_of(txn_data), []).append(index)
+
+        synced_pool = [
+            row
+            for row in statement_rows.rows
+            if row.source in _SYNCED_SOURCES and row.id not in claimed
+        ]
+        candidates: dict[int, list[tuple[int, Transaction]]] = {}
+        is_card = account is not None and account.type == "credit_card"
+
+        async def find_candidates(index: int) -> None:
+            txn_data = included[index]
+            found = candidates[index] = []
+            for row in synced_pool:
+                if row.type != txn_data.type or _cents(row.amount) != _cents(txn_data.amount):
+                    continue
+                distance = abs((row.date - txn_data.date).days)
+                if distance > _MATCH_REACH_DAYS:
+                    continue
+                if txn_data.external_id and statement_rows_of(row.raw_data):
+                    continue
+                if await find_unique_transaction_match(
                     session,
                     account_id,
                     txn_data,
                     _SYNCED_SOURCES,
-                    date_tolerance_days=_MATCH_REACH_DAYS,
-                    exclude_ids=matched_existing_ids,
-                    candidates=statement_rows.rows if source not in _SYNCED_SOURCES else None,
+                    candidates=[row],
+                    card=is_card,
+                ):
+                    found.append((distance, row))
+            found.sort(key=lambda pair: pair[0])
+
+        for index in entries:
+            await find_candidates(index)
+
+        # Shortest augmenting paths, breadth first and without recursion: a
+        # row takes a free copy in reach before it displaces another row onto
+        # a farther one.
+        copy_of: dict[int, Transaction] = {}
+        owner: dict[uuid.UUID, int] = {}
+
+        def pair(starts: list[int]) -> None:
+            for reach in range(_MATCH_REACH_DAYS + 1):
+                for start in starts:
+                    if start in copy_of:
+                        continue
+                    came: dict[uuid.UUID, int] = {}
+                    queue = deque([start])
+                    while queue:
+                        index = queue.popleft()
+                        free = None
+                        for distance, row in candidates[index]:
+                            if distance > reach:
+                                break
+                            if row.id in came:
+                                continue
+                            came[row.id] = index
+                            holder = owner.get(row.id)
+                            if holder is None:
+                                free = row
+                                break
+                            queue.append(holder)
+                        if free is not None:
+                            row = free
+                            while True:
+                                index = came[row.id]
+                                previous = copy_of.get(index)
+                                owner[row.id] = index
+                                copy_of[index] = row
+                                if previous is None:
+                                    break
+                                row = previous
+                            break
+
+        # A row without a FITID repeats an earlier FITID entry with its
+        # fields that lands, each such entry standing for one repeat. One that
+        # takes a synced copy lands nothing to repeat. A row left without an
+        # entry to repeat is an entry of its own, and the pairing is redone
+        # with it from scratch, so the nearer copy still wins across rows.
+        promoted: list[int] = []
+        while True:
+            copy_of.clear()
+            owner.clear()
+            pair(sorted(entries + promoted))
+            used: set[int] = set()
+            fresh: list[int] = []
+            for index in pending_repeats:
+                if index in promoted:
+                    continue
+                entry = next(
+                    (
+                        e
+                        for e in fitid_entries.get(fields_of(included[index]), ())
+                        if e < index and e not in copy_of and e not in used
+                    ),
+                    None,
                 )
-            if duplicate:
-                matched_existing_ids.add(duplicate.id)
-                skipped += 1
-                continue
+                if entry is None:
+                    fresh.append(index)
+                else:
+                    used.add(entry)
+            if not fresh:
+                break
+            for index in fresh:
+                in_file_repeat.discard(index)
+                await find_candidates(index)
+            promoted += fresh
+        skip_against.update(copy_of)
+        recorded_by = {i: c for i, c in copy_of.items() if included[i].external_id}
+    # A placeholder a row is skipped against stands for that row: a row that
+    # lands does not upgrade it, and looks for the next placeholder instead.
+    reserved_ids = {row.id for row in skip_against.values()}
+    if incoming_pool is not None and reserved_ids:
+        incoming_pool.placeholders = [
+            pair for pair in incoming_pool.placeholders if pair[0].id not in reserved_ids
+        ]
+
+    for index, txn_data in enumerate(included):
+        # Resolve currency: CSV value > account currency
+        txn_currency = txn_data.currency or account_currency
+
+        if index in in_file_repeat:
+            skipped += 1
+            continue
+        duplicate = skip_against.get(index)
+        if duplicate is not None:
+            copy = recorded_by.get(index)
+            if copy is not None and txn_data.external_id:
+                # The synced row now stands for this statement row.
+                copy.raw_data = with_statement_row(
+                    copy.raw_data,
+                    txn_data.external_id,
+                    txn_data.date,
+                    txn_data.description,
+                    payee=txn_data.payee_raw,
+                )
+            skipped += 1
+            continue
 
         import_payee_id = None
         import_payee_raw = getattr(txn_data, "payee_raw", None)
@@ -1462,6 +2604,12 @@ async def import_transactions(
                 )
                 import_payee_id = payee_ids[import_payee_raw] = import_payee_entity.id
 
+        split_payload = _import_split_payload(txn_data, category_map, ambiguous_names)
+        split_category_ids = (
+            frozenset(line.category_id for line in split_payload.lines)
+            if split_payload is not None
+            else None
+        )
         user_category_id = txn_data.category_id
         suggested_category_id = txn_data.suggested_category_id
         csv_category_id = (
@@ -1473,6 +2621,18 @@ async def import_transactions(
             None
             if txn_data.force_uncategorized
             else user_category_id or suggested_category_id
+        )
+        # Seed rules with the file's own category (matching preview in
+        # `enrich_with_category_suggestions`) when no explicit/suggested
+        # category is set and the row is not split. If no rule sets a category,
+        # `incoming.category_id` returns to None so a split recurring bill
+        # still takes precedence over the CSV fallback.
+        seed_csv_category_id = (
+            csv_category_id
+            if category_id is None
+            and not txn_data.force_uncategorized
+            and split_payload is None
+            else None
         )
 
         incoming = Transaction(
@@ -1502,7 +2662,9 @@ async def import_transactions(
             session,
             user_id,
             incoming,
-            skip_category_rules=txn_data.force_uncategorized,
+            skip_category_rules=txn_data.force_uncategorized or split_payload is not None,
+            seed_category_id=seed_csv_category_id,
+            split_category_ids=split_category_ids,
             workspace_rules=workspace_rules,
         )
         if preview.category_id is None and not txn_data.force_uncategorized:
@@ -1520,6 +2682,7 @@ async def import_transactions(
             txn_data.date,
             preview.description,
             pool=incoming_pool,
+            payee_id=preview.payee_id,
         )
         if placeholder and not placeholder.is_ignored:
             from app.services import goal_allocation_service
@@ -1545,17 +2708,36 @@ async def import_transactions(
             # wins, the charge only fills what is still empty, and only its
             # provenance is recorded outright.
             placeholder.original_description = txn_data.description
+            if txn_data.external_id:
+                # It keeps the bill's payee: the statement row it now stands
+                # for is recorded, so importing the file again finds it.
+                placeholder.raw_data = with_statement_row(
+                    placeholder.raw_data,
+                    txn_data.external_id,
+                    txn_data.date,
+                    txn_data.description,
+                    payee=txn_data.payee_raw,
+                )
             # A bill kept in a foreign currency is answered by a charge in
             # the account's own (#1073): the row takes the charged currency.
+            expected_currency = placeholder.currency
             currency_changed = placeholder.currency != txn_currency
             placeholder.currency = txn_currency
-            amount_changed = placeholder.amount != txn_data.amount
+            amount_changed = (
+                as_stored_amount(Decimal(str(placeholder.amount)))
+                != as_stored_amount(Decimal(str(txn_data.amount)))
+            )
             if amount_changed or txn_data.fx_rate or currency_changed:
                 # Matched under a tolerance, or the file says what the charge
                 # cost in the primary currency: the row now stands for what was
                 # actually charged, not for what the bill expected.
                 expected_amount = placeholder.amount
                 placeholder.amount = txn_data.amount
+                # A conversion typed for the placeholder's expected amount or
+                # currency no longer holds once the imported charge replaces it
+                # (ADR 0031, #1796).
+                placeholder.amount_primary_typed = None
+                placeholder.amount_primary_typed_currency = None
                 if currency_changed:
                     # The stamp on the row was made from the bill's currency.
                     # Keeping it through a rate lookup that finds nothing
@@ -1581,8 +2763,12 @@ async def import_transactions(
                     await stamp_primary_amount(
                         session, user_id, placeholder, restamp_account=charge_changed
                     )
-                # A split placeholder keeps its split, resized.
+                # A split placeholder keeps its split, resized, and a linked
+                # one its payouts.
                 await category_line_service.rescale_lines(session, placeholder, expected_amount)
+                await asset_income_service.follow_takeover(
+                    session, placeholder, expected_amount, expected_currency
+                )
             placeholder_split = (
                 _import_split_payload(txn_data, category_map, ambiguous_names)
                 if placeholder.category_id is None and not placeholder.has_category_lines
@@ -1607,6 +2793,8 @@ async def import_transactions(
             placeholder.notes = merge_notes(placeholder.notes, preview.notes)
             if preview.is_ignored:
                 placeholder.is_ignored = True
+            if preview.hide_from_dashboard:
+                placeholder.hide_from_dashboard = True
             try:
                 await goal_allocation_service.validate_transaction_allocations(
                     session, workspace_id, placeholder
@@ -1615,6 +2803,18 @@ async def import_transactions(
                 await goal_allocation_service.clear_transaction_allocations(
                     session, workspace_id, placeholder
                 )
+            if placeholder.recurring_transaction_id:
+                bill = await session.scalar(select(RecurringTransaction).where(
+                    RecurringTransaction.id == placeholder.recurring_transaction_id,
+                    RecurringTransaction.workspace_id == workspace_id,
+                ))
+                if bill is not None:
+                    await recurring_match_service.follow_last_amount(
+                        session, bill, placeholder, matched_payee_id=preview.payee_id,
+                        paid_on=txn_data.date,
+                    )
+            carry_deferred_actions(preview, placeholder)
+            upgraded.append(placeholder)
             imported += 1
             continue
 
@@ -1628,6 +2828,7 @@ async def import_transactions(
             txn_data.date,
             preview.description,
             pool=incoming_pool,
+            payee_id=preview.payee_id,
         )
         incoming.recurring_transaction_id = (
             recurring_link.id if recurring_link else None
@@ -1640,16 +2841,12 @@ async def import_transactions(
 
         # Written with the rest of the batch at the next flush rather than
         # one INSERT per row; the id is set here, since the lookups below
-        # and the duplicate detection of later rows read it.
+        # read it.
         incoming.id = uuid.uuid4()
         session.add(incoming)
-        statement_rows.add(incoming)
-        if should_detect_duplicates and not txn_data.external_id:
-            matched_existing_ids.add(incoming.id)
         if recurring_link is not None:
             recurring_match_service.advance_past(recurring_link, txn_data.date)
 
-        split_payload = _import_split_payload(txn_data, category_map, ambiguous_names)
         await apply_rules_to_transaction(
             session,
             user_id,
@@ -1657,6 +2854,8 @@ async def import_transactions(
             # A split brought back from an export keeps its categories; rules
             # never categorize a split row.
             skip_category_rules=txn_data.force_uncategorized or split_payload is not None,
+            seed_category_id=seed_csv_category_id,
+            split_category_ids=split_category_ids,
             workspace_rules=workspace_rules,
         )
         if split_payload is not None:
@@ -1673,6 +2872,9 @@ async def import_transactions(
                 await category_line_service.apply_template_split(session, incoming, recurring_link)
             if incoming.category_id is None and not incoming.has_category_lines:
                 incoming.category_id = csv_category_id
+
+        if recurring_link is not None:
+            await recurring_match_service.follow_last_amount(session, recurring_link, incoming)
 
         if txn_data.fx_rate:
             await stamp_account_amount(session, incoming)
@@ -1696,18 +2898,29 @@ async def import_transactions(
     # a candidate, so the rule still holds: a pair needs one leg that just
     # arrived, and two rows already in the books are never linked on the
     # strength of a third one being imported.
-    if landed:
+    if landed or upgraded:
         await detect_transfer_pairs(
-            session, workspace_id, candidate_ids=[tx.id for tx in landed]
+            session, workspace_id, candidate_ids=[tx.id for tx in (*landed, *upgraded)]
         )
+    # Shared only now, so a row the step above paired as a transfer is not.
+    await settle_rows_by_rule(session, [*landed, *upgraded])
 
     # Anything that has to land with the rows (a document read marked as
     # imported) is written into this same commit.
     if before_commit is not None:
         await before_commit(import_log.id)
+    import_log_id = import_log.id
     await session.commit()
-    return imported, skipped, excluded_count, import_log.id
+    # After the commit, so the run reads what this import wrote (ADR 0077).
+    if imported:
+        recurring_detection_service.queue_detection(
+            workspace_id, [account_id], "import", import_log_id
+        )
+    return imported, skipped, excluded_count, import_log_id
 
+# Excel error tokens (#DIV/0!, #N/A, #VALUE!, #REF!, #NAME?, #NUM!, #NULL!, etc.)
+# must not be stripped by _AMOUNT_EDGE_LEADING/_TRAILING into a number like "0".
+_EXCEL_ERROR_VALUE = re.compile(r"^#[A-Za-zÀ-ÿ][A-Za-zÀ-ÿ0-9_/]*[!?]?$")
 # Currency symbols and ISO codes around a number ("R$", "$", "NGN ", " EUR").
 _AMOUNT_EDGE_LEADING = re.compile(r'^[^\d\-+(),.]+')
 _AMOUNT_EDGE_TRAILING = re.compile(r'[^\d\-+(),.]+$')
@@ -1730,6 +2943,8 @@ def _strip_amount_decorations(amount_str: str) -> tuple[str, bool]:
     positive one.
     """
     s = re.sub(r"[\s'\u00a0\u202f]", "", amount_str).translate(_UNICODE_MINUS)
+    if _EXCEL_ERROR_VALUE.match(s):
+        return "", False
     # A standalone DR/CR suffix carries the sign, so read it before the edge
     # strip below would drop it as a currency code. Codes such as "XDR" or
     # "CRC" do not match.

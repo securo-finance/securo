@@ -68,6 +68,24 @@ def test_a_payload_becomes_the_provider_dataclasses():
     assert payload.kinds() == {"accounts", "transactions", "holdings", "trades"}
 
 
+def test_a_transaction_card_ending_reaches_the_provider_data():
+    payload = parse_payload(
+        _payload(lambda d: d["accounts"][0]["transactions"][0].update(card_masked_number="4242")), ALL
+    )
+    assert payload is not None and payload.accounts and payload.accounts[0].transactions
+    first, second = (t.to_data() for t in payload.accounts[0].transactions)
+    assert first.card_masked_number == "4242" and second.card_masked_number is None
+
+
+def test_what_the_bank_says_a_card_credit_is_reaches_the_provider_data():
+    payload = parse_payload(
+        _payload(lambda d: d["accounts"][0]["transactions"][0].update(card_credit_kind="refund")), ALL
+    )
+    assert payload is not None and payload.accounts and payload.accounts[0].transactions
+    first, second = (t.to_data() for t in payload.accounts[0].transactions)
+    assert first.card_credit_kind == "refund" and second.card_credit_kind is None
+
+
 def test_reserved_balances_become_provider_data():
     balances = [
         {"external_id": "emergency-fund", "name": "Emergency fund", "currency": "BRL", "amount": "2000"},
@@ -104,6 +122,27 @@ def test_a_bill_keeps_its_raw_data_but_not_what_only_a_native_provider_may_say()
     assert payload.accounts[0].bills[0].to_data().raw_data == {"cycle": "2026-11"}
 
 
+def test_a_transaction_keeps_its_raw_data_but_not_securo_keys():
+    raw_data = {
+        "bank_ref": "tx-42",
+        "my_securo_id": "keep-me",
+        "securo_sync_payee": "spoofed",
+        "securo_user_edited": True,
+        "securo_synced": {"payee": "spoofed"},
+        "securo_future_flag": True,
+    }
+    payload = parse_payload(
+        _payload(lambda d: d["accounts"][0]["transactions"][0].update(raw_data=raw_data)), ALL
+    )
+    assert payload is not None and payload.accounts and payload.accounts[0].transactions
+    stored = payload.accounts[0].transactions[0].to_data().raw_data
+    assert stored is not None
+    assert stored["bank_ref"] == "tx-42"
+    assert stored["my_securo_id"] == "keep-me"
+    assert [k for k in stored if k.startswith("securo_")] == ["securo_synced"]
+    assert stored["securo_synced"] == {"amount": "12.34", "type": "credit", "payee": None, "notes": None}
+
+
 def test_no_data_means_nothing_was_fetched():
     assert parse_payload(None, ALL) is None
 
@@ -123,6 +162,10 @@ def test_null_lists_are_not_fetched_and_empty_lists_are():
         (lambda d: d["accounts"][0].update(balance=1.1), "floats"),
         (lambda d: d["accounts"][0].update(currency="usd"), "currency"),
         (lambda d: d["accounts"][0].update(masked_number="12345678"), "masked_number"),
+        (lambda d: d["accounts"][0]["transactions"][0].update(card_masked_number="12345678"), "card_masked_number"),
+        (lambda d: d["accounts"][0]["transactions"][0].update(card_masked_number="42"), "card_masked_number"),
+        (lambda d: d["accounts"][0]["transactions"][0].update(card_masked_number="12 4"), "card_masked_number"),
+        (lambda d: d["accounts"][0]["transactions"][0].update(card_credit_kind="chargeback"), "card_credit_kind"),
         (lambda d: d["accounts"][0]["transactions"][0].update(amount="-1"), "amount"),
         (lambda d: d["accounts"][0]["transactions"][0].update(type="transfer"), "type"),
         (lambda d: d["accounts"][0]["transactions"][1].update(external_id="t1"), "unique"),
@@ -157,7 +200,8 @@ def test_null_lists_are_not_fetched_and_empty_lists_are():
         (lambda d: d["accounts"][0].update(balance="9999999999999.995"), "balance"),
         (lambda d: d["holdings"][0]["trades"][0].update(price="999999999999.9999995"), "price"),
     ],
-    ids=["contract", "unknown-field", "account-type", "float", "currency", "full-number", "negative-amount",
+    ids=["contract", "unknown-field", "account-type", "float", "currency", "full-number", "full-card-number", "short-card-number", "spaced-card-number", "card-credit-kind",
+         "negative-amount",
          "transaction-type", "duplicate-transaction", "duplicate-account", "duplicate-reserved-balance",
          "reserved-amount-as-float", "negative-reserved-amount", "reserved-currency", "reserved-unknown-field",
          "zero-quantity", "trade-kind",

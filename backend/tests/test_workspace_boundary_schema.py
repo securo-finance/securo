@@ -11,7 +11,7 @@ reason is checked where it can be: a table scoped through its parent must
 really hang off a workspace-owned parent, and a table owned by a user must
 really point at one.
 """
-from sqlalchemy import Table, UniqueConstraint
+from sqlalchemy import PrimaryKeyConstraint, Table, UniqueConstraint
 
 from app.core.database import Base
 from app.models import *  # noqa: F401,F403
@@ -32,6 +32,7 @@ USER_OWNED: dict[str, str] = {
     "users": "the account itself",
     "user_passkeys": "a user's sign-in credentials",
     "user_quotas": "the limits an account may hold on a managed instance, across the workspaces it created (ADR 0049)",
+    "user_module_limits": "the modules an account's workspaces may use on a managed instance, copied onto each workspace it created (ADR 0054)",
     "agent_llm_connections": "a user's own LLM provider keys",
     "agent_llm_usage": "a user's LLM usage log; outlives the agent or conversation",
 }
@@ -85,10 +86,11 @@ def test_workspace_id_is_required_indexed_and_cascades():
         targets = [(fk.column.table.name, fk.column.name, fk.ondelete) for fk in column.foreign_keys]
         if targets != [("workspaces", "id", "CASCADE")]:
             problems.append(f"{name}: workspace_id must reference workspaces.id ON DELETE CASCADE, got {targets}")
-        # A unique constraint builds an index too, so one that leads with the column counts.
+        # A unique constraint or a primary key builds an index too, so one that
+        # leads with the column counts.
         leading = [index.columns for index in table.indexes] + [
             constraint.columns for constraint in table.constraints
-            if isinstance(constraint, UniqueConstraint)
+            if isinstance(constraint, (UniqueConstraint, PrimaryKeyConstraint))
         ]
         indexed = column.index or any(
             len(columns) and next(iter(columns)).name == "workspace_id" for columns in leading

@@ -1,7 +1,8 @@
 import type { Account } from '@/types'
 
+/** The name the person gave the account, else the bank's; an empty name counts as none. */
 export function getAccountName(account: { name: string; display_name?: string | null }): string {
-  return account.display_name ?? account.name
+  return account.display_name || account.name
 }
 
 /**
@@ -74,6 +75,18 @@ export function sumAccountsTotal(
   accounts: readonly Pick<Account, 'type' | 'balance_primary' | 'current_balance' | 'shared_balance_group'>[],
 ): number {
   return sumAccountBalances(accounts.filter((account) => account.type !== 'loan'))
+}
+
+/**
+ * Whether a total of these accounts is an estimate: some account in another
+ * currency has no real rate and holds money. A zero balance is zero in any
+ * currency, so it needs no rate, the same rule the dashboard summary and the
+ * net-worth report follow (#1165).
+ */
+export function hasFxEstimate(
+  accounts: readonly Pick<Account, 'current_balance' | 'fx_fallback'>[],
+): boolean {
+  return accounts.some((a) => a.fx_fallback && Number(a.current_balance) !== 0)
 }
 
 /**

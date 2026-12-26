@@ -10,9 +10,9 @@ rules it plays by are worth stating plainly:
     same resolved structure the owner sees on the invoice page — issuer,
     client, lines, totals. Internal notes, allocations, the payee record
     and every other workspace object stay behind the authenticated API.
-  - **A revoked or voided invoice is indistinguishable from one that
-    never existed.** Both answer 404, because "this used to be here" is
-    itself information.
+  - **A revoked, voided, or archived-workspace invoice is indistinguishable
+    from one that never existed.** Both answer 404, because "this used to be
+    here" is itself information.
 
 No rate limiting is added here beyond the app's own: the token is not
 guessable, so there is nothing to brute-force at a rate that matters.
@@ -40,9 +40,9 @@ async def _resolve(session: AsyncSession, token: str):
     if invoice is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
     workspace = await session.get(Workspace, invoice.workspace_id)
-    if workspace is None:
-        # Unreachable in practice — the invoice cascades with its
-        # workspace — but a document with no issuer is not a document.
+    if workspace is None or workspace.is_archived:
+        # Missing or soft-deleted workspace: shared links stop being served,
+        # indistinguishable from an unknown token.
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
     settings = await invoice_service.get_settings(session, invoice.workspace_id)
     return invoice, await invoice_document.build_document(

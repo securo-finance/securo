@@ -10,8 +10,11 @@ import type { TFunction } from 'i18next'
  *  raw code, or a stack of English prose, in front of someone. */
 export function payeeErrorMessage(error: unknown, t: TFunction): string | null {
   const detail = (error as { response?: { data?: { detail?: string } } })?.response?.data?.detail
-  if (typeof detail !== 'string') return null
+  return typeof detail === 'string' ? payeeErrorCodeMessage(detail, t) : null
+}
 
+/** The same, for a code that did not come in an API response. */
+export function payeeErrorCodeMessage(detail: string, t: TFunction): string | null {
   if (detail === 'duplicate_payee_name') return t('payees.duplicateName')
 
   // `invalid_tax_id:<kind>:<reason>` and `duplicate_tax_id:<kind>`. The reason
@@ -22,6 +25,7 @@ export function payeeErrorMessage(error: unknown, t: TFunction): string | null {
     const message = code === 'invalid_tax_id' ? 'payees.invalidTaxId' : 'payees.duplicateTaxId'
     return `${name}: ${t(message)}`
   }
+  if (code === 'payee_has_schedules') return t('payees.hasSchedules')
 
   return null
 }

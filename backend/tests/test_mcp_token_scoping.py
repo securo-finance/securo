@@ -13,7 +13,7 @@ from typing import Any, cast
 from unittest.mock import patch
 
 import pytest
-from jose import jwt
+import jwt
 from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -87,7 +87,7 @@ async def test_discover_sends_each_server_its_own_token():
     await registry.call(wire_name="notes__notes_tool", arguments={}, user_id=user_id)
     await registry.call(wire_name="calendar__calendar_tool", arguments={}, user_id=user_id)
     for name in ("notes", "calendar"):
-        audiences = {jwt.get_unverified_claims(t)["aud"] for t in clients[name].tokens}
+        audiences = {jwt.decode(t, options={"verify_signature": False})["aud"] for t in clients[name].tokens}
         assert audiences == {extra_server_audience(name)}
 
 

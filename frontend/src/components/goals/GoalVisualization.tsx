@@ -73,6 +73,7 @@ export function GoalVisualization({ goal }: { goal: Goal }) {
       goal.asset_id,
       goal.asset_group_id,
       goal.currency,
+      goal.current_amount,
       historyStart,
       today,
     ],

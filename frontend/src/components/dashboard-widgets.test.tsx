@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { screen } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 
 import {
   AgingWidget,
   AssistantWidget,
+  CardSubscriptionsWidget,
   FlaggedWidget,
   InvoicesDueWidget,
   InvoiceTotalsWidget,
@@ -30,10 +31,18 @@ const api = vi.hoisted(() => ({
   invoiceSchedules: { summary: vi.fn() },
   transactions: { list: vi.fn(), flaggedSummary: vi.fn() },
   reports: { plugin: vi.fn() },
+  recurring: { cardDetected: vi.fn() },
 }))
 vi.mock('@/lib/api', () => api)
+vi.mock('@/contexts/workspace-context', async (original) => ({
+  ...(await original<typeof import('@/contexts/workspace-context')>()),
+  useWorkspace: () => ({ current: { id: 'ws-1' } }),
+}))
 vi.mock('@/hooks/use-display-locale', () => ({ useDisplayLocale: () => 'en-US', useDateLocale: () => 'en-US' }))
-vi.mock('@/hooks/use-privacy-mode', () => ({ usePrivacyMode: () => ({ mask: (v: string) => v, privacyMode: false, MASK: '••••' }) }))
+const privacy = vi.hoisted(() => ({ on: false }))
+vi.mock('@/hooks/use-privacy-mode', () => ({
+  usePrivacyMode: () => ({ mask: (v: string) => (privacy.on ? '••••' : v), privacyMode: privacy.on, MASK: '••••' }),
+}))
 
 const usd = (value: number) => formatCurrency(value, 'USD', 'en-US')
 const PAST: DashboardScope = { month: '2026-03', activeAccountIds: null, activeWalletIds: null, noAccounts: false, currency: 'USD' }
@@ -53,6 +62,7 @@ function account(overrides: Partial<Account>): Account {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  privacy.on = false
 })
 
 describe('SpendingPaceWidget', () => {
@@ -101,6 +111,82 @@ describe('SpendingDistributionWidget', () => {
     expect(screen.getByText('75%')).toBeInTheDocument()
     expect(screen.getByText(usd(1000))).toBeInTheDocument()
     expect(screen.queryByText('Nothing')).not.toBeInTheDocument()
+  })
+
+  it('hides each category share, not only its amount, while values are hidden', async () => {
+    privacy.on = true
+    api.dashboard.spendingByCategory.mockResolvedValue([
+      { category_id: 'rent', category_name: 'Rent', category_icon: 'house', category_color: '#111111', total: 750, projected_total: 750, percentage: 0 },
+      { category_id: null, category_name: 'Sem categoria', category_icon: 'circle-help', category_color: '#6B7280', total: 250, projected_total: 250, percentage: 0 },
+    ])
+    renderWithProviders(<SpendingDistributionWidget scope={PAST} />)
+    expect(await screen.findByText('Rent')).toBeInTheDocument()
+    const rows = screen.getAllByRole('listitem')
+    expect(rows).toHaveLength(2)
+    for (const row of rows) expect(row.textContent).not.toMatch(/\d+\s*%/)
+    expect(screen.queryByText(usd(1000))).not.toBeInTheDocument()
+  })
+
+  it('folds the categories that do not fit into one Other row, last', async () => {
+    const totals = [400, 300, 200, 100, 60, 40]
+    api.dashboard.spendingByCategory.mockResolvedValue(
+      totals.map((total, i) => ({
+        category_id: `c${i}`, category_name: `Category ${i}`, category_icon: 'tag', category_color: '#111111',
+        total, projected_total: total, percentage: 0,
+      })),
+    )
+    renderWithProviders(<SpendingDistributionWidget scope={PAST} />)
+    // Five rows before the widget is measured: the four largest, then the rest.
+    expect(await screen.findByText('Category 3')).toBeInTheDocument()
+    expect(screen.queryByText('Category 4')).not.toBeInTheDocument()
+    const rows = screen.getAllByRole('listitem')
+    expect(rows).toHaveLength(5)
+    expect(rows[4]).toHaveTextContent(t('widgets.distribution.other'))
+    expect(rows[4]).toHaveTextContent(usd(100))
+    expect(rows[4]).toHaveTextContent('9%')
+    // Bars are as long as their row against the largest, small ones included.
+    const width = (row: HTMLElement) => parseFloat([...row.querySelectorAll<HTMLElement>('[aria-hidden] > div')].at(-1)!.style.width)
+    expect(width(rows[0])).toBeCloseTo(100)
+    expect(width(rows[3])).toBeCloseTo(25)
+  })
+
+  // 496px holds five 2.5rem rows with their 0.75rem gaps at a 32px font, and
+  // nine at 16px. Five is also the count before measuring, so the 16px case,
+  // which has room for all seven, is what shows the widget measured at all.
+  it.each([
+    ['32px', 5],
+    ['16px', 7],
+  ])('fits its rows by the browser font size (%s: %i rows)', async (fontSize, rowCount) => {
+    document.documentElement.style.fontSize = fontSize
+    const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ height: 496, width: 400 } as DOMRect)
+    try {
+      api.dashboard.spendingByCategory.mockResolvedValue(
+        [400, 300, 200, 100, 60, 40, 20].map((total, i) => ({
+          category_id: `c${i}`, category_name: `Category ${i}`, category_icon: 'tag', category_color: '#111111',
+          total, projected_total: total, percentage: 0,
+        })),
+      )
+      renderWithProviders(<SpendingDistributionWidget scope={PAST} />)
+      await screen.findByText('Category 0')
+      await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(rowCount))
+      const last = screen.getAllByRole('listitem').at(-1)!
+      // Five rows fold the last three categories into Other; seven show them all.
+      if (rowCount === 5) expect(last).toHaveTextContent(t('widgets.distribution.other'))
+      else expect(last).toHaveTextContent('Category 6')
+    } finally {
+      rect.mockRestore()
+      document.documentElement.style.fontSize = ''
+    }
+  })
+
+  it('names the uncategorized bucket in the reader language, whatever the API calls it', async () => {
+    api.dashboard.spendingByCategory.mockResolvedValue([
+      { category_id: 'rent', category_name: 'Rent', category_icon: 'house', category_color: '#111111', total: 700, projected_total: 700, percentage: 0 },
+      { category_id: null, category_name: 'Sem categoria', category_icon: 'circle-help', category_color: '#6B7280', total: 300, projected_total: 300, percentage: 0 },
+    ])
+    renderWithProviders(<SpendingDistributionWidget scope={PAST} />)
+    expect(await screen.findByText(t('dashboard.uncategorized'))).toBeInTheDocument()
+    expect(screen.queryByText('Sem categoria')).not.toBeInTheDocument()
   })
 
   it('loads nothing for a collection of wallets only, and says there is nothing', () => {
@@ -173,6 +259,103 @@ describe('CreditCardsWidget', () => {
     expect(line).toHaveTextContent(new Date('2026-04-10T00:00:00').toLocaleDateString('en-US', { day: '2-digit', month: 'short' }))
   })
 
+  it('leads with each card\'s open bill and keeps its balance as a second line', async () => {
+    api.accounts.list.mockResolvedValue([
+      account({ id: 'checking', type: 'checking', current_balance: 3000 }),
+      // Used limit 1300: this bill's 1000 plus installments due on later bills.
+      account({ id: 'card-a', name: 'Card A', type: 'credit_card', current_balance: -1300, open_bill_total: 1000 }),
+      // A shared line: its balance once, and what the line owes on its cards' bills once.
+      account({ id: 'card-b', name: 'Card B', type: 'credit_card', current_balance: -900, shared_balance_group: 'line', open_bill_total: 200, line_open_bill_total: 350 }),
+      account({ id: 'card-c', name: 'Card C', type: 'credit_card', current_balance: -900, shared_balance_group: 'line', open_bill_total: 150, line_open_bill_total: 350 }),
+      // No cycle days, so no known bill: its balance stands in.
+      account({ id: 'card-d', name: 'Card D', type: 'credit_card', current_balance: -80 }),
+    ])
+    renderWithProviders(<CreditCardsWidget scope={PAST} />)
+    // 1000 + 200 + 150 + 80, not the 2280 of used limits.
+    expect(await screen.findByText(usd(1430))).toBeInTheDocument()
+    expect(screen.getByText(t('widgets.cards.afterPaying', { amount: usd(1570) }))).toBeInTheDocument()
+    const cardA = screen.getByText('Card A').closest('li')!
+    expect(cardA).toHaveTextContent(usd(1000))
+    expect(cardA).toHaveTextContent(t('widgets.cards.balance', { amount: usd(1300) }))
+    // A manual card's balance leaves out later charges: not called the used limit.
+    expect(cardA).toHaveTextContent(`Balance ${usd(1300)}`)
+    const line = screen.getByText('Card B · Card C').closest('li')!
+    expect(line).toHaveTextContent(usd(350))
+    expect(line).toHaveTextContent(t('widgets.cards.balance', { amount: usd(900) }))
+    // Where the bill is the balance, there is no second line.
+    expect(screen.getByText('Card D').closest('li')).not.toHaveTextContent(t('widgets.cards.balance', { amount: usd(80) }))
+  })
+
+  it('counts a shared line paid before its due date as owing nothing, later installments aside', async () => {
+    const bill = {
+      due_date: '2026-04-12', total_amount: 500, currency: 'USD', status: 'open' as const,
+      paid_amount: 0, pending_amount: 0, remaining_amount: 500, last_payment_date: null,
+    }
+    api.accounts.list.mockResolvedValue([
+      account({ id: 'checking', type: 'checking', current_balance: 2000 }),
+      // A 500 bill on each card, the line paid in full on Apr 8: the payment
+      // lands on one card, and both still report their bill's face value.
+      // The line's balance still holds 2000 of installments due later.
+      account({
+        id: 'card-a', name: 'Card A', type: 'credit_card', current_balance: -2000, shared_balance_group: 'line',
+        open_bill_total: 500, line_open_bill_total: 0,
+        current_bill: { ...bill, status: 'paid', paid_amount: 500, remaining_amount: 0, last_payment_date: '2026-04-08' },
+      }),
+      account({
+        id: 'card-b', name: 'Card B', type: 'credit_card', current_balance: -2000, shared_balance_group: 'line',
+        open_bill_total: 500, line_open_bill_total: 0, current_bill: bill,
+      }),
+    ])
+    renderWithProviders(<CreditCardsWidget scope={PAST} />)
+    expect(await screen.findByText(t('widgets.cards.afterPaying', { amount: usd(2000) }))).toBeInTheDocument()
+    const line = screen.getByText('Card A · Card B').closest('li')!
+    expect(line).toHaveTextContent(usd(0))
+    expect(line).toHaveTextContent(t('widgets.cards.balance', { amount: usd(2000) }))
+  })
+
+  it('counts a shared line by its balance while one of its cards has no known bill', async () => {
+    api.accounts.list.mockResolvedValue([
+      account({ id: 'checking', type: 'checking', current_balance: 2000 }),
+      account({ id: 'card-a', name: 'Card A', type: 'credit_card', current_balance: -900, shared_balance_group: 'line', open_bill_total: 200 }),
+      // This card's bill is not known yet: summing Card A's alone would undercount the line.
+      account({ id: 'card-b', name: 'Card B', type: 'credit_card', current_balance: -900, shared_balance_group: 'line' }),
+    ])
+    renderWithProviders(<CreditCardsWidget scope={PAST} />)
+    expect(await screen.findByText(t('widgets.cards.afterPaying', { amount: usd(1100) }))).toBeInTheDocument()
+    const line = screen.getByText('Card A · Card B').closest('li')!
+    expect(line).toHaveTextContent(usd(900))
+    expect(line).not.toHaveTextContent(t('widgets.cards.balance', { amount: usd(900) }))
+  })
+
+  it('takes the open bill in the primary currency when there is one', async () => {
+    api.accounts.list.mockResolvedValue([
+      account({
+        id: 'eur', name: 'Euro card', type: 'credit_card', currency: 'EUR',
+        current_balance: -500, balance_primary: -550, open_bill_total: 400, open_bill_total_primary: 440,
+      }),
+    ])
+    renderWithProviders(<CreditCardsWidget scope={PAST} />)
+    const row = (await screen.findByText('Euro card')).closest('li')!
+    expect(row).toHaveTextContent(usd(440))
+    expect(row).toHaveTextContent(t('widgets.cards.balance', { amount: usd(550) }))
+  })
+
+  it('gives no due date to a card whose bill is paid', async () => {
+    const bill = {
+      due_date: '2026-04-10', total_amount: 300, currency: 'USD', status: 'paid' as const,
+      paid_amount: 300, pending_amount: 0, remaining_amount: 0, last_payment_date: '2026-04-05',
+    }
+    const card = { type: 'credit_card' as const, current_balance: -50, next_due_date: '2026-04-10' }
+    api.accounts.list.mockResolvedValue([
+      account({ ...card, id: 'paid', name: 'Paid card', current_bill: bill }),
+      account({ ...card, id: 'open', name: 'Open card', current_bill: { ...bill, status: 'open', paid_amount: 0, remaining_amount: 300 } }),
+    ])
+    renderWithProviders(<CreditCardsWidget scope={PAST} />)
+    const due = new Date('2026-04-10T00:00:00').toLocaleDateString('en-US', { day: '2-digit', month: 'short' })
+    expect((await screen.findByText('Open card')).closest('li')).toHaveTextContent(due)
+    expect(screen.getByText('Paid card').closest('li')).not.toHaveTextContent(due)
+  })
+
   it('says when there are no cards', async () => {
     api.accounts.list.mockResolvedValue([account({ type: 'checking', current_balance: 100 })])
     renderWithProviders(<CreditCardsWidget scope={PAST} />)
@@ -184,7 +367,7 @@ describe('AssistantWidget', () => {
   function renderAssistant(available: boolean) {
     const ask = vi.fn()
     const result = renderWithProviders(
-      <AssistantContext.Provider value={{ available, ask }}>
+      <AssistantContext.Provider value={{ available, ask, open: vi.fn() }}>
         <AssistantWidget />
       </AssistantContext.Provider>,
     )
@@ -409,5 +592,51 @@ describe('PluginWidget', () => {
     renderWithProviders(<PluginWidget entry={pets} scope={{ ...PAST, noAccounts: true }} />)
     expect(await screen.findByText(t('dashboard.noData'))).toBeInTheDocument()
     expect(api.reports.plugin).not.toHaveBeenCalled()
+  })
+})
+
+describe('CardSubscriptionsWidget', () => {
+  const item = (key: string, monthly: string, overrides = {}) => ({
+    key, brand: key, kind: 'subscription', merchant_names: [key.toUpperCase()], account_id: 'a', occurrence_count: 6,
+    months_with_charges: 6, first_seen_date: '2026-01-01', last_seen_date: '2026-11-01', last_amount: monthly,
+    monthly_cost: monthly, annual_cost: String(Number(monthly) * 12), currency: 'USD', is_active: true, ...overrides,
+  })
+
+  it('adds up the active subscriptions, biggest first, leaving out hidden, stopped and habits', async () => {
+    localStorage.setItem('securo.cardRecurring.hidden.ws-1', JSON.stringify(['gym']))
+    api.recurring.cardDetected.mockResolvedValue({
+      workspace_id: 'w', currency: 'USD', installment_rows_left_out: 0, unconverted_currencies: [],
+      active_subscriptions_monthly: '0', active_subscriptions_annual: '0', habits_annual: '0',
+      items: [
+        item('netflix', '20'), item('spotify', '30'), item('gym', '100'),
+        item('old', '50', { is_active: false }), item('cafe', '80', { kind: 'habit' }),
+      ],
+    })
+    renderWithProviders(<CardSubscriptionsWidget />)
+    expect(await screen.findByText(t('cardRecurring.perMonth', { amount: usd(50) }))).toBeInTheDocument()
+    expect(screen.getAllByTestId('card-subscription-row').map((row) => row.textContent)).toEqual([
+      `SPOTIFY${usd(30)}`, `NETFLIX${usd(20)}`,
+    ])
+    localStorage.clear()
+  })
+
+  it('says which currencies were left out of the total, like the recurring page', async () => {
+    api.recurring.cardDetected.mockResolvedValue({
+      workspace_id: 'w', currency: 'USD', installment_rows_left_out: 0, unconverted_currencies: ['JPY'],
+      active_subscriptions_monthly: '0', active_subscriptions_annual: '0', habits_annual: '0',
+      items: [item('netflix', '20')],
+    })
+    renderWithProviders(<CardSubscriptionsWidget />)
+    expect(await screen.findByText(t('cardRecurring.unconverted', { currencies: 'JPY' }))).toBeInTheDocument()
+  })
+
+  it('still says which currencies were left out when no subscription is left to show', async () => {
+    api.recurring.cardDetected.mockResolvedValue({
+      workspace_id: 'w', currency: 'USD', installment_rows_left_out: 0, unconverted_currencies: ['JPY'],
+      active_subscriptions_monthly: '0', active_subscriptions_annual: '0', habits_annual: '0', items: [],
+    })
+    renderWithProviders(<CardSubscriptionsWidget />)
+    expect(await screen.findByText(t('cardRecurring.none'))).toBeInTheDocument()
+    expect(screen.getByText(t('cardRecurring.unconverted', { currencies: 'JPY' }))).toBeInTheDocument()
   })
 })

@@ -19,6 +19,9 @@ from app.core.redis import close_redis
 from app.core.row_security import maker_for_row, workspace_makers
 from app.models.plugin_connection import PluginConnection, PluginConnectionRoutine
 from app.plugins import connections, runner
+from app.services import quota_service
+from app.services.connection_service import WorkspaceSuspendedError
+from app.services.workspace_status_service import is_suspended
 from app.worker import celery_app
 
 logger = logging.getLogger(__name__)
@@ -48,8 +51,19 @@ async def sync_due(session: AsyncSession) -> int:
             connection = await session.get(PluginConnection, connection_id, populate_existing=True)
             if connection is None or not connections.due(connection):
                 continue
+            if await is_suspended(session, connection.workspace_id):
+                continue
             await connections.sync(session, connection)
             ran += 1
+        except connections.ConnectionBusy:
+            # Still due, so the next round picks it up.
+            logger.info("Plugin connection %s is busy; its sync waits for the next round", connection_id)
+        except quota_service.SyncPausedError:
+            # Above the account's connection number past the operator's date (ADR 0055).
+            logger.info("Plugin connection %s skipped: sync paused by the account's limit", connection_id)
+        except WorkspaceSuspendedError:
+            # Suspended while the plugin ran: nothing was written, nothing to log.
+            await session.rollback()
         except Exception:
             logger.exception("Plugin connection %s failed to sync", connection_id)
             await session.rollback()
@@ -70,6 +84,8 @@ async def run_due_routines(session: AsyncSession) -> int:
             routine = await session.get(PluginConnectionRoutine, routine_id, populate_existing=True)
             connection = await session.get(PluginConnection, connection_id, populate_existing=True)
             if routine is None or connection is None or not connections.routine_due(routine, connection):
+                continue
+            if await is_suspended(session, connection.workspace_id):
                 continue
             if await connections.run_routine(session, connection, routine, scheduled=True) == "ran":
                 ran += 1
@@ -93,17 +109,31 @@ async def _sync_due() -> int:
         await close_redis()
 
 
-async def _sync_one(connection_id: str) -> None:
+async def _sync_one(connection_id: str) -> bool:
+    """Sync one connection; False when it was busy and nothing ran, so the caller tries again."""
     engine, session_maker = _session_maker()
     try:
         maker = await maker_for_row(session_maker, "plugin_connections", uuid.UUID(connection_id))
         async with maker() as session:
             connection = await session.get(PluginConnection, uuid.UUID(connection_id))
-            if connection is not None and connection.status != "needs_auth":
-                await connections.sync(session, connection)
+            if (
+                connection is not None
+                and connection.status != "needs_auth"
+                and not await is_suspended(session, connection.workspace_id)
+            ):
+                try:
+                    await connections.sync(session, connection)
+                except connections.ConnectionBusy:
+                    return False
+                except quota_service.SyncPausedError:
+                    logger.info("Plugin connection %s skipped: sync paused by the account's limit", connection_id)
+                except WorkspaceSuspendedError:
+                    # Suspended while the plugin ran: nothing was written.
+                    await session.rollback()
     finally:
         await engine.dispose()
         await close_redis()
+    return True
 
 
 @celery_app.task(name="app.tasks.plugin_tasks.sync_plugin_connections")
@@ -132,11 +162,16 @@ async def _run_routines_of(
         maker = await maker_for_row(session_maker, "plugin_connections", uuid.UUID(connection_id))
         async with maker() as session:
             connection = await session.get(PluginConnection, uuid.UUID(connection_id))
-            if connection is None:
+            if connection is None or await is_suspended(session, connection.workspace_id):
                 return []
             for routine in await connections.list_routines(session, [connection.id]):
                 if only is not None and routine.routine not in only:
                     continue
+                # Checked again for every routine: a suspension that lands
+                # while an earlier one runs stops the rest of the round, so
+                # nothing more is written into the workspace (ADR 0052).
+                if await is_suspended(session, connection.workspace_id):
+                    return []
                 # Forced: the values just changed and this run is what proves
                 # them, so a routine not yet due runs anyway.
                 if not force and not connections.routine_due(routine, connection):
@@ -152,10 +187,10 @@ async def _run_routines_of(
     return busy
 
 
-#: A forced round that finds the connection busy tries those routines again this
-#: often, this many times (about ten minutes), before leaving them to their schedule.
-FORCED_RETRY_SECONDS = 30
-FORCED_RETRIES = 20
+#: A queued sync or a forced round of routines that finds the connection busy tries
+#: again this often, this many times (about ten minutes), before leaving it to the schedule.
+BUSY_RETRY_SECONDS = 30
+BUSY_RETRIES = 20
 
 
 @celery_app.task(name="app.tasks.plugin_tasks.run_plugin_routines")
@@ -167,16 +202,23 @@ def run_plugin_routines(connection_id: str, force: bool = False, only: list[str]
     busy = asyncio.run(_run_routines_of(connection_id, force=force, only=only))
     if not busy:
         return {"status": "ok"}
-    if attempt >= FORCED_RETRIES:
+    if attempt >= BUSY_RETRIES:
         logger.warning("Plugin connection %s stayed busy; routines %s wait for their schedule", connection_id, busy)
         return {"status": "busy", "routines": busy}
-    run_plugin_routines.apply_async((connection_id, True, busy, attempt + 1), countdown=FORCED_RETRY_SECONDS)
+    run_plugin_routines.apply_async((connection_id, True, busy, attempt + 1), countdown=BUSY_RETRY_SECONDS)
     return {"status": "retrying", "routines": busy}
 
 
 @celery_app.task(name="app.tasks.plugin_tasks.sync_plugin_connection")
-def sync_plugin_connection(connection_id: str) -> dict:
+def sync_plugin_connection(connection_id: str, attempt: int = 0) -> dict:
+    """A connection's sync right after it was set up or got new values; the schedule does the rest."""
     if not _enabled():
         return {"status": "disabled"}
-    asyncio.run(_sync_one(connection_id))
-    return {"status": "ok"}
+    if asyncio.run(_sync_one(connection_id)):
+        return {"status": "ok"}
+    if attempt >= BUSY_RETRIES:
+        logger.warning("Plugin connection %s stayed busy; its sync waits for the schedule", connection_id)
+        return {"status": "busy"}
+    logger.info("Plugin connection %s is busy; its sync tries again in %s s", connection_id, BUSY_RETRY_SECONDS)
+    sync_plugin_connection.apply_async((connection_id, attempt + 1), countdown=BUSY_RETRY_SECONDS)
+    return {"status": "retrying"}

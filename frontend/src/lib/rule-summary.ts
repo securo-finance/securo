@@ -9,6 +9,8 @@ export const CONDITION_FIELDS = [
   { value: 'type', label: 'rules.fieldType' },
   { value: 'account_id', label: 'rules.fieldAccount' },
   { value: 'payee_id', label: 'rules.fieldPayee' },
+  { value: 'category_id', label: 'rules.fieldCategory' },
+  { value: 'category_group_id', label: 'rules.fieldCategoryGroup' },
   { value: 'date', label: 'rules.fieldDate' },
   { value: 'status', label: 'rules.fieldStatus' },
   { value: 'provider_category', label: 'rules.fieldProviderCategory' },
@@ -35,7 +37,13 @@ const NUMERIC_OPS = [
 export function getOpsForField(field: string) {
   if (field === 'amount' || field === 'date') return NUMERIC_OPS
   if (field === 'type') return [{ value: 'equals', label: 'rules.opIs' }]
-  if (field === 'payee_id' || field === 'account_id' || field === 'status') return [
+  if (
+    field === 'payee_id' ||
+    field === 'account_id' ||
+    field === 'category_id' ||
+    field === 'category_group_id' ||
+    field === 'status'
+  ) return [
     { value: 'equals', label: 'rules.opIs' },
     { value: 'not_equals', label: 'rules.opIsNot' },
   ]

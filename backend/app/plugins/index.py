@@ -2,7 +2,9 @@
 or when a screen shows an installed plugin's icon (ADR 0026).
 
 The index is built outside Securo by an indexer that finds plugins by their
-GitHub topic and pins each to the commit of its latest release. It carries
+GitHub topic and pins each to the commit of a release. It may list several
+releases of a plugin, each with its own minimum Securo version: the catalog
+offers the newest one this Securo can run (ADR 0089). It carries
 what the catalog shows (name, description, contents, stars, dates) and, per
 plugin, where a copy of its manifest is and that copy's sha256. Listing the
 catalog is that one request; a manifest is fetched only to plan an install
@@ -20,20 +22,19 @@ import hashlib
 import json
 import logging
 import re
-import tomllib
 from dataclasses import dataclass
 from datetime import datetime
-from importlib.metadata import PackageNotFoundError, version as package_version
-from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from app.models.workspace import WORKSPACE_KINDS
+from app.core.app_version import securo_version
 from app.core.config import get_settings
 from app.plugins.logos import content_type as image_type
 from app.plugins.manifest import (
+    AGENT_KINDS,
     CODE_KINDS,
     DATA_KINDS,
     UI_KINDS,
@@ -62,13 +63,20 @@ ICON_NAME = re.compile(r"[0-9a-f]{64}\.(?:png|webp)")
 #: Longest icon path an index entry takes, as every other copy's path.
 _ICON_PATH_MAX = 512
 
-def supported_contributions() -> frozenset[str]:
+def supported_contributions(runner_ready: bool | None = None) -> frozenset[str]:
     """What this instance can apply. Plugins with anything else are listed but
     can't be installed: code needs a plugin runner to run in."""
-    from app.plugins import runner
+    if runner_ready is None:
+        from app.plugins import runner
 
+        runner_ready = runner.configured()
     base = DATA_KINDS | UI_KINDS
-    return base | CODE_KINDS if runner.configured() else base
+    from app.agents.config import get_agent_settings
+
+    if get_agent_settings().enabled:
+        # MCP servers are used by the agents: with agents off they'd do nothing.
+        base = base | AGENT_KINDS
+    return base | CODE_KINDS if runner_ready else base
 
 
 class PluginIndexError(Exception):
@@ -110,6 +118,10 @@ class IndexEntry(BaseModel):
     workspaces: list[str] = Field(
         default_factory=lambda: list(WORKSPACE_KINDS), description="The workspace types it's meant for."
     )
+    newer_version: str | None = Field(
+        default=None, description="A newer release this Securo can't run yet (set by Securo, never by the index)."
+    )
+    newer_min_securo_version: str | None = Field(default=None, description="The Securo that newer release needs.")
 
     @field_validator("icon", mode="before")
     @classmethod
@@ -136,17 +148,28 @@ class IndexEntry(BaseModel):
         return name if folder == "icons" and ICON_NAME.fullmatch(name) else None
 
     @property
-    def supported(self) -> bool:
+    def requires_runner(self) -> bool:
+        """Whether this plugin ships code and needs the plugin runner."""
+        return bool(self.archive) or bool({k for k, c in self.contributes.items() if c} & CODE_KINDS)
+
+    def is_supported(self, *, runner_ready: bool | None = None) -> bool:
         """Everything it contributes is something this Securo can apply.
 
         A plugin that ships code (its archive is in the catalog) needs the
         runner whatever it contributes: a code report runs there too.
         """
-        from app.plugins import runner
+        if runner_ready is None:
+            from app.plugins import runner
 
-        if self.archive and not runner.configured():
+            runner_ready = runner.configured()
+        if self.requires_runner and not runner_ready:
             return False
-        return {kind for kind, count in self.contributes.items() if count} <= supported_contributions()
+        return {kind for kind, count in self.contributes.items() if count} <= supported_contributions(runner_ready)
+
+    @property
+    def supported(self) -> bool:
+        """Everything it contributes is something this Securo can apply."""
+        return self.is_supported()
 
     @property
     def compatible(self) -> bool:
@@ -177,23 +200,56 @@ async def _get(client: httpx.AsyncClient, url: str, limit: int) -> bytes:
     return bytes(body)
 
 
-async def fetch_index(client: httpx.AsyncClient) -> list[IndexEntry]:
-    """The catalog's plugins. An entry that isn't valid is skipped, not fatal."""
+#: Fields of an entry only Securo fills in: dropped from the index before it's read.
+_SET_BY_SECURO = frozenset({"newer_version", "newer_min_securo_version"})
+
+
+async def fetch_releases(client: httpx.AsyncClient) -> dict[str, list[IndexEntry]]:
+    """Every release the catalog lists, by plugin id. An entry that isn't valid is skipped, not fatal."""
     try:
         data = json.loads(await _get(client, get_settings().plugins_index_url, _MAX_INDEX_BYTES))
     except ValueError as exc:
         raise PluginIndexError("the plugin index isn't JSON") from exc
     if not isinstance(data, dict) or not isinstance(data.get("plugins"), list):
         raise PluginIndexError("the plugin index has no plugin list")
-    entries: dict[str, IndexEntry] = {}
+    releases: dict[str, list[IndexEntry]] = {}
     for raw in data["plugins"]:
+        if isinstance(raw, dict):  # what's newer is Securo's to say: the index never sets it
+            raw = {key: value for key, value in raw.items() if key not in _SET_BY_SECURO}
         try:
             entry = IndexEntry.model_validate(raw)
         except ValidationError:
             logger.warning("Skipping an invalid plugin index entry: %s", str(raw)[:200])
             continue
-        entries.setdefault(entry.id, entry)
-    return list(entries.values())
+        listed = releases.setdefault(entry.id, [])
+        if all(other.version != entry.version for other in listed):  # the first copy of a version wins
+            listed.append(entry)
+    return releases
+
+
+def offered(releases: list[IndexEntry]) -> IndexEntry:
+    """The release the catalog offers: the newest this Securo can run, else the newest of all.
+
+    When a newer release needs a newer Securo, the one offered says so, so the
+    catalog can tell what upgrading would bring. Revoking is for the whole
+    plugin: one revoked release revokes the one offered, whichever it is.
+    """
+    newest_first = sorted(releases, key=lambda entry: version_tuple(entry.version), reverse=True)
+    newest = newest_first[0]
+    runs = next((entry for entry in newest_first if entry.compatible), None)
+    chosen = newest if runs is None else runs
+    update: dict[str, object] = {}
+    if chosen is not newest:
+        update |= {"newer_version": newest.version, "newer_min_securo_version": newest.min_securo_version}
+    revoked = next((entry for entry in newest_first if entry.revoked), None)
+    if revoked is not None and not chosen.revoked:
+        update |= {"revoked": True, "revoked_reason": revoked.revoked_reason}
+    return chosen.model_copy(update=update) if update else chosen
+
+
+async def fetch_index(client: httpx.AsyncClient) -> list[IndexEntry]:
+    """The catalog's plugins, each at the release it offers this Securo."""
+    return [offered(releases) for releases in (await fetch_releases(client)).values()]
 
 
 _manifests: dict[str, Manifest] = {}
@@ -306,24 +362,6 @@ async def fetch_archive(client: httpx.AsyncClient, entry: IndexEntry) -> tuple[b
         raise PluginIndexError(f"{entry.id}: the code doesn't match the catalog's checksum")
     _last_archive = (entry.archive_sha256, body)
     return body, entry.archive_sha256
-
-
-def securo_version() -> str | None:
-    """The running backend's version.
-
-    pyproject.toml ships with the code, so it can't lag behind it; an
-    editable install's package metadata keeps the version it was installed
-    at, which goes stale on a long-lived development image.
-    """
-    pyproject = Path(__file__).resolve().parents[2] / "pyproject.toml"
-    try:
-        return tomllib.loads(pyproject.read_text())["project"]["version"]
-    except (OSError, KeyError, tomllib.TOMLDecodeError):
-        pass
-    try:
-        return package_version("securo-backend")
-    except PackageNotFoundError:
-        return None
 
 
 def is_compatible(min_securo_version: str) -> bool:

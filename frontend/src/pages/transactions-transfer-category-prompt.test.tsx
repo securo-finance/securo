@@ -39,7 +39,9 @@ vi.mock('@/lib/api', () => api)
 vi.mock('@/hooks/use-mobile', () => ({ useIsMobile: () => false }))
 vi.mock('@/hooks/use-display-locale', () => ({
   useDisplayLocale: () => 'en-US',
+  useDisplayLocaleSettled: () => true,
   useDateLocale: () => 'en-US',
+  useDisplayLocaleFailed: () => false,
 }))
 vi.mock('@/hooks/use-privacy-mode', () => ({
   usePrivacyMode: () => ({ mask: (value: string) => value, privacyMode: false, MASK: '***' }),
@@ -51,7 +53,8 @@ vi.mock('@/contexts/workspace-context', async (importOriginal) => {
   const actual = await importOriginal<typeof WorkspaceContextModule>()
   return { ...actual, useWorkspace: () => ({ canWrite: true, hasModule: () => true }) }
 })
-vi.mock('@/contexts/collection-filter-context', () => ({
+vi.mock('@/contexts/collection-filter-context', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/contexts/collection-filter-context')>(),
   useCollectionFilter: () => ({
     collections: [], activeCollectionId: null, activeCollection: null,
     setActiveCollectionId: () => {}, activeAccountIds: null, activeWalletIds: null,

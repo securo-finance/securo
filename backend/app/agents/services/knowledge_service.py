@@ -41,9 +41,9 @@ async def list_docs(session: AsyncSession, agent_id: uuid.UUID) -> list[Knowledg
     )).scalars().all())
 
 
-async def get_doc(session: AsyncSession, doc_id: uuid.UUID, user_id: uuid.UUID) -> Optional[KnowledgeDoc]:
+async def get_doc(session: AsyncSession, doc_id: uuid.UUID, agent_id: uuid.UUID) -> Optional[KnowledgeDoc]:
     return (await session.execute(
-        select(KnowledgeDoc).where(KnowledgeDoc.id == doc_id, KnowledgeDoc.user_id == user_id)
+        select(KnowledgeDoc).where(KnowledgeDoc.id == doc_id, KnowledgeDoc.agent_id == agent_id)
     )).scalar_one_or_none()
 
 
@@ -82,8 +82,8 @@ async def upload_doc(
     return doc
 
 
-async def delete_doc(session: AsyncSession, doc_id: uuid.UUID, user_id: uuid.UUID) -> bool:
-    doc = await get_doc(session, doc_id, user_id)
+async def delete_doc(session: AsyncSession, doc_id: uuid.UUID, agent_id: uuid.UUID) -> bool:
+    doc = await get_doc(session, doc_id, agent_id)
     if doc is None:
         return False
     path = doc.storage_path
@@ -97,8 +97,8 @@ async def delete_doc(session: AsyncSession, doc_id: uuid.UUID, user_id: uuid.UUI
     return True
 
 
-async def set_pinned(session: AsyncSession, doc_id: uuid.UUID, user_id: uuid.UUID, pinned: bool) -> Optional[KnowledgeDoc]:
-    doc = await get_doc(session, doc_id, user_id)
+async def set_pinned(session: AsyncSession, doc_id: uuid.UUID, agent_id: uuid.UUID, pinned: bool) -> Optional[KnowledgeDoc]:
+    doc = await get_doc(session, doc_id, agent_id)
     if doc is None:
         return None
     doc.pinned = pinned
@@ -114,6 +114,7 @@ async def replace_chunks(
     agent_id: uuid.UUID,
     chunks: list[tuple[str, list[float]]],
     embedding_model: str,
+    commit: bool = True,
 ) -> int:
     """Replace any existing chunks for this doc with new (content, embedding)
     pairs. Used by the Celery ingest task."""
@@ -127,7 +128,8 @@ async def replace_chunks(
             embedding=embedding,
             embedding_model=embedding_model,
         ))
-    await session.commit()
+    if commit:
+        await session.commit()
     return len(chunks)
 
 
@@ -138,6 +140,7 @@ async def mark_status(
     status: str,
     error: Optional[str] = None,
     chunk_count: Optional[int] = None,
+    commit: bool = True,
 ) -> Optional[KnowledgeDoc]:
     doc = (await session.execute(select(KnowledgeDoc).where(KnowledgeDoc.id == doc_id))).scalar_one_or_none()
     if doc is None:
@@ -152,8 +155,9 @@ async def mark_status(
         doc.error = error
     if chunk_count is not None:
         doc.chunk_count = chunk_count
-    await session.commit()
-    await session.refresh(doc)
+    if commit:
+        await session.commit()
+        await session.refresh(doc)
     return doc
 
 

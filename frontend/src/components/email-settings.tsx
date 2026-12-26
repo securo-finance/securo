@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
-import { admin, type EmailTemplate } from '@/lib/api'
+import { admin, type EmailState, type EmailTemplate, type EmailTemplateSets } from '@/lib/api'
 import { extractApiError } from '@/lib/api-errors'
 
 // The languages the recovery message is written in, as the server keys them.
@@ -49,6 +49,8 @@ function asSent(text: string, link: string = SAMPLE_LINK): string {
     .join(link)
     .split('{minutes}')
     .join('60')
+    .split('{lifetime}')
+    .join('72 hours')
     .split('{app_name}')
     .join('Securo')
     .split('\u0000')
@@ -76,6 +78,33 @@ function sameTemplate(a?: EmailTemplate, b?: EmailTemplate): boolean {
   return (a?.subject ?? '') === (b?.subject ?? '') && (a?.body ?? '') === (b?.body ?? '')
 }
 
+type TemplateSet = keyof EmailTemplateSets
+
+// The two messages the instance sends, each edited the same way: the recovery
+// one, and the one an account the operator opened gets to set its first
+// password (#1967), which says how long its link lasts with {lifetime}.
+const SETS: { key: TemplateSet; idPrefix: string; titleKey: string; descriptionKey: string }[] = [
+  {
+    key: 'templates',
+    idPrefix: 'email',
+    titleKey: 'admin.email.templatesTitle',
+    descriptionKey: 'admin.email.templatesDescription',
+  },
+  {
+    key: 'first_access_templates',
+    idPrefix: 'first-access',
+    titleKey: 'admin.email.firstAccessTitle',
+    descriptionKey: 'admin.email.firstAccessDescription',
+  },
+]
+
+const NO_TEMPLATES: EmailTemplateSets = { templates: {}, first_access_templates: {} }
+
+function setsOf(state: EmailState | undefined): EmailTemplateSets {
+  if (!state) return NO_TEMPLATES
+  return { templates: state.templates, first_access_templates: state.first_access_templates ?? {} }
+}
+
 export function EmailSettings({ readOnly = false }: { readOnly?: boolean } = {}) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
@@ -83,19 +112,19 @@ export function EmailSettings({ readOnly = false }: { readOnly?: boolean } = {})
     queryKey: ['admin', 'email'],
     queryFn: admin.emailState,
   })
-  // The edits stay next to the templates they were made from: when the server
-  // answers with new templates (a save), the edits no longer match their
-  // source and the fields fall back to what was saved, without an effect
-  // syncing state on every refetch.
+  // The edits stay next to the state they were made from: when the server
+  // answers with a new state (a save), the edits no longer match their source
+  // and the fields fall back to what was saved, without an effect syncing
+  // state on every refetch.
   const [edited, setEdited] = useState<{
-    source: Record<string, EmailTemplate>
-    drafts: Record<string, EmailTemplate>
+    source: EmailState | undefined
+    drafts: EmailTemplateSets
   } | null>(null)
-  const saved = data?.templates ?? {}
-  const drafts = edited && edited.source === saved ? edited.drafts : saved
+  const saved = setsOf(data)
+  const drafts = edited && edited.source === data ? edited.drafts : saved
 
   const save = useMutation({
-    mutationFn: (templates: Record<string, EmailTemplate>) => admin.updateEmailTemplates(templates),
+    mutationFn: (sets: EmailTemplateSets) => admin.updateEmailTemplates(sets),
     onSuccess: (state) => {
       queryClient.setQueryData(['admin', 'email'], state)
       // What was just saved is what the fields now show: an edit kept in the
@@ -107,11 +136,14 @@ export function EmailSettings({ readOnly = false }: { readOnly?: boolean } = {})
     onError: (error) => toast.error(extractApiError(error, t('admin.email.saveFailed'))),
   })
 
-  const update = (code: string, field: keyof EmailTemplate, value: string) => {
+  const update = (set: TemplateSet, code: string, field: keyof EmailTemplate, value: string) => {
     setEdited((state) => {
-      const base = state && state.source === saved ? state.drafts : saved
-      const template = base[code] ?? { subject: '', body: '' }
-      return { source: saved, drafts: { ...base, [code]: { ...template, [field]: value } } }
+      const base = state && state.source === data ? state.drafts : saved
+      const template = base[set][code] ?? { subject: '', body: '' }
+      return {
+        source: data,
+        drafts: { ...base, [set]: { ...base[set], [code]: { ...template, [field]: value } } },
+      }
     })
   }
 
@@ -128,14 +160,17 @@ export function EmailSettings({ readOnly = false }: { readOnly?: boolean } = {})
     )
   }
 
-  const dirty = !!data && LANGUAGES.some(({ code }) => !sameTemplate(drafts[code], data.templates[code]))
+  const each = SETS.flatMap(({ key }) => LANGUAGES.map(({ code }) => ({ set: key, code })))
+  const dirty = !!data && each.some(({ set, code }) => !sameTemplate(drafts[set][code], saved[set][code]))
   const problems = dirty
-    ? LANGUAGES.flatMap(({ code }) => {
-        const problem = templateProblem(drafts[code])
-        return problem ? [{ code, problem }] : []
+    ? each.flatMap(({ set, code }) => {
+        const problem = templateProblem(drafts[set][code])
+        return problem ? [{ set, code, problem }] : []
       })
     : []
-  const incomplete = LANGUAGES.some(({ code }) => !drafts[code]?.subject.trim() || !drafts[code]?.body.trim())
+  const incomplete = each.some(
+    ({ set, code }) => !drafts[set][code]?.subject.trim() || !drafts[set][code]?.body.trim(),
+  )
   const canSave = dirty && !incomplete && problems.length === 0 && !save.isPending && !readOnly
 
   return (
@@ -198,51 +233,54 @@ export function EmailSettings({ readOnly = false }: { readOnly?: boolean } = {})
 
         {!isPending && (
           <form
-            aria-label={t('admin.email.templatesTitle')}
-            className="space-y-5"
+            className="space-y-8"
             onSubmit={(event) => {
               event.preventDefault()
               if (canSave) save.mutate(drafts)
             }}
           >
-            <div>
-              <h3 className="text-sm font-semibold text-foreground">{t('admin.email.templatesTitle')}</h3>
-              <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
-                {t('admin.email.templatesDescription')}
-              </p>
-            </div>
+            {SETS.map(({ key, idPrefix, titleKey, descriptionKey }) => (
+              <div key={key} role="group" aria-labelledby={`${idPrefix}-templates-heading`} className="space-y-5">
+                <div>
+                  <h3 id={`${idPrefix}-templates-heading`} className="text-sm font-semibold text-foreground">
+                    {t(titleKey)}
+                  </h3>
+                  <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{t(descriptionKey)}</p>
+                </div>
 
-            {LANGUAGES.map(({ code, labelKey }) => (
-              <fieldset key={code} className="space-y-3 rounded-lg border border-border/40 p-4">
-                <legend className="px-1 text-sm font-medium text-foreground">{t(labelKey)}</legend>
-                <div className="space-y-2">
-                  <Label htmlFor={`email-subject-${code}`}>{t('admin.email.subject')}</Label>
-                  <Input
-                    id={`email-subject-${code}`}
-                    value={drafts[code]?.subject ?? ''}
-                    onChange={(event) => update(code, 'subject', event.target.value)}
-                    disabled={readOnly}
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor={`email-body-${code}`}>{t('admin.email.body')}</Label>
-                  <textarea
-                    id={`email-body-${code}`}
-                    rows={6}
-                    className="w-full rounded-md border border-input bg-card px-3 py-2 text-sm"
-                    value={drafts[code]?.body ?? ''}
-                    onChange={(event) => update(code, 'body', event.target.value)}
-                    readOnly={readOnly}
-                  />
-                </div>
-                {problems
-                  .filter((item) => item.code === code)
-                  .map((item) => (
-                    <p key={item.problem} role="alert" className="text-sm text-destructive">
-                      {t(`admin.email.${item.problem}`)}
-                    </p>
-                  ))}
-              </fieldset>
+                {LANGUAGES.map(({ code, labelKey }) => (
+                  <fieldset key={code} className="space-y-3 rounded-lg border border-border/40 p-4">
+                    <legend className="px-1 text-sm font-medium text-foreground">{t(labelKey)}</legend>
+                    <div className="space-y-2">
+                      <Label htmlFor={`${idPrefix}-subject-${code}`}>{t('admin.email.subject')}</Label>
+                      <Input
+                        id={`${idPrefix}-subject-${code}`}
+                        value={drafts[key][code]?.subject ?? ''}
+                        onChange={(event) => update(key, code, 'subject', event.target.value)}
+                        disabled={readOnly}
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor={`${idPrefix}-body-${code}`}>{t('admin.email.body')}</Label>
+                      <textarea
+                        id={`${idPrefix}-body-${code}`}
+                        rows={6}
+                        className="w-full rounded-md border border-input bg-card px-3 py-2 text-sm"
+                        value={drafts[key][code]?.body ?? ''}
+                        onChange={(event) => update(key, code, 'body', event.target.value)}
+                        readOnly={readOnly}
+                      />
+                    </div>
+                    {problems
+                      .filter((item) => item.set === key && item.code === code)
+                      .map((item) => (
+                        <p key={item.problem} role="alert" className="text-sm text-destructive">
+                          {t(`admin.email.${item.problem}`)}
+                        </p>
+                      ))}
+                  </fieldset>
+                ))}
+              </div>
             ))}
 
             {!readOnly && (
@@ -251,7 +289,7 @@ export function EmailSettings({ readOnly = false }: { readOnly?: boolean } = {})
                   type="button"
                   variant="outline"
                   className="gap-2 shadow-none"
-                  onClick={() => save.mutate({})}
+                  onClick={() => save.mutate(NO_TEMPLATES)}
                   disabled={save.isPending}
                 >
                   <RotateCcw className="size-3.5" aria-hidden="true" />

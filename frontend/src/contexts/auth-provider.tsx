@@ -3,13 +3,13 @@ import { isAxiosError } from 'axios'
 import { useQueryClient } from '@tanstack/react-query'
 import { auth } from '@/lib/api'
 import type { User } from '@/types'
+import i18n from '@/lib/i18n'
+import { accountLanguageToApply, markLanguageFromAccount } from '@/lib/account-language'
 
 import { AuthContext, type LoginResult } from '@/contexts/auth-context'
 import { endProviderSession } from '@/lib/provider-logout'
 import { reconnectDelay } from '@/lib/reconnect-delay'
-
-/** Marks a session that came from the OIDC provider (issue #1623). */
-const OIDC_SESSION_KEY = 'oidc_session'
+import { OIDC_SESSION_KEY, isOidcSession } from '@/lib/oidc-session'
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null)
@@ -43,9 +43,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const check = ++checkGeneration.current
     const superseded = () => cancelled || check !== checkGeneration.current
     // Ask again when the connection is back or the tab becomes visible. Listening
-    // from the start covers an event that fires while the request is in flight.
+    // from the start covers an event that fires while the request is in flight:
+    // that one is held until the request settles and asked again only if it
+    // failed. Restarting it at once sent a second request and left the shell
+    // waiting a whole round trip for an answer the first one already had.
+    let inFlight = true
+    let retryWhenSettled = false
     const retry = () => {
       if (document.visibilityState === 'hidden') return
+      if (inFlight) {
+        retryWhenSettled = true
+        return
+      }
       setRetryCount((n) => n + 1)
     }
     window.addEventListener('online', retry)
@@ -55,6 +64,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       document.removeEventListener('visibilitychange', retry)
     }
     auth.me()
+      .finally(() => { inFlight = false })
       .then((me) => {
         if (superseded()) return
         stopRetrying()
@@ -78,6 +88,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setSessionUnreachable(true)
         setFailedChecks((n) => n + 1)
         setUser(null)
+        if (retryWhenSettled) setRetryCount((n) => n + 1)
       })
       .finally(() => { if (!cancelled) setIsLoading(false) })
     return () => {
@@ -170,6 +181,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       })
   }, [])
 
+  // With no language picked in this browser, open in the account's: an
+  // account opened elsewhere (a landing page, an operator) already has one.
+  const accountLanguage = user?.preferences?.language
+  useEffect(() => {
+    const language = accountLanguageToApply(accountLanguage, i18n.resolvedLanguage ?? i18n.language)
+    if (!language) return
+    markLanguageFromAccount(language)
+    void i18n.changeLanguage(language)
+  }, [accountLanguage])
+
   const updateUser = useCallback((updatedUser: User) => {
     setUser(updatedUser)
   }, [])
@@ -180,7 +201,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [login])
 
   const logout = useCallback(() => {
-    const signedInWithOidc = localStorage.getItem(OIDC_SESSION_KEY) === '1'
+    const signedInWithOidc = isOidcSession()
     const generationAtSignOut = signInGeneration.current
     localStorage.removeItem('token')
     localStorage.removeItem(OIDC_SESSION_KEY)

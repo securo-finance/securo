@@ -6,6 +6,7 @@ from decimal import Decimal
 
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.account import Account
@@ -158,6 +159,17 @@ async def test_search_matches_goal_and_asset(
     resp = await client.get("/api/search?q=peugeot", headers=auth_headers)
     assert resp.status_code == 200
     assert any(h["type"] == "asset" for h in resp.json()["results"])
+
+    asset = (
+        await session.execute(select(Asset).where(Asset.name == "Peugeot 208"))
+    ).scalar_one()
+    asset.display_name = "Weekend car"
+    await session.commit()
+
+    resp = await client.get("/api/search?q=weekend", headers=auth_headers)
+    assert resp.status_code == 200
+    hit = next(h for h in resp.json()["results"] if h["type"] == "asset")
+    assert hit["label"] == "Weekend car"
 
 
 @pytest.mark.asyncio

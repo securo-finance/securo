@@ -1,7 +1,7 @@
 """add virtual pocket allocations to goals
 
-Revision ID: 145
-Revises: 144
+Revision ID: 176
+Revises: 175
 Create Date: 2026-09-19
 
 Allocations are metadata over existing account money. They deliberately live
@@ -16,8 +16,8 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 
-revision: str = "145"
-down_revision: Union[str, None] = "144"
+revision: str = "176"
+down_revision: Union[str, None] = "175"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

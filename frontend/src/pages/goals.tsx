@@ -5,11 +5,13 @@ import { differenceInCalendarDays, parseISO } from 'date-fns'
 import { GoalVisualization } from '@/components/goals/GoalVisualization'
 import { getAccountName, sortAccountsByDisplayName } from '@/lib/account-utils'
 import { useTranslation } from 'react-i18next'
-import { useDisplayLocale, useDateLocale } from '@/hooks/use-display-locale'
+import { useDisplayLocale, useDisplayLocaleSettled, useDateLocale } from '@/hooks/use-display-locale'
 import { useEffectiveTimezone } from '@/hooks/use-timezone'
+import { readAmountField, type AmountFieldError } from '@/lib/amount-field'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { goals as goalsApi, accounts as accountsApi, assets as assetsApi, assetGroups as assetGroupsApi, currencies as currenciesApi } from '@/lib/api'
 import { toast } from 'sonner'
+import { extractApiError } from '@/lib/api-errors'
 import { Button } from '@/components/ui/button'
 import { DatePickerInput } from '@/components/ui/date-picker-input'
 import { Input } from '@/components/ui/input'
@@ -38,10 +40,10 @@ import { PageHeader } from '@/components/page-header'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { useAuth } from '@/contexts/auth-context'
 import { useWorkspace } from '@/contexts/workspace-context'
-import { formatCurrency } from '@/lib/format'
-import { extractApiError } from '@/lib/api-errors'
+import { formatAmountInput, formatCurrency, formatPercent } from '@/lib/format'
 import { todayInTimezone } from '@/lib/date-utils'
 import { pocketAvailable, roundToCents, sumPocketAmounts } from '@/lib/pocket-allocation-utils'
+import { debtPayoffProgressAmounts, goalRemainingAmount, isDebtCleared, isDebtPayoffGoal } from '@/lib/goal-debt'
 
 const PRESET_COLORS = [
   '#3B82F6', '#10B981', '#F59E0B', '#EF4444',
@@ -142,6 +144,7 @@ export default function GoalsPage() {
   const { canWrite } = useWorkspace()
   const userCurrency = user?.preferences?.currency_display ?? 'USD'
   const locale = useDisplayLocale()
+  const localeSettled = useDisplayLocaleSettled()
   const dateLocale = useDateLocale()
   const timeZone = useEffectiveTimezone()
   const today = todayInTimezone(timeZone)
@@ -173,6 +176,11 @@ export default function GoalsPage() {
   const pocketDialogRef = useRef(0)
   const [adjustmentMode, setAdjustmentMode] = useState<'reserve' | 'release'>('reserve')
   const [adjustmentAmount, setAdjustmentAmount] = useState('')
+  // Null until typed: the field shows the edited goal's amount in the display
+  // format, so a number format that loads after the dialog opens still applies.
+  const [targetAmountInput, setTargetAmountInput] = useState<string | null>(null)
+  const [initialAmountInput, setInitialAmountInput] = useState<string | null>(null)
+  const [currentAmountInput, setCurrentAmountInput] = useState<string | null>(null)
 
   const { data: goalsList } = useQuery({
     queryKey: ['goals', statusFilter],
@@ -204,6 +212,15 @@ export default function GoalsPage() {
     staleTime: Infinity,
   })
 
+  // A goal stored before currencies were validated can hold a code the list
+  // does not offer ("XYZ", "brl"). The select keeps it as its own option so
+  // the form does not fall back to the first one, and saving leaves it out
+  // unless the person picks another currency.
+  const legacyCurrency =
+    editing && supportedCurrencies && !supportedCurrencies.some((c: { code: string }) => c.code === editing.currency)
+      ? editing.currency
+      : null
+
   const createMutation = useMutation({
     mutationFn: (data: Partial<Goal>) => goalsApi.create(data),
     onSuccess: () => {
@@ -211,7 +228,7 @@ export default function GoalsPage() {
       setDialogOpen(false)
       toast.success(t('goals.created'))
     },
-    onError: (error) => toast.error(extractApiError(error)),
+    onError: (err) => toast.error(extractApiError(err, t('common.error'))),
   })
 
   const updateMutation = useMutation({
@@ -222,7 +239,7 @@ export default function GoalsPage() {
       setEditing(null)
       toast.success(t('goals.updated'))
     },
-    onError: (error) => toast.error(extractApiError(error)),
+    onError: (err) => toast.error(extractApiError(err, t('common.error'))),
   })
 
   const deleteMutation = useMutation({
@@ -232,7 +249,7 @@ export default function GoalsPage() {
       setDeletingGoal(null)
       toast.success(t('goals.deleted'))
     },
-    onError: (error) => toast.error(extractApiError(error)),
+    onError: (err) => toast.error(extractApiError(err, t('common.error'))),
   })
 
   const statusMutation = useMutation({
@@ -289,6 +306,9 @@ export default function GoalsPage() {
     setPocketAccountId('')
     setInitialMode('zero')
     setInitialAmount('')
+    setTargetAmountInput(null)
+    setInitialAmountInput(null)
+    setCurrentAmountInput(null)
     setDialogOpen(true)
   }
 
@@ -301,8 +321,51 @@ export default function GoalsPage() {
     setPocketAccountId(goal.account_id ?? '')
     setInitialMode('zero')
     setInitialAmount('')
+    setTargetAmountInput(null)
+    setInitialAmountInput(null)
+    setCurrentAmountInput(null)
     setDialogOpen(true)
   }
+
+  const targetAmountText = targetAmountInput ?? (editing ? formatAmountInput(Number(editing.target_amount), locale) : '')
+  const initialAmountText = initialAmountInput ?? (
+    editing && isDebtPayoffGoal(editing) && editing.initial_amount != null
+      ? formatAmountInput(Number(editing.initial_amount), locale)
+      : ''
+  )
+  const currentAmountText = currentAmountInput ?? formatAmountInput(
+    editing?.tracking_type === 'manual' ? Number(editing.current_amount ?? 0) : 0,
+    locale,
+  )
+  const targetReading = readAmountField(targetAmountText, locale)
+  const initialReading = readAmountField(initialAmountText, locale)
+  const currentReading = readAmountField(currentAmountText, locale)
+  const showInitialAmountField =
+    trackingType !== 'pocket' && (
+      (targetReading.value !== null && targetReading.value <= 0) ||
+      Boolean(editing && isDebtPayoffGoal(editing))
+    )
+  const amountsReady =
+    localeSettled &&
+    targetReading.value !== null &&
+    (!showInitialAmountField || initialReading.error === null) &&
+    (trackingType !== 'manual' || currentReading.error === null)
+  const amountErrorText = (error: AmountFieldError) =>
+    error === 'tooLarge'
+      ? t('transactions.amountErrors.tooLarge')
+      : t('common.invalidAmount', { example: formatAmountInput(1234.56, locale, 2, 2) })
+  const amountFieldProps = (field: string, error: AmountFieldError | null) => ({
+    type: 'text',
+    inputMode: 'decimal' as const,
+    disabled: !localeSettled,
+    placeholder: formatAmountInput(0, locale, 2, 2),
+    'aria-invalid': error !== null,
+    'aria-describedby': error !== null ? `${id}-${field}-error` : undefined,
+  })
+  const amountError = (field: string, error: AmountFieldError | null) =>
+    error !== null && (
+      <p id={`${id}-${field}-error`} role="alert" className="text-xs text-destructive">{amountErrorText(error)}</p>
+    )
 
   return (
     <div>
@@ -312,12 +375,14 @@ export default function GoalsPage() {
       />
 
       {/* Status filter */}
-      <div className="flex items-center gap-2 mb-4">
+      <div className="mb-4 flex flex-wrap items-center gap-2">
         {['active', 'completed', 'paused', 'archived', ''].map((s) => (
           <button
             key={s}
             onClick={() => setStatusFilter(s)}
-            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+            type="button"
+            aria-pressed={statusFilter === s}
+            className={`min-h-9 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors sm:min-h-0 ${
               statusFilter === s
                 ? 'bg-primary text-primary-foreground'
                 : 'bg-muted text-muted-foreground hover:text-foreground'
@@ -345,6 +410,9 @@ export default function GoalsPage() {
               const days = goal.target_date
                 ? differenceInCalendarDays(parseISO(goal.target_date), parseISO(today))
                 : null
+              const isDebtPayoff = isDebtPayoffGoal(goal)
+              const remaining = goalRemainingAmount(goal)
+              const payoffAmounts = debtPayoffProgressAmounts(goal)
               const progressColor = goal.percentage >= 100
                 ? 'bg-emerald-500'
                 : goal.percentage >= 60
@@ -363,14 +431,19 @@ export default function GoalsPage() {
                     goal.id === focusedGoalId && 'bg-muted/50',
                   )}
                 >
-                  <div className="flex items-start gap-4">
+                  <div className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-2 sm:flex sm:gap-4">
                     {/* Icon */}
                     <CategoryIcon icon={goal.icon} color={goal.color} size="lg" />
 
                     {/* Content */}
                     <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2 mb-1">
-                        <span className="text-sm font-semibold text-foreground truncate">{goal.name}</span>
+                      <div className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1 sm:flex-nowrap">
+                        <span className="min-w-0 basis-full break-words text-sm font-semibold text-foreground sm:basis-auto sm:truncate">{goal.name}</span>
+                        {isDebtPayoff && (
+                          <span className="inline-flex shrink-0 items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-300">
+                            {t('goals.debtPayoff')}
+                          </span>
+                        )}
                         <StatusBadge status={goal.status} t={t} />
                         <OnTrackBadge status={goal.on_track} t={t} />
                       </div>
@@ -380,21 +453,43 @@ export default function GoalsPage() {
                         <div className="flex-1 h-2 bg-muted/60 rounded-full overflow-hidden">
                           <div
                             className={`h-full rounded-full transition-all ${progressColor}`}
-                            style={{ width: `${Math.min(goal.percentage, 100)}%` }}
+                            style={{ width: `${Math.min(Math.max(goal.percentage, 0), 100)}%` }}
                           />
                         </div>
                         <span className="text-xs font-bold tabular-nums text-foreground shrink-0">
-                          {goal.percentage.toFixed(0)}%
+                          {mask(formatPercent(goal.percentage, locale, { digits: 0 }))}
                         </span>
                       </div>
 
                       {/* Details row */}
                       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
-                        <span className="tabular-nums font-medium">
-                          {mask(formatCurrency(goal.current_amount, goal.currency, locale))}
-                          {' / '}
-                          {mask(formatCurrency(goal.target_amount, goal.currency, locale))}
-                        </span>
+                        {isDebtPayoff ? (
+                          <>
+                            <span className="tabular-nums font-medium text-foreground">
+                              {remaining > 0
+                                ? t(Number(goal.target_amount) < 0 ? 'goals.remainingToTarget' : 'goals.remainingDebt', {
+                                    amount: mask(formatCurrency(remaining, goal.currency, locale)),
+                                  })
+                                : isDebtCleared(goal)
+                                  ? t('goals.debtPaidOff')
+                                  : t('goals.debtTargetReached')}
+                            </span>
+                            {payoffAmounts && (
+                              <span className="tabular-nums">
+                                {t('goals.paidOffProgress', {
+                                  paid: mask(formatCurrency(payoffAmounts.paid, goal.currency, locale)),
+                                  total: mask(formatCurrency(payoffAmounts.total, goal.currency, locale)),
+                                })}
+                              </span>
+                            )}
+                          </>
+                        ) : (
+                          <span className="tabular-nums font-medium">
+                            {mask(formatCurrency(goal.current_amount, goal.currency, locale))}
+                            {' / '}
+                            {mask(formatCurrency(goal.target_amount, goal.currency, locale))}
+                          </span>
+                        )}
                         {goal.monthly_contribution != null && goal.monthly_contribution > 0 && (
                           <span className="tabular-nums">
                             {mask(formatCurrency(goal.monthly_contribution, goal.currency, locale))}{t('goals.perMonth')}
@@ -434,7 +529,7 @@ export default function GoalsPage() {
 
                     {/* Actions */}
                     {canWrite && (
-                      <div className="flex items-center gap-1 shrink-0">
+                      <div className="col-start-2 flex shrink-0 flex-wrap items-center gap-1 max-sm:[&>button]:grid max-sm:[&>button]:size-9 max-sm:[&>button]:place-items-center">
                         {goal.tracking_type === 'pocket' && (
                           <button
                             className="p-1.5 rounded-md text-muted-foreground hover:text-primary hover:bg-primary/5 transition-colors"
@@ -535,12 +630,13 @@ export default function GoalsPage() {
             key={editing?.id ?? 'new'}
             onSubmit={(e) => {
               e.preventDefault()
+              if (!amountsReady || targetReading.value === null) return
               const formData = new FormData(e.currentTarget)
               const tt = trackingType
               const pocketAccount = (accountsList ?? []).find(account => account.id === pocketAccountId)
               const payload: Record<string, unknown> = {
                 name: formData.get('name') as string,
-                target_amount: parseFloat(formData.get('target_amount') as string),
+                target_amount: targetReading.value,
                 currency: tt === 'pocket'
                   ? (pocketAccount?.currency ?? editing?.currency)
                   : (formData.get('currency') as string) || userCurrency,
@@ -550,8 +646,15 @@ export default function GoalsPage() {
                 color: selectedColor || null,
               }
 
+              if (legacyCurrency !== null && payload.currency === legacyCurrency) {
+                delete payload.currency
+              }
+
+              if (showInitialAmountField && initialReading.value !== null) {
+                payload.initial_amount = initialReading.value
+              }
               if (tt === 'manual') {
-                payload.current_amount = parseFloat((formData.get('current_amount') as string) || '0')
+                payload.current_amount = currentReading.value ?? 0
               }
               if (tt === 'account') {
                 payload.account_id = (formData.get('account_id') as string) || null
@@ -592,11 +695,13 @@ export default function GoalsPage() {
                 <Input
                   id={`${id}-target-amount`}
                   name="target_amount"
-                  type="number"
-                  step="0.01"
-                  defaultValue={editing?.target_amount?.toString() ?? ''}
+                  {...amountFieldProps('target-amount', targetReading.error)}
+                  value={targetAmountText}
+                  onChange={(e) => setTargetAmountInput(e.target.value)}
                   required
                 />
+                {amountError('target-amount', targetReading.error)}
+                <p className="text-xs text-muted-foreground">{t('goals.targetAmountHint')}</p>
               </div>
               <div className="space-y-2">
                 <Label htmlFor={`${id}-currency`}>{t('goals.currency')}</Label>
@@ -613,6 +718,7 @@ export default function GoalsPage() {
                     defaultValue={editing?.currency ?? userCurrency}
                     className={SELECT_CLASS}
                   >
+                    {legacyCurrency !== null && <option value={legacyCurrency}>{legacyCurrency}</option>}
                     {supportedCurrencies?.map((c: { code: string; name: string; flag: string }) => (
                       <option key={c.code} value={c.code}>
                         {c.flag} {c.name} ({c.code})
@@ -622,6 +728,23 @@ export default function GoalsPage() {
                 )}
               </div>
             </div>
+
+            {showInitialAmountField && (
+              <div className="space-y-2">
+                <Label htmlFor={`${id}-initial-amount`}>{t('goals.initialAmount')}</Label>
+                <Input
+                  id={`${id}-initial-amount`}
+                  name="initial_amount"
+                  {...amountFieldProps('initial-amount', initialReading.error)}
+                  value={initialAmountText}
+                  onChange={(e) => setInitialAmountInput(e.target.value)}
+                />
+                {amountError('initial-amount', initialReading.error)}
+                <p className="text-xs text-muted-foreground">
+                  {editing ? t('goals.initialAmountEditHint') : t('goals.initialAmountHint')}
+                </p>
+              </div>
+            )}
 
             <div className="space-y-2">
               <Label htmlFor={`${id}-target-date`} id={`${id}-target-date-label`}>{t('goals.targetDate')}</Label>
@@ -664,10 +787,11 @@ export default function GoalsPage() {
                 <Input
                   id={`${id}-current-amount`}
                   name="current_amount"
-                  type="number"
-                  step="0.01"
-                  defaultValue={editing?.tracking_type === 'manual' ? editing?.current_amount?.toString() : '0'}
+                  {...amountFieldProps('current-amount', currentReading.error)}
+                  value={currentAmountText}
+                  onChange={(e) => setCurrentAmountInput(e.target.value)}
                 />
+                {amountError('current-amount', currentReading.error)}
               </div>
             )}
 
@@ -818,7 +942,7 @@ export default function GoalsPage() {
               <Button type="button" variant="outline" onClick={() => { setDialogOpen(false); setEditing(null) }}>
                 {t('common.cancel')}
               </Button>
-              <Button type="submit" disabled={createMutation.isPending || updateMutation.isPending}>
+              <Button type="submit" disabled={!amountsReady || createMutation.isPending || updateMutation.isPending}>
                 {t('common.save')}
               </Button>
             </DialogFooter>

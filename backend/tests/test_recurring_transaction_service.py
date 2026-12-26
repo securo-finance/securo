@@ -68,6 +68,24 @@ async def test_create_recurring_transaction(
 
 
 @pytest.mark.asyncio
+async def test_create_keeps_a_paused_bill_paused(
+    session: AsyncSession, test_user, test_workspace, test_account_for_recurring
+):
+    data = RecurringTransactionCreate(
+        description="Gym",
+        amount=Decimal("90"),
+        type="debit",
+        frequency="monthly",
+        start_date=date(2025, 1, 15),
+        account_id=test_account_for_recurring.id,
+        is_active=False,
+    )
+    rec = await create_recurring_transaction(session, test_workspace.id, test_user.id, data)
+
+    assert rec.is_active is False
+
+
+@pytest.mark.asyncio
 async def test_create_with_skip_first(session: AsyncSession, test_user, test_workspace, test_account_for_recurring):
     data = RecurringTransactionCreate(
         description="Rent",
@@ -293,6 +311,25 @@ async def test_update_resending_schedule_keeps_next_occurrence(
 
     assert updated is not None
     assert updated.next_occurrence == date(2026, 10, 5)
+
+
+@pytest.mark.asyncio
+async def test_update_end_date_before_next_occurrence_deactivates(
+    session: AsyncSession, test_user, test_workspace, test_account_for_recurring
+):
+    rec = await _monthly_rule(
+        session, test_workspace, test_user, test_account_for_recurring,
+        start_date=date(2026, 10, 4),
+    )
+    rec.next_occurrence = date(2027, 1, 4)
+    await session.commit()
+
+    updated = await update_recurring_transaction(
+        session, rec.id, test_workspace.id, RecurringTransactionUpdate(end_date=date(2026, 12, 8)),
+    )
+
+    assert updated is not None
+    assert updated.is_active is False
 
 
 @pytest.mark.asyncio

@@ -11,12 +11,14 @@ split by transaction type into one row per section.
 
 import uuid
 from datetime import date
+from decimal import Decimal
 from typing import Optional
 
-from sqlalchemy import and_, case, func, literal_column, or_, select
+from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.app_clock import app_today
+from app.core.money import as_stored_amount
 from app.models.account import Account
 from app.models.category import Category
 from app.models.category_group import CategoryGroup
@@ -28,15 +30,19 @@ from app.schemas.report import (
 )
 from app.services._query_filters import (
     counts_as_user_pnl,
+    line_amount,
     line_category_id,
     line_primary_or_amount,
+    member_shares,
+    others_in_stamp,
     reporting_date_col,
     resolve_viewer_category_map,
     viewer_shared_spending_by_category,
     with_category_lines,
 )
 from app.services.admin_service import get_credit_card_accounting_mode
-from app.services.viewer_currency import viewer_currency
+from app.services.viewer_currency import ViewerCurrency, viewer_currency
+from app.services.reimbursement_netting import reimbursement_offset_parts
 
 UNCATEGORIZED_KEY = "uncategorized"
 
@@ -56,7 +62,7 @@ def _sum_values(rows: list[CategoryStatementRow], width: int) -> list[float]:
 async def _owner_split_offset_by_category(
     session: AsyncSession,
     user_id: uuid.UUID,
-    amount_expr,
+    stamp_expr,
     filters: list,
 ) -> dict[Optional[uuid.UUID], float]:
     """Per category, the other members' shares of the viewer's own split
@@ -64,7 +70,8 @@ async def _owner_split_offset_by_category(
 
     Shares are scaled into the primary amount by the transaction's own
     ratio, so they use the rate stored at import like the totals they come
-    off, not today's rate.
+    off, not today's rate. Each row's part is rounded to cents the way the
+    dashboard and budgets round it (:func:`others_in_stamp`).
     """
     from app.models.group import Group, GroupMember
     from app.models.transaction_split import TransactionSplit
@@ -79,11 +86,9 @@ async def _owner_split_offset_by_category(
             )
         )
     )
-    share_primary = (
-        TransactionSplit.share_amount * amount_expr / func.nullif(func.abs(Transaction.amount), 0)
-    )
+    columns = (Transaction.id, Transaction.category_id, Transaction.amount, stamp_expr)
     result = await session.execute(
-        select(Transaction.category_id, func.sum(share_primary))
+        select(*columns, func.sum(TransactionSplit.share_amount))
         .select_from(TransactionSplit)
         .join(Transaction, TransactionSplit.transaction_id == Transaction.id)
         .join(Account, Transaction.account_id == Account.id)
@@ -93,15 +98,26 @@ async def _owner_split_offset_by_category(
             Transaction.user_id == user_id,
             TransactionSplit.group_member_id.notin_(viewer_member_ids),
         )
-        .group_by(Transaction.category_id)
+        .group_by(*columns)
     )
-    return {cat_id: float(total or 0) for cat_id, total in result.all()}
+    return _sum_by_category(
+        (cat_id, others_in_stamp(others, amount, stamp))
+        for _id, cat_id, amount, stamp, others in result.all()
+    )
+
+
+def _sum_by_category(parts) -> dict[Optional[uuid.UUID], float]:
+    totals: dict[Optional[uuid.UUID], Decimal] = {}
+    for cat_id, part in parts:
+        totals[cat_id] = totals.get(cat_id, Decimal("0")) + part
+    return {cat_id: float(total) for cat_id, total in totals.items()}
 
 
 async def _settled_credit_offset_by_category(
     session: AsyncSession,
     user_id: uuid.UUID,
     filters: list,
+    viewer: Optional[ViewerCurrency] = None,
 ) -> dict[Optional[uuid.UUID], float]:
     """Per category, the part of the viewer's credits that a group payback
     already settled, for the viewer to subtract.
@@ -113,20 +129,39 @@ async def _settled_credit_offset_by_category(
     credit with one ignored line does not report an offset for it. What the
     credit holds beyond the settled part stays income, as on the dashboard
     and in Income vs Expenses (#493).
+
+    Each credit's settled part is rounded to cents once, the way the
+    dashboard rounds it (:func:`others_in_stamp`). The cents that stay
+    income are shared out across the credit's lines and each line gives up
+    the rest of what it reads, so the lines keep the same cents the
+    dashboard keeps, and a credit settled in full keeps none.
     """
     from app.models.group_settlement import GroupSettlement
+    from app.services.category_line_service import _distribute
 
-    settled_part = (
-        GroupSettlement.amount
-        * func.abs(line_primary_or_amount())
-        * literal_column("1.0")
-        / func.nullif(func.abs(Transaction.amount), 0)
+    settled = (
+        select(
+            GroupSettlement.receiver_transaction_id.label("transaction_id"),
+            func.sum(GroupSettlement.amount).label("amount"),
+        )
+        .group_by(GroupSettlement.receiver_transaction_id)
+        .subquery()
     )
     result = await session.execute(
         with_category_lines(
-            select(line_category_id(), func.sum(settled_part))
-            .select_from(GroupSettlement)
-            .join(Transaction, GroupSettlement.receiver_transaction_id == Transaction.id)
+            select(
+                Transaction.id,
+                line_category_id(),
+                Transaction.amount,
+                func.coalesce(Transaction.amount_primary, Transaction.amount),
+                line_amount(),
+                # Each line as the statement sums it, so the offset comes off
+                # the same cents the line reads there.
+                func.abs(line_primary_or_amount(viewer)),
+                settled.c.amount,
+            )
+            .select_from(Transaction)
+            .join(settled, settled.c.transaction_id == Transaction.id)
         )
         .where(
             *filters,
@@ -134,47 +169,115 @@ async def _settled_credit_offset_by_category(
             Transaction.type == "credit",
             Transaction.user_id == user_id,
         )
-        .group_by(line_category_id())
+        .order_by(Transaction.id, line_category_id())
     )
-    return {cat_id: float(total or 0) for cat_id, total in result.all()}
+    credits: dict[uuid.UUID, list] = {}
+    for tx_id, cat_id, amount, stamp, line, reads, part in result.all():
+        credits.setdefault(tx_id, []).append((cat_id, amount, stamp, line, reads, part))
+
+    def parts():
+        for lines in credits.values():
+            _cat, amount, stamp, _line, _reads, part = lines[0]
+            full = abs(Decimal(str(amount or 0)))
+            if not full:
+                continue
+            weights = [abs(Decimal(str(line or 0))) for _c, _a, _s, line, _r, _p in lines]
+            # An ignored line takes no part, so only the counted lines'
+            # share of the settled amount comes off.
+            counted = sum(weights, Decimal("0"))
+            settled_part = Decimal(str(part or 0))
+            if counted != full:
+                settled_part = settled_part * counted / full
+            total = others_in_stamp(settled_part, amount, stamp)
+            if not total or not counted:
+                continue
+            # Each line gives up what the statement reads for it, less its
+            # part of the cents that stay income. Sharing out the settled
+            # cents instead would leave one line a residue that rounds to
+            # 0.01 of income on a fully settled credit, whether the statement
+            # reads the line at its exact share of the stamp or in cents.
+            gross = [abs(Decimal(str(reads or 0))) for _c, _a, _s, _l, reads, _p in lines]
+            kept = as_stored_amount(sum(gross, Decimal("0"))) - total
+            if kept < 0:
+                # Settled past the credit: the old cents, clamped by the caller.
+                offsets = _distribute(total, weights, allow_zero=True)
+            else:
+                offsets = [
+                    line_gross - line_kept
+                    for line_gross, line_kept in zip(
+                        gross, _distribute(kept, weights, allow_zero=True)
+                    )
+                ]
+            for (cat_id, *_rest), offset in zip(lines, offsets):
+                yield cat_id, offset
+
+    return _sum_by_category(parts())
+
+
+async def _reimbursement_offset_by_category(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    workspace_id: uuid.UUID,
+    start: date,
+    end: date,
+    *,
+    accounting_mode: str,
+    primary_currency: str,
+) -> dict[Optional[uuid.UUID], tuple[float, float]]:
+    """Per category, the (credits, debits) reimbursement allocations take
+    off, each side in its own row's month (see `reimbursement_netting`). A
+    negative figure adds: the excess of an anchor paid back more than in
+    full."""
+    totals: dict[Optional[uuid.UUID], tuple[float, float]] = {}
+    for part in await reimbursement_offset_parts(
+        session, user_id, start, end,
+        use_effective_date=accounting_mode == "accrual",
+        primary_currency=primary_currency,
+        workspace_id=workspace_id,
+    ):
+        credits, debits = totals.get(part.category_id, (0.0, 0.0))
+        if part.type == "credit":
+            credits += float(part.amount)
+        else:
+            debits += float(part.amount)
+        totals[part.category_id] = (credits, debits)
+    return totals
 
 
 async def _member_split_offset_by_category(
     session: AsyncSession,
     user_id: uuid.UUID,
-    amount_expr,
+    stamp_expr,
     filters: list,
 ) -> dict[Optional[uuid.UUID], float]:
     """Per category, the part of other members' split expenses in this
     workspace that is not the viewer's share, for the viewer to subtract.
 
-    The share is in the transaction's own currency, so it is scaled into the
-    primary amount by the same ratio as the transaction.
+    The share is in the transaction's own currency, so what is left of the
+    row is scaled into the primary amount by the same ratio as the
+    transaction and rounded to cents, as the dashboard does
+    (:func:`member_split_rows`).
     """
-    from app.models.group import GroupMember
-    from app.models.transaction_split import TransactionSplit
-
-    viewer_member_ids = select(GroupMember.id).where(
-        GroupMember.linked_user_id == user_id,
-        GroupMember.is_self.is_(False),
-    )
-    share_primary = (
-        TransactionSplit.share_amount * amount_expr / func.nullif(func.abs(Transaction.amount), 0)
-    )
+    shares = member_shares(user_id)
     result = await session.execute(
-        select(Transaction.category_id, func.sum(amount_expr - func.coalesce(share_primary, 0)))
-        .select_from(TransactionSplit)
-        .join(Transaction, TransactionSplit.transaction_id == Transaction.id)
+        select(
+            Transaction.category_id,
+            Transaction.amount,
+            stamp_expr,
+            func.abs(Transaction.amount) - shares.c.share,
+        )
+        .join(shares, shares.c.transaction_id == Transaction.id)
         .join(Account, Transaction.account_id == Account.id)
         .where(
             *filters,
             Transaction.type == "debit",
             Transaction.user_id != user_id,
-            TransactionSplit.group_member_id.in_(viewer_member_ids),
         )
-        .group_by(Transaction.category_id)
     )
-    return {cat_id: float(total or 0) for cat_id, total in result.all()}
+    return _sum_by_category(
+        (cat_id, others_in_stamp(others, amount, stamp))
+        for cat_id, amount, stamp, others in result.all()
+    )
 
 
 async def get_category_statement(
@@ -204,7 +307,7 @@ async def get_category_statement(
     report_date = reporting_date_col(accounting_mode)
     # Another member's rows are stamped in their display currency (ADR 0032).
     viewer = await viewer_currency(session, primary_currency)
-    amount_expr = func.abs(func.coalesce(viewer.amount(), Transaction.amount))
+    stamp_expr = func.coalesce(viewer.amount(), Transaction.amount)
     today = app_today()
 
     selected = month.replace(day=1)
@@ -255,7 +358,7 @@ async def get_category_statement(
         if not filtered:
             use_effective_date = accounting_mode == "accrual"
             own_offset = await _owner_split_offset_by_category(
-                session, user_id, amount_expr,
+                session, user_id, stamp_expr,
                 [*row_filters, report_date >= m_start, report_date < m_end],
             )
             for cat_id, offset in own_offset.items():
@@ -267,6 +370,7 @@ async def get_category_statement(
             settled = await _settled_credit_offset_by_category(
                 session, user_id,
                 [*base_filters, report_date >= m_start, report_date < m_end],
+                viewer,
             )
             for cat_id, offset in settled.items():
                 credits, debits = totals.get(cat_id, (0.0, 0.0))
@@ -274,12 +378,19 @@ async def get_category_statement(
             # Another member's split expense in this workspace is already in
             # the totals at its full amount; keep only the viewer's share.
             member_offset = await _member_split_offset_by_category(
-                session, user_id, amount_expr,
+                session, user_id, stamp_expr,
                 [*row_filters, report_date >= m_start, report_date < m_end],
             )
             for cat_id, offset in member_offset.items():
                 credits, debits = totals.get(cat_id, (0.0, 0.0))
                 totals[cat_id] = (credits, max(0.0, debits - offset))
+            reimbursed = await _reimbursement_offset_by_category(
+                session, user_id, workspace_id, m_start, m_end,
+                accounting_mode=accounting_mode, primary_currency=primary_currency,
+            )
+            for cat_id, (off_credits, off_debits) in reimbursed.items():
+                credits, debits = totals.get(cat_id, (0.0, 0.0))
+                totals[cat_id] = (max(0.0, credits - off_credits), max(0.0, debits - off_debits))
             shared = await viewer_shared_spending_by_category(
                 session, user_id, m_start, m_end,
                 use_effective_date=use_effective_date,
@@ -324,10 +435,10 @@ async def get_category_statement(
     if not filtered:
         use_effective_date = accounting_mode == "accrual"
         own_offset = await _owner_split_offset_by_category(
-            session, user_id, amount_expr, [*row_filters, report_date < lifetime_end],
+            session, user_id, stamp_expr, [*row_filters, report_date < lifetime_end],
         )
         member_offset = await _member_split_offset_by_category(
-            session, user_id, amount_expr, [*row_filters, report_date < lifetime_end],
+            session, user_id, stamp_expr, [*row_filters, report_date < lifetime_end],
         )
         for offsets in (own_offset, member_offset):
             for cat_id, offset in offsets.items():
@@ -335,11 +446,18 @@ async def get_category_statement(
                     lifetime_net[cat_id] = lifetime_net.get(cat_id, 0.0) + float(offset)
         # The section follows the same settled-credit rule as the monthly values.
         settled = await _settled_credit_offset_by_category(
-            session, user_id, [*base_filters, report_date < lifetime_end],
+            session, user_id, [*base_filters, report_date < lifetime_end], viewer,
         )
         for cat_id, offset in settled.items():
             if cat_id is not None:
                 lifetime_net[cat_id] = lifetime_net.get(cat_id, 0.0) - float(offset)
+        reimbursed = await _reimbursement_offset_by_category(
+            session, user_id, workspace_id, date.min, lifetime_end,
+            accounting_mode=accounting_mode, primary_currency=primary_currency,
+        )
+        for cat_id, (off_credits, off_debits) in reimbursed.items():
+            if cat_id is not None:
+                lifetime_net[cat_id] = lifetime_net.get(cat_id, 0.0) - off_credits + off_debits
         shared = await viewer_shared_spending_by_category(
             session, user_id, date.min, lifetime_end,
             use_effective_date=use_effective_date,

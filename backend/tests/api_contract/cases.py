@@ -43,6 +43,8 @@ PARAM_WORLD_KEYS = {
 PARAM_WORLD_KEYS_BY_PREFIX = {
     "/api/asset-groups/": {"group_id": "asset_group_id"},
     "/api/category-groups/": {"group_id": "category_group_id"},
+    # A payout is linked from a credit; the world's first transaction is a debit.
+    "/api/assets/income-links/": {"transaction_id": "savings_transaction_id"},
 }
 
 # Path parameters that are not ids.
@@ -65,6 +67,8 @@ _INVOICE_LINES = [{"description": "Consulting", "quantity": 2, "unit_price": "10
 # path. Keyed by (METHOD, path); the callable gets the world. Routes left out
 # on purpose answer a domain rule instead (a draft can't be voided, a sole
 # owner can't leave): that answer is the contract, and the baseline pins it.
+PLACEHOLDER_CHAT = "Contract test"
+
 BODY_OVERRIDES: dict[tuple[str, str], Callable[[dict], Any]] = {
     # Layout items are library ids, which a generated string won't match.
     ("PUT", "/api/ui/layouts/{surface}"): lambda world: {"items": [{"id": "overview"}, {"id": "goals"}]},
@@ -81,6 +85,14 @@ BODY_OVERRIDES: dict[tuple[str, str], Callable[[dict], Any]] = {
     ("POST", "/api/payees/merge"): lambda w: {
         "source_ids": [w["second_payee_id"]], "target_id": w["payee_id"],
     },
+    ("POST", "/api/assets/archive"): lambda w: {
+        "asset_ids": [w["asset_id"]], "is_archived": True,
+    },
+    ("POST", "/api/assets/{asset_id}/backfill"): lambda w: {
+        "purchase_date": "2026-04-28",
+        "purchase_price": 250000,
+        "values": [{"date": "2026-04-28", "amount": 250000}],
+    },
     ("POST", "/api/assets/{asset_id}/transactions"): lambda w: {
         "kind": "buy", "quantity": 1, "price": 100, "date": "2026-04-28",
     },
@@ -88,8 +100,41 @@ BODY_OVERRIDES: dict[tuple[str, str], Callable[[dict], Any]] = {
         "name": "Second LLM", "kind": "ollama", "base_url": "http://ollama:11434",
     },
     ("PUT", "/api/agents/{agent_id}/tools"): lambda w: [],
+    ("POST", "/api/agents/mcp-servers"): lambda w: {"label": "Second tools", "url": "https://other.invalid/mcp"},
+    ("POST", "/api/agents/memory"): lambda w: {
+        "agent_id": w["agent_id"], "scope": "person", "content": "Paid on the 5th",
+    },
+    ("PATCH", "/api/agents/memory/{memory_id}"): lambda w: {"content": "Prefers answers with a table"},
+    ("POST", "/api/agents/routines"): lambda w: {
+        "agent_id": w["agent_id"], "name": "Second routine", "instructions": "Check.",
+        "schedule": {"frequency": "daily", "time": "09:00"},
+    },
+    # The content is optional once a file is attached, so the generated body
+    # (required fields only) is empty, which is refused.
+    ("POST", "/api/agents/{agent_id}/chat"): lambda w: {"content": PLACEHOLDER_CHAT},
     ("PUT", "/api/asset-groups/order"): lambda w: {"group_ids": [w["asset_group_id"]]},
     ("PUT", "/api/assets/order"): lambda w: {"asset_ids": [w["asset_id"]]},
+    ("POST", "/api/assets/{asset_id}/incomes"): lambda w: {
+        "income_type": "dividend", "amount": "12.50", "tax_withheld": "1.50", "date": "2026-04-28",
+    },
+    ("PATCH", "/api/assets/incomes/{income_id}"): lambda w: {"notes": "Quarterly"},
+    ("PUT", "/api/assets/income-links/{transaction_id}"): lambda w: {
+        "links": [{"asset_id": w["asset_id"], "income_type": "dividend"}],
+    },
+    ("POST", "/api/assets/benchmarks/custom"): lambda w: {
+        "name": "Contract Blend",
+        "components": [
+            {"provider": "yahoo", "symbol": "SPY", "name": "SPDR S&P 500", "weight": "60.00"},
+            {"provider": "yahoo", "symbol": "AGG", "name": "iShares Core Agg", "weight": "40.00"},
+        ],
+    },
+    ("PATCH", "/api/assets/benchmarks/custom/{benchmark_id}"): lambda w: {
+        "name": "Updated Blend",
+        "components": [
+            {"provider": "yahoo", "symbol": "SPY", "name": "SPDR S&P 500", "weight": "70.00"},
+            {"provider": "yahoo", "symbol": "AGG", "name": "iShares Core Agg", "weight": "30.00"},
+        ],
+    },
     ("POST", "/api/invoices"): lambda w: {
         "payee_id": w["payee_id"], "currency": "USD", "lines": _INVOICE_LINES,
     },
@@ -107,7 +152,7 @@ BODY_OVERRIDES: dict[tuple[str, str], Callable[[dict], Any]] = {
 # the OpenAPI spec declares no requestBody and the sweep would send none: an
 # empty body answers 400 there before the case reaches what it checks.
 MANUAL_JSON_BODIES: dict[tuple[str, str], Callable[[dict], Any]] = {
-    ("PUT", "/api/admin/email"): lambda world: {"templates": {}},
+    ("PUT", "/api/admin/email"): lambda world: {"templates": {}, "first_access_templates": {}},
 }
 
 # Routes that need an issued (open) invoice rather than the world's draft.

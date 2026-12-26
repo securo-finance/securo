@@ -1,5 +1,5 @@
 import uuid
-from datetime import date, timedelta
+from datetime import date, timedelta, timezone
 from decimal import Decimal
 from typing import Optional
 
@@ -7,9 +7,11 @@ from sqlalchemy import and_, select, func, case, extract, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.core import row_security
 from app.core.app_clock import app_timezone, app_today
 from app.core.config import get_settings
 from app.core.currency import same_currency
+from app.core.money import as_stored_amount
 from app.core.shared_scope import in_bound_workspace
 from app.models.account import Account
 from app.models.bank_connection import BankConnection
@@ -18,17 +20,25 @@ from app.models.category import Category
 from app.models.recurring_transaction import RecurringTransaction
 from app.schemas.dashboard import DashboardSummary, SpendingByCategory, MonthlyTrend, ProjectedCategoryLine, ProjectedTransaction, DailyBalance, DailyBaseline, BalanceHistory
 from app.services._query_filters import (
+    account_totals_aggregate_first,
     counts_as_user_pnl,
     line_amount,
     line_amount_primary,
     line_category_id,
     line_primary_or_amount,
     user_pnl_parts,
-    user_pnl_ratio,
+    income_amount,
+    money_back_amount,
+    is_money_back,
+    pnl_direction,
+    money_back_ids,
+    split_by_direction,
+    user_pnl_directions,
     with_category_lines,
     forecast_owner_share_fractions,
     owner_split_offset_by_category,
     owner_split_offset_pnl,
+    owner_split_offset_pnl_parts,
     reporting_date_col,
     reporting_date_value,
     resolve_viewer_category_map,
@@ -39,11 +49,21 @@ from app.services._query_filters import (
 from app.services import invoice_forecast_service
 from app.services.admin_service import get_credit_card_accounting_mode
 from app.services.credit_card_service import compute_effective_date
-from app.services.recurring_transaction_service import get_occurrences_in_range
+from app.services.recurring_transaction_service import (
+    MAX_EFFECTIVE_SHIFT_DAYS,
+    get_occurrences_in_range,
+    occurrence_rules,
+)
 from app.services.asset_service import get_asset_values_at
 from app.services.fx_rate_service import RateBook, _resolve_rate, convert
+from app.services.loan_schedule import add_months
 from app.services.viewer_currency import viewer_currency
 from app.models.user import User
+
+# Name of the spending bucket with no category. The web app shows its own
+# translated label for it (the row with no category_id); this is only what
+# other API callers read.
+UNCATEGORIZED_NAME = "Uncategorized"
 
 BASELINE_MONTHS = 12
 BASELINE_MIN_MONTHS = 3
@@ -139,7 +159,7 @@ def _dated_occurrences(
         range_start=range_start - _MAX_BILL_LAG if card_cycle else range_start,
         range_end=range_end,
         intended_day=rec.day_of_month or rec.start_date.day,
-        weekend_adjustment=rec.weekend_adjustment,
+        **occurrence_rules(rec),
     )
     if card_cycle is None:
         return [(occ_date, occ_date) for occ_date in occurrences]
@@ -177,7 +197,7 @@ async def _get_recurring_projections(
     filters = [
         RecurringTransaction.workspace_id == workspace_id,
         RecurringTransaction.is_active == True,
-        RecurringTransaction.start_date < month_end + timedelta(days=2),
+        RecurringTransaction.start_date < month_end + timedelta(days=MAX_EFFECTIVE_SHIFT_DAYS),
         or_(
             RecurringTransaction.category_id.is_(None),
             Category.is_ignored.is_not(True),
@@ -260,6 +280,7 @@ async def _get_forecast_transactions(
     account_ids: Optional[list[uuid.UUID]] = None,
     range_date_col=None,
     future_date_col=None,
+    where=(),
 ) -> list[Transaction]:
     """Return real rows that belong to the forecast, not the current balance.
 
@@ -270,7 +291,8 @@ async def _get_forecast_transactions(
 
     ``range_date_col`` controls period attribution. ``future_date_col`` may
     keep actual-versus-forecast classification on the movement date when those
-    timelines differ.
+    timelines differ. ``where`` narrows the rows in the query, before they are
+    loaded.
     """
     if account_ids is not None and len(account_ids) == 0:
         return []
@@ -292,10 +314,13 @@ async def _get_forecast_transactions(
                 Transaction.status == "pending",
                 future_date > today,
             ),
+            *where,
         )
         .options(
             selectinload(Transaction.account),
             selectinload(Transaction.category),
+            # `split_by_direction` tells a group split from a reimbursement.
+            selectinload(Transaction.splits),
         )
         .order_by(Transaction.date.asc(), Transaction.created_at.asc())
     )
@@ -310,6 +335,7 @@ async def _sum_to_primary(
     buckets: dict[str, float],
     primary_currency: str,
     target_date: Optional[date],
+    rates: Optional[dict[str, Optional[Decimal]]] = None,
 ) -> tuple[float, bool]:
     """Sum per-currency buckets in the primary currency, real rates only.
 
@@ -317,7 +343,11 @@ async def _sum_to_primary(
     returned flag reports the estimate, so the UI can surface it instead of
     a foreign balance passing as converted (issue #1165, same rule as the
     account list in app/api/accounts.py).
+
+    ``rates`` keeps each currency's resolved rate (or its absence) for the
+    other sums of the same read, at the same ``target_date``.
     """
+    rates = {} if rates is None else rates
     total = 0.0
     fx_fallback = False
     for currency, amount in buckets.items():
@@ -327,13 +357,41 @@ async def _sum_to_primary(
         if not amount:
             # Zero is zero in any currency: no rate needed, nothing estimated.
             continue
-        rate = await _resolve_rate(session, currency, primary_currency, target_date)
+        if currency not in rates:
+            rates[currency] = await _resolve_rate(
+                session, currency, primary_currency, target_date
+            )
+        rate = rates[currency]
         if rate is None:
             fx_fallback = True
             total += float(amount)
             continue
-        total += float((Decimal(str(amount)) * rate).quantize(Decimal("0.01")))
+        total += float(as_stored_amount(Decimal(str(amount)) * rate))
     return total, fx_fallback
+
+
+def pending_categorization_filters(workspace_id: uuid.UUID) -> list:
+    """The rows waiting for a category, as the dashboard's counter counts
+    them: uncategorized rows that count toward the user's P/L, not opening
+    balances, not rows split across categories and not rows of a closed
+    account (#2172)."""
+    return [
+        Transaction.workspace_id == workspace_id,
+        Transaction.account_id.not_in(select(Account.id).where(Account.is_closed.is_(True))),
+        Transaction.category_id.is_(None),
+        Transaction.has_category_lines.is_(False),
+        Transaction.source != "opening_balance",
+        counts_as_user_pnl(Transaction.category_id),
+    ]
+
+
+async def count_pending_categorization(session: AsyncSession, workspace_id: uuid.UUID) -> int:
+    """How many rows wait for a category: the dashboard's number, without
+    the rest of the summary."""
+    count = await session.scalar(
+        select(func.count()).select_from(Transaction).where(*pending_categorization_filters(workspace_id))
+    )
+    return int(count or 0)
 
 
 async def get_summary(
@@ -366,6 +424,7 @@ async def get_summary(
     # date (effective_date) instead of the purchase date — gives a true
     # cash-flow view.
     user = await session.get(User, user_id)
+    primary_currency = user.primary_currency if user else get_settings().default_currency
     accounting_mode = await get_credit_card_accounting_mode(session)
     report_date = reporting_date_col(accounting_mode)
 
@@ -382,9 +441,24 @@ async def get_summary(
     # ``total_balance`` is deliberately current/posted-only. Forecast rows are
     # accumulated separately so a future installment or pending bank row never
     # silently changes the number labelled as the current balance.
-    total_balance = await _total_balance_by_currency(
-        session, workspace_id, cutoff, account_ids, open_on_cutoff=True,
+    # Net worth, cash and investment accounts read the same accounts at the
+    # same cutoff, so they are summed in one pass (issue #697). Cash vs
+    # investment *accounts* (issue #959) are typed so the UI never labels
+    # brokerage cash as "available"; net worth still includes both + assets.
+    open_accounts = await _get_open_accounts(
+        session, workspace_id, account_ids, closed_after=cutoff
     )
+    balances = await _balances_by_currency_for_types(
+        session, workspace_id, cutoff, account_ids,
+        {
+            "total": None,
+            "cash": _CASH_ACCOUNT_TYPES,
+            "investment": _INVESTMENT_ACCOUNT_TYPES,
+        },
+        open_on_cutoff=True,
+        accounts=open_accounts,
+    )
+    total_balance = balances["total"]
     projected_balance = dict(total_balance)
 
     # For current/future months, project the balance by adding recurring
@@ -394,6 +468,16 @@ async def get_summary(
     # pending backlog land on a month that is already history.
     if month_end > cutoff and month_end > today:
         projection_start = cutoff + timedelta(days=1)
+        # A card's provider balance already holds its future installments.
+        # The projection moves them out of the start and applies each one on
+        # its own date below, so none is counted twice and the month shows
+        # only the installments it bills.
+        for currency, unbilled in (await _unbilled_installments_by_currency(
+            session,
+            [a for a in open_accounts if _open_on(a, cutoff) and not a.is_closed],
+            cutoff,
+        )).items():
+            projected_balance[currency] = projected_balance.get(currency, 0.0) - unbilled
         balance_projections = await _get_recurring_projections(
             session,
             workspace_id,
@@ -467,8 +551,9 @@ async def get_summary(
     monthly_result = await session.execute(
         with_category_lines(
             select(
-                func.sum(case((Transaction.type == "credit", line_amount()), else_=0)),
+                func.sum(income_amount(line_category_id(), line_amount())),
                 func.sum(case((Transaction.type == "debit", line_amount()), else_=0)),
+                func.sum(money_back_amount(line_category_id(), line_amount())),
             ).select_from(Transaction)
         )
         .where(
@@ -484,7 +569,8 @@ async def get_summary(
     )
     monthly_row = monthly_result.one()
     monthly_income = float(monthly_row[0] or 0)
-    monthly_expenses = float(monthly_row[1] or 0)
+    # Money back on spending (#1177) comes off the expenses.
+    monthly_expenses = float(monthly_row[1] or 0) - abs(float(monthly_row[2] or 0))
 
     if not filtered:
         # Subtract non-owner shares of the user's own split txs — they paid
@@ -528,24 +614,38 @@ async def get_summary(
         range_date_col=report_date,
     )
     # Same share-only rule as the posted totals above, and gated the same way.
+    # The primary totals multiply a share into the row read in the viewer's
+    # currency, so their fractions read the stamps in it. The native loop
+    # below multiplies into the row's own amount and keeps the owner's.
     forecast_fractions = (
+        {} if filtered
+        else await forecast_owner_share_fractions(
+            session, user_id, forecast_transactions, primary_currency=primary_currency
+        )
+    )
+    native_forecast_fractions = (
         {} if filtered
         else await forecast_owner_share_fractions(session, user_id, forecast_transactions)
     )
+    money_back = await money_back_ids(
+        session, [proj.get("category_id") for proj in projections if proj["type"] == "credit"]
+    )
     for proj in projections:
-        if proj["type"] == "credit":
-            projected_monthly_income += proj["amount"]
-        else:
+        if proj["type"] != "credit":
             projected_monthly_expenses += proj["amount"]
-    for tx in forecast_transactions:
-        pnl_ratio = user_pnl_ratio(tx)
-        if not pnl_ratio:
-            continue
-        amount = float(tx.amount * pnl_ratio) * float(forecast_fractions.get(tx.id, 1))
-        if tx.type == "credit":
-            projected_monthly_income += amount
+        elif proj.get("category_id") in money_back:
+            projected_monthly_expenses -= proj["amount"]
         else:
-            projected_monthly_expenses += amount
+            projected_monthly_income += proj["amount"]
+    for tx in forecast_transactions:
+        income_share, expense_share = user_pnl_directions(tx)
+        if not income_share and not expense_share:
+            continue
+        income, expense = split_by_direction(
+            tx, tx.amount, native_forecast_fractions.get(tx.id, Decimal("1"))
+        )
+        projected_monthly_income += float(income)
+        projected_monthly_expenses += float(expense)
 
     # Account count — the active collection's accounts when filtered, else all
     # accounts in this workspace (manual + bank-connected).
@@ -558,8 +658,6 @@ async def get_summary(
             .where(Account.workspace_id == workspace_id)
         ) or 0
 
-    # Get user's primary currency (user already loaded above for reporting mode)
-    primary_currency = user.primary_currency if user else get_settings().default_currency
     viewer = await viewer_currency(session, primary_currency)
 
     # Pending categorization: uncategorized rows that count toward the
@@ -567,15 +665,10 @@ async def get_summary(
     # counter uses (user_pnl_only), so ignored rows, rows excluded from P/L,
     # transfer pairs and settlement movements stay out of both. Opening
     # balances are left out too, and so are rows split across categories:
-    # they have no category of their own but every part has one.
-    pending_cat_filters = [
-        Transaction.workspace_id == workspace_id,
-        Transaction.category_id.is_(None),
-        Transaction.has_category_lines.is_(False),
-        Transaction.source != "opening_balance",
-        counts_as_user_pnl(Transaction.category_id),
-        *acct_filter,
-    ]
+    # they have no category of their own but every part has one. Closed
+    # accounts are not something to act on, so their rows stay out of both
+    # as well: the list asks for them with `open_accounts_only` (#2172).
+    pending_cat_filters = [*pending_categorization_filters(workspace_id), *acct_filter]
     # The rows are in different currencies, so the total is read in the
     # viewer's display currency (#462) through the same expression the rest
     # of the app totals a row's value with: its primary stamp, converted at
@@ -620,17 +713,8 @@ async def get_summary(
         group_ids=(asset_group_ids or []) if filtered else None,
     )
 
-    # Cash vs investment *accounts* (issue #959). Same cutoff / account filter
-    # as total_balance, but typed so the UI never labels brokerage cash as
-    # "available". Net worth (total_balance) still includes both + assets.
-    cash_balance = await _total_balance_by_currency(
-        session, workspace_id, cutoff, account_ids, account_types=_CASH_ACCOUNT_TYPES,
-        open_on_cutoff=True,
-    )
-    investment_accounts = await _total_balance_by_currency(
-        session, workspace_id, cutoff, account_ids, account_types=_INVESTMENT_ACCOUNT_TYPES,
-        open_on_cutoff=True,
-    )
+    cash_balance = balances["cash"]
+    investment_accounts = balances["investment"]
 
     # Add asset values to total balance
     for currency, amount in assets_value.items():
@@ -640,17 +724,18 @@ async def get_summary(
     # Convert totals to primary currency. A currency bucket without a real
     # rate stays at its native amount and sets the flag, so the estimate is
     # visible instead of foreign money passing as converted (issue #1165).
+    cutoff_rates: dict[str, Optional[Decimal]] = {}
     total_balance_primary, fx_fallback = await _sum_to_primary(
-        session, total_balance, primary_currency, cutoff
+        session, total_balance, primary_currency, cutoff, cutoff_rates
     )
     projected_balance_primary, projected_fx_fallback = await _sum_to_primary(
-        session, projected_balance, primary_currency, cutoff
+        session, projected_balance, primary_currency, cutoff, cutoff_rates
     )
     cash_balance_primary, cash_fx_fallback = await _sum_to_primary(
-        session, cash_balance, primary_currency, cutoff
+        session, cash_balance, primary_currency, cutoff, cutoff_rates
     )
     investment_accounts_primary, investment_fx_fallback = await _sum_to_primary(
-        session, investment_accounts, primary_currency, cutoff
+        session, investment_accounts, primary_currency, cutoff, cutoff_rates
     )
     fx_fallback = (
         fx_fallback
@@ -663,7 +748,7 @@ async def get_summary(
     # Use real-only totals (without projections) to avoid double-counting;
     # projections are added separately below via convert().
     monthly_income_primary = real_monthly_income
-    monthly_expenses_primary = abs(real_monthly_expenses)
+    monthly_expenses_primary = real_monthly_expenses
 
     # Use amount_primary sums for more accurate multi-currency income/expenses.
     # Same posted-only rule as the native-currency totals above. Another
@@ -671,8 +756,9 @@ async def get_summary(
     primary_result = await session.execute(
         with_category_lines(
             select(
-                func.sum(case((Transaction.type == "credit", line_amount_primary(viewer)), else_=0)),
+                func.sum(income_amount(line_category_id(), line_amount_primary(viewer))),
                 func.sum(case((Transaction.type == "debit", line_amount_primary(viewer)), else_=0)),
+                func.sum(money_back_amount(line_category_id(), line_amount_primary(viewer))),
             ).select_from(Transaction)
         )
         .where(
@@ -690,7 +776,9 @@ async def get_summary(
     primary_row = primary_result.one()
     if primary_row[0] is not None or primary_row[1] is not None:
         monthly_income_primary = float(primary_row[0] or 0)
-        monthly_expenses_primary = abs(float(primary_row[1] or 0))
+        monthly_expenses_primary = (
+            abs(float(primary_row[1] or 0)) - abs(float(primary_row[2] or 0))
+        )
 
     if not filtered:
         # Apply share-only offset in primary currency (FX-converted).
@@ -722,7 +810,7 @@ async def get_summary(
             exclude_workspace_id=workspace_id,
         )
         monthly_income_primary += shared_inc_pri
-        monthly_expenses_primary += abs(shared_exp_pri)
+        monthly_expenses_primary += shared_exp_pri
 
     projected_income_primary = monthly_income_primary
     projected_expenses_primary = monthly_expenses_primary
@@ -733,13 +821,15 @@ async def get_summary(
             session, Decimal(str(proj["amount"])),
             proj["currency"], primary_currency,
         )
-        if proj["type"] == "credit":
-            projected_income_primary += float(proj_converted)
-        else:
+        if proj["type"] != "credit":
             projected_expenses_primary += float(proj_converted)
+        elif proj.get("category_id") in money_back:
+            projected_expenses_primary -= float(proj_converted)
+        else:
+            projected_income_primary += float(proj_converted)
     for tx in forecast_transactions:
-        pnl_ratio = user_pnl_ratio(tx)
-        if not pnl_ratio:
+        income_share, expense_share = user_pnl_directions(tx)
+        if not income_share and not expense_share:
             continue
         stamped = await viewer.convert(
             session, tx.user_id, tx.amount_primary, tx.date,
@@ -751,14 +841,13 @@ async def get_summary(
             forecast_converted, _ = await convert(
                 session, Decimal(str(tx.amount)), tx.currency, primary_currency,
             )
-        forecast_converted *= pnl_ratio
-        # Magnitude first: the owner's share can be negative, and abs() after
-        # the fraction would flip it.
-        forecast_converted = abs(forecast_converted) * forecast_fractions.get(tx.id, 1)
-        if tx.type == "credit":
-            projected_income_primary += float(forecast_converted)
-        else:
-            projected_expenses_primary += float(forecast_converted)
+        # The magnitude of the row alone: the owner's share can be negative,
+        # and abs() after it would flip it.
+        income, expense = split_by_direction(
+            tx, abs(forecast_converted), forecast_fractions.get(tx.id, Decimal("1"))
+        )
+        projected_income_primary += float(income)
+        projected_expenses_primary += float(expense)
 
     # Aggregate the user's net pending balance across all groups they
     # participate in. We reuse the group balance computation so partial
@@ -778,11 +867,11 @@ async def get_summary(
         projected_balance_primary=round(projected_balance_primary, 2),
         balance_date=cutoff.isoformat(),
         monthly_income=real_monthly_income,
-        monthly_expenses=abs(real_monthly_expenses),
+        monthly_expenses=real_monthly_expenses,
         monthly_income_primary=round(monthly_income_primary, 2),
         monthly_expenses_primary=round(monthly_expenses_primary, 2),
         projected_income=projected_monthly_income,
-        projected_expenses=abs(projected_monthly_expenses),
+        projected_expenses=projected_monthly_expenses,
         projected_income_primary=round(projected_income_primary, 2),
         projected_expenses_primary=round(projected_expenses_primary, 2),
         accounts_count=accounts_count,
@@ -903,13 +992,15 @@ async def get_spending_by_category(
                 Category.name,
                 Category.icon,
                 Category.color,
-                func.sum(line_primary_or_amount(viewer)),
+                func.sum(case((Transaction.type == "debit", line_primary_or_amount(viewer)), else_=0)),
+                func.sum(money_back_amount(line_category_id(), line_primary_or_amount(viewer))),
             ).select_from(Transaction)
         )
         .outerjoin(Category, line_category_id() == Category.id)
         .where(
             Transaction.workspace_id == workspace_id,
-            Transaction.type == "debit",
+            # A credit filed in a spending category nets it (#1177).
+            or_(Transaction.type == "debit", is_money_back(line_category_id())),
             report_date >= month_start,
             report_date < month_end,
             report_date <= today,
@@ -927,10 +1018,10 @@ async def get_spending_by_category(
     for row in result.all():
         cat_id = str(row[0]) if row[0] else None
         spending_map[cat_id] = {
-            "name": row[1] or "Sem categoria",
+            "name": row[1] or UNCATEGORIZED_NAME,
             "icon": row[2] or "circle-help",
             "color": row[3] or "#6B7280",
-            "total": abs(float(row[4] or 0)),
+            "total": abs(float(row[4] or 0)) - abs(float(row[5] or 0)),
             "projected": 0.0,
         }
 
@@ -949,8 +1040,6 @@ async def get_spending_by_category(
         cat_id = str(cat_uuid) if cat_uuid else None
         if cat_id in spending_map:
             spending_map[cat_id]["total"] -= offset_total
-            if spending_map[cat_id]["total"] <= 0:
-                spending_map.pop(cat_id)
 
     # Add shared shares — the viewer's portion of group-split debits
     # they participate in but don't own. The category comes from the
@@ -996,11 +1085,11 @@ async def get_spending_by_category(
                 cat_id = str(cat_uuid)
                 meta = unmapped_meta.get(
                     cat_uuid,
-                    {"name": "Sem categoria", "icon": "circle-help", "color": "#6B7280"},
+                    {"name": UNCATEGORIZED_NAME, "icon": "circle-help", "color": "#6B7280"},
                 )
             else:
                 cat_id = None
-                meta = {"name": "Sem categoria", "icon": "circle-help", "color": "#6B7280"}
+                meta = {"name": UNCATEGORIZED_NAME, "icon": "circle-help", "color": "#6B7280"}
             if cat_id in spending_map:
                 spending_map[cat_id]["total"] += share_total
             else:
@@ -1012,15 +1101,17 @@ async def get_spending_by_category(
                     "projected": 0.0,
                 }
 
-    # Add virtual recurring projections (debit only), converted to primary currency
+    # Add virtual recurring projections (debits, and credits that give money
+    # back to a category, #1177), converted to primary currency
     projections = await _get_recurring_projections(
         session, workspace_id, month_start, month_end, account_ids,
         accounting_mode=accounting_mode,
     )
     # We need category info for recurring projections — fetch categories
     cat_cache: dict[str, dict] = {}
+    money_back = await money_back_ids(session, [proj["category_id"] for proj in projections])
     for proj in projections:
-        if proj["type"] != "debit":
+        if proj["type"] != "debit" and proj["category_id"] not in money_back:
             continue
         cat_id = str(proj["category_id"]) if proj["category_id"] else None
         if cat_id and cat_id not in cat_cache:
@@ -1033,18 +1124,18 @@ async def get_spending_by_category(
             if cat_row:
                 cat_cache[cat_id] = {"name": cat_row[0], "icon": cat_row[1], "color": cat_row[2]}
             else:
-                cat_cache[cat_id] = {"name": "Sem categoria", "icon": "circle-help", "color": "#6B7280"}
+                cat_cache[cat_id] = {"name": UNCATEGORIZED_NAME, "icon": "circle-help", "color": "#6B7280"}
 
         # Convert projection amount to primary currency
         proj_amount, _ = await convert(
             session, Decimal(str(proj["amount"])), proj["currency"], primary_currency,
         )
-        proj_amount_float = float(proj_amount)
+        proj_amount_float = float(proj_amount if proj["type"] == "debit" else -proj_amount)
 
         if cat_id in spending_map:
             spending_map[cat_id]["projected"] += proj_amount_float
         else:
-            info = cat_cache.get(cat_id, {"name": "Sem categoria", "icon": "circle-help", "color": "#6B7280"})
+            info = cat_cache.get(cat_id, {"name": UNCATEGORIZED_NAME, "icon": "circle-help", "color": "#6B7280"})
             spending_map[cat_id] = {
                 "name": info["name"],
                 "icon": info["icon"],
@@ -1061,12 +1152,16 @@ async def get_spending_by_category(
     )
     forecast_fractions = (
         {} if filtered
-        else await forecast_owner_share_fractions(session, user_id, forecast_transactions)
+        else await forecast_owner_share_fractions(
+            session, user_id, forecast_transactions, primary_currency=primary_currency
+        )
     )
     for tx in forecast_transactions:
-        if tx.type != "debit":
-            continue
-        parts = user_pnl_parts(tx)
+        parts = [
+            (category_id, category, ratio if tx.type == "debit" else -ratio)
+            for category_id, category, ratio in user_pnl_parts(tx)
+            if pnl_direction(tx.type, category) == "expense"
+        ]
         if not parts:
             continue
         stamped = await viewer.convert(
@@ -1087,7 +1182,7 @@ async def get_spending_by_category(
             cat_id = str(part_category_id) if part_category_id else None
             if cat_id and cat_id not in cat_cache:
                 cat_cache[cat_id] = {
-                    "name": category.name if category else "Sem categoria",
+                    "name": category.name if category else UNCATEGORIZED_NAME,
                     "icon": category.icon if category else "circle-help",
                     "color": category.color if category else "#6B7280",
                 }
@@ -1097,14 +1192,16 @@ async def get_spending_by_category(
             else:
                 info = cat_cache.get(
                     cat_id,
-                    {"name": "Sem categoria", "icon": "circle-help", "color": "#6B7280"},
+                    {"name": UNCATEGORIZED_NAME, "icon": "circle-help", "color": "#6B7280"},
                 )
                 spending_map[cat_id] = {**info, "total": 0.0, "projected": projected_amount}
 
     # `total` stays posted-only so the breakdown adds up to the expenses card,
     # which is also posted-only. The forecast rides along in `projected_total`
     # (actual + forecast) for callers that want the same split the card shows.
-    grand_total = sum(entry["total"] for entry in spending_map.values())
+    # Only the categories with spending share the 100%: one with more money
+    # back than spending is not in the breakdown (#1177).
+    grand_total = sum(max(entry["total"], 0.0) for entry in spending_map.values())
     spending = []
     for cat_id, entry in sorted(spending_map.items(), key=lambda x: x[1]["total"], reverse=True):
         # A negative owner share can pull the projection below zero. Keep the
@@ -1117,9 +1214,9 @@ async def get_spending_by_category(
             category_name=entry["name"],
             category_icon=entry["icon"],
             category_color=entry["color"],
-            total=entry["total"],
+            total=max(entry["total"], 0.0),
             projected_total=max(projected_total, 0.0),
-            percentage=(entry["total"] / grand_total * 100) if grand_total else 0,
+            percentage=(max(entry["total"], 0.0) / grand_total * 100) if grand_total else 0,
         ))
 
     return spending
@@ -1146,8 +1243,9 @@ async def get_monthly_trend(
         with_category_lines(
             select(
                 month_label,
-                func.sum(case((Transaction.type == "credit", primary_amt), else_=0)),
+                func.sum(income_amount(line_category_id(), primary_amt)),
                 func.sum(case((Transaction.type == "debit", primary_amt), else_=0)),
+                func.sum(money_back_amount(line_category_id(), primary_amt)),
             ).select_from(Transaction)
         )
         .where(
@@ -1163,9 +1261,13 @@ async def get_monthly_trend(
         .limit(months)
     )
 
+    # Per month: income, expenses less money back, money back.
     trend_map: dict[str, list[float]] = {}
     for row in result.all():
-        trend_map[row[0]] = [float(row[1] or 0), abs(float(row[2] or 0))]
+        trend_map[row[0]] = [
+            float(row[1] or 0), abs(float(row[2] or 0)) - abs(float(row[3] or 0)),
+            abs(float(row[3] or 0)),
+        ]
 
     # Keep the dashboard trend's current month useful even when its only
     # activity is still pending or future-dated. Those rows are forecast data,
@@ -1184,15 +1286,17 @@ async def get_monthly_trend(
     )
     forecast_fractions = (
         {} if filtered
-        else await forecast_owner_share_fractions(session, user_id, forecast_transactions)
+        else await forecast_owner_share_fractions(
+            session, user_id, forecast_transactions, primary_currency=primary_currency
+        )
     )
     for tx in forecast_transactions:
-        pnl_ratio = user_pnl_ratio(tx)
-        if not pnl_ratio:
+        income_share, expense_share = user_pnl_directions(tx)
+        if not income_share and not expense_share:
             continue
         tx_report_date = reporting_date_value(tx, accounting_mode)
         month_key = f"{tx_report_date.year:04d}-{tx_report_date.month:02d}"
-        bucket = trend_map.setdefault(month_key, [0.0, 0.0])
+        bucket = trend_map.setdefault(month_key, [0.0, 0.0, 0.0])
         stamped = await viewer.convert(
             session, tx.user_id, tx.amount_primary, tx.date,
             currency=tx.currency, amount=tx.amount,
@@ -1204,14 +1308,15 @@ async def get_monthly_trend(
                 session, Decimal(str(abs(tx.amount))), tx.currency, primary_currency,
             )
             amount = abs(float(converted))
-        amount *= float(pnl_ratio) * float(forecast_fractions.get(tx.id, 1))
-        if tx.type == "credit":
-            bucket[0] += amount
-        else:
-            bucket[1] += amount
+        income, expense = split_by_direction(
+            tx, Decimal(str(amount)), forecast_fractions.get(tx.id, Decimal("1"))
+        )
+        bucket[0] += float(income)
+        bucket[1] += float(expense)
+        bucket[2] += max(0.0, -float(expense))
 
     trends_raw = sorted(
-        ((month, values[0], values[1]) for month, values in trend_map.items()),
+        ((month, values[0], values[1], values[2]) for month, values in trend_map.items()),
         key=lambda row: row[0],
         reverse=True,
     )[:months]
@@ -1219,7 +1324,7 @@ async def get_monthly_trend(
     # Subtract owner non-owner-share offsets per month, and add the
     # viewer's shares of others' splits.
     adjusted: list[MonthlyTrend] = []
-    for month_str, income, expenses in trends_raw:
+    for month_str, income, expenses, returned in trends_raw:
         year, mnum = month_str.split("-")
         m_start = date(int(year), int(mnum), 1)
         m_end = (
@@ -1228,9 +1333,9 @@ async def get_monthly_trend(
             else date(int(year) + 1, 1, 1)
         )
         if filtered:
-            own_inc, own_exp, shared_inc, shared_exp = 0.0, 0.0, 0.0, 0.0
+            own_inc, own_exp, own_back, shared_inc, shared_exp = 0.0, 0.0, 0.0, 0.0, 0.0
         else:
-            own_inc, own_exp = await owner_split_offset_pnl(
+            own_inc, own_exp, own_back = await owner_split_offset_pnl_parts(
                 session, user_id, m_start, m_end,
                 use_effective_date=accounting_mode == "accrual",
                 primary_currency=primary_currency,
@@ -1246,7 +1351,9 @@ async def get_monthly_trend(
             MonthlyTrend(
                 month=month_str,
                 income=max(0.0, income - own_inc + shared_inc),
-                expenses=max(0.0, expenses - own_exp + shared_exp),
+                # Others' shares never take spending below zero, but money back
+                # does: the month's net keeps what came back (#1177).
+                expenses=max(min(0.0, own_back - returned), expenses - own_exp) + shared_exp,
             )
         )
 
@@ -1302,7 +1409,7 @@ async def get_projected_transactions(
         .where(
             RecurringTransaction.workspace_id == workspace_id,
             RecurringTransaction.is_active == True,
-            RecurringTransaction.start_date < range_end + timedelta(days=2),
+            RecurringTransaction.start_date < range_end + timedelta(days=MAX_EFFECTIVE_SHIFT_DAYS),
             or_(
                 RecurringTransaction.category_id.is_(None),
                 Category.is_ignored.is_not(True),
@@ -1332,6 +1439,10 @@ async def get_projected_transactions(
     # Pre-fetch categories for all recurring templates that have one
     cat_ids = {r.category_id for r in recurring_list if r.category_id}
     cat_map: dict[uuid.UUID, tuple[str, str, str, bool]] = {}
+    money_back = await money_back_ids(
+        session,
+        cat_ids | {line.category_id for r in recurring_list for line in r.category_lines},
+    )
     if cat_ids:
         cat_result = await session.execute(
             select(
@@ -1367,7 +1478,7 @@ async def get_projected_transactions(
             )
             if rate is not None:
                 amt_primary = float(
-                    (Decimal(str(rec.amount)) * rate).quantize(Decimal("0.01"))
+                    as_stored_amount(Decimal(str(rec.amount)) * rate)
                 )
 
         for occ_date, report_date in occurrences:
@@ -1388,6 +1499,13 @@ async def get_projected_transactions(
                 category_icon=cat_icon,
                 category_color=cat_color,
                 category_treat_as_transfer=cat_is_transfer,
+                # The total it counts in (#1177): a credit filed in a spending
+                # category takes off expenses instead of adding to income.
+                pnl_direction=(
+                    "expense"
+                    if rec.type == "debit" or rec.category_id in money_back
+                    else "income"
+                ),
                 has_category_lines=bool(rec.has_category_lines),
                 category_lines=[
                     ProjectedCategoryLine(
@@ -1396,6 +1514,11 @@ async def get_projected_transactions(
                         category_icon=line.category.icon if line.category else None,
                         category_color=line.category.color if line.category else None,
                         amount=float(line.amount),
+                        pnl_direction=(
+                            "expense"
+                            if rec.type == "debit" or line.category_id in money_back
+                            else "income"
+                        ),
                         treat_as_transfer=bool(line.category and line.category.treat_as_transfer),
                     )
                     for line in (rec.category_lines if rec.has_category_lines else [])
@@ -1499,11 +1622,269 @@ def _open_on(account: Account, cutoff: date) -> bool:
     """
     if not account.is_closed:
         return True
+    closed_at = account.closed_at
+    # SQLite hands timestamps back without a timezone.
+    if closed_at is not None and closed_at.tzinfo is None:
+        closed_at = closed_at.replace(tzinfo=timezone.utc)
     return (
-        account.closed_at is not None
-        and account.closed_at.astimezone(app_timezone()).date() > cutoff
+        closed_at is not None
+        and closed_at.astimezone(app_timezone()).date() > cutoff
         and not (account.type == "credit_card" and account.shared_balance_group)
     )
+
+
+def _holds_future_installments(account: Account) -> bool:
+    """Whether a connected account's provider balance holds its future installments.
+
+    A connected card that publishes its credit limit reports its debt as the
+    limit in use, which already holds the installments dated after today (the
+    reading the available credit makes of it, issue #1185). A card whose debt
+    is derived from its bills (no limit published, issue #1254) leaves them
+    out, and so does every other account type.
+    """
+    return bool(
+        account.connection_id
+        and account.type == "credit_card"
+        and account.credit_limit is not None
+    )
+
+
+def _series_purchase_date(
+    row_date: date, purchase_date: date, installment_number: Optional[int]
+) -> date:
+    """When the purchase behind an installment was made.
+
+    Providers do not always repeat the purchase date on every installment:
+    some send each later installment's own date in its place. The row's date
+    moved back by the installments before it says when the series began, and
+    is taken only when it falls in an earlier month than the stored date.
+    Within the same month the stored date wins: a series bought on the 29th
+    to 31st has installments clamped to a shorter month's last day, which
+    would otherwise move the purchase back a day or more and spread one
+    purchase over several days.
+    """
+    if installment_number and installment_number > 1:
+        try:
+            inferred = add_months(row_date, -(installment_number - 1))
+        except (ValueError, OverflowError):
+            # A number no real series reaches would date the purchase before
+            # year 1: keep the date the provider sent.
+            return purchase_date
+        if (inferred.year, inferred.month) < (purchase_date.year, purchase_date.month):
+            return inferred
+    return purchase_date
+
+
+def _held_installment_clause():
+    """The rows a provider balance holds from the day of their purchase: the
+    installments the provider sent (``source == "sync"``) that say which
+    purchase they belong to, on an account ``_holds_future_installments``
+    names. The query must join ``Account``."""
+    return and_(
+        Account.connection_id.is_not(None),
+        Account.type == "credit_card",
+        Account.credit_limit.is_not(None),
+        Transaction.source == "sync",
+        Transaction.installment_purchase_date.is_not(None),
+    )
+
+
+def _is_held_installment(tx: Transaction) -> bool:
+    """``_held_installment_clause`` for a loaded row (its ``account`` loaded).
+
+    Such a row is in a walk's starting point or purchase effects from the day
+    of its purchase, so a forecast that adds rows on their own date skips it
+    in the balance, while still listing it."""
+    return bool(
+        tx.account is not None
+        and _holds_future_installments(tx.account)
+        and tx.source == "sync"
+        and tx.installment_purchase_date is not None
+    )
+
+
+def _installment_purchased_on(
+    row_date: date, purchase_date: date, number: Optional[int], today: date
+) -> date:
+    """The day an installment became debt in its provider balance: its
+    series' purchase, never later than the row itself or today."""
+    return min(_series_purchase_date(row_date, purchase_date, number), row_date, today)
+
+
+async def _held_installments(
+    session: AsyncSession, accounts: list[Account], after: date
+) -> dict[uuid.UUID, list[tuple[date, date, bool, float]]]:
+    """Per account, the installments its provider balance holds that a
+    snapshot on or after ``after`` may have to move, each as (row date,
+    purchase date, pending, signed amount in the account's currency).
+
+    Only accounts for which ``_holds_future_installments`` is true, and only
+    rows the provider sent that say which purchase they belong to: a row
+    without a purchase date counts on its own date, as before (#1554), and a
+    series entered by hand is not in the provider's balance. A posted row
+    dated on or before ``after`` is already where it belongs in every such
+    snapshot, so it is not read. Ignored rows and rows in an ignored category
+    stay out, as everywhere else in a balance.
+    """
+    ids = [a.id for a in accounts if _holds_future_installments(a)]
+    if not ids:
+        return {}
+    today = app_today()
+    rows = await session.execute(
+        select(
+            Transaction.account_id,
+            Transaction.date,
+            Transaction.installment_purchase_date,
+            Transaction.installment_number,
+            Transaction.status,
+            signed_amount_expr(Account.currency),
+        )
+        .join(Account, Transaction.account_id == Account.id)
+        .outerjoin(Category, Transaction.category_id == Category.id)
+        .where(
+            Transaction.account_id.in_(ids),
+            _held_installment_clause(),
+            or_(Transaction.date > after, Transaction.status == "pending"),
+            Transaction.is_ignored == False,
+            or_(
+                Transaction.category_id.is_(None),
+                Category.is_ignored == False,
+            ),
+        )
+    )
+    held: dict[uuid.UUID, list[tuple[date, date, bool, float]]] = {}
+    for account_id, row_date, purchase_date, number, status, signed in rows.all():
+        purchased = _installment_purchased_on(row_date, purchase_date, number, today)
+        held.setdefault(account_id, []).append(
+            (row_date, purchased, status == "pending", float(signed or 0))
+        )
+    return held
+
+
+def _held_installment_shift(
+    installments: list[tuple[date, date, bool, float]],
+    cutoff: date,
+    *,
+    today: date,
+    include_pending: bool,
+) -> float:
+    """What a past snapshot takes off the provider balance, on top of the rows
+    after it, so each installment the balance holds counts from the day of its
+    purchase (#2280).
+
+    The snapshot already takes off the rows dated after the cutoff and, when
+    posted-only, the pending ones. An installment of a purchase made after the
+    cutoff was not debt yet and comes off too; one of a purchase made on or
+    before it was, even when billed later, so it goes back in.
+    """
+    shift = 0.0
+    for row_date, purchased, pending, amount in installments:
+        taken_off = row_date <= today and (
+            row_date > cutoff or (pending and not include_pending)
+        )
+        owed = purchased <= cutoff
+        if owed and taken_off:
+            shift -= amount
+        elif not owed and not taken_off:
+            shift += amount
+    return shift
+
+
+def _held_by_provider_balance(tx: Transaction) -> bool:
+    """Whether a forecast row dated after today is already inside its
+    account's current balance (``_is_held_installment``).
+
+    A balance walk that starts from today's provider balance and applies the
+    row again on its date counts it twice; projections of income and expense
+    still list it in its own month. The rows are the ones
+    ``_future_installments`` reads.
+    """
+    return _is_held_installment(tx) and tx.date > app_today()
+
+
+def _held_by_provider_balance_expr():
+    """``_held_by_provider_balance`` as a SQL condition, for queries that read
+    columns instead of rows. The query must join ``Account``."""
+    return and_(_held_installment_clause(), Transaction.date > app_today())
+
+
+async def _future_installments(
+    session: AsyncSession, accounts: list[Account], *, infer_purchase: bool = False,
+) -> dict[uuid.UUID, list[tuple[date, float]]]:
+    """Per account, the installments dated after today that its provider balance
+    holds, each as (purchase date, signed amount in the account's currency).
+
+    The rows ``_held_by_provider_balance`` names. Status does not matter, since
+    the provider balance holds them pending or posted. Ignored rows and rows
+    in an ignored category stay out, as everywhere else in a balance. The
+    purchase date is the one the provider sent unless ``infer_purchase`` asks
+    for the series' own (``_installment_purchased_on``), which only a past
+    cutoff needs.
+    """
+    ids = [a.id for a in accounts if _holds_future_installments(a)]
+    if not ids:
+        return {}
+    today = app_today()
+    rows = await session.execute(
+        select(
+            Transaction.account_id,
+            Transaction.date,
+            Transaction.installment_purchase_date,
+            Transaction.installment_number,
+            signed_amount_expr(Account.currency),
+        )
+        .join(Account, Transaction.account_id == Account.id)
+        .outerjoin(Category, Transaction.category_id == Category.id)
+        .where(
+            Transaction.account_id.in_(ids),
+            _held_by_provider_balance_expr(),
+            Transaction.is_ignored == False,
+            or_(
+                Transaction.category_id.is_(None),
+                Category.is_ignored == False,
+            ),
+        )
+    )
+    held: dict[uuid.UUID, list[tuple[date, float]]] = {}
+    for account_id, row_date, purchase_date, number, signed in rows.all():
+        purchased = (
+            _installment_purchased_on(row_date, purchase_date, number, today)
+            if infer_purchase else purchase_date
+        )
+        held.setdefault(account_id, []).append((purchased, float(signed or 0)))
+    return held
+
+
+async def _unbilled_installments_by_currency(
+    session: AsyncSession, accounts: list[Account], cutoff: Optional[date] = None,
+) -> dict[str, float]:
+    """Per currency, the signed sum of the future installments that the
+    accounts' provider balances hold (``_future_installments``). With a past
+    ``cutoff``, only those already bought by then: the balance at that date
+    leaves the later purchases out (``_bought_after``).
+
+    A cash projection takes them out of its starting balance and applies each
+    one on its own date instead, so the line shows the month the money leaves
+    rather than carrying the whole debt from today.
+    """
+    past = cutoff is not None and cutoff < app_today()
+    currency_of = {account.id: account.currency for account in accounts}
+    totals: dict[str, float] = {}
+    for account_id, installments in (
+        await _future_installments(session, accounts, infer_purchase=past)
+    ).items():
+        currency = currency_of[account_id]
+        held = sum(amount for _, amount in installments)
+        if past:
+            held -= _bought_after(installments, cutoff)
+        totals[currency] = totals.get(currency, 0.0) + held
+    return totals
+
+
+def _bought_after(installments: list[tuple[date, float]], cutoff: date) -> float:
+    """The signed sum of the installments whose purchase came after ``cutoff``:
+    debt today's provider balance holds that did not exist on that date."""
+    return sum(amount for purchased, amount in installments if purchased > cutoff)
 
 
 async def _account_balance_at(
@@ -1571,6 +1952,12 @@ async def _account_balance_at(
                 )
             )
             historical -= float(pending_delta or 0)
+        # The provider balance holds each installment from its purchase
+        # (#2280), whenever it is billed.
+        installments = (await _held_installments(session, [account], cutoff)).get(account.id, [])
+        historical -= _held_installment_shift(
+            installments, cutoff, today=today, include_pending=include_pending
+        )
         return historical
     else:
         # Manual: sum signed transactions up to cutoff
@@ -1593,18 +1980,52 @@ async def _account_balance_at(
         return float(result or 0)
 
 
-# A balance trend used to be one SUM column per cutoff in a single SELECT, and
-# a target list holds at most 1,664 entries on Postgres (2,000 on SQLite). A
-# daily ten-year custom range, which the reports screen allows, is 3,654
-# cutoffs, so the sums go out in batches of at most this many columns and are
-# merged.
-_BALANCE_COLUMN_BATCH = 500
+async def _daily_sums(
+    session: AsyncSession,
+    account_ids: list[uuid.UUID],
+    currency: str,
+    *filters,
+) -> dict[uuid.UUID, list[tuple[date, Decimal]]]:
+    """Per account, the signed total of each day's rows, oldest day first.
+
+    The same rows ``_account_balance_at`` counts: ignored transactions and rows
+    in an ignored category stay out, whichever workspace wrote them.
+    """
+    signed = signed_amount_expr(currency)
+    rows = await session.execute(
+        select(Transaction.account_id, Transaction.date, func.sum(signed))
+        .outerjoin(Category, Transaction.category_id == Category.id)
+        .where(
+            Transaction.account_id.in_(account_ids),
+            Transaction.is_ignored == False,
+            or_(
+                Transaction.category_id.is_(None),
+                Category.is_ignored == False,
+            ),
+            *filters,
+        )
+        .group_by(Transaction.account_id, Transaction.date)
+        .order_by(Transaction.account_id, Transaction.date)
+    )
+    days: dict[uuid.UUID, list[tuple[date, Decimal]]] = {}
+    for account_id, day, total in rows.all():
+        days.setdefault(account_id, []).append((day, Decimal(str(total or 0))))
+    return days
 
 
-def _column_batches(columns: list[date]):
-    """Split the cutoff columns so no SELECT goes over the target-list limit."""
-    for start in range(0, len(columns), _BALANCE_COLUMN_BATCH):
-        yield start, columns[start:start + _BALANCE_COLUMN_BATCH]
+def _running_totals(
+    days: list[tuple[date, Decimal]], columns: list[date]
+) -> list[Decimal]:
+    """The sum of the days on or before each column, for columns in order."""
+    totals: list[Decimal] = []
+    running = Decimal("0")
+    i = 0
+    for column in columns:
+        while i < len(days) and days[i][0] <= column:
+            running += days[i][1]
+            i += 1
+        totals.append(running)
+    return totals
 
 
 async def _account_balances_at(
@@ -1619,16 +2040,16 @@ async def _account_balances_at(
     ``_account_balance_at`` answers one account at one date, and a report with
     twelve snapshots asked it once per account per snapshot: a year-long net
     worth trend over five accounts ran the same per-account sums 56 times
-    (issue #584). This reads them together, one grouped query per currency for
-    the manual accounts and one or two for the connected ones, and returns
-    exactly the number ``_account_balance_at`` returns for each pair.
+    (issue #584). This reads them together and returns exactly the number
+    ``_account_balance_at`` returns for each pair.
 
-    A wide range sends its cutoffs in batches (``_BALANCE_COLUMN_BATCH``), so a
-    daily ten-year trend, which is one SUM column per day and would exceed the
-    database's target-list limit in a single query, still gets an answer.
+    Each currency's accounts are read once as one total per account and day,
+    and the cutoffs are running sums over those days. A daily trend used to be
+    one SUM column per cutoff, so the database added every row once per day of
+    the range: a daily year over a few thousand rows took seconds (issue #866).
 
     Manual cutoffs are capped at today, as there, so two cutoffs after today
-    share a column. Connected accounts are the same: from today on the provider
+    share a value. Connected accounts are the same: from today on the provider
     balance is returned verbatim, and before it the provider balance has the
     activity after the cutoff (and, by default, the pending rows) taken off.
     """
@@ -1638,6 +2059,7 @@ async def _account_balances_at(
     today = app_today()
     wanted = sorted(set(cutoffs))
     balances: dict[tuple[uuid.UUID, date], float] = {}
+    status_filter = [] if include_pending else [Transaction.status == "posted"]
 
     manual: dict[str, list[Account]] = {}
     connected: dict[str, list[Account]] = {}
@@ -1645,77 +2067,31 @@ async def _account_balances_at(
         bucket = connected if account.connection_id else manual
         bucket.setdefault(account.currency, []).append(account)
 
-    def _scope(account_ids):
-        # The same rows _account_balance_at counts: ignored transactions and
-        # rows in an ignored category stay out, whichever workspace wrote them.
-        return (
-            Transaction.account_id.in_(account_ids),
-            Transaction.is_ignored == False,
-            or_(
-                Transaction.category_id.is_(None),
-                Category.is_ignored == False,
-            ),
-        )
-
     for currency, group in manual.items():
         columns = sorted({min(cutoff, today) for cutoff in wanted})
         column_index = {cutoff: i for i, cutoff in enumerate(columns)}
-        signed = signed_amount_expr(currency)
-        status_filter = [] if include_pending else [Transaction.status == "posted"]
-        totals: dict[uuid.UUID, list[float]] = {}
-        for start, chunk in _column_batches(columns):
-            sums = [
-                func.coalesce(
-                    func.sum(case((Transaction.date <= cutoff, signed), else_=0)), 0
-                ).label(f"b{i}")
-                for i, cutoff in enumerate(chunk)
-            ]
-            rows = await session.execute(
-                select(Transaction.account_id, *sums)
-                .outerjoin(Category, Transaction.category_id == Category.id)
-                .where(*_scope([a.id for a in group]), *status_filter)
-                .group_by(Transaction.account_id)
-            )
-            for row in rows.all():
-                values = totals.setdefault(row[0], [0.0] * len(columns))
-                for offset in range(len(chunk)):
-                    values[start + offset] = float(row[offset + 1] or 0)
+        days = await _daily_sums(
+            session, [a.id for a in group], currency,
+            Transaction.date <= columns[-1], *status_filter,
+        )
         for account in group:
-            row = totals.get(account.id)
+            totals = _running_totals(days.get(account.id, []), columns)
             for cutoff in wanted:
-                i = column_index[min(cutoff, today)]
-                balances[(account.id, cutoff)] = row[i] if row else 0.0
+                balances[(account.id, cutoff)] = float(totals[column_index[min(cutoff, today)]])
 
     for currency, group in connected.items():
         ids = [a.id for a in group]
         before_today = sorted({cutoff for cutoff in wanted if cutoff < today})
         before_index = {cutoff: i for i, cutoff in enumerate(before_today)}
-        signed = signed_amount_expr(currency)
-        status_filter = [] if include_pending else [Transaction.status == "posted"]
-        deltas: dict[uuid.UUID, list[float]] = {}
-        for start, chunk in _column_batches(before_today):
-            sums = [
-                func.coalesce(
-                    func.sum(case((Transaction.date > cutoff, signed), else_=0)), 0
-                ).label(f"d{i}")
-                for i, cutoff in enumerate(chunk)
-            ]
-            rows = await session.execute(
-                select(Transaction.account_id, *sums)
-                .outerjoin(Category, Transaction.category_id == Category.id)
-                .where(
-                    *_scope(ids),
-                    Transaction.date <= today,
-                    *status_filter,
-                )
-                .group_by(Transaction.account_id)
+        days = (
+            await _daily_sums(
+                session, ids, currency, Transaction.date <= today, *status_filter,
             )
-            for row in rows.all():
-                values = deltas.setdefault(row[0], [0.0] * len(before_today))
-                for offset in range(len(chunk)):
-                    values[start + offset] = float(row[offset + 1] or 0)
+            if before_today else {}
+        )
         pending: dict[uuid.UUID, float] = {}
         if not include_pending:
+            signed = signed_amount_expr(currency)
             rows = await session.execute(
                 select(
                     Transaction.account_id,
@@ -1723,25 +2099,41 @@ async def _account_balances_at(
                 )
                 .outerjoin(Category, Transaction.category_id == Category.id)
                 .where(
-                    *_scope(ids),
+                    Transaction.account_id.in_(ids),
+                    Transaction.is_ignored == False,
+                    or_(
+                        Transaction.category_id.is_(None),
+                        Category.is_ignored == False,
+                    ),
                     Transaction.date <= today,
                     Transaction.status == "pending",
                 )
                 .group_by(Transaction.account_id)
             )
             pending = {row[0]: float(row[1] or 0) for row in rows.all()}
+        installments = (
+            await _held_installments(session, group, before_today[0]) if before_today else {}
+        )
         for account in group:
             current = float(account.balance)
             if account.type in {"credit_card", "loan"}:
                 current = -current
-            delta = deltas.get(account.id)
+            account_days = days.get(account.id, [])
+            # The activity after a cutoff, up to today: every day's total
+            # less the days on or before the cutoff.
+            whole = sum((amount for _, amount in account_days), Decimal("0"))
+            upto = _running_totals(account_days, before_today)
             for cutoff in wanted:
                 if cutoff >= today:
                     balances[(account.id, cutoff)] = current
                     continue
-                value = current - (delta[before_index[cutoff]] if delta else 0.0)
+                value = current - float(whole - upto[before_index[cutoff]])
                 if not include_pending:
                     value -= pending.get(account.id, 0.0)
+                value -= _held_installment_shift(
+                    installments.get(account.id, []), cutoff,
+                    today=today, include_pending=include_pending,
+                )
                 balances[(account.id, cutoff)] = value
 
     return balances
@@ -1751,6 +2143,31 @@ async def _account_balances_at(
 # Investment brokerage accounts and credit cards are excluded on purpose.
 _CASH_ACCOUNT_TYPES = frozenset({"checking", "savings", "wallet"})
 _INVESTMENT_ACCOUNT_TYPES = frozenset({"investment"})
+
+
+def _account_totals_query(account_ids: list[uuid.UUID], *filters):
+    """Per account, the signed total of its rows that pass ``filters``, leaving
+    out ignored rows and rows in an ignored category, whichever workspace
+    wrote them. With row security on, summed before the join to accounts
+    (issue #2055); off, the joined form keeps its parallel plan."""
+    if row_security.enabled():
+        return account_totals_aggregate_first(account_ids, *filters, label="total")
+    signed = signed_amount_expr(Account.currency)
+    return (
+        select(Transaction.account_id, func.coalesce(func.sum(signed), 0))
+        .join(Account, Transaction.account_id == Account.id)
+        .outerjoin(Category, Transaction.category_id == Category.id)
+        .where(
+            Transaction.account_id.in_(account_ids),
+            Transaction.is_ignored == False,
+            *filters,
+            or_(
+                Transaction.category_id.is_(None),
+                Category.is_ignored == False,
+            ),
+        )
+        .group_by(Transaction.account_id)
+    )
 
 
 async def _total_balance_by_currency(
@@ -1770,19 +2187,52 @@ async def _total_balance_by_currency(
     including those closed since, the same set the net-worth report sums for
     that date. Without it only accounts open today are counted.
     """
+    totals = await _balances_by_currency_for_types(
+        session, workspace_id, cutoff, account_ids,
+        {"selected": account_types},
+        include_pending=include_pending,
+        open_on_cutoff=open_on_cutoff,
+    )
+    return totals["selected"]
+
+
+async def _balances_by_currency_for_types(
+    session: AsyncSession, workspace_id: uuid.UUID, cutoff: date,
+    account_ids: Optional[list[uuid.UUID]],
+    type_sets: dict[str, Optional[frozenset[str]]],
+    *,
+    include_pending: bool = False,
+    open_on_cutoff: bool = False,
+    accounts: Optional[list[Account]] = None,
+) -> dict[str, dict[str, float]]:
+    """``_total_balance_by_currency`` for several account-type filters at once.
+
+    Each key of ``type_sets`` gets the totals of its filter (``None`` for every
+    account), the same numbers a separate call per filter returns. The
+    accounts are loaded and summed once for all of them: the dashboard summary
+    asks for net worth, cash and investment accounts on every load, and three
+    separate passes were most of its statements (issue #697). A caller that
+    already loaded them (``_get_open_accounts`` with ``closed_after=cutoff``)
+    passes ``accounts``.
+    """
     if open_on_cutoff:
-        accounts = [
-            a for a in await _get_open_accounts(
+        if accounts is None:
+            accounts = await _get_open_accounts(
                 session, workspace_id, account_ids, closed_after=cutoff
             )
-            if _open_on(a, cutoff)
-        ]
+        all_accounts = [a for a in accounts if _open_on(a, cutoff)]
+    elif accounts is not None:
+        all_accounts = accounts
     else:
-        accounts = await _get_open_accounts(session, workspace_id, account_ids)
-    if account_types is not None:
-        accounts = [a for a in accounts if a.type in account_types]
+        all_accounts = await _get_open_accounts(session, workspace_id, account_ids)
+    selections = {
+        key: [a for a in all_accounts if types is None or a.type in types]
+        for key, types in type_sets.items()
+    }
+    chosen_ids = {a.id for chosen in selections.values() for a in chosen}
+    accounts = [a for a in all_accounts if a.id in chosen_ids]
     if not accounts:
-        return {}
+        return {key: {} for key in type_sets}
 
     today = app_today()
     balance_cutoff = min(cutoff, today)
@@ -1793,26 +2243,10 @@ async def _total_balance_by_currency(
     # query per account. This matters especially for balance-history, which
     # asks for two historical cutoffs and used to multiply the round-trips by
     # the number of accounts.
-    signed = signed_amount_expr(Account.currency)
-
     async def grouped_sums(account_ids: list[uuid.UUID], *filters) -> dict[uuid.UUID, float]:
         if not account_ids:
             return {}
-        result = await session.execute(
-            select(Transaction.account_id, func.coalesce(func.sum(signed), 0))
-            .join(Account, Transaction.account_id == Account.id)
-            .outerjoin(Category, Transaction.category_id == Category.id)
-            .where(
-                Transaction.account_id.in_(account_ids),
-                Transaction.is_ignored == False,
-                *filters,
-                or_(
-                    Transaction.category_id.is_(None),
-                    Category.is_ignored == False,
-                ),
-            )
-            .group_by(Transaction.account_id)
-        )
+        result = await session.execute(_account_totals_query(account_ids, *filters))
         return {row[0]: float(row[1] or 0) for row in result.all()}
 
     manual_sums = await grouped_sums(
@@ -1823,7 +2257,9 @@ async def _total_balance_by_currency(
 
     connected_deltas: dict[uuid.UUID, float] = {}
     connected_pending: dict[uuid.UUID, float] = {}
+    connected_installments: dict[uuid.UUID, list[tuple[date, date, bool, float]]] = {}
     if connected and cutoff < today:
+        connected_installments = await _held_installments(session, connected, cutoff)
         connected_ids = [account.id for account in connected]
         connected_deltas = await grouped_sums(
             connected_ids,
@@ -1838,7 +2274,6 @@ async def _total_balance_by_currency(
                 Transaction.status == "pending",
             )
 
-    totals: dict[str, float] = {}
     balances: dict[uuid.UUID, float] = {}
     for account in accounts:
         if account.connection_id:
@@ -1849,30 +2284,42 @@ async def _total_balance_by_currency(
                 bal -= connected_deltas.get(account.id, 0.0)
                 if not include_pending:
                     bal -= connected_pending.get(account.id, 0.0)
+                bal -= _held_installment_shift(
+                    connected_installments.get(account.id, []), cutoff,
+                    today=today, include_pending=include_pending,
+                )
         else:
             bal = manual_sums.get(account.id, 0.0)
         balances[account.id] = bal
 
-    grouped: dict[str, list[Account]] = {}
-    for account in accounts:
-        key = account.shared_balance_group or str(account.id)
-        grouped.setdefault(key, []).append(account)
+    shared_current: dict[uuid.UUID, float] = {}
 
-    for group in grouped.values():
-        total = sum(balances[account.id] for account in group)
-        if len(group) > 1 and group[0].shared_balance_group:
-            # Every card in the group carries the same shared debt, so `total`
-            # counts it len(group) times; strip the duplicates.
-            current_shared = await _account_balance_at(
-                session,
-                group[0],
-                today,
-                include_pending=include_pending,
-            )
-            total -= current_shared * (len(group) - 1)
-        currency = group[0].currency
-        totals[currency] = totals.get(currency, 0) + total
-    return totals
+    async def totals_of(chosen: list[Account]) -> dict[str, float]:
+        grouped: dict[str, list[Account]] = {}
+        for account in chosen:
+            key = account.shared_balance_group or str(account.id)
+            grouped.setdefault(key, []).append(account)
+
+        totals: dict[str, float] = {}
+        for group in grouped.values():
+            total = sum(balances[account.id] for account in group)
+            if len(group) > 1 and group[0].shared_balance_group:
+                # Every card in the group carries the same shared debt, so
+                # `total` counts it len(group) times; strip the duplicates.
+                first = group[0].id
+                if first not in shared_current:
+                    shared_current[first] = await _account_balance_at(
+                        session,
+                        group[0],
+                        today,
+                        include_pending=include_pending,
+                    )
+                total -= shared_current[first] * (len(group) - 1)
+            currency = group[0].currency
+            totals[currency] = totals.get(currency, 0) + total
+        return totals
+
+    return {key: await totals_of(chosen) for key, chosen in selections.items()}
 
 
 async def _balance_at(
@@ -1987,6 +2434,9 @@ async def _accrual_straddle_adjustment(
             Transaction.category_id.is_(None),
             Category.is_ignored == False,
         ),
+        # An installment a provider balance holds moves the balance on the
+        # day of its purchase, in either mode (#2280).
+        ~_held_installment_clause(),
     ]
     if account_ids is not None:
         common_filters.append(Transaction.account_id.in_(account_ids))
@@ -2049,6 +2499,66 @@ async def _accrual_straddle_adjustment(
     return adjustment
 
 
+def _balance_row_filters(
+    workspace_id: uuid.UUID,
+    start: date,
+    end: date,
+    *,
+    account_ids: Optional[list[uuid.UUID]] = None,
+    include_pending: bool = False,
+    exclude_opening_balance: bool = False,
+    month_starts: Optional[list[date]] = None,
+    date_col=None,
+) -> list:
+    """The rows that move the balance curve, over [start, end) or whole months.
+
+    One definition for the real deltas and for what netting takes off them, so
+    the two always look at the same rows. `date_col` is the date the curve puts
+    a row on (`_balance_history_date_expr`), `Transaction.date` by default. The
+    query must join `Account` and outer-join `Category`.
+    """
+    day = date_col if date_col is not None else Transaction.date
+    date_filters = (
+        [
+            or_(*[
+                and_(
+                    day >= month_start.replace(day=1),
+                    day < _month_range(month_start)[1],
+                )
+                for month_start in month_starts
+            ])
+        ]
+        if month_starts is not None
+        else [day >= start, day < end]
+    )
+    return [
+        *_balance_eligibility_filters(workspace_id, account_ids),
+        *date_filters,
+        day <= app_today(),
+        *([] if include_pending else [Transaction.status == "posted"]),
+        *([Transaction.source != "opening_balance"] if exclude_opening_balance else []),
+    ]
+
+
+def _balance_eligibility_filters(
+    workspace_id: uuid.UUID,
+    account_ids: Optional[list[uuid.UUID]] = None,
+) -> list:
+    """Which rows can be in the balance curve at all, whatever their date or
+    status: an open account the chart covers, and neither the row nor its
+    category ignored. Same joins as `_balance_row_filters`."""
+    return [
+        Transaction.workspace_id == workspace_id,
+        Account.is_closed == False,
+        Transaction.is_ignored == False,
+        or_(
+            Transaction.category_id.is_(None),
+            Category.is_ignored == False,
+        ),
+        *([Transaction.account_id.in_(account_ids)] if account_ids is not None else []),
+    ]
+
+
 async def _daily_balance_deltas_by_date(
     session: AsyncSession,
     workspace_id: uuid.UUID,
@@ -2071,25 +2581,17 @@ async def _daily_balance_deltas_by_date(
     ``_balance_at`` and avoids per-transaction FX conversion loops.
     """
     signed = signed_amount_expr(Account.currency)
-    status_filter = [] if include_pending else [Transaction.status == "posted"]
     if month_starts is not None and not month_starts:
         return {}
-
     effective_date_col = date_col if date_col is not None else Transaction.date
     bucket_date = effective_date_col.label("bucket_date")
-
-    date_filters = (
-        [
-            or_(*[
-                and_(
-                    effective_date_col >= month_start.replace(day=1),
-                    effective_date_col < _month_range(month_start)[1],
-                )
-                for month_start in month_starts
-            ])
-        ]
-        if month_starts is not None
-        else [effective_date_col >= start, effective_date_col < end]
+    filters = _balance_row_filters(
+        workspace_id, start, end,
+        account_ids=account_ids,
+        include_pending=include_pending,
+        exclude_opening_balance=exclude_opening_balance,
+        month_starts=month_starts,
+        date_col=effective_date_col,
     )
     result = await session.execute(
         select(
@@ -2099,20 +2601,7 @@ async def _daily_balance_deltas_by_date(
         )
         .join(Account, Transaction.account_id == Account.id)
         .outerjoin(Category, Transaction.category_id == Category.id)
-        .where(
-            Transaction.workspace_id == workspace_id,
-            Account.is_closed == False,
-            *date_filters,
-            effective_date_col <= app_today(),
-            Transaction.is_ignored == False,
-            *status_filter,
-            *([Transaction.source != "opening_balance"] if exclude_opening_balance else []),
-            or_(
-                Transaction.category_id.is_(None),
-                Category.is_ignored == False,
-            ),
-            *( [Transaction.account_id.in_(account_ids)] if account_ids is not None else [] ),
-        )
+        .where(*filters)
         .group_by(bucket_date, Account.currency)
     )
 
@@ -2126,6 +2615,223 @@ async def _daily_balance_deltas_by_date(
             amount = converted
         deltas[tx_date] = deltas.get(tx_date, 0.0) + float(amount)
     return deltas
+
+
+async def _netting_effects_by_date(
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    start: date,
+    end: date,
+    *,
+    primary_currency_hint: Optional[str] = None,
+    account_ids: Optional[list[uuid.UUID]] = None,
+    include_pending: bool = False,
+    exclude_opening_balance: bool = False,
+    month_starts: Optional[list[date]] = None,
+    date_col=None,
+) -> dict[date, float]:
+    """What netting adds to each day's balance delta, keyed by date.
+
+    The balance curve counts every row whole; "netted" counts a row linked to
+    others only for the share that is still its own (ADR 0033), so a dinner
+    paid for four moves the line by the user's share, once, and the paybacks
+    move it not at all.
+
+    Each allocation moves one amount: what its counterpart's allocated part
+    is worth in the counterpart's account, in the primary currency. It comes
+    off the counterpart's day and goes onto the anchor's, so the two cancel
+    exactly and a settled link leaves the curve where the real balance ends,
+    even when the two rows were booked at different rates (the difference is
+    real money and stays in the curve, on the anchor's day).
+
+    Each effect lands on the day the curve puts its row on (`date_col`, as in
+    `_daily_balance_deltas_by_date`), so in accrual mode a netted card purchase
+    takes its linked part out on the bill date, with the purchase itself.
+
+    Reimbursement links are the one kind of netting today. Others join in here.
+    """
+    from app.services.reimbursement_netting import live_allocations_for, on_a_live_link
+
+    if month_starts is not None and not month_starts:
+        return {}
+    curve_date = date_col if date_col is not None else Transaction.date
+    filters = _balance_row_filters(
+        workspace_id, start, end,
+        account_ids=account_ids,
+        include_pending=include_pending,
+        exclude_opening_balance=exclude_opening_balance,
+        month_starts=month_starts,
+        date_col=curve_date,
+    )
+    result = await session.execute(
+        select(Transaction.id, curve_date.label("curve_date"))
+        .join(Account, Transaction.account_id == Account.id)
+        .outerjoin(Category, Transaction.category_id == Category.id)
+        .where(*filters, ~_held_installment_clause(), on_a_live_link(workspace_id))
+    )
+    in_curve: dict[uuid.UUID, date] = {tx_id: day for tx_id, day in result.all()}
+    # An installment a provider balance holds is in the curve from the day of
+    # its purchase, pending or posted (``_installment_purchase_effects_by_date``),
+    # so its share moves there too.
+    today = app_today()
+    held = await session.execute(
+        select(
+            Transaction.id, Transaction.date,
+            Transaction.installment_purchase_date, Transaction.installment_number,
+        )
+        .join(Account, Transaction.account_id == Account.id)
+        .outerjoin(Category, Transaction.category_id == Category.id)
+        .where(
+            *_balance_eligibility_filters(workspace_id, account_ids),
+            _held_installment_clause(),
+            on_a_live_link(workspace_id),
+        )
+    )
+    for tx_id, row_date, purchase_date, number in held.all():
+        purchased = _installment_purchased_on(row_date, purchase_date, number, today)
+        if month_starts is not None:
+            inside = any(
+                m.replace(day=1) <= purchased < _month_range(m)[1] for m in month_starts
+            )
+        else:
+            inside = start <= purchased < end
+        if inside:
+            in_curve[tx_id] = purchased
+    if not in_curve:
+        return {}
+    pairs = await live_allocations_for(session, in_curve, workspace_id)
+
+    # Both ends of a link must be able to be in the curve, whatever their date:
+    # netting one end whose partner the curve leaves out (a closed account, an
+    # ignored row) would move money in and never take it out. A counterpart
+    # outside the window still says what its part is worth.
+    link_ids = {allocation.counterpart_id for allocation, _ in pairs} | {
+        allocation.anchor_id for allocation, _ in pairs
+    }
+    eligible_rows = await session.execute(
+        select(Transaction, Account.currency)
+        .join(Account, Transaction.account_id == Account.id)
+        .outerjoin(Category, Transaction.category_id == Category.id)
+        .where(Transaction.id.in_(link_ids), *_balance_eligibility_filters(workspace_id, account_ids))
+    )
+    account_currency_of = {tx.id: (tx, currency) for tx, currency in eligible_rows.all()}
+
+    primary_currency = primary_currency_hint or get_settings().default_currency
+    effects: dict[date, float] = {}
+
+    def add(day: date, amount: Decimal) -> None:
+        effects[day] = effects.get(day, 0.0) + float(amount)
+
+    for allocation, amount in pairs:
+        if (
+            allocation.counterpart_id not in account_currency_of
+            or allocation.anchor_id not in account_currency_of
+        ):
+            continue
+        counterpart, account_currency = account_currency_of[allocation.counterpart_id]
+        full = abs(Decimal(str(counterpart.amount or 0)))
+        if not full:
+            continue
+        in_account = (
+            Decimal(str(counterpart.amount))
+            if (counterpart.currency or "").upper() == (account_currency or "").upper()
+            else Decimal(str(counterpart.amount_account or 0))
+        )
+        signed = abs(in_account) if counterpart.type == "credit" else -abs(in_account)
+        moved = signed * amount / full
+        if account_currency != primary_currency:
+            moved, _ = await convert(session, moved, account_currency, primary_currency)
+        if allocation.counterpart_id in in_curve:
+            add(in_curve[allocation.counterpart_id], -moved)
+        if allocation.anchor_id in in_curve:
+            add(in_curve[allocation.anchor_id], moved)
+    return effects
+
+
+async def _installment_purchase_effects_by_date(
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    start: date,
+    end: date,
+    *,
+    primary_currency_hint: Optional[str] = None,
+    account_ids: Optional[list[uuid.UUID]] = None,
+    month_starts: Optional[list[date]] = None,
+    rates: Optional[RateBook] = None,
+    include_pending: bool = False,
+    date_col=None,
+) -> dict[date, float]:
+    """What the installments a provider balance holds add to each day of a
+    walk over [start, end), in the primary currency.
+
+    A past snapshot of a card whose provider balance holds its installments
+    counts each one from the day of its purchase (#2280). A curve that starts
+    from such a snapshot and walks the rows day by day takes them on here, on
+    the day of the purchase, and takes back the ones the daily deltas
+    (``_daily_balance_deltas_by_date`` with the same ``include_pending`` and
+    ``date_col``) counted on the day they were billed. It then ends each day
+    on that day's snapshot instead of drifting by them. The rows are the ones
+    ``_held_installments`` reads, among the accounts the curve covers.
+    """
+    if month_starts is not None and not month_starts:
+        return {}
+    today = app_today()
+    curve_date = date_col if date_col is not None else Transaction.date
+    first = min(m.replace(day=1) for m in month_starts) if month_starts else start
+    result = await session.execute(
+        select(
+            Transaction.date,
+            curve_date.label("curve_date"),
+            Transaction.installment_purchase_date,
+            Transaction.installment_number,
+            Transaction.status,
+            Account.currency,
+            signed_amount_expr(Account.currency),
+        )
+        .join(Account, Transaction.account_id == Account.id)
+        .outerjoin(Category, Transaction.category_id == Category.id)
+        .where(
+            *_balance_eligibility_filters(workspace_id, account_ids),
+            _held_installment_clause(),
+            or_(Transaction.date >= first, curve_date >= first),
+        )
+    )
+
+    def in_window(day: date) -> bool:
+        if month_starts is None:
+            return start <= day < end
+        return any(
+            month_start.replace(day=1) <= day < _month_range(month_start)[1]
+            for month_start in month_starts
+        )
+
+    # Summed per day and currency before converting, as the daily deltas are,
+    # so the rounding matches the snapshot the curve ends on.
+    native: dict[tuple[date, str], Decimal] = {}
+
+    def add(day: date, currency: str, amount: Decimal) -> None:
+        key = (day, currency)
+        native[key] = native.get(key, Decimal("0")) + amount
+
+    for row_date, billed, purchase_date, number, status, currency, signed in result.all():
+        amount = Decimal(str(signed or 0))
+        purchased = _installment_purchased_on(row_date, purchase_date, number, today)
+        if in_window(purchased):
+            add(purchased, currency, amount)
+        counted = (include_pending or status == "posted") and billed <= today
+        if counted and in_window(billed):
+            add(billed, currency, -amount)
+
+    primary_currency = primary_currency_hint or get_settings().default_currency
+    rates = rates or RateBook(session)
+    effects: dict[date, float] = {}
+    for (day, currency), amount in native.items():
+        if not amount:
+            continue
+        if currency != primary_currency:
+            amount, _ = await rates.convert(amount, currency, primary_currency)
+        effects[day] = effects.get(day, 0.0) + float(amount)
+    return effects
 
 
 async def _daily_deltas(
@@ -2251,11 +2957,17 @@ async def get_balance_history_months(
     session: AsyncSession,
     workspace_id: uuid.UUID,
     account_ids: Optional[list[uuid.UUID]] = None,
+    accounting_mode: Optional[str] = None,
 ) -> list[str]:
+    """The months ("YYYY-MM") with posted data the chart can compare to.
+
+    `accounting_mode` spares the read when the caller already has it.
+    """
     if account_ids is not None and not account_ids:
         return []
 
-    accounting_mode = await get_credit_card_accounting_mode(session)
+    if accounting_mode is None:
+        accounting_mode = await get_credit_card_accounting_mode(session)
     date_col = _balance_history_date_expr(accounting_mode)
     tx_year = extract("year", date_col)
     tx_month = extract("month", date_col)
@@ -2283,6 +2995,30 @@ async def get_balance_history_months(
     return [f"{int(year):04d}-{int(month):02d}" for year, month in result.all()]
 
 
+async def _default_comparison_months(
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    viewed_month: date,
+    account_ids: Optional[list[uuid.UUID]],
+    accounting_mode: str,
+) -> Optional[list[date]]:
+    """The months with data among the 12 before the viewed one.
+
+    The same months the dashboard picks from `get_balance_history_months`
+    when the person chose none, so it can ask for the chart without asking
+    for the months first. None (the last 12) when none of them has data.
+    """
+    first = _months_before(viewed_month, BASELINE_MONTHS)[0]
+    months = [
+        date(int(value[:4]), int(value[5:7]), 1)
+        for value in await get_balance_history_months(
+            session, workspace_id, account_ids, accounting_mode
+        )
+    ]
+    selected = [month for month in months if first <= month < viewed_month]
+    return selected or None
+
+
 async def get_balance_history(
     session: AsyncSession,
     workspace_id: uuid.UUID,
@@ -2290,11 +3026,27 @@ async def get_balance_history(
     month: Optional[date] = None,
     account_ids: Optional[list[uuid.UUID]] = None,
     comparison_months: Optional[list[date]] = None,
+    netting: bool = True,
 ) -> BalanceHistory:
+    """The month's running balance, with the previous months to compare it to.
+
+    `netting` counts rows linked by reimbursements only for the share that is
+    the user's own (ADR 0033) instead of the money that passed through the
+    accounts. It applies only to the whole workspace: a subset of accounts
+    cannot say which side of a link it holds, so a filtered chart stays real.
+    `BalanceHistory.netted` says whether it was applied.
+    """
     if not month:
         month = app_today().replace(day=1)
 
     month_start, month_end = _month_range(month)
+    accounting_mode = await get_credit_card_accounting_mode(session)
+    date_col = _balance_history_date_expr(accounting_mode)
+
+    if comparison_months is None:
+        comparison_months = await _default_comparison_months(
+            session, workspace_id, month_start, account_ids, accounting_mode
+        )
     selected_comparison_months = _normalize_comparison_months(
         comparison_months, month_start
     )
@@ -2303,9 +3055,6 @@ async def get_balance_history(
     is_current = month_start.year == today.year and month_start.month == today.month
     days_in_month = (month_end - month_start).days
     cutoff_day = today.day if is_current else days_in_month
-
-    accounting_mode = await get_credit_card_accounting_mode(session)
-    date_col = _balance_history_date_expr(accounting_mode)
 
     # Look up the user's primary currency once so the helpers can avoid
     # re-querying.
@@ -2326,10 +3075,35 @@ async def get_balance_history(
         else:
             balance_account_ids = [i for i in account_ids if i not in loan_ids]
 
+    netted = netting and account_ids is None
+
+    async def netting_effects(start: date, end: date, **kwargs) -> dict[date, float]:
+        if not netted:
+            return {}
+        return await _netting_effects_by_date(
+            session, workspace_id, start, end,
+            primary_currency_hint=primary_currency, account_ids=balance_account_ids,
+            exclude_opening_balance=True, date_col=date_col, **kwargs,
+        )
+
+    async def purchase_effects(start: date, end: date, **kwargs) -> dict[date, float]:
+        return await _installment_purchase_effects_by_date(
+            session, workspace_id, start, end,
+            primary_currency_hint=primary_currency, account_ids=balance_account_ids,
+            rates=rates, date_col=date_col, **kwargs,
+        )
+
+    def with_effects(deltas: dict[int, float], effects: dict[date, float]) -> dict[int, float]:
+        merged = dict(deltas)
+        for effect_date, effect in effects.items():
+            merged[effect_date.day] = merged.get(effect_date.day, 0.0) + effect
+        return merged
+
     # Every conversion below uses today's rate, so one book answers them all.
     rates = RateBook(session)
 
-    # Starting balances
+    # Starting balances. Netting moves money between days, so what it moved
+    # before the month starts is part of where the month begins.
     current_start = await _balance_at(
         session, workspace_id, month_start - timedelta(days=1),
         primary_currency_hint=primary_currency, account_ids=balance_account_ids,
@@ -2344,6 +3118,7 @@ async def get_balance_history(
             account_ids=balance_account_ids,
             rates=rates,
         )
+    current_start += sum((await netting_effects(date.min, month_start)).values())
 
     # Daily deltas from real transactions
     current_deltas = await _daily_deltas(
@@ -2351,6 +3126,8 @@ async def get_balance_history(
         primary_currency_hint=primary_currency, account_ids=balance_account_ids,
         exclude_opening_balance=True, rates=rates, date_col=date_col,
     )
+    current_deltas = with_effects(current_deltas, await netting_effects(month_start, month_end))
+    current_deltas = with_effects(current_deltas, await purchase_effects(month_start, month_end))
 
     comparison = None
     comparison_month = None
@@ -2376,6 +3153,9 @@ async def get_balance_history(
                 account_ids=balance_account_ids,
                 rates=rates,
             )
+        comparison_opening_balance += sum(
+            (await netting_effects(date.min, comparison_start)).values()
+        )
         comparison_deltas = await _daily_deltas(
             session,
             workspace_id,
@@ -2387,7 +3167,15 @@ async def get_balance_history(
             rates=rates,
             date_col=date_col,
         )
+        # A month whose only change is a purchase's future installments still
+        # moves the curve (#2280), so they count before asking for data.
+        comparison_deltas = with_effects(
+            comparison_deltas, await purchase_effects(comparison_start, comparison_end)
+        )
         if comparison_deltas:
+            comparison_deltas = with_effects(
+                comparison_deltas, await netting_effects(comparison_start, comparison_end)
+            )
             comparison = []
             comparison_balance = comparison_opening_balance
             comparison_days = (comparison_end - comparison_start).days
@@ -2411,9 +3199,28 @@ async def get_balance_history(
             rates=rates,
             date_col=date_col,
         )
+        for effect_date, effect in (await netting_effects(
+            selected_comparison_months[0],
+            _month_range(selected_comparison_months[-1])[1],
+            month_starts=selected_comparison_months,
+        )).items():
+            baseline_deltas[effect_date] = baseline_deltas.get(effect_date, 0.0) + effect
+        for effect_date, effect in (await purchase_effects(
+            selected_comparison_months[0],
+            _month_range(selected_comparison_months[-1])[1],
+            month_starts=selected_comparison_months,
+        )).items():
+            baseline_deltas[effect_date] = baseline_deltas.get(effect_date, 0.0) + effect
         baseline = _baseline_from_deltas(
             baseline_deltas, selected_comparison_months, days_in_month, today
         )
+
+    async def forecast_netting_shares(transactions: list[Transaction]) -> dict[uuid.UUID, float]:
+        """The share of each pending or future row that still counts, as a float."""
+        from app.services.reimbursement_netting import reimbursement_share_fractions
+
+        shares = await reimbursement_share_fractions(session, transactions)
+        return {tx_id: float(share) for tx_id, share in shares.items()}
 
     # Recurring projections for future days of current month (converted to primary currency)
     proj_deltas: dict[int, float] = {}
@@ -2429,8 +3236,13 @@ async def get_balance_history(
                 range_date_col=date_col,
                 future_date_col=date_col,
             )
+            carried_shares = await forecast_netting_shares(carried_forecasts) if netted else {}
             for tx in carried_forecasts:
                 if tx.is_ignored or (tx.category and tx.category.is_ignored):
+                    continue
+                if _is_held_installment(tx):
+                    # The starting balance holds it since its purchase, and
+                    # the netting before the month its share (#2280).
                     continue
                 if (
                     tx.account
@@ -2439,8 +3251,16 @@ async def get_balance_history(
                     and tx.date <= today
                     and _balance_history_tx_date(tx, accounting_mode) <= today
                 ):
+                    # The snapshot already holds the whole row. Netting still
+                    # takes the linked part of it out, or the anchor's share
+                    # (counted in the starting balance above) and the row
+                    # itself would both stay in.
+                    if tx.id in carried_shares:
+                        current_start += (carried_shares[tx.id] - 1.0) * await _signed_forecast_amount_primary(
+                            session, tx, primary_currency, rates=rates
+                        )
                     continue
-                current_start += await _signed_forecast_amount_primary(
+                current_start += carried_shares.get(tx.id, 1.0) * await _signed_forecast_amount_primary(
                     session, tx, primary_currency, rates=rates
                 )
 
@@ -2454,10 +3274,15 @@ async def get_balance_history(
             range_date_col=date_col,
             future_date_col=date_col,
         )
+        forecast_shares = await forecast_netting_shares(forecast_transactions) if netted else {}
         for tx in forecast_transactions:
             if tx.is_ignored or (tx.category and tx.category.is_ignored):
                 continue
-            amount = _signed_transaction_amount(tx)
+            if _is_held_installment(tx):
+                # Counted from its purchase by the start or the purchase
+                # effects, its share by the netting effects (#2280).
+                continue
+            amount = _signed_transaction_amount(tx) * forecast_shares.get(tx.id, 1.0)
             if (
                 tx.account
                 and tx.account.connection_id
@@ -2501,9 +3326,11 @@ async def get_balance_history(
 
     return BalanceHistory(
         current=current_daily,
+        netted=netted,
         opening_balance=round(current_start, 2),
         baseline=baseline,
         comparison=comparison,
+        comparison_months=[value.strftime("%Y-%m") for value in selected_comparison_months],
         comparison_month=(
             comparison_month.strftime("%Y-%m") if comparison_month else None
         ),

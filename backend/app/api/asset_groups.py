@@ -3,6 +3,8 @@ import uuid
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.module_gate import require_module
+from app.services.module_service import ModuleId
 from app.core.database import get_async_session
 from app.core.workspace_context import (
     WorkspaceContext,
@@ -17,7 +19,10 @@ from app.schemas.asset_group import (
 )
 from app.services import asset_group_service
 
-router = APIRouter(prefix="/api/asset-groups", tags=["asset-groups"])
+router = APIRouter(
+    prefix="/api/asset-groups", tags=["asset-groups"],
+    dependencies=[Depends(require_module(ModuleId.ASSETS))],
+)
 
 
 @router.get("", response_model=list[AssetGroupRead])

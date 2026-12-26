@@ -13,7 +13,7 @@ import uuid
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Literal, Optional
 
 from sqlalchemy import case, func, or_, select
@@ -21,7 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.app_clock import app_today
 from app.core.config import get_settings
-from app.models.account import Account
+from app.models.account import Account, account_shown_name
 from app.models.category import Category
 from app.models.category_group import CategoryGroup
 from app.models.payee import Payee
@@ -33,12 +33,17 @@ from app.services._query_filters import (
     _others_share_in_primary,
     _viewer_member_ids,
     any_line_in,
+    counts_as_spending,
     counts_as_user_pnl,
+    is_income,
     line_category_id,
     line_primary_or_amount,
+    money_back_amount,
+    money_back_ids,
     reporting_date_col,
     with_category_lines,
 )
+from app.services.category_defaults import default_category_source_keys
 from app.services.rule_service import resolve_default_category_keys
 from app.services.admin_service import get_credit_card_accounting_mode
 from app.services.viewer_currency import viewer_currency
@@ -105,14 +110,32 @@ async def _category_ids(
     """
     rows = (
         await session.execute(
-            select(Category.id, Category.name, Category.source, Category.source_key).where(
-                Category.workspace_id == workspace_id
-            )
+            select(
+                Category.id,
+                Category.name,
+                Category.source,
+                Category.source_key,
+                Category.is_system,
+                Category.is_hidden,
+            ).where(Category.workspace_id == workspace_id)
         )
     ).all()
-    own = {source_key: cid for cid, _, source, source_key in rows if source == manifest.id and source_key}
-    by_name = {name: cid for cid, name, _, _ in rows}
-    defaults = {k: uuid.UUID(v) for k, v in resolve_default_category_keys({n: str(c) for n, c in by_name.items()}).items()}
+    own = {source_key: cid for cid, _, source, source_key, _, _ in rows if source == manifest.id and source_key}
+    by_name = {name: cid for cid, name, _, _, _, _ in rows}
+    unkeyed_by_name = {
+        name: str(cid) for cid, name, _, source_key, _, _ in rows if source_key is None
+    }
+    by_default_key = default_category_source_keys(
+        (cid, source, source_key, is_sys, is_hid)
+        for cid, _, source, source_key, is_sys, is_hid in rows
+    )
+    defaults = {
+        k: uuid.UUID(v)
+        for k, v in resolve_default_category_keys(
+            unkeyed_by_name,
+            categories_by_source_key=by_default_key,
+        ).items()
+    }
     contributed = {c.key: c for c in manifest.contributes.categories}
     found: set[uuid.UUID] = set()
     for key in keys:
@@ -139,6 +162,11 @@ def _months_between(start: date, end: date) -> list[str]:
     return months
 
 
+#: The other members' shares of a report row's income, debits and money back.
+Offsets = tuple[Decimal, Decimal, Decimal]
+NO_OFFSETS: Offsets = (Decimal("0"), Decimal("0"), Decimal("0"))
+
+
 async def _owner_share_offsets(
     session: AsyncSession,
     workspace_id: uuid.UUID,
@@ -150,7 +178,7 @@ async def _owner_share_offsets(
     currency: str,
     account_ids: Optional[list[uuid.UUID]],
     category_ids: Optional[set[uuid.UUID]],
-) -> dict[str, tuple[Decimal, Decimal]]:
+) -> dict[str, Offsets]:
     """The non-owner shares of the viewer's own split rows, per report row.
 
     A split expense the viewer paid counts for the viewer's share only, the
@@ -210,9 +238,11 @@ async def _owner_share_offsets(
     result = await session.execute(
         stmt.add_columns(key_col).where(*filters).group_by(*owner_columns, key_col)
     )
-    offsets: dict[str, tuple[Decimal, Decimal]] = {}
+    rows = result.all()
+    money_back = await money_back_ids(session, [row[1] for row in rows])
+    offsets: dict[str, Offsets] = {}
     rates: dict[tuple[str, date], Optional[Decimal]] = {}
-    for row in result.all():
+    for row in rows:
         tx_id, category_id, tx_type, currency_code, amount, amount_primary, tx_date = row[:7]
         others, group = row[7], row[8]
         # A share comes off at the rate stored on its row, the same value
@@ -226,22 +256,29 @@ async def _owner_share_offsets(
         key = _month(group) if report.group_by == "month" else (
             str(group) if group is not None else NONE_KEY
         )
-        credit, debit = offsets.get(key, (Decimal("0"), Decimal("0")))
-        if tx_type == "credit":
+        credit, debit, returned = offsets.get(key, NO_OFFSETS)
+        if tx_type == "credit" and category_id in money_back:
+            returned += share
+        elif tx_type == "credit":
             credit += share
         else:
             debit += share
-        offsets[key] = (credit, debit)
+        offsets[key] = (credit, debit, returned)
     return offsets
 
 
-def _non_owner_offset(measure: str, credit: Decimal, debit: Decimal) -> Decimal:
-    """The part of a row's total that belongs to the other members."""
-    if measure == "expenses":
-        return debit
+def _less_others(measure: str, total: Decimal, money_back: Decimal, offsets: Offsets) -> Decimal:
+    """A row's total without the part that belongs to the other members.
+
+    Their shares never take expenses below zero, but the money back left to
+    the viewer does, as in the dashboard and the native report (#1177).
+    """
+    credit, debit, returned = offsets
+    if measure == "net":
+        return total - (credit + returned - debit)
     if measure == "income":
-        return credit
-    return credit - debit
+        return total - credit
+    return max(min(Decimal("0"), returned - money_back), total - debit + returned)
 
 
 async def run_report(
@@ -264,15 +301,19 @@ async def run_report(
     end = min(end, app_today())
 
     amount = line_primary_or_amount(await viewer_currency(session, currency))
+    # The category decides whether a credit is income or money back, which
+    # takes off the expenses (ADR 0086).
     if report.measure == "expenses":
-        types: tuple[str, ...] = ("debit",)
-        value = func.abs(amount)
+        measured = counts_as_spending(line_category_id())
+        value = case((Transaction.type == "credit", -func.abs(amount)), else_=func.abs(amount))
     elif report.measure == "income":
-        types = ("credit",)
+        measured = is_income(line_category_id())
         value = func.abs(amount)
     else:
-        types = ("debit", "credit")
+        measured = Transaction.type.in_(("debit", "credit"))
         value = case((Transaction.type == "credit", func.abs(amount)), else_=-func.abs(amount))
+
+    returned = money_back_amount(line_category_id(), func.abs(amount))
 
     scope: list[Any] = []
     category_ids: Optional[set[uuid.UUID]] = None
@@ -285,7 +326,7 @@ async def run_report(
         scope.append(line_category_id().in_(category_ids))
     filters: list[Any] = [
         Transaction.workspace_id == workspace_id,
-        Transaction.type.in_(types),
+        measured,
         report_date >= start,
         report_date <= end,
         Transaction.source != "opening_balance",
@@ -298,16 +339,21 @@ async def run_report(
     )
 
     if report.group_by == "month":
-        stmt = with_category_lines(select(report_date, func.sum(value)).select_from(Transaction))
+        stmt = with_category_lines(select(report_date, func.sum(value), func.sum(returned)).select_from(Transaction))
         result = await session.execute(stmt.where(*filters).group_by(report_date))
         totals: dict[str, Decimal] = defaultdict(Decimal)
-        for day, total in result.all():
+        month_back: dict[str, Decimal] = defaultdict(Decimal)
+        for day, total, back in result.all():
             if day is not None:
                 totals[_month(day)] += Decimal(str(total or 0))
-        for month, (credit, debit) in offsets.items():
-            adjusted = totals.get(month, Decimal("0")) - _non_owner_offset(report.measure, credit, debit)
-            # As the dashboard's period totals: a month never goes below zero.
-            totals[month] = adjusted if report.measure == "net" else max(Decimal("0"), adjusted)
+                month_back[_month(day)] += Decimal(str(back or 0))
+        for month, shares in offsets.items():
+            adjusted = _less_others(
+                report.measure, totals.get(month, Decimal("0")), month_back.get(month, Decimal("0")), shares
+            )
+            # As the dashboard's period totals: income never goes below zero,
+            # expenses can when more came back than was spent.
+            totals[month] = max(Decimal("0"), adjusted) if report.measure == "income" else adjusted
         rows = [ReportRow(m, m, totals.get(m, Decimal("0"))) for m in _months_between(start, end)]
         return ReportResult(report, currency, rows, sum((r.value for r in rows), Decimal("0")))
 
@@ -325,22 +371,27 @@ async def run_report(
         key_col, label_col, color_col = label_expr, label_expr, None
         stmt = base.outerjoin(Payee, Transaction.payee_id == Payee.id)
     else:  # account
-        key_col, label_col, color_col = Account.id, Account.name, None
+        key_col, label_col, color_col = Account.id, account_shown_name(), None
         stmt = base.join(Account, Transaction.account_id == Account.id)
 
-    columns = [key_col, label_col, func.sum(value)] + ([color_col] if color_col is not None else [])
+    columns = [key_col, label_col, func.sum(value), func.sum(returned)] + ([color_col] if color_col is not None else [])
     group = [key_col, label_col] + ([color_col] if color_col is not None else [])
     result = await session.execute(stmt.add_columns(*columns).where(*filters).group_by(*group))
     rows = []
+    # A group that got back more than it spent has no row, but still takes
+    # off the total, so the total is the dashboard's.
+    grand_total = Decimal("0")
     for row in result.all():
         key, label, total = row[0], row[1], Decimal(str(row[2] or 0))
-        color = row[3] if color_col is not None else None
+        color = row[4] if color_col is not None else None
         row_key = str(key) if key is not None else NONE_KEY
-        credit, debit = offsets.get(row_key, (Decimal("0"), Decimal("0")))
         # The shares come off before the row is dropped: a group whose gross
         # total is zero can still hold a nonzero share of the viewer's own
         # (a 100 credit beside a 100 split debit where a friend owes 40).
-        total -= _non_owner_offset(report.measure, credit, debit)
+        total = _less_others(
+            report.measure, total, Decimal(str(row[3] or 0)), offsets.get(row_key, NO_OFFSETS)
+        )
+        grand_total += max(Decimal("0"), total) if report.measure == "income" else total
         if total == 0 or (report.measure != "net" and total < 0):
             continue
         rows.append(ReportRow(row_key, label if key is not None else None, total, color))
@@ -348,7 +399,7 @@ async def run_report(
     if len(rows) > report.limit:
         kept, rest = rows[: report.limit - 1], rows[report.limit - 1 :]
         rows = kept + [ReportRow(OTHER_KEY, None, sum((r.value for r in rest), Decimal("0")))]
-    return ReportResult(report, currency, rows, sum((r.value for r in rows), Decimal("0")))
+    return ReportResult(report, currency, rows, grand_total)
 
 
 # --- Code reports ---------------------------------------------------------------
@@ -365,8 +416,17 @@ class CodeReportFailed(Exception):
     """The plugin's report raised, timed out, or returned something that isn't a view."""
 
 
+_CENT = Decimal("0.01")
+
+
 def _money(value: Any) -> str | None:
     return None if value is None else str(value)
+
+
+def _money_cents(value: Decimal | float | None) -> str | None:
+    if value is None:
+        return None
+    return str(Decimal(str(value)).quantize(_CENT, rounding=ROUND_HALF_UP))
 
 
 async def _transactions_input(
@@ -528,6 +588,47 @@ async def _categories_input(session: AsyncSession, workspace_id: uuid.UUID) -> l
     ]
 
 
+async def _goals_input(
+    session: AsyncSession, workspace_id: uuid.UUID, user_id: uuid.UUID
+) -> list[dict[str, Any]]:
+    """The workspace's goals, with tracked balances resolved and amounts in the viewer's currency."""
+    from app.services.goal_service import get_goals
+
+    goals = await get_goals(session, workspace_id, user_id)
+    return [
+        {
+            "id": str(g.id),
+            "name": g.name,
+            "target_amount": _money_cents(g.target_amount),
+            "current_amount": _money_cents(g.current_amount),
+            "currency": g.currency,
+            "target_amount_primary": _money_cents(
+                g.target_amount_primary if g.target_amount_primary is not None else g.target_amount
+            ),
+            "current_amount_primary": _money_cents(
+                g.current_amount_primary if g.current_amount_primary is not None else g.current_amount
+            ),
+            "target_date": g.target_date.isoformat() if g.target_date else None,
+            "tracking_type": g.tracking_type,
+            "account_id": str(g.account_id) if g.account_id else None,
+            "account_name": g.account_name,
+            "asset_id": str(g.asset_id) if g.asset_id else None,
+            "asset_name": g.asset_name,
+            "asset_group_id": str(g.asset_group_id) if g.asset_group_id else None,
+            "asset_group_name": g.asset_group_name,
+            "status": g.status,
+            "icon": g.icon,
+            "color": g.color,
+            "position": g.position,
+            "percentage": g.percentage,
+            "monthly_contribution": _money_cents(g.monthly_contribution),
+            "on_track": g.on_track,
+            "created_at": g.created_at.isoformat() if g.created_at else None,
+        }
+        for g in goals
+    ]
+
+
 async def run_code_report(
     session: AsyncSession,
     workspace_id: uuid.UUID,
@@ -566,6 +667,8 @@ async def run_code_report(
         data["accounts"] = await _accounts_input(session, workspace_id, account_ids)
     if "categories" in report.inputs:
         data["categories"] = await _categories_input(session, workspace_id)
+    if "goals" in report.inputs:
+        data["goals"] = await _goals_input(session, workspace_id, user_id)
     params = {
         report.METHOD: report.key,
         "start_date": start.isoformat(),

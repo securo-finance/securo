@@ -1,6 +1,7 @@
 import { Navigate } from 'react-router-dom'
 import { useAuth } from '@/contexts/auth-context'
 import { ConnectionLost } from '@/components/connection-lost'
+import { invitationPath, pendingInvitation } from '@/lib/pending-invitation'
 
 export function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { token, isLoading, sessionUnreachable, retrySession } = useAuth()
@@ -26,6 +27,12 @@ export function ProtectedRoute({ children }: { children: React.ReactNode }) {
         <ConnectionLost onRetry={retrySession} />
       </div>
     )
+  }
+
+  // Back from signing in to accept an invitation: finish that first.
+  const invitationToken = pendingInvitation()
+  if (invitationToken) {
+    return <Navigate to={invitationPath(invitationToken)} replace />
   }
 
   return <>{children}</>

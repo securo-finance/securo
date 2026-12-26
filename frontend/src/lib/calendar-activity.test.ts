@@ -28,6 +28,15 @@ function day(overrides: Partial<TransactionCalendarDay>): TransactionCalendarDay
 }
 
 describe('dayActivity', () => {
+  it('shows a day of money back as activity, drawn with the income', () => {
+    const activity = dayActivity(day({ actual_expense: -30, projected_expense: -5 }))
+    expect(activity).toMatchObject({
+      actualNet: 30, actualUp: 30, actualDown: 0, projectedUp: 5, projectedDown: 0,
+      hasActual: true, hasProjected: true,
+    })
+    expect(activityChartData([day({ actual_expense: -30 })])).toMatchObject({ maxUp: 30, maxDown: 0, hasActivity: true })
+  })
+
   it('derives nets for a day with only actual activity', () => {
     const activity = dayActivity(day({ actual_income: 500, actual_expense: 120 }))
     expect(activity.actualNet).toBe(380)

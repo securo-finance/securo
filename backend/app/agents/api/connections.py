@@ -7,12 +7,19 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.schemas.connection import ConnectionCreate, ConnectionRead, ConnectionTestResult, ConnectionUpdate
 from app.agents.services import connection_service
+from app.agents.services.managed_assistant import refuse_on_managed_instance
 from app.core.auth import current_active_user
 from app.core.database import get_async_session
 from app.models.user import User
 
-# Mounted BEFORE the agents/{agent_id} router so the literal path wins.
-router = APIRouter(prefix="/api/agents", tags=["agents"])
+# Mounted BEFORE the agents/{agent_id} router so the literal path wins. On a
+# managed instance the LLM is the instance's own, so none of these routes
+# answer (ADR 0064).
+router = APIRouter(
+    prefix="/api/agents",
+    tags=["agents"],
+    dependencies=[Depends(refuse_on_managed_instance)],
+)
 
 
 @router.get("/connections", response_model=list[ConnectionRead])

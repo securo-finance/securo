@@ -80,11 +80,36 @@ describe('existing history APIs', () => {
       { date: '2026-10-01', balance: 25 },
       { date: today, balance: -530.95 },
     ])
-    const result = await loadGoalHistory(accountGoal(), today)
+    const result = await loadGoalHistory(goal(
+        { tracking_type: 'account', account_id: 'server', current_amount: -530.95 },
+        today,
+      ), today)
     expect(result.points).toEqual([
       { date: '2026-10-01', amount: 25 },
       { date: today, amount: -530.95 },
     ])
+  })
+
+  it.each([
+    { label: 'replaces', history: [{ date: '2026-10-01', balance: 500 }, { date: today, balance: 2700 }], expected: [{ date: '2026-10-01', amount: 500 }, { date: today, amount: 3100 }] },
+    { label: 'appends', history: [{ date: '2026-10-01', balance: 500 }], expected: [{ date: '2026-10-01', amount: 500 }, { date: today, amount: 3100 }] },
+  ])('$label today with the reported balance of a connected account goal', async ({ history, expected }) => {
+    api.accounts.get.mockResolvedValue({ currency: 'USD', type: 'checking', connection_id: 'bank' })
+    api.accounts.balanceHistory.mockResolvedValue(history)
+    const result = await loadGoalHistory(
+      goal({ tracking_type: 'account', account_id: 'server', current_amount: 3100 }, today),
+      today,
+    )
+    expect(result.points).toEqual(expected)
+  })
+
+  it('keeps a reconstructed today for an account that is not connected', async () => {
+    api.accounts.get.mockResolvedValue({ currency: 'USD', type: 'checking', connection_id: null })
+    const result = await loadGoalHistory(
+      goal({ tracking_type: 'account', account_id: 'server', current_amount: 3100 }, today),
+      today,
+    )
+    expect(result.points).toEqual([{ date: today, amount: 2700 }])
   })
 
   it('filters asset history to one month before goal creation', async () => {

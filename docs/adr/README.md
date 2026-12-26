@@ -36,7 +36,7 @@ Each file here records one decision about how Securo is built: what we chose, wh
 | [0019](0019-s3-storage.md) | Files can live in an S3-compatible bucket, from the regular image |
 | [0020](0020-instance-secrets-in-the-database.md) | An install with no secret of its own gets one, kept in the database |
 | [0021](0021-plugin-icons.md) | Plugin icons come from the catalog by checksum, served by Securo |
-| [0022](0022-provider-reserved-balances.md) | Provider reserved balances are shown, never summed into a total |
+| [0022](0022-provider-reserved-balances.md) | Provider reserved balances are shown, never summed into a total (superseded by 0093) |
 | [0023](0023-new-bank-providers-are-plugins.md) | New bank sync providers are plugins; the core keeps the pipeline |
 | [0024](0024-client-ip-behind-trusted-proxies.md) | The client IP is read through trusted proxies only |
 | [0025](0025-performance-benchmark-sources.md) | Performance benchmarks come from Yahoo Finance, the Central Bank of Brazil and Ipeadata |
@@ -47,6 +47,7 @@ Each file here records one decision about how Securo is built: what we chose, wh
 | [0030](0030-plugin-report-period-window.md) | A plugin report reads at most 731 days, and the tab trims its window to that |
 | [0031](0031-typed-primary-amount.md) | A converted amount the user typed is kept apart from the display-currency cache |
 | [0032](0032-viewer-display-currency.md) | Members of a shared workspace read stamps in their own display currency |
+| [0033](0033-reimbursement-allocations.md) | Reimbursements net user P&L through allocations; the rows stay as the bank reports them |
 | [0034](0034-plugin-dashboard-widgets.md) | Plugins add dashboard widgets: a report sized for a card, over the month on screen |
 | [0035](0035-plugin-file-fields-and-routines.md) | Plugin integrations take files in their form and run routines on schedules of their own |
 | [0036](0036-xml-attachments.md) | XML files can be attached, and anything that isn't an image or a PDF is served as a download |
@@ -65,4 +66,48 @@ Each file here records one decision about how Securo is built: what we chose, wh
 | [0049](0049-hosted-usage-quotas.md) | A managed instance can limit each account with four neutral counters |
 | [0050](0050-instance-settings-leave-a-record.md) | Instance settings an administrator changes leave a record, with no account as its target |
 | [0051](0051-the-operator-opens-accounts.md) | The operator of a managed instance opens an account in one call, with no password |
+| [0052](0052-suspended-workspaces.md) | A suspended workspace is read and exported, never written |
+| [0053](0053-assistant-message-quota.md) | A managed instance can limit each account's assistant messages per month, counting only the instance's model |
+| [0054](0054-account-module-limits.md) | A managed instance can keep modules off for an account's workspaces |
+| [0055](0055-quota-excess-pauses-sync.md) | An excess over the limits pauses sync, only after a date the operator sets |
 | [0056](0056-operator-quota-defaults.md) | An account with no limits of its own follows the operator's defaults |
+| [0057](0057-account-reads-its-usage-limits.md) | An account can read its own usage limits |
+| [0058](0058-workspace-provider-credentials.md) | A workspace can use its own provider account, set by an instance admin |
+| [0059](0059-the-operator-closes-accounts.md) | The operator closes an account in two steps: a date, then the deletion |
+| [0060](0060-the-operator-suspends-accounts.md) | The operator suspends an account across the workspaces it created |
+| [0061](0061-fractional-asset-quantities.md) | Asset quantities keep eight decimal places |
+| [0062](0062-workspace-invitations.md) | Joining a workspace takes an invitation the person accepts |
+| [0063](0063-a-new-password-ends-older-sessions.md) | A new password ends the sessions issued under the old one |
+| [0064](0064-managed-instance-one-assistant-per-workspace.md) | A managed instance gives each workspace one assistant, with no agent builder |
+| [0065](0065-portfolio-risk-metrics.md) | Portfolio risk metrics come from the same flow-adjusted returns as the Performance chart |
+| [0066](0066-voice-input-in-the-chat.md) | Voice input in the chat is transcribed by a connection the workspace owner picks, and the text is reviewed before sending |
+| [0067](0067-files-in-the-agent-chat.md) | Files attached in the agent chat are read for one request and never kept |
+| [0068](0068-agent-runs-outlive-the-connection.md) | An agent's answer runs on its own, and any browser follows it |
+| [0069](0069-mcp-servers-for-the-agents.md) | A workspace adds MCP servers for its agents, by hand or through a plugin |
+| [0070](0070-agent-routines.md) | Routines: an agent works on its own, on a schedule, and reports |
+| [0071](0071-agent-memory.md) | Agent memory: what an agent learns, about each person and in general |
+| [0072](0072-first-run-conversation.md) | The first sign-in is a short conversation; the assistant is a layer over a fixed tree |
+| [0073](0073-agents-open-pages.md) | The assistant opens Securo's pages for the person |
+| [0074](0074-plugin-readme-images-from-the-pinned-commit.md) | Plugin README images load only from the plugin's repository at the pinned commit |
+| [0075](0075-interface-conventions-guide.md) | Interface conventions live in a guide that changes with the code |
+| [0076](0076-an-agent-for-what-the-rules-miss.md) | An agent for what the categorization rules miss |
+| [0077](0077-detected-recurring-records-when-transactions-land.md) | Detected recurring records are created when transactions land |
+| [0078](0078-the-assistants-first-look-at-the-first-data.md) | The assistant comes back with a first look when the first data lands |
+| [0079](0079-installed-rule-packs-follow-their-updates.md) | Installed built-in rule packs follow their updates, never the user's edits |
+| [0080](0080-filled-in-holding-values.md) | A holding's days before it was added are filled in from market closes, on request, as values of their own |
+| [0081](0081-synced-holdings-priced-by-a-market-ticker.md) | A synced holding can be priced by a market ticker; the provider keeps its position |
+| [0083](0083-card-credits-by-the-banks-word.md) | A card credit is a refund or a payment by the bank's word first |
+| [0084](0084-every-agent-replies-in-the-account-language.md) | Every agent replies in the language of the person's account |
+| [0085](0085-card-bill-settlement.md) | A card bill is settled by the payments made after it closes |
+| [0086](0086-the-category-decides-what-a-credit-means.md) | The category decides whether a credit is income or money back |
+| [0087](0087-plugin-pie-and-donut-drawn-as-bars.md) | A plugin's pie or donut is drawn as ranked bars; both stay in the contract |
+| [0088](0088-a-removed-payee-is-recorded-on-the-synced-row.md) | A removed payee is recorded on the synced row, so a newer parser links only rows nobody emptied |
+| [0089](0089-plugin-catalog-offers-the-newest-release-that-runs.md) | The plugin catalog offers the newest release this Securo can run |
+| [0090](0090-holding-period-returns.md) | Holding period returns come from the portfolio performance engine |
+| [0092](0092-provider-name-and-user-display-name-are-separate.md) | Provider names keep syncing; a separate user display name survives syncs |
+| [0093](0093-reserved-balances-as-assets.md) | A connection can count its reserved balances as assets |
+| [0094](0094-asset-payouts-in-their-own-table.md) | A holding's payouts live in their own table and can be linked to the credits that brought them in |
+| [0096](0096-closes-trusted-from-the-trades-that-agree.md) | A fill trusts a source's closes back to the trades that agree with them, in date order |
+| [0097](0097-recurring-payee-and-followed-amount.md) | Recurring bills can require a payee and follow confirmed amounts |
+| [0099](0099-rules-link-credits-to-holdings.md) | A rule can link a credit to a holding |
+| [0100](0100-returns-count-payouts.md) | Returns count what a holding paid out, on its ex-date and before tax |

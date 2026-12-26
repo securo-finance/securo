@@ -1,4 +1,4 @@
-import { useCallback, useContext, useMemo } from 'react'
+import { useCallback, useContext, useEffect, useMemo } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { useTranslation } from 'react-i18next'
@@ -22,11 +22,47 @@ interface LayoutWrite {
   workspace: string | null
 }
 
+const REMEMBERED_PREFIX = 'securo.layouts.'
+
+function isSurfaceLayout(value: unknown): value is LayoutItem[] | null {
+  return (
+    value === null ||
+    (Array.isArray(value) && value.every((item) => typeof item?.id === 'string'))
+  )
+}
+
+/** The arrangements this browser last read for a workspace, if any. */
+function rememberedLayouts(workspaceId: string | null): UiLayouts | undefined {
+  if (!workspaceId) return undefined
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(REMEMBERED_PREFIX + workspaceId) ?? 'null')
+    if (typeof value !== 'object' || value === null) return undefined
+    const { dashboard = null, reports = null } = value as Record<string, unknown>
+    if (!isSurfaceLayout(dashboard) || !isSurfaceLayout(reports)) return undefined
+    return { dashboard, reports }
+  } catch {
+    return undefined
+  }
+}
+
+function rememberLayouts(workspaceId: string | null, layouts: UiLayouts) {
+  if (!workspaceId) return
+  try {
+    localStorage.setItem(
+      REMEMBERED_PREFIX + workspaceId,
+      JSON.stringify({ dashboard: layouts.dashboard ?? null, reports: layouts.reports ?? null }),
+    )
+  } catch {
+    // Storage full or blocked: the next load just waits for the server.
+  }
+}
+
 /**
  * How this person arranged a surface in the current workspace, and the means
  * to change it. When they never made one, or it can't be read, it's Securo's
- * default. `ready` turns true once that's known, so a page can hold back data
- * for items that may turn out not to be there.
+ * default. `ready` turns true once that's known, or as soon as this browser
+ * remembers what it read last time, so a page can hold back data for items
+ * that may turn out not to be there.
  *
  * `extra` are the plugins' items for the surface, or null while they're still
  * being read (a plugin's saved item is then kept as it is).
@@ -35,15 +71,25 @@ export function useLayout(surface: Surface, extra: LibraryEntry[] | null = NO_EX
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   // Read through the context object so a page still renders outside a WorkspaceProvider.
-  const workspaceId = useContext(WorkspaceContext)?.current?.id ?? null
+  // While the list is loading this is the workspace used last, so the
+  // arrangement is read alongside the list, and not read again after it.
+  const workspace = useContext(WorkspaceContext)
+  const workspaceId = workspace?.requestWorkspaceId ?? workspace?.current?.id ?? null
   const queryKey = useMemo(() => ['ui-layouts', workspaceId], [workspaceId])
 
-  const { data, isPending } = useQuery({
+  const { data, isPending, isPlaceholderData } = useQuery({
     queryKey,
     queryFn: () => uiLayouts.get(workspaceId),
     staleTime: Infinity,
     retry: 1,
+    // The arrangement read last time in this browser stands in while the
+    // server is asked, so a reload loads the widgets' data at once instead
+    // of a round trip later. The server's answer replaces it.
+    placeholderData: () => rememberedLayouts(workspaceId),
   })
+  useEffect(() => {
+    if (data && !isPlaceholderData) rememberLayouts(workspaceId, data)
+  }, [data, isPlaceholderData, workspaceId])
   const saved = data?.[surface] ?? null
   const items = useMemo(() => resolveLayout(surface, saved, extra), [surface, saved, extra])
   const ids = useMemo(() => items.map((item) => item.id), [items])

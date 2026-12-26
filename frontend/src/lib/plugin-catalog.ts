@@ -1,6 +1,6 @@
 import type { PluginCatalogEntry } from '@/types'
 
-export type PluginType = 'data' | 'interface' | 'code'
+export type PluginType = 'data' | 'interface' | 'code' | 'agents'
 export type PluginSort = 'popular' | 'trending' | 'updated' | 'newest' | 'name'
 export type PluginStatus = 'installed' | 'updates'
 export type WorkspaceType = 'personal' | 'business'
@@ -13,7 +13,7 @@ export function onlyFor(entry: PluginCatalogEntry): WorkspaceType | null {
   return types.length === 1 ? types[0] : null
 }
 
-/** What each contribution kind makes a plugin: data, interface, or code. */
+/** What each contribution kind makes a plugin: data, interface, code, or tools for the agents. */
 export const KIND_TYPE: Record<string, PluginType> = {
   category_groups: 'data',
   categories: 'data',
@@ -30,9 +30,10 @@ export const KIND_TYPE: Record<string, PluginType> = {
   parsers: 'code',
   price_providers: 'code',
   agent_tools: 'code',
+  mcp_servers: 'agents',
 }
 
-export const PLUGIN_TYPES: PluginType[] = ['data', 'interface', 'code']
+export const PLUGIN_TYPES: PluginType[] = ['data', 'interface', 'code', 'agents']
 
 export interface PluginFilters {
   query: string

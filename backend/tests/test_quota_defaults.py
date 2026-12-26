@@ -180,12 +180,15 @@ async def test_the_operator_reads_say_where_the_limits_come_from(
     }
     assert (await client.get(url, headers=operator)).json()["source"] == "none"
 
-    body = {"max_personal_workspaces": 1, "max_business_workspaces": 0, "max_bank_connections": 2, "max_members_per_workspace": 3}
+    body = {
+        "max_personal_workspaces": 1, "max_business_workspaces": 0, "max_bank_connections": 2,
+        "max_members_per_workspace": 3, "max_assistant_messages_per_month": 100,
+    }
     assert (await client.put(DEFAULTS_URL, json=body, headers=operator)).json() == {"is_set": True, **body}
     assert (await client.get(DEFAULTS_URL, headers=operator)).json() == {"is_set": True, **body}
 
     read = (await client.get(url, headers=operator)).json()
-    assert read == {"user_id": str(test_user.id), "source": "default", **body}
+    assert read == {"user_id": str(test_user.id), "source": "default", "excess_effective_at": None, **body}
     fit = await client.post(f"{url}/fit-check", json=body, headers=operator)
     assert fit.json()["source"] == "default" and fit.json()["allowed"] is True
 
@@ -224,6 +227,29 @@ async def test_only_the_operator_writes_the_default(
     assert (await client.put(DEFAULTS_URL, json=ONE_PERSONAL, headers=operator)).status_code == 200
     resp = await client.get(f"/api/admin/settings/{quota_service.DEFAULTS_KEY}", headers=admin_auth_headers)
     assert resp.status_code == 200
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("body", [{}, {"extra": 1}, {"max_bank_connection": 1}, {"max_bank_connections": 1, "extra": 1}])
+async def test_a_body_naming_no_known_limit_is_refused_and_changes_nothing(
+    operator, client: AsyncClient, session: AsyncSession, clean_db, body,
+):
+    """A typo must not quietly hold every account without a row to "a default with no limit"."""
+    assert (await client.put(DEFAULTS_URL, json=body, headers=operator)).status_code == 422
+    assert (await client.get(DEFAULTS_URL, headers=operator)).json()["is_set"] is False
+
+    await client.put(DEFAULTS_URL, json=ONE_PERSONAL, headers=operator)
+    assert (await client.put(DEFAULTS_URL, json=body, headers=operator)).status_code == 422
+    assert await quota_service.get_defaults(session) == {
+        **dict.fromkeys(quota_service.COUNTERS), **ONE_PERSONAL,
+    }
+
+
+@pytest.mark.asyncio
+async def test_explicit_nulls_still_set_an_unbounded_default(operator, client: AsyncClient, clean_db):
+    resp = await client.put(DEFAULTS_URL, json={"max_bank_connections": None}, headers=operator)
+    assert resp.status_code == 200, resp.text
+    assert resp.json() == {"is_set": True, **dict.fromkeys(quota_service.COUNTERS)}
 
 
 @pytest.mark.asyncio

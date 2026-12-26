@@ -29,6 +29,8 @@ Since the Backend, Celery Worker, Celery Beat, and MCP Server share persistent f
 **If your cluster spans multiple nodes, you MUST use a StorageClass that supports `ReadWriteMany` (RWX) access mode (e.g., NFS, CephFS, or Longhorn RWX).**
 If your storage only supports `ReadWriteOnce` (RWO), you must restrict all Securo pods to run on a single node (using `nodeSelector` or `podAffinity`) but that is an antipattern in Kubernetes.
 
+The backend, worker, beat and MCP server Deployments use the `Recreate` strategy while any claim they mount is `ReadWriteOnce` (the default `accessMode` under `persistence`), so an upgrade stops the old pod before the new one asks for its volume; with every claim `ReadWriteMany`, or persistence off, they roll. With `existingClaim`, set `persistence.attachments.accessMode` to your claim's mode so the choice matches it. Set `backend.strategy`, `celeryWorker.strategy`, `celeryBeat.strategy` or `mcpServer.strategy` to choose yourself; the value is used as given.
+
 Managed backup persistence is opt-in. Enable it with
 `--set persistence.backups.enabled=true`; without that value, managed ZIPs use
 pod-local storage and scheduled backups are disabled because the API and worker
@@ -61,18 +63,22 @@ pod start only once the database is at the migration head of its image.
   `Init` until the database reaches that head, which on a new database is when
   the Job finishes.
 - On an upgrade, the new pods stay in `Init` until the database is at the head
-  of the new image, and the Deployments keep the old pods serving until the new
-  ones are ready. A migration that rewrites a large table keeps them in `Init`
-  for as long as it takes. `helm upgrade --wait` waits for that too, so give it
-  a `--timeout` above how long you expect the migration to run.
+  of the new image. A Deployment that rolls keeps its old pods serving until the
+  new ones are ready; one on `Recreate` (the default while a claim it mounts is
+  `ReadWriteOnce`, see Persistent Storage Requirements) stops its old pods first, so Securo is down
+  until the migration finishes and the new pods start. A migration that
+  rewrites a large table keeps them in `Init` for as long as it takes.
+  `helm upgrade --wait` waits for that too, so give it a `--timeout` above how
+  long you expect the migration to run.
 - If the database is already at the head of the new image, the pods can start
   before the Job finishes; the Job then finds nothing to do.
 - The Job's name ends in a hash of its pod template and the release revision,
   so each upgrade gets a fresh Job and Helm deletes the previous one. Follow it
   with `kubectl logs job/<name>`.
 - If the Job fails before the database reaches that head, the new pods stay in
-  `Init` and the old ones keep serving. Fix the cause and run `helm upgrade`
-  again.
+  `Init`. Under a rolling update the old ones keep serving; under `Recreate`
+  they are already gone, so Securo stays down until you fix the cause and run
+  `helm upgrade` again.
 - Going back to an older image on this chart does not downgrade the database:
   the older pods stay in `Init`, because the database is ahead of their image.
   Going back to a chart from before this change has no schema gate at all, so
@@ -200,7 +206,9 @@ reach the database.
 A database outside the chart also misses the `jit` setting: the bundled
 PostgreSQL starts with JIT off (`postgresql.jit`), because on the small
 instances Securo runs on it cost more than it saved, and a plain transaction
-list went from 1222 ms to 229 ms without it (#583). Set it once on the database
+list went from 1222 ms to 229 ms without it (#583). The API sends the same
+value (`DB_JIT`, taken from `postgresql.jit`) on its own connections (#663);
+to cover other clients of the database as well, set it once on the database
 Securo uses:
 
 ```sql

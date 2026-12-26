@@ -94,7 +94,10 @@ async def toggle_pin(
     ctx: WorkspaceContext = Depends(current_writable_workspace),
     session: AsyncSession = Depends(get_async_session),
 ):
-    doc = await knowledge_service.set_pinned(session, doc_id, ctx.user_id, pinned)
+    agent = await agent_service.get_agent(session, agent_id, ctx.workspace.id)
+    if agent is None:
+        raise HTTPException(status_code=404, detail="agent not found")
+    doc = await knowledge_service.set_pinned(session, doc_id, agent_id, pinned)
     if doc is None:
         raise HTTPException(status_code=404, detail="doc not found")
     return _serialize(doc)
@@ -107,6 +110,9 @@ async def delete_knowledge(
     ctx: WorkspaceContext = Depends(current_writable_workspace),
     session: AsyncSession = Depends(get_async_session),
 ):
-    ok = await knowledge_service.delete_doc(session, doc_id, ctx.user_id)
+    agent = await agent_service.get_agent(session, agent_id, ctx.workspace.id)
+    if agent is None:
+        raise HTTPException(status_code=404, detail="agent not found")
+    ok = await knowledge_service.delete_doc(session, doc_id, agent_id)
     if not ok:
         raise HTTPException(status_code=404, detail="doc not found")

@@ -1,10 +1,11 @@
-import React, { useMemo, useState } from 'react'
+import React, { useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import axios from 'axios'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { categories as categoriesApi, categoryGroups as groupsApi } from '@/lib/api'
 import { extractApiError } from '@/lib/api-errors'
 import { toast } from 'sonner'
+import { isBlankName, isBlankNameError } from '@/lib/category-name'
 import { Button } from '@/components/ui/button'
 import { DeleteConfirmationDialog } from '@/components/delete-confirmation-dialog'
 import { Input } from '@/components/ui/input'
@@ -21,11 +22,14 @@ import type { Category, CategoryGroup, CategoryUsage } from '@/types'
 import { Pencil, Trash2, Plus, ChevronDown, ChevronRight, ChevronsUpDown, Eye, EyeOff } from 'lucide-react'
 import { PageHeader } from '@/components/page-header'
 import { PageRefreshButton } from '@/components/page-refresh-button'
-import { invalidateCategoryQueries } from '@/lib/invalidate-queries'
+import { invalidateCategoryQueries, invalidateFinancialQueries } from '@/lib/invalidate-queries'
 import { CategoryIcon } from '@/components/category-icon'
 import { CategorySelect } from '@/components/category-select'
 import { IconPicker } from '@/components/icon-picker'
+import { ColorField } from '@/components/color-field'
+import { parseColor } from '@/lib/color'
 import { useWorkspace } from '@/contexts/workspace-context'
+import { useCollapsedState } from '@/contexts/collapsed-state'
 
 function SectionCard({ children }: { children: React.ReactNode }) {
   return (
@@ -46,6 +50,9 @@ function SectionHeader({ title, titleExtra, action }: { title: string; titleExtr
   )
 }
 
+const DEFAULT_CATEGORY_COLOR = '#6366f1'
+const DEFAULT_GROUP_COLOR = '#6b7280'
+
 export default function CategoriesPage() {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
@@ -53,14 +60,20 @@ export default function CategoriesPage() {
   const [catDialogOpen, setCatDialogOpen] = useState(false)
   const [editingCat, setEditingCat] = useState<Category | null>(null)
   const [formIcon, setFormIcon] = useState('circle-help')
-  const [formColor, setFormColor] = useState('#6366f1')
+  const [formColor, setFormColor] = useState(DEFAULT_CATEGORY_COLOR)
+  const [formColorValid, setFormColorValid] = useState(true)
+  // Set once the person picks a color by hand; until then a new category's
+  // color follows the group chosen for it.
+  const [formColorPicked, setFormColorPicked] = useState(false)
   const [formTreatAsTransfer, setFormTreatAsTransfer] = useState(false)
+  const [formIsIncome, setFormIsIncome] = useState(false)
   const [formIgnoreTransfer, setFormIgnoreTransfer] = useState(false)
   const [groupDialogOpen, setGroupDialogOpen] = useState(false)
   const [editingGroup, setEditingGroup] = useState<CategoryGroup | null>(null)
   const [groupFormIcon, setGroupFormIcon] = useState('folder')
-  const [groupFormColor, setGroupFormColor] = useState('#6B7280')
-  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set())
+  const [groupFormColor, setGroupFormColor] = useState(DEFAULT_GROUP_COLOR)
+  const [groupFormColorValid, setGroupFormColorValid] = useState(true)
+  const [collapsedGroups, setCollapsedGroups] = useCollapsedState('categoryGroups')
   const [deletingCategory, setDeletingCategory] = useState<Category | null>(null)
   const [deletingGroup, setDeletingGroup] = useState<CategoryGroup | null>(null)
   const [hidingCategory, setHidingCategory] = useState<
@@ -72,6 +85,12 @@ export default function CategoriesPage() {
     { category: Category; usage: CategoryUsage } | null
   >(null)
   const [transferTargetId, setTransferTargetId] = useState('')
+  const [catNameError, setCatNameError] = useState(false)
+  const [groupNameError, setGroupNameError] = useState(false)
+  // Set when the name is typed in after a save was sent, so that save's
+  // refusal is not pinned on a name the user already corrected.
+  const catNameEdited = useRef(false)
+  const groupNameEdited = useRef(false)
 
   const { data: groups } = useQuery({
     queryKey: ['category-groups', 'management'],
@@ -87,14 +106,34 @@ export default function CategoriesPage() {
     invalidateCategoryQueries(queryClient)
   }
 
+  // A blank name is said next to the field; anything else in a toast. Before
+  // this the create dialog stayed open with no word on a refusal.
+  const failCatSave = (err: unknown) => {
+    if (!isBlankNameError(err)) toast.error(extractApiError(err, t('common.error')))
+    else if (!catNameEdited.current) setCatNameError(true)
+  }
+  const failGroupSave = (err: unknown) => {
+    if (!isBlankNameError(err)) toast.error(extractApiError(err, t('common.error')))
+    else if (!groupNameEdited.current) setGroupNameError(true)
+  }
+
   const createCatMutation = useMutation({
     mutationFn: (cat: Partial<Category>) => categoriesApi.create(cat),
     onSuccess: () => { invalidateAll(); setCatDialogOpen(false); toast.success(t('categories.created')) },
+    onError: failCatSave,
   })
   const updateCatMutation = useMutation({
     mutationFn: ({ id, ...data }: Partial<Category> & { id: string }) => categoriesApi.update(id, data),
-    onSuccess: () => { invalidateAll(); setCatDialogOpen(false); setEditingCat(null); toast.success(t('categories.updated')) },
-    onError: (err: unknown) => toast.error(extractApiError(err, t('common.error'))),
+    onSuccess: () => {
+      invalidateAll()
+      // What a category's credits count as decides the totals (#1177).
+      invalidateFinancialQueries(queryClient)
+      queryClient.invalidateQueries({ queryKey: ['recurring', 'month-summary'] })
+      setCatDialogOpen(false)
+      setEditingCat(null)
+      toast.success(t('categories.updated'))
+    },
+    onError: failCatSave,
   })
 
   // Hiding is its own mutation: it can also retire the rules that assign the
@@ -208,11 +247,12 @@ export default function CategoriesPage() {
   const createGroupMutation = useMutation({
     mutationFn: (g: Partial<CategoryGroup>) => groupsApi.create(g),
     onSuccess: () => { invalidateAll(); setGroupDialogOpen(false); toast.success(t('groups.created')) },
+    onError: failGroupSave,
   })
   const updateGroupMutation = useMutation({
     mutationFn: ({ id, ...data }: Partial<CategoryGroup> & { id: string }) => groupsApi.update(id, data),
     onSuccess: () => { invalidateAll(); setGroupDialogOpen(false); setEditingGroup(null); toast.success(t('groups.updated')) },
-    onError: () => { toast.error(t('common.error')) },
+    onError: failGroupSave,
   })
   const deleteGroupMutation = useMutation({
     mutationFn: (id: string) => groupsApi.delete(id),
@@ -236,16 +276,24 @@ export default function CategoriesPage() {
   const openCatDialog = (cat: Category | null) => {
     setEditingCat(cat)
     setFormIcon(cat?.icon ?? 'circle-help')
-    setFormColor(cat?.color ?? '#6366f1')
+    // A color saved before the API checked it may not be a color at all; it
+    // opens as the default rather than as an error that holds Save.
+    setFormColor(parseColor(cat?.color ?? '') ?? DEFAULT_CATEGORY_COLOR)
+    setFormColorValid(true)
+    setFormColorPicked(false)
     setFormTreatAsTransfer(cat?.treat_as_transfer ?? false)
+    setFormIsIncome(cat?.is_income ?? false)
     setFormIgnoreTransfer(cat?.is_ignored ?? false)
+    setCatNameError(false)
     setCatDialogOpen(true)
   }
 
   const openGroupDialog = (group: CategoryGroup | null) => {
     setEditingGroup(group)
     setGroupFormIcon(group?.icon ?? 'folder')
-    setGroupFormColor(group?.color ?? '#6B7280')
+    setGroupFormColor(parseColor(group?.color ?? '') ?? DEFAULT_GROUP_COLOR)
+    setGroupFormColorValid(true)
+    setGroupNameError(false)
     setGroupDialogOpen(true)
   }
 
@@ -261,6 +309,14 @@ export default function CategoriesPage() {
       <div className="flex-1 min-w-0 flex items-center gap-2">
         <span className="text-sm font-medium text-foreground truncate">{cat.name}</span>
         {cat.is_hidden && renderHiddenBadge(t('categories.hiddenBadge'))}
+        {cat.is_income && (
+          <span
+            className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-muted text-muted-foreground border border-border shrink-0"
+            title={t('categories.isIncomeDesc')}
+          >
+            {t('categories.isIncomeBadge')}
+          </span>
+        )}
         {cat.treat_as_transfer && (
           <span
             className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-muted text-muted-foreground border border-border shrink-0"
@@ -446,15 +502,27 @@ export default function CategoriesPage() {
           </DialogHeader>
           <form
             key={editingCat?.id ?? 'new'}
+            // The page says a blank name in the user's language; the browser's
+            // own bubble would stop an empty one first. `required` stays for
+            // assistive technology.
+            noValidate
             onSubmit={(e) => {
               e.preventDefault()
+              if (!formColorValid) return
               const formData = new FormData(e.currentTarget)
+              const name = formData.get('name') as string
+              if (isBlankName(name)) {
+                setCatNameError(true)
+                return
+              }
+              catNameEdited.current = false
               const data = {
-                name: formData.get('name') as string,
+                name,
                 icon: formData.get('icon') as string,
                 color: formData.get('color') as string,
                 group_id: (formData.get('group_id') as string) || null,
                 treat_as_transfer: formTreatAsTransfer,
+                is_income: formIsIncome,
                 is_ignored: formIgnoreTransfer
               }
               if (editingCat) {
@@ -467,14 +535,37 @@ export default function CategoriesPage() {
           >
             <div className="min-h-0 flex-1 space-y-4 overflow-y-auto pe-3">
               <div className="space-y-2">
-                <Label>{t('groups.name')}</Label>
-                <Input name="name" defaultValue={editingCat?.name ?? ''} required />
+                <Label htmlFor="category-name">{t('groups.name')}</Label>
+                <Input
+                  id="category-name"
+                  name="name"
+                  defaultValue={editingCat?.name ?? ''}
+                  required
+                  onChange={() => {
+                    catNameEdited.current = true
+                    setCatNameError(false)
+                  }}
+                  aria-invalid={catNameError || undefined}
+                  aria-describedby={catNameError ? 'category-name-error' : undefined}
+                />
+                {catNameError && (
+                  <p id="category-name-error" role="alert" className="text-xs text-destructive">
+                    {t('categories.nameRequired')}
+                  </p>
+                )}
               </div>
               <div className="space-y-2">
                 <Label>{t('categories.group')}</Label>
                 <select
                   name="group_id"
                   defaultValue={editingCat?.group_id ?? ''}
+                  onChange={(e) => {
+                    // An existing category keeps its color; a new one takes
+                    // its group's color until a color is picked by hand.
+                    if (editingCat || formColorPicked) return
+                    const group = groups?.find((g) => g.id === e.target.value)
+                    setFormColor(group?.color ?? DEFAULT_CATEGORY_COLOR)
+                  }}
                   className="w-full border border-border rounded-lg px-3 py-2 text-sm bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
                 >
                   <option value="">{t('categories.noGroup')}</option>
@@ -487,7 +578,7 @@ export default function CategoriesPage() {
               </div>
               <div className="space-y-2">
                 <Label>{t('groups.color')}</Label>
-                <Input name="color" type="color" value={formColor} onChange={(e) => setFormColor(e.target.value)} required className="h-9 px-2 py-1" />
+                <ColorField name="color" value={formColor} onChange={(c) => { setFormColor(c); setFormColorPicked(true) }} onValidityChange={setFormColorValid} />
               </div>
               <div className="space-y-2">
                 <Label>{t('groups.icon')}</Label>
@@ -495,6 +586,18 @@ export default function CategoriesPage() {
                 <input type="hidden" name="icon" value={formIcon} />
               </div>
               <div className="pt-2 border-t border-border">
+                <label className="flex items-start gap-3 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={formIsIncome}
+                    onChange={(e) => setFormIsIncome(e.target.checked)}
+                    className="h-4 w-4 mt-0.5 rounded border-border shrink-0"
+                  />
+                  <div className="flex-1 min-w-0">
+                    <span className="text-sm font-medium text-foreground">{t('categories.isIncome')}</span>
+                    <p className="text-xs text-muted-foreground mt-0.5">{t('categories.isIncomeDesc')}</p>
+                  </div>
+                </label>
                 <label className="flex items-start gap-3 cursor-pointer">
                   <input
                     type="checkbox"
@@ -525,7 +628,7 @@ export default function CategoriesPage() {
               <Button type="button" variant="outline" onClick={() => { setCatDialogOpen(false); setEditingCat(null) }}>
                 {t('common.cancel')}
               </Button>
-              <Button type="submit">{t('common.save')}</Button>
+              <Button type="submit" disabled={!formColorValid}>{t('common.save')}</Button>
             </DialogFooter>
           </form>
         </DialogContent>
@@ -539,11 +642,22 @@ export default function CategoriesPage() {
           </DialogHeader>
           <form
             key={editingGroup?.id ?? 'new-group'}
+            // The page says a blank name in the user's language; the browser's
+            // own bubble would stop an empty one first. `required` stays for
+            // assistive technology.
+            noValidate
             onSubmit={(e) => {
               e.preventDefault()
+              if (!groupFormColorValid) return
               const formData = new FormData(e.currentTarget)
+              const name = formData.get('name') as string
+              if (isBlankName(name)) {
+                setGroupNameError(true)
+                return
+              }
+              groupNameEdited.current = false
               const data = {
-                name: formData.get('name') as string,
+                name,
                 icon: formData.get('icon') as string,
                 color: formData.get('color') as string,
                 position: parseInt(formData.get('position') as string) || 0,
@@ -557,8 +671,24 @@ export default function CategoriesPage() {
             className="space-y-4"
           >
             <div className="space-y-2">
-              <Label>{t('groups.name')}</Label>
-              <Input name="name" defaultValue={editingGroup?.name ?? ''} required />
+              <Label htmlFor="group-name">{t('groups.name')}</Label>
+              <Input
+                id="group-name"
+                name="name"
+                defaultValue={editingGroup?.name ?? ''}
+                required
+                onChange={() => {
+                  groupNameEdited.current = true
+                  setGroupNameError(false)
+                }}
+                aria-invalid={groupNameError || undefined}
+                aria-describedby={groupNameError ? 'group-name-error' : undefined}
+              />
+              {groupNameError && (
+                <p id="group-name-error" role="alert" className="text-xs text-destructive">
+                  {t('categories.nameRequired')}
+                </p>
+              )}
             </div>
             <div className="space-y-2">
               <Label>{t('groups.position')}</Label>
@@ -566,7 +696,7 @@ export default function CategoriesPage() {
             </div>
             <div className="space-y-2">
               <Label>{t('groups.color')}</Label>
-              <Input name="color" type="color" value={groupFormColor} onChange={(e) => setGroupFormColor(e.target.value)} required className="h-9 px-2 py-1" />
+              <ColorField name="color" value={groupFormColor} onChange={setGroupFormColor} onValidityChange={setGroupFormColorValid} />
             </div>
             <div className="space-y-2">
               <Label>{t('groups.icon')}</Label>
@@ -577,7 +707,7 @@ export default function CategoriesPage() {
               <Button type="button" variant="outline" onClick={() => { setGroupDialogOpen(false); setEditingGroup(null) }}>
                 {t('common.cancel')}
               </Button>
-              <Button type="submit">{t('common.save')}</Button>
+              <Button type="submit" disabled={!groupFormColorValid}>{t('common.save')}</Button>
             </DialogFooter>
           </form>
         </DialogContent>

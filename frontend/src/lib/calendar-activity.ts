@@ -13,6 +13,12 @@ export interface CalendarDayActivity {
   projectedIncome: number
   projectedExpense: number
   projectedNet: number
+  // What the chart draws on each side of the axis. Money back can leave a
+  // day's expenses below zero (#1177): that part goes up, with the income.
+  actualUp: number
+  actualDown: number
+  projectedUp: number
+  projectedDown: number
   hasActual: boolean
   hasProjected: boolean
 }
@@ -30,8 +36,12 @@ export function dayActivity(day: TransactionCalendarDay): CalendarDayActivity {
     projectedIncome,
     projectedExpense,
     projectedNet: projectedIncome - projectedExpense,
-    hasActual: actualIncome > 0 || actualExpense > 0,
-    hasProjected: projectedIncome > 0 || projectedExpense > 0,
+    actualUp: actualIncome + Math.max(0, -actualExpense),
+    actualDown: Math.max(0, actualExpense),
+    projectedUp: projectedIncome + Math.max(0, -projectedExpense),
+    projectedDown: Math.max(0, projectedExpense),
+    hasActual: actualIncome > 0 || actualExpense !== 0,
+    hasProjected: projectedIncome > 0 || projectedExpense !== 0,
   }
 }
 
@@ -49,8 +59,8 @@ export function activityChartData(days: TransactionCalendarDay[]): ActivityChart
   let maxUp = 0
   let maxDown = 0
   for (const day of mapped) {
-    maxUp = Math.max(maxUp, day.actualIncome + day.projectedIncome)
-    maxDown = Math.max(maxDown, day.actualExpense + day.projectedExpense)
+    maxUp = Math.max(maxUp, day.actualUp + day.projectedUp)
+    maxDown = Math.max(maxDown, day.actualDown + day.projectedDown)
   }
   return {
     days: mapped,

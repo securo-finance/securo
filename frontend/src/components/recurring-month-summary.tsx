@@ -12,17 +12,18 @@ import { MonthStepper } from '@/components/month-stepper'
  * Income, expenses and net the active recurring definitions expect in the
  * selected month (#532). The backend counts each occurrence in the month, so
  * a weekly definition adds four or five times and a yearly one only in its
- * own month; transfers stay out of the totals.
+ * own month; transfers stay out of the totals. With `source="detected"`
+ * (the notification's filtered list) only the detected definitions count.
  */
-export function RecurringMonthSummary() {
+export function RecurringMonthSummary({ source }: { source?: 'detected' } = {}) {
   const { t, i18n } = useTranslation()
   const locale = useDisplayLocale()
   const { mask } = usePrivacyMode()
   const [month, setMonth] = useState(currentMonth)
 
   const { data, isError } = useQuery({
-    queryKey: ['recurring', 'month-summary', month],
-    queryFn: () => recurringApi.monthSummary(month),
+    queryKey: ['recurring', 'month-summary', month, source ?? 'all'],
+    queryFn: () => (source ? recurringApi.monthSummary(month, source) : recurringApi.monthSummary(month)),
   })
 
   const money = (value: string) => mask(formatCurrency(Number(value), data?.currency, locale))
@@ -46,20 +47,20 @@ export function RecurringMonthSummary() {
         <>
           <span className="flex items-baseline gap-1.5 text-xs">
             <span className="text-muted-foreground">{t('recurring.summaryIncome')}</span>
-            <span className="text-sm font-semibold tabular-nums text-emerald-600">
+            <span className="text-sm font-semibold tabular-nums text-emerald-700 dark:text-emerald-400">
               {money(data.income)}
             </span>
           </span>
           <span className="flex items-baseline gap-1.5 text-xs">
             <span className="text-muted-foreground">{t('recurring.summaryExpenses')}</span>
-            <span className="text-sm font-semibold tabular-nums text-rose-500">
+            <span className="text-sm font-semibold tabular-nums text-rose-700 dark:text-rose-400">
               {money(data.expenses)}
             </span>
           </span>
           <span className="flex items-baseline gap-1.5 text-xs">
             <span className="text-muted-foreground">{t('recurring.summaryNet')}</span>
             <span
-              className={`text-sm font-bold tabular-nums ${net >= 0 ? 'text-emerald-600' : 'text-rose-500'}`}
+              className={`text-sm font-bold tabular-nums ${net >= 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-700 dark:text-rose-400'}`}
             >
               {money(data.net)}
             </span>
@@ -70,7 +71,7 @@ export function RecurringMonthSummary() {
             </span>
           )}
           {data.unconverted_count > 0 && (
-            <span className="text-xs text-amber-600">
+            <span className="text-xs text-amber-700 dark:text-amber-400">
               {t('recurring.summaryUnconverted', { count: data.unconverted_count })}
             </span>
           )}

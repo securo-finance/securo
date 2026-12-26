@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { screen } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import type { AxiosError } from 'axios'
 
 import ResetPasswordPage from '@/pages/reset-password'
@@ -7,6 +7,15 @@ import { renderWithProviders, t } from '@/test/utils'
 
 const authApi = vi.hoisted(() => ({ resetPassword: vi.fn() }))
 vi.mock('@/lib/api', () => ({ auth: authApi }))
+
+const session = vi.hoisted(() => ({ loginWithToken: vi.fn() }))
+vi.mock('@/contexts/auth-context', () => ({ useAuth: () => session }))
+
+const navigate = vi.hoisted(() => vi.fn())
+vi.mock('react-router-dom', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('react-router-dom')>()),
+  useNavigate: () => navigate,
+}))
 
 function httpError(status: number, detail?: unknown): AxiosError {
   return {
@@ -36,6 +45,38 @@ describe('ResetPasswordPage', () => {
 
     expect(authApi.resetPassword).toHaveBeenCalledWith('tok123', 'brandnewpass1')
     expect(await screen.findByText(t('auth.passwordChanged'))).toBeInTheDocument()
+    // A recovery link leaves signing in to the person.
+    expect(session.loginWithToken).not.toHaveBeenCalled()
+    expect(navigate).not.toHaveBeenCalled()
+  })
+
+  it('signs the person in when the link was a first access', async () => {
+    authApi.resetPassword.mockResolvedValue({ access_token: 'jwt-1', token_type: 'bearer' })
+    const { user } = renderWithProviders(<ResetPasswordPage />, {
+      route: '/reset-password?token=first',
+    })
+
+    await fillAndSubmit(user)
+
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith('/', { replace: true }))
+    expect(session.loginWithToken).toHaveBeenCalledWith('jwt-1')
+    expect(screen.queryByText(t('auth.passwordChanged'))).not.toBeInTheDocument()
+  })
+
+  it('sends the person to sign in when the account asks for a second factor', async () => {
+    authApi.resetPassword.mockResolvedValue({
+      requires_2fa: true,
+      temp_token: 'temp-1',
+      available_methods: ['totp'],
+    })
+    const { user } = renderWithProviders(<ResetPasswordPage />, {
+      route: '/reset-password?token=first',
+    })
+
+    await fillAndSubmit(user)
+
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith('/login', { replace: true }))
+    expect(session.loginWithToken).not.toHaveBeenCalled()
   })
 
   it('stops before the server when the two passwords differ', async () => {

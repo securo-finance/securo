@@ -126,7 +126,11 @@ async def test_create_default_categories_english(session: AsyncSession, test_use
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "lang", ["es", "it", "pl", "ru", "uk", "nl", "sk", "hu", "cs", "el", "hi", "ja", "he", "zh-CN"]
+    "lang",
+    [
+        "es", "it", "pl", "ru", "uk", "nl", "sk", "hu", "cs", "el",
+        "hi", "ja", "he", "zh-CN", "zh-HK",
+    ],
 )
 async def test_create_default_categories_localized(session: AsyncSession, test_user, test_workspace, lang):
     categories = await create_default_categories(session, test_user.id, lang=lang)
@@ -172,6 +176,10 @@ def test_localized_name_falls_back_safely():
     assert localized_name(entry, "xx") == "Housing"
     # No English either: any available translation beats an exception.
     assert localized_name({"names": {"de": "Wohnen"}}, "xx") == "Wohnen"
+    # A stored `preferences.language` of null reaches seeding as None.
+    assert localized_name(entry, None) == "Housing"
+    # Underscore tags resolve to the hyphenated locale.
+    assert localized_name({"names": {"en": "Housing", "zh-HK": "住屋"}}, "zh_HK") == "住屋"
 
 
 def test_aliases_are_matched_but_never_seeded():

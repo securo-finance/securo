@@ -6,7 +6,7 @@ import {
   wrapLabelLines,
   type ColumnLabelPlacement,
 } from '@/lib/sankey-labels'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   sankey as d3Sankey,
@@ -99,9 +99,12 @@ export function CashflowSankey({ composition, currency, locale }: CashflowSankey
   const [width, setWidth] = useState(0)
   const [hover, setHover] = useState<Hover | null>(null)
 
-  useEffect(() => {
+  // Measured before the first paint, so the chart never shows a blank frame:
+  // the observer's first report comes only after it.
+  useLayoutEffect(() => {
     const el = containerRef.current
     if (!el) return
+    setWidth(el.getBoundingClientRect().width)
     const observer = new ResizeObserver((entries) => {
       setWidth(entries[0].contentRect.width)
     })
@@ -242,6 +245,9 @@ export function CashflowSankey({ composition, currency, locale }: CashflowSankey
     const outflowCount = rawNodes.filter((n) => n.side === 'expense' || n.side === 'investment').length
     return Math.max(incomeCount, outflowCount, 1)
   }, [rawNodes])
+  // The height the chart starts from, before its labels may ask for more. It
+  // does not depend on the width, so it is known before the chart is measured.
+  const baseHeight = Math.min(780, Math.max(380, maxSide * 60))
 
   // Always-on labels: wrap each name into the gap it has before the centre bar
   // and stack the blocks so a long name neither runs under the bar nor into
@@ -288,7 +294,7 @@ export function CashflowSankey({ composition, currency, locale }: CashflowSankey
       })
     }
 
-    let height = Math.min(780, Math.max(380, maxSide * 60))
+    let height = baseHeight
     let layout = build(height)
     let columns = columnsFor(layout)
     // Room for the tallest label column, the top gutter and the bottom margin.
@@ -305,7 +311,7 @@ export function CashflowSankey({ composition, currency, locale }: CashflowSankey
       column.indexes.forEach((index, i) => labels.set(index, placements[i]))
     }
     return { layout, height, labels }
-  }, [rawNodes, rawLinks, width, maxSide, hasData])
+  }, [rawNodes, rawLinks, width, baseHeight, hasData])
 
   const layout = chart?.layout ?? null
   const height = chart?.height ?? 0
@@ -364,7 +370,10 @@ export function CashflowSankey({ composition, currency, locale }: CashflowSankey
   const nodeDimmed = (idx: number) => hover !== null && !activeNodes.has(idx)
 
   return (
-    <div ref={containerRef} className="w-full privacy-sensitive">
+    // Until the width is known there is no chart: the box keeps the height it
+    // will have at least, so the page does not shrink for that moment and send
+    // a scrolled page back to the top.
+    <div ref={containerRef} className="w-full privacy-sensitive" style={layout ? undefined : { minHeight: baseHeight }}>
       {layout && (
         <svg
           width={width}

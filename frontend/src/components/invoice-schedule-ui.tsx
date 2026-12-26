@@ -89,7 +89,7 @@ export function EndConditionFields({
           value={endType}
           onValueChange={(value) => onChange({ endType: value as InvoiceScheduleEndType, endDate, endCount })}
         >
-          <SelectTrigger data-testid={`${idPrefix}-end-type`}>
+          <SelectTrigger className="w-full" data-testid={`${idPrefix}-end-type`}>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>

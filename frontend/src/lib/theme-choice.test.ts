@@ -7,9 +7,9 @@ describe('themeChoice', () => {
     expect(themeChoice('system')).toBe('system')
   })
 
-  it('treats an unknown or missing theme as the dark default', () => {
-    expect(themeChoice(undefined)).toBe('dark')
-    expect(themeChoice('sepia')).toBe('dark')
-    expect(themeChoice('__proto__')).toBe('dark')
+  it('treats an unknown or missing theme as the light default', () => {
+    expect(themeChoice(undefined)).toBe('light')
+    expect(themeChoice('sepia')).toBe('light')
+    expect(themeChoice('__proto__')).toBe('light')
   })
 })

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { normalizeRuleMatchValue, ruleSearchText } from './rule-match-utils'
-import type { Category, Rule } from '../types'
+import type { Category, CategoryGroup, Rule } from '../types'
 
 describe('normalizeRuleMatchValue', () => {
   it('normalizes case, whitespace, and accents for duplicate checks', () => {
@@ -54,5 +54,33 @@ describe('ruleSearchText', () => {
       actions: [{ op: 'append_notes', value: '#tag' }, { op: 'set_category', value: 'missing' }],
     }
     expect(ruleSearchText(noisy, [category])).toBe('DELIVERY IFOOD RAPPI ')
+  })
+
+  it('resolves category_id and category_group_id condition values to their names', () => {
+    const housingGroup: CategoryGroup = {
+      id: 'group-housing',
+      user_id: 'user-1',
+      name: 'Habitação',
+      icon: 'home',
+      color: '#336699',
+      position: 0,
+      is_system: false,
+      is_hidden: false,
+      categories: [],
+    }
+    const conditionRule: Rule = {
+      ...rule,
+      name: 'Fixed costs',
+      conditions: [
+        { field: 'category_id', op: 'equals', value: 'cat-1' },
+        { op: 'or', conditions: [{ field: 'category_group_id', op: 'equals', value: 'group-housing' }] },
+      ],
+      actions: [{ op: 'append_notes', value: '#fixed' }],
+    }
+    const text = ruleSearchText(conditionRule, [category], [housingGroup])
+    expect(text).toContain('ALIMENTACAO')
+    expect(text).toContain('HABITACAO')
+    expect(text).not.toContain('CAT-1')
+    expect(text).not.toContain('GROUP-HOUSING')
   })
 })

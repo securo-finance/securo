@@ -8,30 +8,33 @@ from typing import List, Literal, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.app_clock import app_today
 from app.core.currency import UnsupportedCurrency, normalize_currency_code
 from app.core.database import get_async_session
-from app.core.money import MoneyOutOfRange
+from app.core.module_gate import require_module_write
+from app.core.money import MoneyOutOfRange, as_stored_amount
 from app.core.workspace_context import (
     WorkspaceContext,
     current_workspace,
     current_writable_workspace,
 )
-from app.models.account import Account
+from app.models.account import Account, account_shown_name
 from app.models.transaction import Transaction
 from app.schemas.transaction import BulkAddToGroupRequest, BulkCategorizeRequest, DescriptionSuggestion, BulkFlagRequest, BulkTagsRequest, CreateCounterpartRequest, FlaggedSummary, InstallmentSeriesCreate, LinkTransferRequest, TransactionBulkDeleteRequest, TransactionCreate, TransactionRead, TransactionTransferCounterpart, TransactionUpdate, TransferCreate, TransferRead
 from app.schemas.transaction_calendar import TransactionCalendarResponse
 from app.services import transaction_service
-from app.services.transaction_service import FlagDue
+from app.services.asset_income_service import IncomeLinkError, links_for
+from app.services.transaction_service import FlagDue, ReimbursementFilter
 from app.services.category_line_service import csv_export_parts
 from app.services.csv_safety import csv_safe as _csv_safe
 from app.services.admin_service import get_credit_card_accounting_mode
 from app.services.transaction_calendar_service import get_transaction_calendar
 from app.services._query_filters import reporting_date_value
 from app.services.viewer_currency import viewer_currency
+from app.services.module_service import ModuleId, resolve_modules
 
 router = APIRouter(prefix="/api/transactions", tags=["transactions"])
 
@@ -78,6 +81,27 @@ async def _attach_invoice_links(session, ctx, items: list) -> None:
         ]
 
 
+async def _attach_asset_links(session, ctx, items: list) -> None:
+    """Name the holdings each credit on this page pays out for (#2457).
+
+    One query for the page, and none unless the workspace has the assets
+    module: the chip belongs to that module, and the transaction core reads
+    nothing from it. Nor for an access token without the assets scope: the
+    chip names the token's holdings. The guards that keep a linked credit consistent
+    (`asset_income_service.check_edit`, the transfer refusals) run whatever
+    the module state, since a module turned off keeps its data.
+    """
+    if (
+        not items
+        or ModuleId.ASSETS.value not in resolve_modules(ctx.workspace)
+        or not ctx.token_grants("assets:read")
+    ):
+        return
+    found = await links_for(session, ctx.workspace.id, [item.id for item in items])
+    for item in items:
+        item.asset_links = found.get(item.id)
+
+
 async def _attach_transfer_counterparts(
     session: AsyncSession, workspace_id: uuid.UUID, items: list[TransactionRead]
 ) -> None:
@@ -101,7 +125,7 @@ async def _attach_transfer_counterparts(
             Transaction.account_id,
             # The name the rest of the UI shows: the user's override, or
             # the provider's name when there is none.
-            func.coalesce(Account.display_name, Account.name),
+            account_shown_name(),
         )
         .join(Account, Account.id == Transaction.account_id)
         .where(
@@ -152,10 +176,12 @@ async def _in_viewer_currency(
     Only the response objects change; the stored stamp stays the owner's.
     """
     viewer = await viewer_currency(session, primary_currency)
-    if not viewer.foreign_owners:
+    if not viewer.has_foreign_owners:
         return items
+    await viewer.load_stamps(session, (item.user_id for item in items))
     for item in items:
-        if viewer.stamp_currency(item.user_id) == viewer.currency:
+        stamp = await viewer.stamp_currency(session, item.user_id)
+        if stamp == viewer.currency:
             continue
         own_amount = (
             normalize_currency_code(item.currency) == viewer.currency
@@ -166,17 +192,40 @@ async def _in_viewer_currency(
             # a legacy 1:1 stamp scales it and rewrites `fx_rate_used`, which
             # would hide the warning. A row read as its own amount needs no
             # rate, so it carries no warning.
-            _tag_fx_fallback(item, viewer.stamp_currency(item.user_id))
+            _tag_fx_fallback(item, stamp)
         ratio = await viewer.ratio(session, item.user_id, item.date)
         converted = await viewer.convert(
             session, item.user_id, item.amount_primary, item.date,
             currency=item.currency, amount=item.amount,
         )
+        if item.reimbursed_part_primary is not None and item.amount_primary:
+            # At the rate the row itself is read at.
+            item.reimbursed_part_primary = (
+                as_stored_amount(
+                    item.reimbursed_part_primary
+                    * abs(converted / Decimal(str(item.amount_primary)))
+                )
+                if converted is not None
+                else None
+            )
+        if (
+            item.matched_amount_primary is not None
+            and item.amount_primary
+            and converted is not None
+            and not own_amount
+        ):
+            # At the rate the row itself is read at too, so an excess lands
+            # on the card's cents: USD 1.01 read as BRL 4.55 at 4.5.
+            item.matched_amount_primary = as_stored_amount(
+                Decimal(str(item.matched_amount_primary))
+                * abs(converted / Decimal(str(item.amount_primary)))
+            )
+        else:
+            item.matched_amount_primary = await viewer.convert(
+                session, item.user_id, item.matched_amount_primary, item.date,
+                currency=item.currency, amount=item.matched_amount,
+            )
         item.amount_primary = float(converted) if converted is not None else None
-        item.matched_amount_primary = await viewer.convert(
-            session, item.user_id, item.matched_amount_primary, item.date,
-            currency=item.currency, amount=item.matched_amount,
-        )
         if item.amount_primary is not None and item.amount:
             item.fx_rate_used = float(
                 abs(Decimal(str(item.amount_primary)) / Decimal(str(item.amount)))
@@ -187,25 +236,24 @@ async def _in_viewer_currency(
 
 
 async def _read_all_in_viewer_currency(
-    session: AsyncSession, primary_currency: str, rows, workspace_id: uuid.UUID | None = None,
+    session: AsyncSession, ctx: WorkspaceContext, rows
 ) -> list[TransactionRead]:
     """Rows as the list shows them: stamps in the viewer's currency, then
-    tagged. Every response the transaction dialog can open must read like
-    this; it sends `amount_primary` back as it got it (#440). With
-    `workspace_id`, rows from another workspace hide its Pocket details."""
-    items = [
-        TransactionRead.for_viewer(tx, workspace_id)
-        if workspace_id is not None
-        else TransactionRead.model_validate(tx, from_attributes=True)
-        for tx in rows
-    ]
+    tagged, with the holdings a credit pays out for. Every response the
+    transaction dialog can open must read like this; it sends
+    `amount_primary` back as it got it (#440). Rows from another workspace
+    hide its Pocket details."""
+    primary_currency = ctx.user.primary_currency
+    items = [TransactionRead.for_viewer(tx, ctx.workspace.id) for tx in rows]
+    await _attach_asset_links(session, ctx, items)
     viewer = await viewer_currency(session, primary_currency)
     # The warning is judged on each row as it was stored, in its owner's
     # currency: a converted row's rate is rewritten, and a 1.0 it lands on
     # by chance is not the legacy fallback.
+    await viewer.load_stamps(session, (item.user_id for item in items))
     converted = {
         item.id for item in items
-        if viewer.stamp_currency(item.user_id) != viewer.currency
+        if await viewer.stamp_currency(session, item.user_id) != viewer.currency
     }
     for item in items:
         if item.id not in converted:
@@ -214,9 +262,9 @@ async def _read_all_in_viewer_currency(
 
 
 async def _read_in_viewer_currency(
-    session: AsyncSession, primary_currency: str, tx
+    session: AsyncSession, ctx: WorkspaceContext, tx
 ) -> TransactionRead:
-    return (await _read_all_in_viewer_currency(session, primary_currency, [tx]))[0]
+    return (await _read_all_in_viewer_currency(session, ctx, [tx]))[0]
 
 
 class TransactionsSummary(BaseModel):
@@ -279,7 +327,7 @@ async def list_transactions(
     q: Optional[str] = Query(None),
     uncategorized: bool = Query(False),
     shared_as_uncategorized: bool = Query(False, description="With `uncategorized`, also list the viewer's shares of expenses from other workspaces, as the reports count them"),
-    type: Optional[str] = Query(None),
+    type: Optional[str] = Query(None, description="credit|debit, `transfer` for the transfer family, or `income`/`expense` for the total a row counts in: a credit filed in a spending category lists with the expenses (#1177)"),
     status: Optional[str] = Query(None, description="Filter by transaction status (posted|pending)"),
     page: int = Query(1, ge=1),
     limit: int = Query(50, ge=1, le=500),
@@ -291,11 +339,14 @@ async def list_transactions(
     exclude_transfers: bool = Query(False),
     user_pnl_only: bool = Query(False, description="Return only rows that count toward dashboard/user income/expense totals"),
     workspace_only: bool = Query(False, description="Only rows of this workspace: drop the viewer's shares of group expenses that live in another workspace (queue views, #469)"),
+    open_accounts_only: bool = Query(False, description="Drop rows of closed accounts, as the dashboard's categorize counter does (#2172)"),
     exclude_ignored: bool = Query(False, description="Drop rows the user marked ignored, or whose category is ignored"),
+    exclude_hidden_from_dashboard: bool = Query(False, description="Drop rows marked hidden from the dashboard (display only; they still count in totals, #2056)"),
     flagged: bool = Query(False, description="Return only rows the user flagged"),
     unpaid_only: bool = Query(False, description="Return only rows not yet marked as paid (issue #15)"),
     flag_due: Optional[FlagDue] = Query(None, description="Flagged rows past their reminder date (overdue) or due within a week (soon)"),
     unread_only: bool = Query(False, description="Only rows nobody has reviewed yet (issue #636)"),
+    reimbursement: Optional[ReimbursementFilter] = Query(None, description="Rows by their place in a reimbursement link: `linked` (either side), `anchor` (has reimbursements linked to it), `counterpart` (is a reimbursement of another row) or `unlinked`"),
     tags: Optional[List[str]] = Query(None),
     min_amount: Optional[float] = Query(None, ge=0, description="Filter to transactions with absolute amount >= this value (primary currency)."),
     max_amount: Optional[float] = Query(None, ge=0, description="Filter to transactions with absolute amount <= this value (primary currency)."),
@@ -316,10 +367,12 @@ async def list_transactions(
         txn_type=type, exclude_transfers=exclude_transfers,
         user_pnl_only=user_pnl_only,
         exclude_ignored=exclude_ignored,
+        exclude_hidden_from_dashboard=exclude_hidden_from_dashboard,
         flagged_only=flagged,
         flag_due=flag_due,
         unpaid_only=unpaid_only,
         unread_only=unread_only,
+        reimbursement=reimbursement,
         status=status,
         accounting_mode=accounting_mode,
         tags=tags,
@@ -335,11 +388,10 @@ async def list_transactions(
         include_running_balance=include_running_balance,
         primary_currency=ctx.user.primary_currency,
         workspace_only=workspace_only,
+        open_accounts_only=open_accounts_only,
     )
     primary_currency = ctx.user.primary_currency
-    items = await _read_all_in_viewer_currency(
-        session, primary_currency, transactions, ctx.workspace.id
-    )
+    items = await _read_all_in_viewer_currency(session, ctx, transactions)
     await _attach_invoice_links(session, ctx, items)
     await _attach_transfer_counterparts(session, ctx.workspace.id, items)
     summary_out = (
@@ -421,6 +473,7 @@ async def export_transactions(
     unpaid_only: bool = Query(False, description="Export only rows not yet marked as paid (issue #15)"),
     flag_due: Optional[FlagDue] = Query(None, description="Flagged rows past their reminder date (overdue) or due within a week (soon)"),
     unread_only: bool = Query(False, description="Export only rows nobody has reviewed yet (issue #636)"),
+    reimbursement: Optional[ReimbursementFilter] = Query(None, description="Rows by their place in a reimbursement link: `linked` (either side), `anchor` (has reimbursements linked to it), `counterpart` (is a reimbursement of another row) or `unlinked`"),
     tags: Optional[List[str]] = Query(None),
     transaction_ids: Optional[List[uuid.UUID]] = Query(None, description="If set, exports exactly these rows (scoped to the workspace); other filters are ignored."),
     ctx: WorkspaceContext = Depends(current_workspace),
@@ -450,6 +503,7 @@ async def export_transactions(
             flag_due=flag_due,
             unpaid_only=unpaid_only,
             unread_only=unread_only,
+            reimbursement=reimbursement,
             tags=tags,
         )
 
@@ -470,7 +524,7 @@ async def export_transactions(
                 tx.type,
                 tx.currency,
                 _csv_safe(category.name if category else ""),
-                _csv_safe(tx.account.name if tx.account else ""),
+                _csv_safe(tx.account.shown_name if tx.account else ""),
                 _csv_safe(tx.payee),
                 _csv_safe(getattr(tx, "payee_name", "")),
                 _csv_safe(tx.notes),
@@ -552,7 +606,9 @@ async def bulk_remove_tags(
 @router.patch("/bulk-add-to-group")
 async def bulk_add_to_group(
     data: BulkAddToGroupRequest,
-    ctx: WorkspaceContext = Depends(current_writable_workspace),
+    # It writes split rows into a group, so it is part of split_groups even
+    # though it sits on the transactions router.
+    ctx: WorkspaceContext = Depends(require_module_write(ModuleId.SPLIT_GROUPS)),
     session: AsyncSession = Depends(get_async_session),
 ):
     try:
@@ -581,14 +637,13 @@ async def create_transfer(
         )
         debit_full = await transaction_service.get_transaction(session, debit_tx.id, ctx.workspace.id)
         credit_full = await transaction_service.get_transaction(session, credit_tx.id, ctx.workspace.id)
-        primary_currency = ctx.user.primary_currency
 
         if debit_tx.transfer_pair_id is None:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="transfer_pair cannot be null")
 
         return TransferRead(
-            debit=await _read_in_viewer_currency(session, primary_currency, debit_full),
-            credit=await _read_in_viewer_currency(session, primary_currency, credit_full),
+            debit=await _read_in_viewer_currency(session, ctx, debit_full),
+            credit=await _read_in_viewer_currency(session, ctx, credit_full),
             transfer_pair_id=debit_tx.transfer_pair_id,
         )
     except ValueError as e:
@@ -608,15 +663,18 @@ async def link_transfer(
         )
         debit_full = await transaction_service.get_transaction(session, debit_tx.id, ctx.workspace.id)
         credit_full = await transaction_service.get_transaction(session, credit_tx.id, ctx.workspace.id)
-        primary_currency = ctx.user.primary_currency
 
         if debit_tx.transfer_pair_id is None:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="transfer_pair cannot be null")
 
         return TransferRead(
-            debit=await _read_in_viewer_currency(session, primary_currency, debit_full),
-            credit=await _read_in_viewer_currency(session, primary_currency, credit_full),
+            debit=await _read_in_viewer_currency(session, ctx, debit_full),
+            credit=await _read_in_viewer_currency(session, ctx, credit_full),
             transfer_pair_id=debit_tx.transfer_pair_id,
+        )
+    except IncomeLinkError as e:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=e.detail(ctx.token_grants("assets:read"))
         )
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
@@ -637,15 +695,18 @@ async def create_counterpart(
         )
         debit_full = await transaction_service.get_transaction(session, debit_tx.id, ctx.workspace.id)
         credit_full = await transaction_service.get_transaction(session, credit_tx.id, ctx.workspace.id)
-        primary_currency = ctx.user.primary_currency
 
         if debit_tx.transfer_pair_id is None:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="transfer_pair cannot be null")
 
         return TransferRead(
-            debit=await _read_in_viewer_currency(session, primary_currency, debit_full),
-            credit=await _read_in_viewer_currency(session, primary_currency, credit_full),
+            debit=await _read_in_viewer_currency(session, ctx, debit_full),
+            credit=await _read_in_viewer_currency(session, ctx, credit_full),
             transfer_pair_id=debit_tx.transfer_pair_id,
+        )
+    except IncomeLinkError as e:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=e.detail(ctx.token_grants("assets:read"))
         )
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
@@ -666,9 +727,7 @@ async def get_transfer_candidates(
     candidates = await transaction_service.get_transfer_candidates(
         session, ctx.workspace.id, transaction_id, limit=limit, window_days=window_days
     )
-    return await _read_all_in_viewer_currency(
-        session, ctx.user.primary_currency, candidates
-    )
+    return await _read_all_in_viewer_currency(session, ctx, candidates)
 
 
 @router.get("/{transaction_id}/transfer-pair", response_model=Optional[TransactionRead])
@@ -686,7 +745,7 @@ async def get_transfer_pair(
     )
     if not pair:
         return None
-    return await _read_in_viewer_currency(session, ctx.user.primary_currency, pair)
+    return await _read_in_viewer_currency(session, ctx, pair)
 
 
 @router.get("/{transaction_id}", response_model=TransactionRead)
@@ -698,8 +757,7 @@ async def get_transaction(
     transaction = await transaction_service.get_transaction(session, transaction_id, ctx.workspace.id)
     if not transaction:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Transaction not found")
-    primary_currency = ctx.user.primary_currency
-    return await _read_in_viewer_currency(session, primary_currency, transaction)
+    return await _read_in_viewer_currency(session, ctx, transaction)
 
 
 @router.post("/installments", response_model=list[TransactionRead], status_code=status.HTTP_201_CREATED)
@@ -718,9 +776,7 @@ async def create_installment_series(
         raise HTTPException(status_code=422, detail=str(e))
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
-    return await _read_all_in_viewer_currency(
-        session, ctx.user.primary_currency, created
-    )
+    return await _read_all_in_viewer_currency(session, ctx, created)
 
 
 @router.post("", response_model=TransactionRead, status_code=status.HTTP_201_CREATED)
@@ -734,8 +790,7 @@ async def create_transaction(
             session, ctx.workspace.id, ctx.user_id, data
         )
         full_tx = await transaction_service.get_transaction(session, transaction.id, ctx.workspace.id)
-        primary_currency = ctx.user.primary_currency
-        return await _read_in_viewer_currency(session, primary_currency, full_tx)
+        return await _read_in_viewer_currency(session, ctx, full_tx)
     except (MoneyOutOfRange, UnsupportedCurrency) as e:
         raise HTTPException(status_code=422, detail=str(e))
     except ValueError as e:
@@ -757,13 +812,16 @@ async def update_transaction(
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e))
     except (MoneyOutOfRange, UnsupportedCurrency) as e:
         raise HTTPException(status_code=422, detail=str(e))
+    except IncomeLinkError as e:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=e.detail(ctx.token_grants("assets:read"))
+        )
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
     if not transaction:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Transaction not found")
     transaction = await transaction_service.get_transaction(session, transaction.id, ctx.workspace.id)
-    primary_currency = ctx.user.primary_currency
-    return await _read_in_viewer_currency(session, primary_currency, transaction)
+    return await _read_in_viewer_currency(session, ctx, transaction)
 
 
 @router.patch("/{transaction_id}/ignore", response_model=TransactionRead)
@@ -780,8 +838,7 @@ async def toggle_ignore_transaction(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
     if not transaction:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Transaction not found")
-    primary_currency = ctx.user.primary_currency
-    return await _read_in_viewer_currency(session, primary_currency, transaction)
+    return await _read_in_viewer_currency(session, ctx, transaction)
 
 
 @router.patch("/{transaction_id}/read", response_model=TransactionRead)
@@ -796,8 +853,22 @@ async def mark_transaction_read(
     )
     if not transaction:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Transaction not found")
-    primary_currency = ctx.user.primary_currency
-    return await _read_in_viewer_currency(session, primary_currency, transaction)
+    return await _read_in_viewer_currency(session, ctx, transaction)
+
+
+@router.patch("/{transaction_id}/unread", response_model=TransactionRead)
+async def mark_transaction_unread(
+    transaction_id: uuid.UUID,
+    ctx: WorkspaceContext = Depends(current_writable_workspace),
+    session: AsyncSession = Depends(get_async_session),
+):
+    """Put the "new" marker back on one transaction (issue #2039). Idempotent."""
+    transaction = await transaction_service.mark_transaction_unread(
+        session, transaction_id, ctx.workspace.id
+    )
+    if not transaction:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Transaction not found")
+    return await _read_in_viewer_currency(session, ctx, transaction)
 
 
 @router.post("/read-all", response_model=MarkAllReadResult)
@@ -832,8 +903,7 @@ async def post_transaction_today(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
     if not transaction:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Transaction not found")
-    primary_currency = ctx.user.primary_currency
-    return await _read_in_viewer_currency(session, primary_currency, transaction)
+    return await _read_in_viewer_currency(session, ctx, transaction)
 
 
 @router.patch("/{transaction_id}/unlink-recurring", response_model=TransactionRead)
@@ -850,8 +920,7 @@ async def unlink_recurring_transaction(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Transaction not found or not linked to a recurring bill",
         )
-    primary_currency = ctx.user.primary_currency
-    return await _read_in_viewer_currency(session, primary_currency, transaction)
+    return await _read_in_viewer_currency(session, ctx, transaction)
 
 
 @router.delete("/{transaction_id}", status_code=status.HTTP_204_NO_CONTENT)

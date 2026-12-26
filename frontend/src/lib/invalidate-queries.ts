@@ -32,16 +32,26 @@ export function invalidateFinancialQueries(queryClient: QueryClient) {
   // create/update/delete/generate callbacks still invalidate the whole family.
   queryClient.invalidateQueries({ queryKey: ['recurring', 'recent-price-changes'] })
   queryClient.invalidateQueries({ queryKey: ['recurring', 'price-history'] })
+  queryClient.invalidateQueries({ queryKey: ['card-recurring'] })
+  // A holding's payouts read their date and whether they were received from
+  // the credits behind them, so editing, posting or deleting a credit
+  // changes them, and with them each holding's total return and performance.
+  queryClient.invalidateQueries({ queryKey: ['asset-incomes'] })
+  queryClient.invalidateQueries({ queryKey: ['asset-income-links'] })
+  queryClient.invalidateQueries({ queryKey: ['assets'] })
+  queryClient.invalidateQueries({ queryKey: ['asset-performance'] })
 }
 
 // A bank sync (native, plugin or a new connection) can change its connections,
 // the money views and the investment side: holdings, their values and, once
 // trades are mirrored, each holding's trade ledger and the Performance tab
-// built from it. Refresh all of them so nothing waits for staleTime or a reload.
+// built from it. A new connection also takes a place in the account's usage
+// limits (ADR 0049). Refresh all of them so nothing waits for staleTime or a reload.
 export function invalidateSyncedRecords(queryClient: QueryClient) {
   invalidateFinancialQueries(queryClient)
   for (const key of [
     'connections',
+    'quotas',
     'assets',
     'asset-groups',
     'asset-values',

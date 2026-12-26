@@ -3,6 +3,7 @@ import { RefreshCw } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
+import { Hint } from '@/components/ui/tooltip'
 
 export interface PageRefreshButtonProps {
   /**
@@ -36,17 +37,18 @@ export function PageRefreshButton({ onRefresh, refreshing = false }: PageRefresh
   }
 
   return (
-    <Button
-      variant="outline"
-      size="icon"
-      className="!size-9"
-      aria-label={label}
-      title={label}
-      data-testid="page-refresh-button"
-      disabled={busy}
-      onClick={handleClick}
-    >
-      <RefreshCw size={16} className={busy ? 'animate-spin' : ''} />
-    </Button>
+    <Hint label={label}>
+      <Button
+        variant="outline"
+        size="icon"
+        className="!size-9"
+        aria-label={label}
+        data-testid="page-refresh-button"
+        disabled={busy}
+        onClick={handleClick}
+      >
+        <RefreshCw size={16} className={busy ? 'animate-spin' : ''} />
+      </Button>
+    </Hint>
   )
 }

@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.schemas.conversation import ConversationRead, MessageRead
-from app.agents.services import agent_service, conversation_service
+from app.agents.services import agent_service, conversation_service, managed_assistant
 from app.core.database import get_async_session
 from app.core.rate_limit import agents_chat_rate_limit
 from app.core.workspace_context import (
@@ -44,6 +44,56 @@ async def list_conversations(
     return await conversation_service.list_conversations(
         session, ctx.workspace.id, agent_id=agent_id, limit=limit
     )
+
+
+@router.get("/conversations/unread")
+async def unread_conversations(
+    ctx: WorkspaceContext = Depends(current_workspace),
+    session: AsyncSession = Depends(get_async_session),
+):
+    """The person's conversations with an answer they have not seen yet
+    (ADR 0068), for the agent button's count. A conversation whose answer is
+    still being written counts as working, not unread."""
+    from app.agents.runtime import runs
+
+    working = {item.get("conversation_id") for item in await runs.runs_of(ctx.user_id, ctx.workspace.id)}
+    items = [
+        {
+            "conversation_id": str(conv.id),
+            "agent_id": str(conv.agent_id),
+            "title": conv.title,
+            "answered_at": answered_at,
+        }
+        for conv, answered_at in await conversation_service.unread_conversations(
+            session, ctx.workspace.id, ctx.user_id,
+        )
+        if str(conv.id) not in working
+    ]
+    return {"count": len(items), "items": items}
+
+
+class MarkReadRequest(BaseModel):
+    # The last message the chat showed.
+    through: Optional[uuid.UUID] = None
+
+
+@router.post("/conversations/{conversation_id}/read", status_code=status.HTTP_204_NO_CONTENT)
+async def mark_conversation_read(
+    conversation_id: uuid.UUID,
+    body: Optional[MarkReadRequest] = None,
+    ctx: WorkspaceContext = Depends(current_workspace),
+    session: AsyncSession = Depends(get_async_session),
+):
+    """The chat showed this conversation to the person, up to the message
+    `through`: those answers are read. Only its owner's reading counts."""
+    conv = await conversation_service.get_conversation(session, conversation_id, ctx.workspace.id)
+    if conv is None:
+        raise HTTPException(status_code=404, detail="conversation not found")
+    if conv.user_id == ctx.user_id:
+        through = body.through if body else None
+        if not await conversation_service.mark_read(session, conv, through):
+            raise HTTPException(status_code=404, detail="message not found")
+
 
 
 @router.get("/conversations/{conversation_id}", response_model=ConversationRead)
@@ -117,6 +167,10 @@ async def generate_title(
 
     agent = await agent_service.get_agent(session, conv.agent_id, ctx.workspace.id)
     if agent is None:
+        return conv
+    if managed_assistant.managed_assistant_enabled() and not agent.is_managed:
+        # Only the assistant runs on a managed instance (ADR 0064); an older
+        # agent's own model and connection are not called, not even for a title.
         return conv
 
     try:

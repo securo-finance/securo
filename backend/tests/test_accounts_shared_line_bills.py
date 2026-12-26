@@ -17,7 +17,7 @@ from app.core.app_clock import app_today
 from app.models.account import Account
 from app.models.credit_card_bill import CreditCardBill
 from app.models.fx_rate import FxRate
-from app.models.transaction import Transaction
+from app.models.transaction import CARD_PAYMENT, Transaction
 
 SHARED_LINE = "test-provider:line-684"
 
@@ -190,3 +190,133 @@ async def test_list_accounts_shared_line_open_bill_foreign_currency(
     single = (await client.get(f"/api/accounts/{card.id}", headers=auth_headers)).json()
     assert single["open_bill_total_primary"] == pytest.approx(1000.0)
     assert single["balance_primary"] == pytest.approx(-500.0)
+
+
+async def _line_with_bills(session, user_id, workspace_id, *, second_bill: bool = True):
+    """Two cards on one line, a 500 bill on each due in 4 days, closed 6 days ago;
+    the line's balance also holds 2000 of installments due on later bills."""
+    one = await _make_card(session, user_id, workspace_id, "R2582 Card One", "acc-2582-1", opening=Decimal("3000"))
+    two = await _make_card(session, user_id, workspace_id, "R2582 Card Two", "acc-2582-2", opening=Decimal("3000"))
+    closed = (app_today() - timedelta(days=6)).isoformat()
+    for card, external_id in ((one, "bill-2582-1"), (two, "bill-2582-2"))[: 2 if second_bill else 1]:
+        session.add(CreditCardBill(
+            id=uuid.uuid4(), user_id=user_id, workspace_id=workspace_id, account_id=card.id,
+            external_id=external_id, due_date=app_today() + timedelta(days=4),
+            total_amount=Decimal("500"), currency="BRL", raw_data={"closingDate": closed},
+        ))
+    await session.commit()
+    return one, two
+
+
+async def _pay(session, user_id, card, amount: str, days_ago: int = 2, **fields):
+    session.add(Transaction(
+        id=uuid.uuid4(), user_id=user_id, account_id=card.id, description="PAGAMENTO FATURA",
+        amount=Decimal(amount), date=app_today() - timedelta(days=days_ago), type="credit",
+        source="manual", card_credit_kind=CARD_PAYMENT, **{"currency": "BRL", **fields},
+    ))
+    await session.commit()
+
+
+async def _earlier_bill(session, user_id, workspace_id, card, external_id, total, *, currency="BRL", payments=None):
+    session.add(CreditCardBill(
+        id=uuid.uuid4(), user_id=user_id, workspace_id=workspace_id, account_id=card.id,
+        external_id=external_id, due_date=app_today() - timedelta(days=26),
+        total_amount=Decimal(total), currency=currency, payments=payments,
+        raw_data={"closingDate": (app_today() - timedelta(days=36)).isoformat()},
+    ))
+    await session.commit()
+
+
+async def _cards(client, auth_headers):
+    resp = await client.get("/api/accounts", headers=auth_headers)
+    assert resp.status_code == 200
+    by_name = {a["name"]: a for a in resp.json()}
+    return by_name["R2582 Card One"], by_name["R2582 Card Two"]
+
+
+@pytest.mark.asyncio
+async def test_a_shared_line_paid_before_its_due_date_owes_nothing(
+    client: AsyncClient, auth_headers, session: AsyncSession, test_user, test_workspace
+):
+    """The line's payment lands on one card; the line's bills are settled together (#2582)."""
+    one, _ = await _line_with_bills(session, test_user.id, test_workspace.id)
+    await _pay(session, test_user.id, one, "1000")
+
+    card_one, card_two = await _cards(client, auth_headers)
+    assert card_one["line_open_bill_total"] == pytest.approx(0)
+    assert card_two["line_open_bill_total"] == pytest.approx(0)
+    # Each card still reports its own bill, as the sidebar shows it (#684).
+    assert card_one["open_bill_total"] == pytest.approx(500)
+    assert card_two["open_bill_total"] == pytest.approx(500)
+
+    single = await client.get(f"/api/accounts/{one.id}", headers=auth_headers)
+    assert single.json()["line_open_bill_total"] == pytest.approx(0)
+
+
+@pytest.mark.asyncio
+async def test_a_shared_line_partly_paid_owes_the_rest(
+    client: AsyncClient, auth_headers, session: AsyncSession, test_user, test_workspace
+):
+    one, two = await _line_with_bills(session, test_user.id, test_workspace.id)
+    await _pay(session, test_user.id, one, "350")
+    await _pay(session, test_user.id, two, "250", days_ago=1)
+    # A payment before the bills closed is for the bill before them.
+    await _pay(session, test_user.id, two, "900", days_ago=10)
+
+    card_one, card_two = await _cards(client, auth_headers)
+    assert card_one["line_open_bill_total"] == pytest.approx(400)
+    assert card_two["line_open_bill_total"] == pytest.approx(400)
+
+
+@pytest.mark.asyncio
+async def test_a_shared_line_with_a_card_without_a_bill_is_unknown(
+    client: AsyncClient, auth_headers, session: AsyncSession, test_user, test_workspace
+):
+    one, _ = await _line_with_bills(session, test_user.id, test_workspace.id, second_bill=False)
+    await _pay(session, test_user.id, one, "500")
+
+    card_one, card_two = await _cards(client, auth_headers)
+    assert card_one["line_open_bill_total"] is None
+    assert card_two["line_open_bill_total"] is None
+
+
+@pytest.mark.asyncio
+async def test_a_card_off_a_shared_line_has_no_line_bill(
+    client: AsyncClient, auth_headers, session: AsyncSession, test_user, test_workspace
+):
+    await _make_card(session, test_user.id, test_workspace.id, "R2582 Solo", "acc-2582-s", shared=False)
+    resp = await client.get("/api/accounts", headers=auth_headers)
+    solo = next(a for a in resp.json() if a["name"] == "R2582 Solo")
+    assert solo["line_open_bill_total"] is None
+
+
+@pytest.mark.asyncio
+async def test_a_shared_line_payment_listed_on_an_earlier_bill_counts(
+    client: AsyncClient, auth_headers, session: AsyncSession, test_user, test_workspace
+):
+    """The bank may list the line's payment on the bill before, with no credit row."""
+    one, _ = await _line_with_bills(session, test_user.id, test_workspace.id)
+    listed = {
+        "external_id": "p-2582", "amount": "1000.00", "currency": "BRL",
+        "date": (app_today() - timedelta(days=2)).isoformat(),
+    }
+    await _earlier_bill(session, test_user.id, test_workspace.id, one, "bill-2582-0", "300", payments=[listed])
+
+    card_one, card_two = await _cards(client, auth_headers)
+    assert card_one["line_open_bill_total"] == pytest.approx(0)
+    assert card_two["line_open_bill_total"] == pytest.approx(0)
+
+
+@pytest.mark.asyncio
+async def test_a_shared_line_leaves_a_credit_to_its_own_currency_bills(
+    client: AsyncClient, auth_headers, session: AsyncSession, test_user, test_workspace
+):
+    """A USD credit on a card that has had USD bills pays those, not the BRL line (as settle_bills)."""
+    one, two = await _line_with_bills(session, test_user.id, test_workspace.id)
+    await _earlier_bill(session, test_user.id, test_workspace.id, one, "bill-2582-usd", "100", currency="USD")
+    await _pay(session, test_user.id, one, "100", currency="USD", amount_account=Decimal("540"))
+    # Card two never had a USD bill: its USD credit pays the line, converted.
+    await _pay(session, test_user.id, two, "50", currency="USD", amount_account=Decimal("270"))
+
+    card_one, _ = await _cards(client, auth_headers)
+    assert card_one["line_open_bill_total"] == pytest.approx(730)

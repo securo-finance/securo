@@ -16,6 +16,7 @@ const collectionFilter = vi.hoisted(() => ({ activeWalletIds: null as string[] |
 vi.mock('@/lib/api', () => api)
 vi.mock('@/hooks/use-display-locale', () => ({
   useDisplayLocale: () => 'en-US',
+  useDisplayLocaleSettled: () => true,
   useDateLocale: () => 'en-US',
 }))
 vi.mock('@/hooks/use-privacy-mode', () => ({
@@ -45,7 +46,7 @@ function holding(
   return {
     id, user_id: 'user-1', name, type: 'other', currency: 'USD',
     units: null, valuation_method: 'manual', purchase_date: null, purchase_price: null,
-    sell_date: null, sell_price: null, growth_type: null, growth_rate: null,
+    sell_date: null, sell_price: null, is_sold: false, growth_type: null, growth_rate: null,
     growth_frequency: null, growth_start_date: null, is_archived: isArchived, position: 0,
     current_value: currentValue, current_value_primary: null, gain_loss: null, gain_loss_primary: null,
     value_count: 0, source: 'manual', connection_id: null, isin: null, maturity_date: null,
@@ -133,7 +134,7 @@ describe('Archived holdings on the Assets page', () => {
     expect(archivedRow).not.toBeNull()
     expect(api.assets.list).toHaveBeenCalledWith(true)
     // The active holding is 100% of a portfolio that does not count the 900.
-    expect(screen.getByText('100.0%')).toBeVisible()
+    expect(screen.getByText('100.00%')).toBeVisible()
     expect(within(archivedRow).queryByText(/%$/)).not.toBeInTheDocument()
   })
 

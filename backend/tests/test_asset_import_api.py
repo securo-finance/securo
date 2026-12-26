@@ -180,3 +180,29 @@ async def test_preview_drops_the_rows_it_already_has(client: AsyncClient, auth_h
     body = again.json()
     assert body["skipped"] == 2
     assert body["orders"] == []
+
+
+@pytest.mark.asyncio
+async def test_import_closes_a_fractional_position_after_a_split(client: AsyncClient, auth_headers):
+    csv = (
+        b"ticker,date,kind,quantity,old_units,new_units,price\n"
+        b"AAPL,2020-03-30,buy,0.24488414,,,1122.98\n"
+        b"AAPL,2022-07-18,split,,1,20,\n"
+        b"AAPL,2023-06-21,sell,4.8976828,,,120.88\n"
+    )
+    preview = await client.post(
+        "/api/assets/import/preview",
+        files={"file": ("orders.csv", csv, "text/csv")},
+        headers=auth_headers,
+    )
+    assert preview.status_code == 200
+    assert preview.json()["errors"] == []
+    orders = preview.json()["orders"]
+    assert Decimal(orders[0]["quantity"]) == Decimal("0.24488414")
+
+    imported = await client.post("/api/assets/import", json={"orders": orders}, headers=auth_headers)
+    assert imported.status_code == 200
+    assert imported.json()["imported"] == 3
+    assert imported.json()["errors"] == []
+    assets = await client.get("/api/assets", headers=auth_headers)
+    assert Decimal(str(assets.json()[0]["units"])) == Decimal("0")

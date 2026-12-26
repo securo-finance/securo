@@ -55,6 +55,25 @@ describe('TransactionAttachments on HTTP', () => {
     await waitFor(() => expect(transactions.attachments.upload).toHaveBeenCalledWith('transaction-1', xml))
   })
 
+  it('takes a CSV file when the server allows it, and offers it in the picker', async () => {
+    vi.mocked(settings.attachments).mockResolvedValue({
+      allowed_extensions: ['pdf', 'xml', 'csv'],
+      max_file_size_mb: 10,
+      max_attachments_per_transaction: 10,
+    })
+    vi.mocked(transactions.attachments.upload).mockImplementation(async (transactionId, file) => ({
+      id: 'c1', transaction_id: transactionId, filename: file.name, content_type: 'application/octet-stream',
+      size: file.size, created_at: '2026-01-01T00:00:00Z',
+    }))
+    const { container, user } = renderWithProviders(<TransactionAttachments transactionId="transaction-1" />)
+    await screen.findByText(t('transactions.attachmentsUpload'))
+    const input = container.querySelector('input[type="file"]')!
+    await waitFor(() => expect(input.getAttribute('accept')).toBe('.pdf,.xml,.csv'))
+    const csv = new File(['date,amount\n2026-01-01,10.00\n'], 'statement.csv', { type: 'text/csv' })
+    await user.upload(input as HTMLInputElement, csv)
+    await waitFor(() => expect(transactions.attachments.upload).toHaveBeenCalledWith('transaction-1', csv))
+  })
+
   it('names the types this server allows when it refuses a file', async () => {
     vi.mocked(settings.attachments).mockResolvedValue({
       allowed_extensions: ['pdf', 'xml'],

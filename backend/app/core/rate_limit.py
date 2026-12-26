@@ -169,3 +169,14 @@ agents_chat_rate_limit = RateLimiter(
     scope="agents_chat",
     unavailable_status=503,
 )
+
+# Voice input spends the transcription server's time (or a provider's money)
+# on every clip, so it gets the chat's ceiling in a bucket of its own: a
+# dictated message costs one clip and one chat request, and neither should
+# eat the other's allowance.
+agents_transcription_rate_limit = RateLimiter(
+    max_requests=_agents_chat_ceiling,
+    window_seconds=60,
+    scope="agents_transcription",
+    unavailable_status=503,
+)

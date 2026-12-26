@@ -1,7 +1,7 @@
 import type { TFunction } from 'i18next'
-import { ArchiveX, CalendarX2, Flag, HandCoins, Link2, PiggyBank, ReceiptText, Unplug, Users, type LucideIcon } from 'lucide-react'
+import { ArchiveX, CalendarClock, CalendarX, CalendarX2, Flag, Gauge, HandCoins, Link2, PiggyBank, ReceiptText, Repeat, Sparkles, Unplug, Users, type LucideIcon } from 'lucide-react'
 import { forwardArrow } from '@/lib/format'
-import type { AppNotification, AppNotificationKind } from '@/types'
+import type { AppNotification, AppNotificationKind, QuotaCounterExcess } from '@/types'
 
 export const NOTIFICATION_ICONS: Record<AppNotificationKind, LucideIcon> = {
   connection_error: Unplug,
@@ -9,10 +9,25 @@ export const NOTIFICATION_ICONS: Record<AppNotificationKind, LucideIcon> = {
   budget_threshold: PiggyBank,
   flag_overdue: Flag,
   reconciliation_pending: Link2,
+  category_suggestions: Sparkles,
   invoice_overdue: ReceiptText,
   group_expense: Users,
   group_settlement: HandCoins,
   backup_failed: ArchiveX,
+  quota_excess: Gauge,
+  account_closing: CalendarX,
+  agent_routine: CalendarClock,
+  recurring_detected: Repeat,
+}
+
+/** One line per limit the account is above: where it stands and how many to remove to fit. */
+export function quotaExcessLines(
+  t: TFunction,
+  counters: Array<Pick<QuotaCounterExcess, 'current' | 'maximum' | 'excess'> & { counter: string }>,
+): string[] {
+  return counters
+    .filter((c) => c.excess > 0)
+    .map((c) => t(`quota.counter.${c.counter}`, { current: c.current, maximum: c.maximum ?? 0, excess: c.excess }))
 }
 
 /** Whether this bundle has the words and the icon of a kind. */
@@ -68,6 +83,11 @@ export function describeNotification(
         title: t('notifications.match.title', { number: item.data.count }),
         detail: t('notifications.match.detail'),
       }
+    case 'category_suggestions':
+      return {
+        title: t('notifications.categorySuggestion.title', { number: item.data.count }),
+        detail: t('notifications.categorySuggestion.detail'),
+      }
     case 'invoice_overdue':
       return {
         title: t('notifications.invoice.title', { name: item.data.name }),
@@ -104,6 +124,32 @@ export function describeNotification(
         title: t('notifications.backup.title'),
         detail: t('notifications.backup.detail', { date: date(item.data.failed_at) }),
       }
+    case 'quota_excess': {
+      const { data } = item
+      const lines = quotaExcessLines(t, data.counters).join(' · ')
+      return {
+        title: data.in_effect
+          ? t('quota.aboveTitle')
+          : t('quota.aboveTitleFrom', { date: date(data.effective_at) }),
+        detail: data.sync_paused ? `${t('quota.syncPaused')} ${lines}` : lines,
+      }
+    }
+    case 'account_closing':
+      return {
+        title: t('accountClosing.title', { date: date(item.data.closing_on) }),
+        detail: t('accountClosing.detail'),
+      }
+    case 'agent_routine':
+      // The title is the agent's own words, in the person's language (ADR 0070).
+      return { title: item.data.title, detail: t('notifications.routine.detail', { name: item.data.routine }) }
+    case 'recurring_detected':
+      // The assistant found them when agents are on; otherwise Securo did (ADR 0077).
+      return {
+        title: t(item.data.assistant ? 'notifications.detected.assistant' : 'notifications.detected.neutral', {
+          count: item.data.count,
+        }),
+        detail: t('notifications.detected.detail'),
+      }
     // A kind newer than this bundle: said without its words, so the rest still shows.
     default:
       return { title: t('notifications.title'), detail: '' }
@@ -122,6 +168,7 @@ export function notificationTarget(item: AppNotification): string {
     case 'flag_overdue':
       return '/transactions?flagged=overdue'
     case 'reconciliation_pending':
+    case 'category_suggestions':
       return '/rules?tab=queue'
     case 'invoice_overdue':
       return `/invoices/${item.data.invoice_id}`
@@ -130,6 +177,18 @@ export function notificationTarget(item: AppNotification): string {
       return `/groups/${item.data.group_id}`
     case 'backup_failed':
       return '/backups'
+    case 'quota_excess':
+      // Connections are removed from the accounts page; the other limits from the workspace menu.
+      return item.data.counters.some((c) => c.counter === 'max_bank_connections' && c.excess > 0)
+        ? '/accounts'
+        : '/notifications'
+    case 'account_closing':
+      // Taking a backup to keep is what is left to do before the day.
+      return '/backups'
+    case 'agent_routine':
+      return `/agents/${item.data.agent_id}?tab=routines&run=${item.data.run_id}`
+    case 'recurring_detected':
+      return '/recurring?source=detected'
     // A kind newer than this bundle.
     default:
       return '/notifications'

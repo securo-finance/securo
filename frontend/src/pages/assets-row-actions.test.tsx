@@ -8,7 +8,7 @@ import type { Asset } from '@/types'
 const api = vi.hoisted(() => ({
   assets: {
     list: vi.fn(), archivedCount: vi.fn(), portfolioTrend: vi.fn(), refreshPrice: vi.fn(), delete: vi.fn(), update: vi.fn(),
-    values: vi.fn(), valueTrend: vi.fn(), transactions: vi.fn(),
+    values: vi.fn(), valueTrend: vi.fn(), transactions: vi.fn(), marketSearch: vi.fn(),
   },
   assetGroups: { list: vi.fn() },
   accounts: { list: vi.fn() },
@@ -22,6 +22,7 @@ vi.mock('@/lib/api', () => api)
 vi.mock('sonner', () => ({ toast }))
 vi.mock('@/hooks/use-display-locale', () => ({
   useDisplayLocale: () => 'en-US',
+  useDisplayLocaleSettled: () => true,
   useDateLocale: () => 'en-US',
 }))
 vi.mock('@/hooks/use-privacy-mode', () => ({
@@ -45,7 +46,7 @@ function asset(overrides: Partial<Asset> = {}): Asset {
   return {
     id: 'asset-1', user_id: 'user-1', name: 'Apple Inc.', type: 'stock', currency: 'USD',
     units: 2, valuation_method: 'market_price', purchase_date: null, purchase_price: null,
-    sell_date: null, sell_price: null, growth_type: null, growth_rate: null,
+    sell_date: null, sell_price: null, is_sold: false, growth_type: null, growth_rate: null,
     growth_frequency: null, growth_start_date: null, is_archived: false, position: 0,
     current_value: 400, current_value_primary: 400, gain_loss: null, gain_loss_primary: null,
     value_count: 0, source: 'manual', connection_id: null, isin: null, maturity_date: null,
@@ -75,6 +76,7 @@ beforeEach(() => {
   api.assets.valueTrend.mockResolvedValue([])
   api.assets.transactions.mockResolvedValue([])
   api.assets.refreshPrice.mockResolvedValue(asset({ last_price: 210 }))
+  api.assets.marketSearch.mockResolvedValue([])
   api.assetGroups.list.mockResolvedValue([])
   api.accounts.list.mockResolvedValue([])
   api.currencies.list.mockResolvedValue([])
@@ -157,8 +159,133 @@ describe('Holding row actions menu', () => {
     expect(within(edit).getByText(t('assets.syncedReadOnly'))).toBeVisible()
   })
 
+  it('renames a provider-owned holding without unlocking provider fields', async () => {
+    const holding = asset({
+      ...MANUAL,
+      id: 'asset-cdb',
+      name: 'CDB - BANCO BTG PACTUAL S.A.',
+      display_name: 'Reserve',
+      source: 'pluggy',
+      connection_id: 'conn-1',
+    })
+    api.assets.list.mockResolvedValue([holding])
+    api.assets.update.mockResolvedValue(MANUAL)
+    const { user } = renderWithProviders(<AssetsPage />)
+    await screen.findByText('Reserve')
+
+    openMenu('Reserve')
+    await user.click(await screen.findByRole('menuitem', { name: t('assets.renameHolding') }))
+
+    const dialog = await screen.findByRole('dialog')
+    const input = within(dialog).getByLabelText(t('assets.displayName'))
+    await user.clear(input)
+    await user.type(input, 'BTG CDB 2028')
+    api.assets.list.mockResolvedValue([{ ...holding, display_name: 'BTG CDB 2028' }])
+    await user.click(within(dialog).getByRole('button', { name: t('common.save') }))
+
+    await waitFor(() => expect(api.assets.update).toHaveBeenCalledWith(
+      'asset-cdb',
+      { display_name: 'BTG CDB 2028' },
+    ))
+    expect(await screen.findByText('BTG CDB 2028')).toBeVisible()
+    expect(toast.success).toHaveBeenCalledWith(t('assets.renamed'))
+  })
+
+  it('keeps Rename available for an unlinked non-manual holding', async () => {
+    api.assets.list.mockResolvedValue([asset({
+      name: 'Petrobras PN',
+      display_name: null,
+      ticker: 'PETR4.SA',
+      source: 'pluggy',
+      connection_id: null,
+    })])
+    renderWithProviders(<AssetsPage />)
+    await screen.findByText('Petrobras PN')
+
+    openMenu('PETR4.SA')
+
+    await screen.findByRole('menu')
+    expect(menuNames()).toContain(t('assets.renameHolding'))
+  })
+
+  it('edits the displayed name instead of the provider name on an unlinked holding', async () => {
+    const holding = asset({
+      name: 'Apple Inc.',
+      display_name: 'Alpha',
+      ticker: 'AAPL',
+      source: 'pluggy',
+      connection_id: null,
+    })
+    api.assets.list.mockResolvedValue([holding])
+    api.assets.update.mockResolvedValue({ ...holding, display_name: 'Beta' })
+    const { user } = renderWithProviders(<AssetsPage />)
+    await screen.findByText('Alpha')
+
+    openMenu('AAPL')
+    await user.click(await screen.findByRole('menuitem', { name: t('common.edit') }))
+    const dialog = await screen.findByRole('dialog')
+    const name = within(dialog).getByLabelText(t('assets.name'))
+    await user.clear(name)
+    await user.type(name, 'Beta')
+    api.assets.list.mockResolvedValue([{ ...holding, display_name: 'Beta' }])
+    await user.click(within(dialog).getByRole('button', { name: t('common.save') }))
+
+    await waitFor(() => expect(api.assets.update).toHaveBeenCalledWith(
+      'asset-1',
+      expect.objectContaining({ display_name: 'Beta' }),
+      { regenerateGrowth: undefined },
+    ))
+    expect(api.assets.update.mock.calls[0][1]).not.toHaveProperty('name')
+    expect(api.assets.update.mock.calls[0][1]).not.toHaveProperty('valuation_method')
+    expect(await screen.findByText('Beta')).toBeVisible()
+  })
+
+  it('does not create an alias when an unlinked holding is edited without renaming it', async () => {
+    const holding = asset({
+      name: 'Apple Inc.',
+      display_name: null,
+      ticker: 'AAPL',
+      source: 'pluggy',
+      connection_id: null,
+    })
+    api.assets.list.mockResolvedValue([holding])
+    api.assets.update.mockResolvedValue(holding)
+    const { user } = renderWithProviders(<AssetsPage />)
+    await screen.findByText('Apple Inc.')
+
+    openMenu('AAPL')
+    await user.click(await screen.findByRole('menuitem', { name: t('common.edit') }))
+    const dialog = await screen.findByRole('dialog')
+    await user.click(within(dialog).getByRole('button', { name: t('common.save') }))
+
+    await waitFor(() => expect(api.assets.update).toHaveBeenCalled())
+    expect(api.assets.update.mock.calls[0][1]).not.toHaveProperty('display_name')
+    expect(api.assets.update.mock.calls[0][1]).not.toHaveProperty('name')
+  })
+
+  it('keeps a manual edit on the provider-stored name field', async () => {
+    const holding = { ...MANUAL, display_name: 'Everyday car' }
+    api.assets.list.mockResolvedValue([holding])
+    api.assets.update.mockResolvedValue(holding)
+    const { user } = renderWithProviders(<AssetsPage />)
+    await screen.findByText('Everyday car')
+
+    openMenu('Everyday car')
+    await user.click(await screen.findByRole('menuitem', { name: t('common.edit') }))
+    const dialog = await screen.findByRole('dialog')
+    const name = within(dialog).getByLabelText(t('assets.name'))
+    expect(name).toHaveValue('Old Car')
+    await user.clear(name)
+    await user.type(name, 'New Car')
+    await user.click(within(dialog).getByRole('button', { name: t('common.save') }))
+
+    await waitFor(() => expect(api.assets.update).toHaveBeenCalled())
+    expect(api.assets.update.mock.calls[0][1]).toMatchObject({ name: 'New Car' })
+    expect(api.assets.update.mock.calls[0][1]).not.toHaveProperty('display_name')
+  })
+
   it('offers no price refresh for a sold holding', async () => {
-    api.assets.list.mockResolvedValue([asset({ sell_date: '2026-01-10', sell_price: 210 })])
+    api.assets.list.mockResolvedValue([asset({ sell_date: '2026-01-10', sell_price: 210, is_sold: true })])
     // Sold holdings sit in a collapsed section until it is opened.
     localStorage.setItem('securo:assets:showSold', '1')
     renderWithProviders(<AssetsPage />)
@@ -263,5 +390,55 @@ describe('Holding row actions menu', () => {
     expect(screen.queryByRole('button', { name: `${t('common.more')}: AAPL` })).not.toBeInTheDocument()
     fireEvent.contextMenu(row)
     expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+  })
+  it('offers a ticker link instead of manual buys for a bank-synced holding', async () => {
+    // A Pluggy B3 position priced by its ticker: the connection still owns
+    // the units, so buys and sells can't be recorded by hand.
+    api.assets.list.mockResolvedValue([asset({ name: 'Petrobras PN', ticker: 'PETR4.SA', source: 'pluggy', connection_id: 'conn-1' })])
+    renderWithProviders(<AssetsPage />)
+    await screen.findByText('Petrobras PN')
+
+    openMenu('PETR4.SA')
+
+    await screen.findByRole('menu')
+    expect(menuNames()).toEqual([
+      expect.stringContaining(t('common.edit')), t('assets.renameHolding'), t('assets.linkTicker'), t('assets.refreshPrice'),
+      t('assets.moveToWallet'), t('common.delete'),
+    ])
+  })
+
+  it('opens the ticker dialog from Link ticker', async () => {
+    api.assets.list.mockResolvedValue([asset({ ...MANUAL, type: 'fund', name: 'Some FII', source: 'pluggy', connection_id: 'conn-1' })])
+    renderWithProviders(<AssetsPage />)
+    await screen.findByText('Some FII')
+
+    openMenu('Some FII')
+    fireEvent.click(await screen.findByRole('menuitem', { name: t('assets.linkTicker') }))
+
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText(t('assets.linkTickerTitle'))).toBeVisible()
+  })
+
+  it('offers a ticker link for an untyped synced holding that carries a symbol', async () => {
+    // SimpleFIN sends the broker's symbol but no type, so it stays 'investment'.
+    api.assets.list.mockResolvedValue([asset({ ...MANUAL, type: 'investment', name: 'Apple', ticker: 'AAPL', source: 'simplefin', connection_id: 'conn-1' })])
+    renderWithProviders(<AssetsPage />)
+    await screen.findByText('Apple')
+
+    openMenu('AAPL')
+
+    await screen.findByRole('menu')
+    expect(menuNames()).toContain(t('assets.linkTicker'))
+  })
+
+  it('offers no ticker link for a synced holding a ticker cannot price', async () => {
+    api.assets.list.mockResolvedValue([asset({ ...MANUAL, type: 'investment', name: 'CDB 110%', source: 'pluggy', connection_id: 'conn-1' })])
+    renderWithProviders(<AssetsPage />)
+    await screen.findByText('CDB 110%')
+
+    openMenu('CDB 110%')
+
+    await screen.findByRole('menu')
+    expect(menuNames()).not.toContain(t('assets.linkTicker'))
   })
 })

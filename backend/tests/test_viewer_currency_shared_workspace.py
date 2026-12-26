@@ -1334,7 +1334,7 @@ async def test_the_category_statement_is_read_in_the_viewers_currency(
     added her reais as euros; it now agrees with Income vs Expenses."""
     month, day5, _ = _last_month()
     await _ana_posts(
-        client, couple, str(test_categories[1].id),
+        client, couple, str(test_categories[2].id),
         amount="5000.00", date=day5.isoformat(), type="credit",
     )
     joint = await _joint_account(client, couple)
@@ -1464,3 +1464,34 @@ async def test_plugin_reports_are_read_in_the_viewers_currency(
         assert sorted(r["amount_primary"] for r in data["rows"]) == parts
         assert sorted(r["my_share_amount_primary"] for r in data["rows"]) == parts
         assert sorted(r["amount"] for r in data["rows"]) == ["1000.00", "400.00"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", ["posted", "pending"])
+async def test_member_sees_what_was_paid_back_in_his_currency(client, session, couple, status):
+    """R$ 200 of Ana's R$ 1.000 paid back is 40 € of Bruno's 200 €."""
+    from app.schemas.reimbursement import ReimbursementAllocationInput
+    from app.services import reimbursement_service
+
+    anas = (await session.execute(
+        select(Transaction).where(Transaction.amount == Decimal("1000.00"))
+    )).scalar_one()
+    anas.status = status
+    payback = Transaction(
+        id=uuid.uuid4(), user_id=anas.user_id, workspace_id=anas.workspace_id,
+        account_id=anas.account_id, description="Payback", amount=Decimal("200"),
+        amount_primary=Decimal("200"), currency="BRL", date=anas.date, type="credit", source="manual",
+    )
+    session.add(payback)
+    await session.flush()
+    await reimbursement_service.replace_allocations(
+        session, anas,
+        [ReimbursementAllocationInput(counterpart_id=payback.id, amount=Decimal("200"))],
+    )
+    await session.commit()
+
+    for who, worth, off in (("bruno", 200.0, 40.0), ("ana", 1000.0, 200.0)):
+        listed = await _list(client, couple[who], couple["month"], type="expense", user_pnl_only=True)
+        row = next(item for item in listed["items"] if item["id"] == str(anas.id))
+        assert (row["amount_primary"], float(row["reimbursed_part_primary"])) == (worth, off)
+        assert float(row["reimbursed_part"]) == 200.0

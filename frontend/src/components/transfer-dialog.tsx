@@ -2,6 +2,8 @@ import { useState, useMemo, useId } from 'react'
 import { getAccountLabel, sortAccountsByDisplayName } from '@/lib/account-utils'
 import { useTranslation } from 'react-i18next'
 import { localDateString } from '@/lib/date-utils'
+import { formatAmountInput, parseAmountInput } from '@/lib/format'
+import { useDisplayLocale, useDisplayLocaleSettled } from '@/hooks/use-display-locale'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -18,6 +20,22 @@ import { PocketAllocator } from '@/components/pocket-allocator'
 import { pocketAllocationsAreValid } from '@/lib/pocket-allocation-utils'
 import type { Account, GoalAllocationInput } from '@/types'
 import { toast } from 'sonner'
+
+type AmountReading = { value: number | null; error: 'invalid' | 'notPositive' | null }
+
+/**
+ * A transfer amount as typed, read with the display locale's separators like
+ * the transaction dialog's amount. A browser number field read it with the
+ * browser's own, so "10,25" meant one amount here and another there (#2518).
+ * More than two decimals is refused, as the old field's step did.
+ */
+function readTransferAmount(text: string, locale: string): AmountReading {
+  if (text.trim() === '') return { value: null, error: null }
+  const value = parseAmountInput(text, locale)
+  if (value == null || Math.round(value * 100) / 100 !== value) return { value: null, error: 'invalid' }
+  if (value <= 0) return { value: null, error: 'notPositive' }
+  return { value, error: null }
+}
 
 export function TransferDialog({
   open,
@@ -46,6 +64,11 @@ export function TransferDialog({
 }) {
   const { t } = useTranslation()
   const id = useId()
+  const locale = useDisplayLocale()
+  // Until the number-format setting settles, the locale is only a fallback:
+  // "1.000" would read as 1 under en-US and as 1000 once de-DE lands. The
+  // amounts stay closed until then so a typed value never changes meaning.
+  const localeSettled = useDisplayLocaleSettled()
   const sortedAccounts = useMemo(() => sortAccountsByDisplayName(accounts), [accounts])
   const firstAccountId = sortedAccounts[0]?.id ?? ''
   const [fromAccountId, setFromAccountId] = useState(defaultFromAccountId || firstAccountId)
@@ -81,6 +104,15 @@ export function TransferDialog({
 
   const availableToAccounts = sortedAccounts.filter((a) => a.id !== fromAccountId)
 
+  const amountReading = readTransferAmount(amount, locale)
+  const destinationReading = isCrossCurrency
+    ? readTransferAmount(destinationAmount, locale)
+    : { value: null, error: null }
+  const amountErrorText = (error: AmountReading['error']) =>
+    error === 'notPositive'
+      ? t('transactions.amountErrors.notPositive')
+      : t('common.invalidAmount', { example: formatAmountInput(1234.56, locale, 2, 2) })
+
   return (
     <Dialog open={open} onOpenChange={onClose}>
       <DialogContent className="sm:max-w-lg">
@@ -90,13 +122,14 @@ export function TransferDialog({
         <form
           onSubmit={(e) => {
             e.preventDefault()
-            const parsedAmount = parseFloat(amount)
+            if (!localeSettled || amountReading.value == null || destinationReading.error) return
+            const parsedAmount = amountReading.value
             const parsedDestination = isCrossCurrency
-              ? parseFloat(destinationAmount)
+              ? (destinationReading.value ?? NaN)
               : parsedAmount
             if (
               !pocketAllocationsAreValid(fromGoalAllocations, parsedAmount)
-              || !pocketAllocationsAreValid(toGoalAllocations, parsedDestination)
+              || (toGoalAllocations.length > 0 && !pocketAllocationsAreValid(toGoalAllocations, parsedDestination))
             ) {
               toast.error(t('goals.allocationExceedsTransaction'))
               return
@@ -104,20 +137,18 @@ export function TransferDialog({
             onSave({
               from_account_id: fromAccountId,
               to_account_id: toAccountId,
-              amount: parseFloat(amount),
+              amount: amountReading.value,
               date,
               description,
               notes: notes.trim() || undefined,
-              destination_amount: isCrossCurrency && destinationAmount
-                ? parseFloat(destinationAmount)
-                : undefined,
+              destination_amount: destinationReading.value ?? undefined,
               from_goal_allocations: fromGoalAllocations,
               to_goal_allocations: toGoalAllocations,
             })
           }}
           className="space-y-4"
         >
-          <div className="grid grid-cols-[1fr,auto,1fr] items-end gap-2">
+          <div className="grid items-end gap-2 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
             <div className="space-y-2">
               <Label htmlFor={`${id}-from-account`}>{t('transactions.transferFromAccount')}</Label>
               <select
@@ -140,8 +171,8 @@ export function TransferDialog({
                 ))}
               </select>
             </div>
-            <div className="pb-2">
-              <ArrowRight size={18} className="text-muted-foreground" />
+            <div className="justify-self-center sm:pb-2">
+              <ArrowRight aria-hidden="true" className="size-4 rotate-90 text-muted-foreground sm:rotate-none sm:rtl:rotate-180" />
             </div>
             <div className="space-y-2">
               <Label htmlFor={`${id}-to-account`}>{t('transactions.transferToAccount')}</Label>
@@ -179,7 +210,7 @@ export function TransferDialog({
             </div>
           )}
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)] gap-3 sm:grid-cols-2 sm:gap-4">
             <div className="space-y-2">
               <Label htmlFor={`${id}-amount`}>
                 {t('transactions.transferAmount')}
@@ -187,13 +218,21 @@ export function TransferDialog({
               </Label>
               <Input
                 id={`${id}-amount`}
-                type="number"
-                step="0.01"
-                min="0.01"
+                type="text"
+                inputMode="decimal"
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
+                disabled={!localeSettled}
+                placeholder={formatAmountInput(0, locale, 2, 2)}
+                aria-invalid={amountReading.error ? true : undefined}
+                aria-describedby={amountReading.error ? `${id}-amount-error` : undefined}
                 required
               />
+              {amountReading.error && (
+                <p id={`${id}-amount-error`} role="alert" className="text-xs text-destructive">
+                  {amountErrorText(amountReading.error)}
+                </p>
+              )}
             </div>
             <div className="space-y-2">
               <Label htmlFor={`${id}-date`} id={`${id}-date-label`}>{t('transactions.date')}</Label>
@@ -202,7 +241,7 @@ export function TransferDialog({
                 labelledBy={`${id}-date-label`}
                 value={date}
                 onChange={setDate}
-                className="w-full justify-start"
+                className="w-full min-w-0 justify-start max-sm:gap-1.5 max-sm:px-2"
               />
             </div>
           </div>
@@ -214,20 +253,27 @@ export function TransferDialog({
               </Label>
               <Input
                 id={`${id}-destination-amount`}
-                type="number"
-                step="0.01"
-                min="0.01"
+                type="text"
+                inputMode="decimal"
                 value={destinationAmount}
                 onChange={(e) => setDestinationAmount(e.target.value)}
+                disabled={!localeSettled}
                 placeholder={t('transactions.autoCalculated')}
+                aria-invalid={destinationReading.error ? true : undefined}
+                aria-describedby={destinationReading.error ? `${id}-destination-amount-error` : undefined}
               />
+              {destinationReading.error && (
+                <p id={`${id}-destination-amount-error`} role="alert" className="text-xs text-destructive">
+                  {amountErrorText(destinationReading.error)}
+                </p>
+              )}
             </div>
           )}
 
           <PocketAllocator
             accountId={fromAccountId}
             transactionType="debit"
-            transactionAmount={parseFloat(amount) || 0}
+            transactionAmount={amountReading.value ?? 0}
             transactionStatus="posted"
             value={fromGoalAllocations}
             onChange={setFromGoalAllocations}
@@ -236,7 +282,7 @@ export function TransferDialog({
           <PocketAllocator
             accountId={toAccountId}
             transactionType="credit"
-            transactionAmount={isCrossCurrency ? (parseFloat(destinationAmount) || 0) : (parseFloat(amount) || 0)}
+            transactionAmount={isCrossCurrency ? (destinationReading.value ?? 0) : (amountReading.value ?? 0)}
             transactionStatus="posted"
             value={toGoalAllocations}
             onChange={setToGoalAllocations}
@@ -272,7 +318,10 @@ export function TransferDialog({
             </Button>
             <Button
               type="submit"
-              disabled={loading || !fromAccountId || !toAccountId || !!isSameAccount}
+              disabled={
+                loading || !localeSettled || !fromAccountId || !toAccountId || !!isSameAccount
+                || amountReading.value == null || !!destinationReading.error
+              }
             >
               {loading ? t('common.loading') : t('common.save')}
             </Button>

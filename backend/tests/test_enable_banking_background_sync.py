@@ -1,5 +1,5 @@
 """Background Enable Banking syncs stay inside what banks serve without the user."""
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
 from unittest.mock import AsyncMock, patch
 
@@ -139,6 +139,20 @@ PRESENCE_REFUSAL = httpx.Response(
 )
 TODAY = datetime.now(timezone.utc).date()
 OLDEST_SERVED = TODAY - timedelta(days=89)
+
+
+class _ClockOnToday(datetime):
+    """The provider's UTC clock held on TODAY, which is read once at import:
+    a run that crosses 00:00 UTC would otherwise end the windows a day later."""
+
+    @classmethod
+    def now(cls, tz=None):
+        return datetime.combine(TODAY, time(12), tzinfo=timezone.utc).astimezone(tz)
+
+
+@pytest.fixture(autouse=True)
+def _provider_clock_on_today(monkeypatch):
+    monkeypatch.setattr("app.providers.enable_banking.datetime", _ClockOnToday)
 
 
 async def _fetch_since(since: date, context=None, required=None, refuse_before=None):

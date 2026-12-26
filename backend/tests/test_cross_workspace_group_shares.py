@@ -732,3 +732,103 @@ async def test_cross_workspace_equivalent_categories_merge_across_views(
     assert uncat_total == 1
     assert uncat_txs[0].description == "Shared misc"
     assert uncat_txs[0].category_id == guest_only.id
+
+
+@pytest.mark.asyncio
+async def test_converted_shares_count_in_cents_alike_in_every_view(
+    session: AsyncSession, test_user, test_workspace
+):
+    """A share stamped in another currency converts to a fraction of a cent
+    (R$ 10,03 at 0,20 is 2,006 €). Each share counts as the cents it shows,
+    so the statement, which adds its category lines, and the dashboard, which
+    adds the whole month, agree, and the budget returns cents (#1931)."""
+    from app.models.budget import Budget
+    from app.models.fx_rate import FxRate
+    from app.services import budget_service, category_statement_service
+
+    today = date.today()
+    month = today.replace(day=1)
+    session.add_all([
+        FxRate(
+            id=uuid.uuid4(), base_currency="USD", quote_currency=quote,
+            rate=Decimal(rate), date=today, source="test",
+        )
+        for quote, rate in (("BRL", "5"), ("EUR", "1"))
+    ])
+    test_user.preferences = {**(test_user.preferences or {}), "currency_display": "EUR"}
+    await session.flush()
+
+    _group, me, friend, guest, guest_ws = await _trip_group(
+        session, test_user, test_workspace, linked_self=False
+    )
+    guest.preferences = {**(guest.preferences or {}), "currency_display": "BRL"}
+    viewer_food = await _make_category(
+        session, test_user, test_workspace, "Food & Dining", "#F97316"
+    )
+    viewer_transport = await _make_category(
+        session, test_user, test_workspace, "Transport", "#0EA5E9"
+    )
+    guest_food = await _make_category(session, guest, guest_ws, "Alimentação", "#10B981")
+    guest_transport = await _make_category(session, guest, guest_ws, "Transporte", "#38BDF8")
+    session.add(
+        Budget(
+            id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+            category_id=viewer_food.id, amount=Decimal("200.00"), currency="EUR",
+            month=month,
+        )
+    )
+
+    # The viewer's own 40 € in Food & Dining, the category a share maps onto.
+    wallet = Account(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Carteira", type="checking", balance=Decimal("0"), currency="EUR",
+    )
+    session.add(wallet)
+    await session.flush()
+    session.add(
+        Transaction(
+            id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+            account_id=wallet.id, category_id=viewer_food.id, description="Own lunch",
+            amount=Decimal("40.00"), currency="EUR", amount_primary=Decimal("40.00"),
+            date=today, type="debit", source="manual",
+        )
+    )
+    await session.commit()
+
+    # R$ 20,00 (4,00 €) of which the viewer owes R$ 10,03: 2,006 €.
+    for category, description in ((guest_food, "Shared lunch"), (guest_transport, "Shared taxi")):
+        await _record_split_expense(
+            session, guest, guest_ws, [me, friend], "20.00", description,
+            category=category, amount_primary="20.00",
+            splits=TransactionSplitsInput(
+                share_type="exact",
+                splits=[
+                    TransactionSplitInput(group_member_id=me.id, share_amount=Decimal("10.03")),
+                    TransactionSplitInput(group_member_id=friend.id, share_amount=Decimal("9.97")),
+                ],
+            ),
+        )
+
+    bva = await budget_service.get_budget_vs_actual(
+        session, test_workspace.id, test_user.id, month=month
+    )
+    food = next(row for row in bva if row.category_id == viewer_food.id)
+    assert food.actual_amount == Decimal("42.01")
+    assert food.actual_amount == food.actual_amount.quantize(Decimal("0.01"))
+
+    summary = await dashboard_service.get_summary(
+        session, test_workspace.id, test_user.id, month=month
+    )
+    stmt = await category_statement_service.get_category_statement(
+        session, test_workspace.id, test_user.id, month=month, months=1,
+        primary_currency="EUR",
+    )
+    rows = {
+        r.key: r.values[-1]
+        for top in stmt.expenses.rows
+        for r in [top, *top.children]
+    }
+    assert rows[str(viewer_food.id)] == pytest.approx(-42.01)
+    assert rows[str(viewer_transport.id)] == pytest.approx(-2.01)
+    assert stmt.expenses.totals[-1] == pytest.approx(-44.02)
+    assert summary.monthly_expenses_primary == pytest.approx(44.02)

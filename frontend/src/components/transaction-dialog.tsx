@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useId, useMemo, useRef, useContext } from 'react'
+import { useState, useEffect, useCallback, useId, useMemo, useRef, useContext, type RefObject } from 'react'
 import { getAccountLabel, getAccountName, sortAccountsByDisplayName } from '@/lib/account-utils'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
@@ -7,7 +7,8 @@ import { formatAmountInput, formatCurrency, parseAmountInput } from '@/lib/forma
 import { amountToCents, parseCents } from '@/lib/mortgage-split'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '@/contexts/auth-context'
-import { WorkspaceContext } from '@/contexts/workspace-context'
+import { WorkspaceContext, useHasModule } from '@/contexts/workspace-context'
+import { CollectionFilterContext } from '@/contexts/collection-filter-context'
 import { accounts as accountsApi, assets as assetsApi, currencies as currenciesApi, transactions as transactionsApi, settings as settingsApi, payees as payeesApi, rules as rulesApi, categories as categoriesApi, categoryGroups as categoryGroupsApi, mortgagePayments as mortgagePaymentsApi } from '@/lib/api'
 import { localDateString } from '@/lib/date-utils'
 import { extractApiError } from '@/lib/api-errors'
@@ -18,6 +19,7 @@ import { flattenConditions, hasConditionGroups } from '@/lib/rule-conditions'
 import { cn, normalizeText } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
+import { AccountIcon } from '@/components/account-icon'
 import { Input } from '@/components/ui/input'
 import { DescriptionInput } from '@/components/description-input'
 import { Label } from '@/components/ui/label'
@@ -33,7 +35,7 @@ import {
   DialogTitle,
   DialogFooter,
 } from '@/components/ui/dialog'
-import { AlertTriangle, ArrowRight, ChevronDown, ChevronLeft, Download, Eye, EyeClosed, Flag, Paperclip, Upload, X, FileText, Plus, Unlink, SlidersHorizontal, ListPlus, Check, CircleCheck, Pencil, Trash2, ScanText } from 'lucide-react'
+import { AlertTriangle, ArrowRight, ChevronDown, ChevronLeft, Download, Eye, EyeClosed, Flag, Paperclip, Upload, X, FileText, Plus, Unlink, SlidersHorizontal, ListPlus, Check, CircleCheck, Pencil, Trash2, ScanText, Mail } from 'lucide-react'
 import { documentAi } from '@/lib/api'
 import { documentErrorMessage, errorFromResponse, isDocumentFile, isImageFile, useDocumentAiStatus } from '@/hooks/use-document-extraction'
 import type { DocumentExtraction } from '@/types'
@@ -53,9 +55,16 @@ import type { AttachmentPreview } from '@/components/transaction-attachments'
 import { TransactionSplitsSection, type TransactionSettleInput } from '@/components/transaction-splits-section'
 import { PocketAllocator } from '@/components/pocket-allocator'
 import { pocketAllocationsAreValid } from '@/lib/pocket-allocation-utils'
-import { buildInstallmentSeriesInput, hasNonStatusChange, isManualInstallmentSeriesRow } from '@/lib/installment-series'
+import { TransactionReimbursementsSection } from '@/components/transaction-reimbursements-section'
+import { TransactionAssetIncomeSection } from '@/components/asset-income'
+import { canLinkAsPayout } from '@/lib/asset-payout'
+import {
+  buildInstallmentSeriesInput,
+  hasNonStatusChange,
+  isManualInstallmentSeriesRow,
+} from '@/lib/installment-series'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
-import type { Transaction, RecurringTransaction, TransactionSplitsInput, TransactionEditPayload, InstallmentSeriesInput, TransactionApplyScope, CategoryGroup, Category, CategoryLineShareType, Rule, RuleCondition, RuleConditionNode, Payee, GoalAllocationInput } from '@/types'
+import type { Account, Transaction, RecurringTransaction, TransactionSplitsInput, TransactionEditPayload, InstallmentSeriesInput, TransactionApplyScope, CategoryGroup, Category, CategoryLineShareType, Rule, RuleCondition, RuleConditionNode, Payee, GoalAllocationInput } from '@/types'
 import { TransactionCategoryLinesSection } from '@/components/transaction-category-lines-section'
 import {
   buildLinesPayload,
@@ -72,6 +81,12 @@ export type SaveAction = 'save' | 'saveAndNew' | 'saveAndDuplicate' | 'saveAndNe
 export type TransactionSavePayload = TransactionEditPayload & {
   apply_to?: TransactionApplyScope
 }
+
+type TransactionAccount = Pick<Account, 'id' | 'name'> & Partial<Pick<Account,
+  'display_name' | 'masked_number' | 'institution_name' | 'institution_logo_url' | 'type' | 'currency' | 'secured_asset_id' | 'loan_kind' | 'connection_id'
+>>
+
+const originBadgeClass = 'max-w-full justify-start whitespace-normal bg-background ps-1 pe-2 text-[11px] font-normal'
 
 type PendingInstallmentEdit = {
   data: TransactionEditPayload
@@ -141,6 +156,7 @@ function buildExtendedRuleConditions(
 export function TransactionDialog({
   open,
   onClose,
+  returnFocusRef,
   transaction,
   categories,
   categoryGroups,
@@ -151,6 +167,8 @@ export function TransactionDialog({
   onUnlinkTransfer,
   onIgnoreChanged,
   onCreateRule,
+  onMarkUnread,
+  markUnreadDisabled = false,
   loading,
   error,
   isSynced = false,
@@ -161,16 +179,20 @@ export function TransactionDialog({
 }: {
   open: boolean
   onClose: () => void
+  returnFocusRef?: RefObject<HTMLButtonElement | null>
   transaction: Transaction | null
   categories: Category[]
   categoryGroups: CategoryGroup[]
-  accounts: { id: string; name: string; display_name?: string | null; type?: string; currency?: string; secured_asset_id?: string | null; loan_kind?: string | null }[]
+  accounts: TransactionAccount[]
   recurringMatch?: RecurringTransaction
   onSave: (data: TransactionSavePayload, recurringData?: { frequency: string; end_date?: string }, installmentData?: InstallmentSeriesInput, pendingFiles?: File[], action?: SaveAction) => void
-  onDelete?: () => void
+  onDelete?: (applyTo: TransactionApplyScope) => void
   onUnlinkTransfer?: (pairId: string) => void
   onIgnoreChanged?: () => void
   onCreateRule?: (tx: Transaction) => void
+  /** Put the "new" marker back on the open row (issue #2039); hidden when absent. */
+  onMarkUnread?: () => void
+  markUnreadDisabled?: boolean
   loading: boolean
   error: string | null
   isSynced?: boolean
@@ -185,17 +207,24 @@ export function TransactionDialog({
   const [preview, setPreview] = useState<AttachmentPreview | null>(null)
   const [pendingInstallmentEdit, setPendingInstallmentEdit] =
     useState<PendingInstallmentEdit | null>(null)
+  const [pendingInstallmentDelete, setPendingInstallmentDelete] = useState(false)
 
   const handlePreviewChange = useCallback((newPreview: AttachmentPreview | null) => {
     setPreview(newPreview)
   }, [])
 
-  if (!open && preview) setPreview(null)
+  if (!open) {
+    if (preview) setPreview(null)
+    if (pendingInstallmentEdit) setPendingInstallmentEdit(null)
+    if (pendingInstallmentDelete) setPendingInstallmentDelete(false)
+  }
   // "Save & next" swaps the transaction under an open dialog; drop the last one's preview.
   const [previewTxId, setPreviewTxId] = useState(transaction?.id)
   if (transaction?.id !== previewTxId) {
     setPreviewTxId(transaction?.id)
     if (preview) setPreview(null)
+    if (pendingInstallmentEdit) setPendingInstallmentEdit(null)
+    if (pendingInstallmentDelete) setPendingInstallmentDelete(false)
   }
   useEffect(() => () => {
     if (preview?.url) URL.revokeObjectURL(preview.url)
@@ -222,6 +251,7 @@ export function TransactionDialog({
 
   const handleClose = () => {
     setPendingInstallmentEdit(null)
+    setPendingInstallmentDelete(false)
     onClose()
   }
 
@@ -250,15 +280,38 @@ export function TransactionDialog({
     setPendingInstallmentEdit(null)
   }
 
+  const handleDelete = onDelete
+    ? () => {
+        if (transaction && isManualInstallmentSeriesRow(transaction)) {
+          setPendingInstallmentDelete(true)
+          return
+        }
+        onDelete('this')
+      }
+    : undefined
+
+  const submitInstallmentDelete = (scope: TransactionApplyScope) => {
+    if (!onDelete) return
+    onDelete(scope)
+    setPendingInstallmentDelete(false)
+  }
+
   return (
     <>
     <Dialog open={open} onOpenChange={handleClose}>
-      <DialogContent className={cn(
+      <DialogContent onCloseAutoFocus={(event) => {
+        if (!returnFocusRef) return
+        const target = returnFocusRef.current
+        returnFocusRef.current = null
+        if (!target?.isConnected) return
+        event.preventDefault()
+        target.focus({ preventScroll: true })
+      }} className={cn(
         // Bound the dialog to the viewport (dvh accounts for mobile browser
         // chrome) and make it a flex column so the inner scroll region works
         // on small screens, not just at the sm: breakpoint (issue #286).
-        'transition-[max-width] duration-300 flex flex-col max-h-[calc(100dvh-2rem)] overflow-hidden',
-        hasPreview ? 'sm:max-w-5xl max-w-2xl' : 'sm:max-w-2xl max-w-2xl'
+        'flex max-h-[calc(100dvh-1rem)] max-w-[calc(100%-1rem)] flex-col overflow-hidden p-4 transition-[max-width] duration-300 sm:max-h-[calc(100dvh-2rem)] sm:p-6',
+        hasPreview ? 'sm:max-w-5xl' : 'sm:max-w-2xl'
       )}>
         <div className={isEditing
           ? 'flex flex-col min-h-0 flex-1 sm:flex-row sm:flex-none sm:gap-0 sm:h-[80vh]'
@@ -267,7 +320,7 @@ export function TransactionDialog({
           <div className={isEditing
             ? cn('flex flex-col min-w-0 min-h-0 flex-1', hasPreview && 'overflow-hidden sm:pe-6')
             : 'flex flex-col min-h-0 flex-1'}>
-            <DialogHeader className="mb-4">
+            <DialogHeader className="mb-4 pe-8 text-start sm:pe-0">
               <DialogTitle>
                 {transaction ? t('common.edit') : t('transactions.addManual')}
               </DialogTitle>
@@ -282,10 +335,12 @@ export function TransactionDialog({
               accounts={accounts}
               recurringMatch={recurringMatch}
               onSave={handleSave}
-              onDelete={onDelete}
+              onDelete={handleDelete}
               onUnlinkTransfer={onUnlinkTransfer}
               onIgnoreChanged={onIgnoreChanged}
               onCreateRule={onCreateRule}
+              onMarkUnread={onMarkUnread}
+              markUnreadDisabled={markUnreadDisabled}
               onCancel={handleClose}
               loading={loading}
               error={error}
@@ -440,6 +495,48 @@ export function TransactionDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+
+    <Dialog
+      open={pendingInstallmentDelete}
+      onOpenChange={(scopeOpen) => {
+        if (!scopeOpen) setPendingInstallmentDelete(false)
+      }}
+    >
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{t('transactions.installmentScopeTitle')}</DialogTitle>
+          <DialogDescription>
+            {t('transactions.installmentScopeDeleteDesc')}
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter className="flex-col sm:flex-row sm:justify-end gap-2">
+          <Button
+            autoFocus
+            onClick={() => submitInstallmentDelete('this')}
+            disabled={loading}
+            className="justify-center"
+          >
+            {loading ? t('common.loading') : t('transactions.installmentScopeThis')}
+          </Button>
+          <Button
+            variant="outline"
+            onClick={() => submitInstallmentDelete('future')}
+            disabled={loading}
+            className="justify-center"
+          >
+            {t('transactions.installmentScopeFuture')}
+          </Button>
+          <Button
+            variant="outline"
+            onClick={() => submitInstallmentDelete('all')}
+            disabled={loading}
+            className="justify-center"
+          >
+            {t('transactions.installmentScopeAll')}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
     </>
   )
 }
@@ -526,7 +623,9 @@ function TransactionForm({
   onDelete,
   onUnlinkTransfer,
   onIgnoreChanged,
-  onCreateRule,
+  onCreateRule: onCreateRuleProp,
+  onMarkUnread,
+  markUnreadDisabled,
   onCancel,
   loading,
   error,
@@ -541,13 +640,15 @@ function TransactionForm({
   defaultAccountId?: string
   categories: Category[]
   categoryGroups: CategoryGroup[]
-  accounts: { id: string; name: string; display_name?: string | null; type?: string; currency?: string; secured_asset_id?: string | null; loan_kind?: string | null }[]
+  accounts: TransactionAccount[]
   recurringMatch?: RecurringTransaction
   onSave: (data: TransactionEditPayload, recurringData?: { frequency: string; end_date?: string }, installmentData?: InstallmentSeriesInput, pendingFiles?: File[], action?: SaveAction) => void
   onDelete?: () => void
   onUnlinkTransfer?: (pairId: string) => void
   onIgnoreChanged?: () => void
   onCreateRule?: (tx: Transaction) => void
+  onMarkUnread?: () => void
+  markUnreadDisabled?: boolean
   onCancel: () => void
   loading: boolean
   error: string | null
@@ -567,6 +668,15 @@ function TransactionForm({
   const dateLocale = useDateLocale()
   const displayLocale = useDisplayLocale()
   const sortedAccounts = useMemo(() => sortAccountsByDisplayName(accounts), [accounts])
+  const hasModule = useHasModule()
+  // Off the workspace's module list the payee routes answer 404, so the
+  // field is left out instead of offering a picker that cannot load or save.
+  const showPayees = hasModule('payees')
+  // Same for rules: with the module off the rule actions are not offered.
+  const onCreateRule = hasModule('rules') ? onCreateRuleProp : undefined
+  // And for recurring: with the module off its routes answer 404, so the
+  // form neither offers "Make recurring" nor sends a recurring entry.
+  const recurringOn = hasModule('recurring')
   const { data: supportedCurrencies } = useQuery({
     queryKey: ['currencies'],
     queryFn: currenciesApi.list,
@@ -575,6 +685,7 @@ function TransactionForm({
   const { data: payeesList } = useQuery({
     queryKey: ['payees'],
     queryFn: payeesApi.list,
+    enabled: showPayees,
   })
   const seed = transaction ?? duplicateDraft
   const canWrite = useContext(WorkspaceContext)?.canWrite ?? false
@@ -680,7 +791,8 @@ function TransactionForm({
   // the transaction's own amount and status.
   const [isInstallment, setIsInstallment] = useState(false)
   const [installmentCount, setInstallmentCount] = useState('2')
-  const [installmentFrequency, setInstallmentFrequency] = useState<RecurringTransaction['frequency']>('monthly')
+  const [installmentFrequency, setInstallmentFrequency] = useState<NonNullable<InstallmentSeriesInput['frequency']>>('monthly')
+  const [postAllInstallments, setPostAllInstallments] = useState(false)
   // Optional split-with-group payload. `null` = leave splits as-is on
   // update, or no splits on create. The dedicated section component
   // owns its own UI state and surfaces a normalized payload here.
@@ -732,6 +844,18 @@ function TransactionForm({
   )
   const isCreating = !transaction
   const selectedAccount = accounts.find(a => a.id === accountId)
+  const collections = useContext(CollectionFilterContext)?.collections
+  const accountCollections = transaction && accountId
+    ? collections?.filter((collection) => collection.account_ids.includes(accountId)) ?? []
+    : []
+  const sourceAccountId = isSynced ? transaction?.account_id : null
+  // The account list excludes closed accounts, but their transactions retain the link.
+  const { data: historicalAccount, isFetching: fetchingSourceAccount } = useQuery({
+    queryKey: ['accounts', sourceAccountId],
+    queryFn: () => accountsApi.get(sourceAccountId ?? ''),
+    enabled: !!sourceAccountId && !selectedAccount,
+  })
+  const sourceAccount = selectedAccount ?? historicalAccount
   const isCreditCardSelected = selectedAccount?.type === 'credit_card'
   const showReportingDateOverride =
     isSynced && selectedAccount != null && !isCreditCardSelected
@@ -890,6 +1014,10 @@ function TransactionForm({
   const [excludeFromReports, setExcludeFromReports] = useState(
     seed?.exclude_from_pnl ?? false,
   )
+  // Follows the row until the person clicks it, and is sent only then: a rule
+  // saved from this dialog, or a refetch, may change the flag while it is open.
+  const [hideFromDashboardEdit, setHideFromDashboardEdit] = useState<boolean | null>(null)
+  const hideFromDashboard = hideFromDashboardEdit ?? seed?.hide_from_dashboard ?? false
   const [togglingIgnore, setTogglingIgnore] = useState(false)
   const [isFlagged, setIsFlagged] = useState(seed?.is_flagged ?? false)
   const [togglingFlag, setTogglingFlag] = useState(false)
@@ -1117,7 +1245,7 @@ function TransactionForm({
     staleTime: 5 * 60 * 1000,
     enabled: isCreating,
   })
-  const allowedExtensions = useMemo(() => attachmentSettings?.allowed_extensions ?? ['jpg', 'jpeg', 'png', 'webp', 'gif', 'heic', 'pdf', 'xml'], [attachmentSettings?.allowed_extensions])
+  const allowedExtensions = useMemo(() => attachmentSettings?.allowed_extensions ?? ['jpg', 'jpeg', 'png', 'webp', 'gif', 'heic', 'pdf', 'xml', 'csv'], [attachmentSettings?.allowed_extensions])
   const maxFileSize = (attachmentSettings?.max_file_size_mb ?? 10) * 1024 * 1024
   const maxAttachments = attachmentSettings?.max_attachments_per_transaction ?? 10
 
@@ -1336,7 +1464,10 @@ function TransactionForm({
           ? { payback: settle ? { group_id: settle.group_id, to_member_id: settle.to_member_id, payers: settle.payers } : { payers: [] } }
           : {}
         const pnlExclusionPayload = transaction
-          ? { exclude_from_pnl: excludeFromReports }
+          ? {
+              exclude_from_pnl: excludeFromReports,
+              ...(hideFromDashboardEdit !== null ? { hide_from_dashboard: hideFromDashboardEdit } : {}),
+            }
           : {}
         const goalAllocationsPayload = goalAllocationsDirty || allocationAmountChanged
           ? { goal_allocations: goalAllocations }
@@ -1377,7 +1508,7 @@ function TransactionForm({
               ...paybackPayload,
               ...categoryLinesPayload,
             } as TransactionEditPayload
-        const recurringData = isCreating && isRecurring
+        const recurringData = isCreating && isRecurring && recurringOn
           ? { frequency, end_date: endDate || undefined }
           : undefined
         const installmentData = isCreating && isInstallment && !isSynced && parsedAmount != null
@@ -1397,6 +1528,7 @@ function TransactionForm({
               installmentCount,
               installmentFrequency,
               status,
+              installmentsStatus: postAllInstallments && !selectedAccount?.connection_id ? 'posted' : 'pending',
             })
           : undefined
         onSave(txData, recurringData, installmentData, isCreating && pendingFiles.length > 0 ? pendingFiles : undefined, action)
@@ -1415,7 +1547,7 @@ function TransactionForm({
         ref={scrollRef}
         data-testid="transaction-form-scroll"
         style={{ '--scrollbar-w': `${scrollbarWidth}px` } as React.CSSProperties}
-        className="space-y-4 overflow-y-auto flex-1 min-h-0 pb-2 -me-6 pe-[max(0px,calc(1.5rem_-_var(--scrollbar-w)))] [scrollbar-width:thin]"
+        className="-me-4 min-h-0 flex-1 space-y-4 overflow-y-auto pb-2 pe-[max(0px,calc(1rem_-_var(--scrollbar-w)))] [scrollbar-width:thin] sm:-me-6 sm:pe-[max(0px,calc(1.5rem_-_var(--scrollbar-w)))]"
       >
       {error && (
         <div className="p-3 text-sm text-destructive bg-destructive/10 rounded-md">
@@ -1527,7 +1659,7 @@ function TransactionForm({
         <div className="flex items-center gap-2 p-3 text-sm bg-blue-50 dark:bg-blue-950 border border-blue-200 dark:border-blue-800 rounded-md">
           <span>{t('transactions.recurringInfo', {
             frequency: t(`recurring.${recurringMatch.frequency}`),
-            next: new Date(recurringMatch.next_occurrence + 'T00:00:00').toLocaleDateString(dateLocale),
+            next: new Date((recurringMatch.next_due_date ?? recurringMatch.next_occurrence) + 'T00:00:00').toLocaleDateString(dateLocale),
           })}</span>
         </div>
       )}
@@ -1546,6 +1678,54 @@ function TransactionForm({
             {t('transactions.recurringUnlinkAction')}
           </Button>
         </div>
+      )}
+      {(accountCollections.length > 0 || isSynced) && (
+        <dl className="space-y-2">
+          {accountCollections.length > 0 && (
+            <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
+              <dt className="text-xs text-muted-foreground">{t('collections.title')}</dt>
+              <dd className="flex min-w-0 max-w-full flex-wrap gap-1.5">
+                {accountCollections.map((collection) => (
+                  <Badge key={collection.id} variant="outline" className={originBadgeClass}>
+                    <span aria-hidden="true" className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: collection.color }} />
+                    <span className="min-w-0 wrap-anywhere">{collection.name}</span>
+                  </Badge>
+                ))}
+              </dd>
+            </div>
+          )}
+          {isSynced && (
+            <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
+              <dt className="text-xs text-muted-foreground">{t('transactions.account')}</dt>
+              <Badge asChild variant="outline" className={originBadgeClass}>
+                <dd>
+                  {sourceAccount ? (
+                    <>
+                      <AccountIcon
+                        account={{ type: sourceAccount.type ?? 'other', institution_logo_url: sourceAccount.institution_logo_url }}
+                        size="xs"
+                        className="size-4 rounded-md"
+                      />
+                      <span className="min-w-0 wrap-anywhere">
+                        <span>{getAccountLabel(sourceAccount)}</span>
+                        {sourceAccount.institution_name && sourceAccount.institution_name !== getAccountName(sourceAccount) && (
+                          <>
+                            <span aria-hidden="true" className="text-muted-foreground"> · </span>
+                            <span className="text-muted-foreground">{sourceAccount.institution_name}</span>
+                          </>
+                        )}
+                      </span>
+                    </>
+                  ) : (
+                    <span className="ms-1 text-muted-foreground">
+                      {t(fetchingSourceAccount ? 'common.loading' : 'accounts.notFound')}
+                    </span>
+                  )}
+                </dd>
+              </Badge>
+            </div>
+          )}
+        </dl>
       )}
       <div className="space-y-2">
         <Label htmlFor={`${id}-description`}>{t('transactions.description')}</Label>
@@ -1782,7 +1962,7 @@ function TransactionForm({
           </div>
         </div>
       )}
-      <div className="grid grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div className="space-y-2">
           <Label htmlFor={`${id}-type`}>{t('transactions.type')}</Label>
           <select
@@ -1801,13 +1981,13 @@ function TransactionForm({
           </select>
         </div>
         <div className="space-y-2">
-          <div className="flex items-center justify-between min-h-5">
+          <div className="flex min-h-5 flex-wrap items-center justify-between gap-x-2">
             <Label htmlFor={`${id}-category`} id={`${id}-category-label`}>{t('transactions.category')}</Label>
             {canSplitByCategory && !splitByCategory && (
               <button
                 type="button"
                 onClick={startCategorySplit}
-                className="text-xs text-primary hover:underline font-medium cursor-pointer"
+                className="min-h-8 text-xs font-medium text-primary hover:underline sm:min-h-0"
               >
                 {t('categoryLines.start')}
               </button>
@@ -1828,7 +2008,7 @@ function TransactionForm({
               currentCategory={seed?.category}
               allowNone={true}
               creatable
-              className="bg-card"
+              className="bg-card max-sm:min-h-10"
             />
           )}
         </div>
@@ -1862,66 +2042,68 @@ function TransactionForm({
           hideAmounts={hideAmounts}
         />
       )}
-      <div className={cn("grid gap-4", isSynced ? "grid-cols-1" : "grid-cols-2")}>
-        <div className="space-y-2">
-          <div className="flex items-center justify-between gap-2">
-            <Label htmlFor={`${id}-payee`} id={`${id}-payee-label`}>{t('payees.payee')}</Label>
-            {/* Creating and editing the record without leaving the form
-                (#1069): the payees page owns the full form, so it is the
-                same one, opened on this transaction's payee. */}
-            {canWrite && (
-              <div className="flex items-center gap-0.5">
-                {selectedPayee && (
+      <div className={cn("grid grid-cols-1 gap-4", !isSynced && showPayees && "sm:grid-cols-2")}>
+        {showPayees && (
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <Label htmlFor={`${id}-payee`} id={`${id}-payee-label`}>{t('payees.payee')}</Label>
+              {/* Creating and editing the record without leaving the form
+                  (#1069): the payees page owns the full form, so it is the
+                  same one, opened on this transaction's payee. */}
+              {canWrite && (
+                <div className="flex items-center gap-0.5">
+                  {selectedPayee && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="size-9 sm:size-7"
+                      aria-label={t('payees.edit')}
+                      title={t('payees.edit')}
+                      onClick={() => {
+                        setPayeeFormTarget(selectedPayee)
+                        setPayeeFormOpen(true)
+                      }}
+                    >
+                      <Pencil size={13} />
+                    </Button>
+                  )}
                   <Button
                     type="button"
                     variant="ghost"
                     size="icon"
-                    className="size-7"
-                    aria-label={t('payees.edit')}
-                    title={t('payees.edit')}
+                    className="size-9 sm:size-7"
+                    aria-label={t('payees.add')}
+                    title={t('payees.add')}
                     onClick={() => {
-                      setPayeeFormTarget(selectedPayee)
+                      setPayeeFormTarget(null)
                       setPayeeFormOpen(true)
                     }}
                   >
-                    <Pencil size={13} />
+                    <Plus size={13} />
                   </Button>
-                )}
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="size-7"
-                  aria-label={t('payees.add')}
-                  title={t('payees.add')}
-                  onClick={() => {
-                    setPayeeFormTarget(null)
-                    setPayeeFormOpen(true)
-                  }}
-                >
-                  <Plus size={13} />
-                </Button>
-              </div>
+                </div>
+              )}
+            </div>
+            <PayeeSelect
+              id={`${id}-payee`}
+              labelledBy={`${id}-payee-label`}
+              value={payeeId}
+              onChange={setPayeeId}
+              payees={selectablePayees}
+              creatable
+            />
+            {isSynced && transaction?.payee && (
+              <p className="text-xs text-muted-foreground">{t('payees.rawPayee')}: {transaction.payee}</p>
             )}
           </div>
-          <PayeeSelect
-            id={`${id}-payee`}
-            labelledBy={`${id}-payee-label`}
-            value={payeeId}
-            onChange={setPayeeId}
-            payees={selectablePayees}
-            creatable
-          />
-          {isSynced && transaction?.payee && (
-            <p className="text-xs text-muted-foreground">{t('payees.rawPayee')}: {transaction.payee}</p>
-          )}
-        </div>
+        )}
         {!isSynced && (
           <div className="space-y-2">
             <Label htmlFor={`${id}-account`}>{t('transactions.account')}</Label>
             <select
               id={`${id}-account`}
-              className="w-full border border-border rounded-md px-3 py-2 text-sm bg-card focus:outline-none focus-visible:ring-ring/30 focus-visible:ring-[2px]"
+              className="w-full rounded-md border border-border bg-card px-3 py-2 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/30 max-sm:min-h-10"
               value={accountId}
               onChange={(e) => {
                 setAccountId(e.target.value)
@@ -2061,6 +2243,26 @@ function TransactionForm({
         </label>
       )}
 
+      {transaction && (
+        <label htmlFor={`${id}-hide-from-dashboard`} className="flex cursor-pointer items-start gap-3 rounded-lg border border-border p-3">
+          <input
+            id={`${id}-hide-from-dashboard`}
+            type="checkbox"
+            className="mt-0.5 h-4 w-4 rounded border-border accent-primary"
+            checked={hideFromDashboard}
+            onChange={(event) => setHideFromDashboardEdit(event.target.checked)}
+          />
+          <span>
+            <span className="block text-sm font-medium">
+              {t('transactions.hideFromDashboard')}
+            </span>
+            <span className="block text-xs text-muted-foreground">
+              {t('transactions.hideFromDashboardHint')}
+            </span>
+          </span>
+        </label>
+      )}
+
       {/* Manual bill-cycle override (issue #92). CC accounts only. Empty
           input = use auto bucketing (Pluggy bill_id when available, cycle
           math otherwise). Setting the date forces this tx into the bill
@@ -2099,7 +2301,8 @@ function TransactionForm({
           group debt; splitting it would create circular accounting
           (the share would settle a debt that this debit is already
           settling). Hide the section entirely in that case. */}
-      {transaction?.source !== 'settlement' && !splitByCategory && (
+      {/* The split reads and saves groups, so it needs that module. */}
+      {transaction?.source !== 'settlement' && !splitByCategory && hasModule('split_groups') && (
         <TransactionSplitsSection
           amount={parseAmountInput(amount, displayLocale) ?? 0}
           currency={currency}
@@ -2114,6 +2317,23 @@ function TransactionForm({
 
       {!isCreating && !splitByCategory && !transaction?.has_category_lines && transaction?.type === 'debit' && transaction.status === 'posted' && !transaction.is_ignored && !transaction.transfer_pair_id && !transaction.category?.is_ignored && Number(transaction.amount) > 0 && accounts.find(a => a.id === transaction.account_id)?.type !== 'loan' && accounts.some(a => a.type === 'loan' && Boolean(transaction.currency) && a.currency === transaction.currency) && (
         <MortgagePaymentEditor transaction={transaction} accounts={accounts} />
+      )}
+
+      {/* Rows reports already leave out, or net another way (settlements,
+          splits among people), cannot be linked. Nor can a transfer, which
+          the section says itself. */}
+      {!isCreating && transaction && !transaction.is_shared
+        && !transaction.is_ignored && !transaction.exclude_from_pnl
+        && transaction.source !== 'settlement' && transaction.source !== 'opening_balance'
+        && !splits?.splits.length && (
+        <TransactionReimbursementsSection transaction={transaction} accounts={accounts} hideAmounts={hideAmounts} />
+      )}
+
+      {/* A payout comes in as a credit the server would accept (#2457);
+          existing links stay visible so they can be edited or removed. */}
+      {!isCreating && transaction && hasModule('assets')
+        && (canLinkAsPayout(transaction) || (transaction.asset_links?.length ?? 0) > 0) && (
+        <TransactionAssetIncomeSection transaction={transaction} />
       )}
 
       {!isCreating && transaction ? (
@@ -2146,22 +2366,24 @@ function TransactionForm({
       {isCreating && !isSynced && (
         <div className="space-y-3 border rounded-md p-3">
           <div className="flex items-center gap-6">
-            <label htmlFor={`${id}-recurring`} className="flex items-center gap-2 cursor-pointer">
-              <input
-                id={`${id}-recurring`}
-                type="checkbox"
-                checked={isRecurring}
-                onChange={(e) => {
-                  setIsRecurring(e.target.checked)
-                  if (e.target.checked && isInstallment) {
-                    setIsInstallment(false)
-                    resetGoalAllocations({ isInstallment: false })
-                  }
-                }}
-                className="rounded border-gray-300"
-              />
-              <span className="text-sm font-medium">{t('transactions.makeRecurring')}</span>
-            </label>
+            {recurringOn && (
+              <label htmlFor={`${id}-recurring`} className="flex items-center gap-2 cursor-pointer">
+                <input
+                  id={`${id}-recurring`}
+                  type="checkbox"
+                  checked={isRecurring}
+                  onChange={(e) => {
+                    setIsRecurring(e.target.checked)
+                    if (e.target.checked && isInstallment) {
+                      setIsInstallment(false)
+                      resetGoalAllocations({ isInstallment: false })
+                    }
+                  }}
+                  className="rounded border-gray-300"
+                />
+                <span className="text-sm font-medium">{t('transactions.makeRecurring')}</span>
+              </label>
+            )}
             <label htmlFor={`${id}-installment`} className="flex items-center gap-2 cursor-pointer">
               <input
                 id={`${id}-installment`}
@@ -2177,7 +2399,7 @@ function TransactionForm({
               <span className="text-sm font-medium">{t('transactions.makeInstallment')}</span>
             </label>
           </div>
-          {isRecurring && (
+          {isRecurring && recurringOn && (
             <div className="grid grid-cols-2 gap-4 pt-1">
               <div className="space-y-2">
                 <Label htmlFor={`${id}-frequency`}>{t('recurring.frequency')}</Label>
@@ -2192,7 +2414,10 @@ function TransactionForm({
                   <option value="semiannual">{t('recurring.semiannual')}</option>
                   <option value="weekly">{t('recurring.weekly')}</option>
                   <option value="biweekly">{t('recurring.biweekly')}</option>
+                  <option value="fourweekly">{t('recurring.fourweekly')}</option>
                   <option value="yearly">{t('recurring.yearly')}</option>
+                  <option value="biennial">{t('recurring.biennial')}</option>
+                  <option value="triennial">{t('recurring.triennial')}</option>
                 </select>
               </div>
               <div className="space-y-2">
@@ -2216,7 +2441,7 @@ function TransactionForm({
                   id={`${id}-installment-frequency`}
                   className="w-full border border-border rounded-md px-3 py-2 text-sm bg-card focus:outline-none focus-visible:ring-ring/30 focus-visible:ring-[2px]"
                   value={installmentFrequency}
-                  onChange={(e) => setInstallmentFrequency(e.target.value as RecurringTransaction['frequency'])}
+                  onChange={(e) => setInstallmentFrequency(e.target.value as NonNullable<InstallmentSeriesInput['frequency']>)}
                 >
                   <option value="monthly">{t('recurring.monthly')}</option>
                   <option value="quarterly">{t('recurring.quarterly')}</option>
@@ -2238,6 +2463,21 @@ function TransactionForm({
                   onChange={(e) => setInstallmentCount(e.target.value)}
                 />
               </div>
+              {!selectedAccount?.connection_id && (
+                <label htmlFor={`${id}-installment-post-all`} className="col-span-2 flex items-start gap-2 cursor-pointer">
+                  <input
+                    id={`${id}-installment-post-all`}
+                    type="checkbox"
+                    checked={postAllInstallments}
+                    onChange={(e) => setPostAllInstallments(e.target.checked)}
+                    className="mt-0.5 rounded border-gray-300"
+                  />
+                  <span className="text-sm">
+                    {t('transactions.installmentPostAll')}
+                    <span className="block text-xs text-muted-foreground">{t('transactions.installmentPostAllHint')}</span>
+                  </span>
+                </label>
+              )}
             </div>
           )}
         </div>
@@ -2279,6 +2519,16 @@ function TransactionForm({
               >
                 <CircleCheck className={isPaid ? 'text-emerald-600 dark:text-emerald-400' : undefined} />
               </FooterIconAction>
+              {onMarkUnread && (
+                <FooterIconAction
+                  label={t('transactions.markUnread')}
+                  active={false}
+                  onClick={onMarkUnread}
+                  disabled={loading || markUnreadDisabled}
+                >
+                  <Mail />
+                </FooterIconAction>
+              )}
             </>
           )}
           {transaction && onCreateRule && (
@@ -2404,9 +2654,11 @@ function TransactionForm({
           open={true}
           onClose={() => setExtendRuleTarget(null)}
           rule={extendRuleDialogProps.rule}
+          existingRules={rulesList}
           categories={categories}
           categoryGroups={categoryGroups}
           currentCategories={displayCategories}
+          currentCategoryGroups={displayCategoryGroups}
           accounts={sortedAccounts}
           payees={payeesList ?? []}
           onSave={(data) => updateRuleMutation.mutate(data)}
@@ -2450,6 +2702,7 @@ function MortgagePaymentEditor({
     [accounts, transaction.currency],
   )
   const account = accounts.find(item => item.id === transaction.account_id)
+  const hasModule = useHasModule()
   const { data } = useQuery({
     queryKey: ['mortgage-payment', transaction.id],
     queryFn: () => mortgagePaymentsApi.get(transaction.id),
@@ -2463,7 +2716,7 @@ function MortgagePaymentEditor({
   const { data: propertyAssets } = useQuery({
     queryKey: ['assets'],
     queryFn: () => assetsApi.list(),
-    enabled: loans.some(loan => Boolean(loan.secured_asset_id)),
+    enabled: hasModule('assets') && loans.some(loan => Boolean(loan.secured_asset_id)),
   })
   const refreshMortgageData = async () => {
     invalidateFinancialQueries(queryClient)

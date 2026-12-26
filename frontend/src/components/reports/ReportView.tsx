@@ -10,8 +10,6 @@ import {
   ComposedChart,
   Legend,
   Line,
-  Pie,
-  PieChart,
   ReferenceLine,
   ResponsiveContainer,
   Sankey,
@@ -24,9 +22,10 @@ import {
 } from 'recharts'
 
 import { Button } from '@/components/ui/button'
+import { Hint } from '@/components/ui/tooltip'
 import { useDateLocale, useDisplayLocale } from '@/hooks/use-display-locale'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
-import { formatCompactCurrency, formatCurrency, ltrAmount } from '@/lib/format'
+import { formatCompactCurrency, formatCurrency, formatPercent, ltrAmount } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import type { ReportView as View, ReportViewBlock, ReportViewFormat, ReportViewWidth } from '@/types'
 
@@ -81,17 +80,19 @@ function useFormatter(currency: string) {
     const n = typeof v === 'number' ? v : Number(v)
     if (!Number.isFinite(n)) return String(v)
     if (format === 'currency') return mask(ltrAmount(formatCurrency(n, currency, locale)))
-    if (format === 'percent') return `${new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(n)}%`
+    if (format === 'percent') return mask(`${new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(n)}%`)
     return mask(new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(n))
   }
   const compact = (n: number, format: ReportViewFormat = 'number'): string => {
     if (format === 'currency') return mask(formatCompactCurrency(n, currency, locale))
-    if (format === 'percent') return `${n}%`
+    if (format === 'percent') return mask(`${n}%`)
     return mask(new Intl.NumberFormat(locale, { notation: 'compact', maximumFractionDigits: 1 }).format(n))
   }
   const xLabel = (v: string | number, format?: 'text' | 'date' | 'month' | 'number'): string =>
     format === 'month' || format === 'date' ? value(v, 'date') : String(v)
-  return { value, compact, xLabel }
+  // A part's share of a whole, in the reader's format ("12,5%" in pt-BR).
+  const share = (n: number): string => formatPercent(n, locale, { digits: 1 })
+  return { value, compact, xLabel, share }
 }
 
 function Card({ title, children }: { title?: string | null; children: React.ReactNode }) {
@@ -222,20 +223,11 @@ function ChartView({ block, f }: { block: Block<'chart'>; f: Formatter }) {
   const format = block.format ?? 'currency'
   if (block.x.length === 0) return <Empty />
   let chart: React.ReactElement
-  if (block.chart === 'pie' || block.chart === 'donut') {
-    const slices = block.x.map((x, i) => ({ name: f.xLabel(x, block.x_format), value: block.series[0].values[i] ?? 0 }))
-    chart = (
-      <PieChart>
-        <Pie data={slices} dataKey="value" nameKey="name" innerRadius={block.chart === 'donut' ? '55%' : 0} outerRadius="85%" paddingAngle={1}>
-          {slices.map((slice, i) => (
-            <Cell key={`${slice.name}-${i}`} fill={block.colors?.[i] ?? PALETTE[i % PALETTE.length]} stroke="var(--card)" />
-          ))}
-        </Pie>
-        <Tooltip contentStyle={tooltipStyle} formatter={(v) => f.value(Number(v), format)} />
-        <Legend wrapperStyle={{ fontSize: 12 }} />
-      </PieChart>
-    )
-  } else if (block.chart === 'horizontal_bar') {
+  // A pie or a donut is drawn as ranked bars (#2403): lengths on one baseline
+  // compare better than angles, and every share is written out. Both stay valid
+  // in the contract so no plugin breaks (ADR 0087).
+  if (block.chart === 'pie' || block.chart === 'donut') return <ShareBars block={block} f={f} format={format} />
+  if (block.chart === 'horizontal_bar') {
     const rows = block.x.map((x, i) => {
       const row: Record<string, string | number | null> = { x: f.xLabel(x, block.x_format) }
       block.series.forEach((series, s) => { row[`s${s}`] = series.values[i] ?? null })
@@ -283,6 +275,45 @@ function ChartView({ block, f }: { block: Block<'chart'>; f: Formatter }) {
     <div className="h-72" role="img" aria-label={block.title ?? block.series.map((s) => s.name).join(', ')}>
       <ResponsiveContainer width="100%" height="100%">{chart}</ResponsiveContainer>
     </div>
+  )
+}
+
+/**
+ * The parts of a total, largest first: each with its share and value written
+ * out, and a bar as long as its share. Parts at zero or below take no share of
+ * a whole and are left out, as a pie left them out.
+ */
+function ShareBars({ block, f, format }: { block: Block<'chart'>; f: Formatter; format: ReportViewFormat }) {
+  const parts = block.x
+    .map((x, i) => ({
+      name: f.xLabel(x, block.x_format),
+      value: block.series[0].values[i] ?? 0,
+      color: block.colors?.[i] ?? PALETTE[i % PALETTE.length],
+    }))
+    .filter((part) => part.value > 0)
+    .sort((a, b) => b.value - a.value)
+  const total = parts.reduce((sum, part) => sum + part.value, 0)
+  if (total <= 0) return <Empty />
+  return (
+    <ul className="flex flex-col gap-3" aria-label={block.title ?? block.series[0].name}>
+      {parts.map((part, i) => {
+        const share = (part.value / total) * 100
+        return (
+          <li key={`${part.name}-${i}`}>
+            <div className="flex items-baseline gap-2">
+              <span className="min-w-0 flex-1 truncate text-sm">{part.name}</span>
+              <span className="shrink-0 text-[11px] font-semibold tabular-nums text-muted-foreground">{f.share(share)}</span>
+              <span className="shrink-0 text-sm font-semibold tabular-nums">{f.value(part.value, format)}</span>
+            </div>
+            <div aria-hidden className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted">
+              {/* The exact share, and 2px at least so a sliver stays visible: a floor
+                  in percent drew 0.9% and 0.1% as the same bar. */}
+              <div className="h-full min-w-0.5 rounded-full" style={{ width: `${share}%`, backgroundColor: part.color }} />
+            </div>
+          </li>
+        )
+      })}
+    </ul>
   )
 }
 
@@ -565,14 +596,18 @@ function Table({ block, f }: { block: Block<'table'>; f: Formatter }) {
       {pages > 1 && (
         <div className="mt-3 flex items-center justify-end gap-2 text-xs text-muted-foreground">
           <span>{t('reports.pluginReport.page', { page: current + 1, pages })}</span>
-          <Button variant="ghost" size="sm" className="h-7 w-7 p-0" disabled={current === 0} onClick={() => setPage(current - 1)}
-            aria-label={t('reports.pluginReport.previousPage')}>
-            <ChevronLeft size={14} />
-          </Button>
-          <Button variant="ghost" size="sm" className="h-7 w-7 p-0" disabled={current >= pages - 1} onClick={() => setPage(current + 1)}
-            aria-label={t('reports.pluginReport.nextPage')}>
-            <ChevronRight size={14} />
-          </Button>
+          <Hint label={t('reports.pluginReport.previousPage')}>
+            <Button variant="ghost" size="sm" className="h-7 w-7 p-0" disabled={current === 0} onClick={() => setPage(current - 1)}
+              aria-label={t('reports.pluginReport.previousPage')}>
+              <ChevronLeft size={14} />
+            </Button>
+          </Hint>
+          <Hint label={t('reports.pluginReport.nextPage')}>
+            <Button variant="ghost" size="sm" className="h-7 w-7 p-0" disabled={current >= pages - 1} onClick={() => setPage(current + 1)}
+              aria-label={t('reports.pluginReport.nextPage')}>
+              <ChevronRight size={14} />
+            </Button>
+          </Hint>
         </div>
       )}
     </div>

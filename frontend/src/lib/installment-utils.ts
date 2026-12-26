@@ -1,4 +1,11 @@
+import { formatAmountInput, parseAmountInput, toCents } from '@/lib/format'
 import type { DeductionKind, InstallmentInput, Invoice } from '@/types'
+
+/** Reads an amount typed in a form's notation; null when it can't be read. */
+type Read = (value: string) => number | null
+
+/** Plain decimals, as the API writes them. */
+const readPlain: Read = (value) => parseAmountInput(value, 'en-US')
 
 /**
  * Pure helpers for installments and deductions. The server owns every
@@ -19,24 +26,47 @@ export function addMonths(iso: string, months: number): string {
 }
 
 /** A schedule of `count` equal installments a month apart from `first`.
- *  Cents that do not divide land on the last one, so the sum is exact. */
-export function splitEvenly(total: number, count: number, first: string): InstallmentInput[] {
+ *  Cents that do not divide land on the last one, so the sum is exact.
+ *  The amounts are written in `locale`, the notation the form reads them
+ *  back in: "1500,00" in pt-BR, where "1500.00" reads as 150000. */
+export function splitEvenly(total: number, count: number, first: string, locale = 'en-US'): InstallmentInput[] {
   const n = Math.max(2, Math.floor(count))
   const cents = Math.round(total * 100)
   const base = Math.floor(cents / n)
   const rows: InstallmentInput[] = []
   for (let i = 0; i < n; i += 1) {
     const amount = i === n - 1 ? cents - base * (n - 1) : base
-    rows.push({ due_date: addMonths(first, i), amount: (amount / 100).toFixed(2), label: null })
+    rows.push({ due_date: addMonths(first, i), amount: formatAmountInput(amount / 100, locale, 2, 2), label: null })
   }
   return rows
 }
 
-export function installmentsTotal(rows: InstallmentInput[]): number {
-  return rows.reduce((sum, row) => {
-    const n = Number(row.amount)
-    return sum + (Number.isFinite(n) ? n : 0)
-  }, 0)
+/** One installment's amount to the cent, as the server stores it; null
+ *  while it can't be read. */
+function installmentCents(row: InstallmentInput, read: Read): number | null {
+  const typed = read(row.amount)
+  return typed === null ? null : toCents(typed)
+}
+
+/** What the schedule adds up to, an amount still half-typed counting for
+ *  nothing. Rounded per row like the payload, so the check and what is
+ *  sent agree. */
+export function installmentsTotal(rows: InstallmentInput[], read: Read = readPlain): number {
+  const cents = rows.reduce((sum, row) => sum + Math.round((installmentCents(row, read) ?? 0) * 100), 0)
+  return cents / 100
+}
+
+/** The schedule as the API reads it: each amount ("12,50" in pt-BR) as a
+ *  plain decimal. Sending the text was a 422. Null while any amount can't
+ *  be read, so the form waits for it to be fixed instead of sending it. */
+export function installmentsPayload(rows: InstallmentInput[], read: Read): InstallmentInput[] | null {
+  const out: InstallmentInput[] = []
+  for (const row of rows) {
+    const cents = installmentCents(row, read)
+    if (cents === null) return null
+    out.push({ ...row, amount: cents.toFixed(2) })
+  }
+  return out
 }
 
 export const DEDUCTION_KINDS: DeductionKind[] = ['withholding_tax', 'gateway_fee', 'fx_difference', 'other']

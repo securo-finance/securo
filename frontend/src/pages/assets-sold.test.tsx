@@ -15,6 +15,7 @@ const api = vi.hoisted(() => ({
 vi.mock('@/lib/api', () => api)
 vi.mock('@/hooks/use-display-locale', () => ({
   useDisplayLocale: () => 'en-US',
+  useDisplayLocaleSettled: () => true,
   useDateLocale: () => 'en-US',
 }))
 vi.mock('@/hooks/use-privacy-mode', () => ({
@@ -38,7 +39,7 @@ function sold(id: string, name: string, over: Partial<Asset> = {}): Asset {
   return {
     id, user_id: 'user-1', name, type: 'stock', currency: 'USD',
     units: null, valuation_method: 'market_price', purchase_date: '2024-01-10', purchase_price: null,
-    sell_date: '2025-03-20', sell_price: null, growth_type: null, growth_rate: null,
+    sell_date: '2025-03-20', sell_price: null, is_sold: true, growth_type: null, growth_rate: null,
     growth_frequency: null, growth_start_date: null, is_archived: false, position: 0,
     current_value: null, current_value_primary: null, gain_loss: null, gain_loss_primary: null,
     value_count: 0, source: 'manual', connection_id: null, isin: null, maturity_date: null,
@@ -85,11 +86,13 @@ describe('Sold holdings on the Assets page', () => {
     await user.click(await screen.findByRole('button', { name: new RegExp(t('assets.soldAssets')) }))
 
     expect(await screen.findByText(t('assets.colAvgSellPrice'))).toBeVisible()
+    // Within the table: "Result" also names the section's total, above it.
+    const table = screen.getByRole('table', { name: t('assets.soldAssets') })
     for (const key of ['colDates', 'colAvgBuyPrice', 'colInvested', 'colProceeds', 'colResult']) {
-      expect(screen.getByText(t(`assets.${key}`))).toBeVisible()
+      expect(within(table).getByText(t(`assets.${key}`))).toBeVisible()
     }
     const row = screen.getByText('Acme Corp').closest('.grid') as HTMLElement
-    for (const text of ['$10.00', '$12.50', '$1,000.00', '$1,250.00', '+$250.00', '+25.0%']) {
+    for (const text of ['$10.00', '$12.50', '$1,000.00', '$1,250.00', '+$250.00', '+25.00%']) {
       expect(within(row).getByText(text)).toBeVisible()
     }
     expect(localStorage.getItem('securo:assets:showSold')).toBe('1')

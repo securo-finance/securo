@@ -61,7 +61,13 @@ async def delete_group(
     ctx: WorkspaceContext = Depends(current_writable_workspace),
     session: AsyncSession = Depends(get_async_session),
 ):
-    deleted = await category_group_service.delete_group(session, group_id, ctx.workspace.id)
+    try:
+        deleted = await category_group_service.delete_group(session, group_id, ctx.workspace.id)
+    except category_group_service.CategoryGroupInUseError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
     if not deleted:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

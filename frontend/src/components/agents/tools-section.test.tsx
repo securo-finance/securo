@@ -46,6 +46,17 @@ describe('ToolsSection', () => {
     ])
   })
 
+  it('says which servers did not answer, and links to where they are managed', async () => {
+    tools.mockResolvedValue({
+      servers: [{ name: 'securo' }, { name: 'firecrawl' }],
+      tools: [handle('list_accounts', true)],
+      unreachable: ['firecrawl'],
+    })
+    renderWithProviders(<ToolsSection agentId="a1" />)
+    expect(await screen.findByTestId('tools-unreachable')).toHaveTextContent('firecrawl')
+    expect(screen.getByRole('link', { name: 'Manage MCP servers' })).toHaveAttribute('href', '/agents/connections#mcp-servers')
+  })
+
   it('hides the count when no tools were discovered', async () => {
     tools.mockResolvedValue({ servers: [], tools: [] })
     renderWithProviders(<ToolsSection agentId="a1" />)

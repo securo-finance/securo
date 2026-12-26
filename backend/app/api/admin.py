@@ -21,6 +21,7 @@ from app.core.app_clock import (
     timezone_names,
 )
 from app.models.user import User
+from app.models.workspace import Workspace
 from app.schemas.admin import (
     AdminAccessLogList,
     AdminAccessLogRead,
@@ -28,17 +29,22 @@ from app.schemas.admin import (
     AdminUserList,
     AdminUserRead,
     AdminUserUpdate,
+    AdminWorkspaceList,
+    AdminWorkspaceRead,
+    AdminWorkspaceStatusUpdate,
     AppSettingRead,
     AppSettingUpdate,
     EmailStateRead,
     InstanceModeRead,
     ProviderSettingRead,
     TimezoneSettingRead,
+    WorkspaceProviderCredentialRead,
     clean_reason,
 )
 from app.services import admin_service
 from app.services import email_service
 from app.services import provider_settings
+from app.services import workspace_status_service
 from app.services.user_removal_service import SoleOwnerError
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
@@ -176,6 +182,47 @@ async def delete_user(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
 
 
+def _workspace_read(workspace: Workspace, people: workspace_status_service.People) -> AdminWorkspaceRead:
+    item = AdminWorkspaceRead.model_validate(workspace)
+    item.owners = people.owners
+    item.manager = people.manager
+    return item
+
+
+@router.get("/workspaces", response_model=AdminWorkspaceList)
+async def list_workspaces(
+    search: str = Query(None),
+    page: int = Query(1, ge=1),
+    limit: int = Query(50, ge=1, le=100),
+    session: AsyncSession = Depends(get_async_session),
+    _user: User = Depends(current_superuser),
+):
+    rows, total = await workspace_status_service.list_workspaces(session, search, page, limit)
+    return AdminWorkspaceList(items=[_workspace_read(w, p) for w, p in rows], total=total)
+
+
+@router.patch("/workspaces/{workspace_id}/status", response_model=AdminWorkspaceRead)
+async def update_workspace_status(
+    workspace_id: uuid.UUID,
+    data: AdminWorkspaceStatusUpdate,
+    request: Request,
+    session: AsyncSession = Depends(get_async_session),
+    current_user: User = Depends(current_superuser),
+):
+    """Suspend or reactivate a workspace, recording who did it and why (ADR 0042)."""
+    updated = await workspace_status_service.set_status(
+        session,
+        workspace_id,
+        data.status,
+        actor_id=current_user.id,
+        reason=data.reason,
+        ip=client_ip(request),
+    )
+    if updated is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
+    return _workspace_read(*updated)
+
+
 @router.get("/access-log", response_model=AdminAccessLogList)
 async def access_log(
     user_id: uuid.UUID | None = Query(None, description="Only this account"),
@@ -204,6 +251,11 @@ async def get_setting(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Setting not found")
     setting = await admin_service.get_app_setting(session, key)
     if not setting:
+        # A configurable setting nobody saved yet is not missing: it is on its
+        # default. Answering 404 here made opening the settings page look like
+        # admin path probing to tools such as CrowdSec (#2414).
+        if key in ALLOWED_SETTINGS:
+            return AppSettingRead(key=key, value=None)
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Setting not found")
     return AppSettingRead.model_validate(setting)
 
@@ -230,11 +282,78 @@ async def update_provider_settings(
         if not isinstance(body, dict) or set(body) != {"values"} or not isinstance(body["values"], dict):
             raise ValueError("Invalid provider settings")
         return await provider_settings.update_provider(session, provider, body["values"])
+    except provider_settings.ProviderAccountChangeError:
+        raise HTTPException(status_code=409, detail="provider_account_change") from None
     except provider_settings.SecretStorageUnavailable as exc:
         # Fixed server-side text, never the submitted values.
         raise HTTPException(status_code=409, detail=str(exc)) from None
     except ValueError:
         raise HTTPException(status_code=400, detail="Invalid provider settings") from None
+
+
+@router.get(
+    "/provider-settings/{provider}/workspaces",
+    response_model=list[WorkspaceProviderCredentialRead],
+)
+async def get_workspace_provider_credentials(
+    provider: str,
+    session: AsyncSession = Depends(get_async_session),
+    _user: User = Depends(current_superuser),
+):
+    try:
+        return await provider_settings.workspace_provider_status(session, provider)
+    except LookupError:
+        raise HTTPException(status_code=404, detail="Provider not found") from None
+
+
+@router.put(
+    "/provider-settings/{provider}/workspaces/{workspace_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def set_workspace_provider_credentials(
+    provider: str,
+    workspace_id: uuid.UUID,
+    request: Request,
+    session: AsyncSession = Depends(get_async_session),
+    _user: User = Depends(current_superuser),
+):
+    _refuse_managed_write(provider)
+    # Parse explicitly so schema validation errors cannot echo submitted secrets.
+    try:
+        body = await request.json()
+        if not isinstance(body, dict) or set(body) != {"values"} or not isinstance(body["values"], dict):
+            raise ValueError("Invalid provider settings")
+        await provider_settings.set_workspace_credentials(
+            session, provider, workspace_id, body["values"]
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from None
+    except provider_settings.ProviderAccountChangeError:
+        raise HTTPException(status_code=409, detail="provider_account_change") from None
+    except provider_settings.SecretStorageUnavailable as exc:
+        # Fixed server-side text, never the submitted values.
+        raise HTTPException(status_code=409, detail=str(exc)) from None
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid provider settings") from None
+
+
+@router.delete(
+    "/provider-settings/{provider}/workspaces/{workspace_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def remove_workspace_provider_credentials(
+    provider: str,
+    workspace_id: uuid.UUID,
+    session: AsyncSession = Depends(get_async_session),
+    _user: User = Depends(current_superuser),
+):
+    _refuse_managed_write(provider)
+    try:
+        await provider_settings.remove_workspace_credentials(session, provider, workspace_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from None
+    except provider_settings.ProviderAccountChangeError:
+        raise HTTPException(status_code=409, detail="provider_account_change") from None
 
 
 @router.patch("/settings/{key}", response_model=AppSettingRead)
@@ -302,11 +421,13 @@ async def _email_state(session: AsyncSession) -> EmailStateRead:
     """The state both endpoints answer with, read after any change."""
     settings = get_settings()
     saved = await admin_service.get_email_templates(session)
+    saved_first_access = await admin_service.get_first_access_templates(session)
     return EmailStateRead(
         enabled=settings.email_enabled,
         provider=settings.email_provider,
         sender=settings.email_from or settings.smtp_username,
         templates=email_service.effective_templates(saved),
+        first_access_templates=email_service.effective_first_access_templates(saved_first_access),
     )
 
 
@@ -326,7 +447,8 @@ async def update_email_state(
     session: AsyncSession = Depends(get_async_session),
     current_user: User = Depends(current_superuser),
 ):
-    """Replace the recovery templates, or clear them back to the built-in text.
+    """Replace the recovery and first-access templates, or clear them back to
+    the built-in text.
 
     The body is read here instead of through a model so a broken template
     answers 400 with what is wrong, rather than a schema error nobody can act
@@ -345,20 +467,31 @@ async def update_email_state(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="The body must be a JSON object",
         )
-    # The field is required, even when empty: {} is a body that forgot it, and
-    # clearing is explicit ({"templates": {}}), so an empty object must not
-    # wipe the templates in use by accident.
-    if not isinstance(body, dict) or "templates" not in body or set(body) - {"templates"}:
+    # Both fields are required, even when empty: a body that forgot one must
+    # not wipe the templates in use by accident, and clearing is explicit
+    # ({"templates": {}, "first_access_templates": {}}).
+    fields = {"templates", "first_access_templates"}
+    if not isinstance(body, dict) or set(body) != fields:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="The body takes one field, templates, keyed by language",
+            detail="The body takes two fields, templates and first_access_templates, "
+            "each keyed by language",
         )
     try:
         templates = email_service.validate_templates(body["templates"])
     except email_service.TemplateError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    try:
+        first_access_templates = email_service.validate_first_access_templates(
+            body["first_access_templates"]
+        )
+    except email_service.TemplateError as exc:
+        # Said apart, since both sets read "The en body ..." alike.
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=f"First-access email: {exc}"
+        )
     await admin_service.update_email_templates(
-        session, templates, current_user.id, ip=client_ip(request)
+        session, templates, first_access_templates, current_user.id, ip=client_ip(request)
     )
     return await _email_state(session)
 

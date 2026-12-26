@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { useAutoUpdateCheck } from '@/hooks/use-auto-update-check'
+import { useFeatureFlags } from '@/hooks/use-feature-flags'
 
 const LATEST_RELEASE_URL =
   'https://api.github.com/repos/securo-finance/securo/releases/latest'
@@ -26,10 +27,13 @@ async function fetchLatestRelease(): Promise<LatestRelease | null> {
 
 export function useLatestRelease() {
   const { enabled } = useAutoUpdateCheck()
+  // A hosted instance is updated by its operator: its customers never ask
+  // GitHub for releases. Wait for the flags so the first render can't.
+  const { isKnown, isError, managedInstance } = useFeatureFlags()
   return useQuery<LatestRelease | null>({
     queryKey: ['latest-release', 'securo-finance/securo'],
     queryFn: fetchLatestRelease,
-    enabled,
+    enabled: enabled && (isKnown || isError) && !managedInstance,
     staleTime: SIX_HOURS,
     gcTime: SIX_HOURS,
     retry: 1,

@@ -31,6 +31,10 @@ const api = vi.hoisted(() => ({
   },
 }))
 
+vi.mock('@/contexts/auth-context', () => ({
+  useAuth: () => ({ user: { id: 'user-1' } }),
+}))
+
 vi.mock('@/lib/api', () => ({
   categories: api.categories,
   categoryGroups: api.categoryGroups,

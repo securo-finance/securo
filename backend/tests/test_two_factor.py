@@ -45,7 +45,7 @@ def _override_redis_with_store(_mock_redis):
 
     with patch("app.core.redis.get_redis", _fake), \
          patch("app.core.rate_limit.get_redis", _fake), \
-         patch("app.api.custom_auth.get_redis", _fake), \
+         patch("app.services.session_service.get_redis", _fake), \
          patch("app.api.two_factor.get_redis", _fake):
         yield mock
 
@@ -288,7 +288,7 @@ async def test_verify_2fa_with_valid_token(client: AsyncClient, test_user_with_2
 
     with patch("app.api.two_factor.get_redis", _fake), \
          patch("app.core.rate_limit.get_redis", _fake), \
-         patch("app.api.custom_auth.get_redis", _fake):
+         patch("app.services.session_service.get_redis", _fake):
         totp = pyotp.TOTP(test_user_with_2fa.totp_secret)
         resp = await client.post(
             "/api/auth/2fa/verify",

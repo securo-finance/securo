@@ -1373,11 +1373,16 @@ async def get_invoice_by_share_token(session: AsyncSession, token: str) -> Optio
     if not token:
         return None
     result = await session.execute(
-        _base_query().where(
+        _base_query()
+        .join(Workspace, Workspace.id == Invoice.workspace_id)
+        .where(
             Invoice.share_token == token,
             # A voided document must stop being reachable: it was
             # cancelled, and a link that keeps serving it says otherwise.
             Invoice.status.in_(("open", "uncollectible")),
+            # An archived workspace is soft-deleted across every authenticated
+            # endpoint, so its previously shared links stop resolving too.
+            Workspace.is_archived.is_(False),
         )
     )
     return result.unique().scalar_one_or_none()

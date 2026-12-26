@@ -56,6 +56,7 @@ vi.mock('@/contexts/workspace-context', () => ({
   // so it has to be a real one, not just the hook.
   WorkspaceContext: createContext<{ canWrite: boolean } | undefined>({ canWrite: true }),
   useWorkspace: () => ({ canWrite: true }),
+  useHasModule: () => () => true,
 }))
 
 vi.mock('@/contexts/collection-filter-context', () => ({
@@ -68,6 +69,7 @@ vi.mock('@/hooks/use-privacy-mode', () => ({
 
 vi.mock('@/hooks/use-display-locale', () => ({
   useDisplayLocale: () => 'en',
+  useDisplayLocaleSettled: () => true,
   useDateLocale: () => 'en-US',
 }))
 
