@@ -4,7 +4,7 @@
  * notification's link) showing only those.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { screen, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 
 import RecurringPage from '@/pages/recurring'
 import { localDateString } from '@/lib/date-utils'
@@ -17,6 +17,7 @@ const api = vi.hoisted(() => ({
   categoryGroups: { list: vi.fn() },
   accounts: { list: vi.fn() },
   currencies: { list: vi.fn() },
+  payees: { list: vi.fn().mockResolvedValue([]) },
   recurring: {
     list: vi.fn(),
     create: vi.fn(),
@@ -64,6 +65,8 @@ const rent: RecurringTransaction = {
   holiday_calendar: null,
   grace_days: 0,
   match_keywords: null,
+  payee_id: null,
+  follow_last_amount: false,
   amount_tolerance_percent: 0,
   start_date: '2026-01-01',
   end_date: null,
@@ -207,6 +210,22 @@ describe('Duplicating a recurring record', () => {
     })
   })
 
+  it('keeps the expected payee and amount following', async () => {
+    api.recurring.list.mockResolvedValue([{ ...salary, payee_id: 'payee-1', follow_last_amount: true }])
+    api.accounts.list.mockResolvedValue([{ id: 'acct-1', name: 'Checking' }])
+    api.recurring.create.mockResolvedValue({ ...salary, id: 'rt-copy' })
+    const { user } = renderWithProviders(<RecurringPage />, { route: '/recurring' })
+
+    await screen.findByText('Salary')
+    await user.click(within(row('Salary')).getByRole('button', { name: t('recurring.duplicateAction') }))
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: t('common.save') }))
+
+    expect(api.recurring.create.mock.calls[0][0]).toMatchObject({
+      payee_id: 'payee-1',
+      follow_last_amount: true,
+    })
+  })
+
   it('keeps the due day a monthly bill had from its start date', async () => {
     const mid: RecurringTransaction = {
       ...salary, id: 'rt-mid', description: 'Insurance', type: 'debit', business_day: null,
@@ -262,20 +281,29 @@ describe('A recurring record on a closed account', () => {
     await screen.findByText(gym.description)
     await user.click(within(row(gym.description)).getByRole('button', { name: action }))
     const dialog = await screen.findByRole('dialog')
-    const option = await within(dialog).findByRole('option', { name: 'Checking' })
-    const accountField = option.closest('select') as HTMLSelectElement
-    return { user, dialog, accountField, save: () => user.click(within(dialog).getByRole('button', { name: t('common.save') })) }
+    const accountField = within(dialog).getByRole('combobox', { name: t('recurring.account') })
+    const options = async () => {
+      await user.click(accountField)
+      return screen.findAllByRole('option')
+    }
+    const pick = async (name: string) => {
+      await user.click(accountField)
+      await user.click(await screen.findByRole('option', { name }))
+    }
+    const close = () => user.keyboard('{Escape}')
+    return { user, dialog, accountField, options, pick, close, save: () => user.click(within(dialog).getByRole('button', { name: t('common.save') })) }
   }
 
   it('asks for an open account when duplicating, and saves the one picked', async () => {
-    const { user, accountField, save } = await open(t('recurring.duplicateAction'))
+    const { accountField, options, pick, close, save } = await open(t('recurring.duplicateAction'))
 
-    expect(accountField).toHaveValue('')
-    expect(within(accountField).queryByRole('option', { name: closedLabel })).not.toBeInTheDocument()
+    expect(accountField).toHaveTextContent(t('transactions.createCounterpartSelectAccount'))
+    expect((await options()).map((o) => o.textContent)).not.toContain(closedLabel)
+    await close()
     await save()
     expect(api.recurring.create).not.toHaveBeenCalled()
 
-    await user.selectOptions(accountField, 'acct-open')
+    await pick('Checking')
     await save()
     expect(api.recurring.create.mock.calls[0][0]).toMatchObject({ account_id: 'acct-open' })
   })
@@ -283,27 +311,67 @@ describe('A recurring record on a closed account', () => {
   it('shows the closed account when editing, and keeps it on save', async () => {
     const { accountField, save } = await open(t('common.edit'))
 
-    expect(await within(accountField).findByRole('option', { name: closedLabel })).toBeInTheDocument()
-    expect(accountField).toHaveDisplayValue(closedLabel)
+    await waitFor(() => expect(accountField).toHaveTextContent(closedLabel))
     await save()
     expect(api.recurring.update.mock.calls[0][1]).toMatchObject({ account_id: 'acct-closed' })
   })
 
   it('can move the record to an open account when editing', async () => {
-    const { user, accountField, save } = await open(t('common.edit'))
+    const { accountField, pick, save } = await open(t('common.edit'))
 
-    await within(accountField).findByRole('option', { name: closedLabel })
-    await user.selectOptions(accountField, 'acct-open')
+    await waitFor(() => expect(accountField).toHaveTextContent(closedLabel))
+    await pick('Checking')
     await save()
     expect(api.recurring.update.mock.calls[0][1]).toMatchObject({ account_id: 'acct-open' })
   })
 
   it.each(['common.edit', 'recurring.duplicateAction'])('keeps an open account selected (%s)', async (action) => {
     api.recurring.list.mockResolvedValue([{ ...gym, account_id: 'acct-open' }])
-    const { accountField } = await open(t(action))
+    const { accountField, options } = await open(t(action))
 
-    expect(accountField).toHaveDisplayValue('Checking')
-    expect(within(accountField).getAllByRole('option')).toHaveLength(openAccounts.length)
+    await waitFor(() => expect(accountField).toHaveTextContent('Checking'))
+    expect(await options()).toHaveLength(openAccounts.length)
     expect(api.accounts.list).not.toHaveBeenCalledWith(true)
+  })
+})
+
+describe('The list on a phone (board task #1023)', () => {
+  // jsdom applies no CSS, so these read the classes that hide each part:
+  // below md the frequency and next date columns are hidden, below sm the
+  // status column, and the name cell carries them instead.
+  const ended: RecurringTransaction = { ...rent, id: 'rt-ended', description: 'Gym', is_active: false }
+
+  it('shows the frequency and next date under the name below md', async () => {
+    api.recurring.list.mockResolvedValue([rent])
+    renderWithProviders(<RecurringPage />, { route: '/recurring' })
+
+    await screen.findByText('Rent')
+    const nameCell = within(row('Rent')).getAllByRole('cell')[0]
+    const nextDate = new Date('2027-01-01T00:00:00').toLocaleDateString('en-US')
+    const under = within(nameCell).getByText(nextDate).closest('div')
+    expect(under).toHaveClass('md:hidden')
+    expect(within(under as HTMLElement).getByText(t('recurring.monthly'))).toBeInTheDocument()
+    // Frequency and date stack on their own lines; the date never breaks.
+    expect(under).toHaveClass('flex-col')
+    expect(within(nameCell).getByText(nextDate)).toHaveClass('whitespace-nowrap')
+    expect(within(nameCell).queryByText('·')).not.toBeInTheDocument()
+    expect(within(nameCell).queryByText(t('recurring.inactive'))).not.toBeInTheDocument()
+  })
+
+  it('marks an inactive record under its name below sm', async () => {
+    api.recurring.list.mockResolvedValue([rent, ended])
+    renderWithProviders(<RecurringPage />, { route: '/recurring' })
+
+    await screen.findByText('Gym')
+    const nameCell = within(row('Gym')).getAllByRole('cell')[0]
+    const badge = within(nameCell).getByText(t('recurring.inactive'))
+    expect(badge).toHaveClass('sm:hidden')
+    // text-foreground on bg-muted clears 4.5:1 in both themes (DESIGN.md).
+    expect(badge).toHaveClass('text-foreground')
+    expect(badge).not.toHaveClass('text-muted-foreground')
+    // The status column, shown from sm up, keeps its own label.
+    const statusCells = within(row('Gym')).getAllByText(t('recurring.inactive'))
+    expect(statusCells).toHaveLength(2)
+    for (const label of statusCells) expect(label).toHaveClass('text-foreground')
   })
 })

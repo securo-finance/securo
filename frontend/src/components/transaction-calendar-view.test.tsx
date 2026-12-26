@@ -18,6 +18,8 @@ vi.mock('@/contexts/collection-filter-context', async (importOriginal) => ({
 vi.mock('@/hooks/use-display-locale', () => ({
   useDisplayLocale: () => 'en-US',
   useDateLocale: () => 'en-US',
+  useDisplayLocaleSettled: () => true,
+  useDisplayLocaleFailed: () => false,
 }))
 vi.mock('@/hooks/use-timezone', () => ({ useEffectiveTimezone: () => 'UTC' }))
 

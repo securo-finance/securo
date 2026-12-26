@@ -10,13 +10,14 @@ Directly exercises the service functions to ensure full coverage of:
 - _account_balance_at / _account_daily_balance_series
 """
 import uuid
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.account import Account
+from app.models.account_connection_link import AccountConnectionLink
 from app.models.category import Category
 from app.models.fx_rate import FxRate
 from app.models.goal import Goal
@@ -686,6 +687,48 @@ async def test_reopen_account(session: AsyncSession, test_user, test_workspace):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("checkpoint_days_ago", "known_closure", "expected_days_ago"),
+    [(5, True, 120), (150, True, 150), (None, True, None), (5, False, None)],
+)
+async def test_reopen_migrated_connected_account_resets_feed_checkpoint(
+    session: AsyncSession, test_account, test_workspace,
+    checkpoint_days_ago, known_closure, expected_days_ago,
+):
+    """Rewind migrated closed feeds without discarding an older checkpoint."""
+    assert test_account.connection_id is not None
+    assert test_account.external_id is not None
+    await close_account(session, test_account.id, test_workspace.id)
+    now = datetime.now(timezone.utc)
+    test_account.closed_at = now - timedelta(days=120) if known_closure else None
+    link = AccountConnectionLink(
+        workspace_id=test_workspace.id,
+        account_id=test_account.id,
+        connection_id=test_account.connection_id,
+        external_id=test_account.external_id,
+        is_primary_feed=True,
+        status="active",
+        last_synced_at=(
+            now - timedelta(days=checkpoint_days_ago)
+            if checkpoint_days_ago is not None else None
+        ),
+    )
+    session.add(link)
+    await session.commit()
+
+    reopened = await reopen_account(session, test_account.id, test_workspace.id)
+    assert reopened is not None
+    await session.refresh(link)
+    if expected_days_ago is None:
+        assert link.last_synced_at is None
+    else:
+        assert link.last_synced_at is not None
+        assert link.last_synced_at.replace(tzinfo=timezone.utc) == now - timedelta(days=expected_days_ago)
+    assert link.is_primary_feed
+    assert link.account_id == reopened.id
+
+
+@pytest.mark.asyncio
 async def test_reopen_not_closed_raises(session: AsyncSession, test_user, test_workspace):
     """Reopening a non-closed account raises ValueError."""
     account = await _make_account(session, test_user.id, "Open")
@@ -1077,6 +1120,49 @@ async def test_get_account_summary_bill_payment_of_prior_debt_leaves_cycle_total
     assert summary is not None
     assert summary["monthly_expenses"] == pytest.approx(1000.0)
     assert summary["projected_expenses"] == pytest.approx(1000.0)
+
+
+@pytest.mark.asyncio
+async def test_get_account_summary_card_carries_credit_left_by_earlier_cycles(
+    session: AsyncSession, test_user, test_workspace
+):
+    """A credit an earlier cycle left on the card comes back as
+    `carried_credit`, so the bill total can match the card's balance:
+    100 spent and 25 refunded now, 25 left over from last month, owe 50
+    (#2345)."""
+    account = await _make_account(session, test_user.id, "CC Carried", acc_type="credit_card")
+    today = date.today()
+    last_month = today.replace(day=1) - timedelta(days=1)
+
+    await _add_txn(session, test_user.id, account.id, 25, "credit", last_month)
+    await _add_txn(session, test_user.id, account.id, 100, "debit", today)
+    await _add_txn(session, test_user.id, account.id, 25, "credit", today)
+
+    summary = await get_account_summary(session, account.id, test_workspace.id)
+    assert summary is not None
+    assert summary["projected_expenses"] == pytest.approx(75.0)
+    assert summary["carried_credit"] == pytest.approx(25.0)
+    assert summary["projected_expenses"] - summary["carried_credit"] == pytest.approx(
+        -summary["current_balance"]
+    )
+
+
+@pytest.mark.asyncio
+async def test_get_account_summary_card_carries_no_old_debt(
+    session: AsyncSession, test_user, test_workspace
+):
+    """Older debt is paid on its own bill: it never adds to this one."""
+    account = await _make_account(session, test_user.id, "CC Old Debt", acc_type="credit_card")
+    today = date.today()
+    last_month = today.replace(day=1) - timedelta(days=1)
+
+    await _add_txn(session, test_user.id, account.id, 800, "debit", last_month)
+    await _add_txn(session, test_user.id, account.id, 100, "debit", today)
+
+    summary = await get_account_summary(session, account.id, test_workspace.id)
+    assert summary is not None
+    assert summary["carried_credit"] == pytest.approx(0.0)
+    assert summary["projected_expenses"] == pytest.approx(100.0)
 
 
 @pytest.mark.asyncio

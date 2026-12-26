@@ -1,7 +1,7 @@
 {
   "name": "frontend",
   "private": true,
-  "version": "0.26.0",
+  "version": "0.28.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -28,7 +28,7 @@
     "i18next-browser-languagedetector": "^8.2.1",
     "lucide-react": "^0.577.0",
     "next-themes": "^0.4.6",
-    "pdfjs-dist": "^5.5.207",
+    "pdfjs-dist": "^6.0.0",
     "qrcode.react": "^4.2.0",
     "radix-ui": "^1.8.1",
     "react": "^19.2.0",

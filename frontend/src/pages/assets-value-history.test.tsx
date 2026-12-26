@@ -25,11 +25,13 @@ const api = vi.hoisted(() => ({
     deleteTransaction: vi.fn(),
     values: vi.fn(),
     valueTrend: vi.fn(),
+    incomes: vi.fn(),
   },
   assetGroups: { list: vi.fn() },
   accounts: { list: vi.fn() },
   currencies: { list: vi.fn() },
   fxRates: { status: vi.fn() },
+  priceHistory: { gaps: vi.fn(), fill: vi.fn(), remove: vi.fn() },
 }))
 
 vi.mock('@/lib/api', () => ({
@@ -38,11 +40,15 @@ vi.mock('@/lib/api', () => ({
   accounts: api.accounts,
   currencies: api.currencies,
   fxRates: api.fxRates,
+  priceHistory: api.priceHistory,
 }))
 
+const display = vi.hoisted(() => ({ locale: 'en-US' }))
+
 vi.mock('@/hooks/use-display-locale', () => ({
-  useDisplayLocale: () => 'en-US',
-  useDateLocale: () => 'en-US',
+  useDisplayLocale: () => display.locale,
+  useDisplayLocaleSettled: () => true,
+  useDateLocale: () => display.locale,
 }))
 
 vi.mock('@/hooks/use-privacy-mode', () => ({
@@ -163,6 +169,9 @@ function historyRow(amount: string): HTMLElement {
 describe('Value history of a holding with trades', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    display.locale = 'en-US'
+    // An expanded holding lists its payouts; none here.
+    api.assets.incomes.mockResolvedValue({ asset_id: 'a', currency: 'USD', received_gross: null, received_net: null, items: [] })
     api.assets.archivedCount.mockResolvedValue({ count: 0 })
     api.assets.portfolioTrend.mockResolvedValue({ assets: [], trend: [], total: 0 })
     api.assets.values.mockResolvedValue(values)
@@ -170,6 +179,7 @@ describe('Value history of a holding with trades', () => {
     api.assetGroups.list.mockResolvedValue([])
     api.accounts.list.mockResolvedValue([])
     api.currencies.list.mockResolvedValue([])
+    api.priceHistory.gaps.mockResolvedValue({ gaps: [], filled_asset_ids: [] })
   })
 
   const trades = [
@@ -222,6 +232,46 @@ describe('Value history of a holding with trades', () => {
     // The first value moves from what the first buys cost.
     expect(historyRow('$22.00')).toHaveTextContent('+$2.00 (+10.00%)')
     expect(historyRow('$22.00')).not.toHaveTextContent(t('assets.sourcePurchase'))
+  })
+
+  it("writes each day's change in percent with the account's number format", async () => {
+    // It was built with toFixed, so pt-BR read "+10.00%" next to "US$ 2,00".
+    display.locale = 'pt-BR'
+    await openHistory(synced, trades)
+    const history = screen.getByText(t('assets.valueHistory')).parentElement!
+    const amount = await within(history).findByText(/22,00/)
+    const row = amount.closest('[data-testid="asset-value-row"]') as HTMLElement
+    expect(row).toHaveTextContent('(+10,00%)')
+    expect(row).not.toHaveTextContent('10.00%')
+  })
+
+  it('signs a day without change like the amount beside it', async () => {
+    // The percent dropped its "+" at zero while the amount kept it.
+    api.assets.values.mockResolvedValue([
+      { id: 'v2', asset_id: 'asset-1', date: '2026-03-21', amount: 22, source: 'manual' },
+      { id: 'v1', asset_id: 'asset-1', date: '2026-03-10', amount: 22, source: 'manual' },
+    ])
+    await openHistory(makeHolding({ ...synced, source: 'manual', transaction_count: 0 }), [])
+    const history = screen.getByText(t('assets.valueHistory')).parentElement!
+    await within(history).findAllByText('$22.00')
+
+    const [newest] = within(history).getAllByTestId('asset-value-row')
+    expect(newest).toHaveTextContent('+$0.00 (+0.00%)')
+  })
+
+  it('reads a flat day on a negative value as no change, not as minus zero', async () => {
+    // 0 / -10 is -0, which Intl writes "-0.00%": the row read "+-0.00%".
+    api.assets.values.mockResolvedValue([
+      { id: 'v2', asset_id: 'asset-1', date: '2026-03-21', amount: -10, source: 'manual' },
+      { id: 'v1', asset_id: 'asset-1', date: '2026-03-10', amount: -10, source: 'manual' },
+    ])
+    await openHistory(makeHolding({ ...synced, source: 'manual', transaction_count: 0 }), [])
+    const history = screen.getByText(t('assets.valueHistory')).parentElement!
+    await within(history).findAllByText('-$10.00')
+
+    const [newest] = within(history).getAllByTestId('asset-value-row')
+    expect(newest).toHaveTextContent('(+0.00%)')
+    expect(newest).not.toHaveTextContent('-0.00%')
   })
 
   it("leaves a buy's money out of the day's change and says what was bought", async () => {
@@ -304,6 +354,49 @@ describe('Value history of a holding with trades', () => {
     await vi.waitFor(() =>
       expect(screen.queryByText(t('assets.valueHistoryTradesFailed'))).not.toBeInTheDocument(),
     )
+  })
+
+  it('marks the oldest value as the purchase when it is on the first buy\'s day', async () => {
+    // A value filled in from market history on the day of the first buy.
+    api.assets.values.mockResolvedValue([
+      { id: 'v2', asset_id: 'asset-1', date: '2026-03-03', amount: 23, source: 'history' },
+      { id: 'v1', asset_id: 'asset-1', date: '2026-03-02', amount: 21, source: 'history' },
+    ])
+    await openHistory(synced, trades)
+    const oldest = historyRow('$21.00')
+    expect(within(oldest).getByText(t('assets.sourcePurchase'))).toBeInTheDocument()
+    expect(oldest).toHaveTextContent(t('assets.valueHistoryBought', { amount: '$20.00' }))
+    expect(within(oldest).getByText(t('assets.sourceHistory'))).toBeInTheDocument()
+    expect(within(historyRow('$23.00')).queryByText(t('assets.sourcePurchase'))).not.toBeInTheDocument()
+  })
+
+  it('keeps a fill dialog open while the chart arrives under it', async () => {
+    // A market-priced holding's detail is its chart; the notice under it is
+    // the same component before and after the chart loads, so an open
+    // dialog is not reset when it does.
+    const priced = makeHolding({ name: 'Example Market Corp' })
+    api.assets.list.mockResolvedValue([priced])
+    api.assets.transactions.mockResolvedValue([makeTransaction({ date: '2026-01-15' })])
+    api.priceHistory.gaps.mockResolvedValue({
+      gaps: [{
+        asset_id: priced.id, name: priced.name, currency: 'USD', start: '2026-01-15', end: '2026-05-31',
+        query: 'AAPL', symbol: 'AAPL', has_filled_values: false,
+      }],
+      filled_asset_ids: [],
+    })
+    let deliver: (value: { date: string; amount: number }[]) => void = () => {}
+    api.assets.valueTrend.mockReturnValue(new Promise((resolve) => { deliver = resolve }))
+    const { user } = renderWithProviders(<AssetsPage />, { route: '/assets' })
+    await user.click(await screen.findByText(priced.name))
+
+    const notice = await screen.findByTestId('holding-price-history')
+    await user.click(within(notice).getByRole('button', { name: t('assets.priceHistoryFill') }))
+    const dialog = await screen.findByRole('dialog')
+
+    deliver([{ date: '2026-06-01', amount: 200 }, { date: '2026-06-02', amount: 210 }])
+    expect(await screen.findByText(t('assets.valueTrend'))).toBeInTheDocument()
+    expect(dialog).toBeInTheDocument()
+    expect(screen.getByRole('dialog')).toBe(dialog)
   })
 
   it('keeps the Purchase row of a holding without trades', async () => {

@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useId, useMemo, useRef, useState } from 'rea
 import { formatAccountMask, getAccountLabel, getAccountName } from '@/lib/account-utils'
 import { getConnectionName } from '@/lib/connection-utils'
 import {
+  isConnectionBusy,
   isSyncGatewayTimeout,
   SYNC_FAILURE_MESSAGE_KEY,
   syncFailureAction,
@@ -9,7 +10,7 @@ import {
 } from '@/lib/sync-failure'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { useDisplayLocale, useDateLocale } from '@/hooks/use-display-locale'
+import { useDisplayLocale, useDisplayLocaleSettled, useDateLocale } from '@/hooks/use-display-locale'
 import { useEffectiveTimezone } from '@/hooks/use-timezone'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import axios from 'axios'
@@ -34,7 +35,7 @@ import { DatePickerInput } from '@/components/ui/date-picker-input'
 import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
 import type { Account, AccountConnectionLink, AccountConnectionLinkAction, BankConnection, InstalledPlugin, LoanAmortization, LoanRatePeriod, PluginConnection } from '@/types'
-import { RefreshCw, TriangleAlert, Unlink, Settings, Users } from 'lucide-react'
+import { RefreshCw, TriangleAlert, Unlink, Settings, Users, X } from 'lucide-react'
 import { AccountIcon, ConnectionLogo } from '@/components/account-icon'
 import { getAccountTypeConfig } from '@/lib/account-type-config'
 import { AccountPageActions } from '@/components/account-page-actions'
@@ -56,7 +57,9 @@ import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { useAuth } from '@/contexts/auth-context'
 import { useCollectionFilter } from '@/contexts/collection-filter-context'
 import { useHasModule, useWorkspace } from '@/contexts/workspace-context'
-import { formatCurrency } from '@/lib/format'
+import { formatAmountInput, formatCurrency, parseAmountInput } from '@/lib/format'
+import { AmountField } from '@/components/amount-field'
+import { amountText, readAmount, relocaleDraft, unreadableAmount } from '@/lib/amount-bounds'
 import { billNotice } from '@/lib/card-bill-status'
 import { LOAN_COLLATERAL_TYPES } from '@/lib/property-equity'
 
@@ -303,6 +306,10 @@ export default function AccountsPage() {
           detail && typeof detail === 'object' && 'code' in detail
             ? (detail as { code?: unknown }).code
             : undefined
+        if (isConnectionBusy(err)) {
+          toast.warning(t('accounts.connectionBusy'))
+          return
+        }
         toast.error(
           t(
             detailCode === 'connection_reconnected'
@@ -474,7 +481,13 @@ export default function AccountsPage() {
       invalidateFinancialQueries(queryClient)
       toast.success(t('accounts.accountReopened'))
     },
-    onError: () => toast.error(t('common.error')),
+    onError: (err) => {
+      if (isConnectionBusy(err)) {
+        toast.warning(t('accounts.connectionBusy'))
+      } else {
+        toast.error(t('common.error'))
+      }
+    },
   })
 
   const isLoading = accountsLoading || connectionsLoading
@@ -650,10 +663,15 @@ export default function AccountsPage() {
                                 className="text-[11px] text-amber-700 dark:text-amber-300 mt-0.5"
                                 data-testid="sync-failure"
                               >
-                                {t('accounts.syncFailure.failedAt', {
-                                  when: new Date(failure.at).toLocaleString(dateLocale),
-                                })}
-                                {' '}
+                                {/* A partial sync did read the bank: it did not fail. */}
+                                {failure.code !== 'partial_sync' && (
+                                  <>
+                                    {t('accounts.syncFailure.failedAt', {
+                                      when: new Date(failure.at).toLocaleString(dateLocale),
+                                    })}
+                                    {' '}
+                                  </>
+                                )}
                                 {t(SYNC_FAILURE_MESSAGE_KEY[failure.code])}
                                 {canWrite && action !== 'wait' && (
                                   <>
@@ -1046,6 +1064,12 @@ export default function AccountsPage() {
             ? providersByName.get(settingsConnection.provider)?.supports_asset_sync ?? false
             : false
         }
+        hasReservedBalances={
+          !!settingsConnection &&
+          (accountsList ?? []).some(
+            (a) => a.connection_id === settingsConnection.id && (a.reserved_balances?.length ?? 0) > 0,
+          )
+        }
       />
 
       {/* Account Dialog */}
@@ -1075,20 +1099,31 @@ type LoanTermsForm = {
   term: string
   firstPayment: string
   amortization: LoanAmortization
+  readjustments: { date: string; percent: string }[]
 }
 
 const LOAN_KINDS = ['mortgage', 'auto', 'personal', 'student', 'other'] as const
 
-function loanTermsFrom(account: Account | null | undefined, currency: string): LoanTermsForm {
+/** Decimals and range of the loan rate fields (schemas/account.py); the
+ * rate is stored with 6 decimals, so a saved one opens and saves back whole. */
+const LOAN_RATE_BOUNDS = { places: 6, min: 0, max: 100 }
+const READJUSTMENT_PLACES = 6
+const READJUSTMENT_BOUNDS = { places: READJUSTMENT_PLACES, above: -100, max: 100 }
+
+function loanTermsFrom(account: Account | null | undefined, currency: string, locale: string): LoanTermsForm {
   return {
     kind: account?.loan_kind ?? '',
-    amount: account?.loan_original_amount?.toString() ?? '',
-    rate: account?.loan_interest_rate?.toString() ?? '',
+    amount: amountText(account?.loan_original_amount, locale),
+    rate: amountText(account?.loan_interest_rate, locale, LOAN_RATE_BOUNDS.places),
     // Brazilian loans are usually quoted per month; elsewhere a yearly APR.
     period: account?.loan_rate_period ?? (currency === 'BRL' ? 'monthly' : 'yearly_nominal'),
     term: account?.loan_term_months?.toString() ?? '',
     firstPayment: account?.loan_first_payment_date ?? '',
     amortization: account?.loan_amortization ?? 'price',
+    readjustments: (account?.loan_readjustments ?? []).map((row) => ({
+      date: row.date,
+      percent: amountText(row.percent, locale, READJUSTMENT_PLACES),
+    })),
   }
 }
 
@@ -1101,19 +1136,64 @@ type LoanTermsPayload = Pick<
   | 'loan_term_months'
   | 'loan_first_payment_date'
   | 'loan_amortization'
+  | 'loan_readjustments'
 >
 
-function loanTermsPayload(terms: LoanTermsForm): LoanTermsPayload {
+function loanTermsPayload(terms: LoanTermsForm, locale: string): LoanTermsPayload {
   const number = (value: string) => (value.trim() === '' ? null : Number(value))
   return {
     loan_kind: (terms.kind || null) as Account['loan_kind'],
-    loan_original_amount: number(terms.amount),
-    loan_interest_rate: number(terms.rate),
+    loan_original_amount: parseAmountInput(terms.amount, locale),
+    loan_interest_rate: readAmount(terms.rate, locale, LOAN_RATE_BOUNDS),
     loan_rate_period: terms.period,
     loan_term_months: number(terms.term),
     loan_first_payment_date: terms.firstPayment || null,
     loan_amortization: terms.amortization,
+    // An empty row is dropped (a half-filled one never gets here, see
+    // readjustmentProblem); none at all clears the list.
+    loan_readjustments: (() => {
+      const rows = terms.readjustments
+        .filter((row) => row.date && row.percent.trim() !== '')
+        .map((row) => ({ date: row.date, percent: readAmount(row.percent, locale, READJUSTMENT_BOUNDS) as number }))
+      return rows.length ? rows : null
+    })(),
   }
+}
+
+type ReadjustmentProblem = {
+  message:
+    | 'accounts.loanReadjustmentIncomplete'
+    | 'accounts.loanReadjustmentDecimals'
+    | 'accounts.loanReadjustmentDuplicateDate'
+    | 'common.invalidAmount'
+  // Rows whose percent field is at fault, to mark it.
+  rows: number[]
+}
+
+/**
+ * What the API would refuse in the readjustment rows (schemas/account.py,
+ * LoanReadjustment): a half-filled row, a percent that doesn't read in the
+ * display locale or falls outside (-100, 100], one with more than six
+ * decimals, two rows on one date. Null when they can be sent.
+ */
+function readjustmentProblem(
+  terms: LoanTermsForm,
+  locale: string,
+  stale: (index: number, percent: string) => boolean = () => false,
+): ReadjustmentProblem | null {
+  const rows = terms.readjustments
+  if (rows.some((row) => !row.date !== (row.percent.trim() === ''))) {
+    return { message: 'accounts.loanReadjustmentIncomplete', rows: [] }
+  }
+  const filled = rows.flatMap((row, index) => (row.date ? [{ ...row, index, value: parseAmountInput(row.percent, locale) }] : []))
+  const { above, max } = READJUSTMENT_BOUNDS
+  const unreadable = filled.filter(({ value, index, percent }) => value == null || value <= above || value > max || stale(index, percent))
+  if (unreadable.length) return { message: 'common.invalidAmount', rows: unreadable.map((row) => row.index) }
+  const tooPrecise = filled.filter(({ percent }) => unreadableAmount(percent, locale, READJUSTMENT_BOUNDS))
+  if (tooPrecise.length) return { message: 'accounts.loanReadjustmentDecimals', rows: tooPrecise.map((row) => row.index) }
+  const dates = filled.map((row) => row.date)
+  if (new Set(dates).size !== dates.length) return { message: 'accounts.loanReadjustmentDuplicateDate', rows: [] }
+  return null
 }
 
 export function AccountDialog({
@@ -1145,6 +1225,11 @@ export function AccountDialog({
   const { user } = useAuth()
   const timeZone = useEffectiveTimezone()
   const hasModule = useHasModule()
+  const locale = useDisplayLocale()
+  // Typed numbers are read in the workspace's format: until it loads, the
+  // number fields and Save wait, or "1.000" typed under the fallback would
+  // be read as another amount once it lands (#2518).
+  const localeSettled = useDisplayLocaleSettled()
   const userCurrency = user?.preferences?.currency_display ?? 'USD'
   const { data: supportedCurrencies } = useQuery({
     queryKey: ['currencies'],
@@ -1159,22 +1244,30 @@ export function AccountDialog({
   const [name, setName] = useState(account?.name ?? '')
   const [displayName, setDisplayName] = useState(account?.display_name ?? '')
   const [type, setType] = useState(account?.type ?? 'checking')
-  const [balance, setBalance] = useState(account?.balance?.toString() ?? '0')
+  const [balance, setBalance] = useState(() => amountText(account?.balance ?? 0, locale))
   const [currency, setCurrency] = useState(account?.currency ?? userCurrency)
   // The opening balance's own date (issue #1204); today for a new account
   // or one without an opening balance.
   const initialBalanceDate = () => account?.balance_date ?? localDateString()
   const [balanceDate, setBalanceDate] = useState(initialBalanceDate)
   const [balanceDatePicked, setBalanceDatePicked] = useState(false)
-  const [creditLimit, setCreditLimit] = useState(account?.credit_limit?.toString() ?? '')
+  const [creditLimit, setCreditLimit] = useState(() => amountText(account?.credit_limit, locale))
   const [statementCloseDay, setStatementCloseDay] = useState(account?.statement_close_day?.toString() ?? '')
   const [paymentDueDay, setPaymentDueDay] = useState(account?.payment_due_day?.toString() ?? '')
   const [securedAssetId, setSecuredAssetId] = useState(account?.secured_asset_id ?? '')
-  const [loanTerms, setLoanTerms] = useState(() => loanTermsFrom(account, account?.currency ?? userCurrency))
+  const [loanTerms, setLoanTerms] = useState(() => loanTermsFrom(account, account?.currency ?? userCurrency, locale))
   // Opened by the user, not by the amount: clearing the amount must not collapse it.
   const [termsOpen, setTermsOpen] = useState(() => account?.loan_original_amount != null)
-  const setLoanTerm = <K extends keyof LoanTermsForm>(key: K, value: LoanTermsForm[K]) =>
+  const [readjustmentError, setReadjustmentError] = useState<ReadjustmentProblem | null>(null)
+  // Amounts that did not read before a format change and would read after
+  // it, by field: each stays refused until edited (see relocaleDraft).
+  const [staleDrafts, setStaleDrafts] = useState<Record<string, string>>({})
+  const isStale = (field: string, text: string) => staleDrafts[field] === text
+  const staleReadjustment = (index: number, percent: string) => isStale(`readjustment:${index}`, percent)
+  const setLoanTerm = <K extends keyof LoanTermsForm>(key: K, value: LoanTermsForm[K]) => {
     setLoanTerms((prev) => ({ ...prev, [key]: value }))
+    if (key === 'readjustments') setReadjustmentError(null)
+  }
 
   const properties = (assetsList ?? []).filter((asset) => LOAN_COLLATERAL_TYPES.includes(asset.type))
   // Send the link the select shows: a saved id that is no longer a listed
@@ -1183,27 +1276,61 @@ export function AccountDialog({
   const [formSource, setFormSource] = useState<{
     account: typeof account
     balanceDate: string
+    locale: string
   } | null>(null)
   if (!formSource || formSource.account !== account) {
     const date = initialBalanceDate()
-    setFormSource({ account, balanceDate: date })
+    setFormSource({ account, balanceDate: date, locale })
     setName(account?.name ?? '')
     setDisplayName(account?.display_name ?? '')
     setType(account?.type ?? 'checking')
-    setBalance(account?.balance?.toString() ?? '0')
+    setBalance(amountText(account?.balance ?? 0, locale))
     setCurrency(account?.currency ?? userCurrency)
     setBalanceDate(date)
     setBalanceDatePicked(false)
-    setCreditLimit(account?.credit_limit?.toString() ?? '')
+    setCreditLimit(amountText(account?.credit_limit, locale))
     setStatementCloseDay(account?.statement_close_day?.toString() ?? '')
     setPaymentDueDay(account?.payment_due_day?.toString() ?? '')
     setSecuredAssetId(account?.secured_asset_id ?? '')
-    setLoanTerms(loanTermsFrom(account, account?.currency ?? userCurrency))
+    setLoanTerms(loanTermsFrom(account, account?.currency ?? userCurrency, locale))
+    setReadjustmentError(null)
+    setStaleDrafts({})
     setTermsOpen(account?.loan_original_amount != null)
+  } else if (formSource.locale !== locale) {
+    // The number format can land after the dialog opened: write every amount
+    // again in it, keeping the number it meant, or "5.25" written under the
+    // fallback would no longer read under a comma locale.
+    const before = formSource.locale
+    setFormSource({ ...formSource, locale })
+    const stale: Record<string, string> = {}
+    const rewrite = (field: string, text: string, places = 2) => {
+      if (isStale(field, text)) {
+        stale[field] = text
+        return text
+      }
+      const draft = relocaleDraft(text, before, locale, places)
+      if (draft.stale) stale[field] = draft.text
+      return draft.text
+    }
+    setBalance(rewrite('balance', balance))
+    setCreditLimit(rewrite('creditLimit', creditLimit))
+    setLoanTerms({
+      ...loanTerms,
+      amount: rewrite('loanAmount', loanTerms.amount),
+      rate: rewrite('loanRate', loanTerms.rate, LOAN_RATE_BOUNDS.places),
+      readjustments: loanTerms.readjustments.map((row, index) => ({
+        ...row,
+        percent: rewrite(`readjustment:${index}`, row.percent, READJUSTMENT_PLACES),
+      })),
+    })
+    setStaleDrafts(stale)
   }
+  // A card or loan balance is what is owed, never below zero.
+  const balanceMin = type === 'credit_card' || type === 'loan' ? 0 : undefined
   // A changed balance defaults to today in the workspace, once its timezone is known.
+  const typedBalance = parseAmountInput(balance, locale)
   const autoBalanceDate = !!account && !balanceDatePicked && !!timeZone
-    && balance !== '' && parseFloat(balance) !== Number(account.balance)
+    && typedBalance != null && typedBalance !== Number(account.balance)
   const effectiveBalanceDate = autoBalanceDate ? todayInTimezone(timeZone) : balanceDate
 
   // A new account starts on a free preference or the instance default, and the
@@ -1221,7 +1348,7 @@ export function AccountDialog({
 
   return (
     <Dialog open={open} onOpenChange={onClose}>
-      <DialogContent>
+      <DialogContent className="max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>
             {account ? t('accounts.editAccount') : t('accounts.addManual')}
@@ -1231,29 +1358,47 @@ export function AccountDialog({
           key={account?.id ?? 'new'}
           onSubmit={(e) => {
             e.preventDefault()
+            const isConnected = !!account?.connection_id
+            if (!localeSettled) return
+            // Each field already says when its text doesn't read as an amount.
+            if (
+              (!isConnected && (isStale('balance', balance) || unreadableAmount(balance, locale, { min: balanceMin })))
+              || (type === 'credit_card' && (isStale('creditLimit', creditLimit) || unreadableAmount(creditLimit, locale, { min: 0 })))
+              || (type === 'loan' && (isStale('loanAmount', loanTerms.amount) || unreadableAmount(loanTerms.amount, locale, { min: 0.01 })))
+              || (type === 'loan' && (isStale('loanRate', loanTerms.rate) || unreadableAmount(loanTerms.rate, locale, LOAN_RATE_BOUNDS)))
+            ) {
+              if (type === 'loan') setTermsOpen(true)
+              return
+            }
+            const readjustmentCheck = type === 'loan' ? readjustmentProblem(loanTerms, locale, staleReadjustment) : null
+            if (readjustmentCheck) {
+              setTermsOpen(true)
+              setReadjustmentError(readjustmentCheck)
+              return
+            }
             const isCC = type === 'credit_card'
             const parseDay = (v: string) => {
               const n = parseInt(v, 10)
               return Number.isFinite(n) && n >= 1 && n <= 31 ? n : null
             }
-            const isConnected = !!account?.connection_id
             // Editing: only move the opening balance when the date was changed.
             const dateChanged = !account || effectiveBalanceDate !== formSource?.balanceDate
             onSave({
               ...(!isConnected && {
                 name,
-                balance: parseFloat(balance),
+                // Left empty: a new account opens at zero, an edit keeps its balance.
+                balance: typedBalance ?? undefined,
                 ...(dateChanged && { balance_date: effectiveBalanceDate }),
                 currency: effectiveCurrency,
               }),
               type,
               ...(type === 'loan' && {
                 secured_asset_id: securedAssetIsListed ? securedAssetId : null,
-                ...loanTermsPayload(loanTerms),
+                ...loanTermsPayload(loanTerms, locale),
               }),
               display_name: displayName.trim() || null,
               ...(isCC && {
-                credit_limit: creditLimit !== '' ? parseFloat(creditLimit) : null,
+                credit_limit: parseAmountInput(creditLimit, locale),
                 statement_close_day: parseDay(statementCloseDay),
                 payment_due_day: parseDay(paymentDueDay),
               }),
@@ -1328,20 +1473,18 @@ export function AccountDialog({
               </div>
               <div className="grid gap-4 min-[370px]:grid-cols-2">
                 <div className="space-y-2">
-                  <Label htmlFor={`${formId}-balance`}>
-                    {type === 'credit_card'
+                  <AmountField
+                    label={type === 'credit_card'
                       ? t('accounts.balanceCreditCard')
                       : type === 'loan'
                         ? t('accounts.balanceLoan')
                         : t('accounts.balance')}
-                  </Label>
-                  <Input
-                    id={`${formId}-balance`}
-                    type="number"
-                    step="0.01"
-                    min={type === 'credit_card' || type === 'loan' ? '0' : undefined}
                     value={balance}
-                    onChange={(e) => setBalance(e.target.value)}
+                    stale={isStale('balance', balance)}
+                    onChange={setBalance}
+                    locale={locale}
+                    bounds={{ min: balanceMin }}
+                    disabled={!localeSettled}
                   />
                 </div>
                 <div className="space-y-2">
@@ -1396,12 +1539,26 @@ export function AccountDialog({
                     </select>
                   </div>
                   <div className="space-y-1">
-                    <Label htmlFor={`${formId}-loan-original-amount`}>{t('accounts.loanOriginalAmount')}</Label>
-                    <Input id={`${formId}-loan-original-amount`} type="number" step="0.01" min="0.01" value={loanTerms.amount} onChange={(e) => setLoanTerm('amount', e.target.value)} />
+                    <AmountField
+                      label={t('accounts.loanOriginalAmount')}
+                      value={loanTerms.amount}
+                      stale={isStale('loanAmount', loanTerms.amount)}
+                      onChange={(value) => setLoanTerm('amount', value)}
+                      locale={locale}
+                      bounds={{ min: 0.01 }}
+                      disabled={!localeSettled}
+                    />
                   </div>
                   <div className="space-y-1">
-                    <Label htmlFor={`${formId}-loan-rate`}>{t('accounts.loanInterestRate')}</Label>
-                    <Input id={`${formId}-loan-rate`} type="number" step="0.0001" min="0" max="100" value={loanTerms.rate} onChange={(e) => setLoanTerm('rate', e.target.value)} />
+                    <AmountField
+                      label={t('accounts.loanInterestRate')}
+                      value={loanTerms.rate}
+                      stale={isStale('loanRate', loanTerms.rate)}
+                      onChange={(value) => setLoanTerm('rate', value)}
+                      locale={locale}
+                      bounds={LOAN_RATE_BOUNDS}
+                      disabled={!localeSettled}
+                    />
                   </div>
                   <div className="space-y-1">
                     <Label htmlFor={`${formId}-loan-period`}>{t('accounts.loanRatePeriod')}</Label>
@@ -1426,6 +1583,73 @@ export function AccountDialog({
                       <option value="sac">{t('accounts.loanAmortizations.sac')}</option>
                     </select>
                   </div>
+                  <div className="space-y-2 col-span-2">
+                    <Label>{t('accounts.loanReadjustments')}</Label>
+                    <p className="text-xs text-muted-foreground">{t('accounts.loanReadjustmentsHint')}</p>
+                    {loanTerms.readjustments.map((row, index) => (
+                      <div key={index} className="flex items-center gap-2">
+                        <DatePickerInput
+                          value={row.date}
+                          onChange={(value) =>
+                            setLoanTerm(
+                              'readjustments',
+                              loanTerms.readjustments.map((other, i) => (i === index ? { ...other, date: value } : other)),
+                            )
+                          }
+                          className="flex-1 justify-start"
+                        />
+                        <Input
+                          type="text"
+                          inputMode="decimal"
+                          disabled={!localeSettled}
+                          className="w-28"
+                          aria-label={t('accounts.loanReadjustmentPercent')}
+                          aria-invalid={readjustmentError?.rows.includes(index) || undefined}
+                          placeholder="%"
+                          value={row.percent}
+                          onChange={(e) =>
+                            setLoanTerm(
+                              'readjustments',
+                              loanTerms.readjustments.map((other, i) =>
+                                i === index ? { ...other, percent: e.target.value } : other,
+                              ),
+                            )
+                          }
+                        />
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label={t('accounts.loanReadjustmentRemove')}
+                          // Locked with the rest of the loan terms until the format lands.
+                          disabled={!localeSettled}
+                          onClick={() =>
+                            setLoanTerm(
+                              'readjustments',
+                              loanTerms.readjustments.filter((_, i) => i !== index),
+                            )
+                          }
+                        >
+                          <X className="size-4" />
+                        </Button>
+                      </div>
+                    ))}
+                    {readjustmentError && (
+                      <p role="alert" className="text-xs text-destructive">
+                        {t(readjustmentError.message, { example: formatAmountInput(1234.56, locale) })}
+                      </p>
+                    )}
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() =>
+                        setLoanTerm('readjustments', [...loanTerms.readjustments, { date: '', percent: '' }])
+                      }
+                    >
+                      {t('accounts.loanReadjustmentAdd')}
+                    </Button>
+                  </div>
                 </div>
               </details>
             </div>
@@ -1433,15 +1657,15 @@ export function AccountDialog({
           {type === 'credit_card' && (
             <div className="space-y-4 rounded-lg border border-border bg-muted/30 p-4">
               <div className="space-y-2">
-                <Label htmlFor={`${formId}-credit-limit`}>{t('accounts.creditLimit')}</Label>
-                <Input
-                  id={`${formId}-credit-limit`}
-                  type="number"
-                  step="0.01"
-                  min="0"
+                <AmountField
+                  label={t('accounts.creditLimit')}
                   value={creditLimit}
-                  onChange={(e) => setCreditLimit(e.target.value)}
-                  placeholder="0.00"
+                  stale={isStale('creditLimit', creditLimit)}
+                  onChange={setCreditLimit}
+                  locale={locale}
+                  bounds={{ min: 0 }}
+                  disabled={!localeSettled}
+                  placeholder={formatAmountInput(0, locale, 2, 2)}
                 />
               </div>
               <div className="grid grid-cols-2 gap-4">
@@ -1476,7 +1700,7 @@ export function AccountDialog({
             <Button type="button" variant="outline" onClick={onClose}>
               {t('common.cancel')}
             </Button>
-            <Button type="submit" disabled={loading}>
+            <Button type="submit" disabled={loading || !localeSettled}>
               {loading ? t('common.loading') : t('common.save')}
             </Button>
           </DialogFooter>

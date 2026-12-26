@@ -27,6 +27,7 @@ const api = vi.hoisted(() => ({
   },
   categoryGroups: {
     list: vi.fn(),
+    listIncludingHidden: vi.fn(),
   },
   accounts: {
     list: vi.fn(),
@@ -62,6 +63,7 @@ vi.mock('@/hooks/use-privacy-mode', () => ({
 vi.mock('@/contexts/workspace-context', () => ({
   useWorkspace: () => ({ canWrite: workspace.canWrite }),
   WorkspaceContext: createContext<{ canWrite: boolean } | undefined>({ canWrite: true }),
+  useHasModule: () => () => true,
 }))
 
 beforeEach(() => {
@@ -72,6 +74,7 @@ beforeEach(() => {
   api.rules.packs.mockResolvedValue([])
   api.categories.listIncludingHidden.mockResolvedValue([])
   api.categoryGroups.list.mockResolvedValue([])
+  api.categoryGroups.listIncludingHidden.mockResolvedValue([])
   api.accounts.list.mockResolvedValue([])
   api.payees.list.mockResolvedValue([])
   api.connections.detectTransfers.mockResolvedValue({ pairs_created: 0 })

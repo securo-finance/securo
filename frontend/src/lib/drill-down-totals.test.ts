@@ -110,3 +110,26 @@ describe('sumDrillDownTotals', () => {
     })
   })
 })
+
+describe('sumDrillDownTotals with money back', () => {
+  const row = (type: 'debit' | 'credit', amount: number, extra = {}) => ({
+    amount, amountPrimary: amount, currency: 'USD', isPending: false, isProjected: false, type, ...extra,
+  })
+
+  it('takes a refund off the expenses, as the card does', () => {
+    const totals = sumDrillDownTotals([row('debit', 100), row('credit', 30)], 'USD', 'credit')
+    expect(totals.absTotal).toBe(70)
+    expect(totals.postedTotal).toBe(70)
+  })
+
+  it('takes a pending refund off the pending part', () => {
+    const totals = sumDrillDownTotals(
+      [row('debit', 100), row('credit', 30, { isPending: true })], 'USD', 'credit',
+    )
+    expect([totals.postedTotal, totals.pendingTotal, totals.absTotal]).toEqual([100, -30, 70])
+  })
+
+  it('adds every row when nothing is to be taken off', () => {
+    expect(sumDrillDownTotals([row('debit', 100), row('credit', 30)], 'USD').absTotal).toBe(130)
+  })
+})

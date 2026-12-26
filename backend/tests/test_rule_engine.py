@@ -263,6 +263,22 @@ def test_ignore_action_sets_flag():
 
 
 @pytest.mark.parametrize("paired", [False, True])
+def test_hide_from_dashboard_applies_to_transfer_legs_too(paired):
+    """Display only (#2056): unlike ignore, it moves no money, so a leg takes it."""
+    tx = make_tx(transfer_pair_id=uuid.uuid4() if paired else None, is_ignored=False)
+    apply_rule_actions([{"op": "hide_from_dashboard", "value": ""}], tx, category_already_set=False)
+    assert tx.hide_from_dashboard is True
+    assert tx.is_ignored is False
+
+
+def test_ignore_does_not_hide_from_dashboard():
+    tx = make_tx(is_ignored=False, hide_from_dashboard=False)
+    apply_rule_actions([{"op": "ignore"}], tx, category_already_set=False)
+    assert tx.is_ignored is True
+    assert tx.hide_from_dashboard is False
+
+
+@pytest.mark.parametrize("paired", [False, True])
 def test_ignore_skips_only_transfer_legs_and_keeps_other_actions(paired):
     category_id = uuid.uuid4()
     payee_id = uuid.uuid4()
@@ -1014,3 +1030,137 @@ def test_merge_notes_cuts_the_incoming_part_to_the_column():
     assert len(merge_notes(existing, "y" * 50) or "") == NOTES_MAX_LENGTH
     assert merge_notes("x" * NOTES_MAX_LENGTH, "more") == "x" * NOTES_MAX_LENGTH
     assert merge_notes(None, "y" * 1500) == "y" * NOTES_MAX_LENGTH
+
+
+# --- category_id and category_group_id conditions (#926) ---
+
+
+def test_category_id_equals_and_not_equals():
+    rent_id = uuid.uuid4()
+    food_id = uuid.uuid4()
+    rent_tx = make_tx(category_id=rent_id)
+    food_tx = make_tx(category_id=food_id)
+    uncategorized_tx = make_tx(category_id=None)
+
+    eq = [{"field": "category_id", "op": "equals", "value": str(rent_id)}]
+    neq = [{"field": "category_id", "op": "not_equals", "value": str(rent_id)}]
+
+    assert evaluate_conditions("and", eq, rent_tx) is True
+    assert evaluate_conditions("and", eq, food_tx) is False
+    assert evaluate_conditions("and", eq, uncategorized_tx) is False
+
+    assert evaluate_conditions("and", neq, rent_tx) is False
+    assert evaluate_conditions("and", neq, food_tx) is True
+    assert evaluate_conditions("and", neq, uncategorized_tx) is True
+
+
+def test_category_id_matches_split_transaction_lines():
+    cat_a = uuid.uuid4()
+    cat_b = uuid.uuid4()
+    cat_c = uuid.uuid4()
+    split_tx = make_tx(category_id=None)
+
+    assert evaluate_conditions(
+        "and",
+        [{"field": "category_id", "op": "equals", "value": str(cat_a)}],
+        split_tx,
+        split_category_ids=[cat_a, cat_b],
+    ) is True
+    assert evaluate_conditions(
+        "and",
+        [{"field": "category_id", "op": "equals", "value": str(cat_c)}],
+        split_tx,
+        split_category_ids=[cat_a, cat_b],
+    ) is False
+    assert evaluate_conditions(
+        "and",
+        [{"field": "category_id", "op": "not_equals", "value": str(cat_b)}],
+        split_tx,
+        split_category_ids=[cat_a, cat_b],
+    ) is False
+    assert evaluate_conditions(
+        "and",
+        [{"field": "category_id", "op": "not_equals", "value": str(cat_c)}],
+        split_tx,
+        split_category_ids=[cat_a, cat_b],
+    ) is True
+
+
+def test_category_group_id_equals_and_not_equals_with_map():
+    housing_group = uuid.uuid4()
+    food_group = uuid.uuid4()
+    rent_cat = uuid.uuid4()
+    groceries_cat = uuid.uuid4()
+    ungrouped_cat = uuid.uuid4()
+    group_map = {
+        rent_cat: housing_group,
+        groceries_cat: food_group,
+        ungrouped_cat: None,
+    }
+
+    eq = [{"field": "category_group_id", "op": "equals", "value": str(housing_group)}]
+    neq = [{"field": "category_group_id", "op": "not_equals", "value": str(housing_group)}]
+
+    assert evaluate_conditions("and", eq, make_tx(category_id=rent_cat), category_group_map=group_map) is True
+    assert evaluate_conditions("and", eq, make_tx(category_id=groceries_cat), category_group_map=group_map) is False
+    assert evaluate_conditions("and", eq, make_tx(category_id=ungrouped_cat), category_group_map=group_map) is False
+    assert evaluate_conditions("and", eq, make_tx(category_id=None), category_group_map=group_map) is False
+
+    assert evaluate_conditions("and", neq, make_tx(category_id=rent_cat), category_group_map=group_map) is False
+    assert evaluate_conditions("and", neq, make_tx(category_id=groceries_cat), category_group_map=group_map) is True
+    assert evaluate_conditions("and", neq, make_tx(category_id=ungrouped_cat), category_group_map=group_map) is True
+    assert evaluate_conditions("and", neq, make_tx(category_id=None), category_group_map=group_map) is True
+
+
+def test_category_group_id_matches_split_lines_and_nested_group():
+    housing_group = uuid.uuid4()
+    food_group = uuid.uuid4()
+    other_group = uuid.uuid4()
+    rent_cat = uuid.uuid4()
+    groceries_cat = uuid.uuid4()
+    group_map = {rent_cat: housing_group, groceries_cat: food_group}
+
+    split_tx = make_tx(category_id=None, type="debit", amount=Decimal("200.00"))
+    nested_conditions = [
+        {"field": "type", "op": "equals", "value": "debit"},
+        {
+            "op": "or",
+            "conditions": [
+                {"field": "category_group_id", "op": "equals", "value": str(housing_group)},
+                {"field": "category_group_id", "op": "equals", "value": str(other_group)},
+            ],
+        },
+    ]
+
+    assert evaluate_conditions(
+        "and",
+        nested_conditions,
+        split_tx,
+        category_group_map=group_map,
+        split_category_ids=[rent_cat, groceries_cat],
+    ) is True
+    assert evaluate_conditions(
+        "and",
+        [{"field": "category_group_id", "op": "not_equals", "value": str(other_group)}],
+        split_tx,
+        category_group_map=group_map,
+        split_category_ids=[rent_cat, groceries_cat],
+    ) is True
+
+
+def test_category_conditions_reject_unsupported_ops_and_malformed_uuids():
+    cat_id = uuid.uuid4()
+    tx = make_tx(category_id=cat_id)
+
+    assert evaluate_conditions(
+        "and", [{"field": "category_id", "op": "contains", "value": str(cat_id)}], tx
+    ) is False
+    assert evaluate_conditions(
+        "and", [{"field": "category_id", "op": "equals", "value": "not-a-uuid"}], tx
+    ) is False
+    assert evaluate_conditions(
+        "and", [{"field": "category_group_id", "op": "gt", "value": str(cat_id)}], tx
+    ) is False
+    assert evaluate_conditions(
+        "and", [{"field": "category_group_id", "op": "equals", "value": "not-a-uuid"}], tx
+    ) is False

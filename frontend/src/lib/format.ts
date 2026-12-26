@@ -83,6 +83,7 @@ const CURRENCY_LOCALE: Record<string, string> = {
   GEL: 'en-GE',
   ILS: 'en-IL',
   TZS: 'en-TZ',
+  MAD: 'de-DE',
 }
 
 /**
@@ -245,6 +246,33 @@ export function formatUnits(value: number, locale = 'en-US'): string {
 }
 
 /**
+ * A percentage in the account's language, with two decimals, as the
+ * Performance tab writes returns: "+200,00%" in pt-BR, "+200.00%" in en.
+ * `signed` puts a "+" on gains, so a return reads the same wherever it shows;
+ * `digits` sets the decimals for a screen that shows fewer ("12%", "12,5%").
+ */
+export function percentFormat(
+  locale = 'en-US',
+  { signed = false, digits = 2 }: { signed?: boolean; digits?: number } = {},
+): Intl.NumberFormat {
+  return new Intl.NumberFormat(locale, {
+    style: 'percent',
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+    signDisplay: signed ? 'exceptZero' : 'auto',
+  })
+}
+
+/** `percentFormat` for a value given in percent: 12.5 is "12.50%". */
+export function formatPercent(
+  value: number,
+  locale = 'en-US',
+  options: { signed?: boolean; digits?: number } = {},
+): string {
+  return percentFormat(locale, options).format(value / 100)
+}
+
+/**
  * An asset quantity as a number input's value: dot decimal, no exponent.
  * `String(1e-8)` is "1e-8", which a number input accepts and shows as is.
  */
@@ -321,9 +349,31 @@ export function compactTickStep(values: number[], tickCount = 5): number | undef
 }
 
 /**
- * Format a transaction amount with its direction: `+` for a credit, `-` for
- * a debit, in front of the magnitude. Amounts that round to zero at the
- * currency's precision carry no sign, so a zero debit never reads "-$0.00".
+ * A money-out total, as the cards and tooltips that list outflows show it:
+ * "−R$ 1.234,56" when money left, "+R$ 65,14" when more came back than left
+ * (refunds on spending categories can push a month's outflows below zero).
+ * Prefixing a fixed "-" to the formatted value gave "--R$ 65,14" then.
+ * The sign is the minus sign (U+2212), as on Transactions and Recurring, and
+ * an amount that rounds to zero carries none.
+ */
+export function formatOutflow(
+  value: number,
+  currency = 'USD',
+  locale = 'en-US',
+): string {
+  const formatted = formatCurrency(Math.abs(value), currency, locale)
+  const factor = 10 ** (currencyFormatter(currency, locale).resolvedOptions().maximumFractionDigits ?? 2)
+  // Round the magnitude: Math.round(-0.5) is -0, which would drop the sign
+  // from an amount that still formats as one cent.
+  if (Math.round(Math.abs(value) * factor) === 0) return formatted
+  return ltrAmount(`${value > 0 ? '\u2212' : '+'}${formatted}`)
+}
+
+/**
+ * Format a transaction amount with its direction: `+` for a credit, the
+ * minus sign `−` (U+2212, as the other money screens write it) for a
+ * debit, in front of the magnitude. Amounts that round to zero at the
+ * currency's precision carry no sign, so a zero debit never reads "−$0.00".
  */
 export function formatSignedAmount(
   amount: number,
@@ -336,14 +386,15 @@ export function formatSignedAmount(
   const factor = 10 ** (currencyFormatter(currency, locale).resolvedOptions().maximumFractionDigits ?? 2)
   if (Math.round(magnitude * factor) === 0) return formatted
   // Same rule as the backend rule engine: only a debit is negative.
-  return ltrAmount(`${type === 'debit' ? '-' : '+'}${formatted}`)
+  return ltrAmount(`${type === 'debit' ? '\u2212' : '+'}${formatted}`)
 }
 
 /**
  * Separators the display locale writes numbers with, derived from Intl so
- * they always agree with what `formatCurrency` renders.
+ * they always agree with what `formatCurrency` renders. A malformed locale
+ * (a stray `?lng=`) falls back to "1,234.56" instead of throwing.
  */
-function localeSeparators(locale: string): { group: string; decimal: string } {
+export function localeSeparators(locale: string): { group: string; decimal: string } {
   try {
     const parts = new Intl.NumberFormat(locale).formatToParts(12345.6)
     return {
@@ -356,37 +407,143 @@ function localeSeparators(locale: string): { group: string; decimal: string } {
 }
 
 /**
+ * How many digits each group holds when the locale groups an integer:
+ * `last` for the group before the decimal point, `inner` for the ones before
+ * it. 3 and 3 for "1,234,567"; 3 and 2 for en-IN's "12,34,567".
+ */
+export function localeGroupSizes(locale: string): { last: number; inner: number } {
+  try {
+    const pieces = new Intl.NumberFormat(locale)
+      .formatToParts(1234567890)
+      .filter((p) => p.type === 'integer')
+      .map((p) => p.value.length)
+    if (pieces.length < 2) return { last: 3, inner: 3 }
+    return { last: pieces[pieces.length - 1], inner: pieces.length > 2 ? pieces[pieces.length - 2] : pieces[pieces.length - 1] }
+  } catch {
+    return { last: 3, inner: 3 }
+  }
+}
+
+/**
  * Parse an amount typed by the user under the display locale's separator
  * convention: "1.234,56" on dot_comma, "1,234.56" on comma_dot, "1 234,56"
  * on space_comma. The same setting that decides how amounts are *shown*
  * (see `resolveDisplayLocale`) decides how typed input is read, so what the
  * user sees round-trips.
  *
- * Group separators are stripped, the locale's decimal separator becomes the
- * decimal point, and anything left that isn't a plain number is rejected.
+ * Group separators are dropped once they sit where the locale writes them:
+ * every group after the first holds as many digits as the locale's groups
+ * (three, or en-IN's "12,34,567"). A badly placed one ("1.2345" under pt-BR,
+ * "12,5,0" under en-US) makes the input invalid instead of quietly becoming
+ * another number. The locale's decimal separator becomes the decimal point,
+ * and anything left that isn't a plain number is rejected.
  * Returns null for empty or unparseable input — never NaN, so callers can't
  * accidentally persist one.
  */
 export function parseAmountInput(value: string, locale = 'en-US'): number | null {
   const { group, decimal } = localeSeparators(locale)
-  // Spaces only ever appear as grouping — drop them up front. JS \s covers
-  // the NBSP and narrow-NBSP that Intl emits for space_comma locales.
-  let text = value.trim().replace(/\s/g, '')
-  if (!text) return null
+  const spaceGroups = /\s/.test(group)
+  // Intl writes a negative as U+2212 under sv-SE, nb-NO or fi-FI, and some
+  // locales put a direction mark before it: read them as the plain minus.
+  let text = value
+    .replace(/[\u200e\u200f\u061c]/g, '')
+    .replace(/\u2212/g, '-')
+    .trim()
   let sign = 1
   if (text.startsWith('-')) {
     sign = -1
-    text = text.slice(1)
+    text = text.slice(1).trim()
+  }
+  // Spaces only ever appear as grouping. Under a space_comma locale they are
+  // its group marks (JS \s covers the NBSP and narrow-NBSP Intl emits), so
+  // they are checked like any other; elsewhere they are dropped.
+  text = spaceGroups ? text.replace(/\s+/g, group) : text.replace(/\s/g, '')
+  if (!text) return null
+  // A lone group mark followed by one or two digits cannot be grouping
+  // ("5.25" under ro-RO, "12,5" under en-US): it is the decimal point, as a
+  // browser number field reads it (#2517). "1.500" under de-DE stays fifteen
+  // hundred. After a lone zero it cannot be grouping either: "0.025" under
+  // pt-BR is the rate 0.025, as a number field read it, not 25.
+  if (!spaceGroups && !text.includes(decimal)) {
+    const pieces = text.split(group)
+    if (
+      pieces.length === 2 &&
+      (/^\d{1,2}$/.test(pieces[1]) || (pieces[0] === '0' && /^\d{3}$/.test(pieces[1])))
+    ) {
+      text = pieces.join(decimal)
+    }
   }
   const decimalIndex = text.lastIndexOf(decimal)
-  const integerPart = (decimalIndex >= 0 ? text.slice(0, decimalIndex) : text)
-    .split(group)
-    .join('')
+  const groups = (decimalIndex >= 0 ? text.slice(0, decimalIndex) : text).split(group)
+  if (groups.length > 1) {
+    const sizes = localeGroupSizes(locale)
+    const tail = groups.slice(1)
+    // The first group is never wider than an inner one: en-IN writes
+    // "1,23,456", so "123,456" is misplaced there.
+    const first = groups[0].length
+    const placed =
+      first >= 1 &&
+      first <= sizes.inner &&
+      // No group starts a number with a zero: "0.025.000" is misplaced.
+      !groups[0].startsWith('0') &&
+      tail.every((piece, i) => piece.length === (i === tail.length - 1 ? sizes.last : sizes.inner))
+    if (!placed) return null
+  }
+  const integerPart = groups.join('')
   const fractionPart = decimalIndex >= 0 ? text.slice(decimalIndex + 1) : ''
   if (!/^\d*$/.test(integerPart) || !/^\d*$/.test(fractionPart)) return null
   if (integerPart === '' && fractionPart === '') return null
   const parsed = Number(`${integerPart || '0'}.${fractionPart || '0'}`)
   return Number.isFinite(parsed) ? sign * parsed : null
+}
+
+/** "1.234" or "1,234", signed or not: a decimal under one format and a
+ *  group under the other. */
+const AMBIGUOUS_MARK = /^-?\d+[.,]\d{3}$/
+
+/**
+ * {@link parseAmountInput}, but refusing "1.234" and "1,234" when the locale
+ * is only a guess (the number format setting failed or has not loaded): the
+ * two formats read those 1000 times apart. The test reads the digits and
+ * marks the parser reads, without the direction marks and spaces it drops or
+ * takes as grouping, so "1, 500" is "1,500" to both, and the minus sign
+ * (U+2212) as the plain minus, as the parser reads it.
+ */
+export function readTypedAmount(value: string, locale: string, guessed = false): number | null {
+  const bare = value.replace(/[\u200e\u200f\u061c\s]/g, '').replace(/\u2212/g, '-')
+  if (guessed && AMBIGUOUS_MARK.test(bare)) return null
+  return parseAmountInput(value, locale)
+}
+
+/** A number's shortest decimal text ("1.005", not 1.00499… in binary), with
+ *  the exponent JavaScript writes below 1e-6 ("4.6e-7") spelled out
+ *  ("0.00000046") digit for digit, never rounded on the way. */
+function plainDecimalText(abs: number): string {
+  const text = String(abs)
+  const match = /^(\d)(?:\.(\d+))?e-(\d+)$/.exec(text)
+  if (!match) return text
+  return `0.${'0'.repeat(Number(match[3]) - 1)}${match[1]}${match[2] ?? ''}`
+}
+
+/** Rounded half up to `places` decimals on the number's own decimal digits
+ *  ({@link plainDecimalText}), so 1.005 rounds to 1.01 at two places,
+ *  1.0049999 to 1.00, and an asset quantity of 0.0000001 keeps it at eight
+ *  places. Null past 1e21, where the text has an exponent too. */
+export function roundHalfUp(value: number, places: number): number | null {
+  if (!Number.isFinite(value) || Math.abs(value) >= 1e21) return null
+  const text = plainDecimalText(Math.abs(value))
+  const [whole, fraction = ''] = text.split('.')
+  const scale = 10 ** places
+  const units =
+    Number(whole) * scale +
+    Number(fraction.slice(0, places).padEnd(places, '0') || '0') +
+    ((fraction[places] ?? '0') >= '5' ? 1 : 0)
+  return (Math.sign(value) * units) / scale || 0
+}
+
+/** {@link roundHalfUp} to cents. */
+export function toCents(value: number): number | null {
+  return roundHalfUp(value, 2)
 }
 
 /**
@@ -407,6 +564,8 @@ export function formatAmountInput(
       minimumFractionDigits,
     }).format(value)
   } catch {
-    return value.toFixed(2)
+    // A malformed locale writes a dot number with the precision asked for, so
+    // a tax rate of 0.0750 is not cut to 0.07 on its way back to the form.
+    return value.toFixed(Math.min(Math.max(maximumFractionDigits, minimumFractionDigits, 0), 100))
   }
 }

@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 import httpx
-from jose import jwt
+import jwt
 
 from app.agents.services.crypto import decrypt, encrypt
 from app.core.config import Settings, get_settings
@@ -292,6 +292,11 @@ def booking_date(raw: dict) -> Optional[date]:
     return _plausible_date(raw.get("booking_date"))
 
 
+def transaction_date(raw: dict) -> Optional[date]:
+    """The transaction date a payload carries, unless missing or a placeholder."""
+    return _plausible_date(raw.get("transaction_date"))
+
+
 def dated_by_booking_only(raw: dict) -> bool:
     """Whether a payload carries neither a transaction nor a value date, so
     nothing tells its entry's day apart from the day it booked."""
@@ -343,6 +348,19 @@ _ING_SEPA_PREFIX = re.compile(
 def strip_sepa_prefix(text: str) -> str:
     """`text` without ING's SEPA key prefix, for rows stored before it was dropped."""
     return _ING_SEPA_PREFIX.sub("", text, count=1).strip()
+
+
+# Some banks open the remittance text of a pending card purchase with the
+# moment it was authorised, month-day and time: Bank Norwegian (NO) holds
+# "11-27 12:30:34 SHOP OSLO NO" and books it as "SHOP OSLO NO". The stamp
+# is the hold's own; the booked entry never carries it.
+_CARD_HOLD_STAMP = re.compile(r"^\s*\d{2}-\d{2} \d{2}:\d{2}:\d{2}\s+")
+
+
+def strip_card_hold_stamp(text: str) -> str:
+    """`text` without a card hold's authorisation stamp, for comparing a hold
+    with the booked entry that settles it."""
+    return _CARD_HOLD_STAMP.sub("", text, count=1).strip()
 
 
 def _description_remittance(value: Any) -> str:

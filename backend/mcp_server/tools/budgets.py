@@ -14,8 +14,10 @@ from mcp_server.tools._helpers import num, parse_date, resolve_workspace_id
 @tool(
     name="get_budget_vs_actual",
     description=(
-        "For each budgeted category in the given month, return budget amount, "
-        "actual spending, and the variance. Defaults to the current month."
+        "For each category in the given month, return the budget and posted spending. "
+        "Remaining excludes pending and planned transactions. "
+        "Cleared or missing limits return null for budget_amount and remaining. "
+        "Defaults to the current month."
     ),
     parameters={
         "type": "object",
@@ -36,15 +38,17 @@ async def get_budget_vs_actual(
     ws_id = await resolve_workspace_id(session, ctx)
     rows = await budget_service.get_budget_vs_actual(session, ws_id, ctx.user_id, month=target)
     items = []
-    for r in rows:
-        # BudgetVsActual is a Pydantic model; serialize defensively.
-        d = r.model_dump() if hasattr(r, "model_dump") else r.__dict__
+    for row in rows:
+        # Clearing a limit on the Budgets page stores a zero amount.
+        budget = None if row.budget_cleared else row.budget_amount
+        actual = row.actual_amount
         items.append({
-            "category_id": str(d.get("category_id")) if d.get("category_id") else None,
-            "category_name": d.get("category_name"),
-            "budget_amount": num(d.get("budget_amount") or d.get("amount")),
-            "actual_amount": num(d.get("actual_amount") or d.get("actual") or d.get("spent")),
-            "remaining": num(d.get("remaining")),
-            "currency": d.get("currency"),
+            "category_id": str(row.category_id),
+            "category_name": row.category_name,
+            "budget_amount": num(budget),
+            "actual_amount": num(actual),
+            "remaining": num(budget - actual) if budget is not None else None,
+            # BudgetVsActual does not currently expose currency.
+            "currency": getattr(row, "currency", None),
         })
     return {"month": target.isoformat(), "items": items, "total": len(items)}

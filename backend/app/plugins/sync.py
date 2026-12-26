@@ -42,6 +42,7 @@ from app.services.category_defaults import (
     default_group_source_keys,
     name_variants,
 )
+from app.services.category_group_service import get_rules_referencing_category_group
 from app.services.category_service import get_category_usage
 from app.services.rule_service import (
     ensure_default_categories,
@@ -319,7 +320,11 @@ async def _plan(
             await session.execute(select(Category.id).where(Category.group_id == row.id))
         ).scalars().all()
         empty = all(member in deleted_categories for member in members)
-        bucket = "delete" if is_untouched(row) and empty else "release"
+        referencing_rules = await get_rules_referencing_category_group(
+            session, workspace_id, row.id, include_inactive=True
+        )
+        held_by_rules = any(r.id not in deleted_rules for r in referencing_rules)
+        bucket = "delete" if is_untouched(row) and empty and not held_by_rules else "release"
         buckets[bucket].append(Item(GROUPS, key, row.name, row.id))
 
     plan = SyncPlan(
@@ -467,13 +472,24 @@ async def apply_sync(
             session, workspace_id, source
         )
         categories = {c.key: c for c in contributes.categories}
+        # The workspace's default income group, whether the plugin names it
+        # or adopted it under a key of its own (`targets`: the plugin's groups).
+        income_group_id = _default_group_id("income", unkeyed_group_names, default_group_ids)
         for item in plan.of("create", CATEGORIES) + plan.of("update", CATEGORIES):
             spec = categories[item.key]
             group_id = group_ids.get(spec.group) if spec.group in group_ids else (
                 _default_group_id(spec.group, unkeyed_group_names, default_group_ids) if spec.group else None
             )
             if item in plan.create:
-                row = Category(user_id=user_id, workspace_id=workspace_id, is_system=False)
+                # In the default income group, its credits are income (#1177).
+                # Set once: the person may change it afterwards.
+                row = Category(
+                    user_id=user_id, workspace_id=workspace_id, is_system=False,
+                    is_income=(group_id is not None and group_id == income_group_id)
+                    # Asked for the default income group, which this workspace
+                    # no longer has: the category is still meant for income.
+                    or (spec.group == "income" and spec.group not in targets),
+                )
                 session.add(row)
                 result.created[CATEGORIES].append(row)
             else:

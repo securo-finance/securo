@@ -864,6 +864,44 @@ async def test_get_transactions_by_date_filters_on_transaction_date():
     assert second == {"accountId": "acc", "dateFrom": "2026-03-05", "after": "CUR2"}
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("second_page", [
+    # The same cursor again: the listing would loop or stop early.
+    {"results": [_txn("t2")],
+     "next": "https://api.pluggy.ai/v2/transactions?accountId=a&after=CUR2"},
+    # An empty page that still names a next one.
+    {"results": [],
+     "next": "https://api.pluggy.ai/v2/transactions?accountId=a&after=CUR3"},
+    # A next page named without a cursor to reach it.
+    {"results": [_txn("t2")],
+     "next": "https://api.pluggy.ai/v2/transactions?accountId=a"},
+])
+async def test_get_transactions_by_date_raises_on_a_short_read(second_page):
+    """A row missing from the re-read is taken as gone (#1735), so a read
+    that stops before its last page fails instead of looking complete."""
+    page1 = MagicMock(raise_for_status=MagicMock())
+    page1.json = MagicMock(return_value={
+        "results": [_txn("t1")],
+        "next": "https://api.pluggy.ai/v2/transactions?accountId=a&after=CUR2",
+    })
+    page2 = MagicMock(raise_for_status=MagicMock())
+    page2.json = MagicMock(return_value=second_page)
+
+    client = MagicMock()
+    client.get = AsyncMock(side_effect=[page1, page2])
+    client.__aenter__ = AsyncMock(return_value=client)
+    client.__aexit__ = AsyncMock(return_value=None)
+
+    provider = PluggyProvider()
+    with patch.object(
+        PluggyProvider, "_ensure_api_key", new=AsyncMock(return_value="k")
+    ), patch("app.providers.pluggy.httpx.AsyncClient", return_value=client):
+        with pytest.raises(RuntimeError):
+            await provider.get_transactions_by_date(
+                {"item_id": "i"}, "acc", date(2026, 3, 5)
+            )
+
+
 # ----- masked account number (issue #408) -----
 
 
@@ -1898,3 +1936,28 @@ def test_non_string_category_is_dropped(category):
     txn = _transfer_txn("Transfers", "111.444.777-35", "529.982.247-25")
     txn["category"] = category
     assert PluggyProvider._parse_transaction(txn, "auto").pluggy_category is None
+
+
+@pytest.mark.asyncio
+async def test_connect_token_carries_the_app_return_address_in_options():
+    """Pluggy reads oauthRedirectUri only inside `options`, like clientUserId."""
+    response = MagicMock()
+    response.raise_for_status = MagicMock()
+    response.json = MagicMock(return_value={"accessToken": "tok"})
+    client = MagicMock()
+    client.post = AsyncMock(return_value=response)
+    client.__aenter__ = AsyncMock(return_value=client)
+    client.__aexit__ = AsyncMock(return_value=None)
+    with patch.object(
+        PluggyProvider, "_ensure_api_key", new=AsyncMock(return_value="fake-key")
+    ), patch("app.providers.pluggy.httpx.AsyncClient", return_value=client):
+        token = await PluggyProvider().create_connect_token(
+            "user-1", oauth_redirect_uri="com.usesecuro.securoapp://pluggy-oauth"
+        )
+        await PluggyProvider().create_connect_token("user-1")
+    assert token.access_token == "tok"
+    with_app, from_web = (call.kwargs["json"] for call in client.post.await_args_list)
+    assert with_app == {
+        "options": {"clientUserId": "user-1", "oauthRedirectUri": "com.usesecuro.securoapp://pluggy-oauth"}
+    }
+    assert from_web == {"options": {"clientUserId": "user-1"}}

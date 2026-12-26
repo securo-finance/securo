@@ -1,7 +1,9 @@
+import type { ContextType } from 'react'
 import { Link } from 'react-router-dom'
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 
+import { WorkspaceContext } from '@/contexts/workspace-context'
 import ReportsPage from '@/pages/reports'
 import { loadReportsRange, saveReportsRange } from '@/lib/remembered-range'
 import { i18n, renderWithProviders, t } from '@/test/utils'
@@ -17,6 +19,7 @@ const api = vi.hoisted(() => ({
     netWorth: vi.fn(),
     incomeExpenses: vi.fn(),
     cashFlow: vi.fn(),
+    cashFlowScenario: vi.fn(),
     dataRange: vi.fn(),
     plugin: vi.fn(),
   },
@@ -46,8 +49,12 @@ vi.mock('@/lib/api', () => ({
 }))
 
 const dateFormat = vi.hoisted(() => ({ locale: 'en-US' }))
+// The number format the page writes in. Tests that read a pt-BR value set it
+// and the shared afterEach puts it back.
+const display = vi.hoisted(() => ({ locale: 'en-US' }))
+
 vi.mock('@/hooks/use-display-locale', () => ({
-  useDisplayLocale: () => 'en-US',
+  useDisplayLocale: () => display.locale,
   useDateLocale: () => dateFormat.locale,
 }))
 
@@ -63,6 +70,13 @@ const privacy = vi.hoisted(() => ({ on: false }))
 
 vi.mock('@/hooks/use-privacy-mode', () => ({
   usePrivacyMode: () => ({ mask: (value: string) => (privacy.on ? '••••' : value), privacyMode: privacy.on, MASK: '••••' }),
+}))
+
+// Only the cash flow scenario form uses it; the calendar has its own tests.
+vi.mock('@/components/ui/date-picker-input', () => ({
+  DatePickerInput: ({ id, value, onChange }: { id: string; value: string; onChange: (date: string) => void }) => (
+    <input id={id} type="date" value={value} onChange={(event) => onChange(event.target.value)} />
+  ),
 }))
 
 function emptyReport(type: string): ReportResponse {
@@ -92,7 +106,10 @@ beforeEach(() => {
   api.plugins.installed.mockResolvedValue([])
 })
 
-afterEach(() => vi.useRealTimers())
+afterEach(() => {
+  vi.useRealTimers()
+  display.locale = 'en-US'
+})
 
 describe('Reports page — Custom range segment', () => {
   it('loads the Net Worth tab with the 1Y preset by default', async () => {
@@ -321,6 +338,39 @@ describe('Reports page: short preset and interval labels', () => {
     expect(await screen.findByRole('tooltip')).toHaveTextContent(t('reports.includeEstimateHelp'))
   })
 
+  // A Radix tooltip ignores touch and closes on click, so the "?" used to do
+  // nothing when clicked or tapped, and a phone had no way to read it.
+  it('opens the Include estimate explanation on a click and a tap, without flipping the switch', async () => {
+    const { user } = renderWithProviders(<ReportsPage />)
+    await waitFor(() => expect(api.reports.netWorth).toHaveBeenCalled())
+    await user.click(screen.getByRole('button', { name: t('reports.cashFlow') }))
+    await waitFor(() => expect(api.reports.cashFlow).toHaveBeenCalled())
+
+    const help = screen.getByRole('button', { name: t('reports.includeEstimateHelp') })
+    const toggle = screen.getByRole('button', { name: t('reports.includeEstimate') })
+    const pressed = toggle.getAttribute('aria-pressed')
+
+    await user.click(help)
+    expect(await screen.findByRole('dialog')).toHaveTextContent(t('reports.includeEstimateHelp'))
+    await user.click(help)
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+    await user.pointer([{ keys: '[TouchA]', target: help }])
+    expect(await screen.findByRole('dialog')).toHaveTextContent(t('reports.includeEstimateHelp'))
+    expect(toggle).toHaveAttribute('aria-pressed', pressed)
+  })
+
+  // docs/DESIGN.md asks a 44 px tap area on a phone; the 14 px icon keeps its size.
+  it('gives the Include estimate "?" a 44 px tap area on a phone, clear of the switch label', async () => {
+    const { user } = renderWithProviders(<ReportsPage />)
+    await waitFor(() => expect(api.reports.netWorth).toHaveBeenCalled())
+    await user.click(screen.getByRole('button', { name: t('reports.cashFlow') }))
+    await waitFor(() => expect(api.reports.cashFlow).toHaveBeenCalled())
+
+    const help = screen.getByRole('button', { name: t('reports.includeEstimateHelp') })
+    expect(help).toHaveClass('relative', 'after:size-11', 'sm:after:hidden', 'max-sm:ms-2')
+  })
+
   it('reads the Cash Flow presets as the coming months', async () => {
     const { user } = renderWithProviders(<ReportsPage />)
     await waitFor(() => expect(api.reports.netWorth).toHaveBeenCalled())
@@ -378,6 +428,43 @@ describe('Reports page — query failure', () => {
     await user.click(screen.getByRole('button', { name: t('reports.range6m') }))
     await waitFor(() => expect(screen.queryByText('end_date must be on or before today')).not.toBeInTheDocument())
     expect(screen.getByRole('button', { name: t('reports.range6m') })).toHaveClass('bg-primary')
+  })
+})
+
+describe('Reports page, cash flow scenario', () => {
+  const page = (workspace: { requestWorkspaceId: string; current: { id: string } | null }) => (
+    <WorkspaceContext.Provider value={workspace as unknown as ContextType<typeof WorkspaceContext>}>
+      <ReportsPage />
+    </WorkspaceContext.Provider>
+  )
+
+  it('is pinned to the stored workspace while the workspace list is loading', async () => {
+    const report = emptyReport('cash_flow')
+    api.reports.cashFlowScenario.mockResolvedValue({
+      ...report,
+      meta: {
+        ...report.meta,
+        scenario: { runway_date: null, lowest_balance: '500.00', lowest_balance_date: '2026-09-20' },
+      },
+    })
+    const { user, rerender } = renderWithProviders(page({ requestWorkspaceId: 'ws-1', current: null }))
+    await user.click(await screen.findByRole('button', { name: t('reports.cashFlow') }))
+    await user.click(await screen.findByText(t('reports.cashScenario.title')))
+    fireEvent.change(screen.getByLabelText(t('reports.cashScenario.from')), { target: { value: '2026-09-20' } })
+    fireEvent.change(screen.getByLabelText(t('reports.cashScenario.to')), { target: { value: '2026-09-25' } })
+    fireEvent.change(screen.getByLabelText(t('reports.cashScenario.amount', { currency: 'USD' })), { target: { value: '100' } })
+    await user.click(screen.getByRole('button', { name: t('reports.cashScenario.compare') }))
+    await screen.findByRole('table')
+    expect(api.reports.cashFlowScenario.mock.calls[0][1]).toBe('ws-1')
+
+    // The list arrives and confirms the same workspace: the form is kept.
+    rerender(page({ requestWorkspaceId: 'ws-1', current: { id: 'ws-1' } }))
+    expect(screen.getByRole('table')).toBeInTheDocument()
+    expect(screen.getByLabelText(t('reports.cashScenario.from'))).toHaveValue('2026-09-20')
+
+    // Another workspace starts an empty form.
+    rerender(page({ requestWorkspaceId: 'ws-2', current: { id: 'ws-2' } }))
+    expect(screen.getByLabelText(t('reports.cashScenario.from'))).toHaveValue('')
   })
 })
 
@@ -1147,6 +1234,45 @@ describe('Reports page controls on a phone', () => {
     expect(screen.getByText('-$4,462,000,000.00')).toHaveClass('whitespace-nowrap')
   })
 })
+
+describe('Reports page, net worth change in the reader\'s number format', () => {
+  it.each([
+    ['en-US', '+922.3%'],
+    ['pt-BR', '+922,3%'],
+  ])('writes the period change as %s does', async (locale, change) => {
+    display.locale = locale
+    api.reports.netWorth.mockResolvedValue({
+      ...emptyReport('net_worth'),
+      summary: { primary_value: 10230, change_amount: 9123, change_percent: 922.3, breakdowns: [] },
+    })
+    renderWithProviders(<ReportsPage />)
+
+    const row = await screen.findByTestId('reports-headline')
+    // toFixed wrote "+922.3%" whatever the reader's format was.
+    await waitFor(() => expect(within(row).getByText(change)).toBeInTheDocument())
+  })
+})
+
+describe('Reports page, net worth estimate note', () => {
+  it('says the total is an estimate when a currency had no exchange rate', async () => {
+    api.reports.netWorth.mockResolvedValue({
+      ...emptyReport('net_worth'),
+      summary: { ...emptyReport('net_worth').summary, fx_fallback: true },
+    })
+    renderWithProviders(<ReportsPage />)
+
+    expect(await screen.findByText(t('transactions.fxFallbackBanner'))).toBeInTheDocument()
+  })
+
+  it('shows no estimate note when every amount was converted', async () => {
+    api.reports.netWorth.mockResolvedValue(emptyReport('net_worth'))
+    renderWithProviders(<ReportsPage />)
+
+    await screen.findByText('$1,000.00')
+    expect(screen.queryByText(t('transactions.fxFallbackBanner'))).not.toBeInTheDocument()
+  })
+})
+
 
 describe('Reports page: a plugin\'s report', () => {
   beforeEach(() => {

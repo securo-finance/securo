@@ -27,6 +27,22 @@ if TYPE_CHECKING:
 #: to the one the sync gave.
 USER_EDITED_KEY = "securo_user_edited"
 
+#: Key a synced row carries in `raw_data` once its payee was taken off it:
+#: by an edit, or by deleting the payee. A synced row with no payee name and
+#: no link looks the same whether an older parser read its payload without a
+#: name or someone removed the payee a rule or a person gave it; the sync
+#: links the name a newer parser reads only where this key is missing
+#: (ADR 0088).
+PAYEE_REMOVED_KEY = "securo_payee_removed"
+
+
+def mark_payee_removed(row: "Transaction") -> None:
+    """Record on a synced row that its payee was taken off (`PAYEE_REMOVED_KEY`)."""
+    if row.source != "sync":
+        return
+    raw = row.raw_data if isinstance(row.raw_data, dict) else {}
+    row.raw_data = {**raw, PAYEE_REMOVED_KEY: True}
+
 #: Key a stored row carries in `raw_data`: the statement rows it stands for,
 #: each as {"external_id", "date", "description"}. A row a sync adopted from
 #: an import keeps there the FITID the sync replaced, and a synced row an
@@ -234,6 +250,13 @@ class Transaction(Base):
     exclude_from_pnl: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default="false"
     )
+    # Display only (issue #2056): keep the row out of the dashboard's list of
+    # the month's transactions. It still counts in every balance, total,
+    # report and drill-down, and the transactions page still lists it. For a
+    # row that repeats often enough to be noise, like a daily yield credit.
+    hide_from_dashboard: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false"
+    )
     # A marker the user sets to come back to a row later (issue #56), with an
     # optional reminder date and note. Only the flagged views read them; no
     # total, balance or report does. Both are cleared with the flag.
@@ -320,6 +343,10 @@ class Transaction(Base):
     running_balance_primary = cast(Optional[float], None)
     matched_amount = cast(Optional[Decimal], None)
     matched_amount_primary = cast(Optional[Decimal], None)
+    # Filled by `reimbursement_netting.tag_reimbursed_parts` (see TransactionRead).
+    reimbursed_part = cast(Optional[Decimal], None)
+    reimbursed_part_primary = cast(Optional[Decimal], None)
+    reimbursement_excess: bool = False
     reporting_date = cast(Optional[_date], None)
     # Filled by `reimbursement_service.annotate` (see TransactionRead).
     reimbursement_role = cast(Optional[str], None)

@@ -106,12 +106,46 @@ describe('localized API errors', () => {
   })
 
   it.each([
+    ['en', 'This recurring transaction has already ended. Move its end date to turn it back on.'],
+    ['pt-BR', 'Esta recorrência já terminou. Mude a data de fim para ativá-la de novo.'],
+  ])('shows the ended recurring transaction error in %s', async (language, expected) => {
+    await i18n.changeLanguage(language)
+    const message = 'This recurring transaction has already ended. Move its end date to turn it back on.'
+
+    expect(extractApiError(apiError(message))).toBe(expected)
+  })
+
+  it.each([
+    ['en', 'The end date cannot be before the start date.'],
+    ['pt-BR', 'A data de fim não pode ser anterior à data de início.'],
+  ])('shows the recurring end before start error in %s', async (language, expected) => {
+    await i18n.changeLanguage(language)
+
+    expect(extractApiError(apiError('end_date cannot be before start_date'))).toBe(expected)
+  })
+
+  it.each([
     ['en', 'Enter a valid http or https endpoint URL'],
     ['pt-BR', 'Informe uma URL de endpoint http ou https válida'],
   ])('shows the invalid connection base URL error in %s', async (language, expected) => {
     await i18n.changeLanguage(language)
 
     expect(extractApiError(apiError('Enter a valid http or https endpoint URL'))).toBe(expected)
+  })
+
+  it.each([
+    ['en', 'Category group is still referenced by rules and cannot be deleted. Update or remove those rules first.'],
+    ['pt-BR', 'O grupo de categorias ainda é usado por regras e não pode ser excluído. Atualize ou remova essas regras primeiro.'],
+  ])('shows the category group referenced by rules error in %s', async (language, expected) => {
+    await i18n.changeLanguage(language)
+
+    expect(
+      extractApiError(
+        apiError(
+          'Category group is still referenced by rules and cannot be deleted. Update or remove those rules first.',
+        ),
+      ),
+    ).toBe(expected)
   })
 
   // The fixed answers that replaced an unexpected error's own text (task 645).

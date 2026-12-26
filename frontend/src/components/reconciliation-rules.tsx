@@ -45,6 +45,7 @@ import type {
 import { Plus, RotateCcw, Trash2, Zap, HelpCircle, ChevronUp, ChevronDown, Download, Upload } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { ACCOUNT_TYPE_CONFIG } from '@/lib/account-type-config'
+import { getAccountName } from '@/lib/account-utils'
 import { DeleteConfirmationDialog } from '@/components/delete-confirmation-dialog'
 
 /** Names for the rules we ship. Kept here rather than sent by the API so
@@ -255,7 +256,10 @@ function conditionSummary(
     parts.push(
       t('reconciliation.cond.accounts', {
         names: when.accounts.in
-          .map((id) => names.accounts.find((a) => a.id === id)?.name ?? '?')
+          .map((id) => {
+            const account = names.accounts.find((a) => a.id === id)
+            return account ? getAccountName(account) : '?'
+          })
           .join(', '),
       }),
     )
@@ -649,7 +653,7 @@ function RuleEditor({ open, node, rule, onClose }: EditorProps) {
               t('reconciliation.field.accounts'),
               null,
               <MultiPicker
-                options={accountList.map((a) => ({ id: a.id, label: a.name }))}
+                options={accountList.map((a) => ({ id: a.id, label: getAccountName(a) }))}
                 selected={when.accounts?.in ?? []}
                 onChange={(ids) =>
                   setWhen({ ...when, accounts: ids.length ? { in: ids } : undefined })

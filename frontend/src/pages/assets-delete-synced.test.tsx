@@ -16,6 +16,7 @@ const api = vi.hoisted(() => ({
 vi.mock('@/lib/api', () => api)
 vi.mock('@/hooks/use-display-locale', () => ({
   useDisplayLocale: () => 'en-US',
+  useDisplayLocaleSettled: () => true,
   useDateLocale: () => 'en-US',
 }))
 vi.mock('@/hooks/use-privacy-mode', () => ({
@@ -84,6 +85,25 @@ describe('Deleting an asset a bank connection imported', () => {
     // closes and the holding leaves the list once the list is refetched.
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     await waitFor(() => expect(screen.queryByText('CDB Banco')).not.toBeInTheDocument())
+  })
+
+  it('points a reserve at the reserves switch, not at asset import', async () => {
+    api.assets.list.mockResolvedValue([
+      asset({
+        name: 'Cofrinho', source: 'pluggy', connection_id: 'conn-1',
+        external_id: 'reserved:acc-1:cofrinho:BRL',
+      }),
+    ])
+    const user = userEvent.setup()
+    renderWithProviders(<AssetsPage />)
+
+    await screen.findByText('Cofrinho')
+    await user.click(screen.getByRole('button', { name: `${t('common.more')}: Cofrinho` }))
+    await user.click(await screen.findByRole('menuitem', { name: t('common.delete') }))
+
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText(t('assets.confirmDeleteReserve'))).toBeVisible()
+    expect(within(dialog).queryByText(t('assets.confirmDeleteSynced'))).not.toBeInTheDocument()
   })
 
   it('does not warn about a sync for a manual asset', async () => {

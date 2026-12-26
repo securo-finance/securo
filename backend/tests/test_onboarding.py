@@ -1,7 +1,7 @@
 """The first-run conversation: the tree, its answers and the first finding."""
 
 import uuid
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from unittest.mock import patch
 
@@ -549,3 +549,32 @@ def test_a_dream_is_priced_in_the_workspace_currency_whatever_the_finding_says()
                  "finding": {"kind": "subscriptions", "count": 2, "monthly": 50.0, "currency": "USD"}}
     [goal] = onboarding_discovery_service.proposals(discovery, "pt-BR", record, "BRL")
     assert goal["proposed"]["currency"] == "BRL"
+
+
+@pytest.mark.asyncio
+async def test_no_reserve_is_called_for_when_more_came_back_than_was_spent(
+    session, test_user, test_workspace
+):
+    """A refund above the month's spending leaves it negative (#1177)."""
+    account = Account(id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id, name="Conta",
+                      type="checking", balance=Decimal("500"), currency="BRL")
+    shop = Category(id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id, name="Compras",
+                    icon="home", color="#00F")
+    session.add_all([account, shop])
+    await session.flush()
+    last_month = (app_today().replace(day=1) - timedelta(days=1)).replace(day=5)
+    await _spend(session, test_user, test_workspace, account, shop, "10.00", last_month)
+    for amount, category_id in (("40.00", shop.id), ("1000.00", None)):
+        session.add(Transaction(id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+                                account_id=account.id, description="Crédito", amount=Decimal(amount),
+                                date=last_month, type="credit", source="manual", currency="BRL",
+                                category_id=category_id, created_at=datetime.now(timezone.utc)))
+    test_workspace.onboarding = {"audience": "personal", "intents": ["reserve"], "branch": {"months": "6"}}
+    await session.commit()
+
+    result = await onboarding_discovery_service.discover(session, test_workspace, test_user.id)
+
+    assert (result["finding"] or {}).get("kind") != "reserve"
+    assert "reserve" not in result["extra"]
+    proposed = onboarding_discovery_service.proposals(result, "pt-BR", test_workspace.onboarding, "BRL")
+    assert [p for p in proposed if p["intent"] == "reserve"] == []

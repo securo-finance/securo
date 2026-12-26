@@ -32,6 +32,8 @@ from app.api.reconciliation import router as reconciliation_router
 from app.api.rules import router as rules_router
 from app.api.assets import router as assets_router
 from app.api.asset_groups import router as asset_groups_router
+from app.api.asset_incomes import router as asset_incomes_router
+from app.api.price_history import router as price_history_router
 from app.api.collections import router as collections_router
 from app.api.reports import router as reports_router
 from app.api.search import router as search_router
@@ -69,6 +71,7 @@ from app.api.admin import router as admin_router, check_registration_enabled
 from app.core.auth import SESSION_TOKEN_HEADER, fastapi_users
 from app.core.auth_policy import require_local_auth_enabled
 from app.core.config import get_settings
+from app.core.nul_guard import NulGuardMiddleware
 from app.core.rate_limit import login_rate_limit, register_rate_limit, password_reset_rate_limit
 from app.core import redis as redis_client
 from app.core.redis import close_redis
@@ -292,6 +295,10 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+# Text holding U+0000 is refused before any route runs; Postgres would fail
+# on it with a 500. Added before CORS, so CORS stays outermost and the 422
+# still carries its headers.
+app.add_middleware(NulGuardMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[settings.frontend_url],
@@ -399,6 +406,8 @@ app.include_router(goals_router)
 app.include_router(groups_router)
 app.include_router(assets_router)
 app.include_router(asset_groups_router)
+app.include_router(asset_incomes_router)
+app.include_router(price_history_router)
 app.include_router(collections_router)
 app.include_router(dashboard_router)
 app.include_router(reports_router)
@@ -439,6 +448,8 @@ if settings.pluggy_webhook_enabled:
     from app.api.webhooks import router as webhooks_router
 
     app.include_router(webhooks_router)
+
+
 
 
 # Optional agents/MCP/LLM module — fully gated by AGENTS_ENABLED so users

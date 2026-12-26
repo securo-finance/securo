@@ -11,13 +11,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.account import Account
 from app.models.account_card import AccountCard
+from app.models.account_connection_link import AccountConnectionLink
 from app.models.account_reserved_balance import AccountReservedBalance
 from app.models.asset import Asset
 from app.models.bank_connection import BankConnection
 from app.models.category import Category
 from app.models.import_log import ImportLog
 from app.models.institution import Institution
-from app.models.transaction import Transaction
+from app.models.transaction import USER_EDITED_KEY, Transaction
 from app.schemas.rule import RuleAction, RuleCondition, RuleCreate
 from app.providers.base import (
     AccountData,
@@ -34,10 +35,13 @@ from app.providers.enable_banking import (
     EnableBankingProvider,
     _repeat_external_id,
     _txn_fingerprint,
+    strip_card_hold_stamp,
 )
 from app.services.text_similarity import token_overlap
 from app.services.connection_service import (
     _find_existing_connected_account,
+    PREVIOUS_VERSIONS_KEY,
+    _eb_scored_pair,
     _merge_sync_metadata,
     _match_pluggy_category,
     create_connect_token,
@@ -158,7 +162,10 @@ def test_merge_sync_metadata_rekey_preserves_old_raw_fields():
     _merge_sync_metadata(tx, txn_data, replace_external_id=True)
 
     assert tx.external_id == "new-id"
-    assert tx.raw_data == {"posted": 2, "old_only": True, "new_only": True}
+    assert tx.raw_data == {
+        "posted": 2, "old_only": True, "new_only": True,
+        PREVIOUS_VERSIONS_KEY: [{"external_id": "old-id", "remittance": None}],
+    }
 
 
 def test_merge_sync_metadata_refreshes_an_enriched_provider_description():
@@ -367,6 +374,40 @@ def test_description_similarity_empty():
 def test_description_similarity_case_insensitive():
     score = token_overlap("Hello World", "hello world")
     assert score == 1.0
+
+
+def test_description_similarity_reads_a_cut_name_only_when_asked():
+    held, booked = "BRYGGEN PARKE BERGEN NO", "BRYGGEN PARKERINGSSELSK BERGEN NO"
+    assert token_overlap(held, booked) == 0.75
+    assert token_overlap(held, booked, truncated=True) == 1.0
+    assert token_overlap(booked, held, truncated=True) == 1.0
+
+
+@pytest.mark.parametrize(
+    ("held", "booked"),
+    [
+        ("SHOP OSLO NO", "SHOPPING OSLO NO"),  # under five letters
+        ("ALPHA KAFE OSLO NO", "BETA BAKERI OSLO NO"),
+        # A word the exact matches already took is not paired again.
+        ("SHELL SHELLFISH OSLO NO", "SHELLFISH BERGEN NO"),
+    ],
+)
+def test_description_similarity_cut_name_needs_the_start_of_a_word(held, booked):
+    assert token_overlap(held, booked, truncated=True) == token_overlap(held, booked)
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("11-27 12:30:34 Vipps*Alpha nettbutikk Oslo NO", "Vipps*Alpha nettbutikk Oslo NO"),
+        ("Vipps*Alpha nettbutikk Oslo NO", "Vipps*Alpha nettbutikk Oslo NO"),
+        # Only a stamp that opens the text, as the bank puts it.
+        ("ALPHA 11-27 12:30:34 OSLO", "ALPHA 11-27 12:30:34 OSLO"),
+        ("2026-11-27 ALPHA", "2026-11-27 ALPHA"),
+    ],
+)
+def test_strip_card_hold_stamp(text, expected):
+    assert strip_card_hold_stamp(text) == expected
 
 
 # ---------------------------------------------------------------------------
@@ -1115,6 +1156,45 @@ async def test_delete_connection_deletes_orphan_payees(session: AsyncSession, te
 
     refreshed = (await session.execute(select(Payee).where(Payee.id == payee.id))).scalar_one_or_none()
     assert refreshed is None
+
+
+@pytest.mark.asyncio
+async def test_delete_connection_keeps_a_payee_a_bill_expects(session: AsyncSession, test_user, test_workspace):
+    """A payee a recurring bill expects stays, or the bill would silently lose it."""
+    from app.models.account import Account
+    from app.models.payee import Payee
+    from app.models.recurring_transaction import RecurringTransaction
+
+    conn = await _make_connection(session, test_user.id, "Bill Bank")
+    synced = Account(
+        id=uuid.uuid4(), user_id=test_user.id, connection_id=conn.id, name="Connected Account",
+        type="checking", balance=Decimal("0"), currency="BRL",
+    )
+    manual = Account(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id, name="Wallet",
+        type="checking", balance=Decimal("0"), currency="BRL",
+    )
+    payee = Payee(id=uuid.uuid4(), user_id=test_user.id, name="Expected Utility")
+    session.add_all([synced, manual, payee])
+    await session.flush()
+    bill = RecurringTransaction(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id, account_id=manual.id,
+        description="Synthetic utility", amount=Decimal("100"), currency="BRL", type="debit",
+        frequency="monthly", start_date=date(2026, 1, 10), next_occurrence=date(2026, 1, 10),
+        payee_id=payee.id,
+    )
+    session.add_all([bill, Transaction(
+        id=uuid.uuid4(), user_id=test_user.id, account_id=synced.id, description="Synced tx",
+        amount=Decimal("10"), date=date.today(), type="debit", source="sync", payee_id=payee.id,
+        created_at=datetime.now(timezone.utc),
+    )])
+    await session.commit()
+
+    assert await delete_connection(session, conn.id, test_workspace.id) is True
+
+    assert (await session.execute(select(Payee).where(Payee.id == payee.id))).scalar_one_or_none() is not None
+    await session.refresh(bill)
+    assert bill.payee_id == payee.id
 
 
 @pytest.mark.asyncio
@@ -2082,6 +2162,106 @@ async def test_sync_moves_linked_cards_with_a_reassigned_account(
 
 
 @pytest.mark.asyncio
+async def test_sync_moving_a_credit_lets_go_of_its_payouts(
+    session: AsyncSession, test_user, test_workspace
+):
+    """The heal that brings an account back to its connection's workspace
+    moves its synced credits; a payout stays in its holding's workspace, so
+    the link is released (#2457): the payout keeps its figures and is paid on
+    the credit's date. Left linked, the other workspace could read or delete
+    it, and the holding's workspace backup would no longer restore."""
+    from app.models.asset import Asset
+    from app.models.asset_income import AssetIncome
+    from app.models.workspace import Workspace
+    from app.schemas.asset_income import AssetIncomeLinkInput
+    from app.services import asset_income_service
+
+    conn = await _make_connection(session, test_user.id, "Dividend mover bank")
+    mock_provider = AsyncMock()
+    mock_provider.refresh_credentials = AsyncMock(return_value={"token": "refreshed"})
+    mock_provider.get_accounts = AsyncMock(return_value=[
+        AccountData(
+            external_id="moved-broker-1", name="Corretora",
+            type="checking", balance=Decimal("100"), currency="BRL",
+        ),
+    ])
+    mock_provider.get_transactions = AsyncMock(return_value=[
+        TransactionData(
+            external_id="moved-div-1", description="DIVIDENDOS ACME",
+            amount=Decimal("55"), date=date(2026, 10, 10), type="credit", currency="BRL",
+        ),
+    ])
+    other_ws = Workspace(
+        id=uuid.uuid4(), name="Old Home", kind="personal",
+        created_by_user_id=test_user.id, default_currency="BRL", locale="pt-BR",
+    )
+    session.add(other_ws)
+    await session.commit()
+
+    with patch("app.services.connection_service.get_provider", return_value=mock_provider), \
+         patch("app.services.connection_service.detect_transfer_pairs", new_callable=AsyncMock), \
+         patch("app.services.connection_service.stamp_primary_amount", new_callable=AsyncMock), \
+         patch("app.services.connection_service.apply_rules_to_transaction", new_callable=AsyncMock):
+        await sync_connection(session, conn.id, test_workspace.id, test_user.id)
+        account = await session.scalar(select(Account).where(Account.external_id == "moved-broker-1"))
+        credit = await session.scalar(select(Transaction).where(Transaction.external_id == "moved-div-1"))
+        assert account is not None and credit is not None
+        # The drift the heal repairs: the account and its rows sit elsewhere,
+        # and the credit was linked to a holding there.
+        account.workspace_id = other_ws.id
+        credit.workspace_id = other_ws.id
+        holding = Asset(
+            id=uuid.uuid4(), user_id=test_user.id, workspace_id=other_ws.id, name="Acme",
+            type="stock", currency="BRL", valuation_method="manual", position=0,
+        )
+        session.add(holding)
+        await session.flush()
+        await asset_income_service.replace_links(
+            session, other_ws.id, credit,
+            [AssetIncomeLinkInput(asset_id=holding.id, income_type="dividend", tax_withheld=Decimal("5"))],
+        )
+        # A payout already in the connection's workspace, linked to a credit
+        # of the same account: the move brings the credit to it, so it stays.
+        home = Asset(
+            id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id, name="Home",
+            type="stock", currency="BRL", valuation_method="manual", position=0,
+        )
+        session.add(home)
+        session.add(Transaction(
+            id=uuid.uuid4(), user_id=test_user.id, workspace_id=other_ws.id, account_id=account.id,
+            description="JCP HOME", amount=Decimal("20"), currency="BRL", date=date(2026, 10, 11),
+            type="credit", source="sync", external_id="moved-div-2", status="posted",
+        ))
+        await session.flush()
+        second = await session.scalar(select(Transaction).where(Transaction.external_id == "moved-div-2"))
+        assert second is not None
+        session.add(AssetIncome(
+            workspace_id=test_workspace.id, asset_id=home.id, income_type="interest_on_equity",
+            currency="BRL", cash_transaction_id=second.id, cash_amount=Decimal("20"),
+            tax_withheld=Decimal("0"), amount=Decimal("20"),
+        ))
+        await session.commit()
+
+        await sync_connection(session, conn.id, test_workspace.id, test_user.id)
+
+    await session.refresh(credit)
+    assert credit.workspace_id == test_workspace.id
+    payout = await session.scalar(
+        select(AssetIncome).where(AssetIncome.asset_id == holding.id).execution_options(populate_existing=True)
+    )
+    assert payout is not None
+    assert (payout.workspace_id, payout.cash_transaction_id, payout.cash_amount, payout.date) == (
+        other_ws.id, None, None, date(2026, 10, 10),
+    )
+    assert (payout.amount, payout.tax_withheld) == (Decimal("60.00"), Decimal("5.00"))
+    kept = await session.scalar(
+        select(AssetIncome).where(AssetIncome.asset_id == home.id).execution_options(populate_existing=True)
+    )
+    assert kept is not None
+    assert (kept.cash_transaction_id, kept.date) == (second.id, None)
+
+
+@pytest.mark.asyncio
 async def test_sync_connection_rate_limited_reports_outcome_and_keeps_last_sync(
     session: AsyncSession, test_user, test_workspace,
 ):
@@ -2809,6 +2989,64 @@ async def test_sync_connection_runs_rules_when_a_pending_row_posts(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("path", ["new", "same-id"])
+async def test_sync_connection_rule_adds_a_posted_expense_to_a_group(
+    session: AsyncSession, test_user, test_workspace, path,
+):
+    """A rule shares a synced expense that arrives posted, or once its pending
+    entry posts (#2009)."""
+    from app.models.group import Group, GroupMember
+    from app.models.transaction_split import TransactionSplit
+
+    conn, account = await _eb_account(session, test_user.id, test_workspace.id)
+    account_id = account.id
+    group = Group(id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id, name="F")
+    session.add(group)
+    session.add_all([
+        GroupMember(group_id=group.id, workspace_id=test_workspace.id, name=name)
+        for name in ("Me", "Ana")
+    ])
+    session.add(_supermarket_rule(test_user.id, test_workspace.id, [
+        {"op": "add_to_group", "value": {"group_id": str(group.id)}},
+    ]))
+
+    if path == "new":
+        posted = _eb_txn(_eb_payload("ref-9", "4.50", remittance="SUPERMARKT 12 AT"))
+        await _sync_eb(session, conn, test_workspace.id, test_user.id, [posted], rules=True)
+    else:
+        await _settle_held_pending(session, conn, account, test_user.id, test_workspace.id, path)
+
+    [row] = await _account_rows(session, account_id)
+    shares = await session.scalars(
+        select(TransactionSplit.share_amount).where(TransactionSplit.transaction_id == row.id)
+    )
+    assert shares.all() == [Decimal("2.25")] * 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("path", ["same-id", "rekeyed"])
+async def test_sync_connection_hide_rule_applies_when_a_pending_row_posts(
+    session: AsyncSession, test_user, test_workspace, path,
+):
+    """A rule that hides the merchant from the dashboard reaches the row once
+    it posts with the merchant's name (#2056), and leaves it counted."""
+    conn, account = await _eb_account(session, test_user.id, test_workspace.id)
+    account_id = account.id
+    session.add(_supermarket_rule(test_user.id, test_workspace.id, [
+        {"op": "hide_from_dashboard", "value": ""},
+    ]))
+
+    held_id = await _settle_held_pending(
+        session, conn, account, test_user.id, test_workspace.id, path,
+    )
+
+    rows = await _account_rows(session, account_id)
+    assert [(row.id, row.status, row.hide_from_dashboard, row.is_ignored) for row in rows] == [
+        (held_id, "posted", True, False)
+    ]
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("path", ["same-id", "rekeyed"])
 async def test_sync_connection_rules_on_a_posted_row_keep_user_edits(
     session: AsyncSession, test_user, test_workspace, path,
@@ -3288,7 +3526,7 @@ async def test_sync_connection_enable_banking_expires_cancelled_hold(
         "incomplete", "truncated", "before-window", "other-uid",
         "ignored", "paired", "attached", "noted", "adopted-manual",
         "bill-cycle", "category", "category-a-rule-also-gives", "group-share",
-        "invoice-allocated",
+        "invoice-allocated", "payout-linked",
     ],
 )
 async def test_sync_connection_enable_banking_keeps_hold_without_evidence(
@@ -3323,6 +3561,9 @@ async def test_sync_connection_enable_banking_keeps_hold_without_evidence(
     if case == "bill-cycle":
         # Moved to another bill by hand: only the cycle date is written.
         fields["effective_bill_date"] = _HOLD_TODAY + timedelta(days=20)
+    if case == "payout-linked":
+        # Only a credit backs a payout.
+        fields["type"] = "credit"
     if case in ("category", "category-a-rule-also-gives"):
         # A category picked by hand (one row or in bulk), without parts: the
         # sync recorded none when it stored the row.
@@ -3387,6 +3628,25 @@ async def test_sync_connection_enable_banking_keeps_hold_without_evidence(
             transaction_id=held_id, amount=Decimal("12.50"),
         ))
         await session.commit()
+    if case == "payout-linked":
+        # Backs a holding's payout (#2457): deleting the row would take the
+        # payout off the holding.
+        from app.models.asset import Asset
+        from app.schemas.asset_income import AssetIncomeLinkInput
+        from app.services import asset_income_service
+        holding = Asset(
+            id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+            name="Acme", type="stock", currency="EUR", valuation_method="market_price",
+        )
+        session.add(holding)
+        await session.flush()
+        held = await session.get(Transaction, held_id)
+        assert held is not None
+        await asset_income_service.replace_links(
+            session, test_workspace.id, held,
+            [AssetIncomeLinkInput(asset_id=holding.id, income_type="dividend")],
+        )
+        await session.commit()
 
     await _sync_eb(
         session, conn, test_workspace.id, test_user.id, [],
@@ -3394,6 +3654,10 @@ async def test_sync_connection_enable_banking_keeps_hold_without_evidence(
     )
 
     assert [row.id for row in await _account_rows(session, account_id)] == [held_id]
+    if case == "payout-linked":
+        from app.models.asset_income import AssetIncome
+        payout = await session.scalar(select(AssetIncome).where(AssetIncome.cash_transaction_id == held_id))
+        assert payout is not None
 
 
 @pytest.mark.asyncio
@@ -5398,6 +5662,175 @@ async def test_sync_connection_enable_banking_charge_leaves_non_blank_hold_alone
         (date(2026, 10, 22), "pending"),
         (date(2026, 10, 23), "posted"),
     ]
+
+
+def _stamped_hold_payload(stamped: str, short: str, amount: str) -> dict:
+    """A pending card purchase as Bank Norwegian (NO) returns it through
+    Enable Banking: no reference ("0"), an empty creditor, and a remittance
+    text that opens with the authorisation's month-day and time, then
+    repeats the merchant, often cut at 15 characters."""
+    return {
+        "entry_reference": "0",
+        "status": "PDNG",
+        "bank_transaction_code": {"code": "Reservert", "sub_code": None, "description": None},
+        "transaction_amount": {"currency": "NOK", "amount": amount},
+        "credit_debit_indicator": "DBIT",
+        "creditor": {"name": ""},
+        "booking_date": None,
+        "value_date": None,
+        "transaction_date": "2026-09-14",
+        "remittance_information": [stamped, short],
+    }
+
+
+def _stamped_charge_payload(ref: str, creditor: str, text: str, amount: str) -> dict:
+    """The booked entry that settles `_stamped_hold_payload`: its own
+    reference, the merchant as creditor, no stamp, booked the next day on
+    the same transaction date."""
+    return {
+        "entry_reference": ref,
+        "status": "BOOK",
+        "bank_transaction_code": {"code": "Kjøp", "sub_code": None, "description": None},
+        "transaction_amount": {"currency": "NOK", "amount": amount},
+        "credit_debit_indicator": "DBIT",
+        "creditor": {"name": creditor},
+        "booking_date": "2026-09-15",
+        "value_date": None,
+        "transaction_date": "2026-09-14",
+        "remittance_information": [text],
+    }
+
+
+@pytest.fixture
+def _stamped_hold_week(monkeypatch):
+    """Sync two days after the purchase, so no hold is old enough to count
+    as cancelled."""
+    monkeypatch.setattr(
+        "app.services.connection_service.app_today", lambda: date(2026, 9, 16),
+    )
+
+
+_STAMPED_HOLDS = {
+    "stamp": (
+        ["09-14 12:30:34 Vipps*Alpha nettbutikk Oslo NO", "Vipps*Alpha nettbutikk"],
+        ("Vipps*Alpha nettbutikk", "Vipps*Alpha nettbutikk Oslo NO"),
+    ),
+    "cut-name": (
+        ["09-14 18:02:57 BRYGGEN PARKE BERGEN NO", "BRYGGEN PARKE"],
+        ("BRYGGEN PARKERINGSSELSK", "BRYGGEN PARKERINGSSELSK BERGEN NO"),
+    ),
+}
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("_stamped_hold_week")
+@pytest.mark.parametrize("hold_listed", [True, False], ids=["hold-listed", "hold-gone"])
+@pytest.mark.parametrize("case", list(_STAMPED_HOLDS))
+async def test_sync_connection_enable_banking_charge_settles_a_stamped_hold(
+    session: AsyncSession, test_user, test_workspace, case, hold_listed,
+):
+    """#2388: a card hold whose text opens with its authorisation stamp, and
+    may cut the merchant's name short, stayed pending next to the booked
+    charge, as both rows counted. Its charge comes on the same transaction
+    date, so it takes over the hold's row, whether or not the bank still
+    lists the hold, and a hold still listed folds into it on later syncs."""
+    conn, account = await _eb_account(session, test_user.id, test_workspace.id)
+    account_id = account.id
+    await session.commit()
+    remittance, (creditor, text) = _STAMPED_HOLDS[case]
+    hold = _stamped_hold_payload(*remittance, amount="73.60")
+    charge = _stamped_charge_payload("3791827276", creditor, text, amount="73.60")
+    await _sync_eb(session, conn, test_workspace.id, test_user.id, await _eb_fetch([], [hold]))
+    [held] = await _account_rows(session, account_id)
+    held_id = held.id
+
+    for _ in range(2):
+        await _sync_eb(
+            session, conn, test_workspace.id, test_user.id,
+            await _eb_fetch([charge], [hold] if hold_listed else []),
+        )
+
+    rows = await _account_rows(session, account_id)
+    assert [(row.id, row.status, row.external_id) for row in rows] == [
+        (held_id, "posted", _eb_txn(charge).external_id),
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("_stamped_hold_week")
+@pytest.mark.parametrize(
+    ("remittance", "creditor", "text"),
+    [
+        (
+            ["09-14 12:30:34 ALPHA KAFE OSLO NO", "ALPHA KAFE"],
+            "BETA BAKERI", "BETA BAKERI OSLO NO",
+        ),
+        # A word shorter than five letters is not taken for a cut name.
+        (
+            ["09-14 12:30:34 SHOP OSLO NO", "SHOP"],
+            "SHOPPING", "SHOPPING OSLO NO",
+        ),
+    ],
+    ids=["other-merchant", "short-word"],
+)
+async def test_sync_connection_enable_banking_stamped_hold_keeps_other_merchant_apart(
+    session: AsyncSession, test_user, test_workspace, remittance, creditor, text,
+):
+    """Leaving out the stamp and reading a cut name does not loosen the
+    match: a charge from another merchant for the same amount on the same
+    day stays its own row next to the hold."""
+    conn, account = await _eb_account(session, test_user.id, test_workspace.id)
+    account_id = account.id
+    await session.commit()
+    hold = _stamped_hold_payload(*remittance, amount="73.60")
+    charge = _stamped_charge_payload("3791827276", creditor, text, amount="73.60")
+    await _sync_eb(session, conn, test_workspace.id, test_user.id, await _eb_fetch([], [hold]))
+
+    await _sync_eb(
+        session, conn, test_workspace.id, test_user.id, await _eb_fetch([charge], [hold]),
+    )
+
+    rows = await _account_rows(session, account_id)
+    assert sorted(row.status for row in rows) == ["pending", "posted"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("_stamped_hold_week")
+@pytest.mark.parametrize(
+    ("held", "booked"),
+    [
+        (("ALPHA SHOP", "ALPHA SHOP", "ALPHA SHOP"), ("ALPHABET SHOP", "ALPHABET SHOP")),
+        (
+            ("ALPHA SHOP", "09-14 12:30:34 CARD PAYMENT", "CARD PAYMENT"),
+            ("BETA SHOP", "CARD PAYMENT"),
+        ),
+    ],
+    ids=["cut-name", "same-text"],
+)
+async def test_sync_connection_enable_banking_named_parties_are_not_read_as_cut(
+    session: AsyncSession, test_user, test_workspace, held, booked,
+):
+    """A bank that names the creditor on both entries and names two parties
+    has two purchases: a hold from ALPHA SHOP is not settled by a charge
+    from ALPHABET SHOP (though ALPHA could be a cut ALPHABET), nor by one
+    from BETA SHOP whose text reads the same once the stamp is left out."""
+    conn, account = await _eb_account(session, test_user.id, test_workspace.id)
+    account_id = account.id
+    await session.commit()
+    (held_party, held_text, held_short), (booked_party, booked_text) = held, booked
+    hold = {
+        **_stamped_hold_payload(held_text, held_short, "73.60"),
+        "creditor": {"name": held_party},
+    }
+    charge = _stamped_charge_payload("3791827276", booked_party, booked_text, "73.60")
+    await _sync_eb(session, conn, test_workspace.id, test_user.id, await _eb_fetch([], [hold]))
+
+    await _sync_eb(
+        session, conn, test_workspace.id, test_user.id, await _eb_fetch([charge], [hold]),
+    )
+
+    rows = await _account_rows(session, account_id)
+    assert sorted(row.status for row in rows) == ["pending", "posted"]
 
 
 @pytest.mark.asyncio
@@ -7790,6 +8223,89 @@ async def test_sync_unrelated_lca_near_auto_invested_value_keeps_balance(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("holding_values", "expected"),
+    [
+        (["1800"], "0"),
+        (["1000", "800"], "0"),
+        (["1000", "500", "300"], "0"),
+        (["1000", "500", "300.90"], "0"),
+        (["1000", "500"], "1800"),
+        (["1000", "500", "302"], "1800"),
+        (["1000", "500", "300", "5000"], "1800"),
+        (["1000", "800", "250"], "1800"),
+    ],
+    ids=[
+        "one-holding", "two-holdings", "three-holdings",
+        "three-holdings-within-1-unit", "poupanca-without-holding",
+        "three-holdings-beyond-1-unit", "three-holdings-next-to-an-unrelated-one",
+        "only-a-part-matches",
+    ],
+)
+async def test_sync_auto_invested_spread_over_several_holdings(
+    session: AsyncSession, test_user, test_workspace, holding_values, expected,
+):
+    """Issue #2392: Banco do Brasil reports the whole checking balance as
+    auto-invested and spreads that money over several CDBs, none of which
+    matches it alone. The unattributed holdings stand for it when all of
+    them add up to it, within a single holding's tolerance. A pool only
+    partly listed as holdings (a poupança the investments payload leaves
+    out), or holdings that cover it only next to other investments, keep
+    the balance: a part of the holdings adding up to it can be unrelated
+    money that happens to sum to the same figure (issue #1459)."""
+    conn = await _make_connection(session, test_user.id, "Bb Bank")
+    accounts = [
+        _auto_invest_account("acc-checking", "1800", "1800"),
+        _auto_invest_account("acc-other", "300", "0"),
+    ]
+
+    balances, _ = await _sync_accounts(
+        session, test_user, test_workspace, conn, accounts,
+        [_holding(f"cdb-{i}", value) for i, value in enumerate(holding_values)],
+    )
+
+    assert balances["acc-checking"] == Decimal(expected)
+    assert balances["acc-other"] == Decimal("300")
+
+
+def test_holdings_together_match_only_in_the_account_currency():
+    """The sum that stands for an auto-invested balance spread over several
+    holdings leaves out holdings in another currency and non-positive or
+    non-finite values, the same ones the single-holding match skips; a
+    holding matching alone keeps deducting as before."""
+    from app.services.connection_service import (
+        _CountedHolding,
+        _auto_invested_deductions,
+    )
+
+    accounts = [_auto_invest_account("acc-checking", "1000", "400")]
+    counted = [
+        _CountedHolding(None, Decimal("150"), "BRL"),
+        _CountedHolding(None, Decimal("250"), "BRL"),
+        _CountedHolding(None, Decimal("500"), "USD"),
+        _CountedHolding(None, Decimal("-40"), "BRL"),
+        _CountedHolding(None, Decimal("NaN"), "BRL"),
+    ]
+    assert _auto_invested_deductions(accounts, counted) == {
+        "acc-checking": Decimal("400")
+    }
+
+    # Two holdings in another currency never stand for a BRL balance.
+    counted = [
+        _CountedHolding(None, Decimal("150"), "USD"),
+        _CountedHolding(None, Decimal("250"), "USD"),
+    ]
+    assert _auto_invested_deductions(accounts, counted) == {}
+
+    counted = [
+        _CountedHolding(None, Decimal(v), "BRL") for v in ("400", "150", "250")
+    ]
+    assert _auto_invested_deductions(accounts, counted) == {
+        "acc-checking": Decimal("400")
+    }
+
+
+@pytest.mark.asyncio
 async def test_sync_two_unattributed_holdings_in_window_do_not_deduct(
     session: AsyncSession, test_user, test_workspace
 ):
@@ -8142,6 +8658,170 @@ async def test_sync_connection_does_not_recreate_closed_accounts(
     assert len(rows) == 1, "sync must not create a duplicate active row"
     assert rows[0].is_closed is True
     assert rows[0].balance == Decimal("500"), "closed accounts must not be touched by sync"
+
+
+@pytest.mark.asyncio
+async def test_reopening_connected_card_recovers_missed_history(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """A migrated closed feed can carry the connection's newer checkpoint."""
+    from app.core.app_clock import app_today
+    from app.services.account_service import close_account, reopen_account
+    from app.models.plugin_connection import PluginConnection
+    from app.plugins.connections import _since
+
+    conn = await _make_connection(session, test_user.id, "Cards Bank")
+    conn.last_sync_at = None
+    await session.commit()
+    conn_id, workspace_id, user_id = conn.id, test_workspace.id, test_user.id
+    provider = AsyncMock()
+    provider.refresh_credentials = AsyncMock(return_value={"token": "t"})
+    provider.get_accounts = AsyncMock(return_value=[
+        AccountData(
+            external_id=external_id, name="Card", type="credit_card",
+            balance=Decimal("0"), currency="BRL", masked_number="1234",
+        )
+        for external_id in ("card-a", "card-b")
+    ] + [
+        AccountData(
+            external_id="checking", name="Checking", type="checking",
+            balance=Decimal("0"), currency="BRL",
+        ),
+    ])
+    provider.get_bills = AsyncMock(return_value=[])
+    provider.get_holdings = AsyncMock(return_value=[])
+    old_purchase = TransactionData(
+        external_id="old-purchase", description="Purchase",
+        amount=Decimal("50"), date=app_today() - timedelta(days=125),
+        type="debit", currency="BRL",
+    )
+    missed_payment = TransactionData(
+        external_id="missed-payment", description="Bill payment",
+        amount=Decimal("50"), date=app_today() - timedelta(days=100),
+        type="credit", currency="BRL", card_credit_kind="payment",
+    )
+    bank_payment = TransactionData(
+        external_id="bank-payment", description="Bill payment",
+        amount=missed_payment.amount, date=missed_payment.date,
+        type="debit", currency="BRL",
+    )
+    history = [old_purchase]
+
+    async def get_transactions(credentials, external_id, since=None, payee_source="auto"):
+        if external_id == "card-a":
+            # Model the initial import before closure. When the missed payment
+            # appears, a default history pull only covers the latest 90 days.
+            if since is None and len(history) == 1:
+                return list(history)
+            start = since if since is not None else app_today() - timedelta(days=90)
+            return [txn for txn in history if txn.date >= start]
+        if external_id == "checking" and since is None:
+            return [bank_payment]
+        return []
+
+    provider.get_transactions = AsyncMock(side_effect=get_transactions)
+
+    async def checkpoints():
+        links = (await session.scalars(
+            select(AccountConnectionLink)
+            .where(AccountConnectionLink.connection_id == conn_id)
+            .execution_options(populate_existing=True)
+        )).all()
+        return {link.external_id: link.last_synced_at for link in links}
+
+    # Use real transfer detection; only the unrelated external FX write is mocked.
+    with patch("app.services.connection_service.get_provider", return_value=provider), \
+         patch("app.services.connection_service.stamp_primary_amount", new_callable=AsyncMock):
+        await sync_connection(session, conn_id, workspace_id, user_id)
+        assert all(call.args[2] is None for call in provider.get_transactions.await_args_list)
+        card = await session.scalar(select(Account).where(
+            Account.connection_id == conn_id, Account.external_id == "card-a"
+        ))
+        assert card is not None
+        card_id = card.id
+        await close_account(session, card_id, workspace_id)
+        closure = datetime.now(timezone.utc) - timedelta(days=120)
+        await session.execute(
+            update(Account).where(Account.id == card_id).values(closed_at=closure)
+        )
+        await session.commit()
+        expected_since = closure.date() - timedelta(days=14)
+        history.append(missed_payment)
+        provider.get_transactions.reset_mock()
+        await sync_connection(session, conn_id, workspace_id, user_id)
+        assert all(call.args[1] != "card-a" for call in provider.get_transactions.await_args_list)
+
+        # Migration 168 seeded closed links with the connection's timestamp,
+        # which can be newer than every missed transaction.
+        await session.execute(
+            update(AccountConnectionLink)
+            .where(AccountConnectionLink.account_id == card_id)
+            .values(last_synced_at=datetime.now(timezone.utc))
+        )
+        await session.commit()
+        before_reopen = await checkpoints()
+        assert before_reopen["card-a"] is not None
+        plugin = PluginConnection(bank_connection_id=conn_id, workspace_id=workspace_id)
+        assert await _since(session, plugin) is not None
+
+        reopened = await reopen_account(session, card_id, workspace_id)
+        assert reopened is not None
+        assert not reopened.is_closed
+        after_reopen = await checkpoints()
+        assert after_reopen["card-a"] is not None
+        assert after_reopen["card-a"].replace(tzinfo=timezone.utc) == closure
+        assert after_reopen["card-b"] == before_reopen["card-b"]
+        assert after_reopen["checking"] == before_reopen["checking"]
+        # Plugin history is fetched before the core pipeline, so its next call
+        # must request the wider window, too.
+        assert await _since(session, plugin) == expected_since.isoformat()
+
+        # A feed truncated by the provider must not advance its checkpoint.
+        provider.truncated_account_ids = {"card-a"}
+        provider.get_transactions.reset_mock()
+        await sync_connection(session, conn_id, workspace_id, user_id)
+        calls = {
+            call.args[1]: call.args[2]
+            for call in provider.get_transactions.await_args_list
+        }
+        assert calls["card-a"] == expected_since
+        assert calls["card-b"] is not None
+        assert (await checkpoints())["card-a"] == after_reopen["card-a"]
+
+        provider.truncated_account_ids = set()
+        provider.get_transactions.reset_mock()
+        await sync_connection(session, conn_id, workspace_id, user_id)
+        calls = {
+            call.args[1]: call.args[2]
+            for call in provider.get_transactions.await_args_list
+        }
+        assert calls["card-a"] == expected_since
+        completed_checkpoint = (await checkpoints())["card-a"]
+        assert completed_checkpoint is not None
+        assert completed_checkpoint.replace(tzinfo=timezone.utc) > closure
+        assert await _since(session, plugin) != expected_since.isoformat()
+
+        provider.get_transactions.reset_mock()
+        await sync_connection(session, conn_id, workspace_id, user_id)
+        assert all(call.args[2] is not None for call in provider.get_transactions.await_args_list)
+
+    imported = (await session.scalars(
+        select(Transaction.external_id).where(
+            Transaction.account_id == card_id, Transaction.source == "sync"
+        )
+    )).all()
+    assert len(imported) == 2
+    assert set(imported) == {"missed-payment", "old-purchase"}
+    cards = (await session.scalars(select(Account).where(
+        Account.connection_id == conn_id, Account.type == "credit_card"
+    ))).all()
+    assert len(cards) == 2 and all(not account.is_closed for account in cards)
+    payments = (await session.scalars(select(Transaction).where(
+        Transaction.external_id.in_(["missed-payment", "bank-payment"])
+    ))).all()
+    assert len(payments) == 2
+    assert payments[0].transfer_pair_id is not None
+    assert payments[0].transfer_pair_id == payments[1].transfer_pair_id
 
 
 # ---------------------------------------------------------------------------
@@ -9566,6 +10246,51 @@ async def test_sync_keeps_a_prefixed_pending_row_apart_from_another_merchant(
         )
     )).scalars().all()
     assert len(rows) == 2
+
+
+@pytest.mark.asyncio
+async def test_sync_keeps_a_pending_row_apart_from_a_longer_name_off_enable_banking(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """Reading a cut merchant name is for Enable Banking holds only: on
+    another provider a pending "ALPHA KAFE" and a posted "ALPHAS KAFE" of the
+    same day and amount are two purchases."""
+    conn = await _make_connection(session, test_user.id, "Other Provider Bank")
+    mock_provider = _eur_checking_provider("other-acc-1")
+    mock_provider.get_transactions = AsyncMock(return_value=[
+        TransactionData(
+            external_id="other-pending", description="ALPHA KAFE",
+            amount=Decimal("12.40"), date=date(2026, 11, 23),
+            type="debit", currency="EUR", status="pending",
+        ),
+    ])
+    p1, p2, p3, p4 = _sync_patches(mock_provider)
+    with p1, p2, p3, p4:
+        await sync_connection(session, conn.id, test_workspace.id, test_user.id)
+
+    mock_provider.get_transactions = AsyncMock(return_value=[
+        TransactionData(
+            external_id="other-pending", description="ALPHA KAFE",
+            amount=Decimal("12.40"), date=date(2026, 11, 23),
+            type="debit", currency="EUR", status="pending",
+        ),
+        TransactionData(
+            external_id="other-booked", description="ALPHAS KAFE",
+            amount=Decimal("12.40"), date=date(2026, 11, 23),
+            type="debit", currency="EUR", status="posted",
+        ),
+    ])
+    p1, p2, p3, p4 = _sync_patches(mock_provider)
+    with p1, p2, p3, p4:
+        await sync_connection(session, conn.id, test_workspace.id, test_user.id)
+
+    rows = (await session.execute(
+        select(Transaction).where(
+            Transaction.user_id == test_user.id,
+            Transaction.source == "sync",
+        )
+    )).scalars().all()
+    assert sorted(row.status for row in rows) == ["pending", "posted"]
 
 
 @pytest.mark.asyncio
@@ -12747,3 +13472,829 @@ async def test_sync_keeps_a_checking_reversal_apart_from_the_credit_it_reverses(
         feed=[("Pix", "credit", 10)],
     )
     assert ids == ["feed-0", "fit-0"]
+
+
+# --- #2388: entries a bank rewords or settles under another text ---------
+
+def _nordea_entry(
+    status: str, remittance: list[str], *, amount: str = "276.00",
+    transaction_date: str = "2026-11-24", booking_date: str | None = None,
+    reference: str | None = None, code: str | None = None, credit: bool = False,
+) -> dict:
+    """An entry as a Norwegian bank lists it through Enable Banking."""
+    return {
+        "status": status,
+        "entry_reference": reference,
+        "transaction_amount": {"amount": amount, "currency": "EUR"},
+        "credit_debit_indicator": "CRDT" if credit else "DBIT",
+        "transaction_date": transaction_date,
+        "booking_date": booking_date,
+        "value_date": booking_date,
+        "bank_transaction_code": {"description": code} if code else None,
+        "remittance_information": remittance,
+    }
+
+
+_FLYTOGET_HOLD = ["FLYTOGET 1021104 VI      OSLO         NO"]
+_FLYTOGET_BOOKED = [
+    "KJØPSDATO : 24.11 FLYTOGET 1021104 VI Kortnr : 4xxxxx******1234",
+    "FLYTOGET 1021104 VI",
+]
+
+
+def _flytoget(status: str, transaction_date: str = "2026-11-24") -> dict:
+    if status == "PDNG":
+        return _nordea_entry(
+            "PDNG", _FLYTOGET_HOLD, code="Visa varekjøp i norge",
+            transaction_date=transaction_date,
+        )
+    return _nordea_entry(
+        "BOOK", _FLYTOGET_BOOKED, reference="123456789012",
+        code="Visa varekjøp/uttak", booking_date="2026-11-25",
+        transaction_date=transaction_date,
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("hold_still_listed", [False, True], ids=["hold-gone", "hold-listed"])
+async def test_sync_enable_banking_hold_settles_under_another_text(
+    session: AsyncSession, test_user, test_workspace, hold_still_listed,
+):
+    """#2388: Nordea books a card hold under a text that shares little with
+    the hold's, and may keep listing the hold beside it. The booked entry
+    takes the hold's row, and the hold listed again finds it by the id the
+    row kept, so one row stays through any number of syncs."""
+    conn, account = await _eb_account(session, test_user.id, test_workspace.id)
+    account_id = account.id
+    await session.commit()
+    hold, booked = _flytoget("PDNG"), _flytoget("BOOK")
+    await _sync_eb(session, conn, test_workspace.id, test_user.id, await _eb_fetch([], [hold]))
+    (held,) = await _account_rows(session, account_id)
+    held_id = held.id
+
+    listed = await _eb_fetch([booked], [hold] if hold_still_listed else [])
+    for _ in range(2):
+        await _sync_eb(session, conn, test_workspace.id, test_user.id, listed)
+        (row,) = await _account_rows(session, account_id)
+        assert (row.id, row.status, row.external_id) == (
+            held_id, "posted", _eb_txn(booked).external_id,
+        )
+    assert row.date == date(2026, 11, 24)
+
+
+@pytest.mark.asyncio
+async def test_sync_enable_banking_hold_settles_under_a_card_number_text(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """#2388: the booked grocery purchase wraps the hold's text in the card
+    number and a terminal id."""
+    conn, account = await _eb_account(session, test_user.id, test_workspace.id)
+    account_id = account.id
+    await session.commit()
+    hold = _nordea_entry("PDNG", ["GROCERY STORE    CITY    NO"])
+    booked = _nordea_entry(
+        "BOOK", ["4xxxxx******1234 0911 GROCERY STORE CITY 4xxxxx******1234 0911"],
+        reference="1", booking_date="2026-11-25",
+    )
+    await _sync_eb(session, conn, test_workspace.id, test_user.id, await _eb_fetch([], [hold]))
+    await _sync_eb(session, conn, test_workspace.id, test_user.id, await _eb_fetch([booked], []))
+
+    (row,) = await _account_rows(session, account_id)
+    assert (row.status, row.external_id) == ("posted", _eb_txn(booked).external_id)
+
+
+@pytest.mark.asyncio
+async def test_sync_enable_banking_hold_that_names_nobody_settles_when_alone(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """#2388: Nordea holds a salary as "Lønn", its code's label, and books it
+    under the employer. The hold names nobody, so it is taken only as the one
+    row the dates allow."""
+    conn, account = await _eb_account(session, test_user.id, test_workspace.id)
+    account_id = account.id
+    await session.commit()
+    hold = _nordea_entry("PDNG", ["Lønn"], code="Lønn", amount="30000.00", credit=True)
+    booked = _nordea_entry(
+        "BOOK", ["EMPLOYER AS"], reference="2", booking_date="2026-11-25",
+        amount="30000.00", credit=True,
+    )
+    await _sync_eb(session, conn, test_workspace.id, test_user.id, await _eb_fetch([], [hold]))
+    await _sync_eb(session, conn, test_workspace.id, test_user.id, await _eb_fetch([booked], []))
+
+    (row,) = await _account_rows(session, account_id)
+    assert (row.status, row.external_id) == ("posted", _eb_txn(booked).external_id)
+
+
+@pytest.mark.asyncio
+async def test_sync_enable_banking_holds_that_name_nobody_are_ambiguous(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """Two label-only holds of the same amount: the booked entry cannot tell
+    which it settles, so it takes neither."""
+    conn, account = await _eb_account(session, test_user.id, test_workspace.id)
+    account_id = account.id
+    await session.commit()
+    # Both on the booking's transaction date; the spelling only gives each
+    # its own fingerprint id.
+    holds = [
+        _nordea_entry("PDNG", [text], code="Lønn", transaction_date="2026-11-25", credit=True)
+        for text in ("Lønn", "LØNN")
+    ]
+    hold_ids = {_eb_txn(hold, "pending").external_id for hold in holds}
+    assert len(hold_ids) == 2
+    booked = _nordea_entry(
+        "BOOK", ["EMPLOYER AS"], reference="2", booking_date="2026-11-25",
+        transaction_date="2026-11-25", credit=True,
+    )
+    await _sync_eb(session, conn, test_workspace.id, test_user.id, await _eb_fetch([], holds))
+    await _sync_eb(session, conn, test_workspace.id, test_user.id, await _eb_fetch([booked], []))
+
+    rows = await _account_rows(session, account_id)
+    assert {row.external_id for row in rows} == hold_ids | {_eb_txn(booked).external_id}
+
+
+@pytest.mark.asyncio
+async def test_sync_enable_banking_listed_hold_of_another_day_stays(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """Two train tickets of the same price on different days: the booked
+    first one does not take the second one's hold, which the bank still
+    lists."""
+    conn, account = await _eb_account(session, test_user.id, test_workspace.id)
+    account_id = account.id
+    await session.commit()
+    later_hold = _flytoget("PDNG", transaction_date="2026-11-25")
+    booked = _flytoget("BOOK")
+    await _sync_eb(
+        session, conn, test_workspace.id, test_user.id, await _eb_fetch([], [later_hold]),
+    )
+    await _sync_eb(
+        session, conn, test_workspace.id, test_user.id,
+        await _eb_fetch([booked], [later_hold]),
+    )
+
+    rows = await _account_rows(session, account_id)
+    assert sorted(row.status for row in rows) == ["pending", "posted"]
+
+
+_DNB_TRANSFER = "Overføring  1234567890, Person A, <payment message>"
+_DNB_TRANSFER_REWORDED = "Overføring, Person A, <payment message>, Tpp: Vipps Mobilepay As"
+
+
+def _dnb_booked(remittance: str, amount: str = "400.00") -> dict:
+    return _nordea_entry(
+        "BOOK", [remittance], amount=amount,
+        transaction_date="2026-11-26", booking_date="2026-11-26",
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("first", "reworded", "amount"),
+    [
+        (_DNB_TRANSFER, _DNB_TRANSFER_REWORDED, "400.00"),
+        ("Visa  100022, Nok 1457,00 Temu.Com", "Visa, Nok 1457,00 Temu.Com", "1457.00"),
+    ],
+    ids=["transfer", "card"],
+)
+async def test_sync_enable_banking_reworded_booked_entry_keeps_its_row(
+    session: AsyncSession, test_user, test_workspace, first, reworded, amount,
+):
+    """#2388: DNB lists a booked entry again under a reworded text, and so a
+    new id. The row it held takes the new id instead of gaining a twin."""
+    conn, account = await _eb_account(session, test_user.id, test_workspace.id)
+    account_id = account.id
+    await session.commit()
+    original, again = _dnb_booked(first, amount), _dnb_booked(reworded, amount)
+    await _sync_eb(session, conn, test_workspace.id, test_user.id, await _eb_fetch([original], []))
+    (held,) = await _account_rows(session, account_id)
+    held_id = held.id
+
+    await _sync_eb(session, conn, test_workspace.id, test_user.id, await _eb_fetch([again], []))
+
+    (row,) = await _account_rows(session, account_id)
+    assert (row.id, row.external_id) == (held_id, _eb_txn(again).external_id)
+
+
+@pytest.mark.asyncio
+async def test_sync_enable_banking_two_listed_booked_entries_stay_two(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """Two transfers the bank lists side by side are two, however alike."""
+    conn, account = await _eb_account(session, test_user.id, test_workspace.id)
+    account_id = account.id
+    await session.commit()
+    listed = await _eb_fetch([_dnb_booked(_DNB_TRANSFER), _dnb_booked(_DNB_TRANSFER_REWORDED)], [])
+    for _ in range(2):
+        await _sync_eb(session, conn, test_workspace.id, test_user.id, listed)
+    assert len(await _account_rows(session, account_id)) == 2
+
+
+@pytest.mark.asyncio
+async def test_sync_enable_banking_reworded_entry_of_another_merchant_is_new(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """A booked entry gone from the feed and a new one of the same amount and
+    day that names another merchant are two purchases."""
+    conn, account = await _eb_account(session, test_user.id, test_workspace.id)
+    account_id = account.id
+    await session.commit()
+    await _sync_eb(
+        session, conn, test_workspace.id, test_user.id,
+        await _eb_fetch([_dnb_booked("Visa 100022, ALPHA COFFEE SHOP")], []),
+    )
+    await _sync_eb(
+        session, conn, test_workspace.id, test_user.id,
+        await _eb_fetch([_dnb_booked("Visa 100023, BETA COFFEE SHOP")], []),
+    )
+    assert len(await _account_rows(session, account_id)) == 2
+
+
+def _pin_fold_day(monkeypatch) -> None:
+    """The fold reads back from today: keep the fixtures inside its window."""
+    monkeypatch.setattr(
+        "app.services.connection_service.app_today", lambda: date(2026, 11, 26),
+    )
+
+
+async def _store_twins(session, user_id, workspace_id, account, **hold_fields):
+    """A pending row and its booked row, as syncs before #2388 stored them."""
+    hold, booked = _eb_txn(_flytoget("PDNG"), "pending"), _eb_txn(_flytoget("BOOK"))
+    rows = [
+        _eb_row(
+            user_id, workspace_id, account, txn.external_id, txn.raw_data, "276.00",
+            status=txn.status, date=txn.date, description=txn.description,
+            original_description=txn.description, **(hold_fields if txn is hold else {}),
+        )
+        for txn in (hold, booked)
+    ]
+    session.add_all(rows)
+    await session.commit()
+    return rows[0].id, rows[1].id, booked
+
+
+@pytest.mark.asyncio
+async def test_sync_enable_banking_folds_stored_hold_twin(
+    session: AsyncSession, test_user, test_workspace, monkeypatch,
+):
+    """A hold an earlier sync left beside its booked row goes."""
+    _pin_fold_day(monkeypatch)
+    conn, account = await _eb_account(session, test_user.id, test_workspace.id)
+    account_id = account.id
+    conn.last_sync_at = datetime(2026, 11, 26, tzinfo=timezone.utc)
+    _, booked_id, booked = await _store_twins(session, test_user.id, test_workspace.id, account)
+
+    await _sync_eb(session, conn, test_workspace.id, test_user.id, [booked])
+
+    (row,) = await _account_rows(session, account_id)
+    assert (row.id, row.status) == (booked_id, "posted")
+
+
+@pytest.mark.asyncio
+async def test_sync_enable_banking_folds_stored_twin_into_the_hold_the_user_edited(
+    session: AsyncSession, test_user, test_workspace, monkeypatch,
+):
+    """A hold the user annotated stays, and takes the booked row's id."""
+    _pin_fold_day(monkeypatch)
+    conn, account = await _eb_account(session, test_user.id, test_workspace.id)
+    account_id = account.id
+    conn.last_sync_at = datetime(2026, 11, 26, tzinfo=timezone.utc)
+    hold_id, _, booked = await _store_twins(
+        session, test_user.id, test_workspace.id, account,
+        notes="airport train", raw_data={**_flytoget("PDNG"), USER_EDITED_KEY: True},
+    )
+
+    await _sync_eb(session, conn, test_workspace.id, test_user.id, [booked])
+
+    (row,) = await _account_rows(session, account_id)
+    assert (row.id, row.status, row.external_id, row.notes) == (
+        hold_id, "posted", booked.external_id, "airport train",
+    )
+    assert (row.raw_data or {})[USER_EDITED_KEY] is True
+
+
+def test_eb_scored_pair_keeps_booked_entries_with_own_references_apart():
+    """Two bus tickets of one price on one day, each with its own reference,
+    are two purchases even once the first has left the feed."""
+    first, second = (
+        _nordea_entry(
+            "BOOK", ["Vipps*Kolumbus AS Oslo NO"], amount="49.00", reference=ref,
+            transaction_date="2026-11-21", booking_date="2026-11-22",
+        )
+        for ref in ("3748001389", "3747888808")
+    )
+    stored = _eb_txn(first)
+    row = Transaction(
+        external_id=stored.external_id, status="posted", date=stored.date,
+        raw_data=stored.raw_data, description=stored.description,
+        original_description=stored.description,
+    )
+    incoming = _eb_txn(second)
+    pair = _eb_scored_pair(
+        row, first, second, "posted", incoming.date, incoming.description,
+        {incoming.external_id},
+    )
+    assert pair is None
+    no_reference = {**first, "entry_reference": None}
+    assert _eb_scored_pair(
+        row, no_reference, second, "posted", incoming.date, incoming.description,
+        {incoming.external_id},
+    ) == "text"
+
+
+@pytest.mark.asyncio
+async def test_sync_enable_banking_flagged_hold_survives_the_fold(
+    session: AsyncSession, test_user, test_workspace, monkeypatch,
+):
+    """A hold the user flagged keeps its flag: it takes the booked row's id
+    instead of going."""
+    _pin_fold_day(monkeypatch)
+    conn, account = await _eb_account(session, test_user.id, test_workspace.id)
+    account_id = account.id
+    conn.last_sync_at = datetime(2026, 11, 26, tzinfo=timezone.utc)
+    hold_id, _, booked = await _store_twins(
+        session, test_user.id, test_workspace.id, account, is_flagged=True,
+    )
+
+    await _sync_eb(session, conn, test_workspace.id, test_user.id, [booked])
+
+    (row,) = await _account_rows(session, account_id)
+    assert (row.id, row.external_id, row.is_flagged) == (hold_id, booked.external_id, True)
+
+
+@pytest.mark.asyncio
+async def test_sync_enable_banking_reworded_entry_with_a_zero_reference_keeps_its_row(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """A bank that sends "0" for a missing reference rewords like one that
+    sends none."""
+    conn, account = await _eb_account(session, test_user.id, test_workspace.id)
+    account_id = account.id
+    await session.commit()
+    original = {**_dnb_booked(_DNB_TRANSFER), "entry_reference": "0"}
+    again = {**_dnb_booked(_DNB_TRANSFER_REWORDED), "entry_reference": "0"}
+    await _sync_eb(session, conn, test_workspace.id, test_user.id, await _eb_fetch([original], []))
+    await _sync_eb(session, conn, test_workspace.id, test_user.id, await _eb_fetch([again], []))
+
+    (row,) = await _account_rows(session, account_id)
+    assert row.external_id == _eb_txn(again).external_id
+
+
+@pytest.mark.asyncio
+async def test_sync_enable_banking_hold_of_another_named_party_stays(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """The bank names a creditor on both sides, and two different ones: a
+    remittance that reads alike (the same number, a cut name) does not make
+    them one purchase."""
+    conn, account = await _eb_account(session, test_user.id, test_workspace.id)
+    account_id = account.id
+    await session.commit()
+    hold = {
+        **_nordea_entry("PDNG", ["ALPHA SHOP 111111"]),
+        "creditor": {"name": "ALPHA SHOP"},
+    }
+    booked = {
+        **_nordea_entry("BOOK", ["ALPHABET SHOP 111111"], booking_date="2026-11-25"),
+        "creditor": {"name": "ALPHABET SHOP"},
+    }
+    await _sync_eb(session, conn, test_workspace.id, test_user.id, await _eb_fetch([], [hold]))
+    await _sync_eb(
+        session, conn, test_workspace.id, test_user.id, await _eb_fetch([booked], [hold]),
+    )
+
+    rows = await _account_rows(session, account_id)
+    assert sorted(row.status for row in rows) == ["pending", "posted"]
+
+
+@pytest.mark.asyncio
+async def test_sync_enable_banking_relisted_hold_leaves_the_booked_text(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """The hold Nordea lists again after booking finds the booked row, and
+    leaves its payload and text as the booked entry sent them."""
+    conn, account = await _eb_account(session, test_user.id, test_workspace.id)
+    account_id = account.id
+    await session.commit()
+    hold, booked = _flytoget("PDNG"), _flytoget("BOOK")
+    await _sync_eb(session, conn, test_workspace.id, test_user.id, await _eb_fetch([], [hold]))
+    await _sync_eb(
+        session, conn, test_workspace.id, test_user.id, await _eb_fetch([booked], [hold]),
+    )
+    # The hold first this time: it is read before its booked entry.
+    await _sync_eb(
+        session, conn, test_workspace.id, test_user.id, await _eb_fetch([booked], [hold]),
+    )
+
+    (row,) = await _account_rows(session, account_id)
+    parsed = _eb_txn(booked)
+    assert (row.raw_data or {}).get("remittance_information") == _FLYTOGET_BOOKED
+    assert (row.original_description, row.description) == (
+        parsed.description, parsed.description,
+    )
+
+
+@pytest.mark.asyncio
+async def test_sync_enable_banking_row_rekeyed_twice_keeps_matching_its_entry(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """The earlier ids a row keeps are Securo's, not the bank's: a row the
+    sync re-keyed once still takes the entry's next rewording."""
+    conn, account = await _eb_account(session, test_user.id, test_workspace.id)
+    account_id = account.id
+    await session.commit()
+    texts = [
+        (None, "CONCEPTO TRANSFERENCIA A FAVOR DE AHORRO"),
+        (None, "TRANSFERENCIA A FAVOR DE CONCEPTO AHORRO"),
+        ("2026-11-11.5", "TRASPASO: AHORRO"),
+    ]
+    for reference, text in texts:
+        await _sync_eb(
+            session, conn, test_workspace.id, test_user.id,
+            [_eb_txn(_eb_reworded_payload(reference, text))],
+        )
+    (row,) = await _account_rows(session, account_id)
+    assert row.external_id == _eb_txn(_eb_reworded_payload(*texts[-1])).external_id
+
+
+@pytest.mark.asyncio
+async def test_sync_enable_banking_typed_conversion_survives_the_fold(
+    session: AsyncSession, test_user, test_workspace, monkeypatch,
+):
+    """A hold whose conversion the user typed keeps it: it takes the booked
+    row's id instead of going."""
+    _pin_fold_day(monkeypatch)
+    conn, account = await _eb_account(session, test_user.id, test_workspace.id)
+    account_id = account.id
+    conn.last_sync_at = datetime(2026, 11, 26, tzinfo=timezone.utc)
+    hold_id, _, booked = await _store_twins(
+        session, test_user.id, test_workspace.id, account,
+        amount_primary_typed=Decimal("3000.00"), amount_primary_typed_currency="NOK",
+    )
+
+    await _sync_eb(session, conn, test_workspace.id, test_user.id, [booked])
+
+    (row,) = await _account_rows(session, account_id)
+    assert (row.id, row.external_id, row.amount_primary_typed) == (
+        hold_id, booked.external_id, Decimal("3000.00"),
+    )
+
+
+@pytest.mark.asyncio
+async def test_sync_enable_banking_folded_hold_still_listed_is_not_inserted_again(
+    session: AsyncSession, test_user, test_workspace, monkeypatch,
+):
+    """Nordea keeps listing a hold beside its booked entry: once the fold
+    removed the stored hold, the booked row answers for the hold's id, and
+    the next syncs insert nothing."""
+    _pin_fold_day(monkeypatch)
+    conn, account = await _eb_account(session, test_user.id, test_workspace.id)
+    account_id = account.id
+    _, booked_id, booked = await _store_twins(session, test_user.id, test_workspace.id, account)
+    hold = _eb_txn(_flytoget("PDNG"), "pending")
+
+    inserted: list[str] = []
+    real_add = AsyncSession.add
+
+    def spy_add(self, instance, *args, **kwargs):
+        if isinstance(instance, Transaction):
+            inserted.append(instance.external_id)
+        return real_add(self, instance, *args, **kwargs)
+
+    monkeypatch.setattr(AsyncSession, "add", spy_add)
+    for _ in range(3):
+        conn.last_sync_at = datetime(2026, 11, 26, tzinfo=timezone.utc)
+        await _sync_eb(session, conn, test_workspace.id, test_user.id, [booked, hold])
+        (row,) = await _account_rows(session, account_id)
+        assert (row.id, row.status) == (booked_id, "posted")
+    assert hold.external_id not in inserted
+
+
+@pytest.mark.asyncio
+async def test_sync_enable_banking_hold_left_out_of_pnl_survives_the_fold(
+    session: AsyncSession, test_user, test_workspace, monkeypatch,
+):
+    """A hold the user left out of P&L folds into its booked row, which
+    keeps that choice."""
+    _pin_fold_day(monkeypatch)
+    conn, account = await _eb_account(session, test_user.id, test_workspace.id)
+    account_id = account.id
+    conn.last_sync_at = datetime(2026, 11, 26, tzinfo=timezone.utc)
+    _, _, booked = await _store_twins(
+        session, test_user.id, test_workspace.id, account, exclude_from_pnl=True,
+    )
+
+    await _sync_eb(session, conn, test_workspace.id, test_user.id, [booked])
+
+    (row,) = await _account_rows(session, account_id)
+    assert (row.external_id, row.exclude_from_pnl) == (booked.external_id, True)
+
+
+@pytest.mark.asyncio
+async def test_sync_enable_banking_hold_hidden_from_dashboard_survives_the_fold(
+    session: AsyncSession, test_user, test_workspace, monkeypatch,
+):
+    """A hold the user hid from the dashboard folds into its booked row, which
+    stays hidden (#2056)."""
+    _pin_fold_day(monkeypatch)
+    conn, account = await _eb_account(session, test_user.id, test_workspace.id)
+    account_id = account.id
+    conn.last_sync_at = datetime(2026, 11, 26, tzinfo=timezone.utc)
+    _, _, booked = await _store_twins(
+        session, test_user.id, test_workspace.id, account, hide_from_dashboard=True,
+    )
+
+    await _sync_eb(session, conn, test_workspace.id, test_user.id, [booked])
+
+    (row,) = await _account_rows(session, account_id)
+    assert (row.external_id, row.hide_from_dashboard) == (booked.external_id, True)
+
+
+# ---------------------------------------------------------------------------
+# Payouts linked to a credit follow what the sync does to it (#2457)
+# ---------------------------------------------------------------------------
+
+
+async def _payout_holding(session, user_id, workspace_id, currency: str) -> Asset:
+    asset = Asset(
+        id=uuid.uuid4(), user_id=user_id, workspace_id=workspace_id, name="Acme",
+        type="stock", currency=currency, valuation_method="market_price",
+        ticker="ACME3.SA", last_price=Decimal("30.00"), position=0,
+    )
+    session.add(asset)
+    await session.commit()
+    return asset
+
+
+async def _link_payout(session, workspace_id, tx: Transaction, asset_id, part: str, tax: str):
+    """Link `tx` to the holding as the route does, the part being the net."""
+    from app.schemas.asset_income import AssetIncomeLinkInput
+    from app.services import asset_income_service
+
+    await asset_income_service.replace_links(session, workspace_id, tx, [
+        AssetIncomeLinkInput(
+            asset_id=asset_id, income_type="dividend",
+            cash_amount=Decimal(part), tax_withheld=Decimal(tax), cash_basis="net",
+        ),
+    ])
+    await session.commit()
+
+
+async def _payout_of(session, asset_id):
+    from app.models.asset_income import AssetIncome
+
+    return (await session.execute(
+        select(AssetIncome)
+        .where(AssetIncome.asset_id == asset_id)
+        .execution_options(populate_existing=True)
+    )).scalar_one()
+
+
+async def _sync_over_a_linked_placeholder(
+    session, user, workspace, *, placeholder_currency: str, charge: TransactionData,
+    asset_currency: str,
+):
+    """A credit bill's placeholder on a BRL checking account, linked to a
+    holding for 100 net with 15 withheld, then a sync bringing `charge`.
+    Returns the placeholder's id and the holding's."""
+    from app.schemas.recurring_transaction import RecurringTransactionCreate
+    from app.services import reconciliation_policy, reconciliation_rule_service
+    from app.services.recurring_transaction_service import create_recurring_transaction
+
+    conn = await _make_connection(session, user.id)
+    account = Account(
+        id=uuid.uuid4(), user_id=user.id, connection_id=conn.id,
+        workspace_id=workspace.id, name="Checking", type="checking",
+        external_id="acc-payout", balance=Decimal("0"), currency="BRL",
+    )
+    session.add(account)
+    await session.commit()
+    conn_id, account_id = conn.id, account.id
+    await reconciliation_rule_service.upsert_override(
+        session, workspace.id, user.id,
+        reconciliation_policy.MATCH_RECURRING["node"], "same_account_exact",
+        {"when": {"amount": {"match": "tolerance", "percent": "10"},
+                  "unique_candidate": True}},
+    )
+    bill = await create_recurring_transaction(
+        session, workspace.id, user.id,
+        RecurringTransactionCreate(
+            description="FII Rendimento", amount=Decimal("100"),
+            currency=placeholder_currency, type="credit", frequency="monthly",
+            start_date=date(2025, 1, 10), account_id=account_id,
+        ),
+    )
+    bill.next_occurrence = date(2025, 2, 10)
+    placeholder = Transaction(
+        user_id=user.id, workspace_id=workspace.id, account_id=account_id,
+        description="FII Rendimento", amount=Decimal("100"),
+        currency=placeholder_currency, date=date(2025, 1, 10), type="credit",
+        source="recurring", status="posted", recurring_transaction_id=bill.id,
+        amount_primary=Decimal("100") if placeholder_currency == "BRL" else Decimal("490"),
+        fx_rate_used=Decimal("1") if placeholder_currency == "BRL" else Decimal("4.9"),
+    )
+    session.add(placeholder)
+    await session.commit()
+    asset = await _payout_holding(session, user.id, workspace.id, asset_currency)
+    placeholder_id, asset_id = placeholder.id, asset.id
+    await _link_payout(session, workspace.id, placeholder, asset_id, "100", "15")
+
+    provider = AsyncMock()
+    provider.refresh_credentials = AsyncMock(return_value={"token": "t"})
+    provider.get_accounts = AsyncMock(return_value=[
+        AccountData(external_id="acc-payout", name="Checking", type="checking",
+                    balance=Decimal("0"), currency="BRL"),
+    ])
+    provider.get_transactions = AsyncMock(return_value=[charge])
+    with patch("app.services.connection_service.get_provider", return_value=provider), \
+         patch("app.services.connection_service.detect_transfer_pairs", new_callable=AsyncMock), \
+         patch("app.services.connection_service.stamp_primary_amount", new_callable=AsyncMock), \
+         patch("app.services.connection_service.apply_rules_to_transaction", new_callable=AsyncMock):
+        await sync_connection(session, conn_id, workspace.id, user.id)
+    return placeholder_id, asset_id
+
+
+@pytest.mark.asyncio
+async def test_sync_charge_smaller_than_a_linked_placeholder_shares_out_its_payout(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """A charge under the tolerance takes over a placeholder linked for more
+    than it: the payout's part shrinks to the charge, and its tax and gross
+    with it (net basis: gross = part + tax)."""
+    charge = TransactionData(
+        external_id="s-div", description="FII RENDIMENTO", amount=Decimal("95.00"),
+        date=date(2025, 1, 11), type="credit", status="posted", currency="BRL",
+    )
+    placeholder_id, asset_id = await _sync_over_a_linked_placeholder(
+        session, test_user, test_workspace,
+        placeholder_currency="BRL", charge=charge, asset_currency="BRL",
+    )
+
+    row = await session.get(Transaction, placeholder_id, populate_existing=True)
+    assert row is not None
+    assert (row.external_id, row.amount) == ("s-div", Decimal("95.00"))
+    payout = await _payout_of(session, asset_id)
+    assert payout.cash_transaction_id == placeholder_id
+    assert (payout.cash_amount, payout.tax_withheld, payout.amount) == (
+        Decimal("95.00"), Decimal("14.25"), Decimal("109.25"),
+    )
+
+
+@pytest.mark.asyncio
+async def test_sync_charge_in_another_currency_lets_a_placeholders_payout_go(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """A USD credit bill answered by a BRL charge (#1073): the payout cannot
+    be read through a credit in another currency, so it stays on its holding
+    as entered, paid on the credit's date (the placeholder keeps its own)."""
+    charge = TransactionData(
+        external_id="s-div", description="FII RENDIMENTO", amount=Decimal("490.00"),
+        date=date(2025, 1, 11), type="credit", status="posted", currency="BRL",
+    )
+    placeholder_id, asset_id = await _sync_over_a_linked_placeholder(
+        session, test_user, test_workspace,
+        placeholder_currency="USD", charge=charge, asset_currency="USD",
+    )
+
+    row = await session.get(Transaction, placeholder_id, populate_existing=True)
+    assert row is not None
+    assert (row.external_id, row.currency, row.date) == ("s-div", "BRL", date(2025, 1, 10))
+    payout = await _payout_of(session, asset_id)
+    assert (payout.cash_transaction_id, payout.cash_amount, payout.date) == (
+        None, None, row.date,
+    )
+    assert (payout.tax_withheld, payout.amount) == (Decimal("15.00"), Decimal("115.00"))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("corrected_amount", ["20.00", "-25.00"])
+async def test_simplefin_correction_carries_a_linked_credits_payout(
+    session: AsyncSession, test_user, test_workspace, corrected_amount,
+):
+    """The provider corrects a synced credit linked to a holding under the
+    same id (#1398): a smaller credit shares its payout out over the new
+    amount, and one that turns into a debit lets it go."""
+    conn = await _make_connection(session, test_user.id, "Citi")
+    conn.provider = "simplefin"
+    conn.credentials = {"access_url": "https://u:p@bridge.example/simplefin"}
+    await session.commit()
+
+    posted = int(datetime.now(timezone.utc).timestamp()) - 86400
+    provisional = {
+        "id": "TRN-DIV", "posted": posted, "amount": "25.00",
+        "description": "DIVIDEND ACME", "payee": "Acme", "pending": True,
+    }
+    await _simplefin_resync(session, conn, test_workspace.id, test_user.id, provisional)
+    tx = (await session.execute(
+        select(Transaction).where(Transaction.external_id == "TRN-DIV")
+    )).scalar_one()
+    assert (tx.type, tx.amount, tx.currency) == ("credit", Decimal("25.00"), "USD")
+    tx_id, tx_date = tx.id, tx.date
+    asset = await _payout_holding(session, test_user.id, test_workspace.id, "USD")
+    asset_id = asset.id
+    await _link_payout(session, test_workspace.id, tx, asset_id, "25", "5")
+
+    corrected = {**provisional, "amount": corrected_amount}
+    await _simplefin_resync(session, conn, test_workspace.id, test_user.id, corrected)
+
+    row = await session.get(Transaction, tx_id, populate_existing=True)
+    assert row is not None
+    payout = await _payout_of(session, asset_id)
+    if corrected_amount == "20.00":
+        assert (row.type, row.amount) == ("credit", Decimal("20.00"))
+        assert payout.cash_transaction_id == tx_id
+        assert (payout.cash_amount, payout.tax_withheld, payout.amount) == (
+            Decimal("20.00"), Decimal("4.00"), Decimal("24.00"),
+        )
+    else:
+        assert row.type == "debit"
+        assert (payout.cash_transaction_id, payout.cash_amount, payout.date) == (
+            None, None, tx_date,
+        )
+        assert (payout.tax_withheld, payout.amount) == (Decimal("5.00"), Decimal("30.00"))
+
+
+@pytest.mark.asyncio
+async def test_phantom_cleanup_keeps_a_credit_that_backs_a_payout(
+    session: AsyncSession, test_user, test_workspace
+):
+    """A re-keyed twin looks like a phantom, but when it backs a holding's
+    payout, deleting it would take the payout with it (#2457): the cleanup
+    keeps it, and still removes a twin nothing hangs off."""
+    from app.models.asset import Asset
+    from app.models.asset_income import AssetIncome
+    from app.schemas.asset_income import AssetIncomeLinkInput
+    from app.services import asset_income_service
+
+    conn = await _make_connection(session, test_user.id, "Payout twin bank")
+    account = Account(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        connection_id=conn.id, external_id="twin-broker-1", name="Corretora",
+        type="checking", balance=Decimal("1000"), currency="BRL",
+    )
+    holding = Asset(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id, name="Acme",
+        type="stock", currency="BRL", valuation_method="manual", position=0,
+    )
+    session.add_all([account, holding])
+    await session.flush()
+    account_id = account.id
+
+    payment_day = date.today()
+    rows = {}
+    for external_id, pair, description in (
+        ("div-paired", uuid.uuid4(), "DIVIDENDOS ACME"),
+        ("div-linked-twin", None, "DIVIDENDOS ACME"),
+        ("fee-paired", uuid.uuid4(), "TAXA CUSTODIA"),
+        ("fee-plain-twin", None, "TAXA CUSTODIA"),
+    ):
+        rows[external_id] = Transaction(
+            id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+            account_id=account_id, external_id=external_id, description=description,
+            amount=Decimal("50.00"), date=payment_day, type="credit", status="posted",
+            source="sync", currency="BRL", transfer_pair_id=pair,
+            created_at=datetime.now(timezone.utc),
+        )
+        session.add(rows[external_id])
+    await session.flush()
+    await asset_income_service.replace_links(
+        session, test_workspace.id, rows["div-linked-twin"],
+        [AssetIncomeLinkInput(asset_id=holding.id, income_type="dividend")],
+    )
+    await session.commit()
+
+    mock_provider = AsyncMock()
+    mock_provider.refresh_credentials = AsyncMock(return_value={"token": "t"})
+    mock_provider.get_accounts = AsyncMock(return_value=[
+        AccountData(
+            external_id="twin-broker-1", name="Corretora", type="checking",
+            balance=Decimal("1000"), currency="BRL",
+        ),
+    ])
+    # Only the paired rows are still returned: each unpaired one is a
+    # re-keyed twin of its sibling.
+    mock_provider.get_transactions = AsyncMock(return_value=[
+        TransactionData(
+            external_id=external_id, description=description,
+            amount=Decimal("50.00"), date=payment_day, type="credit",
+            currency="BRL", status="posted",
+        )
+        for external_id, description in (
+            ("div-paired", "DIVIDENDOS ACME"), ("fee-paired", "TAXA CUSTODIA"),
+        )
+    ])
+
+    with patch("app.services.connection_service.get_provider", return_value=mock_provider), \
+         patch("app.services.connection_service.detect_transfer_pairs", new_callable=AsyncMock), \
+         patch("app.services.connection_service.stamp_primary_amount", new_callable=AsyncMock), \
+         patch("app.services.connection_service.apply_rules_to_transaction", new_callable=AsyncMock):
+        await sync_connection(session, conn.id, test_workspace.id, test_user.id)
+
+    left = set((await session.execute(
+        select(Transaction.external_id).where(Transaction.account_id == account_id)
+    )).scalars())
+    assert "div-linked-twin" in left
+    assert "fee-plain-twin" not in left
+    payout = await session.scalar(select(AssetIncome).where(AssetIncome.asset_id == holding.id))
+    assert payout is not None
+    assert payout.cash_transaction_id == rows["div-linked-twin"].id

@@ -5,9 +5,10 @@ from __future__ import annotations
 import asyncio
 import calendar
 from bisect import bisect_right
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 import logging
+import math
 import uuid
 from datetime import date, timedelta
 from decimal import Decimal
@@ -18,9 +19,9 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.app_clock import app_today
-from app.models.asset import Asset
+from app.models.asset import RESERVE_ASSET_EXTERNAL_ID_PREFIX, Asset
 from app.models.asset_transaction import AssetTransaction
-from app.models.asset_value import AssetValue
+from app.models.asset_value import MARKET_HISTORY_SOURCE, AssetValue
 from app.models.custom_benchmark import CustomBenchmark
 from app.models.fx_rate import FxRate
 from app.providers.benchmark import (
@@ -33,6 +34,7 @@ from app.providers.benchmark import (
 from app.schemas.asset import (
     BenchmarkPerformanceRead,
     BenchmarkSourceError,
+    HoldingPerformanceRead,
     MoneyWeightedSeriesRead,
     PerformanceMethod,
     PortfolioPerformancePoint,
@@ -101,9 +103,21 @@ def _add_months(value: date, months: int) -> date:
 
 
 def period_start(period: str, end_date: date) -> date:
+    if period == "all":
+        # The trend load supplies the real inception. A distant lower bound
+        # lets max(requested_start, earliest_portfolio) choose it without
+        # inventing a fixed history horizon.
+        return date(1900, 1, 1)
     if period == "ytd":
         return date(end_date.year, 1, 1)
     return _add_months(end_date, -_PERIOD_MONTHS[period])
+
+
+def _is_synced_reserve(asset: Asset) -> bool:
+    """Whether the asset is a reserve a connection syncs as an asset (ADR 0093)."""
+    return asset.source != "manual" and (asset.external_id or "").startswith(
+        RESERVE_ASSET_EXTERNAL_ID_PREFIX
+    )
 
 
 def _is_synced_fixed_income(asset: Asset) -> bool:
@@ -170,6 +184,27 @@ def snapshot_balance_flows(
         elif prev_value > value:
             flows.append((point_date, value - prev_value))
     return flows
+
+
+def snapshot_reserve_flows(points: list[tuple[date, float]]) -> list[tuple[date, float]]:
+    """Cash flows of a reserve synced as an asset (ADR 0093).
+
+    ``points`` holds ``(date, value)`` ascending, one per date. A reserve has
+    no trades and no share count, and its provider does not say which part
+    of a change is yield, so every change after it first holds money is
+    taken as money moved in or out: a deposit into a cofrinho never reads as
+    a return, nor a withdrawal as a loss. Its first appearance is a
+    contribution like any holding's.
+    """
+    first = next((i for i, (_, value) in enumerate(points) if value > 0), None)
+    if first is None:
+        return []
+    held = points[first:]
+    return [
+        (point_date, value - prev_value)
+        for (_, prev_value), (point_date, value) in zip(held, held[1:])
+        if value != prev_value
+    ]
 
 
 def snapshot_ledger_flows(
@@ -310,7 +345,7 @@ async def _first_provider_snapshots(
     assets: list[Asset],
     end_date: date,
 ) -> dict[uuid.UUID, date]:
-    """First stored valuation per asset that is not the sync's placeholder."""
+    """First reported valuation per asset that is not the sync's placeholder."""
     if not assets:
         return {}
     rows = (
@@ -319,6 +354,7 @@ async def _first_provider_snapshots(
             .where(
                 AssetValue.asset_id.in_([asset.id for asset in assets]),
                 AssetValue.date <= end_date,
+                asset_service.reported_values(),
             )
             .order_by(AssetValue.asset_id, AssetValue.date, AssetValue.id)
         )
@@ -343,7 +379,11 @@ async def _snapshot_quantities(
     assets: list[Asset],
     end_date: date,
 ) -> dict[uuid.UUID, dict[date, float]]:
-    """Share count per snapshot date, derived from the stored unit price."""
+    """Share count per reported snapshot date, derived from the stored unit price.
+
+    A market price filled in for the holding is no snapshot: its share count
+    is whatever the ledger holds that day, which may have changed since.
+    """
     if not assets:
         return {}
     rows = (
@@ -352,6 +392,7 @@ async def _snapshot_quantities(
             .where(
                 AssetValue.asset_id.in_([asset.id for asset in assets]),
                 AssetValue.date <= end_date,
+                asset_service.reported_values(),
             )
             .order_by(AssetValue.asset_id, AssetValue.date, AssetValue.id)
         )
@@ -371,8 +412,12 @@ async def _asset_observation_starts(
     session: AsyncSession,
     assets: list[Asset],
     end_date: date,
+    trend_rows: Sequence[dict],
 ) -> dict[str, date]:
     """Return the first observed valuation date for each asset.
+
+    A filled-in day observes the holding only where the trend values it:
+    the ledger may no longer hold shares on a day filled earlier.
 
     Pluggy fixed-income imports may contain a lone historical cost seed at
     ``purchase_date`` followed weeks later by the first balance snapshot.
@@ -400,7 +445,19 @@ async def _asset_observation_starts(
     rows_by_asset: dict[uuid.UUID, list[tuple[date, Decimal, str]]] = {
         asset.id: [] for asset in assets
     }
+    # A filled-in day is an observation only where it counts, and only on a
+    # day the trend values the holding (ADR 0080).
+    has_filled = any(source == MARKET_HISTORY_SOURCE for _, _, _, source in rows)
+    counted = await asset_service.filled_prices_counted(session, assets) if has_filled else set()
+    trend_by_date = {str(row["date"]): row for row in trend_rows} if has_filled else {}
+
+    def valued(asset_id: uuid.UUID, point_date: date) -> bool:
+        value = trend_by_date.get(point_date.isoformat(), {}).get(str(asset_id))
+        return isinstance(value, (int, float)) and value > 0
+
     for asset_id, point_date, amount, source in rows:
+        if source == MARKET_HISTORY_SOURCE and (asset_id not in counted or not valued(asset_id, point_date)):
+            continue
         rows_by_asset[asset_id].append((point_date, amount, source))
 
     starts: dict[str, date] = {}
@@ -477,6 +534,7 @@ class IntradayTrade(NamedTuple):
     revalue: float
     amount: float
     fee: float = 0.0
+    asset_key: str = ""
 
 
 def time_weighted_returns(
@@ -654,6 +712,11 @@ def _benchmark_index_returns(
         return []
     baseline = prices[0][1]
     return [(point_date, (price / baseline - 1.0) * 100.0) for point_date, price in prices]
+
+
+def _benchmark_lookback_start(start_date: date) -> date:
+    """Seven calendar days before a period, clamped to the first representable date."""
+    return date.fromordinal(max(date.min.toordinal(), start_date.toordinal() - 7))
 
 
 def _benchmark_risk_returns(
@@ -908,6 +971,172 @@ def _return_since(cumulative: list[tuple[date, float]], since: date) -> Optional
     return ((1.0 + cumulative[-1][1] / 100.0) / growth_before - 1.0) * 100.0
 
 
+def _interval_return(cumulative: list[tuple[date, float]], index: int) -> float:
+    """The simple return between two adjacent cumulative-return points."""
+    before = 1.0 + cumulative[index - 1][1] / 100.0
+    after = 1.0 + cumulative[index][1] / 100.0
+    return after / before - 1.0 if before > 0 else 0.0
+
+
+def _carino_factor(period_return: float) -> float:
+    """Convert arithmetic interval contributions to a linked period result."""
+    if abs(period_return) < 1e-12:
+        return 1.0
+    return math.log1p(period_return) / period_return
+
+
+def _holding_contribution(
+    portfolio_values: list[tuple[date, float]],
+    portfolio_returns: list[tuple[date, float]],
+    holding_values: list[tuple[date, float]],
+    holding_returns: list[tuple[date, float]],
+    start_date: date,
+    portfolio_start: date,
+    portfolio_opening: dict[date, float],
+    holding_opening: dict[date, float],
+    total_portfolio_returns: Optional[list[tuple[date, float]]] = None,
+    total_portfolio_start: Optional[date] = None,
+    portfolio_contributions: Optional[dict[date, float]] = None,
+    portfolio_withdrawals: Optional[dict[date, float]] = None,
+    portfolio_fees: Optional[dict[date, float]] = None,
+    holding_contributions: Optional[dict[date, float]] = None,
+    holding_withdrawals: Optional[dict[date, float]] = None,
+    holding_fees: Optional[dict[date, float]] = None,
+    portfolio_intraday: Optional[dict[date, list[IntradayTrade]]] = None,
+    holding_asset_id: Optional[str] = None,
+) -> Optional[float]:
+    """Link a holding's sub-period returns into the portfolio return.
+
+    A market trade splits its day where it happened. The holding then has one
+    weight before the trade and another after it, exactly as the portfolio TWR
+    does, so a sale removes capital without being mistaken for performance.
+    """
+    if len(portfolio_returns) < 2 or len(holding_returns) < 2:
+        return None
+    portfolio_period = _return_since(
+        total_portfolio_returns or portfolio_returns,
+        total_portfolio_start or portfolio_start,
+    )
+    if portfolio_period is None:
+        return None
+    if portfolio_period <= -100.0:
+        return None
+    total_factor = _carino_factor(portfolio_period / 100.0)
+    linked = 0.0
+
+    def link(
+        base_total: float,
+        base_holding: float,
+        ending_total: float,
+        ending_holding: float,
+    ) -> None:
+        nonlocal linked
+        if base_total <= _EMPTY_VALUE or base_holding <= 0:
+            return
+        portfolio_interval = ending_total / base_total - 1.0
+        holding_interval = ending_holding / base_holding - 1.0
+        linked += (
+            base_holding
+            / base_total
+            * holding_interval
+            * _carino_factor(portfolio_interval)
+        )
+
+    for index in range(1, len(portfolio_returns)):
+        point_date = portfolio_returns[index][0]
+        if point_date <= start_date:
+            continue
+        held_total = portfolio_values[index - 1][1] + portfolio_opening.get(point_date, 0.0)
+        held = holding_values[index - 1][1] + holding_opening.get(point_date, 0.0)
+
+        for trade in (portfolio_intraday or {}).get(point_date, ()):
+            before_total, before_holding = held_total, held
+            held_total = max(held_total + trade.revalue, 0.0)
+            belongs_to_holding = trade.asset_key == holding_asset_id
+            if belongs_to_holding:
+                held = max(held + trade.revalue, 0.0)
+            link(before_total, before_holding, held_total, held)
+
+            if trade.amount >= 0:
+                held_total += trade.amount
+                if belongs_to_holding:
+                    held += trade.amount
+                if trade.fee > 0 and held_total > 0:
+                    link(
+                        held_total + trade.fee,
+                        held + trade.fee if belongs_to_holding else held,
+                        held_total,
+                        held,
+                    )
+            else:
+                if trade.fee > 0 and held_total > 0:
+                    # The fee reduces this subperiod's growth only. Sale
+                    # proceeds leave at gross; TWR does not take the fee out
+                    # of the capital carried into the next mark.
+                    # The seller bears the full fee even when it exceeds its
+                    # marked value; this ratio does not become carried capital.
+                    holding_after_fee = held - trade.fee if belongs_to_holding else held
+                    link(
+                        held_total,
+                        held,
+                        max(held_total - trade.fee, 0.0),
+                        holding_after_fee,
+                    )
+                held_total = max(held_total + trade.amount, 0.0)
+                if belongs_to_holding:
+                    held = max(held + trade.amount, 0.0)
+            if held_total < _HELD_DUST:
+                held_total = 0.0
+            if held < _HELD_DUST:
+                held = 0.0
+
+        ending_total = max(portfolio_values[index][1], 0.0) + (
+            portfolio_withdrawals or {}
+        ).get(point_date, 0.0)
+        cash = (portfolio_contributions or {}).get(point_date, 0.0)
+        fee = min((portfolio_fees or {}).get(point_date, 0.0), cash)
+        bought = cash - fee
+        if held_total > 0 and ending_total >= bought:
+            linked_total = ending_total - bought
+            ending_holding = max(holding_values[index][1], 0.0) + (
+                holding_withdrawals or {}
+            ).get(point_date, 0.0)
+            holding_cash = (holding_contributions or {}).get(point_date, 0.0)
+            holding_fee = min(
+                (holding_fees or {}).get(point_date, 0.0), holding_cash
+            )
+            holding_bought = holding_cash - holding_fee
+            if held > 0 and ending_holding < holding_bought:
+                # The close cannot reconcile the purchase at its trade value.
+                # Returning zero here would erase the holding's loss; omit the
+                # attribution rather than publish an unreconciled figure.
+                return None
+            linked_holding = ending_holding - holding_bought if held > 0 else held
+            link(held_total, held, linked_total, linked_holding)
+            if fee > 0 and ending_total > 0:
+                link(
+                    ending_total + fee,
+                    linked_holding + holding_fee,
+                    ending_total,
+                    linked_holding,
+                )
+        else:
+            # Match TWR's fallback: a portfolio opening from zero, or a close
+            # that does not yet cover its regular contribution, is measured on
+            # the full opening base plus the cash put in.
+            ending_holding = max(holding_values[index][1], 0.0) + (
+                holding_withdrawals or {}
+            ).get(point_date, 0.0)
+            holding_cash = (holding_contributions or {}).get(point_date, 0.0)
+            link(
+                held_total + cash,
+                held + holding_cash,
+                ending_total,
+                ending_holding,
+            )
+    return linked / total_factor * 100.0 if abs(total_factor) > 1e-12 else None
+
+
 def _fill_aligned_series(
     portfolio: list[tuple[date, float]],
     benchmark: list[tuple[date, float]],
@@ -966,6 +1195,74 @@ def _fill_aligned_series_multi(
     return points
 
 
+class LaggingBuy(NamedTuple):
+    """A synced holding's purchase that only a later snapshot shows.
+
+    Its cash, ``fee`` included, is in ``CashFlows.opening`` on ``shown_on``,
+    in the primary currency.
+    """
+
+    traded_on: date
+    shown_on: date
+    amount: float
+    fee: float
+    asset_key: str = ""
+
+
+def _carry_lagging_buys(
+    values: list[tuple[date, float]],
+    contributions: dict[date, float],
+    fees: dict[date, float],
+    opening: dict[date, float],
+    lagging_buys: list[LaggingBuy],
+) -> tuple[list[tuple[date, float]], dict[date, float], dict[date, float], dict[date, float]]:
+    """Time the purchases only a later snapshot shows on the valuations in
+    between, for the time-weighted chain (issue #2529).
+
+    Such a purchase counts from the valuation before its snapshot
+    (``opening``), which holds while nothing else is valued in between. When
+    another holding is, the days in between are measured on a book without
+    that money and the last one adds it to its base, so the other holdings'
+    moves count on too small a base. Instead the purchase joins on the first
+    valuation on or after its trade, bought at what its holding's snapshot
+    still says (its commission a loss then), and is carried at that cost
+    until the snapshot that shows it. Returns the values and flows to chain.
+    """
+    dates = [point_date for point_date, _ in values]
+    carried = [0.0] * len(values)
+    contributions, fees, opening = dict(contributions), dict(fees), dict(opening)
+    for buy in lagging_buys:
+        joined = next(
+            (
+                index
+                for index in range(1, len(dates))
+                if buy.traded_on <= dates[index] < buy.shown_on
+            ),
+            None,
+        )
+        if joined is None:
+            continue
+        opening[buy.shown_on] = opening.get(buy.shown_on, 0.0) - buy.amount
+        joined_on = dates[joined]
+        fee = min(buy.fee, buy.amount)
+        contributions[joined_on] = contributions.get(joined_on, 0.0) + buy.amount
+        if fee > 0:
+            fees[joined_on] = fees.get(joined_on, 0.0) + fee
+        index = joined
+        while index < len(dates) and dates[index] < buy.shown_on:
+            carried[index] += buy.amount - fee
+            index += 1
+    return (
+        [
+            (point_date, value + extra)
+            for (point_date, value), extra in zip(values, carried, strict=True)
+        ],
+        contributions,
+        fees,
+        opening,
+    )
+
+
 class MarketTrade(NamedTuple):
     """A trade in a market-priced holding, in the primary currency.
 
@@ -1000,8 +1297,23 @@ class CashFlows:
     withdrawals: dict[date, float] = field(default_factory=dict)
     fees: dict[date, float] = field(default_factory=dict)
     opening: dict[date, float] = field(default_factory=dict)
+    # Earliest trade behind each ``opening`` amount: until that valuation the
+    # holding's snapshots do not show the money yet.
+    opening_since: dict[date, date] = field(default_factory=dict)
     trades: dict[date, list[MarketTrade]] = field(default_factory=dict)
     dates: set[date] = field(default_factory=set)
+    # The purchases in ``opening`` a synced holding made before the snapshot
+    # that shows them; see ``_carry_lagging_buys``.
+    lagging_buys: list[LaggingBuy] = field(default_factory=list)
+    by_asset: dict[str, "CashFlows"] = field(default_factory=dict, repr=False)
+
+    def for_asset(self, asset_key: str) -> "CashFlows":
+        """The same flow book restricted to one holding."""
+        target = self.by_asset.get(asset_key)
+        if target is None:
+            target = CashFlows()
+            self.by_asset[asset_key] = target
+        return target
 
     def legs(self) -> dict[date, Legs]:
         """Money put in and money taken out per date, kept apart, for a
@@ -1083,28 +1395,48 @@ async def _cash_flows(
         *,
         fee: Decimal = Decimal("0"),
         at_open: bool = False,
+        trade_date: Optional[date] = None,
     ) -> None:
         if not start_date < point_date <= end_date:
             return
         converted = await in_primary(native_flow, asset.currency, point_date)
         converted_fee = await in_primary(fee, asset.currency, point_date) if fee else 0.0
-        record(point_date, converted, fee=converted_fee, at_open=at_open)
+        for target in (flows, flows.for_asset(str(asset.id))):
+            record(
+                target,
+                point_date,
+                converted,
+                fee=converted_fee,
+                at_open=at_open,
+                trade_date=trade_date,
+            )
 
-    def record(point_date: date, amount: float, *, fee: float = 0.0, at_open: bool = False) -> None:
+    def record(
+        target: CashFlows,
+        point_date: date,
+        amount: float,
+        *,
+        fee: float = 0.0,
+        at_open: bool = False,
+        trade_date: Optional[date] = None,
+    ) -> None:
         def add(target: dict[date, float], value: float) -> None:
             target[point_date] = target.get(point_date, 0.0) + value
 
         if amount > 0 and at_open:
             # Bought at the previous valuation's price: its fee is already
             # part of the base the interval is measured on.
-            add(flows.opening, amount)
+            add(target.opening, amount)
+            if trade_date is not None:
+                since = target.opening_since.get(point_date, trade_date)
+                target.opening_since[point_date] = min(since, trade_date)
         elif amount > 0:
-            add(flows.contributions, amount)
+            add(target.contributions, amount)
             if fee > 0:
-                add(flows.fees, min(fee, amount))
+                add(target.fees, min(fee, amount))
         elif amount < 0:
-            add(flows.withdrawals, -amount)
-        flows.dates.add(point_date)
+            add(target.withdrawals, -amount)
+        target.dates.add(point_date)
 
     # Market-priced holdings are valued from the ledger itself, and each
     # trade has its own price, so a trade splits its day there (see
@@ -1164,16 +1496,17 @@ async def _cash_flows(
                         written_off = float(min(quantity / held_before, Decimal("1")))
                 amount = await in_primary(gross, asset.currency, tx.date)
                 converted_fee = await in_primary(fee, asset.currency, tx.date) if fee else 0.0
-                flows.trades.setdefault(tx.date, []).append(
-                    MarketTrade(
-                        str(asset.id),
-                        mark,
-                        amount if tx.kind == "buy" else -amount,
-                        converted_fee,
-                        written_off,
+                for target in (flows, flows.for_asset(str(asset.id))):
+                    target.trades.setdefault(tx.date, []).append(
+                        MarketTrade(
+                            str(asset.id),
+                            mark,
+                            amount if tx.kind == "buy" else -amount,
+                            converted_fee,
+                            written_off,
+                        )
                     )
-                )
-                flows.dates.add(tx.date)
+                    target.dates.add(tx.date)
         else:
             signed = quantity if tx.kind == "buy" else -quantity
             snapshot_ledger_trades.setdefault(asset.id, []).append((tx.date, signed, native_flow))
@@ -1234,14 +1567,37 @@ async def _cash_flows(
                 native_flow,
                 fee=snapshot_ledger_fees.get((asset.id, trade_date), Decimal("0")),
                 at_open=point_date > trade_date,
+                trade_date=trade_date,
             )
+            if (
+                point_date > trade_date
+                and native_flow > 0
+                and start_date < point_date <= end_date
+                and trade_date not in pending_at_exit.get(asset.id, ())
+            ):
+                lagging_fee = snapshot_ledger_fees.get((asset.id, trade_date), Decimal("0"))
+                flows.lagging_buys.append(
+                    LaggingBuy(
+                        trade_date,
+                        point_date,
+                        await in_primary(native_flow, asset.currency, point_date),
+                        await in_primary(lagging_fee, asset.currency, point_date)
+                        if lagging_fee
+                        else 0.0,
+                        str(asset.id),
+                    )
+                )
 
     # Connected fixed-income holdings arrive as balance snapshots without a
     # transaction ledger. A redemption or purchase shows in the share count
     # when the provider reports one, and otherwise only as a lower balance
     # (see ``snapshot_balance_flows``).
     synced_fixed_income = [
-        asset for asset in assets if asset.id not in tx_asset_ids and _is_synced_fixed_income(asset)
+        asset
+        for asset in assets
+        if asset.id not in tx_asset_ids
+        and _is_synced_fixed_income(asset)
+        and not _is_synced_reserve(asset)
     ]
     native_values = await asset_service._load_asset_native_values(
         session,
@@ -1264,12 +1620,33 @@ async def _cash_flows(
     # Connected market holdings (stocks, ETFs) without a reconciled trade
     # history: buying more shares raises the valuation exactly like a price
     # rally would, so use the reported share count to tell them apart.
+    # Reserves synced as assets: every change is money moved in or out.
+    synced_reserves = [
+        asset for asset in assets if asset.id not in tx_asset_ids and _is_synced_reserve(asset)
+    ]
+    reserve_values = await asset_service._load_asset_native_values(
+        session,
+        synced_reserves,
+        up_to_date=end_date,
+        use_gross=use_gross_values,
+    )
+    for asset in synced_reserves:
+        values_by_date = {point_date: value for point_date, value in reserve_values[str(asset.id)]}
+        reserve_points = [
+            (point_date, value)
+            for point_date, value in sorted(values_by_date.items())
+            if asset.sell_date is None or point_date <= asset.sell_date
+        ]
+        for point_date, native_flow in snapshot_reserve_flows(reserve_points):
+            await add_flow(asset, point_date, Decimal(str(native_flow)))
+
     synced_positions = [
         asset
         for asset in assets
         if asset.id not in tx_asset_ids
         and asset.source != "manual"
         and not _is_synced_fixed_income(asset)
+        and not _is_synced_reserve(asset)
     ]
     position_values = await asset_service._load_asset_native_values(
         session,
@@ -1336,6 +1713,7 @@ async def _cash_flows(
             select(AssetValue.asset_id, AssetValue.date).where(
                 AssetValue.asset_id.in_([asset.id for asset in exit_assets]),
                 AssetValue.date <= end_date,
+                asset_service.reported_values(),
             )
         )).all()
     )
@@ -1355,7 +1733,8 @@ async def _cash_flows(
                 if value <= 0:
                     continue
                 if start_date < point_date <= end_date:
-                    record(point_date, value)
+                    for target in (flows, flows.for_asset(aid)):
+                        record(target, point_date, value)
                 break
 
         if asset.sell_date is None:
@@ -1399,7 +1778,8 @@ async def _cash_flows(
             # An explicit price of 0 writes the holding off.
             proceeds = 0.0
         if proceeds > 0:
-            record(liquidation_date, -proceeds)
+            for target in (flows, flows.for_asset(aid)):
+                record(target, liquidation_date, -proceeds)
 
     return flows
 
@@ -1433,9 +1813,11 @@ async def get_portfolio_performance_multi(
     *,
     selected_asset_group_ids: Optional[list[uuid.UUID]] = None,
     asset_ids: Optional[list[uuid.UUID]] = None,
+    start_date: Optional[date] = None,
     end_date: Optional[date] = None,
     provider: Optional[BenchmarkHistoryRouter] = None,
     method: PerformanceMethod = "twr",
+    include_holdings: bool = False,
 ) -> PortfolioPerformanceRead:
     if asset_ids:
         await _require_workspace_holdings(session, workspace_id, asset_ids)
@@ -1443,7 +1825,12 @@ async def get_portfolio_performance_multi(
     first_symbol = benchmarks[0][1] if benchmarks else None
     # The workspace's date, which sync uses to date each snapshot.
     last_date = end_date or app_today()
-    requested_start = period_start(period, last_date)
+    # "max" has no fixed length: it starts at the scope's first trade, known
+    # once the scope's holdings are (below).
+    requested_start = (
+        start_date
+        or (last_date if period == "max" else period_start(period, last_date))
+    )
     trend = await asset_service.get_portfolio_trend(
         session,
         workspace_id,
@@ -1453,9 +1840,15 @@ async def get_portfolio_performance_multi(
         use_gross_values=True,
         selected_asset_group_ids=selected_asset_group_ids,
         asset_ids=asset_ids,
+        until=last_date,
         count_sale_day=True,
     )
-    if len(trend["trend"]) < 2:
+    raw_trend: list[dict] = trend["trend"]
+    trend_dates = [date.fromisoformat(str(row["date"])) for row in raw_trend]
+    if period == "max" and trend_dates:
+        # Too short to measure, but still dated from where the scope starts.
+        requested_start = trend_dates[0]
+    if len(raw_trend) < 2:
         return PortfolioPerformanceRead(
             benchmark_symbol=first_symbol,
             benchmark_provider=first_provider,
@@ -1472,6 +1865,19 @@ async def get_portfolio_performance_multi(
                 for provider_name, symbol in benchmarks
             ],
         )
+
+    earliest_portfolio = trend_dates[0]
+    asset_ids = [uuid.UUID(str(meta["id"])) for meta in trend["assets"]]
+    first_trade = await session.scalar(
+        select(func.min(AssetTransaction.date)).where(AssetTransaction.asset_id.in_(asset_ids))
+    )
+    if period == "max":
+        # The day before the scope's first trade (or first valuation, for
+        # holdings with no trades): the same opening at zero as any period
+        # that reaches back past the first buy.
+        requested_start = min(
+            earliest_portfolio, first_trade or earliest_portfolio
+        ) - timedelta(days=1)
 
     source_errors: dict[str, BenchmarkSourceError] = {}
     custom_id_by_key: dict[str, uuid.UUID] = {}
@@ -1519,12 +1925,18 @@ async def get_portfolio_performance_multi(
     if required_series:
         benchmark_provider = provider or get_benchmark_provider()
         # Include a small look-back so weekends/holidays have an as-of baseline.
+        history_start = requested_start - timedelta(days=7)
+        if period == "max":
+            # The All period's start is the day before the first trade: the
+            # source is asked from the start of that year instead, so the
+            # request does not tell it when the portfolio began.
+            history_start = date(history_start.year, 1, 1)
         histories = await asyncio.gather(
             *(
                 benchmark_provider.history(
                     comp_provider,
                     comp_symbol,
-                    requested_start - timedelta(days=7),
+                    history_start,
                     last_date,
                 )
                 for comp_provider, comp_symbol in required_series
@@ -1551,17 +1963,10 @@ async def get_portfolio_performance_multi(
             else:
                 raw_histories[series_key] = history
 
-    raw_trend: list[dict] = trend["trend"]
-    trend_dates = [date.fromisoformat(str(row["date"])) for row in raw_trend]
-    earliest_portfolio = trend_dates[0]
     # The portfolio's own period. A benchmark never moves it: one with a
     # shorter history is compared from its own start instead (see below).
     portfolio_start = max(requested_start, earliest_portfolio)
 
-    asset_ids = [uuid.UUID(str(meta["id"])) for meta in trend["assets"]]
-    first_trade = await session.scalar(
-        select(func.min(AssetTransaction.date)).where(AssetTransaction.asset_id.in_(asset_ids))
-    )
     inception = earliest_portfolio - timedelta(days=1)
     if (
         portfolio_start == earliest_portfolio
@@ -1584,7 +1989,9 @@ async def get_portfolio_performance_multi(
         .scalars()
         .all()
     )
-    observation_starts = await _asset_observation_starts(session, assets, last_date)
+    observation_starts = await _asset_observation_starts(
+        session, assets, last_date, raw_trend
+    )
     first_positive_dates = _first_positive_dates(assets, raw_trend)
     observation_boundary = _initial_observation_boundary(
         portfolio_start,
@@ -1617,9 +2024,25 @@ async def get_portfolio_performance_multi(
     def snapshot(target: date) -> float:
         return sum(asset_value(asset, target) for asset in assets)
 
+    # Every valuation day of the period is a point, also before the
+    # observation boundary: one holding valued only recently must not erase
+    # the other holdings' daily prices (issue #2506). Until it is observed it
+    # sits at the trend's carried value; risk still starts at the boundary.
+    # Those earlier days skip the stretch between a synced holding's trade
+    # and the snapshot that first shows it: the book is missing that money
+    # there, and the purchase is exposed from the valuation before it.
+    pending_openings = [
+        (since, point_date) for point_date, since in flows.opening_since.items()
+    ]
     portfolio_dates = (
         {portfolio_start, observation_boundary, last_date}
         | {d for d in trend_dates if observation_boundary < d <= last_date}
+        | {
+            d
+            for d in trend_dates
+            if portfolio_start < d < observation_boundary
+            and not any(since <= d < shown for since, shown in pending_openings)
+        }
         | {d for d in flows.dates if portfolio_start < d <= last_date}
     )
     sorted_dates = sorted(portfolio_dates)
@@ -1649,17 +2072,221 @@ async def get_portfolio_performance_multi(
                     last_mark = asset_value(asset_by_key[trade.asset_key], previous_date)
                 mark = last_mark * (1.0 - trade.written_off) if trade.mark is None else trade.mark
                 intraday.setdefault(point_date, []).append(
-                    IntradayTrade(mark - last_mark, trade.amount, trade.fee)
+                        IntradayTrade(
+                            mark - last_mark,
+                            trade.amount,
+                            trade.fee,
+                            trade.asset_key,
+                        )
                 )
                 marks[trade.asset_key] = mark + trade.amount
+        chained_values, contributions, fees, opening = _carry_lagging_buys(
+            portfolio_values, flows.contributions, flows.fees, flows.opening, flows.lagging_buys
+        )
         portfolio_returns = time_weighted_returns(
-            portfolio_values,
-            flows.contributions,
+            chained_values,
+            contributions,
             flows.withdrawals,
-            fees=flows.fees,
-            opening=flows.opening,
+            fees=fees,
+            opening=opening,
             intraday=intraday,
         )
+    holdings: list[HoldingPerformanceRead] = []
+    if include_holdings and method == "twr":
+        holding_coverages: list[tuple[Asset, date]] = []
+        for asset in assets:
+            aid = str(asset.id)
+            first_value = next(
+                (
+                    point_date
+                    for point_date in sorted_dates
+                    if point_date >= portfolio_start
+                    and asset_value(asset, point_date) > _EMPTY_VALUE
+                ),
+                None,
+            )
+            if first_value is None:
+                continue
+            coverage = max(
+                portfolio_start,
+                observation_starts.get(aid, first_value),
+            )
+            if coverage > last_date:
+                continue
+            holding_coverages.append((asset, coverage))
+
+        # Carino factors must use the same subperiods for every holding. Add
+        # each holding's coverage date to the shared grid so every interval
+        # used in attribution is measured for the whole book.
+        holding_dates = sorted(
+            set(sorted_dates)
+            | {coverage for _, coverage in holding_coverages}
+            | {last_date}
+        )
+        previous_by_date = dict(zip(holding_dates[1:], holding_dates[:-1], strict=True))
+        local_portfolio_intraday: dict[date, list[IntradayTrade]] = {}
+        for point_date in holding_dates[1:]:
+            previous_date = previous_by_date[point_date]
+            marks: dict[str, float] = {}
+            for trade in flows.trades.get(point_date, ()):
+                last_mark = marks.get(trade.asset_key)
+                if last_mark is None:
+                    last_mark = asset_value(
+                        asset_by_key[trade.asset_key], previous_date
+                    )
+                mark = (
+                    last_mark * (1.0 - trade.written_off)
+                    if trade.mark is None
+                    else trade.mark
+                )
+                local_portfolio_intraday.setdefault(point_date, []).append(
+                    IntradayTrade(
+                        mark - last_mark,
+                        trade.amount,
+                        trade.fee,
+                        trade.asset_key,
+                    )
+                )
+                marks[trade.asset_key] = mark + trade.amount
+        asset_lagging_buys_by_id: dict[str, list[LaggingBuy]] = {}
+        for buy in flows.lagging_buys:
+            asset_lagging_buys_by_id.setdefault(buy.asset_key, []).append(buy)
+        local_portfolio_values, local_contributions, local_fees, local_opening = (
+            _carry_lagging_buys(
+                [(point_date, snapshot(point_date)) for point_date in holding_dates],
+                flows.contributions,
+                flows.fees,
+                flows.opening,
+                flows.lagging_buys,
+            )
+        )
+        local_portfolio_returns = time_weighted_returns(
+            local_portfolio_values,
+            local_contributions,
+            flows.withdrawals,
+            fees=local_fees,
+            opening=local_opening,
+            intraday=local_portfolio_intraday,
+        )
+
+        for asset, coverage in holding_coverages:
+            aid = str(asset.id)
+            # Contributions need the full interval history from the portfolio
+            # start: a holding bought on its coverage date bears that day's
+            # fee even though its displayed period return starts at coverage.
+            asset_flows = flows.for_asset(aid)
+            asset_lagging_buys = asset_lagging_buys_by_id.get(aid, [])
+            raw_holding_values = [
+                (point_date, asset_value(asset, point_date))
+                for point_date in holding_dates
+            ]
+            holding_values, asset_contributions, asset_fees, asset_opening = (
+                _carry_lagging_buys(
+                    raw_holding_values,
+                    asset_flows.contributions,
+                    asset_flows.fees,
+                    asset_flows.opening,
+                    asset_lagging_buys,
+                )
+            )
+            asset_intraday: dict[date, list[IntradayTrade]] = {}
+            for point_date in holding_dates[1:]:
+                trades = asset_flows.trades.get(point_date, ())
+                marks: dict[str, float] = {}
+                previous_date = previous_by_date[point_date]
+                for trade in trades:
+                    last_mark = marks.get(aid)
+                    if last_mark is None:
+                        last_mark = asset_value(asset, previous_date)
+                    mark = (
+                        last_mark * (1.0 - trade.written_off)
+                        if trade.mark is None
+                        else trade.mark
+                    )
+                    asset_intraday.setdefault(point_date, []).append(
+                        IntradayTrade(mark - last_mark, trade.amount, trade.fee)
+                    )
+                    marks[aid] = mark + trade.amount
+            holding_returns = time_weighted_returns(
+                holding_values,
+                asset_contributions,
+                asset_flows.withdrawals,
+                fees=asset_fees,
+                opening=asset_opening,
+                intraday=asset_intraday,
+            )
+            coverage_index = holding_dates.index(coverage)
+            coverage_returns = time_weighted_returns(
+                holding_values[coverage_index:],
+                asset_contributions,
+                asset_flows.withdrawals,
+                fees=asset_fees,
+                opening=asset_opening,
+                intraday=asset_intraday,
+            )
+            period_return = (
+                coverage_returns[-1][1] if coverage_returns else None
+            )
+            contribution = _holding_contribution(
+                local_portfolio_values,
+                local_portfolio_returns,
+                holding_values,
+                holding_returns,
+                portfolio_start,
+                portfolio_start,
+                local_opening,
+                asset_opening,
+                total_portfolio_returns=portfolio_returns,
+                total_portfolio_start=portfolio_start,
+                portfolio_contributions=local_contributions,
+                portfolio_withdrawals=flows.withdrawals,
+                portfolio_fees=local_fees,
+                holding_contributions=asset_contributions,
+                holding_withdrawals=asset_flows.withdrawals,
+                holding_fees=asset_fees,
+                portfolio_intraday=local_portfolio_intraday,
+                holding_asset_id=aid,
+            )
+            start_total = local_portfolio_values[coverage_index][1]
+            end_total = local_portfolio_values[-1][1]
+            start_value = holding_values[coverage_index][1]
+            end_value = holding_values[-1][1]
+            holdings.append(
+                HoldingPerformanceRead(
+                    asset_id=asset.id,
+                    name=asset.name,
+                    ticker=asset.ticker,
+                    currency=asset.currency,
+                    start_date=coverage,
+                    end_date=last_date,
+                    coverage_reason=(
+                        "period_start"
+                        if coverage == portfolio_start
+                        else (
+                            "since_added"
+                            if asset.purchase_date is not None
+                            and asset.purchase_date > portfolio_start
+                            else "valuation_history"
+                        )
+                    ),
+                    period_return_pct=(
+                        round(period_return, 6) if period_return is not None else None
+                    ),
+                    contribution_pct=(
+                        round(contribution, 6) if contribution is not None else None
+                    ),
+                    weight_start_pct=(
+                        round(start_value / start_total * 100.0, 6)
+                        if start_total > _EMPTY_VALUE
+                        else None
+                    ),
+                    weight_end_pct=(
+                        round(end_value / end_total * 100.0, 6)
+                        if end_total > _EMPTY_VALUE
+                        else None
+                    ),
+                )
+            )
     benchmark_returns: dict[str, list[tuple[date, float]]] = {}
     benchmark_starts: dict[str, date] = {}
     benchmark_pairs: dict[str, list[tuple[date, float]]] = {}
@@ -1914,6 +2541,7 @@ async def get_portfolio_performance_multi(
         excess_return=first_metric.excess_return if first_metric else None,
         benchmarks=benchmark_metrics,
         points=points,
+        holdings=holdings,
         money_weighted=money_weighted,
         risk=portfolio_risk,
     )
@@ -1931,9 +2559,11 @@ async def get_portfolio_performance(
     *,
     selected_asset_group_ids: Optional[list[uuid.UUID]] = None,
     asset_ids: Optional[list[uuid.UUID]] = None,
+    start_date: Optional[date] = None,
     end_date: Optional[date] = None,
     provider: Optional[BenchmarkHistoryRouter] = None,
     method: PerformanceMethod = "twr",
+    include_holdings: bool = False,
 ) -> PortfolioPerformanceRead:
     """Backward-compatible single-benchmark entry point."""
     return await get_portfolio_performance_multi(
@@ -1946,7 +2576,9 @@ async def get_portfolio_performance(
         asset_group_ids,
         selected_asset_group_ids=selected_asset_group_ids,
         asset_ids=asset_ids,
+        start_date=start_date,
         end_date=end_date,
         provider=provider,
         method=method,
+        include_holdings=include_holdings,
     )

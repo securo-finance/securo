@@ -1,6 +1,7 @@
 import asyncio
 import base64
 import hashlib
+import hmac
 import json
 import logging
 import secrets
@@ -10,11 +11,11 @@ from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import httpx
+import jwt
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import RedirectResponse
 from fastapi_users import schemas
 from fastapi_users.exceptions import UserAlreadyExists
-from jose import JWTError, jwt
 from pydantic import BaseModel, EmailStr
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -291,6 +292,37 @@ async def _fetch_userinfo(discovery: dict[str, Any], access_token: str) -> dict[
         return response.json()
 
 
+# Asymmetric algorithms an OIDC provider may sign id_tokens with.
+_OIDC_ALGORITHMS = frozenset(
+    {"RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512", "EdDSA"}
+)
+
+
+def _at_hash_matches(claims: dict[str, Any], key: dict[str, Any], algorithm: str, access_token: str) -> bool:
+    """OIDC Core 3.1.3.6: `at_hash` is the base64url left half of the access
+    token's hash, using the id_token algorithm's hash (SHAKE256 for Ed448).
+    No claim, nothing to check."""
+    if "at_hash" not in claims:
+        return True
+    at_hash = claims["at_hash"]
+    if not access_token or not isinstance(at_hash, str):
+        return False
+    try:
+        data = access_token.encode("utf-8")
+        claimed = at_hash.encode("utf-8")
+    except UnicodeEncodeError:
+        # A lone surrogate can never match a base64url hash.
+        return False
+    if algorithm == "EdDSA" and key.get("crv") == "Ed448":
+        digest = hashlib.shake_256(data).digest(114)
+    elif algorithm == "EdDSA":
+        digest = hashlib.sha512(data).digest()
+    else:
+        digest = hashlib.new(f"sha{algorithm[2:]}", data).digest()
+    expected = base64.urlsafe_b64encode(digest[: len(digest) // 2]).rstrip(b"=")
+    return hmac.compare_digest(expected, claimed)
+
+
 async def _decode_id_token(
     discovery: dict[str, Any], id_token: str, nonce: str, access_token: str = ""
 ) -> dict[str, Any]:
@@ -303,21 +335,34 @@ async def _decode_id_token(
         response = await client.get(jwks_uri)
         response.raise_for_status()
         jwks = response.json()
-    headers = jwt.get_unverified_header(id_token)
+    try:
+        headers = jwt.get_unverified_header(id_token)
+    except jwt.InvalidTokenError as exc:
+        raise HTTPException(status_code=400, detail="Invalid OIDC id_token") from exc
     key = next((k for k in jwks.get("keys", []) if k.get("kid") == headers.get("kid")), None)
     if key is None:
         raise HTTPException(status_code=400, detail="OIDC signing key not found")
+    # The algorithm comes from the provider's key, never from the token's
+    # header, and only asymmetric ones: an HS* token signed with the public
+    # key is refused.
+    algorithm = key.get("alg", "RS256")
+    if not isinstance(algorithm, str) or algorithm not in _OIDC_ALGORITHMS:
+        raise HTTPException(status_code=400, detail="Invalid OIDC id_token")
     try:
         claims = jwt.decode(
             id_token,
-            key,
-            algorithms=[key.get("alg", "RS256")],
+            jwt.PyJWK(key, algorithm=algorithm),
+            algorithms=[algorithm],
             audience=settings.oidc_client_id,
             issuer=issuer,
-            access_token=access_token,
+            # An `iat` a second ahead of our clock is the provider's clock,
+            # not an attack; python-jose never refused it either.
+            options={"verify_iat": False},
         )
-    except JWTError as exc:
+    except jwt.PyJWTError as exc:
         raise HTTPException(status_code=400, detail="Invalid OIDC id_token") from exc
+    if not _at_hash_matches(claims, key, algorithm, access_token):
+        raise HTTPException(status_code=400, detail="Invalid OIDC id_token")
     if claims.get("nonce") != nonce:
         raise HTTPException(status_code=400, detail="Invalid OIDC nonce")
     return claims

@@ -35,7 +35,7 @@ import {
   DialogTitle,
   DialogFooter,
 } from '@/components/ui/dialog'
-import { AlertTriangle, ArrowRight, ChevronDown, ChevronLeft, Download, Eye, EyeClosed, Flag, Paperclip, Upload, X, FileText, Plus, Unlink, SlidersHorizontal, ListPlus, Check, CircleCheck, Pencil, Trash2, ScanText } from 'lucide-react'
+import { AlertTriangle, ArrowRight, ChevronDown, ChevronLeft, Download, Eye, EyeClosed, Flag, Paperclip, Upload, X, FileText, Plus, Unlink, SlidersHorizontal, ListPlus, Check, CircleCheck, Pencil, Trash2, ScanText, Mail } from 'lucide-react'
 import { documentAi } from '@/lib/api'
 import { documentErrorMessage, errorFromResponse, isDocumentFile, isImageFile, useDocumentAiStatus } from '@/hooks/use-document-extraction'
 import type { DocumentExtraction } from '@/types'
@@ -54,6 +54,8 @@ import { TransactionAttachments } from '@/components/transaction-attachments'
 import type { AttachmentPreview } from '@/components/transaction-attachments'
 import { TransactionSplitsSection, type TransactionSettleInput } from '@/components/transaction-splits-section'
 import { TransactionReimbursementsSection } from '@/components/transaction-reimbursements-section'
+import { TransactionAssetIncomeSection } from '@/components/asset-income'
+import { canLinkAsPayout } from '@/lib/asset-payout'
 import {
   buildInstallmentSeriesInput,
   hasNonStatusChange,
@@ -79,7 +81,7 @@ export type TransactionSavePayload = TransactionEditPayload & {
 }
 
 type TransactionAccount = Pick<Account, 'id' | 'name'> & Partial<Pick<Account,
-  'display_name' | 'masked_number' | 'institution_name' | 'institution_logo_url' | 'type' | 'currency' | 'secured_asset_id' | 'loan_kind'
+  'display_name' | 'masked_number' | 'institution_name' | 'institution_logo_url' | 'type' | 'currency' | 'secured_asset_id' | 'loan_kind' | 'connection_id'
 >>
 
 const originBadgeClass = 'max-w-full justify-start whitespace-normal bg-background ps-1 pe-2 text-[11px] font-normal'
@@ -163,6 +165,8 @@ export function TransactionDialog({
   onUnlinkTransfer,
   onIgnoreChanged,
   onCreateRule,
+  onMarkUnread,
+  markUnreadDisabled = false,
   loading,
   error,
   isSynced = false,
@@ -184,6 +188,9 @@ export function TransactionDialog({
   onUnlinkTransfer?: (pairId: string) => void
   onIgnoreChanged?: () => void
   onCreateRule?: (tx: Transaction) => void
+  /** Put the "new" marker back on the open row (issue #2039); hidden when absent. */
+  onMarkUnread?: () => void
+  markUnreadDisabled?: boolean
   loading: boolean
   error: string | null
   isSynced?: boolean
@@ -330,6 +337,8 @@ export function TransactionDialog({
               onUnlinkTransfer={onUnlinkTransfer}
               onIgnoreChanged={onIgnoreChanged}
               onCreateRule={onCreateRule}
+              onMarkUnread={onMarkUnread}
+              markUnreadDisabled={markUnreadDisabled}
               onCancel={handleClose}
               loading={loading}
               error={error}
@@ -613,6 +622,8 @@ function TransactionForm({
   onUnlinkTransfer,
   onIgnoreChanged,
   onCreateRule: onCreateRuleProp,
+  onMarkUnread,
+  markUnreadDisabled,
   onCancel,
   loading,
   error,
@@ -634,6 +645,8 @@ function TransactionForm({
   onUnlinkTransfer?: (pairId: string) => void
   onIgnoreChanged?: () => void
   onCreateRule?: (tx: Transaction) => void
+  onMarkUnread?: () => void
+  markUnreadDisabled?: boolean
   onCancel: () => void
   loading: boolean
   error: string | null
@@ -767,7 +780,8 @@ function TransactionForm({
   // the transaction's own amount and status.
   const [isInstallment, setIsInstallment] = useState(false)
   const [installmentCount, setInstallmentCount] = useState('2')
-  const [installmentFrequency, setInstallmentFrequency] = useState<RecurringTransaction['frequency']>('monthly')
+  const [installmentFrequency, setInstallmentFrequency] = useState<NonNullable<InstallmentSeriesInput['frequency']>>('monthly')
+  const [postAllInstallments, setPostAllInstallments] = useState(false)
   // Optional split-with-group payload. `null` = leave splits as-is on
   // update, or no splits on create. The dedicated section component
   // owns its own UI state and surfaces a normalized payload here.
@@ -989,6 +1003,10 @@ function TransactionForm({
   const [excludeFromReports, setExcludeFromReports] = useState(
     seed?.exclude_from_pnl ?? false,
   )
+  // Follows the row until the person clicks it, and is sent only then: a rule
+  // saved from this dialog, or a refetch, may change the flag while it is open.
+  const [hideFromDashboardEdit, setHideFromDashboardEdit] = useState<boolean | null>(null)
+  const hideFromDashboard = hideFromDashboardEdit ?? seed?.hide_from_dashboard ?? false
   const [togglingIgnore, setTogglingIgnore] = useState(false)
   const [isFlagged, setIsFlagged] = useState(seed?.is_flagged ?? false)
   const [togglingFlag, setTogglingFlag] = useState(false)
@@ -1214,7 +1232,7 @@ function TransactionForm({
     staleTime: 5 * 60 * 1000,
     enabled: isCreating,
   })
-  const allowedExtensions = useMemo(() => attachmentSettings?.allowed_extensions ?? ['jpg', 'jpeg', 'png', 'webp', 'gif', 'heic', 'pdf', 'xml'], [attachmentSettings?.allowed_extensions])
+  const allowedExtensions = useMemo(() => attachmentSettings?.allowed_extensions ?? ['jpg', 'jpeg', 'png', 'webp', 'gif', 'heic', 'pdf', 'xml', 'csv'], [attachmentSettings?.allowed_extensions])
   const maxFileSize = (attachmentSettings?.max_file_size_mb ?? 10) * 1024 * 1024
   const maxAttachments = attachmentSettings?.max_attachments_per_transaction ?? 10
 
@@ -1397,7 +1415,10 @@ function TransactionForm({
           ? { payback: settle ? { group_id: settle.group_id, to_member_id: settle.to_member_id, payers: settle.payers } : { payers: [] } }
           : {}
         const pnlExclusionPayload = transaction
-          ? { exclude_from_pnl: excludeFromReports }
+          ? {
+              exclude_from_pnl: excludeFromReports,
+              ...(hideFromDashboardEdit !== null ? { hide_from_dashboard: hideFromDashboardEdit } : {}),
+            }
           : {}
         const txData = isSynced
           ? {
@@ -1453,6 +1474,7 @@ function TransactionForm({
               installmentCount,
               installmentFrequency,
               status,
+              installmentsStatus: postAllInstallments && !selectedAccount?.connection_id ? 'posted' : 'pending',
             })
           : undefined
         onSave(txData, recurringData, installmentData, isCreating && pendingFiles.length > 0 ? pendingFiles : undefined, action)
@@ -2138,6 +2160,26 @@ function TransactionForm({
         </label>
       )}
 
+      {transaction && (
+        <label htmlFor={`${id}-hide-from-dashboard`} className="flex cursor-pointer items-start gap-3 rounded-lg border border-border p-3">
+          <input
+            id={`${id}-hide-from-dashboard`}
+            type="checkbox"
+            className="mt-0.5 h-4 w-4 rounded border-border accent-primary"
+            checked={hideFromDashboard}
+            onChange={(event) => setHideFromDashboardEdit(event.target.checked)}
+          />
+          <span>
+            <span className="block text-sm font-medium">
+              {t('transactions.hideFromDashboard')}
+            </span>
+            <span className="block text-xs text-muted-foreground">
+              {t('transactions.hideFromDashboardHint')}
+            </span>
+          </span>
+        </label>
+      )}
+
       {/* Manual bill-cycle override (issue #92). CC accounts only. Empty
           input = use auto bucketing (Pluggy bill_id when available, cycle
           math otherwise). Setting the date forces this tx into the bill
@@ -2202,6 +2244,13 @@ function TransactionForm({
         && transaction.source !== 'settlement' && transaction.source !== 'opening_balance'
         && !splits?.splits.length && (
         <TransactionReimbursementsSection transaction={transaction} accounts={accounts} hideAmounts={hideAmounts} />
+      )}
+
+      {/* A payout comes in as a credit the server would accept (#2457);
+          existing links stay visible so they can be edited or removed. */}
+      {!isCreating && transaction && hasModule('assets')
+        && (canLinkAsPayout(transaction) || (transaction.asset_links?.length ?? 0) > 0) && (
+        <TransactionAssetIncomeSection transaction={transaction} />
       )}
 
       {!isCreating && transaction ? (
@@ -2278,7 +2327,10 @@ function TransactionForm({
                   <option value="semiannual">{t('recurring.semiannual')}</option>
                   <option value="weekly">{t('recurring.weekly')}</option>
                   <option value="biweekly">{t('recurring.biweekly')}</option>
+                  <option value="fourweekly">{t('recurring.fourweekly')}</option>
                   <option value="yearly">{t('recurring.yearly')}</option>
+                  <option value="biennial">{t('recurring.biennial')}</option>
+                  <option value="triennial">{t('recurring.triennial')}</option>
                 </select>
               </div>
               <div className="space-y-2">
@@ -2302,7 +2354,7 @@ function TransactionForm({
                   id={`${id}-installment-frequency`}
                   className="w-full border border-border rounded-md px-3 py-2 text-sm bg-card focus:outline-none focus-visible:ring-ring/30 focus-visible:ring-[2px]"
                   value={installmentFrequency}
-                  onChange={(e) => setInstallmentFrequency(e.target.value as RecurringTransaction['frequency'])}
+                  onChange={(e) => setInstallmentFrequency(e.target.value as NonNullable<InstallmentSeriesInput['frequency']>)}
                 >
                   <option value="monthly">{t('recurring.monthly')}</option>
                   <option value="quarterly">{t('recurring.quarterly')}</option>
@@ -2324,6 +2376,21 @@ function TransactionForm({
                   onChange={(e) => setInstallmentCount(e.target.value)}
                 />
               </div>
+              {!selectedAccount?.connection_id && (
+                <label htmlFor={`${id}-installment-post-all`} className="col-span-2 flex items-start gap-2 cursor-pointer">
+                  <input
+                    id={`${id}-installment-post-all`}
+                    type="checkbox"
+                    checked={postAllInstallments}
+                    onChange={(e) => setPostAllInstallments(e.target.checked)}
+                    className="mt-0.5 rounded border-gray-300"
+                  />
+                  <span className="text-sm">
+                    {t('transactions.installmentPostAll')}
+                    <span className="block text-xs text-muted-foreground">{t('transactions.installmentPostAllHint')}</span>
+                  </span>
+                </label>
+              )}
             </div>
           )}
         </div>
@@ -2365,6 +2432,16 @@ function TransactionForm({
               >
                 <CircleCheck className={isPaid ? 'text-emerald-600 dark:text-emerald-400' : undefined} />
               </FooterIconAction>
+              {onMarkUnread && (
+                <FooterIconAction
+                  label={t('transactions.markUnread')}
+                  active={false}
+                  onClick={onMarkUnread}
+                  disabled={loading || markUnreadDisabled}
+                >
+                  <Mail />
+                </FooterIconAction>
+              )}
             </>
           )}
           {transaction && onCreateRule && (
@@ -2494,6 +2571,7 @@ function TransactionForm({
           categories={categories}
           categoryGroups={categoryGroups}
           currentCategories={displayCategories}
+          currentCategoryGroups={displayCategoryGroups}
           accounts={sortedAccounts}
           payees={payeesList ?? []}
           onSave={(data) => updateRuleMutation.mutate(data)}

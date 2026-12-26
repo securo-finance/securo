@@ -21,7 +21,7 @@ const api = vi.hoisted(() => ({
     removePack: vi.fn(),
   },
   categories: { list: vi.fn(), listIncludingHidden: vi.fn() },
-  categoryGroups: { list: vi.fn() },
+  categoryGroups: { list: vi.fn(), listIncludingHidden: vi.fn() },
   accounts: { list: vi.fn() },
   payees: { list: vi.fn() },
   reconciliation: { suggestions: vi.fn(), rules: vi.fn() },
@@ -34,6 +34,7 @@ vi.mock('@/contexts/auth-context', () => ({
 vi.mock('@/contexts/workspace-context', () => ({
   useWorkspace: () => ({ canWrite: true }),
   WorkspaceContext: createContext<{ canWrite: boolean } | undefined>({ canWrite: true }),
+  useHasModule: () => () => true,
 }))
 
 const makePayee = (id: string, name: string): Payee => ({
@@ -76,6 +77,7 @@ beforeEach(() => {
   api.categories.list.mockResolvedValue([])
   api.categories.listIncludingHidden.mockResolvedValue([])
   api.categoryGroups.list.mockResolvedValue([])
+  api.categoryGroups.listIncludingHidden.mockResolvedValue([])
   api.accounts.list.mockResolvedValue([])
   api.payees.list.mockResolvedValue(payees)
   api.reconciliation.suggestions.mockResolvedValue([])

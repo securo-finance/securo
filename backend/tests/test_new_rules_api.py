@@ -625,7 +625,7 @@ async def test_apply_all_verifies_category_assignment(
 async def test_apply_all_resets_before_reapply(
     client: AsyncClient, auth_headers, test_rules, test_transactions, test_categories,
 ):
-    """Category/notes are reset before re-applying, so results are idempotent."""
+    """Reapplying category rules produces the same category assignments."""
     # Apply once
     await client.post("/api/rules/apply-all", headers=auth_headers)
 
@@ -640,6 +640,48 @@ async def test_apply_all_resets_before_reapply(
 
     assert uber is not None
     assert uber["category_id"] == str(test_categories[1].id)
+
+
+@pytest.mark.asyncio
+async def test_apply_all_preserves_notes_with_category_only_rule(
+    client: AsyncClient, auth_headers, test_transactions, test_categories,
+):
+    matching = next(tx for tx in test_transactions if tx.description == "NETFLIX")
+    unmatched = next(tx for tx in test_transactions if tx.description == "PIX RECEBIDO")
+    matching_url = f"/api/transactions/{matching.id}"
+    unmatched_url = f"/api/transactions/{unmatched.id}"
+    category_id = str(test_categories[0].id)
+    for url, note in ((matching_url, "Receipt in email"), (unmatched_url, "Check deposit")):
+        response = await client.patch(url, json={"notes": note}, headers=auth_headers)
+        assert response.status_code == 200
+        assert response.json()["notes"] == note
+
+    response = await client.post(
+        "/api/rules",
+        json={
+            "name": "Netflix category",
+            "conditions": [{"field": "description", "op": "contains", "value": "NETFLIX"}],
+            "actions": [{"op": "set_category", "value": category_id}],
+            "apply_to_existing": False,
+        },
+        headers=auth_headers,
+    )
+    assert response.status_code == 201
+
+    for _ in range(2):
+        response = await client.post("/api/rules/apply-all", headers=auth_headers)
+        assert response.status_code == 200
+        assert response.json()["applied"] == 1
+
+        response = await client.get(matching_url, headers=auth_headers)
+        assert response.status_code == 200
+        assert response.json()["category_id"] == category_id
+        assert response.json()["notes"] == "Receipt in email"
+
+        response = await client.get(unmatched_url, headers=auth_headers)
+        assert response.status_code == 200
+        assert response.json()["category_id"] is None
+        assert response.json()["notes"] == "Check deposit"
 
 
 @pytest.mark.asyncio
@@ -719,15 +761,15 @@ async def test_tag_attribution_via_rules(
 
 @pytest.mark.asyncio
 async def test_multiple_tags_from_multiple_rules(
-    client: AsyncClient, auth_headers, test_transactions, test_categories,
+    client: AsyncClient, auth_headers, test_transactions, test_rules,
 ):
-    """Two rules append different tags to the same transaction."""
+    """Reapply rebuilds tags once even when a category rule matches first."""
     rule1 = {
         "name": "Tag debit",
         "conditions_op": "and",
         "conditions": [{"field": "description", "op": "contains", "value": "UBER"}],
         "actions": [{"op": "append_notes", "value": "#expense"}],
-        "priority": 1,
+        "priority": 20,
         "is_active": True,
     }
     rule2 = {
@@ -735,7 +777,7 @@ async def test_multiple_tags_from_multiple_rules(
         "conditions_op": "and",
         "conditions": [{"field": "description", "op": "contains", "value": "UBER"}],
         "actions": [{"op": "append_notes", "value": "#rideshare"}],
-        "priority": 2,
+        "priority": 21,
         "is_active": True,
     }
     resp1 = await client.post("/api/rules", json=rule1, headers=auth_headers)
@@ -743,17 +785,27 @@ async def test_multiple_tags_from_multiple_rules(
     assert resp1.status_code == 201
     assert resp2.status_code == 201
 
-    await client.post("/api/rules/apply-all", headers=auth_headers)
+    uber = next(tx for tx in test_transactions if tx.description == "UBER TRIP")
+    url = f"/api/transactions/{uber.id}"
+    response = await client.post("/api/rules/apply-all", headers=auth_headers)
+    assert response.status_code == 200
+    response = await client.get(url, headers=auth_headers)
+    assert response.json()["notes"] == "#expense #rideshare"
 
-    response = await client.get("/api/transactions", headers=auth_headers)
-    items = response.json()["items"]
-    by_desc = {t["description"]: t for t in items}
-
-    uber = by_desc.get("UBER TRIP")
-    assert uber is not None
-    notes = uber.get("notes") or ""
-    assert "#expense" in notes
-    assert "#rideshare" in notes
+    rule_id = resp1.json()["id"]
+    response = await client.patch(
+        f"/api/rules/{rule_id}",
+        json={
+            "actions": [{"op": "append_notes", "value": "#transport"}],
+            "apply_to_existing": False,
+        },
+        headers=auth_headers,
+    )
+    assert response.status_code == 200
+    response = await client.post("/api/rules/apply-all", headers=auth_headers)
+    assert response.status_code == 200
+    response = await client.get(url, headers=auth_headers)
+    assert response.json()["notes"] == "#transport #rideshare"
 
 
 @pytest.mark.asyncio
@@ -1720,3 +1772,146 @@ async def test_transaction_reads_a_numeric_provider_category_as_text(
 
     assert detail.status_code == 200
     assert detail.json()["provider_category"] == "5411"
+
+
+@pytest.mark.asyncio
+async def test_category_and_category_group_rule_conditions_api(
+    client: AsyncClient,
+    auth_headers,
+    session: AsyncSession,
+    test_user: User,
+    test_workspace: Workspace,
+    test_account: Account,
+):
+    """HTTP API supports category_id & category_group_id conditions on create, preview, and rejects invalid ops/IDs."""
+    from app.models.category import Category
+    from app.models.category_group import CategoryGroup
+
+    housing_group = CategoryGroup(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Housing API",
+        icon="home",
+        color="#336699",
+        position=0,
+    )
+    rent_cat = Category(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        group_id=housing_group.id,
+        name="Rent API",
+        icon="home",
+        color="#336699",
+    )
+    other_cat = Category(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        group_id=None,
+        name="Other API",
+        icon="tag",
+        color="#999999",
+    )
+    session.add_all([housing_group, rent_cat, other_cat])
+    await session.flush()
+
+    tx_rent = Transaction(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=test_account.id,
+        description="API Rent",
+        amount=Decimal("1000.00"),
+        date=date(2026, 4, 1),
+        effective_date=date(2026, 4, 1),
+        type="debit",
+        source="manual",
+        category_id=rent_cat.id,
+        created_at=datetime.now(timezone.utc),
+    )
+    tx_other = Transaction(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=test_account.id,
+        description="API Coffee",
+        amount=Decimal("5.00"),
+        date=date(2026, 4, 2),
+        effective_date=date(2026, 4, 2),
+        type="debit",
+        source="manual",
+        category_id=other_cat.id,
+        created_at=datetime.now(timezone.utc),
+    )
+    session.add_all([tx_rent, tx_other])
+    await session.commit()
+
+    # Invalid operator -> 400
+    bad_op = await client.post(
+        "/api/rules",
+        json={
+            "name": "Bad op",
+            "conditions_op": "and",
+            "conditions": [{"field": "category_id", "op": "contains", "value": str(rent_cat.id)}],
+            "actions": [{"op": "append_notes", "value": "#x"}],
+        },
+        headers=auth_headers,
+    )
+    assert bad_op.status_code == 400
+
+    # Unknown category group -> 400
+    unknown_group = await client.post(
+        "/api/rules",
+        json={
+            "name": "Unknown group",
+            "conditions_op": "and",
+            "conditions": [
+                {"field": "category_group_id", "op": "equals", "value": str(uuid.uuid4())}
+            ],
+            "actions": [{"op": "append_notes", "value": "#x"}],
+        },
+        headers=auth_headers,
+    )
+    assert unknown_group.status_code == 400
+
+    # Preview by category_group_id -> matches tx_rent only
+    preview = await client.post(
+        "/api/rules/preview",
+        json={
+            "conditions_op": "and",
+            "conditions": [
+                {"field": "category_group_id", "op": "equals", "value": str(housing_group.id)}
+            ],
+            "actions": [{"op": "append_notes", "value": "#housing"}],
+        },
+        headers=auth_headers,
+    )
+    assert preview.status_code == 200
+    preview_body = preview.json()
+    assert preview_body["matched"] == 1
+    assert preview_body["sample"][0]["id"] == str(tx_rent.id)
+
+    # Create rule with category_group_id -> applies immediately to tx_rent
+    created = await client.post(
+        "/api/rules",
+        json={
+            "name": "Tag housing API",
+            "conditions_op": "and",
+            "conditions": [
+                {"field": "category_group_id", "op": "equals", "value": str(housing_group.id)}
+            ],
+            "actions": [{"op": "append_notes", "value": "#housing"}],
+        },
+        headers=auth_headers,
+    )
+    assert created.status_code == 201
+    assert created.json()["applied_count"] == 1
+
+    tx_rent_read = (await client.get(f"/api/transactions/{tx_rent.id}", headers=auth_headers)).json()
+    tx_other_read = (
+        await client.get(f"/api/transactions/{tx_other.id}", headers=auth_headers)
+    ).json()
+    assert tx_rent_read["notes"] == "#housing"
+    assert tx_other_read["notes"] is None

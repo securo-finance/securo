@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Optional
 
@@ -9,30 +9,43 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.asset import Asset
+from app.models.bank_connection import BankConnection
 from app.models.asset_group import AssetGroup
 from app.models.asset_transaction import AssetTransaction
 from app.models.asset_value import AssetValue
 from app.models.fx_rate import FxRate
 from app.models.user import User
 from app.models.workspace import Workspace
+from app.core.app_clock import app_today
 from app.providers.benchmark import (
     BenchmarkHistoryPoint,
     BenchmarkProviderError,
     BenchmarkRateLimitedError,
 )
 from app.schemas.asset import CustomBenchmarkCreate
+from app.schemas.asset import AssetCreate
 from app.services.custom_benchmark_service import create_custom_benchmark
+from app.services.asset_service import create_asset
+from app.providers.market_price import MarketPriceProvider, MarketSymbolMatch, MarketSymbolQuote
 from app.services.portfolio_performance_service import (
     _benchmark_index_returns,
+    _benchmark_lookback_start,
     _blended_benchmark_returns,
     _cash_flows,
     _fill_aligned_series,
+    _holding_contribution,
     get_portfolio_performance,
     get_portfolio_performance_multi,
+    period_start,
     snapshot_ledger_flows,
     snapshot_position_flows,
     time_weighted_returns,
 )
+
+
+def test_benchmark_lookback_never_underflows_date_min():
+    assert _benchmark_lookback_start(date.min) == date.min
+    assert _benchmark_lookback_start(date(2026, 1, 8)) == date(2026, 1, 1)
 
 
 class FakeHistoryProvider:
@@ -53,6 +66,45 @@ class MultiHistoryProvider:
     async def history(self, provider_name, symbol, start_date, end_date):
         self.calls.append(symbol)
         return self.points[symbol]
+
+
+def test_max_period_does_not_fabricate_a_fixed_start():
+    with pytest.raises(KeyError):
+        period_start("max", date(2026, 12, 13))
+
+
+def test_total_loss_has_no_linked_contribution():
+    start = date(2026, 1, 1)
+    end = date(2026, 1, 2)
+    assert (
+        _holding_contribution(
+            [(start, 100.0), (end, 0.0)],
+            [(start, 0.0), (end, -100.0)],
+            [(start, 100.0), (end, 0.0)],
+            [(start, 0.0), (end, -100.0)],
+            start,
+            start,
+            {},
+            {},
+        )
+        is None
+    )
+
+
+def test_contribution_weights_opening_capital():
+    start = date(2026, 1, 1)
+    end = date(2026, 1, 2)
+    contribution = _holding_contribution(
+        [(start, 200.0), (end, 310.0)],
+        [(start, 0.0), (end, 10 / 3)],
+        [(start, 100.0), (end, 110.0)],
+        [(start, 0.0), (end, 10.0)],
+        start,
+        start,
+        {end: 100.0},
+        {},
+    )
+    assert contribution == pytest.approx(10 / 3)
 
 
 def test_time_weighted_return_neutralizes_contributions_and_withdrawals():
@@ -663,10 +715,12 @@ async def test_risk_starts_when_the_scope_has_an_observed_valuation(
         [],
         "3m",
         end_date=end,
+        include_holdings=True,
     )
 
     assert result.start_date == start
     assert result.valuation_start_date == observed
+    assert result.holdings[0].start_date >= observed
     assert result.risk is not None
     assert result.risk.start_date == observed
     assert result.risk.observations == 1
@@ -1760,7 +1814,14 @@ async def test_synced_ledger_counts_purchases_exactly(
     await session.commit()
 
     result = await get_portfolio_performance_multi(
-        session, test_workspace.id, test_user.id, "BRL", [], "3m", end_date=end
+        session,
+        test_workspace.id,
+        test_user.id,
+        "BRL",
+        [],
+        "3m",
+        end_date=end,
+        include_holdings=True,
     )
     # The period opens at zero the day before the first buy; each interval
     # compounds net of the money added, the first buy's commission included.
@@ -1780,6 +1841,12 @@ async def test_synced_ledger_counts_purchases_exactly(
     by_date = {point.date: point.portfolio for point in result.points}
     # No dip on the trade date: the cash is booked when the value shows it.
     assert by_date[date(2026, 9, 28)] == pytest.approx(by_date[date(2026, 9, 25)])
+    holding = next(item for item in result.holdings if item.asset_id == asset.id)
+    assert holding.start_date == date(2026, 9, 25)
+    assert holding.coverage_reason == "valuation_history"
+    assert holding.period_return_pct == pytest.approx(0.173471, abs=1e-6)
+    assert holding.contribution_pct == pytest.approx(1.333319, abs=1e-6)
+    assert holding.weight_start_pct == pytest.approx(100.0)
 
 
 @pytest.mark.asyncio
@@ -1851,6 +1918,572 @@ async def test_observed_boundary_keeps_holdings_present_at_the_requested_start(
 
     assert result.start_date == date(2026, 1, 1)
     assert result.valuation_start_date == date(2026, 1, 1)
+
+
+@pytest.mark.asyncio
+async def test_holdings_report_return_and_linked_contribution(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    end = date.today()
+    start = end - timedelta(days=30)
+    first = Asset(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="First",
+        type="fund",
+        currency="BRL",
+        valuation_method="manual",
+        purchase_date=start,
+        purchase_price=Decimal("100"),
+    )
+    second = Asset(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Second",
+        type="fund",
+        currency="BRL",
+        valuation_method="manual",
+        purchase_date=start,
+        purchase_price=Decimal("100"),
+    )
+    session.add_all([first, second])
+    await session.flush()
+    for asset, final_value in ((first, "120"), (second, "110")):
+        session.add_all(
+            [
+                AssetValue(
+                    asset_id=asset.id,
+                    workspace_id=test_workspace.id,
+                    amount=Decimal("100"),
+                    date=start,
+                    source="manual",
+                ),
+                AssetValue(
+                    asset_id=asset.id,
+                    workspace_id=test_workspace.id,
+                    amount=Decimal(final_value),
+                    date=end,
+                    source="manual",
+                ),
+            ]
+        )
+    await session.commit()
+
+    result = await get_portfolio_performance_multi(
+        session,
+        test_workspace.id,
+        test_user.id,
+        "BRL",
+        [],
+        "3m",
+        end_date=end,
+        include_holdings=True,
+    )
+
+    by_name = {item.name: item for item in result.holdings}
+    assert by_name["First"].period_return_pct == pytest.approx(20.0)
+    assert by_name["Second"].period_return_pct == pytest.approx(10.0)
+    assert by_name["First"].weight_start_pct == pytest.approx(50.0)
+    assert by_name["Second"].weight_start_pct == pytest.approx(50.0)
+    assert by_name["First"].weight_end_pct == pytest.approx(120 / 230 * 100)
+    assert by_name["Second"].weight_end_pct == pytest.approx(110 / 230 * 100)
+    assert by_name["First"].contribution_pct == pytest.approx(10.0, abs=1e-6)
+    assert by_name["Second"].contribution_pct == pytest.approx(5.0, abs=1e-6)
+
+
+@pytest.mark.asyncio
+async def test_holding_added_midperiod_reports_since_added(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    end = date.today()
+    start = end - timedelta(days=30)
+    mid = end - timedelta(days=15)
+    existing = Asset(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Existing",
+        type="fund",
+        currency="BRL",
+        valuation_method="manual",
+        purchase_date=start,
+        purchase_price=Decimal("100"),
+    )
+    added = Asset(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Added later",
+        type="fund",
+        currency="BRL",
+        valuation_method="manual",
+        purchase_date=mid,
+        purchase_price=Decimal("100"),
+    )
+    session.add_all([existing, added])
+    await session.flush()
+    session.add_all(
+        [
+            AssetValue(
+                asset_id=existing.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("100"),
+                date=start,
+                source="manual",
+            ),
+            AssetValue(
+                asset_id=existing.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("110"),
+                date=mid,
+                source="manual",
+            ),
+            AssetValue(
+                asset_id=existing.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("121"),
+                date=end,
+                source="manual",
+            ),
+            AssetValue(
+                asset_id=added.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("100"),
+                date=mid,
+                source="manual",
+            ),
+            AssetValue(
+                asset_id=added.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("120"),
+                date=end,
+                source="manual",
+            ),
+        ]
+    )
+    await session.commit()
+
+    result = await get_portfolio_performance_multi(
+        session,
+        test_workspace.id,
+        test_user.id,
+        "BRL",
+        [],
+        "3m",
+        end_date=end,
+        include_holdings=True,
+    )
+
+    by_name = {item.name: item for item in result.holdings}
+    assert by_name["Added later"].start_date == mid
+    assert by_name["Added later"].period_return_pct == pytest.approx(20.0)
+    assert by_name["Added later"].weight_start_pct == pytest.approx(100 / 210 * 100)
+    assert by_name["Added later"].weight_end_pct == pytest.approx(120 / 241 * 100)
+    assert by_name["Added later"].contribution_pct == pytest.approx(10.003362, abs=1e-6)
+    assert sum(item.contribution_pct or 0.0 for item in by_name.values()) == pytest.approx(
+        result.portfolio_return, abs=1e-5
+    )
+
+
+@pytest.mark.asyncio
+async def test_holding_coverage_keeps_starts_missing_from_portfolio_dates(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    january, february, march, april = (
+        date(2026, 1, 1),
+        date(2026, 2, 1),
+        date(2026, 3, 1),
+        date(2026, 4, 1),
+    )
+    holdings = [
+        Asset(
+            id=uuid.uuid4(),
+            user_id=test_user.id,
+            workspace_id=test_workspace.id,
+            name=name,
+            type="investment",
+            currency="BRL",
+            valuation_method="manual",
+            source="pluggy",
+            purchase_date=january,
+            purchase_price=Decimal("100"),
+            external_metadata={"type": "FIXED_INCOME"},
+        )
+        for name in ("First CDB", "Second CDB")
+    ]
+    session.add_all(holdings)
+    await session.flush()
+    first, second = holdings
+    session.add_all(
+        [
+            AssetValue(
+                asset_id=first.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("100"),
+                date=january,
+                source="sync",
+            ),
+            AssetValue(
+                asset_id=first.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("110"),
+                date=february,
+                source="sync",
+            ),
+            AssetValue(
+                asset_id=first.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("130"),
+                date=april,
+                source="sync",
+            ),
+            AssetValue(
+                asset_id=second.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("100"),
+                date=january,
+                source="sync",
+            ),
+            AssetValue(
+                asset_id=second.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("115"),
+                date=march,
+                source="sync",
+            ),
+            AssetValue(
+                asset_id=second.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("125"),
+                date=april,
+                source="sync",
+            ),
+        ]
+    )
+    await session.commit()
+
+    result = await get_portfolio_performance_multi(
+        session,
+        test_workspace.id,
+        test_user.id,
+        "BRL",
+        [],
+        "max",
+        end_date=april,
+        include_holdings=True,
+    )
+
+    by_name = {item.name: item for item in result.holdings}
+    assert by_name["First CDB"].start_date == february
+    assert by_name["Second CDB"].start_date == march
+    assert sum(
+        item.contribution_pct or 0.0 for item in result.holdings
+    ) == pytest.approx(result.portfolio_return, abs=1e-5)
+
+
+@pytest.mark.asyncio
+async def test_holding_contributions_use_buy_exposure_when_coverage_splits_period(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    """A purchase between snapshots cannot use a different exposure in attribution."""
+    january, february, march, april = (
+        date(2026, 1, 1),
+        date(2026, 2, 1),
+        date(2026, 3, 1),
+        date(2026, 4, 1),
+    )
+    first_cdb, second_cdb = (
+        Asset(
+            id=uuid.uuid4(),
+            user_id=test_user.id,
+            workspace_id=test_workspace.id,
+            name=name,
+            type="investment",
+            currency="BRL",
+            valuation_method="manual",
+            source="pluggy",
+            purchase_date=january,
+            purchase_price=Decimal("100"),
+            external_metadata={"type": "FIXED_INCOME"},
+        )
+        for name in ("First CDB", "Second CDB")
+    )
+    stock = Asset(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Stock",
+        type="stock",
+        currency="BRL",
+        valuation_method="manual",
+        source="pluggy",
+    )
+    session.add_all([first_cdb, second_cdb, stock])
+    await session.flush()
+    session.add_all(
+        [
+            AssetValue(
+                asset_id=first_cdb.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("100"),
+                date=january,
+                source="sync",
+            ),
+            AssetValue(
+                asset_id=first_cdb.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("110"),
+                date=february,
+                source="sync",
+            ),
+            AssetValue(
+                asset_id=first_cdb.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("130"),
+                date=april,
+                source="sync",
+            ),
+            AssetValue(
+                asset_id=second_cdb.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("100"),
+                date=january,
+                source="sync",
+            ),
+            AssetValue(
+                asset_id=second_cdb.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("115"),
+                date=march,
+                source="sync",
+            ),
+            AssetValue(
+                asset_id=second_cdb.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("125"),
+                date=april,
+                source="sync",
+            ),
+            AssetTransaction(
+                asset_id=stock.id,
+                workspace_id=test_workspace.id,
+                kind="buy",
+                quantity=Decimal("1"),
+                price=Decimal("100"),
+                date=january,
+                source="pluggy",
+            ),
+            AssetTransaction(
+                asset_id=stock.id,
+                workspace_id=test_workspace.id,
+                kind="buy",
+                quantity=Decimal("1"),
+                price=Decimal("100"),
+                date=date(2026, 2, 20),
+                source="pluggy",
+            ),
+            AssetValue(
+                asset_id=stock.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("240"),
+                price=Decimal("120"),
+                date=march,
+                source="sync",
+            ),
+            AssetValue(
+                asset_id=stock.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("260"),
+                price=Decimal("130"),
+                date=april,
+                source="sync",
+            ),
+        ]
+    )
+    await session.commit()
+
+    result = await get_portfolio_performance_multi(
+        session,
+        test_workspace.id,
+        test_user.id,
+        "BRL",
+        [],
+        "max",
+        start_date=january,
+        end_date=april,
+        include_holdings=True,
+    )
+
+    assert len(result.holdings) == 3
+    assert result.portfolio_return == pytest.approx(29.796748, abs=1e-6)
+    by_name = {item.name: item for item in result.holdings}
+    assert by_name["First CDB"].contribution_pct == pytest.approx(8.413668, abs=1e-6)
+    assert by_name["Second CDB"].contribution_pct == pytest.approx(6.256057, abs=1e-6)
+    assert by_name["Stock"].contribution_pct == pytest.approx(15.127024, abs=1e-6)
+    assert all(item.contribution_pct is not None for item in result.holdings)
+    assert sum(
+        item.contribution_pct or 0.0 for item in result.holdings
+    ) == pytest.approx(result.portfolio_return, abs=1e-5)
+
+
+@pytest.mark.asyncio
+async def test_holding_without_price_history_does_not_flatten_the_others(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    """Issue #2506: one holding bought long ago whose only stored value is
+    today's moves the observation boundary to today. The other holdings'
+    daily prices before it are still the portfolio's path, not one straight
+    line from the start to today."""
+    start, end = date(2026, 1, 1), date(2026, 1, 11)
+
+    def stock(ticker: str) -> Asset:
+        return Asset(
+            id=uuid.uuid4(),
+            user_id=test_user.id,
+            workspace_id=test_workspace.id,
+            name=ticker,
+            type="stock",
+            currency="BRL",
+            valuation_method="market_price",
+            ticker=ticker,
+        )
+
+    rising, falling, new = stock("RISE3"), stock("FALL3"), stock("NEW3")
+    session.add_all([rising, falling, new])
+    await session.flush()
+    rows: list[object] = []
+    for asset, step in ((rising, Decimal("1")), (falling, Decimal("-0.5"))):
+        rows.append(
+            AssetTransaction(
+                asset_id=asset.id,
+                workspace_id=test_workspace.id,
+                kind="buy",
+                quantity=Decimal("10"),
+                price=Decimal("100"),
+                date=start,
+            )
+        )
+        for offset in range((end - start).days + 1):
+            price = Decimal("100") + step * offset
+            rows.append(
+                AssetValue(
+                    asset_id=asset.id,
+                    workspace_id=test_workspace.id,
+                    amount=price * 10,
+                    price=price,
+                    date=start + timedelta(days=offset),
+                    source="market",
+                )
+            )
+    rows += [
+        AssetTransaction(
+            asset_id=new.id,
+            workspace_id=test_workspace.id,
+            kind="buy",
+            quantity=Decimal("10"),
+            price=Decimal("50"),
+            date=start,
+        ),
+        AssetValue(
+            asset_id=new.id,
+            workspace_id=test_workspace.id,
+            amount=Decimal("600"),
+            price=Decimal("60"),
+            date=end,
+            source="market",
+        ),
+    ]
+    session.add_all(rows)
+    await session.commit()
+
+    result = await get_portfolio_performance_multi(
+        session, test_workspace.id, test_user.id, "BRL", [], "3m", end_date=end
+    )
+
+    # The holding without history still limits the observed window.
+    assert result.valuation_start_date == end
+    by_date = {point.date: point.portfolio for point in result.points}
+    # Every day the other holdings were priced is on the chart: the book is
+    # 2500 + 5 a day (the new holding at its cost until it is valued).
+    for offset in range(1, (end - start).days):
+        day = start + timedelta(days=offset)
+        assert by_date[day] == pytest.approx(5 * offset / 2500 * 100, abs=1e-6)
+    # The new holding's first value still counts, on the day it is observed.
+    assert result.portfolio_return == pytest.approx(
+        (2500 + 5 * 10 + 100) / 2500 * 100 - 100, abs=1e-6
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("priced_on_2nd", [100, 110])
+async def test_restored_days_skip_a_synced_purchase_not_yet_in_its_snapshot(
+    session: AsyncSession, test_user: User, test_workspace, priced_on_2nd: int
+):
+    """The days #2506 puts back on the chart before the observation boundary
+    must not split a synced holding's purchase from the snapshot that first
+    shows it: on those days the money already left but the book lacks it,
+    and the return would read the purchase as a loss. That includes the
+    purchase day itself, whose snapshot does not show it either: with the
+    other holding already up on the 2nd, keeping that day read 8.37%."""
+    ws = test_workspace.id
+
+    def day(n: int) -> date:
+        return date(2026, 1, n)
+
+    priced = Asset(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=ws, name="A",
+        type="stock", currency="BRL", valuation_method="market_price", ticker="AAA3",
+    )
+    synced = Asset(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=ws, name="B",
+        type="investment", currency="BRL", valuation_method="manual",
+        source="pluggy", external_metadata={"type": "EQUITY"},
+    )
+    late = Asset(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=ws, name="C",
+        type="stock", currency="BRL", valuation_method="market_price", ticker="CCC3",
+    )
+    session.add_all([priced, synced, late])
+    await session.flush()
+
+    def buy(asset: Asset, on: date, source: Optional[str] = None) -> AssetTransaction:
+        return AssetTransaction(
+            asset_id=asset.id, workspace_id=ws, kind="buy", quantity=Decimal("1"),
+            price=Decimal("100"), date=on, source=source,
+        )
+
+    def value(asset: Asset, on: date, amount: int, source: str) -> AssetValue:
+        price = Decimal(amount) if source == "market" else None
+        return AssetValue(
+            asset_id=asset.id, workspace_id=ws, amount=Decimal(amount),
+            price=price, date=on, source=source,
+        )
+
+    session.add_all(
+        [buy(priced, day(1))]
+        + [value(priced, day(n), p, "market") for n, p in ((1, 100), (2, priced_on_2nd), (3, 110), (4, 110))]
+        # The second purchase only shows in the snapshot of the 4th.
+        + [buy(synced, day(1), "pluggy"), buy(synced, day(2), "pluggy")]
+        + [value(synced, day(1), 100, "sync"), value(synced, day(4), 220, "sync")]
+        # Valued only on the last day: the boundary moves to the 4th.
+        + [buy(late, day(1)), value(late, day(4), 100, "market")]
+    )
+    await session.commit()
+
+    result = await get_portfolio_performance_multi(
+        session, ws, test_user.id, "BRL", [], "3m", end_date=day(4)
+    )
+
+    assert result.valuation_start_date == day(4)
+    # 300 opened, the synced purchase of 100 exposed from the 1st, and the
+    # book ends at 430: 30 earned on 400.
+    assert result.portfolio_return == pytest.approx(7.5, abs=1e-6)
+    dates = {point.date for point in result.points}
+    # From the purchase day to the day before its snapshot, nothing restored.
+    assert day(2) not in dates and day(3) not in dates
+    assert {day(1), day(4)} <= dates
 
 
 def _day(day: int) -> date:
@@ -2016,6 +2649,234 @@ async def test_placeholder_after_partial_redemption_is_not_a_valuation(
     by_date = {point.date: point.portfolio for point in result.points}
     assert by_date[date(2026, 7, 1)] == pytest.approx(0.0)
     assert result.portfolio_return == pytest.approx(232.16 / 10000 * 100, abs=1e-5)
+
+
+@pytest.mark.asyncio
+async def test_market_placeholder_does_not_fake_a_holding_return(
+    test_connection: BankConnection,
+    session: AsyncSession, test_user: User, test_workspace
+):
+    """Pluggy's purchase-date cost seed is not a market valuation.
+
+    A buy of 840 shares at 151.7745 is worth 127,490.58, but the first stored
+    value is only the provider's 39,319.80 placeholder. Valuing that seed as
+    the opening market price makes the next complete snapshot look like a
+    224% return, even though the holding moved under 3%.
+    """
+    asset = Asset(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="WRLD11",
+        type="etf",
+        currency="BRL",
+        valuation_method="market_price",
+        ticker="WRLD11.SA",
+        source="pluggy",
+        connection_id=test_connection.id,
+        purchase_date=date(2026, 11, 6),
+        purchase_price=Decimal("127490.58"),
+        units=Decimal("840"),
+    )
+    session.add(asset)
+    await session.flush()
+    session.add(
+        AssetTransaction(
+            asset_id=asset.id,
+            workspace_id=test_workspace.id,
+            kind="buy",
+            quantity=Decimal("840"),
+            price=Decimal("151.7745"),
+            date=date(2026, 11, 6),
+            source="pluggy",
+        )
+    )
+    session.add_all(
+        [
+            AssetValue(
+                asset_id=asset.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("39319.80"),
+                date=date(2026, 11, 6),
+                source="sync",
+            ),
+            AssetValue(
+                asset_id=asset.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("127344.00"),
+                date=date(2026, 11, 7),
+                source="sync",
+            ),
+            AssetValue(
+                asset_id=asset.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("130536.00"),
+                price=Decimal("155.40"),
+                date=date(2026, 11, 26),
+                source="sync",
+            ),
+        ]
+    )
+    await session.commit()
+
+    result = await get_portfolio_performance_multi(
+        session,
+        test_workspace.id,
+        test_user.id,
+        "BRL",
+        [],
+        "max",
+        end_date=date(2026, 11, 26),
+        include_holdings=True,
+    )
+
+    expected = (130536.0 / 127490.58 - 1.0) * 100.0
+    holding = next(item for item in result.holdings if item.asset_id == asset.id)
+    assert holding.start_date == date(2026, 11, 6)
+    assert holding.period_return_pct == pytest.approx(expected, abs=1e-5)
+    assert holding.contribution_pct == pytest.approx(result.portfolio_return, abs=1e-5)
+
+
+@pytest.mark.asyncio
+async def test_app_created_ticker_keeps_its_real_purchase_day_quote(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    """A ticker added by the user is not a broker-synced holding.
+
+    Its first sync row is a live market quote, even when the purchase happened
+    on the same day at a different entered cost. Only a connection's purchase-date
+    cost placeholder may be removed from the market replay.
+    """
+    class AppQuoteProvider(MarketPriceProvider):
+        async def search(self, query: str, limit: int = 20) -> list[MarketSymbolMatch]:
+            return []
+
+        async def get_quote(self, symbol: str) -> MarketSymbolQuote:
+            return MarketSymbolQuote(
+                symbol=symbol,
+                name="Apple",
+                exchange="NMS",
+                currency="USD",
+                price=Decimal("120"),
+            )
+
+    asset = await create_asset(
+        session,
+        test_workspace.id,
+        test_user.id,
+        AssetCreate(
+            name="Apple",
+            type="stock",
+            valuation_method="market_price",
+            ticker="AAPL",
+            units=Decimal("10"),
+            purchase_date=app_today(),
+            unit_price=Decimal("100"),
+        ),
+        market_provider=AppQuoteProvider(),
+    )
+    asset = await session.get(Asset, asset.id)
+    assert asset is not None
+    session.add(
+        AssetValue(
+            asset_id=asset.id,
+            workspace_id=test_workspace.id,
+            amount=Decimal("1300"),
+            price=Decimal("130"),
+            date=app_today() + timedelta(days=1),
+            source="sync",
+        )
+    )
+    await session.commit()
+
+    result = await get_portfolio_performance_multi(
+        session,
+        test_workspace.id,
+        test_user.id,
+        "USD",
+        [],
+        "max",
+        end_date=app_today() + timedelta(days=1),
+        include_holdings=True,
+    )
+
+    holding = next(item for item in result.holdings if item.asset_id == asset.id)
+    assert holding.start_date == app_today()
+    assert holding.period_return_pct == pytest.approx(
+        (1300.0 / 1200.0 - 1.0) * 100.0, abs=1e-6
+    )
+
+
+@pytest.mark.asyncio
+async def test_app_created_tesouro_keeps_its_real_purchase_day_quote(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    """A Tesouro Direto holding added in the app is not broker-synced either.
+
+    Its source is `tesouro_direto`, so filtering the placeholder by the
+    `yfinance` source would still drop the live purchase-day quote. Only a
+    connection's placeholder is removed: the check is the connection, not
+    the source.
+    """
+    class TesouroQuoteProvider(MarketPriceProvider):
+        async def search(self, query: str, limit: int = 20) -> list[MarketSymbolMatch]:
+            return []
+
+        async def get_quote(self, symbol: str) -> MarketSymbolQuote:
+            return MarketSymbolQuote(
+                symbol=symbol,
+                name="Tesouro Selic 2029",
+                exchange="Tesouro Direto",
+                currency="BRL",
+                price=Decimal("120"),
+            )
+
+    asset = await create_asset(
+        session,
+        test_workspace.id,
+        test_user.id,
+        AssetCreate(
+            name="Tesouro Selic 2029",
+            type="bond",
+            valuation_method="market_price",
+            ticker="Tesouro Selic 2029",
+            units=Decimal("10"),
+            purchase_date=app_today(),
+            unit_price=Decimal("100"),
+        ),
+        market_provider=TesouroQuoteProvider(),
+    )
+    asset = await session.get(Asset, asset.id)
+    assert asset is not None
+    assert asset.source == "tesouro_direto"
+    session.add(
+        AssetValue(
+            asset_id=asset.id,
+            workspace_id=test_workspace.id,
+            amount=Decimal("1300"),
+            price=Decimal("130"),
+            date=app_today() + timedelta(days=1),
+            source="sync",
+        )
+    )
+    await session.commit()
+
+    result = await get_portfolio_performance_multi(
+        session,
+        test_workspace.id,
+        test_user.id,
+        "BRL",
+        [],
+        "max",
+        end_date=app_today() + timedelta(days=1),
+        include_holdings=True,
+    )
+
+    holding = next(item for item in result.holdings if item.asset_id == asset.id)
+    assert holding.start_date == app_today()
+    assert holding.period_return_pct == pytest.approx(
+        (1300.0 / 1200.0 - 1.0) * 100.0, abs=1e-6
+    )
 
 
 @pytest.mark.asyncio
@@ -2335,11 +3196,741 @@ async def test_selling_and_buying_back_the_same_day_keeps_the_days_move(
     await session.commit()
 
     result = await get_portfolio_performance_multi(
-        session, test_workspace.id, test_user.id, "BRL", [], "3m", end_date=end
+        session,
+        test_workspace.id,
+        test_user.id,
+        "BRL",
+        [],
+        "3m",
+        end_date=end,
+        include_holdings=True,
     )
     # The ten shares held overnight rose 10% before they were sold; the ten
     # bought back at the close have not moved since.
     assert result.portfolio_return == pytest.approx(10.0)
+    assert result.holdings[0].period_return_pct == pytest.approx(10.0)
+    assert result.holdings[0].contribution_pct == pytest.approx(10.0)
+
+
+@pytest.mark.asyncio
+async def test_intraday_sale_removes_its_weight_from_contribution(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    day0, day1 = date(2026, 3, 2), date(2026, 3, 3)
+    sold = Asset(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Sold intraday",
+        type="stock",
+        currency="BRL",
+        valuation_method="market_price",
+        ticker="SOLD3",
+    )
+    kept = Asset(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Kept",
+        type="stock",
+        currency="BRL",
+        valuation_method="market_price",
+        ticker="KEPT3",
+    )
+    session.add_all([sold, kept])
+    await session.flush()
+    session.add_all(
+        [
+            AssetTransaction(
+                asset_id=sold.id,
+                workspace_id=test_workspace.id,
+                kind="buy",
+                quantity=Decimal("2"),
+                price=Decimal("50"),
+                date=day0,
+            ),
+            AssetTransaction(
+                asset_id=kept.id,
+                workspace_id=test_workspace.id,
+                kind="buy",
+                quantity=Decimal("1"),
+                price=Decimal("100"),
+                date=day0,
+            ),
+            AssetTransaction(
+                asset_id=sold.id,
+                workspace_id=test_workspace.id,
+                kind="sell",
+                quantity=Decimal("1"),
+                price=Decimal("50"),
+                date=day1,
+            ),
+            AssetValue(
+                asset_id=sold.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("100"),
+                price=Decimal("50"),
+                date=day0,
+                source="market",
+            ),
+            AssetValue(
+                asset_id=sold.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("50"),
+                price=Decimal("50"),
+                date=day1,
+                source="market",
+            ),
+            AssetValue(
+                asset_id=kept.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("100"),
+                price=Decimal("100"),
+                date=day0,
+                source="market",
+            ),
+            AssetValue(
+                asset_id=kept.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("110"),
+                price=Decimal("110"),
+                date=day1,
+                source="market",
+            ),
+        ]
+    )
+    await session.commit()
+
+    result = await get_portfolio_performance_multi(
+        session,
+        test_workspace.id,
+        test_user.id,
+        "BRL",
+        [],
+        "3m",
+        end_date=day1,
+        include_holdings=True,
+    )
+
+    assert result.portfolio_return == pytest.approx(6.666667, abs=1e-6)
+    by_name = {item.name: item for item in result.holdings}
+    assert by_name["Sold intraday"].contribution_pct == pytest.approx(0.0)
+    assert by_name["Kept"].contribution_pct == pytest.approx(6.666667, abs=1e-6)
+    assert sum(item.contribution_pct or 0.0 for item in result.holdings) == pytest.approx(
+        result.portfolio_return, abs=1e-6
+    )
+
+
+@pytest.mark.asyncio
+async def test_intraday_sale_fee_is_charged_only_to_the_selling_holding(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    day0, day1 = date(2026, 3, 2), date(2026, 3, 3)
+    seller = Asset(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Seller",
+        type="stock",
+        currency="BRL",
+        valuation_method="market_price",
+        ticker="SELL3",
+    )
+    keeper = Asset(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Keeper",
+        type="stock",
+        currency="BRL",
+        valuation_method="market_price",
+        ticker="KEEP3",
+    )
+    session.add_all([seller, keeper])
+    await session.flush()
+    session.add_all(
+        [
+            AssetTransaction(
+                asset_id=seller.id,
+                workspace_id=test_workspace.id,
+                kind="buy",
+                quantity=Decimal("10"),
+                price=Decimal("10"),
+                date=day0,
+            ),
+            AssetTransaction(
+                asset_id=keeper.id,
+                workspace_id=test_workspace.id,
+                kind="buy",
+                quantity=Decimal("10"),
+                price=Decimal("10"),
+                date=day0,
+            ),
+            AssetTransaction(
+                asset_id=seller.id,
+                workspace_id=test_workspace.id,
+                kind="sell",
+                quantity=Decimal("5"),
+                price=Decimal("10"),
+                fee=Decimal("10"),
+                date=day1,
+            ),
+            AssetValue(
+                asset_id=seller.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("100"),
+                price=Decimal("10"),
+                date=day0,
+                source="market",
+            ),
+            AssetValue(
+                asset_id=keeper.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("100"),
+                price=Decimal("10"),
+                date=day0,
+                source="market",
+            ),
+            AssetValue(
+                asset_id=seller.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("50"),
+                price=Decimal("10"),
+                date=day1,
+                source="market",
+            ),
+            AssetValue(
+                asset_id=keeper.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("100"),
+                price=Decimal("10"),
+                date=day1,
+                source="market",
+            ),
+        ]
+    )
+    await session.commit()
+
+    result = await get_portfolio_performance_multi(
+        session,
+        test_workspace.id,
+        test_user.id,
+        "BRL",
+        [],
+        "3m",
+        end_date=day1,
+        include_holdings=True,
+    )
+
+    by_name = {item.name: item for item in result.holdings}
+    assert result.portfolio_return == pytest.approx(-5.0, abs=1e-6)
+    assert by_name["Seller"].contribution_pct == pytest.approx(-5.0, abs=1e-6)
+    assert by_name["Keeper"].contribution_pct == pytest.approx(0.0, abs=1e-6)
+    assert sum(item.contribution_pct or 0.0 for item in result.holdings) == pytest.approx(
+        result.portfolio_return, abs=1e-6
+    )
+
+
+@pytest.mark.asyncio
+async def test_purchase_day_fee_contributes_without_moving_the_holding_period_start(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    day0, day1, day2 = date(2026, 1, 1), date(2026, 1, 2), date(2026, 1, 3)
+    bought = Asset(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Bought",
+        type="stock",
+        currency="BRL",
+        valuation_method="market_price",
+        ticker="BUY3",
+        source="yfinance",
+    )
+    kept = Asset(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Kept",
+        type="investment",
+        currency="BRL",
+        valuation_method="manual",
+    )
+    session.add_all([bought, kept])
+    await session.flush()
+    session.add_all(
+        [
+            AssetTransaction(
+                asset_id=bought.id,
+                workspace_id=test_workspace.id,
+                kind="buy",
+                quantity=Decimal("1"),
+                price=Decimal("100"),
+                fee=Decimal("10"),
+                date=day1,
+            ),
+            AssetValue(
+                asset_id=bought.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("100"),
+                price=Decimal("100"),
+                date=day1,
+                source="sync",
+            ),
+            AssetValue(
+                asset_id=bought.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("100"),
+                price=Decimal("100"),
+                date=day2,
+                source="sync",
+            ),
+            AssetValue(
+                asset_id=kept.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("100"),
+                date=day0,
+                source="manual",
+            ),
+            AssetValue(
+                asset_id=kept.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("100"),
+                date=day1,
+                source="manual",
+            ),
+            AssetValue(
+                asset_id=kept.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("100"),
+                date=day2,
+                source="manual",
+            ),
+        ]
+    )
+    await session.commit()
+
+    result = await get_portfolio_performance_multi(
+        session,
+        test_workspace.id,
+        test_user.id,
+        "BRL",
+        [],
+        "3m",
+        end_date=day2,
+        include_holdings=True,
+    )
+
+    by_name = {item.name: item for item in result.holdings}
+    assert result.portfolio_return == pytest.approx(-4.761905, abs=1e-6)
+    assert by_name["Bought"].period_return_pct == pytest.approx(0.0, abs=1e-6)
+    assert by_name["Bought"].contribution_pct == pytest.approx(-4.761905, abs=1e-6)
+    assert by_name["Kept"].contribution_pct == pytest.approx(0.0, abs=1e-6)
+    assert sum(item.contribution_pct or 0.0 for item in result.holdings) == pytest.approx(
+        result.portfolio_return, abs=1e-6
+    )
+
+
+@pytest.mark.asyncio
+async def test_intraday_sale_fee_is_not_capped_at_the_selling_holding_value(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    day0, day1 = date(2026, 3, 2), date(2026, 3, 3)
+    seller = Asset(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Seller",
+        type="stock",
+        currency="BRL",
+        valuation_method="market_price",
+        ticker="PENNY3",
+    )
+    keeper = Asset(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Keeper",
+        type="stock",
+        currency="BRL",
+        valuation_method="market_price",
+        ticker="KEPT3",
+    )
+    session.add_all([seller, keeper])
+    await session.flush()
+    session.add_all(
+        [
+            AssetTransaction(
+                asset_id=seller.id,
+                workspace_id=test_workspace.id,
+                kind="buy",
+                quantity=Decimal("1"),
+                price=Decimal("1"),
+                date=day0,
+            ),
+            AssetTransaction(
+                asset_id=keeper.id,
+                workspace_id=test_workspace.id,
+                kind="buy",
+                quantity=Decimal("10"),
+                price=Decimal("10"),
+                date=day0,
+            ),
+            AssetTransaction(
+                asset_id=seller.id,
+                workspace_id=test_workspace.id,
+                kind="sell",
+                quantity=Decimal("1"),
+                price=Decimal("1"),
+                fee=Decimal("5"),
+                date=day1,
+            ),
+            AssetValue(
+                asset_id=seller.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("1"),
+                price=Decimal("1"),
+                date=day0,
+                source="market",
+            ),
+            AssetValue(
+                asset_id=keeper.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("100"),
+                price=Decimal("10"),
+                date=day0,
+                source="market",
+            ),
+            AssetValue(
+                asset_id=seller.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("0"),
+                price=Decimal("1"),
+                date=day1,
+                source="market",
+            ),
+            AssetValue(
+                asset_id=keeper.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("100"),
+                price=Decimal("10"),
+                date=day1,
+                source="market",
+            ),
+        ]
+    )
+    await session.commit()
+
+    result = await get_portfolio_performance_multi(
+        session,
+        test_workspace.id,
+        test_user.id,
+        "BRL",
+        [],
+        "3m",
+        end_date=day1,
+        include_holdings=True,
+    )
+
+    by_name = {item.name: item for item in result.holdings}
+    assert result.portfolio_return == pytest.approx(-4.950495, abs=1e-6)
+    assert by_name["Seller"].contribution_pct == pytest.approx(-4.950495, abs=1e-6)
+    assert by_name["Keeper"].contribution_pct == pytest.approx(0.0, abs=1e-6)
+    assert sum(item.contribution_pct or 0.0 for item in result.holdings) == pytest.approx(
+        result.portfolio_return, abs=1e-6
+    )
+
+
+@pytest.mark.asyncio
+async def test_sale_fee_does_not_reduce_the_base_for_a_later_same_day_writeoff(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    day0, day1 = date(2026, 3, 2), date(2026, 3, 3)
+    written_off = Asset(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Written off",
+        type="stock",
+        currency="BRL",
+        valuation_method="market_price",
+        ticker="LOSS3",
+    )
+    kept = Asset(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Kept",
+        type="stock",
+        currency="BRL",
+        valuation_method="market_price",
+        ticker="KEPT3",
+    )
+    session.add_all([written_off, kept])
+    await session.flush()
+    session.add_all(
+        [
+            AssetTransaction(
+                asset_id=written_off.id,
+                workspace_id=test_workspace.id,
+                kind="buy",
+                quantity=Decimal("2"),
+                price=Decimal("50"),
+                date=day0,
+                created_at=datetime(2026, 3, 2, 1, tzinfo=timezone.utc),
+            ),
+            AssetTransaction(
+                asset_id=kept.id,
+                workspace_id=test_workspace.id,
+                kind="buy",
+                quantity=Decimal("1"),
+                price=Decimal("10"),
+                date=day0,
+                created_at=datetime(2026, 3, 2, 2, tzinfo=timezone.utc),
+            ),
+            AssetTransaction(
+                asset_id=written_off.id,
+                workspace_id=test_workspace.id,
+                kind="sell",
+                quantity=Decimal("1"),
+                price=Decimal("50"),
+                fee=Decimal("10"),
+                date=day1,
+                created_at=datetime(2026, 3, 3, 1, tzinfo=timezone.utc),
+            ),
+            AssetTransaction(
+                asset_id=written_off.id,
+                workspace_id=test_workspace.id,
+                kind="sell",
+                quantity=Decimal("1"),
+                price=Decimal("0"),
+                date=day1,
+                created_at=datetime(2026, 3, 3, 2, tzinfo=timezone.utc),
+            ),
+            AssetValue(
+                asset_id=written_off.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("100"),
+                price=Decimal("50"),
+                date=day0,
+                source="market",
+            ),
+            AssetValue(
+                asset_id=kept.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("10"),
+                price=Decimal("10"),
+                date=day0,
+                source="market",
+            ),
+            AssetValue(
+                asset_id=written_off.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("0"),
+                price=Decimal("0"),
+                date=day1,
+                source="market",
+            ),
+            AssetValue(
+                asset_id=kept.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("10"),
+                price=Decimal("10"),
+                date=day1,
+                source="market",
+            ),
+        ]
+    )
+    await session.commit()
+
+    result = await get_portfolio_performance_multi(
+        session,
+        test_workspace.id,
+        test_user.id,
+        "BRL",
+        [],
+        "3m",
+        end_date=day1,
+        include_holdings=True,
+    )
+
+    assert result.portfolio_return == pytest.approx(-84.848485, abs=1e-6)
+    assert sum(item.contribution_pct or 0.0 for item in result.holdings) == pytest.approx(
+        result.portfolio_return, abs=1e-6
+    )
+
+
+@pytest.mark.asyncio
+async def test_close_below_a_first_purchase_does_not_erase_the_holding_loss(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    first_purchase = Asset(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="First purchase",
+        type="investment",
+        currency="BRL",
+        valuation_method="manual",
+        source="pluggy",
+        external_metadata={"type": "EQUITY"},
+    )
+    kept = Asset(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Kept",
+        type="investment",
+        currency="BRL",
+        valuation_method="manual",
+    )
+    session.add_all([first_purchase, kept])
+    await session.flush()
+    session.add_all(
+        [
+            AssetTransaction(
+                asset_id=first_purchase.id,
+                workspace_id=test_workspace.id,
+                kind="buy",
+                quantity=Decimal("1"),
+                price=Decimal("100"),
+                date=date(2026, 11, 1),
+                source="pluggy",
+            ),
+            AssetValue(
+                asset_id=first_purchase.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("50"),
+                price=Decimal("25"),
+                date=date(2026, 11, 2),
+                source="sync",
+            ),
+            AssetValue(
+                asset_id=kept.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("100"),
+                date=date(2026, 11, 2),
+                source="manual",
+            ),
+            AssetValue(
+                asset_id=kept.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("100"),
+                date=date(2026, 11, 2),
+                source="manual",
+            ),
+        ]
+    )
+    await session.commit()
+
+    result = await get_portfolio_performance_multi(
+        session,
+        test_workspace.id,
+        test_user.id,
+        "BRL",
+        [],
+        "3m",
+        end_date=date(2026, 12, 31),
+        include_holdings=True,
+    )
+
+    by_name = {item.name: item for item in result.holdings}
+    assert result.portfolio_return == pytest.approx(-50.0, abs=1e-6)
+    assert by_name["First purchase"].contribution_pct == pytest.approx(
+        result.portfolio_return, abs=1e-6
+    )
+    assert sum(
+        item.contribution_pct or 0.0 for item in result.holdings
+    ) == pytest.approx(result.portfolio_return, abs=1e-6)
+
+
+@pytest.mark.asyncio
+async def test_holding_return_after_a_total_loss_starts_at_observed_coverage(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    day0, day1, day2, day3, day4 = (
+        date(2026, 1, 1),
+        date(2026, 1, 2),
+        date(2026, 1, 3),
+        date(2026, 1, 4),
+        date(2026, 1, 5),
+    )
+    asset = Asset(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Rebought after loss",
+        type="stock",
+        currency="BRL",
+        valuation_method="market_price",
+        source="pluggy",
+        ticker="REBUY3",
+    )
+    session.add(asset)
+    await session.flush()
+    session.add_all(
+        [
+            AssetTransaction(
+                asset_id=asset.id,
+                workspace_id=test_workspace.id,
+                kind="buy",
+                quantity=Decimal("1"),
+                price=Decimal("100"),
+                date=day0,
+                source="pluggy",
+            ),
+            AssetTransaction(
+                asset_id=asset.id,
+                workspace_id=test_workspace.id,
+                kind="sell",
+                quantity=Decimal("1"),
+                price=Decimal("0"),
+                date=day1,
+                source="pluggy",
+            ),
+            AssetTransaction(
+                asset_id=asset.id,
+                workspace_id=test_workspace.id,
+                kind="buy",
+                quantity=Decimal("1"),
+                price=Decimal("110"),
+                date=day2,
+                source="pluggy",
+            ),
+            AssetValue(
+                asset_id=asset.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("110"),
+                price=Decimal("110"),
+                date=day3,
+                source="market",
+            ),
+            AssetValue(
+                asset_id=asset.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal("121"),
+                price=Decimal("121"),
+                date=day4,
+                source="market",
+            ),
+        ]
+    )
+    await session.commit()
+
+    result = await get_portfolio_performance_multi(
+        session,
+        test_workspace.id,
+        test_user.id,
+        "BRL",
+        [],
+        "3m",
+        end_date=day4,
+        include_holdings=True,
+    )
+
+    holding = next(item for item in result.holdings if item.asset_id == asset.id)
+    assert holding.start_date == day3
+    assert holding.period_return_pct == pytest.approx(10.0, abs=1e-6)
 
 
 async def _fund_up_in_january(session: AsyncSession, user: User, workspace) -> None:
@@ -2923,3 +4514,374 @@ async def test_custom_benchmark_fx_return_is_invariant_to_weekend_comparison_ben
     # without rebalancing, so Monday still lands on the exact +5.0% return.
     assert sat_point.benchmarks[custom_key] == pytest.approx(2.5)
     assert with_btc.points[-1].benchmarks[custom_key] == pytest.approx(5.0)
+
+
+def _lagging_buy_fixture(ws, user_id, *, with_priced: bool, fee: Decimal = Decimal("0")):
+    """A synced holding whose Jan 2 purchase only shows in the Jan 4 snapshot,
+    optionally next to a stock valued every day (issue #2529)."""
+
+    def day(n: int) -> date:
+        return date(2026, 1, n)
+
+    priced = Asset(
+        id=uuid.uuid4(), user_id=user_id, workspace_id=ws, name="A",
+        type="stock", currency="BRL", valuation_method="market_price", ticker="AAA3",
+    )
+    synced = Asset(
+        id=uuid.uuid4(), user_id=user_id, workspace_id=ws, name="B",
+        type="investment", currency="BRL", valuation_method="manual",
+        source="pluggy", external_metadata={"type": "EQUITY"},
+    )
+
+    def buy(asset: Asset, on: date, source: Optional[str] = None, fee=Decimal("0")):
+        return AssetTransaction(
+            asset_id=asset.id, workspace_id=ws, kind="buy", quantity=Decimal("1"),
+            price=Decimal("100"), fee=fee, date=on, source=source,
+        )
+
+    def value(asset: Asset, on: date, amount: int, source: str) -> AssetValue:
+        price = Decimal(amount) if source == "market" else None
+        return AssetValue(
+            asset_id=asset.id, workspace_id=ws, amount=Decimal(amount),
+            price=price, date=on, source=source,
+        )
+
+    assets = [synced]
+    rows = [
+        buy(synced, day(1), "pluggy"),
+        buy(synced, day(2), "pluggy", fee),
+        value(synced, day(1), 100, "sync"),
+        value(synced, day(4), 220, "sync"),
+    ]
+    if with_priced:
+        assets.append(priced)
+        rows += [buy(priced, day(1))] + [
+            value(priced, day(n), p, "market") for n, p in ((1, 100), (2, 100), (3, 110), (4, 110))
+        ]
+    return assets, rows
+
+
+@pytest.mark.asyncio
+async def test_a_synced_buy_a_later_snapshot_shows_keeps_the_base_of_the_days_between(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    """Issue #2529: the Jan 2 purchase is in the base from Jan 2 on, so A's
+    +10 on Jan 3 counts on 300, not on the 200 the book still shows. Both
+    holdings gained 10%, and so did the portfolio."""
+    assets, rows = _lagging_buy_fixture(test_workspace.id, test_user.id, with_priced=True)
+    session.add_all(assets)
+    await session.flush()
+    session.add_all(rows)
+    await session.commit()
+
+    result = await get_portfolio_performance_multi(
+        session,
+        test_workspace.id,
+        test_user.id,
+        "BRL",
+        [],
+        "3m",
+        end_date=date(2026, 1, 4),
+        include_holdings=True,
+    )
+
+    assert result.portfolio_return == pytest.approx(10.0, abs=1e-6)
+    assert sum(
+        item.contribution_pct or 0.0 for item in result.holdings
+    ) == pytest.approx(result.portfolio_return, abs=1e-6)
+    by_date = {point.date: point.portfolio for point in result.points}
+    assert by_date[date(2026, 1, 2)] == pytest.approx(0.0, abs=1e-6)
+    assert by_date[date(2026, 1, 3)] == pytest.approx(10 / 300 * 100, abs=1e-6)
+
+
+@pytest.mark.asyncio
+async def test_a_synced_buy_a_later_snapshot_shows_alone_is_unchanged(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    """Nothing is valued between the two snapshots: the purchase still counts
+    from the one before, as it did."""
+    assets, rows = _lagging_buy_fixture(test_workspace.id, test_user.id, with_priced=False)
+    session.add_all(assets)
+    await session.flush()
+    session.add_all(rows)
+    await session.commit()
+
+    result = await get_portfolio_performance_multi(
+        session,
+        test_workspace.id,
+        test_user.id,
+        "BRL",
+        [],
+        "3m",
+        end_date=date(2026, 1, 4),
+        include_holdings=True,
+    )
+
+    assert result.portfolio_return == pytest.approx(10.0, abs=1e-6)
+
+
+@pytest.mark.asyncio
+async def test_a_lagging_synced_buys_fee_is_a_loss_when_it_is_paid(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    """A commission on the lagging purchase bought nothing: it costs the
+    portfolio on the day of the buy, and A's later move still counts on the
+    money that did buy shares."""
+    assets, rows = _lagging_buy_fixture(
+        test_workspace.id, test_user.id, with_priced=True, fee=Decimal("10")
+    )
+    session.add_all(assets)
+    await session.flush()
+    session.add_all(rows)
+    await session.commit()
+
+    result = await get_portfolio_performance_multi(
+        session,
+        test_workspace.id,
+        test_user.id,
+        "BRL",
+        [],
+        "3m",
+        end_date=date(2026, 1, 4),
+        include_holdings=True,
+    )
+
+    assert result.portfolio_return == pytest.approx(6.451613, abs=1e-6)
+    assert sum(
+        item.contribution_pct or 0.0 for item in result.holdings
+    ) == pytest.approx(result.portfolio_return, abs=1e-6)
+
+
+async def _stock_bought_at(
+    session: AsyncSession,
+    user: User,
+    workspace,
+    name: str,
+    prices: list[tuple[date, str]],
+) -> Asset:
+    """Ten shares bought on the first date at its price, then valued at each one."""
+    asset = Asset(
+        id=uuid.uuid4(),
+        user_id=user.id,
+        workspace_id=workspace.id,
+        name=name,
+        type="stock",
+        currency="BRL",
+        valuation_method="market_price",
+    )
+    session.add(asset)
+    await session.flush()
+    session.add(
+        AssetTransaction(
+            asset_id=asset.id,
+            workspace_id=workspace.id,
+            kind="buy",
+            quantity=Decimal("10"),
+            price=Decimal(prices[0][1]),
+            date=prices[0][0],
+        )
+    )
+    for when, price in prices:
+        session.add(
+            AssetValue(
+                asset_id=asset.id,
+                workspace_id=workspace.id,
+                amount=Decimal(price) * 10,
+                price=Decimal(price),
+                date=when,
+                source="market",
+            )
+        )
+    return asset
+
+
+@pytest.mark.asyncio
+async def test_max_period_starts_at_the_first_trade(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    """Bought at 10, worth 40 when 5Y starts and 30 today: 5Y is -25%, while
+    Max counts from the purchase, +200%, as the broker's return on cost does."""
+    end = date(2026, 12, 1)
+    bought = date(2019, 6, 3)
+    await _stock_bought_at(
+        session,
+        test_user,
+        test_workspace,
+        "Long held",
+        [(bought, "10"), (date(2021, 12, 1), "40"), (end, "30")],
+    )
+    await session.commit()
+
+    five_years = await get_portfolio_performance_multi(
+        session, test_workspace.id, test_user.id, "BRL", [], "5y", end_date=end
+    )
+    since_start = await get_portfolio_performance_multi(
+        session, test_workspace.id, test_user.id, "BRL", [], "max", end_date=end
+    )
+
+    assert five_years.portfolio_return == pytest.approx(-25.0)
+    assert since_start.period == "max"
+    assert since_start.start_date == bought - timedelta(days=1)
+    assert since_start.portfolio_return == pytest.approx(200.0)
+
+
+@pytest.mark.asyncio
+async def test_max_period_starts_at_the_first_trade_of_the_selected_holding(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    end = date(2026, 12, 1)
+    await _stock_bought_at(
+        session,
+        test_user,
+        test_workspace,
+        "Older",
+        [(date(2018, 3, 1), "10"), (end, "20")],
+    )
+    later_buy = date(2024, 5, 6)
+    later = await _stock_bought_at(
+        session,
+        test_user,
+        test_workspace,
+        "Newer",
+        [(later_buy, "50"), (end, "60")],
+    )
+    await session.commit()
+
+    result = await get_portfolio_performance_multi(
+        session,
+        test_workspace.id,
+        test_user.id,
+        "BRL",
+        [],
+        "max",
+        asset_ids=[later.id],
+        end_date=end,
+    )
+
+    assert result.start_date == later_buy - timedelta(days=1)
+    assert result.portfolio_return == pytest.approx(20.0)
+
+
+@pytest.mark.asyncio
+async def test_max_period_with_one_valuation_is_dated_from_it(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    end = date(2026, 4, 1)
+    only_value = date(2026, 1, 1)
+    asset = Asset(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Just added",
+        type="fund",
+        currency="BRL",
+        valuation_method="manual",
+    )
+    session.add(asset)
+    await session.flush()
+    session.add(
+        AssetValue(
+            asset_id=asset.id,
+            workspace_id=test_workspace.id,
+            amount=Decimal("100"),
+            date=only_value,
+            source="manual",
+        )
+    )
+    await session.commit()
+
+    result = await get_portfolio_performance_multi(
+        session, test_workspace.id, test_user.id, "BRL", [], "max", end_date=end
+    )
+
+    assert result.start_date == only_value
+    assert result.portfolio_return is None
+
+
+@pytest.mark.asyncio
+async def test_max_period_of_a_manual_holding_starts_at_its_purchase_cost(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    """No trades, but a purchase price and date: Max opens at that cost, the
+    same opening the longest preset already uses, so it reads as return on cost."""
+    end = date(2026, 4, 1)
+    bought = date(2026, 1, 1)
+    asset = Asset(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Manual fund",
+        type="fund",
+        currency="BRL",
+        valuation_method="manual",
+        purchase_date=bought,
+        purchase_price=Decimal("100"),
+    )
+    session.add(asset)
+    await session.flush()
+    session.add_all(
+        [
+            AssetValue(
+                asset_id=asset.id,
+                workspace_id=test_workspace.id,
+                amount=Decimal(amount),
+                date=when,
+                source="manual",
+            )
+            for when, amount in ((date(2026, 3, 1), "120"), (end, "132"))
+        ]
+    )
+    await session.commit()
+
+    since_start, five_years = [
+        await get_portfolio_performance_multi(
+            session, test_workspace.id, test_user.id, "BRL", [], period, end_date=end
+        )
+        for period in ("max", "5y")
+    ]
+
+    assert since_start.start_date == five_years.start_date == bought
+    assert since_start.portfolio_return == pytest.approx(32.0)
+    assert five_years.portfolio_return == pytest.approx(32.0)
+
+
+@pytest.mark.asyncio
+async def test_max_period_asks_the_benchmark_source_from_the_start_of_a_year(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    """The source gets a calendar bound, not the day the portfolio began."""
+
+    class RecordingProvider(FakeHistoryProvider):
+        def __init__(self, points: list[BenchmarkHistoryPoint]) -> None:
+            super().__init__(points)
+            self.starts: list[date] = []
+
+        async def history(self, provider_name, symbol, start_date, end_date):
+            self.starts.append(start_date)
+            return await super().history(provider_name, symbol, start_date, end_date)
+
+    end = date(2026, 12, 1)
+    bought = date(2019, 6, 3)
+    await _stock_bought_at(
+        session, test_user, test_workspace, "Long held", [(bought, "10"), (end, "30")]
+    )
+    await session.commit()
+    provider = RecordingProvider(
+        [BenchmarkHistoryPoint(date(2019, 1, 2), 100.0), BenchmarkHistoryPoint(end, 150.0)]
+    )
+
+    result = await get_portfolio_performance_multi(
+        session,
+        test_workspace.id,
+        test_user.id,
+        "BRL",
+        [("yahoo", "^TEST")],
+        "max",
+        end_date=end,
+        provider=provider,  # type: ignore[arg-type]
+    )
+
+    assert provider.starts == [date(2019, 1, 1)]
+    assert result.start_date == bought - timedelta(days=1)
+    assert result.portfolio_return == pytest.approx(200.0)
+    assert result.benchmark_return == pytest.approx(50.0)

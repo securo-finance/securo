@@ -36,7 +36,9 @@ import { Button } from '@/components/ui/button'
 import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover'
 import { DateRangePicker } from '@/components/ui/date-range-picker'
 import { Hint } from '@/components/ui/tooltip'
+import { InfoTip, INFO_TIP_TAP_AREA } from '@/components/ui/info-tip'
 import { PageHeader } from '@/components/page-header'
+import { CashFlowScenario } from '@/components/reports/CashFlowScenario'
 import { CashflowSankey } from '@/components/reports/CashflowSankey'
 import { IncomeExpenseStatement, StatementControls } from '@/components/reports/IncomeExpenseStatement'
 import { loadStatementSettings, saveStatementSettings, type StatementSettings } from '@/lib/category-statement'
@@ -45,9 +47,9 @@ import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { useAuth } from '@/contexts/auth-context'
 import { useCollectionFilter } from '@/contexts/collection-filter-context'
 import type { ReportResponse, CategoryTrendItem } from '@/types'
-import { formatCompactCurrency, formatCurrency, ltrAmount } from '@/lib/format'
+import { formatCompactCurrency, formatCurrency, formatOutflow, formatPercent, ltrAmount } from '@/lib/format'
 import { cashFlowBar, cashFlowTopSeries } from '@/lib/cash-flow-bars'
-import { localDateString, todayInTimezone } from '@/lib/date-utils'
+import { formatShortMonth, localDateString, todayInTimezone } from '@/lib/date-utils'
 import { monthLabel } from '@/lib/month-utils'
 import { clampPeriodWindow, explicitWindow, periodWindow, windowMonths, type PeriodPreset } from '@/lib/report-period'
 import { useEffectiveTimezone } from '@/hooks/use-timezone'
@@ -74,13 +76,6 @@ const SERIES_COLORS: Record<string, string> = {
   projectedExpenses: 'color-mix(in srgb, var(--chart-expense), white 30%)',
   netIncome: 'var(--chart-1)',
 }
-
-/** "Apr 2026" from a YYYY-MM-DD date, in the date locale. */
-function formatShortMonth(isoDate: string, locale: string) {
-  const [y, m] = isoDate.split('-').map(Number)
-  return new Date(y, m - 1, 1).toLocaleDateString(locale, { month: 'short', year: 'numeric' })
-}
-
 
 
 // `days` (when set) asks for an exact rolling window ending today rather than
@@ -311,6 +306,8 @@ export default function ReportsPage() {
   // financial years.
   const workspaceCtx = useContext(WorkspaceContext)
   const fyStartMonth = (workspaceCtx?.current?.tax_jurisdiction ?? '').toUpperCase() === 'IN' ? 4 : 1
+  // The workspace the reports load from, also while the list is still loading.
+  const workspaceId = workspaceCtx?.requestWorkspaceId ?? workspaceCtx?.current?.id
   const { t, i18n } = useTranslation()
   const isRtl = i18n.dir(i18n.language) === 'rtl'
   const { mask, privacyMode, MASK } = usePrivacyMode()
@@ -921,15 +918,20 @@ export default function ReportsPage() {
         </span>
         {t('reports.includeEstimate')}
       </button>
-      <Hint label={t('reports.includeEstimateHelp')}>
+      {/* Only the "?" opens the explanation, and only it lights up. Hover and
+          focus show it; a click or a tap pins it, since a tooltip never opens
+          on touch. */}
+      <InfoTip label={t('reports.includeEstimateHelp')}>
         <button
           type="button"
           aria-label={t('reports.includeEstimateHelp')}
-          className="inline-flex rounded-sm opacity-60 transition hover:opacity-100 hover:text-foreground focus-visible:opacity-100 focus-visible:text-foreground"
+          // On a phone the 44 px tap area would reach the label, so the "?"
+          // moves 8 px further from it there.
+          className={`${INFO_TIP_TAP_AREA} inline-flex rounded-sm opacity-60 transition hover:opacity-100 hover:text-foreground focus-visible:opacity-100 focus-visible:text-foreground max-sm:ms-2`}
         >
           <HelpCircle className="h-3.5 w-3.5" />
         </button>
-      </Hint>
+      </InfoTip>
     </div>
   )
   const rangeHints = isCashFlow ? FORWARD_RANGE_HINTS : RANGE_HINTS
@@ -1190,7 +1192,7 @@ export default function ReportsPage() {
                   </p>
                   {summary?.change_percent !== null && summary?.change_percent !== undefined && (
                     <span className={`text-sm font-semibold tabular-nums whitespace-nowrap ${changeColor}`}>
-                      {mask(`${changePrefix}${summary.change_percent.toFixed(1)}%`)}
+                      {mask(`${changePrefix}${formatPercent(summary.change_percent, locale, { digits: 1 })}`)}
                     </span>
                   )}
                 </div>
@@ -1200,6 +1202,14 @@ export default function ReportsPage() {
                   </span>
                   {' '}{t(meta?.type === 'cash_flow' ? 'reports.vsToday' : 'reports.vsStart')}
                 </p>
+                {/* Same estimate note as the dashboard total (#1165), as
+                    visible text so touch users can read it. */}
+                {summary?.fx_fallback === true && (
+                  <p className="mt-1 flex items-start gap-1.5 text-xs text-amber-700 dark:text-amber-400">
+                    <AlertCircle size={14} className="mt-0.5 shrink-0" />
+                    <span>{t('transactions.fxFallbackBanner')}</span>
+                  </p>
+                )}
               </div>
               <div className="flex flex-wrap gap-6">
                 {breakdownData.map((b) => (
@@ -1264,6 +1274,18 @@ export default function ReportsPage() {
           )}
         </div>
       </div>
+
+      {isCashFlow && meta?.type === 'cash_flow' && !privacyMode && (
+        <CashFlowScenario
+          key={JSON.stringify([workspaceId, months, interval, cashFlowBaseline, acctIds])}
+          workspaceId={workspaceId}
+          months={months}
+          interval={interval}
+          baseline={cashFlowBaseline}
+          accountIds={acctIds}
+          currency={userCurrency}
+        />
+      )}
 
       {/* Flow (Sankey) */}
       {isMoneyMap && (
@@ -1409,7 +1431,7 @@ export default function ReportsPage() {
                             {outflow > 0 && (
                               <p className="text-xs" style={{ color: 'var(--chart-expense)' }}>
                                 {t('reports.outflow')}:{' '}
-                                {privacyMode ? MASK : ltrAmount(`-${formatCurrency(outflow, userCurrency, locale)}`)}
+                                {privacyMode ? MASK : formatOutflow(outflow, userCurrency, locale)}
                               </p>
                             )}
                           </div>
@@ -1636,7 +1658,7 @@ export default function ReportsPage() {
                   // The summary groups as one segmented bar, then the items in
                   // them as ranked rows: what the two rings showed, on lengths.
                   const groupTotal = innerDonutData.reduce((s, d) => s + d.value, 0)
-                  const pct = (v: number) => (groupTotal > 0 ? `${((v / groupTotal) * 100).toFixed(1)}%` : '0%')
+                  const pct = (v: number) => (groupTotal > 0 ? formatPercent((v / groupTotal) * 100, locale, { digits: 1 }) : formatPercent(0, locale, { digits: 0 }))
                   const amount = (v: number) => (privacyMode ? MASK : formatCurrency(v, userCurrency, locale))
                   // One short section per group, under the group's own line: its
                   // largest items, ranked, then one row for the rest of the group,

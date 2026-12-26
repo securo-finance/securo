@@ -9,6 +9,7 @@ import type { Account, BankConnection } from '@/types'
 
 const api = vi.hoisted(() => ({
   accountsList: vi.fn(),
+  reopen: vi.fn(),
   connectionsList: vi.fn(),
   sync: vi.fn(),
   deleteConnection: vi.fn(),
@@ -35,7 +36,7 @@ const quota = vi.hoisted(() => ({
 }))
 
 vi.mock('@/lib/api', () => ({
-  accounts: { list: api.accountsList },
+  accounts: { list: api.accountsList, reopen: api.reopen },
   assets: { list: vi.fn().mockResolvedValue([]) },
   connections: {
     list: api.connectionsList,
@@ -79,6 +80,7 @@ vi.mock('@/hooks/use-privacy-mode', () => ({
 
 vi.mock('@/hooks/use-display-locale', () => ({
   useDisplayLocale: () => 'en',
+  useDisplayLocaleSettled: () => true,
   useDateLocale: () => 'en-US',
 }))
 
@@ -291,6 +293,29 @@ function syncError(status: number, detail: unknown) {
   })
 }
 
+describe('AccountsPage reopen closed account', () => {
+  it('keeps the account closed and offers retry when the connection is busy', async () => {
+    vi.clearAllMocks()
+    const closed = { ...makeAccount('conn-1'), is_closed: true }
+    api.accountsList.mockImplementation((includeClosed: boolean) =>
+      Promise.resolve(includeClosed ? [closed] : []),
+    )
+    api.connectionsList.mockResolvedValue([makeConnection({})])
+    api.pluginsInstalled.mockResolvedValue([])
+    api.pluginConnections.mockResolvedValue([])
+    api.reopen.mockRejectedValue(syncError(409, { code: 'connection_busy' }))
+
+    const { user } = renderWithProviders(<AccountsPage />, { route: '/accounts' })
+    await user.click(await screen.findByRole('button', { name: t('accounts.reopen') }))
+
+    await waitFor(() => expect(toast.warning).toHaveBeenCalledWith(t('accounts.connectionBusy')))
+    expect(api.reopen).toHaveBeenCalledWith(closed.id)
+    expect(toast.error).not.toHaveBeenCalled()
+    expect(toast.success).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: t('accounts.reopen') })).toBeEnabled()
+  })
+})
+
 describe('AccountsPage last sync failure', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -369,6 +394,23 @@ describe('AccountsPage last sync failure', () => {
     expect(within(line).queryByRole('button')).not.toBeInTheDocument()
   })
 
+  it('says the bank sent only part of the data, without a failure time or a sync button', async () => {
+    api.connectionsList.mockResolvedValue([
+      makeConnection({
+        status: 'active',
+        last_sync_failure: { code: 'partial_sync', at: '2026-11-18T09:30:00Z', detail: '004,CC_007' },
+      }),
+    ])
+    renderWithProviders(<AccountsPage />, { route: '/accounts' })
+
+    const line = await screen.findByTestId('sync-failure')
+    expect(line).toHaveTextContent(t('accounts.syncFailure.partial_sync'))
+    expect(line).not.toHaveTextContent('004')
+    // No "Last sync failed on <when>": a partial sync did read the bank.
+    expect(line).not.toHaveTextContent(t('accounts.syncFailure.failedAt', { when: '|' }).split('|')[0].trim())
+    expect(within(line).queryByRole('button')).not.toBeInTheDocument()
+  })
+
   it('drops the notice once a sync succeeded', async () => {
     const failed = makeConnection({
       id: 'conn-1',
@@ -403,6 +445,17 @@ describe('AccountsPage last sync failure', () => {
     await user.click(await screen.findByRole('button', { name: t('accounts.sync') }))
 
     await vi.waitFor(() => expect(toast.error).toHaveBeenCalledWith(t(key)))
+  })
+
+  it('warns that a plugin connection is busy instead of calling it disconnected (#2037)', async () => {
+    api.connectionsList.mockResolvedValue([makeConnection({ id: 'conn-ok', status: 'active' })])
+    api.sync.mockRejectedValue(syncError(409, { message: 'The connection is busy', code: 'connection_busy' }))
+    const { user } = renderWithProviders(<AccountsPage />, { route: '/accounts' })
+
+    await user.click(await screen.findByRole('button', { name: t('accounts.sync') }))
+
+    await vi.waitFor(() => expect(toast.warning).toHaveBeenCalledWith(t('accounts.connectionBusy')))
+    expect(toast.error).not.toHaveBeenCalled()
   })
 
   it('keeps the server text when the provider is not configured', async () => {

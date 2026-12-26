@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useRef, useContext, type ReactNode } from 'react'
-import { getAccountLabel, getAccountName, sortAccountsByAbsoluteBalance, sumAccountBalances } from '@/lib/account-utils'
+import { getAccountLabel, getAccountName, hasFxEstimate, sortAccountsByAbsoluteBalance, sumAccountBalances } from '@/lib/account-utils'
 import { goalRemainingAmount, isDebtCleared, isDebtPayoffGoal } from '@/lib/goal-debt'
 import { currentMonth, shiftMonth, monthLastDay, monthLabel, monthRange } from '@/lib/month-utils'
 import { useTranslation } from 'react-i18next'
@@ -21,6 +21,7 @@ import {
 } from '@/components/ui/select'
 import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover'
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip'
+import { InfoTip, INFO_TIP_TAP_AREA } from '@/components/ui/info-tip'
 import {
   Table,
   TableBody,
@@ -62,7 +63,7 @@ import { useAuth } from '@/contexts/auth-context'
 import { WorkspaceContext, useHasModule } from '@/contexts/workspace-context'
 import { useCollectionFilter } from '@/contexts/collection-filter-context'
 import type { Rule, Transaction, TransactionApplyScope } from '@/types'
-import { formatCompactCurrency, formatCurrency, ltrAmount } from '@/lib/format'
+import { formatCompactCurrency, formatCurrency, formatOutflow, formatPercent, ltrAmount } from '@/lib/format'
 import { shouldShowPendingBadge } from '@/lib/transaction-status'
 import { readCalendarDateBasis } from '@/lib/transaction-calendar'
 import { listDate } from '@/lib/list-date'
@@ -71,6 +72,7 @@ import { WidgetGrid } from '@/components/widget-grid'
 import {
   AgingWidget,
   AssistantWidget,
+  CardSubscriptionsWidget,
   CreditCardsWidget,
   InvoicesDueWidget,
   PluginWidget,
@@ -373,6 +375,9 @@ export default function DashboardPage() {
       to: monthEnd,
       limit: 500,
       exclude_transfers: true,
+      // A row marked hidden from the dashboard still counts in every total;
+      // it only leaves this list (#2056).
+      exclude_hidden_from_dashboard: true,
       account_ids: acctIds,
     }),
     enabled: !noAccounts && shows('transactions'),
@@ -707,7 +712,7 @@ export default function DashboardPage() {
     : (summary?.cash_balance_primary ?? availableBalanceFromAccounts)
   // A foreign account without a real FX rate is summed at its native amount,
   // so the headline total is an estimate; say so instead of hiding it (#1165).
-  const availableBalanceHasFxFallback = availableBalanceAccounts.some((a) => a.fx_fallback)
+  const availableBalanceHasFxFallback = hasFxEstimate(availableBalanceAccounts)
   const sortedAvailableBalanceAccounts = useMemo(
     () => sortAccountsByAbsoluteBalance(availableBalanceAccounts, (a) => a.balance_primary ?? a.current_balance),
     [availableBalanceAccounts],
@@ -724,6 +729,9 @@ export default function DashboardPage() {
   // Savings rate & projection
   const income = Number(summary?.monthly_income_primary ?? summary?.monthly_income ?? 0)
   const expenses = Number(summary?.monthly_expenses_primary ?? summary?.monthly_expenses ?? 0)
+  const expensesText = formatOutflow(expenses, primaryCurrency, locale)
+  // Money back past the spending reads "+": the card colours it as money in.
+  const expensesMoneyBack = expensesText.replace(/^\u2066/, '').startsWith('+')
   // What the month is still expected to close at, once recurring entries that
   // have not posted yet are counted. Rendered only when it differs from the
   // realised figure, so a month with nothing pending stays quiet.
@@ -913,8 +921,16 @@ export default function DashboardPage() {
   }, [currentMonthTxs, projectedTxs, txSortDesc, groupNameById])
 
   const txTotalPages = Math.ceil(allDisplayRows.length / txPerPage)
-  const pagedRows = allDisplayRows.slice((txPage - 1) * txPerPage, txPage * txPerPage)
+  // Rows can leave the month while it is open (deleted or hidden
+  // from the dashboard), so the page is clamped to the ones left (#2056).
+  const shownTxPage = Math.min(txPage, Math.max(txTotalPages, 1))
+  const pagedRows = allDisplayRows.slice((shownTxPage - 1) * txPerPage, shownTxPage * txPerPage)
   const txListLoading = currentTxLoading || projectedTxLoading
+  // Keep the clamped page once the list has settled, so a row that comes
+  // back later does not move the list to another page by itself.
+  useEffect(() => {
+    if (!txListLoading && txPage > Math.max(txTotalPages, 1)) setTxPage(Math.max(txTotalPages, 1))
+  }, [txListLoading, txTotalPages, txPage])
 
   // Savings rate display
   const savingsRateColor = income === 0 && expenses > 0
@@ -927,7 +943,7 @@ export default function DashboardPage() {
 
   const savingsRateDisplay = income === 0 && expenses > 0
     ? '---'
-    : mask(`${savingsRate.toFixed(0)}%`)
+    : mask(formatPercent(savingsRate, locale, { digits: 0 }))
 
   // Widgets that load their own data see the same month and collection.
   const widgetScope: DashboardScope = {
@@ -955,6 +971,7 @@ export default function DashboardPage() {
       (pluginWidgets ?? []).map((entry) => [entry.id, <PluginWidget key={entry.id} entry={entry} scope={widgetScope} />]),
     ),
     'recurring-revenue': <RecurringRevenueWidget scope={widgetScope} />,
+    'card-subscriptions': <CardSubscriptionsWidget />,
     'overview': (
       // A container, so the indicators below lay out by the widget's width, not the screen's.
       <div className="@container bg-card rounded-xl border border-border shadow-sm px-5 pt-5 pb-4">
@@ -1043,7 +1060,7 @@ export default function DashboardPage() {
             className="min-w-0 text-start cursor-pointer hover:opacity-70 transition-opacity"
             onClick={() => setDrillDown({
               title: t('dashboard.drillDownIncome', { month: monthLabelStr }),
-              type: 'credit',
+              type: 'income',
               from: monthStart,
               to: monthEnd,
               // The card counts only the user's share of a split; the
@@ -1075,10 +1092,13 @@ export default function DashboardPage() {
             className="relative min-w-0 text-start cursor-pointer hover:opacity-70 transition-opacity before:content-[''] before:hidden @xl:before:block before:absolute before:-start-2.5 before:top-1.5 before:bottom-1.5 before:w-px before:bg-border"
             onClick={() => setDrillDown({
               title: t('dashboard.drillDownExpenses', { month: monthLabelStr }),
-              type: 'debit',
+              // Money back lists here too and comes off the total, as on the card.
+              type: 'expense',
               from: monthStart,
               to: monthEnd,
               ownShare: true,
+              ownShareCredits: true,
+              outflowTotal: true,
             })}
           >
             <p className="text-xs font-medium text-muted-foreground mb-1 min-h-[16px] flex items-center">{t('dashboard.monthlyExpenses')}</p>
@@ -1086,12 +1106,12 @@ export default function DashboardPage() {
               <Skeleton className="h-6 w-20" />
             ) : (
               <>
-                <p className="text-xl font-bold tabular-nums text-rose-500">
-                  {mask(ltrAmount(`-${formatCurrency(expenses, primaryCurrency, locale)}`))}
+                <p className={`text-xl font-bold tabular-nums ${expensesMoneyBack ? 'text-emerald-600' : 'text-rose-500'}`}>
+                  {mask(expensesText)}
                 </p>
                 {Math.abs(projectedExpenses - expenses) >= 0.01 && (
                   <p className="text-xs text-muted-foreground tabular-nums mt-1">
-                    {t('dashboard.projectedExpenses')} {mask(formatCurrency(projectedExpenses, primaryCurrency, locale))}
+                    {t('dashboard.projectedExpenses')} {mask(formatOutflow(projectedExpenses, primaryCurrency, locale))}
                   </p>
                 )}
               </>
@@ -1102,16 +1122,11 @@ export default function DashboardPage() {
           <div className="relative min-w-0 before:content-[''] before:hidden @xl:before:block before:absolute before:-start-2.5 before:top-1.5 before:bottom-1.5 before:w-px before:bg-border">
             <p className="text-xs font-medium text-muted-foreground mb-1 min-h-[16px] flex items-center gap-1">
               {t('dashboard.netWorth')}
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <button
-                    type="button"
-                    className="inline-flex items-center justify-center w-3.5 h-3.5 rounded-full bg-muted text-muted-foreground hover:bg-primary hover:text-primary-foreground transition-colors text-[9px] font-bold leading-none"
-                  >
-                    i
-                  </button>
-                </TooltipTrigger>
-                <TooltipContent className="w-56">
+              {/* Hover and focus show the breakdown; a click or a tap pins it, since a
+                  tooltip never opens on touch. */}
+              <InfoTip
+                className="w-56"
+                label={<>
                   <p>{t('dashboard.netWorthTooltip')}</p>
                   <div className="mt-1.5 pt-1.5 border-t border-border space-y-0.5">
                     <div className="flex justify-between gap-3">
@@ -1149,8 +1164,15 @@ export default function DashboardPage() {
                       </div>
                     )}
                   </div>
-                </TooltipContent>
-              </Tooltip>
+                </>}
+              >
+                <button
+                  type="button"
+                  className={`${INFO_TIP_TAP_AREA} inline-flex items-center justify-center w-3.5 h-3.5 rounded-full bg-muted text-muted-foreground hover:bg-primary hover:text-primary-foreground transition-colors text-[9px] font-bold leading-none`}
+                >
+                  i
+                </button>
+              </InfoTip>
             </p>
             {/* Net worth stays neutral so the secondary row does not out-shout
                 the headline above it. It is the larger number here; colouring
@@ -1275,12 +1297,14 @@ export default function DashboardPage() {
                       onClick={() => setDrillDown({
                         title: t('dashboard.drillDownCategory', { category: item.category_name, month: monthLabelStr }),
                         category_id: item.category_id,
-                        type: 'debit',
+                        // The category's spending less what came back to it.
+                        type: 'expense',
                         from: monthStart,
                         to: monthEnd,
                         // The category total counts only the user's share of
                         // a split, as the Expenses card does.
                         ownShare: true,
+                        ownShareCredits: true,
                       })}
                     >
                       <div className="flex items-center gap-3">
@@ -1293,7 +1317,7 @@ export default function DashboardPage() {
                               {item.momPct !== null && (
                                 <span className={`inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-bold tabular-nums ${item.momPct > 0 ? 'bg-rose-100 text-rose-600 dark:bg-rose-500/20 dark:text-rose-400' : item.momPct < 0 ? 'bg-emerald-100 text-emerald-600 dark:bg-emerald-500/20 dark:text-emerald-400' : 'bg-muted text-muted-foreground'
                                   }`}>
-                                  {mask(`${item.momPct > 0 ? '\u2191' : item.momPct < 0 ? '\u2193' : '='}${Math.abs(item.momPct).toFixed(0)}%`)}
+                                  {mask(`${item.momPct > 0 ? '\u2191' : item.momPct < 0 ? '\u2193' : '='}${formatPercent(Math.abs(item.momPct), locale, { digits: 0 })}`)}
                                 </span>
                               )}
                             </div>
@@ -1640,7 +1664,7 @@ export default function DashboardPage() {
                         />
                       </div>
                       <span className="text-[11px] font-bold tabular-nums text-muted-foreground shrink-0">
-                        {goal.percentage.toFixed(0)}%
+                        {mask(formatPercent(goal.percentage, locale, { digits: 0 }))}
                       </span>
                     </div>
                     <div className="flex items-center gap-3 mt-1 text-[11px] text-muted-foreground">
@@ -1952,19 +1976,19 @@ export default function DashboardPage() {
                         <Button
                           variant="outline"
                           size="sm"
-                          disabled={txPage <= 1}
-                          onClick={() => setTxPage(txPage - 1)}
+                          disabled={shownTxPage <= 1}
+                          onClick={() => setTxPage(shownTxPage - 1)}
                         >
                           {t('dashboard.previous')}
                         </Button>
                         <span className="text-sm text-muted-foreground">
-                          {txPage} / {txTotalPages}
+                          {shownTxPage} / {txTotalPages}
                         </span>
                         <Button
                           variant="outline"
                           size="sm"
-                          disabled={txPage >= txTotalPages}
-                          onClick={() => setTxPage(txPage + 1)}
+                          disabled={shownTxPage >= txTotalPages}
+                          onClick={() => setTxPage(shownTxPage + 1)}
                         >
                           {t('dashboard.next')}
                         </Button>

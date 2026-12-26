@@ -11,6 +11,11 @@ import { quotaMessageKey } from '@/lib/quota'
  * spell a number into the sentence are matched by `MESSAGE_PATTERNS` instead.
  */
 const KNOWN_MESSAGES: Record<string, string> = {
+  'These transactions changed since we asked. Check them again.': 'reconciliation.suggestionStale',
+  'This charge is still pending at the bank. Accept it once it posts.': 'reconciliation.chargePending',
+  'This recurring transaction has already ended. Move its end date to turn it back on.': 'recurring.alreadyEnded',
+  'end_date cannot be before start_date': 'recurring.endBeforeStart',
+  'name must not be blank': 'categories.nameRequired',
   'Enter a valid http or https endpoint URL': 'agents.connections.baseUrlInvalid',
   'Stopped.': 'agents.chat.stopped',
   'The answer was interrupted when the server restarted. Ask again to continue.': 'agents.chat.interrupted',
@@ -77,6 +82,8 @@ const KNOWN_MESSAGES: Record<string, string> = {
     'recurring.alreadyLinked',
   'This category is used in transactions split across categories. Change those splits first.':
     'categoryLines.errors.categoryInUse',
+  'Category group is still referenced by rules and cannot be deleted. Update or remove those rules first.':
+    'groups.inUseByRules',
   'Transactions split across categories cannot move into an ignored or hidden category.':
     'categoryLines.errors.destinationInvalid',
   'These budgets are in different currencies and there is no exchange rate for their month to combine them.':
@@ -104,6 +111,10 @@ const KNOWN_MESSAGES: Record<string, string> = {
     'splitGroups.errorOnlyReceiver',
   "Linked transaction must be your own credit in the settlement's currency":
     'splitGroups.errorReceiverCurrency',
+  'This credit was created by a settlement; link the one your bank shows':
+    'splitGroups.errorReceiverSettlementCredit',
+  "The transaction's account is closed": 'splitGroups.errorReceiverClosedAccount',
+  'This settlement changed while saving; try again': 'splitGroups.errorSettlementChanged',
   // The chat refusing on a managed instance (ADR 0064): the agent builder,
   // the LLM connections and any agent other than the workspace's assistant.
   'Not available on this instance': 'agents.globalChat.notAvailable',
@@ -124,6 +135,8 @@ const KNOWN_MESSAGES: Record<string, string> = {
   'The bank provider could not complete the request. Try again in a moment.':
     'connections.providerFailed',
   'The sync failed. Try again in a moment.': 'connections.syncFailed',
+  // A plugin connection whose sync or routine is already running (issue #2037).
+  'The connection is busy; try again in a moment': 'accounts.connectionBusy',
   'Something went wrong while answering. Try again.': 'agents.globalChat.unknownError',
   // Debt payoff / goal target validation (issue #1759).
   'Target amount must be greater than zero, or greater than a negative starting balance for debt payoff goals':
@@ -175,6 +188,35 @@ const KNOWN_CODES: Record<string, string> = {
   import_undo_too_large: 'import.undoTooLarge',
   user_sole_owner: 'admin.users.soleOwner',
   payee_has_schedules: 'payees.hasSchedules',
+  // A holding's payouts and the credits behind them (ADR 0094). `no_rate`
+  // carries `from`, `to` and `date`.
+  asset_income_not_credit: 'assetIncome.errors.notCredit',
+  asset_income_transfer_leg: 'assetIncome.errors.transferLeg',
+  asset_income_zero_amount: 'assetIncome.errors.noAmount',
+  asset_income_bookkeeping_source: 'assetIncome.errors.bookkeepingSource',
+  asset_income_ignored: 'assetIncome.errors.ignored',
+  asset_income_reimbursement_linked: 'assetIncome.errors.reimbursementLinked',
+  asset_income_holding_twice: 'assetIncome.errors.duplicateHolding',
+  asset_income_parts_over_credit: 'assetIncome.errors.partsExceed',
+  asset_income_part_missing: 'assetIncome.errors.partMissing',
+  asset_income_part_not_positive: 'assetIncome.errors.partNotPositive',
+  asset_income_no_rate: 'assetIncome.errors.noRate',
+  asset_income_converted_part_same_currency: 'assetIncome.errors.convertedPartSameCurrency',
+  asset_income_tax_not_below_gross: 'assetIncome.errors.taxTooHigh',
+  asset_income_gross_too_large: 'assetIncome.errors.grossTooLarge',
+  asset_income_linked_amount: 'assetIncome.errors.linkedAmount',
+  asset_income_linked_date: 'assetIncome.errors.linkedDate',
+  asset_income_other_workspace: 'assetIncome.errors.otherWorkspace',
+  asset_income_asset_not_found: 'assetIncome.errors.holdingNotFound',
+  asset_income_edit_direction: 'assetIncome.errors.unlinkBeforeDirection',
+  asset_income_edit_currency: 'assetIncome.errors.unlinkBeforeCurrency',
+  asset_income_edit_below_linked: 'assetIncome.errors.amountBelowLinked',
+  asset_income_transfer_linked: 'assetIncome.errors.unlinkBeforeTransfer',
+  asset_income_payout_linked: 'assetIncome.errors.linkedNotReimbursable',
+  // A save from a form opened before the links or the holding's currency
+  // changed (409): `currency_changed` carries `currency`.
+  asset_income_links_changed: 'assetIncome.errors.linksChanged',
+  asset_income_currency_changed: 'assetIncome.errors.currencyChanged',
 }
 
 /** Whether the API message is one the app knows and translates, even when

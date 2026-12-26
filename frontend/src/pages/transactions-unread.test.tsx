@@ -4,13 +4,15 @@
  * A row that arrived from sync or an import is unread until the person opens
  * it: the list badges it as new, "only new transactions" narrows the list to
  * the review queue, opening a row clears its marker, and "mark all as read"
- * clears the rest in one call.
+ * clears the rest in one call. "Mark as unread" in the open row puts the
+ * marker back (issue #2039).
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient } from '@tanstack/react-query'
 
 import TransactionsPage from '@/pages/transactions'
+import { TransactionDialog } from '@/components/transaction-dialog'
 import { renderWithProviders, t } from '@/test/utils'
 import type { Transaction } from '@/types'
 
@@ -21,6 +23,7 @@ const api = vi.hoisted(() => ({
     delete: vi.fn(),
     create: vi.fn(),
     markRead: vi.fn(),
+    markUnread: vi.fn(),
     markAllRead: vi.fn(),
     attachments: { list: async () => [] },
   },
@@ -67,6 +70,7 @@ const viewport = vi.hoisted(() => ({ mobile: false }))
 vi.mock('@/hooks/use-mobile', () => ({ useIsMobile: () => viewport.mobile }))
 vi.mock('@/hooks/use-display-locale', () => ({
   useDisplayLocale: () => 'en-US',
+  useDisplayLocaleSettled: () => true,
   useDateLocale: () => 'en-US',
 }))
 vi.mock('@/hooks/use-privacy-mode', () => ({
@@ -598,5 +602,90 @@ describe('paging through the list', () => {
     expect(screen.queryByText('1 / 2')).toBeNull()
     expect(screen.queryByText('ROW 1')).toBeNull()
     expect(api.transactions.list.mock.calls.at(-1)![0].page).toBe(2)
+  })
+})
+
+describe('marking an opened row unread again (issue #2039)', () => {
+  it('puts the marker back, closes the dialog and badges the row again', async () => {
+    let seen = true
+    listFromRows(() => [row({ id: 'tx-seen', description: 'OLD COFFEE', is_read: seen })])
+    api.transactions.markUnread.mockImplementation(async () => {
+      seen = false
+      return row({ id: 'tx-seen', is_read: false })
+    })
+
+    renderWithProviders(<TransactionsPage />, { route: '/transactions', path: '/transactions' })
+
+    fireEvent.click(await screen.findByText('OLD COFFEE'))
+    await screen.findByRole('dialog')
+    expect(screen.queryByTitle(NEW_TOOLTIP)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Mark as unread' }))
+
+    await waitFor(() => expect(api.transactions.markUnread).toHaveBeenCalledWith('tx-seen', 'ws-1'))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await screen.findByTitle(NEW_TOOLTIP)
+    expect(toast.success).toHaveBeenCalledWith('The transaction is marked as new again')
+  })
+
+  it('waits for the read call the opening sent before it can be pressed', async () => {
+    // A late read call would clear the marker this one just put back.
+    let finishRead: (tx: Transaction) => void = () => {}
+    listOnce([row({ id: 'tx-new', description: 'MARKET PURCHASE' })])
+    api.transactions.markRead.mockReturnValue(new Promise((resolve) => { finishRead = resolve }))
+
+    renderWithProviders(<TransactionsPage />, { route: '/transactions', path: '/transactions' })
+
+    fireEvent.click(await screen.findByText('MARKET PURCHASE'))
+    await screen.findByRole('dialog')
+    const button = screen.getByRole('button', { name: 'Mark as unread' })
+    expect(button).toBeDisabled()
+
+    finishRead(row({ id: 'tx-new', is_read: true }))
+    await waitFor(() => expect(button).not.toBeDisabled())
+  })
+
+  it('waits for every read call of the row, not just the last one', async () => {
+    // Open, cancel, open again: two read calls. The second answers first, and
+    // the first must still hold the action, or it lands after "unread".
+    const reads: Array<(tx: Transaction) => void> = []
+    listOnce([row({ id: 'tx-new', description: 'MARKET PURCHASE' })])
+    api.transactions.markRead.mockImplementation(
+      () => new Promise((resolve) => { reads.push(resolve) }),
+    )
+
+    renderWithProviders(<TransactionsPage />, { route: '/transactions', path: '/transactions' })
+
+    fireEvent.click(await screen.findByText('MARKET PURCHASE'))
+    fireEvent.keyDown(await screen.findByRole('dialog'), { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    fireEvent.click(screen.getByText('MARKET PURCHASE'))
+    await screen.findByRole('dialog')
+    await waitFor(() => expect(reads).toHaveLength(2))
+
+    reads[1](row({ id: 'tx-new', is_read: true }))
+    await waitFor(() => expect(api.transactions.list.mock.calls.length).toBeGreaterThan(1))
+    const button = screen.getByRole('button', { name: 'Mark as unread' })
+    expect(button).toBeDisabled()
+
+    reads[0](row({ id: 'tx-new', is_read: true }))
+    await waitFor(() => expect(button).not.toBeDisabled())
+  })
+
+  it('is only in the dialog when the host offers it', async () => {
+    // The list opens no dialog for a viewer or a shared row, but the calendar
+    // can: the host leaves the action out there (same rule as opening).
+    const tx = row({ id: 'tx-seen', is_read: true })
+    const props = {
+      open: true, onClose: vi.fn(), transaction: tx, categories: [],
+      categoryGroups: [], accounts: [], onSave: vi.fn(), loading: false, error: null,
+    }
+    const { rerender } = renderWithProviders(<TransactionDialog {...props} />)
+    await screen.findByRole('dialog')
+    expect(screen.queryByRole('button', { name: 'Mark as unread' })).toBeNull()
+
+    const onMarkUnread = vi.fn()
+    rerender(<TransactionDialog {...props} onMarkUnread={onMarkUnread} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Mark as unread' }))
+    expect(onMarkUnread).toHaveBeenCalledTimes(1)
   })
 })

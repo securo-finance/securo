@@ -98,6 +98,7 @@ def _as_movement(tx: Transaction, account: Account) -> Movement:
         when=tx.date,
         description=tx.description,
         account_id=tx.account_id,
+        # The bank's name: descriptions name accounts as the bank does.
         account_name=account.name,
         account_type=account.type,
         source=tx.source,
@@ -115,6 +116,7 @@ def _as_expectation(tx: Transaction, account: Account) -> Expectation:
         when=tx.date,
         description=tx.description,
         account_id=tx.account_id,
+        # The bank's name: descriptions name accounts as the bank does.
         account_name=account.name,
         account_type=account.type,
     )

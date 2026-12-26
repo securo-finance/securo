@@ -1,4 +1,6 @@
+import io
 import uuid
+import zipfile
 from datetime import date, timedelta
 from decimal import Decimal
 from unittest.mock import AsyncMock, patch
@@ -12,7 +14,9 @@ from app.models.user import User
 from app.services.import_service import (
     _preprocess_ofx,
     detect_csv_columns,
+    detect_xlsx_columns,
     parse_csv,
+    parse_xlsx,
     parse_ofx,
     parse_qif,
     parse_camt,
@@ -238,6 +242,520 @@ class TestParseCsv:
         transactions, _ = parse_csv(csv_content.encode("utf-8"), date_format="DD/MM/YYYY")
         assert len(transactions) == 1
         assert transactions[0].date == date(2026, 4, 3)
+
+    def test_parse_csv_short_year_and_unpadded_date_formats(self):
+        """CSV supports 2-digit years and single-digit month/day formats."""
+        for fmt, raw_date, expected in [
+            ("DD/MM/YY", "03/04/26", date(2026, 4, 3)),
+            ("MM/DD/YY", "03/04/26", date(2026, 3, 4)),
+            ("M/DD/YYYY", "3/04/2026", date(2026, 3, 4)),
+            ("M/D/YYYY", "3/4/2026", date(2026, 3, 4)),
+            ("M/DD/YY", "3/04/26", date(2026, 3, 4)),
+            ("M/D/YY", "3/4/26", date(2026, 3, 4)),
+        ]:
+            csv_content = f"date,description,amount\n{raw_date},PAYMENT,-100.00\n"
+            transactions, failed = parse_csv(csv_content.encode("utf-8"), date_format=fmt)
+            assert failed == []
+            assert len(transactions) == 1
+            assert transactions[0].date == expected
+
+    def test_parse_csv_auto_date_order_two_digit_year(self):
+        """Auto mode also parses 2-digit-year slash dates with whole-file order."""
+        csv_content = (
+            "date,description,amount\n"
+            "3/4/26,Coffee,-4.50\n"
+            "3/14/26,Paycheck,2500.00\n"
+        )
+        transactions, failed = parse_csv(csv_content.encode("utf-8"))
+        assert failed == []
+        assert [t.date for t in transactions] == [date(2026, 3, 4), date(2026, 3, 14)]
+
+    def test_parse_csv_us_month_name_date_formats(self):
+        """CSV supports US month-name date formats both explicitly and in auto mode."""
+        for fmt, raw_date, expected in [
+            ("MMM DD, YYYY", "Dec 05, 2026", date(2026, 12, 5)),
+            ("MMM D, YYYY", "Jan 5, 2026", date(2026, 1, 5)),
+            ("MMM DD, YYYY", "Sept. 9, 2026", date(2026, 9, 9)),
+            ("MMM DD, YYYY", "Jan  5, 2026 09:15:00", date(2026, 1, 5)),
+            ("MMMM DD, YYYY", "December 05, 2026", date(2026, 12, 5)),
+            ("MMM DD, YY", "Dec 05, 26", date(2026, 12, 5)),
+            (None, "Dec 05, 2026", date(2026, 12, 5)),
+            (None, "Jan 5, 2026", date(2026, 1, 5)),
+            (None, "December 5, 2026", date(2026, 12, 5)),
+        ]:
+            csv_content = f'date,description,amount\n"{raw_date}",COFFEE,-4.50\n'
+            transactions, failed = parse_csv(csv_content.encode("utf-8"), date_format=fmt)
+            assert failed == [], f"failed for fmt={fmt!r}, raw_date={raw_date!r}: {failed}"
+            assert len(transactions) == 1
+            assert transactions[0].date == expected
+
+
+def _build_test_xlsx(
+    sheet_xml: str,
+    shared_strings: list[str] | None = None,
+    styles_xml: str | None = None,
+    workbook_xml: str | None = None,
+) -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr(
+            "xl/workbook.xml",
+            workbook_xml
+            or '<?xml version="1.0" encoding="UTF-8"?>'
+            '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+            'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+            '<sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets>'
+            "</workbook>",
+        )
+        zf.writestr(
+            "xl/_rels/workbook.xml.rels",
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>'
+            "</Relationships>",
+        )
+        if shared_strings is not None:
+            si_xml = "".join(f"<si><t>{s}</t></si>" for s in shared_strings)
+            zf.writestr(
+                "xl/sharedStrings.xml",
+                '<?xml version="1.0" encoding="UTF-8"?>'
+                f'<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">{si_xml}</sst>',
+            )
+        if styles_xml is not None:
+            zf.writestr("xl/styles.xml", styles_xml)
+        zf.writestr("xl/worksheets/sheet1.xml", sheet_xml)
+    return buf.getvalue()
+
+
+class TestParseXLSX:
+    def test_parse_xlsx_shared_strings_and_serial_dates(self):
+        """Parses shared strings, numeric amounts, and Excel serial dates."""
+        # 46037 in 1900 date system (1899-12-30 + 46037 days) = 2026-01-15
+        styles_xml = (
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+            '<cellXfs count="2"><xf numFmtId="0"/><xf numFmtId="14"/></cellXfs>'
+            "</styleSheet>"
+        )
+        sheet_xml = (
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+            "<sheetData>"
+            '<row r="1">'
+            '<c r="A1" t="s"><v>0</v></c>'
+            '<c r="B1" t="s"><v>1</v></c>'
+            '<c r="C1" t="s"><v>2</v></c>'
+            "</row>"
+            '<row r="2">'
+            '<c r="A2" s="1"><v>46037</v></c>'
+            '<c r="B2" t="s"><v>3</v></c>'
+            '<c r="C2"><v>-42.50</v></c>'
+            "</row>"
+            '<row r="3">'
+            '<c r="A3" t="inlineStr"><is><t>2026-01-20</t></is></c>'
+            '<c r="B3" t="inlineStr"><is><t>Salary</t></is></c>'
+            '<c r="C3"><v>5000.00</v></c>'
+            "</row>"
+            "</sheetData>"
+            "</worksheet>"
+        )
+        xlsx_bytes = _build_test_xlsx(
+            sheet_xml=sheet_xml,
+            shared_strings=["Date", "Description", "Amount", "Coffee Shop"],
+            styles_xml=styles_xml,
+        )
+
+        assert detect_xlsx_columns(xlsx_bytes) == ["Date", "Description", "Amount"]
+        transactions, failed = parse_xlsx(xlsx_bytes)
+        assert failed == []
+        assert len(transactions) == 2
+        assert transactions[0].date == date(2026, 1, 15)
+        assert transactions[0].description == "Coffee Shop"
+        assert transactions[0].amount == Decimal("42.50")
+        assert transactions[0].type == "debit"
+        assert transactions[1].date == date(2026, 1, 20)
+        assert transactions[1].description == "Salary"
+        assert transactions[1].amount == Decimal("5000.00")
+        assert transactions[1].type == "credit"
+
+    @pytest.mark.parametrize(
+        "num_fmt",
+        [
+            '<xf numFmtId="164"/>',  # custom hh:mm
+            '<xf numFmtId="165"/>',  # custom [h]:mm:ss
+            '<xf numFmtId="166"/>',  # custom [h]:mm
+            '<xf numFmtId="167"/>',  # custom [hh]:mm
+            '<xf numFmtId="20"/>',  # built-in h:mm
+            '<xf numFmtId="45"/>',  # built-in mm:ss
+        ],
+    )
+    def test_parse_xlsx_time_only_cell_in_date_column_is_invalid_date(self, num_fmt):
+        """A cell holding only a time is not a date: it would read as 1899-12-30."""
+        styles_xml = (
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+            '<numFmts count="4">'
+            '<numFmt numFmtId="164" formatCode="hh:mm"/>'
+            '<numFmt numFmtId="165" formatCode="[h]:mm:ss"/>'
+            '<numFmt numFmtId="166" formatCode="[h]:mm"/>'
+            '<numFmt numFmtId="167" formatCode="[hh]:mm"/>'
+            "</numFmts>"
+            f'<cellXfs count="3"><xf numFmtId="0"/><xf numFmtId="14"/>{num_fmt}</cellXfs>'
+            "</styleSheet>"
+        )
+        sheet_xml = (
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+            "<sheetData>"
+            '<row r="1">'
+            '<c r="A1" t="inlineStr"><is><t>Date</t></is></c>'
+            '<c r="B1" t="inlineStr"><is><t>Description</t></is></c>'
+            '<c r="C1" t="inlineStr"><is><t>Amount</t></is></c>'
+            "</row>"
+            '<row r="2">'
+            '<c r="A2" s="1"><v>46037</v></c>'
+            '<c r="B2" t="inlineStr"><is><t>Coffee</t></is></c>'
+            '<c r="C2"><v>-4.50</v></c>'
+            "</row>"
+            '<row r="3">'
+            '<c r="A3" s="2"><v>0.5</v></c>'
+            '<c r="B3" t="inlineStr"><is><t>Lunch</t></is></c>'
+            '<c r="C3"><v>-20.00</v></c>'
+            "</row>"
+            "</sheetData>"
+            "</worksheet>"
+        )
+        xlsx_bytes = _build_test_xlsx(sheet_xml=sheet_xml, styles_xml=styles_xml)
+        transactions, failed = parse_xlsx(xlsx_bytes)
+        assert [t.date for t in transactions] == [date(2026, 1, 15)]
+        assert [r.error_reason for r in failed] == ["invalid_date"]
+        # The failed row shows the time the cell holds, not its serial.
+        assert [r.raw_value for r in failed] == ["12:00"]
+
+    @pytest.mark.parametrize(
+        ("serial", "shown"),
+        [
+            ("0.4375", "10:30"),
+            ("0.43784722222222", "10:30:30"),
+            ("0", "00:00"),
+            ("1.25", "30:00"),  # elapsed time past a day
+            ("-0.5", "-0.5"),
+            ("abc", "abc"),
+            ("1e999999", "1e999999"),  # too large to be a time
+        ],
+    )
+    def test_xlsx_time_text(self, serial, shown):
+        from app.services.import_service import _xlsx_time_text
+
+        assert _xlsx_time_text(serial) == shown
+
+    @pytest.mark.parametrize(
+        "code, kind",
+        [
+            ("hh:mm", "time"),
+            ("mm:ss", "time"),
+            ("[h]:mm:ss", "time"),
+            ("[h]:mm", "time"),  # elapsed hours: ":mm" is minutes, not a month
+            ("[hh]:mm", "time"),
+            ("[H]:mm", "time"),
+            ("[mm]:ss", "time"),
+            ("[m]", "time"),
+            ("[ss]", "time"),
+            ("[$-409]dd/mm/yyyy", "date"),  # a locale bracket is not elapsed time
+            ("h:mm AM/PM", "time"),
+            ("h:mm:ss.000", "time"),
+            ("mmm hh:mm", "date"),  # the first "m" is a month
+            ("dd/mm/yyyy hh:mm", "date"),
+            ("mm/yy", "date"),
+            ("0.00", None),
+        ],
+    )
+    def test_xlsx_format_kind(self, code, kind):
+        from app.services.import_service import _xlsx_format_kind
+
+        assert _xlsx_format_kind(code) == kind
+
+    @pytest.mark.parametrize("code", ["m" * 32_000, "m" * 256, "h" + "m" * 300 + "s"])
+    def test_xlsx_format_kind_skips_a_code_longer_than_excel_allows(self, code):
+        import time
+
+        from app.services.import_service import _xlsx_format_kind
+
+        start = time.perf_counter()
+        assert _xlsx_format_kind(code) is None
+        assert time.perf_counter() - start < 0.05
+
+    def test_xlsx_format_kind_reads_a_code_at_excel_length(self):
+        from app.services.import_service import _xlsx_format_kind
+
+        assert _xlsx_format_kind("hh:mm" + " " * 250) == "time"
+
+    @pytest.mark.parametrize(
+        "format_code",
+        [
+            "&quot;Month: &quot;mmmm",  # quoted text holding an h
+            "&quot;Mês &quot;mmm",  # quoted text holding an s
+            "[$-he-IL]mmmm",  # locale tag holding an h
+            "[$-pt-BR]&quot;Data: &quot;dd/mm/yyyy",
+        ],
+    )
+    def test_parse_xlsx_date_format_with_quoted_text_or_locale_tag_reads_as_date(self, format_code):
+        """An h or s inside quoted text or a locale tag does not make a date format a time."""
+        styles_xml = (
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+            f'<numFmts count="1"><numFmt numFmtId="164" formatCode="{format_code}"/></numFmts>'
+            '<cellXfs count="2"><xf numFmtId="0"/><xf numFmtId="164"/></cellXfs>'
+            "</styleSheet>"
+        )
+        sheet_xml = (
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+            "<sheetData>"
+            '<row r="1">'
+            '<c r="A1" t="inlineStr"><is><t>Date</t></is></c>'
+            '<c r="B1" t="inlineStr"><is><t>Description</t></is></c>'
+            '<c r="C1" t="inlineStr"><is><t>Amount</t></is></c>'
+            "</row>"
+            '<row r="2">'
+            '<c r="A2" s="1"><v>46037</v></c>'
+            '<c r="B2" t="inlineStr"><is><t>Coffee</t></is></c>'
+            '<c r="C2"><v>-4.50</v></c>'
+            "</row>"
+            "</sheetData>"
+            "</worksheet>"
+        )
+        xlsx_bytes = _build_test_xlsx(sheet_xml=sheet_xml, styles_xml=styles_xml)
+        transactions, failed = parse_xlsx(xlsx_bytes)
+        assert failed == []
+        assert [t.date for t in transactions] == [date(2026, 1, 15)]
+
+    def test_parse_xlsx_invalid_zip_raises_value_error(self):
+        with pytest.raises(ValueError, match="Invalid XLSX"):
+            parse_xlsx(b"not a zip")
+
+    def test_parse_xlsx_ole2_xls_raises_clear_error(self):
+        with pytest.raises(ValueError, match="Legacy .xls"):
+            parse_xlsx(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\x00" * 32)
+
+    def test_parse_xlsx_banner_rows_leading_empty_cols_and_currency_format(self):
+        """Skips title/metadata rows, leading empty cols, and does not treat USD currency format as a date."""
+        styles_xml = (
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+            '<numFmts count="2">'
+            '<numFmt numFmtId="164" formatCode="dd/mm/yyyy"/>'
+            '<numFmt numFmtId="165" formatCode="#,##0.00 USD"/>'
+            "</numFmts>"
+            '<cellXfs count="3">'
+            '<xf numFmtId="0"/>'
+            '<xf numFmtId="164"/>'
+            '<xf numFmtId="165"/>'
+            "</cellXfs>"
+            "</styleSheet>"
+        )
+        sheet_xml = (
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+            "<sheetData>"
+            '<row r="1"><c r="B1" t="inlineStr"><is><t>Account Statement</t></is></c></row>'
+            '<row r="2"><c r="B2" t="inlineStr"><is><t>Account: 1234</t></is></c></row>'
+            '<row r="4">'
+            '<c r="B4" t="inlineStr"><is><t>Transaction\nDate</t></is></c>'
+            '<c r="C4" t="inlineStr"><is><t>Description</t></is></c>'
+            '<c r="D4" t="inlineStr"><is><t>Amount</t></is></c>'
+            "</row>"
+            '<row r="5">'
+            '<c r="B5" s="1"><v>46037</v></c>'
+            '<c r="C5" t="inlineStr"><is><t>POS; Store; 123</t></is></c>'
+            '<c r="D5" s="2"><v>-42.50</v></c>'
+            "</row>"
+            "</sheetData>"
+            "</worksheet>"
+        )
+        xlsx_bytes = _build_test_xlsx(sheet_xml=sheet_xml, styles_xml=styles_xml)
+        assert detect_xlsx_columns(xlsx_bytes) == ["Transaction Date", "Description", "Amount"]
+        transactions, failed = parse_xlsx(xlsx_bytes)
+        assert failed == []
+        assert len(transactions) == 1
+        assert transactions[0].date == date(2026, 1, 15)
+        assert transactions[0].description == "POS; Store; 123"
+        assert transactions[0].amount == Decimal("42.50")
+        assert transactions[0].type == "debit"
+
+    def test_parse_xlsx_falls_back_to_first_non_empty_sheet_with_leading_slash_target(self):
+        """Uses the second sheet when the first is empty, even with /xl/... Target paths."""
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr(
+                "xl/workbook.xml",
+                '<?xml version="1.0" encoding="UTF-8"?>'
+                '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+                'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+                "<sheets>"
+                '<sheet name="Cover" sheetId="1" r:id="rId1"/>'
+                '<sheet name="Transactions" sheetId="2" r:id="rId2"/>'
+                "</sheets>"
+                "</workbook>",
+            )
+            zf.writestr(
+                "xl/_rels/workbook.xml.rels",
+                '<?xml version="1.0" encoding="UTF-8"?>'
+                '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="/xl/worksheets/sheet1.xml"/>'
+                '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="./worksheets/sheet2.xml"/>'
+                "</Relationships>",
+            )
+            zf.writestr(
+                "xl/worksheets/sheet1.xml",
+                '<?xml version="1.0" encoding="UTF-8"?>'
+                '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData/></worksheet>',
+            )
+            zf.writestr(
+                "xl/worksheets/sheet2.xml",
+                '<?xml version="1.0" encoding="UTF-8"?>'
+                '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+                "<sheetData>"
+                '<row r="1">'
+                '<c r="A1" t="inlineStr"><is><t>Date</t></is></c>'
+                '<c r="B1" t="inlineStr"><is><t>Description</t></is></c>'
+                '<c r="C1" t="inlineStr"><is><t>Amount</t></is></c>'
+                "</row>"
+                '<row r="2">'
+                '<c r="A2" t="d"><v>2026-02-01</v></c>'
+                '<c r="B2" t="inlineStr"><is><t>Rent</t></is></c>'
+                '<c r="C2"><v>-1200</v></c>'
+                "</row>"
+                "</sheetData>"
+                "</worksheet>",
+            )
+        transactions, failed = parse_xlsx(buf.getvalue())
+        assert failed == []
+        assert len(transactions) == 1
+        assert transactions[0].date == date(2026, 2, 1)
+        assert transactions[0].description == "Rent"
+        assert transactions[0].amount == Decimal("1200")
+
+    def test_parse_import_file_extracts_xlsx_once_and_routes_xls(self):
+        """parse_import_file parses XLSX rows once (even on soft failure) and rejects .xls clearly."""
+        from unittest.mock import patch
+
+        from app.services import import_service
+
+        def _make_xlsx(headers: list[str], row: list[str]) -> bytes:
+            buf = io.BytesIO()
+            with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+                cells_h = "".join(
+                    f'<c r="{chr(65 + i)}1" t="inlineStr"><is><t>{h}</t></is></c>'
+                    for i, h in enumerate(headers)
+                )
+                cells_r = "".join(
+                    f'<c r="{chr(65 + i)}2" t="inlineStr"><is><t>{v}</t></is></c>'
+                    for i, v in enumerate(row)
+                )
+                zf.writestr(
+                    "xl/worksheets/sheet1.xml",
+                    '<?xml version="1.0" encoding="UTF-8"?>'
+                    '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+                    f'<sheetData><row r="1">{cells_h}</row><row r="2">{cells_r}</row></sheetData>'
+                    "</worksheet>",
+                )
+            return buf.getvalue()
+
+        good_xlsx = _make_xlsx(["Date", "Description", "Amount"], ["2026-02-01", "Rent", "-1200"])
+        with patch.object(
+            import_service, "_xlsx_extract_rows", wraps=import_service._xlsx_extract_rows
+        ) as spy:
+            parsed = import_service.parse_import_file(good_xlsx, "statement.xlsx")
+            assert spy.call_count == 1
+        assert parsed.detected_format == "xlsx"
+        assert parsed.parse_error is None
+        assert parsed.csv_columns == ["Date", "Description", "Amount"]
+        assert len(parsed.transactions) == 1
+
+        unmapped_xlsx = _make_xlsx(["When", "What", "How Much"], ["2026-02-01", "Rent", "-1200"])
+        with patch.object(
+            import_service, "_xlsx_extract_rows", wraps=import_service._xlsx_extract_rows
+        ) as spy:
+            parsed_soft = import_service.parse_import_file(unmapped_xlsx, "custom.xlsx")
+            assert spy.call_count == 1
+        assert parsed_soft.detected_format == "xlsx"
+        assert parsed_soft.transactions == []
+        assert parsed_soft.csv_columns == ["When", "What", "How Much"]
+        assert parsed_soft.parse_error is not None
+
+        with pytest.raises(ValueError, match="Legacy \\.xls"):
+            import_service.parse_import_file(
+                b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\x00" * 64,
+                "legacy.xls",
+            )
+
+    def test_parse_csv_date_with_trailing_non_time_text_falls_back_to_first_token(self):
+        """Dates with trailing weekday or timezone labels still parse via first-token fallback."""
+        csv_content = (
+            "date,description,amount\n"
+            "2024-01-16 Tue,Weekday suffix,-10.00\n"
+            "2024-01-16 09:12:40 CET,Timezone suffix,-20.00\n"
+            "2024-01-17 09:15:00 UTC,UTC suffix,-30.00\n"
+            '"Dec 05, 2026",Month name,-40.00\n'
+        )
+        transactions, failed = parse_csv(csv_content.encode("utf-8"))
+        assert failed == []
+        assert [t.date for t in transactions] == [
+            date(2024, 1, 16),
+            date(2024, 1, 16),
+            date(2024, 1, 17),
+            date(2026, 12, 5),
+        ]
+
+    def test_parse_xlsx_and_csv_excel_error_cell_reported_as_invalid_amount(self):
+        """Excel error cells like #DIV/0! are reported as invalid_amount, never 0.00 debit."""
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr(
+                "xl/worksheets/sheet1.xml",
+                '<?xml version="1.0" encoding="UTF-8"?>'
+                '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+                "<sheetData>"
+                '<row r="1">'
+                '<c r="A1" t="inlineStr"><is><t>Date</t></is></c>'
+                '<c r="B1" t="inlineStr"><is><t>Description</t></is></c>'
+                '<c r="C1" t="inlineStr"><is><t>Amount</t></is></c>'
+                "</row>"
+                '<row r="2">'
+                '<c r="A2" t="inlineStr"><is><t>2026-02-01</t></is></c>'
+                '<c r="B2" t="inlineStr"><is><t>Div zero</t></is></c>'
+                '<c r="C2" t="e"><v>#DIV/0!</v></c>'
+                "</row>"
+                '<row r="3">'
+                '<c r="A3" t="inlineStr"><is><t>2026-02-02</t></is></c>'
+                '<c r="B3" t="inlineStr"><is><t>Bad formula</t></is></c>'
+                '<c r="C3" t="e"><v>#VALUE!</v></c>'
+                "</row>"
+                '<row r="4">'
+                '<c r="A4" t="inlineStr"><is><t>2026-02-03</t></is></c>'
+                '<c r="B4" t="inlineStr"><is><t>Coffee</t></is></c>'
+                '<c r="C4"><v>-12.50</v></c>'
+                "</row>"
+                "</sheetData></worksheet>",
+            )
+        transactions, failed = parse_xlsx(buf.getvalue())
+        assert len(transactions) == 1
+        assert transactions[0].description == "Coffee"
+        assert transactions[0].amount == Decimal("12.50")
+        assert [(f.description, f.raw_value, f.error_reason) for f in failed] == [
+            ("Div zero", "#DIV/0!", "invalid_amount"),
+            ("Bad formula", "#VALUE!", "invalid_amount"),
+        ]
+
+        # Same guard applies when an Excel sheet with #DIV/0! was exported to CSV.
+        csv_txns, csv_failed = parse_csv(
+            b"date,description,amount\n2026-02-01,Div zero,#DIV/0!\n"
+        )
+        assert csv_txns == []
+        assert len(csv_failed) == 1
+        assert csv_failed[0].error_reason == "invalid_amount"
+        assert csv_failed[0].raw_value == "#DIV/0!"
 
     def test_parse_csv_auto_date_order_from_whole_file(self):
         """Auto mode reads every row month-first when one date can only be MM/DD."""
@@ -1966,6 +2484,125 @@ class TestParseCsvTypeColumn:
         assert transactions[1].type == "credit"
 
 
+class TestParseCsvTypeWords:
+    """Words other than credit/debit in the type column.
+
+    They give the direction only when no amount in the file is negative and the
+    amounts are not being negated. Otherwise the sign decides, as before.
+    """
+
+    @staticmethod
+    def _totals(rows, **options) -> tuple[Decimal, Decimal]:
+        """(income, spending) of a file with these (amount, type) rows."""
+        csv_content = "Data;Descrição;Valor;Tipo\n" + "".join(
+            f"05/11/2026;Linha {i};{amount};{kind}\n" for i, (amount, kind) in enumerate(rows)
+        )
+        transactions, failed_rows = parse_csv(csv_content.encode("utf-8"), **options)
+        assert failed_rows == []
+        assert len(transactions) == len(rows)
+        income = sum((t.amount for t in transactions if t.type == "credit"), Decimal("0"))
+        spending = sum((t.amount for t in transactions if t.type == "debit"), Decimal("0"))
+        return income, spending
+
+    @pytest.mark.parametrize("money_in,money_out", [
+        ("Crédito", "Débito"),
+        ("CREDITO", " debito "),
+        ("Crédit", "Débit"),
+        ("Receita", "Despesa"),
+        ("C", "D"),
+        ("CR", "DR"),
+        ("Entrada", "Saída"),
+        ("ENTRADA", "saida"),
+        ("Income", "Expense"),
+        ("ingreso", "Egreso"),
+        ("Receita", "Gasto"),
+    ])
+    def test_words_give_the_direction_of_unsigned_amounts(self, money_in, money_out):
+        # Salary 5000 in; rent 1500 and groceries 400 out: 1500 + 400 = 1900.
+        rows = [("5000,00", money_in), ("1500,00", money_out), ("400,00", money_out)]
+        assert self._totals(rows) == (Decimal("5000"), Decimal("1900"))
+
+    @pytest.mark.parametrize("credit_word,debit_word", [
+        ("Crédito", "Débito"), ("Crédit", "Débit"), ("C", "D"), ("Entrada", "Saída"), ("Income", "Expense"),
+    ])
+    def test_signed_file_keeps_the_sign(self, credit_word, debit_word):
+        # The words name the payment method here: 50 and 30 spent, 20 refunded.
+        rows = [("-50,00", credit_word), ("-30,00", debit_word), ("20,00", debit_word)]
+        assert self._totals(rows) == (Decimal("20"), Decimal("80"))
+
+    @pytest.mark.parametrize("negative", ["-30,00", "(30,00)", "30,00 DR", "\u221230,00"])
+    def test_one_negative_amount_makes_the_file_signed(self, negative):
+        # The negative row comes last, so the whole column is read first.
+        assert self._totals([("50,00", "Débito"), (negative, "Crédito")]) == (Decimal("50"), Decimal("30"))
+
+    def test_zero_amount_does_not_make_the_file_signed(self):
+        assert self._totals([("0,00", "Crédito"), ("30,00", "Débito")]) == (Decimal("0"), Decimal("30"))
+
+    def test_placeholder_amount_does_not_make_the_file_signed(self):
+        csv_content = (
+            "Data;Descrição;Valor;Tipo\n"
+            "05/11/2026;Aluguel;1500,00;Débito\n"
+            "06/11/2026;Saldo;-;\n"
+        )
+        transactions, failed_rows = parse_csv(csv_content.encode("utf-8"))
+        assert [t.type for t in transactions] == ["debit"]
+        assert [f.error_reason for f in failed_rows] == ["invalid_amount"]
+
+    def test_unknown_words_and_phrases_fall_back_to_the_sign(self):
+        # "Débito automático" and "Pagamento" name how money moved, not which way.
+        unknown = ["Compra no débito", "Cartão de crédito", "Pix", "Débitos", "CD", "", "Débito automático", "Pagamento"]
+        assert self._totals([("10,00", word) for word in unknown]) == (Decimal("80"), Decimal("0"))
+        # A known word beside them is still read.
+        assert self._totals([("10,00", "Pix"), ("7,00", "Débito")]) == (Decimal("10"), Decimal("7"))
+
+    def test_negating_the_amounts_ignores_the_words(self):
+        rows = [("50,00", "Crédito"), ("30,00", "Débito")]
+        assert self._totals(rows, flip_amount=True) == (Decimal("0"), Decimal("80"))
+        signed = [("50,00", "Crédito"), ("-30,00", "Débito")]
+        assert self._totals(signed, flip_amount=True) == (Decimal("30"), Decimal("50"))
+
+    @pytest.mark.parametrize("flip_amount", [False, True])
+    def test_english_words_always_win(self, flip_amount):
+        rows = [("-50,00", "Credit"), ("30,00", "DEBIT"), ("10,00", "debit")]
+        assert self._totals(rows, flip_amount=flip_amount) == (Decimal("50"), Decimal("40"))
+
+    def test_xlsx_type_column_gives_the_direction_of_unsigned_amounts(self):
+        cells = [["Data", "Descrição", "Valor", "Tipo"], ["05/11/2026", "Salario", "5000", "Entrada"],
+                 ["06/11/2026", "Aluguel", "1500", "Saída"], ["07/11/2026", "Mercado", "400", "Expense"]]
+        strings = [text for row in cells for text in row]
+        rows_xml = "".join(
+            f'<row r="{r + 1}">'
+            + "".join(f'<c r="{"ABCD"[c]}{r + 1}" t="s"><v>{r * 4 + c}</v></c>' for c in range(4))
+            + "</row>"
+            for r in range(len(cells))
+        )
+        sheet_xml = (
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+            f"<sheetData>{rows_xml}</sheetData></worksheet>"
+        )
+        transactions, failed_rows = parse_xlsx(_build_test_xlsx(sheet_xml, shared_strings=strings))
+        assert failed_rows == []
+        assert [(t.description, t.type, t.amount) for t in transactions] == [
+            ("Salario", "credit", Decimal("5000")),
+            ("Aluguel", "debit", Decimal("1500")),
+            ("Mercado", "debit", Decimal("400")),
+        ]
+
+    def test_inflow_and_outflow_columns_ignore_the_words(self):
+        csv_content = (
+            "Data;Descrição;Entrou;Saiu;Tipo\n"
+            "05/11/2026;Estorno;20,00;;Débito\n"
+            "06/11/2026;Mercado;;50,00;Crédito\n"
+        )
+        transactions, _ = parse_csv(
+            csv_content.encode("utf-8"), inflow_column="Entrou", outflow_column="Saiu"
+        )
+        assert [(t.type, t.amount) for t in transactions] == [
+            ("credit", Decimal("20.00")), ("debit", Decimal("50.00")),
+        ]
+
+
 # ═══════════════════════════════════════════════════════════════════════════
 # CSV CATEGORY COLUMN TESTS
 # ═══════════════════════════════════════════════════════════════════════════
@@ -2799,6 +3436,42 @@ class TestCsvDuplicateDetectionToggle:
         assert skipped == 0
 
     @pytest.mark.asyncio
+    async def test_xlsx_detect_duplicates_false_allows_duplicates(
+        self, session: AsyncSession, test_user: User, test_workspace, test_account: Account,
+    ):
+        from app.schemas.transaction import TransactionImport
+
+        txn = TransactionImport(
+            description="XLSX DUP TOGGLE",
+            amount=Decimal("42.00"),
+            date=date(2026, 3, 10),
+            type="debit",
+        )
+
+        await import_transactions(
+            session,
+            test_workspace.id,
+            test_user.id,
+            test_account.id,
+            [txn],
+            "import",
+            detected_format="xlsx",
+            detect_duplicates=False,
+        )
+        imported, skipped, _, _ = await import_transactions(
+            session,
+            test_workspace.id,
+            test_user.id,
+            test_account.id,
+            [txn],
+            "import",
+            detected_format="xlsx",
+            detect_duplicates=False,
+        )
+        assert imported == 1
+        assert skipped == 0
+
+    @pytest.mark.asyncio
     async def test_non_csv_ignores_toggle_and_still_dedups(
         self, session: AsyncSession, test_user: User, test_workspace, test_account: Account,
     ):
@@ -3487,6 +4160,527 @@ async def test_import_suggestions_evaluate_status_as_posted(
     assert preview[0].suggested_category_name == (
         category.name if rule_status == "posted" else None
     )
+
+
+@pytest.mark.asyncio
+async def test_import_suggestions_seed_csv_category_for_category_conditions(
+    session: AsyncSession, test_user, test_workspace,
+):
+    from app.models.category import Category
+    from app.models.category_group import CategoryGroup
+    from app.models.rule import Rule
+    from app.schemas.transaction import TransactionImport
+    from app.services.import_service import enrich_with_category_suggestions
+
+    housing = CategoryGroup(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Housing", icon="home", color="#336699",
+    )
+    session.add(housing)
+    await session.flush()
+
+    rent = Category(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        group_id=housing.id, name="Rent", icon="home", color="#336699",
+    )
+    misc = Category(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Misc", icon="tag", color="#666666",
+    )
+    override_cat = Category(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Special Housing", icon="star", color="#009966",
+    )
+    session.add_all([rent, misc, override_cat])
+    await session.flush()
+
+    session.add_all([
+        Rule(
+            user_id=test_user.id, workspace_id=test_workspace.id,
+            name="Fallback non-rent to Misc",
+            conditions_op="and",
+            conditions=[{"field": "category_id", "op": "not_equals", "value": str(rent.id)}],
+            actions=[{"op": "set_category", "value": str(misc.id)}],
+            priority=0,
+            is_active=True,
+        ),
+        Rule(
+            user_id=test_user.id, workspace_id=test_workspace.id,
+            name="Override housing landlord",
+            conditions_op="and",
+            conditions=[
+                {"field": "category_group_id", "op": "equals", "value": str(housing.id)},
+                {"field": "description", "op": "contains", "value": "LANDLORD"},
+            ],
+            actions=[{"op": "set_category", "value": str(override_cat.id)}],
+            priority=1,
+            is_active=True,
+        ),
+    ])
+    await session.commit()
+
+    transactions = [
+        TransactionImport(
+            description="APARTMENT FEE", amount=Decimal("1500.00"),
+            date=date(2025, 4, 15), type="debit", category_name="Rent",
+        ),
+        TransactionImport(
+            description="LANDLORD PAYMENT", amount=Decimal("1500.00"),
+            date=date(2025, 4, 16), type="debit", category_name="Rent",
+        ),
+        TransactionImport(
+            description="CORNER STORE", amount=Decimal("25.00"),
+            date=date(2025, 4, 17), type="debit", category_name=None,
+        ),
+    ]
+
+    preview = await enrich_with_category_suggestions(session, test_workspace.id, transactions)
+
+    # Row labeled Rent skips the `category_id not_equals Rent` rule and keeps Rent.
+    assert preview[0].suggested_category_id == rent.id
+    assert preview[0].suggested_category_name == "Rent"
+    # Row labeled Rent matches `category_group_id equals Housing` and a set_category rule still wins.
+    assert preview[1].suggested_category_id == override_cat.id
+    assert preview[1].suggested_category_name == "Special Housing"
+    # Uncategorized row still matches `category_id not_equals Rent` and gets Misc.
+    assert preview[2].suggested_category_id == misc.id
+    assert preview[2].suggested_category_name == "Misc"
+
+
+@pytest.mark.asyncio
+async def test_import_transactions_seed_csv_category_for_category_conditions(
+    session: AsyncSession, test_user, test_workspace, test_account,
+):
+    """Confirming a CSV import without a user-selected category_id must seed
+    rules with the file's category, matching preview: category conditions see
+    the CSV category, a matching set_category rule still overrides it, no-match
+    rows keep the CSV category, and explicit user choices or force_uncategorized
+    are preserved."""
+    from sqlalchemy import select
+
+    from app.models.category import Category
+    from app.models.category_group import CategoryGroup
+    from app.models.rule import Rule
+    from app.models.transaction import Transaction
+    from app.schemas.transaction import TransactionImport
+
+    housing = CategoryGroup(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Housing", icon="home", color="#336699",
+    )
+    session.add(housing)
+    await session.flush()
+
+    rent = Category(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        group_id=housing.id, name="Rent", icon="home", color="#336699",
+    )
+    misc = Category(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Misc", icon="tag", color="#666666",
+    )
+    override_cat = Category(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Special Housing", icon="star", color="#009966",
+    )
+    manual_cat = Category(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Manual Pick", icon="check", color="#996600",
+    )
+    session.add_all([rent, misc, override_cat, manual_cat])
+    await session.flush()
+
+    session.add_all([
+        Rule(
+            user_id=test_user.id, workspace_id=test_workspace.id,
+            name="Fallback non-rent to Misc",
+            conditions_op="and",
+            conditions=[{"field": "category_id", "op": "not_equals", "value": str(rent.id)}],
+            actions=[{"op": "set_category", "value": str(misc.id)}],
+            priority=0,
+            is_active=True,
+        ),
+        Rule(
+            user_id=test_user.id, workspace_id=test_workspace.id,
+            name="Override housing landlord",
+            conditions_op="and",
+            conditions=[
+                {"field": "category_group_id", "op": "equals", "value": str(housing.id)},
+                {"field": "description", "op": "contains", "value": "LANDLORD"},
+            ],
+            actions=[{"op": "set_category", "value": str(override_cat.id)}],
+            priority=1,
+            is_active=True,
+        ),
+    ])
+    await session.commit()
+
+    # Frontend sends category_name without suggested_category_id, and sets
+    # category_id only when the user explicitly picked a category.
+    rows = [
+        TransactionImport(
+            description="APARTMENT FEE", amount=Decimal("1500.00"),
+            date=date(2025, 4, 15), type="debit", category_name="Rent",
+        ),
+        TransactionImport(
+            description="LANDLORD PAYMENT", amount=Decimal("1500.00"),
+            date=date(2025, 4, 16), type="debit", category_name="Rent",
+        ),
+        TransactionImport(
+            description="CORNER STORE", amount=Decimal("25.00"),
+            date=date(2025, 4, 17), type="debit", category_name=None,
+        ),
+        TransactionImport(
+            description="LANDLORD MANUAL", amount=Decimal("1500.00"),
+            date=date(2025, 4, 18), type="debit", category_name="Rent",
+            category_id=manual_cat.id,
+        ),
+        TransactionImport(
+            description="APARTMENT UNCAT", amount=Decimal("1500.00"),
+            date=date(2025, 4, 19), type="debit", category_name="Rent",
+            force_uncategorized=True,
+        ),
+    ]
+
+    imported, skipped, _, import_id = await import_transactions(
+        session, test_workspace.id, test_user.id, test_account.id, rows,
+        "csv", detected_format="csv",
+    )
+
+    assert (imported, skipped) == (5, 0)
+    stored = {
+        tx.description: tx.category_id
+        for tx in (
+            await session.scalars(
+                select(Transaction).where(Transaction.import_id == import_id)
+            )
+        ).all()
+    }
+    assert stored["APARTMENT FEE"] == rent.id
+    assert stored["LANDLORD PAYMENT"] == override_cat.id
+    assert stored["CORNER STORE"] == misc.id
+    assert stored["LANDLORD MANUAL"] == manual_cat.id
+    assert stored["APARTMENT UNCAT"] is None
+
+
+@pytest.mark.asyncio
+async def test_import_csv_seed_keeps_recurring_split_ahead_of_csv_fallback(
+    session: AsyncSession, test_user, test_workspace, test_account,
+):
+    """A CSV row matching a split recurring bill must keep the bill's split
+    ahead of the CSV category fallback when no rule assigns a category, while a
+    matching `set_category` rule (even setting the same category as the CSV)
+    still wins over the split."""
+    from sqlalchemy import select
+
+    from app.models.category import Category
+    from app.models.recurring_transaction import RecurringTransaction
+    from app.models.recurring_transaction_category_line import (
+        RecurringTransactionCategoryLine,
+    )
+    from app.models.rule import Rule
+    from app.models.transaction import Transaction
+    from app.models.transaction_category_line import TransactionCategoryLine
+    from app.schemas.transaction import TransactionImport
+
+    rent = Category(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Rent", icon="home", color="#336699",
+    )
+    utilities = Category(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Utilities", icon="zap", color="#cc8800",
+    )
+    misc = Category(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Misc", icon="tag", color="#666666",
+    )
+    session.add_all([rent, utilities, misc])
+    await session.flush()
+
+    day = date(2025, 5, 1)
+    split_bill = RecurringTransaction(
+        user_id=test_user.id, workspace_id=test_workspace.id,
+        account_id=test_account.id,
+        description="APARTMENT BUNDLE", amount=Decimal("1000.00"),
+        currency=test_account.currency, type="debit",
+        frequency="monthly", start_date=day, next_occurrence=day,
+        has_category_lines=True,
+    )
+    split_bill_rule = RecurringTransaction(
+        user_id=test_user.id, workspace_id=test_workspace.id,
+        account_id=test_account.id,
+        description="LOCKED RENT BILL", amount=Decimal("900.00"),
+        currency=test_account.currency, type="debit",
+        frequency="monthly", start_date=day, next_occurrence=day,
+        has_category_lines=True,
+    )
+    session.add_all([split_bill, split_bill_rule])
+    await session.flush()
+
+    session.add_all([
+        RecurringTransactionCategoryLine(
+            workspace_id=test_workspace.id, recurring_transaction_id=split_bill.id,
+            category_id=rent.id, amount=Decimal("800.00"),
+            share_type="percent", share_pct=Decimal("80.00"), position=0,
+        ),
+        RecurringTransactionCategoryLine(
+            workspace_id=test_workspace.id, recurring_transaction_id=split_bill.id,
+            category_id=utilities.id, amount=Decimal("200.00"),
+            share_type="percent", share_pct=Decimal("20.00"), position=1,
+        ),
+        RecurringTransactionCategoryLine(
+            workspace_id=test_workspace.id, recurring_transaction_id=split_bill_rule.id,
+            category_id=rent.id, amount=Decimal("700.00"),
+            share_type="percent", share_pct=Decimal("77.78"), position=0,
+        ),
+        RecurringTransactionCategoryLine(
+            workspace_id=test_workspace.id, recurring_transaction_id=split_bill_rule.id,
+            category_id=utilities.id, amount=Decimal("200.00"),
+            share_type="percent", share_pct=Decimal("22.22"), position=1,
+        ),
+        # Non-rent fallback rule must NOT fire on either Rent-labeled row.
+        Rule(
+            user_id=test_user.id, workspace_id=test_workspace.id,
+            name="Fallback non-rent",
+            conditions_op="and",
+            conditions=[{"field": "category_id", "op": "not_equals", "value": str(rent.id)}],
+            actions=[{"op": "set_category", "value": str(misc.id)}],
+            priority=0,
+            is_active=True,
+        ),
+        # Note-only rule matching the seeded CSV category must still run without
+        # blocking the recurring split.
+        Rule(
+            user_id=test_user.id, workspace_id=test_workspace.id,
+            name="Tag rent rows",
+            conditions_op="and",
+            conditions=[{"field": "category_id", "op": "equals", "value": str(rent.id)}],
+            actions=[{"op": "append_notes", "value": "#rent-csv"}],
+            priority=1,
+            is_active=True,
+        ),
+        # Explicit set_category rule (even to the same Rent category) must win
+        # over the recurring split.
+        Rule(
+            user_id=test_user.id, workspace_id=test_workspace.id,
+            name="Force rent on locked bill",
+            conditions_op="and",
+            conditions=[{"field": "description", "op": "contains", "value": "LOCKED RENT"}],
+            actions=[{"op": "set_category", "value": str(rent.id)}],
+            priority=2,
+            is_active=True,
+        ),
+    ])
+    await session.commit()
+
+    imported, skipped, _, import_id = await import_transactions(
+        session,
+        test_workspace.id,
+        test_user.id,
+        test_account.id,
+        [
+            TransactionImport(
+                description="APARTMENT BUNDLE", amount=Decimal("1000.00"),
+                date=day, type="debit", category_name="Rent",
+            ),
+            TransactionImport(
+                description="LOCKED RENT BILL", amount=Decimal("900.00"),
+                date=day, type="debit", category_name="Rent",
+            ),
+        ],
+        "csv",
+        detected_format="csv",
+    )
+    assert (imported, skipped) == (2, 0)
+
+    by_desc = {
+        tx.description: tx
+        for tx in (
+            await session.scalars(
+                select(Transaction).where(Transaction.import_id == import_id)
+            )
+        ).all()
+    }
+    bundle_tx = by_desc["APARTMENT BUNDLE"]
+    assert bundle_tx.recurring_transaction_id == split_bill.id
+    assert bundle_tx.has_category_lines is True
+    assert bundle_tx.category_id is None
+    assert bundle_tx.notes == "#rent-csv"
+    bundle_lines = (
+        await session.scalars(
+            select(TransactionCategoryLine)
+            .where(TransactionCategoryLine.transaction_id == bundle_tx.id)
+            .order_by(TransactionCategoryLine.position)
+        )
+    ).all()
+    assert [(line.category_id, line.amount) for line in bundle_lines] == [
+        (rent.id, Decimal("800.00")),
+        (utilities.id, Decimal("200.00")),
+    ]
+
+    locked_tx = by_desc["LOCKED RENT BILL"]
+    assert locked_tx.recurring_transaction_id == split_bill_rule.id
+    assert locked_tx.has_category_lines is False
+    assert locked_tx.category_id == rent.id
+    assert locked_tx.notes == "#rent-csv"
+
+
+@pytest.mark.asyncio
+async def test_import_csv_split_row_evaluates_category_and_group_conditions(
+    session: AsyncSession, test_user, test_workspace, test_account,
+):
+    """Importing a CSV row that carries its own split (`category_lines`) must
+    expose those split category IDs to both `preview_rules_for_transaction`
+    (placeholder matching) and `apply_rules_to_transaction` (new rows), while
+    still preventing `set_category` rules from replacing the split."""
+    from sqlalchemy import select
+
+    from app.models.category import Category
+    from app.models.category_group import CategoryGroup
+    from app.models.recurring_transaction import RecurringTransaction
+    from app.models.rule import Rule
+    from app.models.transaction import Transaction
+    from app.models.transaction_category_line import TransactionCategoryLine
+    from app.schemas.transaction import ImportCategoryLine, TransactionImport
+
+    housing = CategoryGroup(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Housing", icon="home", color="#336699",
+    )
+    session.add(housing)
+    await session.flush()
+
+    rent = Category(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        group_id=housing.id, name="Rent", icon="home", color="#336699",
+    )
+    utilities = Category(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Utilities", icon="zap", color="#cc8800",
+    )
+    misc = Category(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Misc", icon="tag", color="#666666",
+    )
+    session.add_all([rent, utilities, misc])
+    await session.flush()
+
+    day = date(2025, 6, 1)
+    recurring = RecurringTransaction(
+        user_id=test_user.id, workspace_id=test_workspace.id,
+        account_id=test_account.id,
+        description="MONTHLY HOUSING", amount=Decimal("1000.00"),
+        currency=test_account.currency, type="debit",
+        frequency="monthly", start_date=day, next_occurrence=day,
+    )
+    session.add(recurring)
+    await session.flush()
+    placeholder = Transaction(
+        user_id=test_user.id, workspace_id=test_workspace.id,
+        account_id=test_account.id,
+        recurring_transaction_id=recurring.id,
+        description="MONTHLY HOUSING", amount=Decimal("1000.00"),
+        currency=test_account.currency, date=day, type="debit",
+        source="recurring", status="pending",
+    )
+    session.add(placeholder)
+
+    session.add_all([
+        Rule(
+            user_id=test_user.id, workspace_id=test_workspace.id,
+            name="Ignore non-rent rows",
+            conditions_op="and",
+            conditions=[{"field": "category_id", "op": "not_equals", "value": str(rent.id)}],
+            actions=[{"op": "ignore"}],
+            priority=0,
+            is_active=True,
+        ),
+        Rule(
+            user_id=test_user.id, workspace_id=test_workspace.id,
+            name="Tag rent rows",
+            conditions_op="and",
+            conditions=[{"field": "category_id", "op": "equals", "value": str(rent.id)}],
+            actions=[{"op": "append_notes", "value": "#rent"}],
+            priority=1,
+            is_active=True,
+        ),
+        Rule(
+            user_id=test_user.id, workspace_id=test_workspace.id,
+            name="Tag housing group and attempt recategorize",
+            conditions_op="and",
+            conditions=[
+                {"field": "category_group_id", "op": "equals", "value": str(housing.id)}
+            ],
+            actions=[
+                {"op": "append_notes", "value": "#housing"},
+                {"op": "set_category", "value": str(misc.id)},
+            ],
+            priority=2,
+            is_active=True,
+        ),
+    ])
+    await session.commit()
+
+    export_split_lines = [
+        ImportCategoryLine(category_name="Rent", amount=Decimal("850.00")),
+        ImportCategoryLine(category_name="Utilities", amount=Decimal("200.00")),
+    ]
+    placeholder_split_lines = [
+        ImportCategoryLine(category_name="Rent", amount=Decimal("800.00")),
+        ImportCategoryLine(category_name="Utilities", amount=Decimal("200.00")),
+    ]
+    imported, skipped, _, import_id = await import_transactions(
+        session,
+        test_workspace.id,
+        test_user.id,
+        test_account.id,
+        [
+            TransactionImport(
+                description="SPLIT EXPORT ROW", amount=Decimal("1050.00"),
+                date=date(2025, 6, 10), type="debit", category_lines=export_split_lines,
+            ),
+            TransactionImport(
+                description="MONTHLY HOUSING", amount=Decimal("1000.00"),
+                external_id="csv-housing-june",
+                date=day, type="debit", category_lines=placeholder_split_lines,
+            ),
+        ],
+        "csv",
+        detected_format="csv",
+    )
+    assert (imported, skipped) == (2, 0)
+
+    rows = {
+        tx.description: tx
+        for tx in (
+            await session.scalars(
+                select(Transaction).where(Transaction.import_id == import_id)
+            )
+        ).all()
+    }
+    assert rows["MONTHLY HOUSING"].id == placeholder.id
+    expected_rent = {
+        "SPLIT EXPORT ROW": Decimal("850.00"),
+        "MONTHLY HOUSING": Decimal("800.00"),
+    }
+    for desc, rent_amount in expected_rent.items():
+        tx = rows[desc]
+        assert tx.is_ignored is False
+        assert tx.has_category_lines is True
+        assert tx.category_id is None
+        assert tx.notes is not None and "#rent" in tx.notes and "#housing" in tx.notes
+        lines = (
+            await session.scalars(
+                select(TransactionCategoryLine)
+                .where(TransactionCategoryLine.transaction_id == tx.id)
+                .order_by(TransactionCategoryLine.position)
+            )
+        ).all()
+        assert [(line.category_id, line.amount) for line in lines] == [
+            (rent.id, rent_amount),
+            (utilities.id, Decimal("200.00")),
+        ]
 
 
 @pytest.mark.asyncio
