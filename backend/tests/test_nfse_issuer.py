@@ -439,6 +439,15 @@ async def test_a_cancellation_out_of_time_is_refused_and_the_note_stands(
     assert (await issuer.consult(account, reference)).status is DocumentStatus.ISSUED
 
 
+async def test_a_note_the_city_is_looking_into_still_stands(issuer, account, simulator):
+    reference = await issued(issuer, account)
+    body = json.dumps({"erro": {"codigo": "E0840", "descricao": "Outro evento."}}).encode()
+    simulator.fail("POST", "/eventos$", Fault(status=400, body=body))
+    with pytest.raises(Refused) as raised:
+        await issuer.cancel(account, CancelRequest(reference, REASON))
+    assert raised.value.refusals[0].code == "E0840"
+
+
 @pytest.mark.parametrize("kind", ["101101", "105102", "105104", "305101"])
 async def test_a_note_ended_somewhere_else_is_cancelled_here(issuer, account, simulator, kind):
     reference = await issued(issuer, account)
@@ -496,9 +505,13 @@ async def test_the_pdf_goes_with_the_xml(issuer, account):
 async def test_the_pdf_of_a_note_that_ended_says_so(issuer, account, simulator, kind, word):
     reference = await issued(issuer, account)
     simulator.end(reference.external_id, kind)
-    xml, pdf = await issuer.files(account, reference)
+    xml, pdf, event = await issuer.files(account, reference)
     assert xml.content == simulator.notes[reference.external_id]
     assert word in PdfReader(io.BytesIO(pdf.content)).pages[0].extract_text()
+    assert (event.format, event.filename) == (
+        FileFormat.CANCELLATION, f"{reference.external_id}-cancelamento.xml"
+    )
+    assert b"<evento " in event.content
 
 
 async def test_another_note_in_the_answer_is_not_taken_for_ours(issuer, account, simulator):

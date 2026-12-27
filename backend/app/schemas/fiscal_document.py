@@ -113,6 +113,14 @@ class IssueDocumentRequest(PreviewRequest):
     environment: Environment
 
 
+class CancelDocumentRequest(BaseModel):
+    #: Goes to the issuer, and stays on the document's record.
+    reason: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)
+    ]
+    reason_code: Annotated[str, StringConstraints(max_length=20)] | None = None
+
+
 class MissingFieldRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -187,6 +195,13 @@ class FiscalDocumentRead(BaseModel):
     requested_at: datetime
     issued_at: datetime | None
     cancelled_at: datetime | None
+    #: Whether its issuer cancels documents.
+    can_cancel: bool
+    #: Set while it is `issued`: a cancellation is on its way.
+    cancel_requested_at: datetime | None
+    cancel_reason: str | None
+    #: Why the last cancellation asked for didn't go through.
+    cancel_refusals: list[RefusalRead]
 
 
 class FiscalDocumentPage(BaseModel):

@@ -5,6 +5,7 @@ same sanitised filenames — and adds the two things an invoice needs that
 a transaction does not: the role a file plays, and which file *is* the
 document.
 """
+import logging
 import uuid
 from datetime import date as _date
 from typing import Optional
@@ -19,6 +20,8 @@ from app.models.invoice import Invoice
 from app.models.invoice_attachment import ATTACHMENT_KINDS, InvoiceAttachment
 from app.providers import get_storage_provider
 from app.services.attachment_service import _validate_file, sanitize_filename, served_content_type
+
+logger = logging.getLogger(__name__)
 
 
 async def _invoice_in_workspace(
@@ -292,6 +295,24 @@ async def delete(
     await storage.delete(attachment.storage_key)
     await session.delete(attachment)
     await session.commit()
+
+
+async def replace_content(
+    session: AsyncSession, attachment: InvoiceAttachment, data: bytes
+) -> InvoiceAttachment:
+    """Put newer bytes behind the same file. The old ones go last."""
+    storage = get_storage_provider()
+    old = attachment.storage_key
+    folder = old.rpartition("/")[0]
+    key = f"{folder}/{uuid.uuid4().hex[:8]}_{attachment.filename}"
+    stored = await storage.upload(key, data, served_content_type(attachment.filename))
+    attachment.storage_key, attachment.size = stored.storage_key, stored.size
+    await session.commit()
+    try:
+        await storage.delete(old)
+    except Exception:
+        logger.warning("The old bytes of attachment %s stayed in storage", attachment.id)
+    return attachment
 
 
 async def cleanup_files(session: AsyncSession, invoice_id: uuid.UUID) -> None:

@@ -33,6 +33,7 @@ from app.fiscal_documents.registry import issuers_for
 from app.models.fiscal_document import FiscalDocument
 from app.models.invoice_attachment import InvoiceAttachment
 from app.schemas.fiscal_document import (
+    CancelDocumentRequest,
     CheckRead,
     CheckRequest,
     CredentialRead,
@@ -56,7 +57,7 @@ from app.schemas.fiscal_document import (
 from app.services import fiscal_document_service as service
 from app.services import fiscal_issue_service, fiscal_listing_service, invoice_service
 from app.services.fiscal_document_service import InvalidConfig
-from app.services.fiscal_issue_service import CannotIssue, Identity
+from app.services.fiscal_issue_service import CannotCancel, CannotDo, CannotIssue, Identity
 from app.services.fiscal_listing_service import CannotArchive, Filters
 from app.services.module_service import ModuleId
 
@@ -93,7 +94,7 @@ def _bad_credential(error: InvalidCredential) -> HTTPException:
     )
 
 
-def _cannot(error: CannotIssue) -> HTTPException:
+def _cannot(error: CannotDo) -> HTTPException:
     return HTTPException(
         status.HTTP_409_CONFLICT, {"code": error.code, "message": str(error)}
     )
@@ -302,6 +303,10 @@ def _shown(document: FiscalDocument, files: list[InvoiceAttachment]) -> FiscalDo
         requested_at=document.requested_at,
         issued_at=document.issued_at,
         cancelled_at=document.cancelled_at,
+        can_cancel=fiscal_issue_service.can_cancel(document),
+        cancel_requested_at=document.cancel_requested_at,
+        cancel_reason=document.cancel_reason,
+        cancel_refusals=[RefusalRead(**refusal) for refusal in document.cancel_refusals],
     )
 
 
@@ -503,3 +508,27 @@ async def refresh_document(
     document = await _document(session, ctx, document_id)
     fresh = await fiscal_issue_service.resolve(session, document.id, asked=True)
     return (await _read(session, [fresh or document]))[0]
+
+
+@router.post("/{document_id}/cancel", response_model=FiscalDocumentRead)
+async def cancel_document(
+    document_id: uuid.UUID,
+    body: CancelDocumentRequest,
+    ctx: WorkspaceContext = Depends(write_ctx),
+    session: AsyncSession = Depends(get_async_session),
+):
+    """Ask the issuer to cancel an issued document. Its invoice stays as it is.
+
+    A 200 means it was asked for, not that it was cancelled: `status` says so,
+    and `cancel_refusals` why not.
+    """
+    document = await _document(session, ctx, document_id)
+    try:
+        document = await fiscal_issue_service.cancel(
+            session, ctx.workspace.id, document.id, body.reason, body.reason_code
+        )
+    except CannotCancel as exc:
+        raise _cannot(exc) from None
+    except InvalidCredential as exc:
+        raise _bad_credential(exc) from None
+    return (await _read(session, [document]))[0]

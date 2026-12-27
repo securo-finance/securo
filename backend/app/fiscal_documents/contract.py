@@ -228,6 +228,12 @@ class FileFormat(StrEnum):
     XML = "xml"
     #: Its printable form.
     PDF = "pdf"
+    #: What ended it: the event or receipt of its cancellation, as received.
+    CANCELLATION = "cancellation"
+
+    @property
+    def extension(self) -> str:
+        return "xml" if self is FileFormat.CANCELLATION else self.value
 
 
 @dataclass(frozen=True)
@@ -395,11 +401,19 @@ class FiscalIssuer(ABC):
         """Where a document stands. Has to work with no `external_id`."""
 
     async def cancel(self, account: Account, request: CancelRequest) -> DocumentState:
-        """Cancel it. Cancelling a cancelled document answers `CANCELLED`."""
+        """Cancel it. Cancelling a cancelled document answers `CANCELLED`.
+
+        So it is sent again after a lost answer. `PROCESSING`, here and in
+        `consult`, when the answer comes later. `Refused` leaves it standing.
+        """
         raise NotSupported(f"{self.spec.key} does not cancel documents")
 
     @abstractmethod
     async def files(
         self, account: Account, reference: DocumentReference
     ) -> tuple[IssuedFile, ...]:
-        """The issued document: its `XML`, its `PDF` or both."""
+        """The issued document: its `XML`, its `PDF` or both.
+
+        Of a cancelled one, the same `XML`, a `PDF` that says so, and the
+        `CANCELLATION` if there is one.
+        """

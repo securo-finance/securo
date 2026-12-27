@@ -26,8 +26,11 @@ REPLACEMENT = "105102"
 #: Every event that ends a note: asked for by the company, by replacing it, by
 #: the city granting it and by the city on its own.
 ENDINGS = (CANCELLATION, REPLACEMENT, "105104", "305101")
-#: The note already has the event, or another that ends it.
-ALREADY_CANCELLED = frozenset({"E0802", "E0840"})
+#: The note already has this event.
+SAME_EVENT = "E0802"
+#: It has another one that doesn't go with this: it was ended some other way, or
+#: it still stands and the city has a request about it to answer (FAQ, 9.4).
+OTHER_EVENT = "E0840"
 
 #: An error in the note, a service not provided, something else.
 _REASON_CODES = ("1", "2", "9")

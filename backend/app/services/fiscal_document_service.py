@@ -21,6 +21,7 @@ from app.fiscal_documents.contract import (
     CredentialInfo,
     Environment,
     FieldKind,
+    FileFormat,
     FiscalIssuer,
     InvalidCredential,
     IssuedFile,
@@ -284,24 +285,40 @@ async def account_for(
 async def file_documents(
     session: AsyncSession, document: FiscalDocument, files: Iterable[IssuedFile]
 ) -> list[InvoiceAttachment]:
-    """Put what the issuer handed over in the invoice's folder. Safe to repeat."""
+    """Put what the issuer handed over in the invoice's folder. Safe to repeat.
+
+    Once a document is cancelled, the printable form filed when it stood gives
+    way to the one that says so.
+    """
     if document.invoice_id is None:
         return []
-    return [
-        await invoice_attachment_service.upload(
-            session,
-            document.workspace_id,
-            None,
-            document.invoice_id,
-            file.filename,
-            file.content,
-            kind="fiscal",
-            source=document.issuer,
-            external_id=f"{document.request_id}:{file.format.value}",
-            document_number=document.document_number,
-            issued_at=document.issued_at.date() if document.issued_at else None,
-            is_primary=False,
-            within_limit=False,
+    filed = []
+    for file in files:
+        external_id = f"{document.request_id}:{file.format.value}"
+        if document.status == "cancelled" and file.format is FileFormat.PDF:
+            before = await invoice_attachment_service.find_by_external_id(
+                session, document.workspace_id, document.issuer, external_id
+            )
+            if before is not None:
+                filed.append(
+                    await invoice_attachment_service.replace_content(session, before, file.content)
+                )
+                continue
+        filed.append(
+            await invoice_attachment_service.upload(
+                session,
+                document.workspace_id,
+                None,
+                document.invoice_id,
+                file.filename,
+                file.content,
+                kind="fiscal",
+                source=document.issuer,
+                external_id=external_id,
+                document_number=document.document_number,
+                issued_at=document.issued_at.date() if document.issued_at else None,
+                is_primary=False,
+                within_limit=False,
+            )
         )
-        for file in files
-    ]
+    return filed

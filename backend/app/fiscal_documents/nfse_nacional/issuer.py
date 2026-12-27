@@ -61,10 +61,11 @@ from app.fiscal_documents.nfse_nacional.dps import (
     missing_data,
 )
 from app.fiscal_documents.nfse_nacional.events import (
-    ALREADY_CANCELLED,
     CANCELLATION,
     ENDINGS,
+    OTHER_EVENT,
     REPLACEMENT,
+    SAME_EVENT,
     cancellation,
 )
 from app.fiscal_documents.nfse_nacional.schemas import check_schema, parser
@@ -159,6 +160,15 @@ class _Note:
                 PUBLIC_PAGE + self.key if environment is Environment.PRODUCTION else None
             ),
         )
+
+
+@dataclass(frozen=True)
+class _Ending:
+    """The event that ended a note, as received."""
+
+    kind: str
+    at: datetime
+    content: bytes
 
 
 def _parsed(document: bytes) -> etree._Element:
@@ -317,14 +327,17 @@ class NfseNacional(FiscalIssuer):
             )
             signed = sign(event, certificate)
             check_schema(signed, "pedRegEvento")
+            refusal: Refused | None = None
             try:
                 await client.send(
                     f"/nfse/{key}/eventos", {"pedidoRegistroEventoXmlGZipB64": pack(signed)}
                 )
             except Refused as refused:
-                if not ALREADY_CANCELLED & {each.code for each in refused.refusals}:
+                codes = {each.code for each in refused.refusals}
+                if not codes & {SAME_EVENT, OTHER_EVENT}:
                     raise
-            # The event is in. What the note is now comes from Sefin as well.
+                refusal = refused if SAME_EVENT not in codes else None
+            # Some event is in. What the note is now comes from Sefin as well.
             try:
                 state = await self._standing(
                     client, await self._read(client, key), account.environment
@@ -332,6 +345,8 @@ class NfseNacional(FiscalIssuer):
             except (Unavailable, Refused, InvalidCredential) as error:
                 raise UnknownOutcome("The cancellation wasn't confirmed.") from error
         if state.status is not DocumentStatus.CANCELLED:
+            if refusal is not None:
+                raise refusal
             raise UnknownOutcome("The cancellation wasn't confirmed.")
         return state
 
@@ -345,13 +360,18 @@ class NfseNacional(FiscalIssuer):
             except NotFound:
                 raise Refused((Refusal("404", "This NFS-e doesn't exist."),)) from None
         try:
-            pdf = render(note.content, _WATERMARKS[ended[0]] if ended else None)
+            pdf = render(note.content, _WATERMARKS[ended.kind] if ended else None)
         except ValueError as error:
             raise Unavailable("The note can't be read.") from error
-        return (
+        files = (
             IssuedFile(FileFormat.XML, f"{note.key}.xml", "application/xml", note.content),
             IssuedFile(FileFormat.PDF, f"{note.key}.pdf", "application/pdf", pdf),
         )
+        if ended is None:
+            return files
+        name = f"{note.key}-cancelamento.xml"
+        event = IssuedFile(FileFormat.CANCELLATION, name, "application/xml", ended.content)
+        return (*files, event)
 
     async def check(
         self, account: Account, tax_ids: Mapping[str, str]
@@ -473,14 +493,15 @@ class NfseNacional(FiscalIssuer):
         ended = await self._ending(client, note)
         if ended is None:
             return state
-        return replace(state, status=DocumentStatus.CANCELLED, cancelled_at=ended[1])
+        return replace(state, status=DocumentStatus.CANCELLED, cancelled_at=ended.at)
 
-    async def _ending(self, client: Client, note: _Note) -> tuple[str, datetime] | None:
-        """The kind of event that ended the note, and when. None if none did."""
+    async def _ending(self, client: Client, note: _Note) -> _Ending | None:
+        """The event that ended the note. None if none did."""
         for kind in ENDINGS:
             try:
                 answer = await client.find(f"/nfse/{note.key}/eventos/{kind}/1")
-                return kind, _event_time(unpack(answer.get("eventoXmlGZipB64")), note.key)
+                content = unpack(answer.get("eventoXmlGZipB64"))
+                return _Ending(kind, _event_time(content, note.key), content)
             except NotFound:
                 continue
             except Refused:

@@ -13,13 +13,14 @@ from sqlalchemy import delete, select, update
 from app.core.access_token_scopes import required_scope
 from app.core.config import get_settings
 from app.fiscal_documents import registry
+from app.fiscal_documents.contract import FileFormat, IssuedFile
 from app.models.fiscal_document import FiscalDocument, FiscalIssuerSettings
 from app.models.invoice import Invoice
 from app.models.invoice_attachment import InvoiceAttachment
 from app.models.workspace import Workspace, WorkspaceMember
 from app.providers import get_storage_provider
 from app.services import fiscal_listing_service as listing
-from app.services import invoice_attachment_service
+from app.services import fiscal_document_service, invoice_attachment_service
 from tests.fiscal_fakes import InstantIssuer
 
 URL = "/api/fiscal-documents"
@@ -307,6 +308,22 @@ async def test_the_archive_has_what_the_list_shows(client, auth_headers, session
 
     _, only = await archive(client, auth_headers, **period, q="ana")
     assert len(only.namelist()) == 2
+
+
+async def test_the_archive_has_what_cancelled_it(client, auth_headers, session, add):
+    ended = await add("cancelled", customer_name="Ana", document_number="5", external_id="k5")
+    await fiscal_document_service.file_documents(
+        session,
+        ended,
+        [
+            IssuedFile(FileFormat.XML, "k5.xml", "application/xml", b"<nfse/>"),
+            IssuedFile(FileFormat.CANCELLATION, "k5-c.xml", "application/xml", b"<event/>"),
+        ],
+    )
+    _, found = await archive(client, auth_headers)
+    assert sorted(found.namelist()) == [
+        "CANCELLATION/2026-12-01 - 5 - Ana.xml", "XML/2026-12-01 - 5 - Ana.xml",
+    ]
 
 
 async def test_the_archive_says_when_a_file_is_not_there(client, auth_headers, session, add):

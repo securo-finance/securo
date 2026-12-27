@@ -1,11 +1,14 @@
 """One invoice, one fiscal document, whatever happens on the way (ADR 0103)."""
 from __future__ import annotations
 
+import io
 import uuid
+from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
 import pytest
+from pypdf import PdfReader
 from sqlalchemy import delete, select, update
 
 from app.core.access_token_scopes import required_scope
@@ -13,6 +16,7 @@ from app.core.config import get_settings
 from app.fiscal_documents import registry
 from app.fiscal_documents.contract import (
     Account,
+    CancelRequest,
     ConfigField,
     DocumentReference,
     DocumentState,
@@ -39,9 +43,10 @@ from app.models.invoice_attachment import InvoiceAttachment
 from app.models.payee import Payee, PayeeTaxId
 from app.models.product import Product
 from app.models.workspace import WorkspaceTaxId
+from app.providers import get_storage_provider
 from app.services import fiscal_document_service, invoice_service
 from app.services import fiscal_issue_service as service
-from app.services.fiscal_issue_service import CannotIssue, Identity
+from app.services.fiscal_issue_service import CannotCancel, CannotIssue, Identity
 from app.services.invoice_service import InvoiceError
 from app.tasks import fiscal_document_tasks
 from tests.conftest import TestSessionLocal
@@ -81,6 +86,8 @@ class ScriptedIssuer(InstantIssuer):
         self.issue_script: list = []
         self.consult_script: list = []
         self.files_script: list = []
+        self.cancelled: list[CancelRequest] = []
+        self.cancel_script: list = []
 
     def validate(self, account, request):
         missing = super().validate(account, request)
@@ -112,6 +119,14 @@ class ScriptedIssuer(InstantIssuer):
                 raise answer
             return answer
         return await super().consult(account, reference)
+
+    async def cancel(self, account, request):
+        self.cancelled.append(request)
+        error, done = self.cancel_script.pop(0) if self.cancel_script else (None, True)
+        state = await super().cancel(account, request) if done else None
+        if error:
+            raise error
+        return state
 
     async def files(self, account, reference):
         if self.files_script:
@@ -631,6 +646,179 @@ async def test_a_queue_is_followed_to_its_end(session, business, invoice):
         registry.unregister_issuer(queued.spec.key)
 
 
+# --- Cancelling ------------------------------------------------------------------------
+
+
+WHY = "The service was not provided"
+
+
+async def cancel(session, document) -> FiscalDocument:
+    return await service.cancel(session, document.workspace_id, document.id, WHY, "2")
+
+
+async def file_names(session) -> list[str]:
+    return sorted((await session.scalars(select(InvoiceAttachment.filename))).all())
+
+
+async def test_a_document_is_cancelled_and_its_event_kept(session, business, invoice, issuer):
+    document = await cancel(session, await issue(session, business, invoice))
+    assert document.status == "cancelled" and document.cancelled_at
+    assert (document.cancel_reason, document.cancel_reason_code) == (WHY, "2")
+    assert document.next_check_at is None
+    [asked] = issuer.cancelled
+    assert (asked.reason, asked.reason_code) == (WHY, "2")
+    assert asked.reference.external_id == document.external_id
+    key = document.external_id
+    assert await file_names(session) == [f"{key}-cancelled.xml", f"{key}.xml"]
+
+
+async def test_another_is_issued_after_and_both_stay(session, business, invoice, issuer):
+    first = await cancel(session, await issue(session, business, invoice))
+    second = await issue(session, business, invoice)
+    assert (first.number, second.number) == (1, 2)
+    assert [row.status for row in await rows(session)] == ["cancelled", "issued"]
+
+
+async def test_a_refused_cancellation_leaves_it_standing(session, business, invoice, issuer):
+    issuer.cancel_script = [(NO, False)]
+    document = await cancel(session, await issue(session, business, invoice))
+    assert document.status == "issued" and document.cancel_requested_at is None
+    assert document.cancel_refusals == [{"code": "E1", "message": "The city says no"}]
+    assert document.next_check_at is None
+    again = await cancel(session, document)
+    assert again.status == "cancelled" and again.cancel_refusals == []
+
+
+@pytest.mark.parametrize("arrived", [True, False], ids=["arrived", "never arrived"])
+async def test_a_cancellation_whose_answer_was_lost(session, business, invoice, issuer, arrived):
+    issuer.cancel_script = [(UnknownOutcome("timeout"), arrived)]
+    document = await cancel(session, await issue(session, business, invoice))
+    assert document.status == "issued" and document.cancel_requested_at
+    assert document.next_check_at is not None
+    with pytest.raises(CannotCancel) as raised:
+        await cancel(session, document)
+    assert raised.value.code == "already_requested"
+    await session.rollback()
+    await make_due(session, document)
+    found = await resolve(session, document.id)
+    assert found.status == "cancelled" and found.next_check_at is None
+    assert len(issuer.cancelled) == (1 if arrived else 2)
+    assert len(await file_names(session)) == 2
+
+
+async def test_a_cancellation_is_saved_before_it_goes_out(session, business, invoice, issuer):
+    issued = await issue(session, business, invoice)
+    issuer.cancel_script = [(KeyboardInterrupt(), True)]
+    with pytest.raises(KeyboardInterrupt):
+        await cancel(session, issued)
+    await session.rollback()
+    [document] = await rows(session)
+    assert document.cancel_requested_at and document.cancel_reason == WHY
+    await make_due(session, document)
+    assert (await resolve(session, document.id)).status == "cancelled"
+
+
+async def test_looking_while_it_is_being_cancelled_sends_nothing(
+    session, business, invoice, issuer
+):
+    issued = await issue(session, business, invoice)
+    issuer.cancel_script = [(KeyboardInterrupt(), False)]
+    with pytest.raises(KeyboardInterrupt):
+        await cancel(session, issued)
+    await session.rollback()
+    [document] = await rows(session)
+    found = await resolve(session, document.id, asked=True)
+    assert found.status == "issued" and found.cancel_requested_at
+    assert len(issuer.cancelled) == 1
+
+
+async def test_after_a_day_a_cancellation_goes_back_to_the_person(
+    session, business, invoice, issuer
+):
+    issuer.cancel_script = [(Unavailable("down"), False)]
+    document = await cancel(session, await issue(session, business, invoice))
+    assert document.cancel_requested_at is not None
+    document.cancel_requested_at -= service.GIVE_UP + timedelta(minutes=1)
+    await make_due(session, document)
+    found = await resolve(session, document.id)
+    assert found.status == "issued" and found.cancel_requested_at is None
+    assert found.cancel_refusals[0]["code"] == "unavailable"
+    assert len(issuer.cancelled) == 1
+
+
+async def test_a_cancellation_nobody_can_ask_about_is_not_given_up_on(
+    session, business, invoice, issuer
+):
+    issuer.cancel_script = [(UnknownOutcome("lost"), True)]
+    document = await cancel(session, await issue(session, business, invoice))
+    assert document.cancel_requested_at is not None
+    document.cancel_requested_at -= timedelta(days=30)
+    issuer.consult_script = [Unavailable("down")]
+    await make_due(session, document)
+    waiting = await resolve(session, document.id)
+    assert waiting.cancel_requested_at and waiting.next_check_at
+    await make_due(session, waiting)
+    assert (await resolve(session, document.id)).status == "cancelled"
+
+
+async def test_a_cancellation_that_takes_its_time(session, business, invoice, issuer):
+    issued = await issue(session, business, invoice)
+    issuer.cancel_script = [(None, False)]
+    # No answer at all counts as one still to come.
+    document = await cancel(session, issued)
+    issuer.consult_script = [DocumentState(DocumentStatus.PROCESSING)]
+    await make_due(session, document)
+    document = await resolve(session, document.id)
+    assert document.status == "issued" and document.cancel_requested_at
+    assert len(issuer.cancelled) == 1
+
+
+async def test_the_files_of_a_cancelled_one_come_later(session, business, invoice, issuer):
+    issued = await issue(session, business, invoice)
+    issuer.files_script = [Unavailable("down")]
+    document = await cancel(session, issued)
+    assert document.status == "cancelled" and document.next_check_at is not None
+    assert len(await file_names(session)) == 1
+    await make_due(session, document)
+    found = await resolve(session, document.id)
+    assert found.next_check_at is None and len(await file_names(session)) == 2
+
+
+async def test_only_what_was_issued_is_cancelled(session, business, invoice, issuer):
+    issuer.issue_script = [(NO, False)]
+    refused = await issue(session, business, invoice)
+    with pytest.raises(CannotCancel) as raised:
+        await cancel(session, refused)
+    assert raised.value.code == "not_issued"
+    assert issuer.cancelled == []
+
+
+async def test_an_issuer_that_does_not_cancel(session, business, invoice, issuer, monkeypatch):
+    document = await issue(session, business, invoice)
+    assert service.can_cancel(document)
+    monkeypatch.setattr(issuer, "spec", replace(issuer.spec, can_cancel=False))
+    assert not service.can_cancel(document)
+    with pytest.raises(CannotCancel) as raised:
+        await cancel(session, document)
+    assert raised.value.code == "not_supported"
+    document.issuer = "gone"
+    assert not service.can_cancel(document)
+
+
+async def test_a_bad_certificate_cancels_nothing(session, business, invoice, issuer, monkeypatch):
+    document = await issue(session, business, invoice)
+
+    def expired(sealed, tax_ids):
+        raise InvalidCredential("Expired", reason="expired")
+
+    monkeypatch.setattr(issuer, "check_credentials", expired)
+    with pytest.raises(InvalidCredential):
+        await cancel(session, document)
+    await session.rollback()
+    [row] = await rows(session)
+    assert row.cancel_requested_at is None and issuer.cancelled == []
+
+
 # --- The invoice around it ----------------------------------------------------------------
 
 
@@ -957,6 +1145,23 @@ async def test_the_api_says_it_was_already_asked_for(client, auth_headers, invoi
     assert (again.status_code, again.json()["detail"]["code"]) == (409, "already_requested")
 
 
+async def test_cancelling_through_the_api(client, auth_headers, invoice, issuer):
+    made = (await client.post(URL, headers=auth_headers, json=body_for(invoice))).json()
+    assert made["can_cancel"] and made["cancel_requested_at"] is None
+    url = f"{URL}/{made['id']}/cancel"
+    blank = await client.post(url, headers=auth_headers, json={"reason": "  "})
+    assert blank.status_code == 422
+    issuer.cancel_script = [(NO, False)]
+    refused = await client.post(url, headers=auth_headers, json={"reason": WHY})
+    assert (refused.status_code, refused.json()["status"]) == (200, "issued")
+    assert refused.json()["cancel_refusals"] == [{"code": "E1", "message": "The city says no"}]
+    done = (await client.post(url, headers=auth_headers, json={"reason": f" {WHY} "})).json()
+    assert (done["status"], done["cancel_reason"]) == ("cancelled", WHY)
+    assert {file["format"] for file in done["files"]} == {"xml", "cancellation"}
+    again = await client.post(url, headers=auth_headers, json={"reason": WHY})
+    assert (again.status_code, again.json()["detail"]["code"]) == (409, "not_issued")
+
+
 async def test_a_viewer_sees_and_does_not_issue(
     client, auth_headers, viewer_auth_headers, invoice, issuer
 ):
@@ -968,6 +1173,7 @@ async def test_a_viewer_sees_and_does_not_issue(
         (URL, body_for(invoice)),
         (f"{URL}/preview", {"invoice_id": str(invoice.id)}),
         (f"{one}/refresh", None),
+        (f"{one}/cancel", {"reason": WHY}),
     ):
         response = await client.post(url, headers=viewer_auth_headers, json=body)
         assert response.status_code == 403
@@ -993,6 +1199,8 @@ async def test_another_workspace_knows_nothing_of_it(
     assert (await client.get(URL, headers=headers)).json() == {"items": [], "total": 0}
     assert (await client.get(one, headers=headers)).status_code == 404
     assert (await client.post(f"{one}/refresh", headers=headers)).status_code == 404
+    gone = await client.post(f"{one}/cancel", headers=headers, json={"reason": WHY})
+    assert gone.status_code == 404 and issuer.cancelled == []
     for url, body in (
         (URL, body_for(invoice)),
         (f"{URL}/preview", {"invoice_id": str(invoice.id)}),
@@ -1008,8 +1216,9 @@ async def test_another_workspace_knows_nothing_of_it(
         ("POST", f"{URL}/preview"),
         ("GET", f"{URL}/{uuid.UUID(int=1)}"),
         ("POST", f"{URL}/{uuid.UUID(int=1)}/refresh"),
+        ("POST", f"{URL}/{uuid.UUID(int=1)}/cancel"),
     ],
-    ids=["list", "issue", "preview", "read", "refresh"],
+    ids=["list", "issue", "preview", "read", "refresh", "cancel"],
 )
 def test_no_access_token_reaches_them(method, path):
     assert required_scope(method, path) is None
@@ -1048,6 +1257,30 @@ async def test_a_note_from_an_invoice(session, brazilian, invoice, simulator):
     names = {f"{document.external_id}.{kind}" for kind in ("xml", "pdf")}
     assert {file.filename for file in files} == names
     assert list(simulator.notes) == [document.external_id]
+
+
+async def test_a_cancelled_note_is_marked_in_its_pdf(session, brazilian, invoice, simulator):
+    document = await issue(session, brazilian, invoice, Environment.TEST, customer=ADDRESS)
+
+    async def pdf() -> tuple[uuid.UUID, str]:
+        file = await session.scalar(
+            select(InvoiceAttachment)
+            .where(InvoiceAttachment.filename.endswith(".pdf"))
+            .execution_options(populate_existing=True)
+        )
+        content = await get_storage_provider().download(file.storage_key)
+        assert file.size == len(content)
+        return file.id, PdfReader(io.BytesIO(content)).pages[0].extract_text()
+
+    standing, text = await pdf()
+    assert "CANCELADA" not in text
+    done = await cancel(session, document)
+    assert done.status == "cancelled", done.cancel_refusals
+    marked, text = await pdf()
+    assert marked == standing and "CANCELADA" in text
+    key = document.external_id
+    names = [f"{key}-cancelamento.xml", f"{key}.pdf", f"{key}.xml"]
+    assert await file_names(session) == names
 
 
 async def test_a_note_whose_answer_was_lost(session, brazilian, invoice, simulator):

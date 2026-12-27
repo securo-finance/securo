@@ -84,7 +84,13 @@ class _FakeIssuer(FiscalIssuer):
         self, account: Account, reference: DocumentReference
     ) -> tuple[IssuedFile, ...]:
         filename = f"{reference.external_id}.xml"
-        return (IssuedFile(FileFormat.XML, filename, "application/xml", b"<document/>"),)
+        xml = IssuedFile(FileFormat.XML, filename, "application/xml", b"<document/>")
+        state = self.documents.get((reference.series, reference.number))
+        if state is None or state.status is not DocumentStatus.CANCELLED:
+            return (xml,)
+        filename = f"{reference.external_id}-cancelled.xml"
+        event = IssuedFile(FileFormat.CANCELLATION, filename, "application/xml", b"<event/>")
+        return (xml, event)
 
 
 class InstantIssuer(_FakeIssuer):

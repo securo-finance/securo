@@ -119,6 +119,10 @@ def upgrade() -> None:
         _moment("sent_at", nullable=True),
         _moment("next_check_at", nullable=True),
         _moment("issued_at", nullable=True),
+        _moment("cancel_requested_at", nullable=True),
+        sa.Column("cancel_reason", sa.Text(), nullable=True),
+        sa.Column("cancel_reason_code", sa.String(20), nullable=True),
+        sa.Column("cancel_refusals", sa.JSON(), nullable=False),
         _moment("cancelled_at", nullable=True),
         sa.UniqueConstraint(
             "workspace_id",

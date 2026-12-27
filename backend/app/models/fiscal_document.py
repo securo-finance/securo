@@ -225,4 +225,13 @@ class FiscalDocument(Base):
         DateTime(timezone=True), nullable=True
     )
     issued_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    #: While it is still `issued`, a cancellation is on its way. Null again when
+    #: the issuer turns it down, and why is in `cancel_refusals`.
+    cancel_requested_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    cancel_reason: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    cancel_reason_code: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
+    cancel_refusals: Mapped[list[dict[str, str]]] = mapped_column(JSON, default=list)
     cancelled_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)

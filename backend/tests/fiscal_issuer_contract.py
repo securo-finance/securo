@@ -134,7 +134,7 @@ class IssuerContract:
         assert len({item.format for item in files}) == len(files)
         for item in files:
             assert item.content and item.content_type
-            assert item.filename.endswith(f".{item.format.value}")
+            assert item.filename.endswith(f".{item.format.extension}")
 
     async def test_cancelling_does_what_the_spec_says(
         self, issuer, account, request_, reference

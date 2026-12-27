@@ -1,4 +1,5 @@
-"""Issuing a fiscal document from an invoice, and finding out what became of it.
+"""Issuing a fiscal document from an invoice, cancelling it, and finding out what
+became of it.
 
 Imported only with FISCAL_DOCUMENTS_ENABLED on (ADR 0004). The order is what
 keeps one invoice from making two documents (ADR 0103):
@@ -27,6 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.fiscal.registry import TaxIdKind, normalise_and_validate
 from app.fiscal_documents.contract import (
     Account,
+    CancelRequest,
     DocumentData,
     DocumentReference,
     DocumentState,
@@ -39,6 +41,7 @@ from app.fiscal_documents.contract import (
     Item,
     MissingData,
     MissingField,
+    NotSupported,
     Party,
     Refused,
     Unavailable,
@@ -65,14 +68,24 @@ MAX_TAKEN_NUMBERS = 10
 
 UNSETTLED = ("pending", "processing", "unknown")
 OVER = ("refused", "cancelled")
+#: These have files.
+_FILED = ("issued", "cancelled")
 
 
-class CannotIssue(Exception):
-    """This invoice doesn't issue, now or ever. `code` is stable, for the API."""
+class CannotDo(Exception):
+    """What was asked for doesn't apply. `code` is stable, for the API."""
 
     def __init__(self, code: str, message: str):
         self.code = code
         super().__init__(message)
+
+
+class CannotIssue(CannotDo):
+    """This invoice doesn't issue, now or ever."""
+
+
+class CannotCancel(CannotDo):
+    """This document isn't one to cancel now."""
 
 
 @dataclass(frozen=True)
@@ -624,7 +637,8 @@ async def issue(
 
 def _next_check(document: FiscalDocument) -> datetime:
     """Soon at first, then every hour."""
-    waited = _now() - _utc(document.requested_at)
+    moments = (document.requested_at, document.cancel_requested_at, document.cancelled_at)
+    waited = _now() - max(_utc(moment) for moment in moments if moment is not None)
     return _now() + min(max(waited / 4, timedelta(minutes=1)), timedelta(hours=1))
 
 
@@ -661,8 +675,9 @@ def _settle(document: FiscalDocument, state: DocumentState) -> None:
     document.verification_url = state.verification_url or document.verification_url
     document.issued_at = state.issued_at or document.issued_at
     document.cancelled_at = state.cancelled_at or document.cancelled_at
-    # Processing: ask again. Issued: its files are still to come.
-    over = state.status is DocumentStatus.CANCELLED or filed
+    # Processing: ask again. Issued: its files are still to come. Cancelled: the
+    # ones that say so are.
+    over = filed and state.status is DocumentStatus.ISSUED
     document.next_check_at = None if over else _next_check(document)
 
 
@@ -716,7 +731,8 @@ async def _collect(
     session: AsyncSession, document: FiscalDocument, issuer: FiscalIssuer, account: Account
 ) -> FiscalDocument:
     """File what was issued with its invoice. What fails now is tried again later."""
-    if document.status != "issued" or document.next_check_at is None:
+    status = document.status
+    if status not in _FILED or document.next_check_at is None or _being_cancelled(document):
         return document
     document_id = document.id
     try:
@@ -733,10 +749,128 @@ async def _collect(
             logger.exception("Filing %s failed", document_id)
     row = await _locked(session, document_id)
     assert row is not None
-    if row.status == "issued":
+    if row.status == status and not _being_cancelled(row):
         row.next_check_at = None if done else _next_check(row)
     await session.commit()
     return row
+
+
+# --- Cancel --------------------------------------------------------------------------
+
+
+def _being_cancelled(document: FiscalDocument) -> bool:
+    return document.status == "issued" and document.cancel_requested_at is not None
+
+
+def can_cancel(document: FiscalDocument) -> bool:
+    """Whether its issuer cancels at all. Of a plugin that is gone, nothing does."""
+    try:
+        return get_issuer(document.issuer).spec.can_cancel
+    except LookupError:
+        return False
+
+
+async def cancel(
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    document_id: uuid.UUID,
+    reason: str,
+    reason_code: str | None = None,
+) -> FiscalDocument:
+    """Ask the issuer to cancel an issued document. The invoice stays as it is.
+
+    Saved before it goes out, as an issue is: `resolve` finishes it when the
+    answer is lost. Raises `LookupError`, `CannotCancel` or `InvalidCredential`,
+    and then nothing was saved or sent.
+    """
+    document = await _locked(session, document_id)
+    if document is None or document.workspace_id != workspace_id:
+        raise LookupError("Fiscal document not found")
+    if document.status != "issued":
+        raise CannotCancel("not_issued", "Only an issued document is cancelled")
+    if _being_cancelled(document):
+        raise CannotCancel("already_requested", "This document is already being cancelled")
+    if not can_cancel(document):
+        raise CannotCancel("not_supported", "This issuer doesn't cancel documents")
+    issuer = get_issuer(document.issuer)
+    account = await _account_of(session, document, issuer)
+    issuer.check_credentials(account.sealed, _from_payload(document.payload).issuer.tax_ids)
+
+    now = _now()
+    document.cancel_requested_at = now
+    document.cancel_reason, document.cancel_reason_code = reason, reason_code
+    document.cancel_refusals = []
+    document.next_check_at = now + LEASE
+    await session.commit()
+    return await _send_cancellation(session, document, issuer, account)
+
+
+def _still_stands(document: FiscalDocument, refusals: list[dict[str, str]]) -> None:
+    """The cancellation didn't go through. Its files may still be to come."""
+    document.cancel_requested_at = None
+    document.cancel_refusals = refusals
+    document.next_check_at = _next_check(document)
+
+
+async def _send_cancellation(
+    session: AsyncSession, document: FiscalDocument, issuer: FiscalIssuer, account: Account
+) -> FiscalDocument:
+    """Send what is saved and save the answer. Holds no lock meanwhile."""
+    seen = document.cancel_requested_at
+    assert seen is not None
+    request = CancelRequest(
+        _reference(document), document.cancel_reason or "", document.cancel_reason_code
+    )
+    state: DocumentState | None = None
+    error: Exception | None = None
+    try:
+        state = await issuer.cancel(account, request)
+    except Exception as exc:
+        error = exc
+
+    row = await _locked(session, document.id)
+    assert row is not None
+    document = row
+    asked = document.cancel_requested_at
+    if not _being_cancelled(document) or asked is None or _utc(asked) != _utc(seen):
+        # A check settled it while this answer was on its way.
+        await session.commit()
+        return document
+    if state is not None and state.status is DocumentStatus.CANCELLED:
+        _settle(document, state)
+    elif isinstance(error, (Refused, MissingData, InvalidCredential, NotSupported)):
+        _still_stands(document, _refused_by(error))
+    else:
+        if error is not None and not isinstance(error, IssuerError):
+            logger.error("Cancelling %s failed", document.id, exc_info=error)
+        document.next_check_at = _next_check(document)
+    await session.commit()
+    return await _collect(session, document, issuer, account)
+
+
+async def _go_on_cancelling(
+    session: AsyncSession,
+    document: FiscalDocument,
+    issuer: FiscalIssuer,
+    account: Account,
+    state: DocumentState,
+) -> FiscalDocument:
+    """It is due, and the issuer says it isn't cancelled. Holds the row's lock."""
+    assert document.cancel_requested_at is not None
+    if state.status is DocumentStatus.PROCESSING:
+        document.next_check_at = _next_check(document)
+        await session.commit()
+        return document
+    if _now() - _utc(document.cancel_requested_at) > GIVE_UP:
+        _still_stands(
+            document,
+            [{"code": Unavailable.code, "message": "It couldn't be cancelled. It still stands."}],
+        )
+        await session.commit()
+        return await _collect(session, document, issuer, account)
+    document.next_check_at = _now() + LEASE
+    await session.commit()
+    return await _send_cancellation(session, document, issuer, account)
 
 
 # --- Finding out ---------------------------------------------------------------------
@@ -789,7 +923,9 @@ async def resolve(
         return None
     due = document.next_check_at is not None and _utc(document.next_check_at) <= _now()
     being_sent = document.status == "pending" and document.sent_at is not None and not due
-    if document.status in OVER or being_sent or not (due or asked):
+    only_files = document.status == "cancelled"
+    over = document.status == "refused" or (only_files and not due)
+    if over or being_sent or not (due or asked):
         await session.commit()
         return document
     seen = document.sent_at
@@ -802,6 +938,8 @@ async def resolve(
         issuer = get_issuer(document.issuer)
         account = await _account_of(session, document, issuer)
         await session.commit()  # hold no connection while the issuer thinks
+        if only_files:
+            return await _collect(session, document, issuer, account)
         state = await issuer.consult(account, _reference(document))
     except Exception as exc:
         if isinstance(exc, IssuerError):
@@ -816,6 +954,11 @@ async def resolve(
 
     document = await _locked(session, document_id)
     assert document is not None
+    if _being_cancelled(document) and state.status is not DocumentStatus.CANCELLED:
+        if due:
+            return await _go_on_cancelling(session, document, issuer, account, state)
+        await session.commit()  # It may still be on its way.
+        return document
     if state.status is not DocumentStatus.NOT_FOUND:
         _settle(document, state)
         await session.commit()

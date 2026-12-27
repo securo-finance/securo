@@ -334,7 +334,8 @@ async def archive(session: AsyncSession, workspace: Workspace, filters: Filters)
                         missing += 1
                         continue
                     kind = file_format(file)
-                    path = f"{kind.upper()}/{names[document.id]}.{kind}"
+                    extension = file.filename.rpartition(".")[2].lower()
+                    path = f"{kind.upper()}/{names[document.id]}.{extension}"
                     await asyncio.to_thread(packed.writestr, path, content)
     except BaseException:
         held.close()
