@@ -1118,6 +1118,77 @@ async def test_calendar_keeps_forecast_principal_visible_when_payer_account_is_c
 
 
 @pytest.mark.asyncio
+async def test_readjustment_debit_is_excluded_from_pnl_while_debt_reaches_zero(
+    client: AsyncClient, auth_headers, monkeypatch: pytest.MonkeyPatch
+):
+    _freeze_today(monkeypatch, date(2026, 12, 27))
+    monkeypatch.setattr(
+        "app.services.transaction_calendar_service.app_today",
+        lambda: date(2026, 12, 27),
+    )
+
+    loan = await _loan(
+        client,
+        auth_headers,
+        name="Indexed SAC",
+        balance=250,
+        balance_date="2026-01-01",
+        currency="USD",
+        loan_original_amount=1200,
+        loan_interest_rate=0,
+        loan_rate_period="monthly",
+        loan_term_months=12,
+        loan_amortization="sac",
+        loan_first_payment_date="2026-01-10",
+        loan_readjustments=[{"date": "2026-02-01", "percent": 10}],
+        generate_past_payments=True,
+        create_past_payments_account=True,
+    )
+
+    # Loan debt reaches exact zero (250 - 100 + 15 - 110 - 55 = 0).
+    schedule = (
+        await client.get(f"/api/accounts/{loan['id']}/loan-schedule", headers=auth_headers)
+    ).json()
+    assert schedule["current_debt"] == 0.0
+    assert schedule["paid_off"] is True
+
+    # Loan summary reports 0 expenses (the +15 readjustment debit is excluded from P&L).
+    loan_summary = (
+        await client.get(
+            f"/api/accounts/{loan['id']}/summary",
+            headers=auth_headers,
+            params={"from": "2026-01-01", "to": "2026-12-27"},
+        )
+    ).json()
+    assert loan_summary["monthly_expenses"] == 0.0
+
+    # Payer summary reports exactly 265 (100 + 110 + 55), not 280.
+    all_accounts = (await client.get("/api/accounts", headers=auth_headers)).json()
+    payer = next(acc for acc in all_accounts if acc["type"] == "checking")
+    payer_summary = (
+        await client.get(
+            f"/api/accounts/{payer['id']}/summary",
+            headers=auth_headers,
+            params={"from": "2026-01-01", "to": "2026-12-27"},
+        )
+    ).json()
+    assert payer_summary["monthly_expenses"] == 265.0
+    assert payer["current_balance"] == 0.0
+
+    # February calendar expenses equal only the 110 installment, not 110 + 15 = 125.
+    feb_cal = await client.get(
+        "/api/transactions/calendar",
+        headers=auth_headers,
+        params={"month": "2026-02-01"},
+    )
+    assert feb_cal.status_code == 200, feb_cal.text
+    feb_expenses = sum(
+        day["expense"] for day in feb_cal.json()["days"] if day["in_month"]
+    )
+    assert feb_expenses == 110.0
+
+
+@pytest.mark.asyncio
 async def test_default_housing_skips_hidden_and_income_categories_and_long_payer_name_fits(
     client: AsyncClient,
     auth_headers,
