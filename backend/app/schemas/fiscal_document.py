@@ -8,6 +8,14 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from app.fiscal_documents.contract import Environment, FieldKind
+from app.schemas.product import FiscalDocumentType
+
+
+class MissingFieldRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    field: str
+    message: str
 
 
 class ConfigFieldRead(BaseModel):
@@ -29,6 +37,10 @@ class IssuerRead(BaseModel):
     name: str
     jurisdiction: str
     document_type: str
+    #: What people call that document.
+    document_name: str = Field(validation_alias="shown_document")
+    #: "service", "product" or both.
+    kinds: list[str]
     environments: list[Environment]
     config_fields: list[ConfigFieldRead]
     can_cancel: bool
@@ -51,6 +63,8 @@ class CredentialRead(BaseModel):
 class IssuerSetupRead(BaseModel):
     issuer: str
     is_active: bool
+    #: Whether each invoice asks for its document as it is issued.
+    automatic: bool
     environment: Environment
     config: dict[str, str | bool]
     credentials: list[CredentialRead]
@@ -61,6 +75,57 @@ class IssuerSetupRead(BaseModel):
 class IssuerSetupWrite(BaseModel):
     environment: Environment = Environment.TEST
     config: dict[str, str | bool] = {}
+
+
+class IssuingModeWrite(BaseModel):
+    automatic: bool
+    #: The one the person was shown.
+    environment: Environment
+    #: That real documents will be issued with nobody checking them.
+    confirmed: bool = False
+
+
+class FiscalSettingsRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    enabled: bool
+    #: What each generates when the product doesn't say. "none" is no document.
+    service_document: str
+    product_document: str
+
+
+class FiscalSettingsWrite(BaseModel):
+    enabled: bool
+    #: Left out, as it is.
+    service_document: FiscalDocumentType | None = None
+    product_document: FiscalDocumentType | None = None
+
+
+class AutomaticRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    status: Literal["queued", "blocked"]
+    environment: Environment
+    #: What stopped it, as issuing it by hand would say.
+    code: str | None
+    missing: list[MissingFieldRead]
+
+
+class InvoiceNeedWrite(BaseModel):
+    #: Null is as the lines say, "none" is no document.
+    document_type: FiscalDocumentType | None
+
+
+class InvoiceNeedRead(BaseModel):
+    #: What the person said for the whole invoice, if anything.
+    chosen: str | None
+    #: What it generates. Null for nothing, or when it is mixed.
+    document_type: str | None
+    #: Its lines go in different documents, so none is issued for the total.
+    mixed: bool
+    can_change: bool
+    #: One being issued by itself, or that couldn't be.
+    automatic: AutomaticRead | None
 
 
 class OptionRead(BaseModel):
@@ -119,13 +184,6 @@ class CancelDocumentRequest(BaseModel):
         str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)
     ]
     reason_code: Annotated[str, StringConstraints(max_length=20)] | None = None
-
-
-class MissingFieldRead(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    field: str
-    message: str
 
 
 class CheckRead(BaseModel):

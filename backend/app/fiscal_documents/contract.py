@@ -84,6 +84,10 @@ class IssuerSpec:
     #: Which document, in the jurisdiction's own words, lowercase.
     document_type: str
     environments: tuple[Environment, ...]
+    #: What people call the document. The issuer's name when left out.
+    document_name: str = ""
+    #: What it is for: "service", "product" (`PRODUCT_KINDS`) or both.
+    kinds: tuple[str, ...] = ("service", "product")
     config_fields: tuple[ConfigField, ...] = ()
     can_cancel: bool = False
     #: Whether `IssueRequest.replaces` is understood.
@@ -96,6 +100,10 @@ class IssuerSpec:
     #: The series Securo numbers its requests in. One that other software is
     #: unlikely to use for the same company, where that can happen.
     series: str = "1"
+
+    @property
+    def shown_document(self) -> str:
+        return self.document_name or self.name
 
     @property
     def first_environment(self) -> Environment:

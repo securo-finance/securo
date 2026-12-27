@@ -21,10 +21,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from app.models.fiscal_document import FiscalDocument
-from app.models.invoice import Invoice
+from app.models.invoice import Invoice, InvoiceSettings
 from app.models.invoice_attachment import InvoiceAttachment
 from app.models.workspace import Workspace
-from app.services import fiscal_document_service, invoice_attachment_service
+from app.services import (
+    fiscal_document_service,
+    fiscal_need_service,
+    invoice_attachment_service,
+    invoice_service,
+)
 from app.services.accountant_export_service import workspace_slug
 from app.services.fiscal_issue_service import OVER, UNSETTLED
 from app.services.search_service import SearchHit
@@ -78,6 +83,23 @@ async def active_environment(session: AsyncSession, workspace: Workspace) -> str
     """Where the workspace issues now. None when nothing is set up."""
     found = await fiscal_document_service.active_settings(session, workspace)
     return found[1].environment if found else None
+
+
+@dataclass(frozen=True)
+class Scope:
+    """What tells which invoices of a workspace still lack a document."""
+
+    environment: str
+    settings: InvoiceSettings
+
+
+async def scope(session: AsyncSession, workspace: Workspace) -> Scope | None:
+    """None while the workspace issues none."""
+    settings = await invoice_service.get_settings(session, workspace.id)
+    if not settings.fiscal_documents_enabled:
+        return None
+    environment = await active_environment(session, workspace)
+    return Scope(environment, settings) if environment else None
 
 
 async def environments(session: AsyncSession, workspace: Workspace) -> tuple[str, list[str]]:
@@ -213,7 +235,9 @@ async def list_documents(
 async def search_hits(
     session: AsyncSession, workspace: Workspace, query: str, limit: int
 ) -> list[dict[str, Any]]:
-    """What the search over everything shows of them."""
+    """What the search over everything shows of them. Nothing while they are off."""
+    if not (await invoice_service.get_settings(session, workspace.id)).fiscal_documents_enabled:
+        return []
     environment, _ = await environments(session, workspace)
     documents, _ = await list_documents(
         session, workspace.id, Filters(environment=environment, query=query), limit=limit
@@ -368,40 +392,43 @@ async def archive(session: AsyncSession, workspace: Workspace, filters: Filters)
 # --- For the invoices -----------------------------------------------------------------
 
 
-def lacks_document(environment: str) -> ColumnElement[bool]:
-    """An invoice that could have a document there and has none that stands."""
+def lacks_document(scope: Scope) -> ColumnElement[bool]:
+    """An invoice that needs a document there and has none that stands."""
     return and_(
-        _may_issue(),
+        _needs_one(scope),
         ~exists().where(
             FiscalDocument.invoice_id == Invoice.id,
-            FiscalDocument.environment == environment,
+            FiscalDocument.environment == scope.environment,
             FiscalDocument.status.not_in(OVER),
         ),
     )
 
 
-def _may_issue() -> ColumnElement[bool]:
-    """`fiscal_issue_service.check_invoice`, in SQL."""
+def _needs_one(scope: Scope) -> ColumnElement[bool]:
+    """`fiscal_issue_service.check_invoice`, in SQL, and what the invoice generates."""
     return and_(
         Invoice.direction == "receivable",
         Invoice.document_type == "invoice",
         Invoice.status.not_in(("draft", "void")),
+        fiscal_need_service.needs_document(scope.settings),
     )
 
 
 async def statuses_of(
-    session: AsyncSession, invoice_ids: Sequence[uuid.UUID], environment: str
+    session: AsyncSession, invoice_ids: Sequence[uuid.UUID], scope: Scope
 ) -> dict[uuid.UUID, str]:
-    """What each invoice's document came to, or `missing` where one could be."""
+    """What each invoice's document came to, or `missing` where one is needed."""
     if not invoice_ids:
         return {}
-    able = await session.scalars(select(Invoice.id).where(Invoice.id.in_(invoice_ids), _may_issue()))
-    found = {invoice_id: "missing" for invoice_id in able}
+    needing = await session.scalars(
+        select(Invoice.id).where(Invoice.id.in_(invoice_ids), _needs_one(scope))
+    )
+    found = {invoice_id: "missing" for invoice_id in needing}
     rows = await session.execute(
         select(FiscalDocument.invoice_id, FiscalDocument.status)
         .where(
             FiscalDocument.invoice_id.in_(invoice_ids),
-            FiscalDocument.environment == environment,
+            FiscalDocument.environment == scope.environment,
         )
         # The last one written wins: the one that stands, then the newest.
         .order_by(

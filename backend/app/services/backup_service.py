@@ -400,6 +400,7 @@ EXCLUDED_WORKSPACE_TABLES: dict[str, str] = {
     "category_suggestions": "what an agent answered for an uncategorized row; the categories it set are on the transactions",
     "plugin_connections": "plugin secrets",
     "fiscal_credentials": "what fiscal document issuers sign with; sent again after a restore",
+    "fiscal_automatic_requests": "fiscal documents about to be asked for; restored, they would be issued again",
     "agent_routines": "routines of the optional agents module, tied to its agents",
     "agent_routine_runs": "what routines of the optional agents module ran and reported",
     "agent_memories": "what agents of the optional agents module remember, tied to its agents",
@@ -1553,6 +1554,10 @@ def _prepare_model_data(
             rewritten = id_maps.groupings[(table_name, key)][str(value)]
         elif key == "connection_id" and "connection_id" in columns:
             rewritten = None
+        elif key == "automatic" and model is FiscalIssuerSettings:
+            # Real documents start being issued by themselves only when a
+            # person says so in this workspace.
+            rewritten = False
         elif key == "import_log_id" and model is RecurringTransaction:
             # The restored import log, which comes first in RESTORE_ORDER, or
             # the target workspace's own log when a configuration-only restore

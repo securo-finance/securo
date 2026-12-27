@@ -1,4 +1,4 @@
-"""fiscal documents: issuer settings, credentials, number series and documents
+"""fiscal documents: what each workspace, product and invoice asks for, and the documents
 
 Revision ID: 176
 Revises: 175
@@ -34,7 +34,25 @@ def _moment(name: str, nullable: bool = False) -> sa.Column:
     return sa.Column(name, sa.DateTime(timezone=True), nullable=nullable)
 
 
+#: Where the type of document each one generates is said.
+_WITH_A_TYPE = ("products", "invoice_lines", "invoices")
+
+
 def upgrade() -> None:
+    op.add_column(
+        "invoice_settings",
+        sa.Column(
+            "fiscal_documents_enabled",
+            sa.Boolean(),
+            nullable=False,
+            server_default=sa.text("false"),
+        ),
+    )
+    for name in ("fiscal_service_document", "fiscal_product_document"):
+        op.add_column("invoice_settings", sa.Column(name, sa.String(40), nullable=True))
+    for table in _WITH_A_TYPE:
+        op.add_column(table, sa.Column("fiscal_document_type", sa.String(40), nullable=True))
+
     op.create_table(
         "fiscal_issuer_settings",
         _id(),
@@ -44,6 +62,7 @@ def upgrade() -> None:
         sa.Column("environment", sa.String(12), nullable=False, server_default="test"),
         sa.Column("config", sa.JSON(), nullable=False),
         sa.Column("is_active", sa.Boolean(), nullable=False, server_default=sa.text("true")),
+        sa.Column("automatic", sa.Boolean(), nullable=False, server_default=sa.text("false")),
         _moment("created_at"),
         _moment("updated_at"),
         sa.UniqueConstraint("workspace_id", "issuer", name="uq_fiscal_issuer_settings_issuer"),
@@ -158,9 +177,51 @@ def upgrade() -> None:
         postgresql_where=sa.text("status NOT IN ('refused', 'cancelled')"),
     )
 
+    op.create_table(
+        "fiscal_automatic_requests",
+        _id(),
+        _workspace(),
+        sa.Column(
+            "invoice_id",
+            postgresql.UUID(as_uuid=True),
+            sa.ForeignKey("invoices.id", ondelete="CASCADE"),
+            nullable=False,
+        ),
+        sa.Column("environment", sa.String(12), nullable=False),
+        sa.Column("status", sa.String(12), nullable=False, server_default="queued"),
+        sa.Column("code", sa.String(40), nullable=True),
+        sa.Column("missing", sa.JSON(), nullable=False),
+        sa.Column("attempts", sa.Integer(), nullable=False, server_default="0"),
+        _moment("created_at"),
+        _moment("next_try_at"),
+        sa.UniqueConstraint("invoice_id", name="uq_fiscal_automatic_requests_invoice"),
+        sa.CheckConstraint(
+            "status IN ('queued', 'blocked')", name="ck_fiscal_automatic_requests_status"
+        ),
+        sa.CheckConstraint(_ENVIRONMENTS, name="ck_fiscal_automatic_requests_environment"),
+    )
+    op.create_index(
+        "ix_fiscal_automatic_requests_workspace_id", "fiscal_automatic_requests", ["workspace_id"]
+    )
+    op.create_index(
+        "ix_fiscal_automatic_requests_queued",
+        "fiscal_automatic_requests",
+        ["next_try_at"],
+        postgresql_where=sa.text("status = 'queued'"),
+    )
+
 
 def downgrade() -> None:
+    op.drop_table("fiscal_automatic_requests")
     op.drop_table("fiscal_documents")
     op.drop_table("fiscal_number_series")
     op.drop_table("fiscal_credentials")
     op.drop_table("fiscal_issuer_settings")
+    for table in _WITH_A_TYPE:
+        op.drop_column(table, "fiscal_document_type")
+    for name in (
+        "fiscal_product_document",
+        "fiscal_service_document",
+        "fiscal_documents_enabled",
+    ):
+        op.drop_column("invoice_settings", name)

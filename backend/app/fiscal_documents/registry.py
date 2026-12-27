@@ -9,6 +9,8 @@ from __future__ import annotations
 from importlib import import_module
 
 from app.fiscal_documents.contract import FiscalIssuer, IssuerSpec
+from app.models.product import PRODUCT_KINDS
+from app.services.fiscal_need_service import NONE
 
 #: Issuer key to (module, class).
 _BUILT_IN: dict[str, tuple[str, str]] = {
@@ -31,6 +33,10 @@ def _check(spec: IssuerSpec) -> None:
         raise ValueError(f"Document type {spec.document_type!r} must be lowercase")
     if not spec.environments:
         raise ValueError(f"Issuer {spec.key!r} has no environment")
+    if spec.document_type == NONE:
+        raise ValueError(f"{NONE!r} means no document")
+    if not spec.kinds or not set(spec.kinds) <= set(PRODUCT_KINDS):
+        raise ValueError(f"Issuer {spec.key!r} must be for one of {PRODUCT_KINDS}")
     keys = [item.key for item in spec.config_fields]
     if len(keys) != len(set(keys)):
         raise ValueError(f"Issuer {spec.key!r} repeats a config field")

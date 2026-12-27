@@ -93,16 +93,22 @@ async def _load(session: AsyncSession, invoice_id: uuid.UUID, workspace_id: uuid
     return invoice
 
 
-async def _fiscal_environment(
-    session: AsyncSession, ctx: WorkspaceContext, direction: str
-) -> Optional[str]:
-    """Where these invoices issue fiscal documents, or None while they don't."""
+async def _fiscal_scope(session: AsyncSession, ctx: WorkspaceContext, direction: str):
+    """How these invoices issue fiscal documents, or None while they don't."""
     if direction != "receivable" or not get_settings().fiscal_documents_enabled:
         return None
     # Imported only with the switch on (ADR 0004).
     from app.services import fiscal_listing_service
 
-    return await fiscal_listing_service.active_environment(session, ctx.workspace)
+    return await fiscal_listing_service.scope(session, ctx.workspace)
+
+
+async def start_fiscal_documents(session: AsyncSession, ctx: WorkspaceContext) -> None:
+    """Get going on what issuing an invoice just queued. Call it after the commit."""
+    if get_settings().fiscal_documents_enabled:
+        from app.services import fiscal_automatic_service
+
+        await fiscal_automatic_service.nudge(session, ctx.workspace.id)
 
 
 def _http(error: InvoiceError) -> HTTPException:
@@ -150,13 +156,13 @@ async def read_facets(
     state the list does, so a chip reading 3 opens a list of exactly 3.
     """
     found = await invoice_service.facets(session, ctx.workspace.id, year, direction)
-    if environment := await _fiscal_environment(session, ctx, direction):
+    if scope := await _fiscal_scope(session, ctx, direction):
         from app.services import fiscal_listing_service
 
         found["counts"]["no_document"] = await invoice_service.count_invoices(
             session,
             ctx.workspace.id,
-            fiscal_listing_service.lacks_document(environment),
+            fiscal_listing_service.lacks_document(scope),
             year=year,
             direction=direction,
         )
@@ -254,24 +260,24 @@ async def list_invoices(
     ctx: WorkspaceContext = Depends(read_ctx),
     session: AsyncSession = Depends(get_async_session),
 ):
-    environment = await _fiscal_environment(session, ctx, direction)
+    scope = await _fiscal_scope(session, ctx, direction)
     only = None
     if fiscal == "missing":
-        if environment is None:
+        if scope is None:
             return []
         from app.services import fiscal_listing_service
 
-        only = fiscal_listing_service.lacks_document(environment)
+        only = fiscal_listing_service.lacks_document(scope)
     invoices = await invoice_service.list_invoices(
         session, ctx.workspace.id, state=state, year=year, direction=direction,
         payee_id=payee_id, schedule_id=schedule_id, q=q, only=only, limit=limit, offset=offset,
     )
     rows = [_serialize(inv) for inv in invoices]
-    if environment:
+    if scope:
         from app.services import fiscal_listing_service
 
         statuses = await fiscal_listing_service.statuses_of(
-            session, [row.id for row in rows], environment
+            session, [row.id for row in rows], scope
         )
         for row in rows:
             row.fiscal_status = statuses.get(row.id)
@@ -331,6 +337,7 @@ async def create_invoice(
     )
     await session.commit()
     await _settle_from_money_already_there(session, invoice)
+    await start_fiscal_documents(session, ctx)
     return _serialize(await _load(session, invoice.id, ctx.workspace.id))
 
 
@@ -404,6 +411,7 @@ async def issue_invoice(
     await _settle_from_money_already_there(
         session, await _load(session, invoice_id, ctx.workspace.id)
     )
+    await start_fiscal_documents(session, ctx)
     return _serialize(await _load(session, invoice_id, ctx.workspace.id))
 
 

@@ -21,7 +21,7 @@ from app.models.workspace import Workspace, WorkspaceMember
 from app.providers import get_storage_provider
 from app.services import fiscal_listing_service as listing
 from app.services import fiscal_document_service, invoice_attachment_service
-from tests.fiscal_fakes import InstantIssuer
+from tests.fiscal_fakes import InstantIssuer, turn_on
 
 URL = "/api/fiscal-documents"
 KEY = "3550308" + "1" * 43
@@ -56,7 +56,7 @@ async def business(session, test_workspace, issuer):
             config={},
         )
     )
-    await session.commit()
+    await turn_on(session, test_workspace)
     return test_workspace
 
 

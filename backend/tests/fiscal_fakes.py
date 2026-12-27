@@ -28,6 +28,12 @@ from app.fiscal_documents.contract import (
     Refusal,
     Refused,
 )
+from app.services import fiscal_document_service
+
+
+async def turn_on(session, workspace, **defaults):
+    """What a person does first: say this workspace issues fiscal documents."""
+    return await fiscal_document_service.save_choices(session, workspace, enabled=True, **defaults)
 
 
 def make_document() -> DocumentData:
@@ -118,6 +124,20 @@ class InstantIssuer(_FakeIssuer):
             cancelled_at=datetime.now(timezone.utc),
         )
         return self.documents[slot]
+
+
+class GoodsIssuer(InstantIssuer):
+    """For what is sold as a product, so that one invoice may need two documents."""
+
+    spec = IssuerSpec(
+        key="fake-goods",
+        name="Goods",
+        jurisdiction="XX",
+        document_type="goods",
+        document_name="Goods note",
+        kinds=("product",),
+        environments=(Environment.TEST, Environment.PRODUCTION),
+    )
 
 
 class QueuedIssuer(_FakeIssuer):

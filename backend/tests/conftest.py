@@ -857,6 +857,14 @@ def recurring_detection_queue():
 
 
 @pytest.fixture(autouse=True)
+def fiscal_documents_queue():
+    """Issuing an invoice starts on its fiscal document after the commit (ADR
+    0103). Never on a real broker in tests; tests run the job themselves."""
+    with patch("app.tasks.fiscal_document_tasks.resolve_fiscal_documents.delay") as delay:
+        yield delay
+
+
+@pytest.fixture(autouse=True)
 def _reset_provider_registry():
     """Reset the provider registry so local env config doesn't leak into tests."""
     from app.providers import _PROVIDERS

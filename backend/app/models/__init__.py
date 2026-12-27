@@ -49,6 +49,7 @@ from app.models.reimbursement_allocation import ReimbursementAllocation
 from app.models.group_settlement import GroupSettlement
 from app.models.collection import Collection, collection_accounts, collection_asset_groups
 from app.models.fiscal_document import (
+    FiscalAutomaticRequest,
     FiscalCredential,
     FiscalDocument,
     FiscalIssuerSettings,
@@ -141,6 +142,7 @@ __all__ = [
     "ReimbursementAllocation",
     "GroupSettlement",
     "Collection",
+    "FiscalAutomaticRequest",
     "FiscalCredential",
     "FiscalDocument",
     "FiscalIssuerSettings",

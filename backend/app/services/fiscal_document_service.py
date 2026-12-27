@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 import uuid
 from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
 from typing import Any
 
 from sqlalchemy import delete, select, update
@@ -30,9 +31,11 @@ from app.fiscal_documents.contract import (
 )
 from app.fiscal_documents.registry import issuers_for
 from app.models.fiscal_document import FiscalCredential, FiscalDocument, FiscalIssuerSettings
+from app.models.invoice import InvoiceSettings
 from app.models.invoice_attachment import InvoiceAttachment
 from app.models.workspace import Workspace, WorkspaceTaxId
-from app.services import invoice_attachment_service
+from app.services import invoice_attachment_service, invoice_service
+from app.services.fiscal_need_service import NONE
 
 MAX_TEXT = 255
 _PERCENTAGE = re.compile(r"(100(\.0{1,2})?|[0-9]{1,2}(\.[0-9]{1,2})?)")
@@ -65,10 +68,10 @@ async def settings_for(
     )
 
 
-async def active_settings(
+async def every_active(
     session: AsyncSession, workspace: Workspace
-) -> tuple[FiscalIssuer, FiscalIssuerSettings] | None:
-    """Who issues for this workspace now, and how it was set up."""
+) -> list[tuple[FiscalIssuer, FiscalIssuerSettings]]:
+    """Who issues each type of document for this workspace now, and how it was set up."""
     rows = await session.scalars(
         select(FiscalIssuerSettings)
         .where(
@@ -77,11 +80,22 @@ async def active_settings(
         )
         .order_by(FiscalIssuerSettings.document_type)
     )
+    found = []
     for row in rows:
         try:
-            return issuer_of(workspace, row.issuer), row
+            found.append((issuer_of(workspace, row.issuer), row))
         except LookupError:
             continue
+    return found
+
+
+async def active_settings(
+    session: AsyncSession, workspace: Workspace, document_type: str | None = None
+) -> tuple[FiscalIssuer, FiscalIssuerSettings] | None:
+    """The one that issues a type of document. Left out, the first there is."""
+    for issuer, row in await every_active(session, workspace):
+        if document_type in (None, row.document_type):
+            return issuer, row
     return None
 
 
@@ -136,14 +150,24 @@ async def save_settings(
     values = {key: _checked(fields[key], value) for key, value in config.items()}
 
     await _one_at_a_time(session, workspace.id)
+    of_this_type = (
+        FiscalIssuerSettings.workspace_id == workspace.id,
+        FiscalIssuerSettings.document_type == spec.document_type,
+    )
+    # Issuing by itself belongs to the document, whoever issues it. Real ones
+    # start only when a person says so: going to production ends it.
+    kept = select(FiscalIssuerSettings.id).where(
+        *of_this_type,
+        FiscalIssuerSettings.is_active.is_(True),
+        FiscalIssuerSettings.automatic.is_(True),
+    )
+    if environment is Environment.PRODUCTION:
+        kept = kept.where(FiscalIssuerSettings.environment == environment.value)
+    automatic = await session.scalar(kept.limit(1)) is not None
     await session.execute(
         update(FiscalIssuerSettings)
-        .where(
-            FiscalIssuerSettings.workspace_id == workspace.id,
-            FiscalIssuerSettings.document_type == spec.document_type,
-            FiscalIssuerSettings.issuer != spec.key,
-        )
-        .values(is_active=False)
+        .where(*of_this_type, FiscalIssuerSettings.issuer != spec.key)
+        .values(is_active=False, automatic=False)
     )
     row = await settings_for(session, workspace.id, spec.key)
     if row is None:
@@ -153,9 +177,125 @@ async def save_settings(
     row.environment = environment.value
     row.config = values
     row.is_active = True
+    row.automatic = automatic
     await session.commit()
     await session.refresh(row)
     return row
+
+
+# --- What the workspace wants ----------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Choices:
+    enabled: bool
+    #: What a service and a product generate when the product itself doesn't say.
+    service_document: str
+    product_document: str
+
+
+def document_types(workspace: Workspace, kind: str | None = None) -> list[str]:
+    """Those somebody issues here, for a kind of product or for any."""
+    return [
+        issuer.spec.document_type
+        for issuer in issuers_for(workspace.tax_jurisdiction)
+        if kind is None or kind in issuer.spec.kinds
+    ]
+
+
+def _choices(workspace: Workspace, saved: InvoiceSettings) -> Choices:
+    return Choices(
+        enabled=saved.fiscal_documents_enabled,
+        service_document=saved.fiscal_service_document
+        or next(iter(document_types(workspace, "service")), NONE),
+        product_document=saved.fiscal_product_document or NONE,
+    )
+
+
+async def choices(session: AsyncSession, workspace: Workspace) -> Choices:
+    """As they are, or as they start: a service generates its document, a product none."""
+    return _choices(workspace, await invoice_service.get_settings(session, workspace.id))
+
+
+async def save_choices(
+    session: AsyncSession,
+    workspace: Workspace,
+    *,
+    enabled: bool,
+    service_document: str | None = None,
+    product_document: str | None = None,
+) -> Choices:
+    """Turn fiscal documents on or off, and say what services and products generate.
+
+    Off stops new ones. Those issued stay with their invoices, and those on
+    their way are still followed. `None` leaves a default as it is.
+    """
+    if enabled and not document_types(workspace):
+        raise InvalidConfig("enabled", "Nobody issues fiscal documents for this country yet")
+    for field, kind, value in (
+        ("service_document", "service", service_document),
+        ("product_document", "product", product_document),
+    ):
+        if value not in (None, NONE, *document_types(workspace, kind)):
+            raise InvalidConfig(field, "No issuer makes this document")
+    await _one_at_a_time(session, workspace.id)
+    row = await invoice_service.get_settings(session, workspace.id)
+    now = _choices(workspace, row)
+    row.fiscal_documents_enabled = enabled
+    row.fiscal_service_document = service_document or now.service_document
+    row.fiscal_product_document = product_document or now.product_document
+    if not enabled:
+        # Turning them on again must not issue anything with nobody looking.
+        await session.execute(
+            update(FiscalIssuerSettings)
+            .where(FiscalIssuerSettings.workspace_id == workspace.id)
+            .values(automatic=False)
+        )
+    await session.commit()
+    return await choices(session, workspace)
+
+
+class CannotAutomate(Exception):
+    """`code` is stable, for the API."""
+
+    def __init__(self, code: str, message: str):
+        self.code = code
+        super().__init__(message)
+
+
+async def set_automatic(
+    session: AsyncSession,
+    workspace: Workspace,
+    issuer: FiscalIssuer,
+    automatic: bool,
+    environment: Environment,
+    confirmed: bool = False,
+) -> None:
+    """Issue as each invoice is issued from now on, or only when asked.
+
+    `environment` is the one the person was looking at. In production it takes
+    a confirmation of its own: nobody checks those documents one by one.
+    """
+    await _one_at_a_time(session, workspace.id)
+    row = await settings_for(session, workspace.id, issuer.spec.key)
+    if row is None or not row.is_active:
+        raise CannotAutomate("not_set_up", "Set up this issuer first")
+    await session.refresh(row)
+    if automatic and not row.automatic:
+        if not (await choices(session, workspace)).enabled:
+            raise CannotAutomate("turned_off", "Fiscal documents are off in this workspace")
+        if row.environment != environment.value:
+            raise CannotAutomate(
+                "environment_changed",
+                "The environment changed since this was opened. Check it again.",
+            )
+        if environment is Environment.PRODUCTION and not confirmed:
+            raise CannotAutomate(
+                "needs_confirmation",
+                "These documents have legal value and are issued with nobody checking them",
+            )
+    row.automatic = automatic
+    await session.commit()
 
 
 def _sealed_fields(issuer: FiscalIssuer) -> dict[str, ConfigField]:

@@ -245,6 +245,11 @@ def _normalise_lines(lines: Any) -> list[dict[str, Any]]:
                     {"fiscal_refs": clean_fiscal_refs(line["fiscal_refs"]) or {}}
                     if "fiscal_refs" in line else {}
                 ),
+                # Left out, each period takes what the product says by then.
+                **(
+                    {"fiscal_document_type": line["fiscal_document_type"]}
+                    if line.get("fiscal_document_type") else {}
+                ),
             }
         )
     return out
@@ -946,6 +951,8 @@ async def unlink_invoice(session: AsyncSession, invoice: Invoice) -> Invoice:
 
 
 def _lines_from_invoice(invoice: Invoice, fallback_description: str) -> list[dict[str, Any]]:
+    # What was said for the whole invoice goes for the periods that follow.
+    said = invoice.fiscal_document_type
     if invoice.lines:
         return [
             {
@@ -960,12 +967,20 @@ def _lines_from_invoice(invoice: Invoice, fallback_description: str) -> list[dic
                 # null. Conversion cannot recover that distinction: either
                 # becomes product inheritance on the new agreement term.
                 **({"fiscal_refs": line.fiscal_refs} if line.fiscal_refs else {}),
+                "fiscal_document_type": said or line.fiscal_document_type,
             }
             for line in invoice.lines
         ]
     # A three-field invoice has no lines; the agreement gets one that
     # says what the invoice said.
-    return [{"description": fallback_description, "quantity": 1, "unit_price": invoice.total}]
+    return [
+        {
+            "description": fallback_description,
+            "quantity": 1,
+            "unit_price": invoice.total,
+            "fiscal_document_type": said,
+        }
+    ]
 
 
 async def make_recurring(

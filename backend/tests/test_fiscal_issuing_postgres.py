@@ -8,11 +8,14 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 import pytest_asyncio
+from sqlalchemy import func, select, update
 
 from app.fiscal_documents.contract import Environment, UnknownOutcome
+from app.models.fiscal_document import FiscalAutomaticRequest, FiscalIssuerSettings
+from app.models.invoice import Invoice
 from app.models.workspace import Workspace
 from app.services import fiscal_issue_service as service
-from app.services import invoice_service
+from app.services import fiscal_need_service, invoice_service
 from app.services.fiscal_issue_service import CannotIssue
 from app.services.invoice_service import InvoiceError
 from app.tasks import fiscal_document_tasks
@@ -139,3 +142,41 @@ async def test_checks_at_once_send_a_lost_request_again_only_once(
     [row] = await rows(session)
     assert (row.status, row.number) == ("issued", 1)
     assert len(issuer.sent) == 2 and len(issuer.documents) == 1
+
+
+async def test_a_click_and_the_automatic_issue_make_one_document(
+    session, postgres_sessions, business, test_user, issuer  # noqa: F811
+):
+    await session.execute(update(FiscalIssuerSettings).values(automatic=True))
+    await session.commit()
+    for round_ in range(1, 6):
+        made = await invoice_service.create_invoice(
+            session,
+            business.id,
+            test_user.id,
+            {"currency": "BRL", "lines": [{"description": "Design", "unit_price": "150"}]},
+        )
+        await session.commit()
+        assert await session.scalar(select(func.count(FiscalAutomaticRequest.id))) == 1
+        calls = [
+            fiscal_document_tasks.issue_due(postgres_sessions),
+            _issue(postgres_sessions, business.id, made.id),
+            fiscal_document_tasks.issue_due(postgres_sessions),
+        ]
+        await _together(*(calls if round_ % 2 else reversed(calls)))
+        assert len(issuer.sent) == len(issuer.documents) == round_
+        assert await session.scalar(select(func.count(FiscalAutomaticRequest.id))) == 0
+    assert {row.status for row in await rows(session)} == {"issued"}
+
+
+async def test_the_list_knows_which_need_a_document(
+    session, business, test_user  # noqa: F811
+):
+    """`needs_document` in the database the app runs on."""
+    settings = await invoice_service.get_settings(session, business.id)
+    for said in (None, "none", "service"):
+        await make_invoice(session, business, test_user, fiscal_document_type=said)
+    needing = await session.scalars(
+        select(Invoice.fiscal_document_type).where(fiscal_need_service.needs_document(settings))
+    )
+    assert set(needing) == {None, "service"}

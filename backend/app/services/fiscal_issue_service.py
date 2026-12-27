@@ -21,7 +21,7 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any, Literal
 
-from sqlalchemy import ColumnElement, select, update
+from sqlalchemy import ColumnElement, delete, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -47,13 +47,18 @@ from app.fiscal_documents.contract import (
     Unavailable,
 )
 from app.fiscal_documents.registry import get_issuer
-from app.models.fiscal_document import FiscalDocument, FiscalIssuerSettings, FiscalNumberSeries
+from app.models.fiscal_document import (
+    FiscalAutomaticRequest,
+    FiscalDocument,
+    FiscalIssuerSettings,
+    FiscalNumberSeries,
+)
 from app.models.invoice import Invoice
 from app.models.product import Product
 from app.models.workspace import Workspace, WorkspaceTaxId
 from app.schemas.payee import PayeeUpdate
 from app.services import fiscal_document_service as setup_service
-from app.services import invoice_service, payee_service
+from app.services import fiscal_need_service, invoice_service, payee_service
 from app.services.workspace_status_service import in_active_workspace
 
 logger = logging.getLogger(__name__)
@@ -391,8 +396,22 @@ async def _keep_codes(
 # --- Preview -------------------------------------------------------------------------
 
 
-async def _active(session: AsyncSession, workspace: Workspace) -> FiscalIssuer:
-    found = await setup_service.active_settings(session, workspace)
+async def _issuer_for(
+    session: AsyncSession, workspace: Workspace, invoice: Invoice
+) -> FiscalIssuer:
+    """Who issues what this invoice generates. Raises `CannotIssue` when nobody does."""
+    settings = await invoice_service.get_settings(session, workspace.id)
+    if not settings.fiscal_documents_enabled:
+        raise CannotIssue("turned_off", "Fiscal documents are off in this workspace")
+    need = await fiscal_need_service.of_invoice(session, invoice, settings)
+    if need.mixed:
+        raise CannotIssue(
+            "mixed_invoice",
+            "Parts of this invoice go in different documents. Charge them in separate invoices.",
+        )
+    if need.document_type is None:
+        raise CannotIssue("not_needed", "This invoice needs no fiscal document")
+    found = await setup_service.active_settings(session, workspace, need.document_type)
     if found is None:
         raise CannotIssue("not_set_up", "Choose and set up who issues your fiscal documents")
     return found[0]
@@ -407,7 +426,7 @@ async def _prepare(
     identity: Identity,
 ) -> tuple[FiscalIssuer, Account, DocumentData, tuple[MissingField, ...]]:
     check_invoice(invoice)
-    issuer = await _active(session, workspace)
+    issuer = await _issuer_for(session, workspace, invoice)
     filled, client = await _filled_before(session, invoice)
     data = await document_data(
         session,
@@ -576,6 +595,60 @@ async def _row_for(
     return document
 
 
+async def _forget_automatic(session: AsyncSession, invoice_id: uuid.UUID) -> None:
+    await session.execute(
+        delete(FiscalAutomaticRequest).where(FiscalAutomaticRequest.invoice_id == invoice_id)
+    )
+
+
+async def _held(session: AsyncSession, workspace: Workspace, invoice_id: uuid.UUID) -> Invoice:
+    """The invoice, held until the next commit: two clicks, or a click and a
+    void, wait for each other here."""
+    await session.execute(
+        select(Invoice.id)
+        .where(Invoice.id == invoice_id, Invoice.workspace_id == workspace.id)
+        .with_for_update()
+    )
+    invoice = await invoice_service.get_invoice(session, invoice_id, workspace.id)
+    if invoice is None:
+        raise LookupError("Invoice not found")
+    return invoice
+
+
+async def has_real_document(session: AsyncSession, invoice: Invoice) -> bool:
+    """Whether one with legal value stands, or may."""
+    found = await session.scalar(
+        select(FiscalDocument.id)
+        .where(
+            FiscalDocument.workspace_id == invoice.workspace_id,
+            FiscalDocument.invoice_id == invoice.id,
+            FiscalDocument.environment == Environment.PRODUCTION.value,
+            FiscalDocument.status.not_in(OVER),
+        )
+        .limit(1)
+    )
+    return found is not None
+
+
+async def choose_type(
+    session: AsyncSession, workspace: Workspace, invoice_id: uuid.UUID, document_type: str | None
+) -> Invoice:
+    """Say what an invoice generates, over what its lines say. `None` is as they say."""
+    if document_type not in (
+        None,
+        fiscal_need_service.NONE,
+        *setup_service.document_types(workspace),
+    ):
+        raise setup_service.InvalidConfig("document_type", "No issuer makes this document")
+    invoice = await _held(session, workspace, invoice_id)
+    if await has_real_document(session, invoice):
+        raise CannotIssue("already_requested", "This invoice already has a fiscal document")
+    invoice.fiscal_document_type = document_type
+    await _forget_automatic(session, invoice.id)
+    await session.commit()
+    return invoice
+
+
 async def issue(
     session: AsyncSession,
     workspace: Workspace,
@@ -591,15 +664,7 @@ async def issue(
     comes out of a screen that said it was a test. Raises `CannotIssue`,
     `MissingData` or `InvalidCredential`, and then nothing was saved or sent.
     """
-    # Two clicks, or a click and a void, wait for each other here.
-    await session.execute(
-        select(Invoice.id)
-        .where(Invoice.id == invoice_id, Invoice.workspace_id == workspace.id)
-        .with_for_update()
-    )
-    invoice = await invoice_service.get_invoice(session, invoice_id, workspace.id)
-    if invoice is None:
-        raise LookupError("Invoice not found")
+    invoice = await _held(session, workspace, invoice_id)
     issuer, account, data, missing = await _prepare(
         session, workspace, invoice, details, customer, identity
     )
@@ -626,6 +691,8 @@ async def issue(
         document.locator = issuer.locator(account, _request(document))
         document.requested_at = _now()
         _start(document)
+        # Whoever asked for it, nothing is left to be asked for by itself.
+        await _forget_automatic(session, invoice.id)
         await session.commit()
     except IntegrityError:
         await session.rollback()

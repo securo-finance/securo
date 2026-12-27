@@ -51,7 +51,7 @@ from app.services.invoice_service import InvoiceError
 from app.tasks import fiscal_document_tasks
 from tests.conftest import TestSessionLocal
 from tests.fiscal_certificates import CNPJ, PASSWORD, make_pfx
-from tests.fiscal_fakes import InstantIssuer, QueuedIssuer
+from tests.fiscal_fakes import InstantIssuer, QueuedIssuer, turn_on
 from tests.nfse_simulator import Fault, Simulator
 from tests.test_nfse_dps import ADDRESS, OTHER_CNPJ, make_account
 
@@ -163,7 +163,7 @@ async def business(session, test_workspace, issuer):
             ),
         ]
     )
-    await session.commit()
+    await turn_on(session, test_workspace)
     return test_workspace
 
 
@@ -1247,6 +1247,7 @@ async def brazilian(session, business, simulator):
         session, business, issuer, {"certificate": make_pfx(), "password": PASSWORD}
     )
     assert (await session.scalars(select(FiscalCredential))).all()
+    await turn_on(session, business, service_document="nfse")
     return business
 
 

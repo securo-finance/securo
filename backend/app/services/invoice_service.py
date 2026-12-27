@@ -41,7 +41,7 @@ from app.models.transaction import Transaction
 from app.models.workspace import Workspace, WorkspaceTaxId
 # Safe at module level: the attachment service reaches for models and the
 # storage provider, never back into this one.
-from app.services import fx_rate_service, invoice_attachment_service
+from app.services import fiscal_need_service, fx_rate_service, invoice_attachment_service
 
 ZERO = Decimal("0.00")
 
@@ -751,6 +751,7 @@ def _build_line(invoice: Invoice, line: dict[str, Any], position: int) -> Invoic
         product_id=line.get("product_id"),
         price_id=line.get("price_id"),
         fiscal_refs=line.get("fiscal_refs") or None,
+        fiscal_document_type=line.get("fiscal_document_type"),
     )
 
 
@@ -877,6 +878,7 @@ async def create_invoice(
         notes=data.get("notes"),
         internal_notes=data.get("internal_notes"),
         custom_fields=data.get("custom_fields"),
+        fiscal_document_type=data.get("fiscal_document_type"),
         status="draft",
     )
     session.add(invoice)
@@ -926,6 +928,7 @@ async def create_invoice(
         locked = await _settings_for_update(session, workspace_id)
         workspace = await session.get(Workspace, workspace_id)
         _issue(invoice, locked, workspace, await _snapshot_tax_ids(session, workspace_id))
+        await fiscal_need_service.on_issue(session, invoice, locked)
 
     await session.flush()
     return invoice
@@ -953,6 +956,9 @@ async def update_invoice(session: AsyncSession, invoice: Invoice, data: dict[str
         for field in _DRAFT_ONLY_FIELDS:
             if data.get(field) is not None:
                 setattr(invoice, field, data[field])
+        # Null means something here: as the lines say.
+        if "fiscal_document_type" in data:
+            invoice.fiscal_document_type = data["fiscal_document_type"]
 
         if lines_data is not None:
             lines_data = await _resolved_lines(session, invoice.workspace_id, lines_data)
@@ -983,7 +989,10 @@ async def update_invoice(session: AsyncSession, invoice: Invoice, data: dict[str
                 )
             invoice.due_date = invoice.installments[-1].due_date
     else:
-        rejected = {k for k in data if k in _DRAFT_ONLY_FIELDS and data[k] is not None}
+        # Its fiscal document's own route changes the type from here on: it knows
+        # whether one was already asked for.
+        fixed = (*_DRAFT_ONLY_FIELDS, "fiscal_document_type")
+        rejected = {k for k in data if k in fixed and data[k] is not None}
         if rejected or data.get("lines") is not None or data.get("installments") is not None:
             raise InvoiceError(
                 "issued_invoice_immutable",
@@ -1106,6 +1115,7 @@ async def issue_invoice(session: AsyncSession, invoice: Invoice) -> Invoice:
     _issue(
         invoice, locked, workspace, await _snapshot_tax_ids(session, invoice.workspace_id)
     )
+    await fiscal_need_service.on_issue(session, invoice, locked)
     await session.flush()
     return invoice
 

@@ -35,6 +35,7 @@ FISCAL_DOCUMENT_STATUSES = ("pending", "processing", "unknown", "issued", "refus
 _ONE_ACTIVE = text("is_active")
 _STANDING = text("status NOT IN ('refused', 'cancelled')")
 _WAITING = text("next_check_at IS NOT NULL")
+_QUEUED = text("status = 'queued'")
 
 
 def _now() -> datetime:
@@ -72,6 +73,8 @@ class FiscalIssuerSettings(Base):
     #: The issuer's fields that aren't sealed, by key.
     config: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("true"))
+    #: Ask for the document as soon as an invoice is issued, with nobody looking.
+    automatic: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=_now, onupdate=_now
@@ -235,3 +238,51 @@ class FiscalDocument(Base):
     cancel_reason_code: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
     cancel_refusals: Mapped[list[dict[str, str]]] = mapped_column(JSON, default=list)
     cancelled_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class FiscalAutomaticRequest(Base):
+    """An issued invoice whose document is asked for with nobody looking.
+
+    Written with the invoice itself, so neither exists without the other, and
+    deleted when the document is asked for. What stops it stays here as
+    `blocked`, for the invoice to say what to complete. Never in a backup: a
+    restored one would issue documents.
+    """
+
+    __tablename__ = "fiscal_automatic_requests"
+    __table_args__ = (
+        UniqueConstraint("invoice_id", name="uq_fiscal_automatic_requests_invoice"),
+        Index("ix_fiscal_automatic_requests_workspace_id", "workspace_id"),
+        # Read every minute by the job, and nearly always empty.
+        Index(
+            "ix_fiscal_automatic_requests_queued",
+            "next_try_at",
+            postgresql_where=_QUEUED,
+            sqlite_where=_QUEUED,
+        ),
+        CheckConstraint(
+            "status IN ('queued', 'blocked')", name="ck_fiscal_automatic_requests_status"
+        ),
+        CheckConstraint(
+            "environment IN ('test', 'production')",
+            name="ck_fiscal_automatic_requests_environment",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="CASCADE")
+    )
+    invoice_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("invoices.id", ondelete="CASCADE")
+    )
+    #: Where the workspace issued when the invoice was. A change drops the row.
+    environment: Mapped[str] = mapped_column(String(12))
+    status: Mapped[str] = mapped_column(String(12), default="queued", server_default="queued")
+    #: Why it is blocked, as `CannotIssue` and the issuer's errors name it.
+    code: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    #: `[{"field", "message"}]`, when something is missing.
+    missing: Mapped[list[dict[str, str]]] = mapped_column(JSON, default=list)
+    attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    next_try_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)

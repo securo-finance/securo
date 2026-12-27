@@ -10,7 +10,7 @@ from decimal import Decimal
 from typing import Any
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 
 from app.core.config import get_settings
@@ -317,6 +317,7 @@ async def test_a_new_workspace_starts_empty_and_in_test(client, auth_headers, bu
         "is_active": False,
         "environment": "test",
         "config": {},
+        "automatic": False,
         "credentials": [],
         "missing": ["regime", "certificate", "password"],
     }
@@ -705,6 +706,7 @@ async def test_a_restore_brings_the_documents_and_not_the_credentials(
     await service.save_settings(
         session, business, issuers[0], Environment.PRODUCTION, {"regime": "a"}
     )
+    await session.execute(update(FiscalIssuerSettings).values(automatic=True))
     session.add(
         FiscalNumberSeries(
             workspace_id=business.id,
@@ -733,6 +735,8 @@ async def test_a_restore_brings_the_documents_and_not_the_credentials(
     assert (await only(FiscalNumberSeries)).next_number == 8
     settings = await only(FiscalIssuerSettings)
     assert (settings.environment, settings.config) == ("production", {"regime": "a"})
+    # Nothing real is issued by itself before a person says so again.
+    assert settings.automatic is False
     # Still the same document's file: filing again finds it, and it stays kept.
     [xml] = await service.file_documents(session, document, [XML])
     assert xml.id == (await only(InvoiceAttachment)).id

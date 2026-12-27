@@ -33,6 +33,7 @@ from app.fiscal_documents.registry import issuers_for
 from app.models.fiscal_document import FiscalDocument
 from app.models.invoice_attachment import InvoiceAttachment
 from app.schemas.fiscal_document import (
+    AutomaticRead,
     CancelDocumentRequest,
     CheckRead,
     CheckRequest,
@@ -43,10 +44,15 @@ from app.schemas.fiscal_document import (
     FiscalDocumentPage,
     FiscalDocumentRead,
     FiscalFileRead,
+    FiscalSettingsRead,
+    FiscalSettingsWrite,
+    InvoiceNeedRead,
+    InvoiceNeedWrite,
     IssueDocumentRequest,
     IssuerRead,
     IssuerSetupRead,
     IssuerSetupWrite,
+    IssuingModeWrite,
     MissingFieldRead,
     OptionRead,
     OptionsRequest,
@@ -55,8 +61,14 @@ from app.schemas.fiscal_document import (
     RefusalRead,
 )
 from app.services import fiscal_document_service as service
-from app.services import fiscal_issue_service, fiscal_listing_service, invoice_service
-from app.services.fiscal_document_service import InvalidConfig
+from app.services import (
+    fiscal_automatic_service,
+    fiscal_issue_service,
+    fiscal_listing_service,
+    fiscal_need_service,
+    invoice_service,
+)
+from app.services.fiscal_document_service import CannotAutomate, InvalidConfig
 from app.services.fiscal_issue_service import CannotCancel, CannotDo, CannotIssue, Identity
 from app.services.fiscal_listing_service import CannotArchive, Filters
 from app.services.module_service import ModuleId
@@ -110,6 +122,7 @@ async def _setup(
     return IssuerSetupRead(
         issuer=issuer.spec.key,
         is_active=bool(saved and saved.is_active),
+        automatic=bool(saved and saved.automatic),
         environment=Environment(saved.environment) if saved else issuer.spec.first_environment,
         config=config,
         credentials=[CredentialRead.model_validate(row) for row in credentials],
@@ -119,6 +132,34 @@ async def _setup(
             if field.required and field.key not in filled
         ],
     )
+
+
+@router.get("/settings", response_model=FiscalSettingsRead)
+async def read_settings(
+    ctx: WorkspaceContext = Depends(read_ctx),
+    session: AsyncSession = Depends(get_async_session),
+):
+    """Whether this workspace issues fiscal documents, and which by default."""
+    return await service.choices(session, ctx.workspace)
+
+
+@router.put("/settings", response_model=FiscalSettingsRead)
+async def save_settings(
+    body: FiscalSettingsWrite,
+    ctx: WorkspaceContext = Depends(write_ctx),
+    session: AsyncSession = Depends(get_async_session),
+):
+    """Off, nothing new is issued; what was issued stays with its invoices."""
+    try:
+        return await service.save_choices(
+            session,
+            ctx.workspace,
+            enabled=body.enabled,
+            service_document=body.service_document,
+            product_document=body.product_document,
+        )
+    except InvalidConfig as exc:
+        raise _bad_config(exc) from None
 
 
 @router.get("/issuers", response_model=list[IssuerRead])
@@ -152,6 +193,26 @@ async def save_setup(
         await service.save_settings(session, ctx.workspace, issuer, body.environment, body.config)
     except InvalidConfig as exc:
         raise _bad_config(exc) from None
+    return await _setup(session, ctx, issuer)
+
+
+@router.put("/issuers/{key}/mode", response_model=IssuerSetupRead)
+async def save_mode(
+    key: str,
+    body: IssuingModeWrite,
+    ctx: WorkspaceContext = Depends(write_ctx),
+    session: AsyncSession = Depends(get_async_session),
+):
+    """Issue as each invoice is issued from now on, or only when asked."""
+    issuer = _issuer(ctx, key)
+    try:
+        await service.set_automatic(
+            session, ctx.workspace, issuer, body.automatic, body.environment, body.confirmed
+        )
+    except CannotAutomate as exc:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, {"code": exc.code, "message": str(exc)}
+        ) from None
     return await _setup(session, ctx, issuer)
 
 
@@ -406,6 +467,58 @@ async def download_archive(
         },
         background=BackgroundTask(made.file.close),
     )
+
+
+# --- What an invoice generates ---------------------------------------------------------
+
+
+async def _need(
+    session: AsyncSession, ctx: WorkspaceContext, invoice_id: uuid.UUID
+) -> InvoiceNeedRead:
+    invoice = await invoice_service.get_invoice(session, invoice_id, ctx.workspace.id)
+    if invoice is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Invoice not found")
+    settings = await invoice_service.get_settings(session, ctx.workspace.id)
+    need = await fiscal_need_service.of_invoice(session, invoice, settings)
+    request = await fiscal_automatic_service.of_invoice(session, ctx.workspace.id, invoice.id)
+    return InvoiceNeedRead(
+        chosen=invoice.fiscal_document_type,
+        document_type=need.document_type,
+        mixed=need.mixed,
+        can_change=not await fiscal_issue_service.has_real_document(session, invoice),
+        automatic=AutomaticRead.model_validate(request) if request else None,
+    )
+
+
+@router.get("/invoices/{invoice_id}", response_model=InvoiceNeedRead)
+async def read_invoice_need(
+    invoice_id: uuid.UUID,
+    ctx: WorkspaceContext = Depends(read_ctx),
+    session: AsyncSession = Depends(get_async_session),
+):
+    """Which document an invoice generates, and what became of one issued by itself."""
+    return await _need(session, ctx, invoice_id)
+
+
+@router.put("/invoices/{invoice_id}", response_model=InvoiceNeedRead)
+async def save_invoice_need(
+    invoice_id: uuid.UUID,
+    body: InvoiceNeedWrite,
+    ctx: WorkspaceContext = Depends(write_ctx),
+    session: AsyncSession = Depends(get_async_session),
+):
+    """Say it for the whole invoice, over what its products say. Issues nothing."""
+    try:
+        await fiscal_issue_service.choose_type(
+            session, ctx.workspace, invoice_id, body.document_type
+        )
+    except LookupError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Invoice not found") from None
+    except InvalidConfig as exc:
+        raise _bad_config(exc) from None
+    except CannotIssue as exc:
+        raise _cannot(exc) from None
+    return await _need(session, ctx, invoice_id)
 
 
 def _identity(body: PreviewRequest) -> Identity:

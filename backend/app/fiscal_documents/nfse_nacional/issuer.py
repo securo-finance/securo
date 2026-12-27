@@ -228,6 +228,8 @@ class NfseNacional(FiscalIssuer):
         name="NFS-e nacional",
         jurisdiction="BR",
         document_type="nfse",
+        document_name="NFS-e",
+        kinds=("service",),
         environments=(Environment.TEST, Environment.PRODUCTION),
         config_fields=_fields(),
         can_cancel=True,
