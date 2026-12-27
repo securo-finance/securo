@@ -42,7 +42,7 @@ export function FieldShell({
         </p>
       )}
       {error && (
-        <p id={`${id}-error`} role="alert" className="text-xs text-destructive">
+        <p id={`${id}-error`} role="alert" className="text-xs text-rose-700 dark:text-rose-400">
           {error}
         </p>
       )}
@@ -139,7 +139,7 @@ export function FiscalField({
           )
         })}
         {error && (
-          <p id={`${id}-error`} role="alert" className="text-xs text-destructive">
+          <p id={`${id}-error`} role="alert" className="text-xs text-rose-700 dark:text-rose-400">
             {error}
           </p>
         )}

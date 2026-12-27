@@ -153,8 +153,8 @@ export function CertificateCard({
             className={cn(
               'mt-2 flex items-start gap-2 rounded-md border px-3 py-2 text-sm',
               state === 'expired'
-                ? 'border-destructive/40 bg-destructive/10 text-destructive'
-                : 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300',
+                ? 'border-destructive/40 bg-destructive/10 text-rose-700 dark:text-rose-400'
+                : 'border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300',
             )}
           >
             <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />

@@ -105,6 +105,7 @@ export function FiscalLookup({
           onValueChange={(next) => setMoved({ value: next, within: data })}
         >
           <CommandInput
+            className="max-sm:h-11"
             aria-label={name}
             placeholder={t('fiscalDocuments.setup.searchPlaceholder')}
             value={search}
@@ -115,7 +116,7 @@ export function FiscalLookup({
             aria-label={name}
             aria-busy={waiting}
             // One height whatever is found, so the search box stays under the fingers.
-            className="h-[min(300px,calc(var(--radix-popover-content-available-height)_-_2.5rem))] max-h-none"
+            className="h-[min(300px,calc(var(--radix-popover-content-available-height)_-_3rem))] max-h-none"
           >
             {!data?.length && (
               <p role="status" className="px-3 py-6 text-center text-sm text-muted-foreground">

@@ -348,7 +348,7 @@ export default function InvoiceDetailPage() {
         title={number ?? t('invoices.draftTitle')}
         action={
           canWrite ? (
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 max-sm:[&_button]:min-h-11 max-sm:[&_button]:min-w-11">
               {actions.canEdit && (
                 <Button
                   size="sm"

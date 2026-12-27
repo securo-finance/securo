@@ -240,7 +240,7 @@ function EnvironmentLine({ preview }: { preview: FiscalPreview }) {
         <span className="font-medium">
           {t(real ? 'fiscalDocuments.environment.production' : 'fiscalDocuments.environment.test')}
         </span>
-        <span className="block text-xs text-muted-foreground">
+        <span className="block text-xs text-foreground/80">
           {t(
             real
               ? 'fiscalDocuments.environment.productionText'

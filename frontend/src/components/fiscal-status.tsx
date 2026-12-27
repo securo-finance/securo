@@ -89,7 +89,7 @@ export function FiscalTestBadge() {
   const { t } = useTranslation()
   return (
     <span
-      className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-semibold text-amber-700 dark:text-amber-300"
+      className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-semibold text-amber-800 dark:text-amber-300"
       data-testid="fiscal-document-test"
     >
       <FlaskConical className="size-3" aria-hidden="true" />

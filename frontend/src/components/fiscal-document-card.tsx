@@ -41,7 +41,7 @@ import { cn } from '@/lib/utils'
 import type { FiscalDocument, FiscalEnvironment } from '@/types'
 
 const GOOD = 'text-emerald-700 dark:text-emerald-400'
-const BAD = 'text-destructive'
+const BAD = 'text-rose-700 dark:text-rose-400'
 const QUIET = 'text-muted-foreground'
 
 interface Look {
@@ -304,7 +304,7 @@ function Document({
                 id={main ? 'fiscal-cancel-action' : undefined}
                 variant="ghost"
                 size="sm"
-                className="-ms-3 text-destructive hover:text-destructive max-sm:h-11"
+                className="-ms-3 text-rose-700 hover:text-rose-700 dark:text-rose-400 dark:hover:text-rose-400 max-sm:h-11"
                 onClick={() => setCancelling(true)}
               >
                 {t('fiscalDocuments.cancel.action')}

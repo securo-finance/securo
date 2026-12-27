@@ -542,7 +542,7 @@ function Steps({
                           </span>
                         )}
                         {warning && !isOpen && (
-                          <span className="mt-1 flex items-start gap-1.5 text-xs font-normal text-amber-700 dark:text-amber-300">
+                          <span className="mt-1 flex items-start gap-1.5 text-xs font-normal text-amber-800 dark:text-amber-300">
                             <TriangleAlert className="mt-px size-3.5 shrink-0" aria-hidden="true" />
                             {warning}
                           </span>
