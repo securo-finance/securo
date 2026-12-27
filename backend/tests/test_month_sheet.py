@@ -2189,3 +2189,99 @@ async def test_a_pending_payment_the_balance_let_go_covers_a_later_bill(add, tx,
     await tx(card, date(2026, 11, 25), "70.00", "credit", card_credit_kind="payment", **pair)
 
     assert await _forecasts(sheet, monkeypatch, NOVEMBER, DECEMBER, JANUARY) == [Decimal("430.00")] * 3
+
+
+@pytest.mark.parametrize("published", [False, True])
+@pytest.mark.parametrize("charged", ["96.00", "100.00", "104.00"])
+@pytest.mark.parametrize("day", [date(2026, 11, 29), date(2026, 12, 20), date(2027, 1, 2)])
+async def test_a_foreign_bill_paid_ahead_is_settled_by_what_the_card_received(
+    add, session, checking, tx, sheet, monkeypatch, day, charged, published
+):
+    """20 dollars at 5 are 100 here, and the account is charged at the bank's own
+    rate. The bill is paid all the same, and February's 10 dollars are not."""
+    session.add(FxRate(base_currency="USD", quote_currency="BRL", date=TODAY, rate=Decimal("5"), source="test"))
+    await session.commit()
+    card = await add(
+        Account, name="Dollar card", type="credit_card", balance=Decimal("0"), currency="USD",
+        statement_close_day=10, payment_due_day=3,
+    )
+    for bought, due, amount in (
+        (date(2026, 11, 14), date(2027, 1, 3), "20.00"), (date(2026, 12, 14), date(2027, 2, 3), "10.00"),
+    ):
+        await tx(card, bought, amount, currency="USD", effective_date=due)
+        if published:
+            await add(CreditCardBill, account_id=card.id, external_id=str(due), due_date=due,
+                      total_amount=Decimal(amount), currency="USD")
+    pair = {"transfer_pair_id": uuid.uuid4()}
+    await tx(checking, day, charged, description="Card payment", **pair)
+    await tx(card, day, "20.00", "credit", currency="USD", card_credit_kind="payment", **pair)
+
+    left = Decimal("500.00") - Decimal(charged)
+    november, december, january, february = await _forecasts(
+        sheet, monkeypatch, NOVEMBER, DECEMBER, JANUARY, date(2027, 2, 1)
+    )
+
+    assert november == (left if day < DECEMBER else Decimal("500.00"))
+    assert december == (left if day < JANUARY else Decimal("500.00"))
+    assert january == left
+    assert february == left - Decimal("50.00")
+
+
+@pytest.mark.parametrize("charged", ["96.00", "104.00"])
+async def test_a_pending_foreign_payment_the_balance_let_go_settles_the_whole_bill(
+    add, session, tx, sheet, monkeypatch, charged
+):
+    session.add(FxRate(base_currency="USD", quote_currency="BRL", date=TODAY, rate=Decimal("5"), source="test"))
+    left = Decimal("500.00") - Decimal(charged)
+    connection_id = await _connection(add)
+    bank = await add(Account, name="Bank", type="checking", balance=left, currency="BRL",
+                     connection_id=connection_id)
+    card = await add(
+        Account, name="Dollar card", type="credit_card", balance=Decimal("0"), currency="USD",
+        statement_close_day=10, payment_due_day=3, connection_id=connection_id,
+    )
+    await tx(card, date(2026, 11, 14), "20.00", currency="USD", effective_date=date(2027, 1, 3))
+    await tx(card, date(2026, 12, 14), "10.00", currency="USD", effective_date=date(2027, 2, 3))
+    pair = {"transfer_pair_id": uuid.uuid4(), "status": "pending", "source": "sync"}
+    await tx(bank, date(2026, 11, 25), charged, **pair)
+    await tx(card, date(2026, 11, 25), "20.00", "credit", currency="USD", card_credit_kind="payment", **pair)
+
+    assert await _forecasts(sheet, monkeypatch, NOVEMBER, DECEMBER, JANUARY, date(2027, 2, 1)) == [
+        left, left, left, left - Decimal("50.00"),
+    ]
+
+
+@pytest.mark.parametrize("rate", ["4.5", "5", "5.5"])
+@pytest.mark.parametrize("pending", [False, True])
+async def test_a_late_foreign_bill_paid_at_another_rate_leaves_nothing_for_the_next(
+    add, session, tx, sheet, monkeypatch, rate, pending
+):
+    """20 dollars due on November 3 at 5, still to be paid at today's rate."""
+    for day, value in ((date(2026, 11, 3), "5"), (date(2026, 11, 25), rate)):
+        session.add(FxRate(
+            base_currency="USD", quote_currency="BRL", date=day, rate=Decimal(value), source="test",
+        ))
+    await session.commit()
+    charged = 20 * Decimal(rate)
+    connection_id = await _connection(add) if pending else None
+    bank = await add(Account, name="Bank", type="checking", currency="BRL", connection_id=connection_id,
+                     balance=Decimal("500.00") - charged if pending else Decimal("0"))
+    if not pending:
+        await tx(bank, date(2026, 9, 1), "500.00", "credit", source="opening_balance")
+    card = await add(
+        Account, name="Dollar card", type="credit_card", balance=Decimal("0"), currency="USD",
+        statement_close_day=10, payment_due_day=3, connection_id=connection_id,
+    )
+    await tx(card, date(2026, 9, 14), "20.00", currency="USD", effective_date=date(2026, 11, 3))
+    await tx(card, date(2026, 10, 14), "10.00", currency="USD", effective_date=date(2026, 12, 3))
+    on = date(2026, 11, 25) if pending else date(2026, 11, 29)
+    pair = {"transfer_pair_id": uuid.uuid4(), **({"status": "pending", "source": "sync"} if pending else {})}
+    await tx(bank, on, str(charged), **pair)
+    await tx(card, on, "20.00", "credit", currency="USD", card_credit_kind="payment", **pair)
+
+    left = Decimal("500.00") - charged
+    assert await _forecasts(sheet, monkeypatch, NOVEMBER, DECEMBER) == [left, left - 10 * Decimal(rate)]
+    (row,) = (await sheet()).cards.rows
+    assert row.amount == Decimal("100.00")
+    if pending:
+        assert (row.settled_amount, row.remaining, row.status) == (Decimal("100.00"), Decimal("0"), "settled")
