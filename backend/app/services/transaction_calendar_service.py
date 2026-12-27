@@ -4,16 +4,19 @@ from datetime import date, timedelta
 from decimal import Decimal
 from typing import Literal, Optional, cast
 
-from sqlalchemy import select
+from sqlalchemy import exists, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import aliased, selectinload
 
 from app.core.app_clock import app_today
 from app.core.config import get_settings
 from app.core.currency import same_currency
 from app.models.account import Account
 from app.models.category import Category
-from app.models.mortgage_payment_allocation import MORTGAGE_PRINCIPAL_SOURCE
+from app.models.mortgage_payment_allocation import (
+    MORTGAGE_PRINCIPAL_SOURCE,
+    MortgagePaymentAllocation,
+)
 from app.models.recurring_transaction import RecurringTransaction
 from app.models.transaction import Transaction
 from app.models.user import User
@@ -233,6 +236,9 @@ async def get_transaction_calendar(
         if nets_reimbursements
         else {}
     )
+    hidden_forecast_principals = await _hidden_mortgage_principal_ids(
+        session, forecast_rows, requested_account_ids
+    )
     forecast_deltas: dict[date, float] = {}
     for tx in forecast_rows:
         activity_date = _activity_date(tx, date_basis, accounting_mode)
@@ -265,7 +271,7 @@ async def get_transaction_calendar(
                     day.expense += spent
                     day.projected_expense += spent
                     day.has_expense = True
-        if requested_account_ids is not None or tx.source != MORTGAGE_PRINCIPAL_SOURCE:
+        if tx.id not in hidden_forecast_principals:
             day.projected_count += 1
             day.items.append(
                 _forecast_item(tx, activity_date, amount_primary, is_transfer, ignored)
@@ -381,6 +387,52 @@ def _date_range(start: date, end: date):
         current += timedelta(days=1)
 
 
+def _visible_mortgage_principal_clause(account_ids: Optional[list[uuid.UUID]]):
+    """Hide synthetic principal repayments whose linked payer is also in view.
+
+    In a combined view (all accounts, or a selection that includes the paying
+    account), the payer's full mortgage expense is already shown so omitting
+    the synthetic principal leg avoids duplicates. When filtering to the loan
+    without its payer, keep the principal repayment visible so daily ending
+    balance changes still have a matching transaction row.
+    """
+    if account_ids is None:
+        return Transaction.source != MORTGAGE_PRINCIPAL_SOURCE
+    payment_tx = aliased(Transaction)
+    payer_in_view = exists(
+        select(1)
+        .select_from(MortgagePaymentAllocation)
+        .join(payment_tx, payment_tx.id == MortgagePaymentAllocation.payment_transaction_id)
+        .where(
+            MortgagePaymentAllocation.loan_transaction_id == Transaction.id,
+            payment_tx.account_id.in_(account_ids),
+        )
+    )
+    return or_(Transaction.source != MORTGAGE_PRINCIPAL_SOURCE, ~payer_in_view)
+
+
+async def _hidden_mortgage_principal_ids(
+    session: AsyncSession,
+    rows: Sequence[Transaction],
+    account_ids: Optional[list[uuid.UUID]],
+) -> set[uuid.UUID]:
+    principal_ids = [tx.id for tx in rows if tx.source == MORTGAGE_PRINCIPAL_SOURCE]
+    if not principal_ids:
+        return set()
+    if account_ids is None:
+        return set(principal_ids)
+    payment_tx = aliased(Transaction)
+    result = await session.execute(
+        select(MortgagePaymentAllocation.loan_transaction_id)
+        .join(payment_tx, payment_tx.id == MortgagePaymentAllocation.payment_transaction_id)
+        .where(
+            MortgagePaymentAllocation.loan_transaction_id.in_(principal_ids),
+            payment_tx.account_id.in_(account_ids),
+        )
+    )
+    return {row[0] for row in result.all() if row[0] is not None}
+
+
 async def _load_actual_transactions(
     session: AsyncSession,
     workspace_id: uuid.UUID,
@@ -398,6 +450,7 @@ async def _load_actual_transactions(
             activity_date_col < end,
             Transaction.date <= app_today(),
             Transaction.status == "posted",
+            _visible_mortgage_principal_clause(account_ids),
         )
         .options(
             selectinload(Transaction.account),
@@ -408,12 +461,6 @@ async def _load_actual_transactions(
     )
     if account_ids is not None:
         stmt = stmt.where(Transaction.account_id.in_(account_ids))
-    else:
-        # All-accounts calendar already shows the paying account's full
-        # mortgage payment; omit the synthetic principal leg so it doesn't
-        # duplicate the payment, while keeping it visible when filtering to
-        # specific accounts (e.g. a loan account on its own).
-        stmt = stmt.where(Transaction.source != MORTGAGE_PRINCIPAL_SOURCE)
     result = await session.execute(stmt)
     return list(result.scalars().all())
 

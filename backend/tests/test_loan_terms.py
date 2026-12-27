@@ -862,3 +862,16 @@ async def test_calendar_hides_mortgage_principal_globally_but_shows_it_when_filt
     assert loan_cal.status_code == 200, loan_cal.text
     loan_items = [item for day in loan_cal.json()["days"] for item in day["items"]]
     assert any(item["description"].startswith("Principal repayment:") for item in loan_items)
+
+    # Combined subset containing both the payer and the loan also hides the duplicate principal leg.
+    all_accounts = (await client.get("/api/accounts", headers=auth_headers)).json()
+    payer = next(acc for acc in all_accounts if acc["type"] == "checking")
+    combined_cal = await client.get(
+        "/api/transactions/calendar",
+        headers=auth_headers,
+        params=[("month", month_param), ("account_ids", loan["id"]), ("account_ids", payer["id"])],
+    )
+    assert combined_cal.status_code == 200, combined_cal.text
+    combined_items = [item for day in combined_cal.json()["days"] for item in day["items"]]
+    assert any(item["description"].startswith("Calendar loan — Installment") for item in combined_items)
+    assert not any(item["description"].startswith("Principal repayment:") for item in combined_items)
