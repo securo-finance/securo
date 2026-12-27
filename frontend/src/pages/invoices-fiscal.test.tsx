@@ -6,7 +6,7 @@ import InvoicesPage from '@/pages/invoices'
 import { renderWithProviders, t } from '@/test/utils'
 
 const api = vi.hoisted(() => ({
-  invoices: { issuer: vi.fn(), settings: vi.fn(), summary: vi.fn(), facets: vi.fn(), list: vi.fn() },
+  invoices: { issuer: vi.fn(), settings: vi.fn(), summary: vi.fn(), facets: vi.fn(), list: vi.fn(), create: vi.fn() },
   payees: { list: vi.fn() },
   fiscal: { taxIdKinds: vi.fn() },
   info: { get: vi.fn() },
@@ -126,5 +126,23 @@ describe('fiscal documents in the invoice list', () => {
     expect(screen.getByText(t('fiscalDocuments.choices.off'))).toBeVisible()
     await user.click(configure)
     expect(screen.getByTestId('where')).toHaveTextContent('/invoices/fiscal-setup')
+  })
+
+  it('lets a new invoice say it needs none', async () => {
+    api.invoices.create.mockResolvedValue(invoice('new'))
+    const { user } = show()
+    await screen.findAllByText('Client a')
+    await user.click(screen.getByTestId('invoice-new-button'))
+    const select = await screen.findByTestId('invoice-fiscal-document')
+    expect(select).toHaveTextContent(t('fiscalDocuments.choices.pick.items'))
+    await user.click(select)
+    expect(await screen.findByRole('option', { name: 'NFS-e' })).toBeVisible()
+    await user.click(screen.getByRole('option', { name: t('fiscalDocuments.choices.pick.none') }))
+    await user.click(screen.getByTestId('invoice-add-line'))
+    await user.type(screen.getByTestId('invoice-line-description-0'), 'Design')
+    await user.type(screen.getByTestId('invoice-line-price-0'), '100')
+    await user.click(screen.getByTestId('invoice-create-submit'))
+    await waitFor(() => expect(api.invoices.create).toHaveBeenCalled())
+    expect(api.invoices.create.mock.calls[0][0]).toMatchObject({ fiscal_document_type: 'none' })
   })
 })
