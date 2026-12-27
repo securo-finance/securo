@@ -90,6 +90,9 @@ class IssuerSpec:
     can_replace: bool = False
     #: Whether `check` can tell that the workspace is ready.
     can_check: bool = False
+    #: Of `details`, the codes that say what was sold. One a person gives is
+    #: kept with the product, so it isn't asked for again.
+    item_codes: tuple[str, ...] = ()
     #: The series Securo numbers its requests in. One that other software is
     #: unlikely to use for the same company, where that can happen.
     series: str = "1"
@@ -346,6 +349,14 @@ class FiscalIssuer(ABC):
         not, for an issuer whose answers depend on each other.
         """
         return ()
+
+    def applied(self, account: Account, request: IssueRequest) -> Mapping[str, str]:
+        """What goes in the document where the person answered nothing.
+
+        By `details` key, for a screen to show it before anything is sent.
+        Offline, and incomplete data is no reason to fail.
+        """
+        return {}
 
     async def check(
         self, account: Account, tax_ids: Mapping[str, str]

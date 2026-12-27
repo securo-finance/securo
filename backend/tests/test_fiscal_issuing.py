@@ -6,7 +6,7 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 
 from app.core.access_token_scopes import required_scope
 from app.core.config import get_settings
@@ -37,10 +37,11 @@ from app.models.fiscal_document import (
 from app.models.invoice import Invoice, InvoiceLine
 from app.models.invoice_attachment import InvoiceAttachment
 from app.models.payee import Payee, PayeeTaxId
+from app.models.product import Product
 from app.models.workspace import WorkspaceTaxId
 from app.services import fiscal_document_service, invoice_service
 from app.services import fiscal_issue_service as service
-from app.services.fiscal_issue_service import CannotIssue
+from app.services.fiscal_issue_service import CannotIssue, Identity
 from app.services.invoice_service import InvoiceError
 from app.tasks import fiscal_document_tasks
 from tests.conftest import TestSessionLocal
@@ -63,7 +64,11 @@ class ScriptedIssuer(InstantIssuer):
         jurisdiction="XX",
         document_type="service",
         environments=(Environment.TEST, Environment.PRODUCTION),
-        config_fields=(ConfigField("place", "Place", required=False),),
+        config_fields=(
+            ConfigField("place", "Place", required=False),
+            ConfigField("code", "Code", required=False),
+        ),
+        item_codes=("code",),
         can_cancel=True,
         series="7",
     )
@@ -82,6 +87,9 @@ class ScriptedIssuer(InstantIssuer):
         if request.document.details.get("incomplete"):
             missing += (MissingField("details.incomplete", "Fill it in"),)
         return missing
+
+    def applied(self, account, request):
+        return {"note": request.document.items[0].description}
 
     def locator(self, account, request):
         return f"{account.config.get('place')}-{request.series}-{request.number}"
@@ -705,6 +713,169 @@ async def test_what_was_filled_in_is_there_next_time(
     assert (new.details, new.counterparty.details) == ({}, {"street": "Main"})
 
 
+async def test_what_was_filled_in_for_the_client_is_the_newest(
+    session, business, test_user, client_payee, invoice, issuer
+):
+    issuer.issue_script = [(NO, False)]
+    await issue(session, business, invoice, customer={"street": "Old"})
+    other = await make_invoice(session, business, test_user, client_payee)
+    await issue(session, business, other, customer={"street": "New"})
+    loaded = await load(session, invoice)
+    again = (await service.preview(session, business, loaded)).document
+    assert again.counterparty.details == {"street": "New"}
+
+
+# --- Corrected on the way ----------------------------------------------------------------
+
+
+CPF = "52998224725"
+
+
+async def payee_as_saved(session, payee) -> tuple[str, dict[str, str]]:
+    name = await session.scalar(select(Payee.name).where(Payee.id == payee.id))
+    ids = await session.execute(
+        select(PayeeTaxId.kind, PayeeTaxId.value).where(PayeeTaxId.payee_id == payee.id)
+    )
+    return name, {kind: value for kind, value in ids}
+
+
+async def test_a_client_is_corrected_with_the_document(
+    session, business, invoice, client_payee, issuer
+):
+    fixed = Identity("  Acme Ltda ", {"cnpj": "", "cpf": "529.982.247-25"})
+    loaded = await load(session, invoice)
+    seen = await service.preview(session, business, loaded, identity=fixed)
+    assert (seen.document.counterparty.name, seen.missing) == ("Acme Ltda", ())
+    assert seen.document.counterparty.tax_ids == {"cpf": CPF}
+    await session.rollback()
+    await session.refresh(business)
+    await session.refresh(client_payee)
+    assert await payee_as_saved(session, client_payee) == ("Acme", {"cnpj": OTHER_CNPJ})
+
+    await issue(session, business, invoice, identity=fixed)
+    assert issuer.sent[0].document.counterparty.tax_ids == {"cpf": CPF}
+    assert await payee_as_saved(session, client_payee) == ("Acme Ltda", {"cpf": CPF})
+
+
+async def test_a_client_keeps_what_was_not_corrected(
+    session, business, invoice, client_payee, issuer
+):
+    await issue(session, business, invoice, identity=Identity(tax_ids={"cpf": CPF}))
+    assert await payee_as_saved(session, client_payee) == ("Acme", {"cnpj": OTHER_CNPJ, "cpf": CPF})
+
+
+@pytest.mark.parametrize(
+    ("identity", "field"),
+    [
+        (Identity(tax_ids={"cpf": "11111111111"}), "counterparty.tax_ids"),
+        (Identity(tax_ids={"nonsense": "1"}), "counterparty.tax_ids"),
+        (Identity(name="Beta"), "counterparty.name"),
+    ],
+    ids=["wrong number", "unknown kind", "name of another client"],
+)
+async def test_a_wrong_correction_saves_and_sends_nothing(
+    session, business, test_user, invoice, client_payee, issuer, identity, field
+):
+    session.add(Payee(workspace_id=business.id, user_id=test_user.id, name="beta"))
+    await session.commit()
+    loaded = await load(session, invoice)
+    seen = await service.preview(session, business, loaded, identity=identity)
+    assert [each.field for each in seen.missing] == [field]
+    with pytest.raises(service.MissingData) as raised:
+        await issue(session, business, invoice, identity=identity)
+    assert [each.field for each in raised.value.fields] == [field]
+    await session.rollback()
+    await session.refresh(client_payee)
+    assert issuer.sent == [] and await rows(session) == []
+    assert await payee_as_saved(session, client_payee) == ("Acme", {"cnpj": OTHER_CNPJ})
+
+
+async def test_who_is_charged_with_no_client_saved_is_there_next_time(
+    session, business, test_user, issuer
+):
+    issuer.issue_script = [(NO, False)]
+    made = await make_invoice(session, business, test_user)
+    await issue(session, business, made, identity=Identity("Ana", {"cpf": CPF}))
+    again = (await service.preview(session, business, await load(session, made))).document
+    assert (again.counterparty.name, again.counterparty.tax_ids) == ("Ana", {"cpf": CPF})
+
+
+async def with_product(session, business, test_user, invoice, **refs) -> Product:
+    """A product on the invoice's lines that have none yet."""
+    product = Product(
+        workspace_id=business.id, user_id=test_user.id, name=str(uuid.uuid4()), fiscal_refs=refs
+    )
+    session.add(product)
+    await session.flush()
+    await session.execute(
+        update(InvoiceLine)
+        .where(InvoiceLine.invoice_id == invoice.id, InvoiceLine.product_id.is_(None))
+        .values(product_id=product.id)
+    )
+    await session.commit()
+    return product
+
+
+async def refs_of(session, product) -> dict[str, str]:
+    refs = await session.scalar(select(Product.fiscal_refs).where(Product.id == product.id))
+    return refs or {}
+
+
+async def test_a_code_chosen_stays_with_the_product(
+    session, business, test_user, invoice, issuer
+):
+    product = await with_product(session, business, test_user, invoice, code="1", gtin="9")
+    seen = await service.preview(session, business, await load(session, invoice))
+    assert seen.codes_kept_in == "product"
+    await issue(session, business, invoice, details={"code": " 2 ", "note": "x"})
+    assert await refs_of(session, product) == {"code": "2", "gtin": "9"}
+    assert (await chosen(session, business)).config == {"place": "here"}
+
+
+async def test_a_code_for_several_products_never_changes_the_one_they_have(
+    session, business, test_user, invoice, issuer
+):
+    has = await with_product(session, business, test_user, invoice, code="1")
+    session.add(
+        InvoiceLine(
+            invoice_id=invoice.id,
+            workspace_id=business.id,
+            description="Hosting",
+            quantity=Decimal(1),
+            unit_price=Decimal(0),
+            total=Decimal(0),
+        )
+    )
+    await session.commit()
+    without = await with_product(session, business, test_user, invoice)
+    await issue(session, business, invoice, details={"code": "2"})
+    assert await refs_of(session, has) == {"code": "1"}
+    assert await refs_of(session, without) == {"code": "2"}
+
+
+async def test_the_first_code_with_no_product_is_the_usual_one(
+    session, business, test_user, client_payee, invoice, issuer
+):
+    seen = await service.preview(session, business, await load(session, invoice))
+    assert seen.codes_kept_in == "settings"
+    await issue(session, business, invoice, details={"code": "2"})
+    assert (await chosen(session, business)).config == {"place": "here", "code": "2"}
+
+    # From then on, another one is for that document alone.
+    other = await make_invoice(session, business, test_user, client_payee)
+    seen = await service.preview(session, business, await load(session, other))
+    assert seen.codes_kept_in is None
+    await issue(session, business, other, details={"code": "3"})
+    assert (await chosen(session, business)).config == {"place": "here", "code": "2"}
+
+
+async def test_a_code_is_not_kept_when_nothing_was_sent(session, business, invoice, issuer):
+    with pytest.raises(service.MissingData):
+        await issue(session, business, invoice, details={"code": "2", "incomplete": True})
+    await session.commit()
+    assert (await chosen(session, business)).config == {"place": "here"}
+
+
 # --- The API ------------------------------------------------------------------------------
 
 
@@ -726,6 +897,38 @@ async def test_the_whole_way_through_the_api(client, auth_headers, invoice, issu
     assert listed.json() == {"items": [fresh.json()], "total": 1}
     nothing = await client.get(URL, headers=auth_headers, params={"invoice_id": str(uuid.uuid4())})
     assert nothing.json() == {"items": [], "total": 0}
+
+
+async def test_the_screen_gets_and_sends_all_of_it(client, auth_headers, invoice, issuer):
+    asked = {
+        "invoice_id": str(invoice.id),
+        "customer_name": "Acme Ltda",
+        "customer_tax_ids": [{"kind": "cnpj", "value": ""}, {"kind": "cpf", "value": CPF}],
+    }
+    seen = (await client.post(f"{URL}/preview", headers=auth_headers, json=asked)).json()
+    assert seen["customer_name"] == "Acme Ltda"
+    assert seen["customer_tax_ids"] == [{"kind": "cpf", "value": CPF}]
+    assert (seen["customer_address"], seen["customer_saved"]) == (None, True)
+    assert (seen["subtotal"], seen["discount"]) == ("150.00", "0.00")
+    assert (seen["applied"], seen["codes_kept_in"]) == ({"note": "Design"}, "settings")
+    made = await client.post(
+        URL, headers=auth_headers, json={**asked, "environment": "production"}
+    )
+    assert (made.status_code, made.json()["customer_name"]) == (201, "Acme Ltda")
+
+
+async def test_a_document_says_which_files_it_has(
+    client, auth_headers, viewer_auth_headers, invoice, issuer
+):
+    made = (await client.post(URL, headers=auth_headers, json=body_for(invoice))).json()
+    [file] = made["files"]
+    assert (file["format"], file["filename"].endswith(".xml")) == ("xml", True)
+    [listed] = (await client.get(URL, headers=viewer_auth_headers)).json()["items"]
+    assert listed["files"] == [file]
+    got = await client.get(
+        f"/api/invoices/{invoice.id}/attachments/{file['id']}", headers=viewer_auth_headers
+    )
+    assert got.status_code == 200 and got.content
 
 
 async def test_the_api_names_what_is_missing(client, auth_headers, invoice, issuer):

@@ -128,6 +128,13 @@ def _valid_cnpj(value: str) -> bool:
         return re.fullmatch(r"[0-9A-Z]{12}[0-9]{2}", value) is not None
 
 
+def applied(account: Account, request: IssueRequest, now: datetime) -> dict[str, str]:
+    """What the document says by itself, by `details` key."""
+    draft = _Draft(account, request, now)
+    draft.write()
+    return {key: value for key, value in draft.used.items() if value}
+
+
 class _Draft:
     def __init__(self, account: Account, request: IssueRequest, now: datetime):
         if request.replaces:
@@ -143,6 +150,7 @@ class _Draft:
         self.details = request.document.details
         self.now = now.astimezone(BRASILIA)
         self.missing: dict[str, MissingField] = {}
+        self.used: dict[str, str | None] = {}
 
         # What more than one group depends on.
         self.competence = self.document.competence_date or self.document.issue_date
@@ -204,12 +212,29 @@ class _Draft:
         in_das = self.regime == "simples" and self.simples_regime == "1"
         return "0" if self.regime == "mei" or in_das or self.treatment != _TAXED else chosen
 
+    def _belongs(self, codes: Mapping[str, Any]) -> bool:
+        """Whether codes kept somewhere are of the service being declared.
+
+        The ones of another service would make a valid document that is wrong.
+        """
+        firsts = [item.fiscal_refs for item in self.document.items[:1]]
+        for source in (self.details, *firsts, self.config):
+            if declared := _digits(source.get("service_code")):
+                return _digits(codes.get("service_code")) in ("", declared)
+        return True
+
     def _code(self, key: str, length: int, message: str, required: bool = True) -> str | None:
         """A code of the service: this document's, the item's or the workspace's."""
         field, value = f"details.{key}", _written(self.details.get(key))
         if not value:
-            found = [_written(item.fiscal_refs.get(key)) for item in self.document.items]
-            default = _written(self.config.get(key))
+            answered = key != "service_code" and _written(self.details.get("service_code"))
+            found = [
+                _written(item.fiscal_refs.get(key))
+                if not answered or self._belongs(item.fiscal_refs)
+                else ""
+                for item in self.document.items
+            ]
+            default = _written(self.config.get(key)) if self._belongs(self.config) else ""
             codes = [_digits(each) or _digits(default) for each in found]
             for index, code in enumerate(codes):
                 # One document declares one service.
@@ -217,10 +242,11 @@ class _Draft:
                     self._miss(f"items.{index}.fiscal_refs.{key}", "oneService")
             if found and found[0]:
                 field, value = f"items.0.fiscal_refs.{key}", found[0]
-            else:
+            elif default or not answered:
                 field, value = f"config.{key}", default
         code = _digits(value)
         if len(code) == length:
+            self.used[key] = code
             return code
         if value or required:
             self._miss(field, message)
@@ -419,10 +445,12 @@ class _Draft:
         place = add(service, "locPrest")
         if self.service_country:
             add(place, "cPaisPrestacao", self.service_country)
+            self.used["service_country"] = self.service_country
         else:
             here = _written(self.details.get("service_municipality")) or self.city
             if here != self.city and not re.fullmatch(r"[0-9]{7}", here):
                 self._miss("details.service_municipality", "municipality")
+            self.used["service_municipality"] = here
             add(place, "cLocPrestacao", here)
         codes = add(service, "cServ")
         national = self._code("service_code", 6, "serviceCode")
@@ -454,7 +482,9 @@ class _Draft:
     def _description(self) -> str | None:
         written = _written(self.details.get("description"))
         joined = "\n".join(item.description for item in self.document.items)
-        return self._text("details.description", written or joined, 2000, "description")
+        text = self._text("details.description", written or joined, 2000, "description")
+        self.used["description"] = text
+        return text
 
     def _foreign_trade(self, trade: etree._Element) -> None:
         # Across the border, unless told otherwise. Work done abroad has several

@@ -442,13 +442,22 @@ async def create_payee(
     return payee
 
 
-async def update_payee(
-    session: AsyncSession, payee_id: uuid.UUID, workspace_id: uuid.UUID, data: PayeeUpdate
-) -> Optional[Payee]:
-    payee = await get_payee(session, payee_id, workspace_id)
-    if not payee:
-        return None
+async def name_is_taken(session: AsyncSession, payee: Payee, name: str) -> bool:
+    """Whether another payee of the same workspace has this name."""
+    other = await session.scalar(
+        select(Payee.id)
+        .where(
+            Payee.workspace_id == payee.workspace_id,
+            _same_name_as(name),
+            Payee.id != payee.id,
+        )
+        .limit(1)
+    )
+    return other is not None
 
+
+async def apply_update(session: AsyncSession, payee: Payee, data: PayeeUpdate) -> None:
+    """`update_payee` for a caller that saves something else with it. Doesn't commit."""
     update_data = data.model_dump(exclude_unset=True)
     # Documents are handled separately: they live in their own table and are
     # replaced as a set, not assigned onto the payee row.
@@ -460,22 +469,23 @@ async def update_payee(
         if not name:
             raise ValueError("Payee name cannot be empty")
         update_data["name"] = name
-        existing = await session.execute(
-            select(Payee).where(
-                Payee.workspace_id == workspace_id,
-                _same_name_as(name),
-                Payee.id != payee_id,
-            )
-        )
-        if existing.scalar_one_or_none():
+        if await name_is_taken(session, payee, name):
             raise ValueError("duplicate_payee_name")
 
     for key, value in update_data.items():
         setattr(payee, key, value)
 
     if tax_ids is not None:
-        await _apply_tax_ids(session, payee, workspace_id, data.tax_ids or [])
+        await _apply_tax_ids(session, payee, payee.workspace_id, data.tax_ids or [])
 
+
+async def update_payee(
+    session: AsyncSession, payee_id: uuid.UUID, workspace_id: uuid.UUID, data: PayeeUpdate
+) -> Optional[Payee]:
+    payee = await get_payee(session, payee_id, workspace_id)
+    if not payee:
+        return None
+    await apply_update(session, payee, data)
     await session.commit()
     await session.refresh(payee)
     return payee

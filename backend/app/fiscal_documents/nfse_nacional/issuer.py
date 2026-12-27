@@ -55,6 +55,7 @@ from app.fiscal_documents.nfse_nacional.danfse import PUBLIC_PAGE, render
 from app.fiscal_documents.nfse_nacional.dps import (
     MESSAGES,
     NAMESPACE,
+    applied,
     build_dps,
     missing_data,
 )
@@ -215,6 +216,13 @@ class NfseNacional(FiscalIssuer):
         config_fields=_fields(),
         can_cancel=True,
         can_check=True,
+        item_codes=(
+            "service_code",
+            "municipal_service_code",
+            "nbs",
+            "tax_class",
+            "operation_code",
+        ),
         # Up to 49999 is for a company's own software (E0010), and series 1 is
         # what the one it used before most likely had.
         series="900",
@@ -245,6 +253,9 @@ class NfseNacional(FiscalIssuer):
 
     def options(self, key: str, query: str, config: Mapping[str, Any]) -> tuple[Option, ...]:
         return code_options(key, query, config)
+
+    def applied(self, account: Account, request: IssueRequest) -> Mapping[str, str]:
+        return applied(account, request, self._now())
 
     def locator(self, account: Account, request: IssueRequest) -> str | None:
         return build_dps(account, request, self._now())[0].get("Id")

@@ -26,7 +26,7 @@ from app.fiscal_documents.contract import (
     Party,
 )
 from app.fiscal_documents.nfse_nacional.certificate import open_company_certificate
-from app.fiscal_documents.nfse_nacional.dps import NAMESPACE, build_dps, missing_data
+from app.fiscal_documents.nfse_nacional.dps import NAMESPACE, applied, build_dps, missing_data
 from app.fiscal_documents.nfse_nacional.schemas import SchemaError, check_schema
 from app.fiscal_documents.nfse_nacional.signature import sign
 from tests.fiscal_certificates import CNPJ, OTHER_CNPJ, PASSWORD, make_pfx
@@ -317,7 +317,13 @@ def test_a_special_regime_leaves_out_the_rate_and_does_not_apply_to_exports():
 
 
 def test_the_items_codes_come_before_the_workspaces():
-    own = item(service_code="140101", nbs="120013100", municipal_service_code="123")
+    own = item(
+        service_code="140101",
+        nbs="120013100",
+        municipal_service_code="123",
+        tax_class="000001",
+        operation_code="100301",
+    )
     dps = build(make_account(), make_request(COMPANY, own))
     assert text(dps, "cTribNac") == "140101"
     assert text(dps, "cNBS") == "120013100"
@@ -325,6 +331,32 @@ def test_the_items_codes_come_before_the_workspaces():
     dps = build(make_account(), make_request())
     assert text(dps, "cTribNac") == "010701"
     assert text(dps, "cTribMun") is None
+
+
+@pytest.mark.parametrize("answered", [True, False], ids=["for this one", "of the product"])
+def test_codes_of_another_service_are_never_borrowed(answered):
+    """The usual service's NBS with another service would be a wrong document."""
+    another = {"service_code": "010601"}
+    request = (
+        make_request(details=another) if answered else make_request(COMPANY, item(**another))
+    )
+    asked = fields(make_account(), request)
+    at = "details" if answered else "config"
+    assert asked == {f"{at}.nbs", f"{at}.tax_class"}, asked
+    same = {"service_code": CODES["service_code"]}
+    assert fields(make_account(), make_request(details=same)) == set()
+
+
+def test_what_applies_is_told_before_anything_is_sent():
+    request = make_request(COMPANY, item("Site"), item("Logo", nbs=CODES["nbs"]))
+    told = applied(make_account(), make_request(details={"tax_class": "200028"}), NOW)
+    assert told["service_code"] == "010701"
+    assert told["tax_class"] == "200028"
+    assert told["service_municipality"] == "3550308"
+    assert applied(make_account(), request, NOW)["description"] == "Site\nLogo"
+    # Nothing set up yet: nothing to tell, and nothing breaks.
+    empty = applied(Account(Environment.TEST), make_request(), NOW)
+    assert "service_code" not in empty and "service_municipality" not in empty
 
 
 def test_consumption_taxes():

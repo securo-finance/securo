@@ -5,6 +5,7 @@ the invoices module, so a workspace without it gets a 404 here too. Closed to
 access tokens: no scope maps this prefix (ADR 0012).
 """
 import uuid
+from collections.abc import Sequence
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -24,12 +25,15 @@ from app.fiscal_documents.contract import (
 )
 from app.fiscal_documents.registry import issuers_for
 from app.models.fiscal_document import FiscalDocument
+from app.models.invoice_attachment import InvoiceAttachment
 from app.schemas.fiscal_document import (
     CheckRead,
     CheckRequest,
     CredentialRead,
+    CustomerTaxId,
     FiscalDocumentPage,
     FiscalDocumentRead,
+    FiscalFileRead,
     IssueDocumentRequest,
     IssuerRead,
     IssuerSetupRead,
@@ -44,7 +48,7 @@ from app.schemas.fiscal_document import (
 from app.services import fiscal_document_service as service
 from app.services import fiscal_issue_service, invoice_service
 from app.services.fiscal_document_service import InvalidConfig
-from app.services.fiscal_issue_service import CannotIssue
+from app.services.fiscal_issue_service import CannotIssue, Identity
 from app.services.module_service import ModuleId
 
 router = APIRouter(prefix="/api/fiscal-documents", tags=["fiscal-documents"])
@@ -249,7 +253,14 @@ async def check_issuer(
 # --- Documents -----------------------------------------------------------------------
 
 
-def _read(document: FiscalDocument) -> FiscalDocumentRead:
+async def _read(
+    session: AsyncSession, documents: Sequence[FiscalDocument]
+) -> list[FiscalDocumentRead]:
+    files = await fiscal_issue_service.files_of(session, documents)
+    return [_shown(document, files.get(document.id, [])) for document in documents]
+
+
+def _shown(document: FiscalDocument, files: list[InvoiceAttachment]) -> FiscalDocumentRead:
     asked = document.payload.get("document") or {}
     return FiscalDocumentRead(
         id=document.id,
@@ -264,6 +275,14 @@ def _read(document: FiscalDocument) -> FiscalDocumentRead:
         document_number=document.document_number,
         verification_url=document.verification_url,
         refusals=[RefusalRead(**refusal) for refusal in document.refusals],
+        files=[
+            FiscalFileRead(
+                id=file.id,
+                format=(file.external_id or "").rpartition(":")[2],
+                filename=file.filename,
+            )
+            for file in files
+        ],
         customer_name=(asked.get("counterparty") or {}).get("name"),
         currency=asked.get("currency"),
         total=asked.get("total"),
@@ -294,7 +313,11 @@ async def list_documents(
     rows, total = await fiscal_issue_service.list_documents(
         session, ctx.workspace.id, invoice_id=invoice_id, limit=limit, offset=offset
     )
-    return FiscalDocumentPage(items=[_read(row) for row in rows], total=total)
+    return FiscalDocumentPage(items=await _read(session, rows), total=total)
+
+
+def _identity(body: PreviewRequest) -> Identity:
+    return Identity(body.customer_name, {each.kind: each.value for each in body.customer_tax_ids})
 
 
 @router.post("/preview", response_model=PreviewRead)
@@ -309,20 +332,28 @@ async def preview_document(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Invoice not found")
     try:
         found = await fiscal_issue_service.preview(
-            session, ctx.workspace, invoice, body.details, body.customer
+            session, ctx.workspace, invoice, body.details, body.customer, _identity(body)
         )
     except CannotIssue as exc:
         raise _cannot(exc) from None
     except InvalidCredential as exc:
         raise _bad_credential(exc) from None
+    party = found.document.counterparty
     return PreviewRead(
         issuer=found.issuer,
         environment=found.environment,
-        customer_name=found.document.counterparty.name,
+        customer_name=party.name,
+        customer_tax_ids=[CustomerTaxId(kind=k, value=v) for k, v in party.tax_ids.items()],
+        customer_address=party.address,
+        customer_saved=invoice.payee_id is not None,
         currency=found.document.currency,
+        subtotal=found.document.subtotal,
+        discount=found.document.discount,
         total=found.document.total,
         details=dict(found.document.details),
-        customer=dict(found.document.counterparty.details),
+        customer=dict(party.details),
+        applied=dict(found.applied),
+        codes_kept_in=found.codes_kept_in,
         missing=[MissingFieldRead.model_validate(item) for item in found.missing],
     )
 
@@ -339,7 +370,13 @@ async def issue_document(
     """
     try:
         document = await fiscal_issue_service.issue(
-            session, ctx.workspace, body.invoice_id, body.environment, body.details, body.customer
+            session,
+            ctx.workspace,
+            body.invoice_id,
+            body.environment,
+            body.details,
+            body.customer,
+            _identity(body),
         )
     except LookupError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Invoice not found") from None
@@ -356,7 +393,7 @@ async def issue_document(
         ) from None
     except InvalidCredential as exc:
         raise _bad_credential(exc) from None
-    return _read(document)
+    return (await _read(session, [document]))[0]
 
 
 @router.get("/{document_id}", response_model=FiscalDocumentRead)
@@ -366,7 +403,7 @@ async def read_document(
     session: AsyncSession = Depends(get_async_session),
 ):
     """What is saved. Contacts nothing."""
-    return _read(await _document(session, ctx, document_id))
+    return (await _read(session, [await _document(session, ctx, document_id)]))[0]
 
 
 @router.post("/{document_id}/refresh", response_model=FiscalDocumentRead)
@@ -378,4 +415,4 @@ async def refresh_document(
     """Ask the issuer now, instead of waiting for the job that does it."""
     document = await _document(session, ctx, document_id)
     fresh = await fiscal_issue_service.resolve(session, document.id, asked=True)
-    return _read(fresh or document)
+    return (await _read(session, [fresh or document]))[0]

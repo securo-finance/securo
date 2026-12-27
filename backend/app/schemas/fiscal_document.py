@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
@@ -34,6 +34,7 @@ class IssuerRead(BaseModel):
     can_cancel: bool
     can_replace: bool
     can_check: bool
+    item_codes: list[str]
 
 
 class CredentialRead(BaseModel):
@@ -91,11 +92,20 @@ class CheckRequest(BaseModel):
     environment: Environment | None = None
 
 
+class CustomerTaxId(BaseModel):
+    kind: _Key
+    #: Empty removes it.
+    value: Annotated[str, StringConstraints(max_length=60)]
+
+
 class PreviewRequest(BaseModel):
     invoice_id: uuid.UUID
     #: Left out, both are as they were filled in last time.
     details: Answers | None = None
     customer: Answers | None = None
+    #: Corrections to the client, saved on it when the document is asked for.
+    customer_name: Annotated[str, StringConstraints(max_length=255)] | None = None
+    customer_tax_ids: Annotated[list[CustomerTaxId], Field(max_length=20)] = []
 
 
 class IssueDocumentRequest(PreviewRequest):
@@ -120,10 +130,21 @@ class PreviewRead(BaseModel):
     issuer: str
     environment: Environment
     customer_name: str | None
+    customer_tax_ids: list[CustomerTaxId]
+    #: As the client has it, in one text, to fill in the parts from.
+    customer_address: str | None
+    #: Whether there is a client for the corrections to be saved on.
+    customer_saved: bool
     currency: str
+    subtotal: Decimal
+    discount: Decimal
     total: Decimal
     details: dict[str, str | bool]
     customer: dict[str, str | bool]
+    #: What goes in the document where `details` says nothing.
+    applied: dict[str, str]
+    #: Where a code given now is kept, or null for in this document alone.
+    codes_kept_in: Literal["product", "settings"] | None
     #: Empty when it can be issued.
     missing: list[MissingFieldRead]
 
@@ -132,6 +153,13 @@ class RefusalRead(BaseModel):
     #: In the issuer's own code and words.
     code: str
     message: str
+
+
+class FiscalFileRead(BaseModel):
+    #: The invoice's attachment, downloaded as any other.
+    id: uuid.UUID
+    format: str
+    filename: str
 
 
 class FiscalDocumentRead(BaseModel):
@@ -149,6 +177,7 @@ class FiscalDocumentRead(BaseModel):
     document_number: str | None
     verification_url: str | None
     refusals: list[RefusalRead]
+    files: list[FiscalFileRead]
     #: As they were when the document was asked for.
     customer_name: str | None
     currency: str | None

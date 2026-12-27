@@ -14,16 +14,17 @@ from __future__ import annotations
 
 import logging
 import uuid
-from collections.abc import Mapping
-from dataclasses import dataclass, replace
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
-from typing import Any
+from typing import Any, Literal
 
-from sqlalchemy import func, select, update
+from sqlalchemy import ColumnElement, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.fiscal.registry import TaxIdKind, normalise_and_validate
 from app.fiscal_documents.contract import (
     Account,
     DocumentData,
@@ -45,9 +46,12 @@ from app.fiscal_documents.contract import (
 from app.fiscal_documents.registry import get_issuer
 from app.models.fiscal_document import FiscalDocument, FiscalIssuerSettings, FiscalNumberSeries
 from app.models.invoice import Invoice
+from app.models.invoice_attachment import InvoiceAttachment
+from app.models.product import Product
 from app.models.workspace import Workspace, WorkspaceTaxId
+from app.schemas.payee import PayeeUpdate
 from app.services import fiscal_document_service as setup_service
-from app.services import invoice_service
+from app.services import invoice_service, payee_service
 from app.services.workspace_status_service import in_active_workspace
 
 logger = logging.getLogger(__name__)
@@ -73,6 +77,16 @@ class CannotIssue(Exception):
 
 
 @dataclass(frozen=True)
+class Identity:
+    """What a person corrected about who is charged. Saved on the client."""
+
+    #: `None` is as it is.
+    name: str | None = None
+    #: By `TaxIdKind` value. Empty text removes one; the rest stay.
+    tax_ids: Mapping[str, str] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
 class Preview:
     """What would be sent, and what stands in its way."""
 
@@ -80,6 +94,11 @@ class Preview:
     environment: Environment
     document: DocumentData
     missing: tuple[MissingField, ...]
+    #: `FiscalIssuer.applied`.
+    applied: Mapping[str, str]
+    #: Where a code of what was sold stays once it is given: the "product", the
+    #: "settings" or, with `None`, this document alone.
+    codes_kept_in: Literal["product", "settings"] | None
 
 
 def _now() -> datetime:
@@ -235,41 +254,122 @@ def _from_payload(payload: Mapping[str, Any]) -> DocumentData:
     )
 
 
-async def _filled_before(
-    session: AsyncSession, invoice: Invoice
-) -> tuple[dict[str, Any], dict[str, Any]]:
+async def _filled_before(session: AsyncSession, invoice: Invoice) -> tuple[dict[str, Any], Party]:
     """What the person filled in last time, so nobody types it twice: for this
     invoice, and about this client in any invoice."""
-    newest = FiscalDocument.requested_at.desc()
-    mine = await session.scalar(
-        select(FiscalDocument)
-        .where(
-            FiscalDocument.workspace_id == invoice.workspace_id,
-            FiscalDocument.invoice_id == invoice.id,
-        )
-        .order_by(newest)
-        .limit(1)
-    )
-    about = mine
-    if about is None and invoice.payee_id is not None:
-        about = await session.scalar(
-            select(FiscalDocument)
+
+    async def newest(where: ColumnElement[bool]) -> dict[str, Any]:
+        payload = await session.scalar(
+            select(FiscalDocument.payload)
             .join(Invoice, Invoice.id == FiscalDocument.invoice_id)
-            .where(
-                FiscalDocument.workspace_id == invoice.workspace_id,
-                Invoice.payee_id == invoice.payee_id,
-            )
-            .order_by(newest)
+            .where(FiscalDocument.workspace_id == invoice.workspace_id, where)
+            .order_by(FiscalDocument.requested_at.desc())
             .limit(1)
         )
+        return (payload or {}).get("document") or {}
 
-    def saved(row: FiscalDocument | None) -> dict[str, Any]:
-        return (row.payload.get("document") or {}) if row else {}
+    mine = await newest(Invoice.id == invoice.id)
+    about = mine if invoice.payee_id is None else await newest(Invoice.payee_id == invoice.payee_id)
+    client: dict[str, Any] = about.get("counterparty") or {"name": None}
+    return dict(mine.get("details") or {}), Party(**client)
 
-    return (
-        dict(saved(mine).get("details") or {}),
-        dict((saved(about).get("counterparty") or {}).get("details") or {}),
-    )
+
+async def _corrected(
+    session: AsyncSession, invoice: Invoice, party: Party, identity: Identity
+) -> tuple[Party, tuple[MissingField, ...]]:
+    """The client with what the person corrected, and what can't be taken."""
+    wrong: dict[str, MissingField] = {}
+    if identity.name is not None:
+        party = replace(party, name=identity.name.strip() or None)
+        if (
+            party.name
+            and invoice.payee
+            and await payee_service.name_is_taken(session, invoice.payee, party.name)
+        ):
+            at = "counterparty.name"
+            wrong[at] = MissingField(at, "payees.duplicateName")
+    tax_ids = dict(party.tax_ids)
+    for kind, typed in identity.tax_ids.items():
+        try:
+            value, error = normalise_and_validate(TaxIdKind(kind), typed)
+        except ValueError:
+            value, error = typed, "unknown_kind"
+        if error == "empty":
+            tax_ids.pop(kind, None)
+            continue
+        tax_ids[kind] = value
+        if error:
+            at = "counterparty.tax_ids"
+            wrong[at] = MissingField(at, "payees.invalidTaxId")
+    return replace(party, tax_ids=tax_ids), tuple(wrong.values())
+
+
+async def _save_corrected(
+    session: AsyncSession, invoice: Invoice, party: Party, identity: Identity
+) -> None:
+    changes: dict[str, Any] = {}
+    if identity.name is not None and party.name:
+        changes["name"] = party.name
+    if identity.tax_ids:
+        changes["tax_ids"] = [{"kind": k, "value": v} for k, v in party.tax_ids.items()]
+    if invoice.payee and changes:
+        await payee_service.apply_update(session, invoice.payee, PayeeUpdate(**changes))
+
+
+async def _codes_place(
+    session: AsyncSession, invoice: Invoice, issuer: FiscalIssuer
+) -> list[Product] | FiscalIssuerSettings | None:
+    """What keeps the codes of what was sold: products, the usual ones or nothing.
+
+    The one product of an invoice takes what the person says. With several, or
+    with a line that has none, only the ones with no codes yet: the answer was
+    for all of it together.
+    """
+    codes = issuer.spec.item_codes
+    if not codes:
+        return None
+    in_lines = {line.product_id for line in invoice.lines}
+    ids = {product_id for product_id in in_lines if product_id}
+    if ids:
+        products = await session.scalars(
+            select(Product).where(
+                Product.id.in_(ids), Product.workspace_id == invoice.workspace_id
+            )
+        )
+        return [
+            product
+            for product in products
+            if len(in_lines) == 1
+            or not any((product.fiscal_refs or {}).get(code) for code in codes)
+        ] or None
+    settings = await setup_service.settings_for(session, invoice.workspace_id, issuer.spec.key)
+    if settings is None or any(settings.config.get(code) for code in codes):
+        return None
+    return settings
+
+
+async def _keep_codes(
+    session: AsyncSession, invoice: Invoice, issuer: FiscalIssuer, details: Mapping[str, Any]
+) -> None:
+    given = {
+        code: value
+        for code in issuer.spec.item_codes
+        if isinstance(details.get(code), str) and (value := details[code].strip())
+    }
+    if not given:
+        return
+    place = await _codes_place(session, invoice, issuer)
+    if isinstance(place, FiscalIssuerSettings):
+        place.config = {**place.config, **given}
+        return
+    for product in place or ():
+        # They go together: what is left of another answer would be wrong.
+        others = {
+            key: value
+            for key, value in (product.fiscal_refs or {}).items()
+            if key not in issuer.spec.item_codes
+        }
+        product.fiscal_refs = {**others, **given}
 
 
 # --- Preview -------------------------------------------------------------------------
@@ -298,18 +398,30 @@ async def _prepare(
     invoice: Invoice,
     details: Mapping[str, Any] | None,
     customer: Mapping[str, Any] | None,
-) -> tuple[FiscalIssuer, Account, DocumentData]:
+    identity: Identity,
+) -> tuple[FiscalIssuer, Account, DocumentData, tuple[MissingField, ...]]:
     check_invoice(invoice)
     issuer = await _active(session, workspace)
-    before = await _filled_before(session, invoice)
+    filled, client = await _filled_before(session, invoice)
     data = await document_data(
         session,
         workspace,
         invoice,
-        before[0] if details is None else details,
-        before[1] if customer is None else customer,
+        filled if details is None else details,
+        client.details if customer is None else customer,
     )
-    return issuer, await setup_service.account_for(session, workspace.id, issuer), data
+    party = data.counterparty
+    if invoice.payee is None:
+        # With no client to save it on, it is only in the last document.
+        party = replace(
+            party, name=client.name or party.name, tax_ids=client.tax_ids or party.tax_ids
+        )
+    party, wrong = await _corrected(session, invoice, party, identity)
+    data = replace(data, counterparty=party)
+    account = await setup_service.account_for(session, workspace.id, issuer)
+    said = {each.field for each in wrong}
+    missing = issuer.validate(account, _draft_request(issuer, data))
+    return issuer, account, data, wrong + tuple(m for m in missing if m.field not in said)
 
 
 def _draft_request(issuer: FiscalIssuer, data: DocumentData) -> IssueRequest:
@@ -323,17 +435,25 @@ async def preview(
     invoice: Invoice,
     details: Mapping[str, Any] | None = None,
     customer: Mapping[str, Any] | None = None,
+    identity: Identity = Identity(),
 ) -> Preview:
     """Everything a person checks before issuing. Saves and contacts nothing.
 
     `None` means as last time.
     """
-    issuer, account, data = await _prepare(session, workspace, invoice, details, customer)
+    issuer, account, data, missing = await _prepare(
+        session, workspace, invoice, details, customer, identity
+    )
+    place = await _codes_place(session, invoice, issuer)
     return Preview(
         issuer=issuer.spec.key,
         environment=account.environment,
         document=data,
-        missing=issuer.validate(account, _draft_request(issuer, data)),
+        missing=missing,
+        applied=issuer.applied(account, _draft_request(issuer, data)),
+        codes_kept_in=(
+            "settings" if isinstance(place, FiscalIssuerSettings) else "product" if place else None
+        ),
     )
 
 
@@ -457,6 +577,7 @@ async def issue(
     environment: Environment,
     details: Mapping[str, Any] | None = None,
     customer: Mapping[str, Any] | None = None,
+    identity: Identity = Identity(),
 ) -> FiscalDocument:
     """Issue the document of an invoice, or send a refused one again, corrected.
 
@@ -473,17 +594,22 @@ async def issue(
     invoice = await invoice_service.get_invoice(session, invoice_id, workspace.id)
     if invoice is None:
         raise LookupError("Invoice not found")
-    issuer, account, data = await _prepare(session, workspace, invoice, details, customer)
+    issuer, account, data, missing = await _prepare(
+        session, workspace, invoice, details, customer, identity
+    )
     if account.environment is not environment:
         raise CannotIssue(
             "environment_changed", "The environment changed since this was opened. Check it again."
         )
     if await standing_document(session, invoice, issuer.spec.document_type, environment):
         raise CannotIssue("already_requested", "This invoice already has a fiscal document")
-    if missing := issuer.validate(account, _draft_request(issuer, data)):
+    if missing:
         raise MissingData(missing)
     issuer.check_credentials(account.sealed, data.issuer.tax_ids)
 
+    # Kept whatever the answer is: a refusal is corrected starting from it.
+    await _save_corrected(session, invoice, data.counterparty, identity)
+    await _keep_codes(session, invoice, issuer, data.details)
     try:
         document = await _row_for(session, invoice, issuer, environment)
         document.payload = _to_payload(data, account.config)
@@ -749,3 +875,25 @@ async def list_documents(
     )
     total = await session.scalar(select(func.count(FiscalDocument.id)).where(*where))
     return list(rows), total or 0
+
+
+async def files_of(
+    session: AsyncSession, documents: Sequence[FiscalDocument]
+) -> dict[uuid.UUID, list[InvoiceAttachment]]:
+    """The files each document has, by its id."""
+    by_request = {str(document.request_id): document.id for document in documents}
+    rows = await session.scalars(
+        select(InvoiceAttachment)
+        .where(
+            InvoiceAttachment.invoice_id.in_({each.invoice_id for each in documents}),
+            InvoiceAttachment.workspace_id.in_({each.workspace_id for each in documents}),
+            InvoiceAttachment.kind == "fiscal",
+        )
+        .order_by(InvoiceAttachment.external_id)
+    )
+    found: dict[uuid.UUID, list[InvoiceAttachment]] = {}
+    for row in rows:
+        document_id = by_request.get((row.external_id or "").partition(":")[0])
+        if document_id is not None:
+            found.setdefault(document_id, []).append(row)
+    return found
