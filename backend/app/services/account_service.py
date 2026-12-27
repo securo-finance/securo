@@ -1361,7 +1361,7 @@ async def _generate_past_loan_payments(
             date=adj_date,
             type="debit" if grew else "credit",
             status="posted",
-            source="manual",
+            source=LOAN_GENERATED_PAYMENT_SOURCE,
             exclude_from_pnl=True,
         )
         apply_effective_date(adj_tx, account)
@@ -1494,7 +1494,7 @@ async def _generate_past_loan_payments(
                 date=installment.due_date,
                 type="credit",
                 status="posted",
-                source="manual",
+                source=LOAN_GENERATED_PAYMENT_SOURCE,
                 exclude_from_pnl=True,
             )
             apply_effective_date(tx, account)

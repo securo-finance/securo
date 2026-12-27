@@ -2,11 +2,12 @@ import uuid
 from datetime import date
 from typing import Optional
 
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.account import Account
 from app.models.mortgage_payment_allocation import (
+    LOAN_GENERATED_PAYMENT_SOURCE,
     MORTGAGE_PRINCIPAL_SOURCE,
     MortgagePaymentAllocation,
 )
@@ -117,4 +118,16 @@ async def resync_principal_entries(session: AsyncSession, loan: Account) -> None
             entry = await session.get(Transaction, entry_id)
             if entry is not None:
                 await session.delete(entry)
+    # Standalone generated rows on the loan (principal-only installments and
+    # readjustments) have no MortgagePaymentAllocation, so reconcile them here
+    # by their explicit source without touching real manual transactions.
+    if opening_date is not None:
+        await session.execute(
+            delete(Transaction).where(
+                Transaction.account_id == loan.id,
+                Transaction.workspace_id == loan.workspace_id,
+                Transaction.source == LOAN_GENERATED_PAYMENT_SOURCE,
+                Transaction.date <= opening_date,
+            )
+        )
     await session.flush()

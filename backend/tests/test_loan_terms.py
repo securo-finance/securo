@@ -304,7 +304,7 @@ async def test_creating_a_loan_with_past_balance_date_can_generate_past_principa
             params={"account_id": loan["id"], "limit": 50},
         )
     ).json()["items"]
-    generated = [tx for tx in txs if tx["source"] == "manual"]
+    generated = [tx for tx in txs if tx["source"] == "loan_generated"]
 
     # Four installments fell on the 1st of months -3, -2, -1, and 0 (all <= today).
     assert len(generated) == 4
@@ -341,7 +341,7 @@ async def test_past_payments_are_not_generated_unless_opted_in(client: AsyncClie
             params={"account_id": loan["id"], "limit": 50},
         )
     ).json()["items"]
-    assert [tx for tx in txs if tx["source"] == "manual"] == []
+    assert [tx for tx in txs if tx["source"] == "loan_generated"] == []
 
     schedule = (await client.get(f"/api/accounts/{loan['id']}/loan-schedule", headers=auth_headers)).json()
     assert schedule["current_debt"] == 10000
@@ -370,7 +370,7 @@ async def test_generated_past_payments_project_from_entered_balance_and_stop_at_
             params={"account_id": loan["id"], "limit": 50},
         )
     ).json()["items"]
-    generated = [tx for tx in txs if tx["source"] == "manual"]
+    generated = [tx for tx in txs if tx["source"] == "loan_generated"]
 
     # 1,500 is paid off in 2 installments even though 6 due dates have passed.
     assert len(generated) == 2
@@ -399,7 +399,7 @@ async def test_generate_past_payments_is_ignored_without_complete_terms(client: 
             params={"account_id": loan["id"], "limit": 50},
         )
     ).json()["items"]
-    assert [tx for tx in txs if tx["source"] == "manual"] == []
+    assert [tx for tx in txs if tx["source"] == "loan_generated"] == []
 
 
 @pytest.mark.asyncio
@@ -874,7 +874,7 @@ async def test_indexed_loan_past_payments_post_readjustments_and_match_scheduled
             params={"account_id": loan["id"], "limit": 50},
         )
     ).json()["items"]
-    readjustments = [tx for tx in loan_txs if tx["source"] == "manual"]
+    readjustments = [tx for tx in loan_txs if tx["source"] == "loan_generated"]
     assert len(readjustments) == 3
     assert all(tx["exclude_from_pnl"] is True for tx in readjustments)
 
@@ -1667,3 +1667,131 @@ async def test_preview_and_skip_matching_existing_payments_on_paying_account(
         await client.get(f"/api/accounts/{loan['id']}", headers=auth_headers)
     ).json()
     assert loan_after["current_balance"] == -900.0
+
+
+@pytest.mark.asyncio
+async def test_moving_opening_snapshot_reconciles_generated_loan_rows_and_keeps_manual_rows(
+    client: AsyncClient, auth_headers, monkeypatch: pytest.MonkeyPatch
+):
+    _freeze_today(monkeypatch, date(2026, 3, 25))
+
+    # Case 1: Principal-only loan (paying account "None") + a real manual credit.
+    loan = await _loan(
+        client,
+        auth_headers,
+        name="Snapshot SAC",
+        balance=1200,
+        balance_date="2026-01-01",
+        currency="USD",
+        loan_original_amount=1200,
+        loan_interest_rate=0,
+        loan_rate_period="monthly",
+        loan_term_months=12,
+        loan_amortization="sac",
+        loan_first_payment_date="2026-01-10",
+        generate_past_payments=True,
+    )
+    manual_credit = (
+        await client.post(
+            "/api/transactions",
+            headers=auth_headers,
+            json={
+                "account_id": loan["id"],
+                "description": "Extra manual payment",
+                "amount": 50.00,
+                "currency": "USD",
+                "date": "2026-01-15",
+                "type": "credit",
+            },
+        )
+    ).json()
+
+    # Move the opening snapshot forward to Feb 28 with debt 1,000.
+    # The Jan 10 and Feb 10 generated credits are removed, the Mar 10 generated
+    # credit (> Feb 28) and the real manual credit remain.
+    updated = await client.patch(
+        f"/api/accounts/{loan['id']}",
+        headers=auth_headers,
+        json={"balance": 1000, "balance_date": "2026-02-28"},
+    )
+    assert updated.status_code == 200, updated.text
+
+    loan_txs = (
+        await client.get(
+            "/api/transactions",
+            headers=auth_headers,
+            params={"account_id": loan["id"], "limit": 50},
+        )
+    ).json()["items"]
+    generated_dates = sorted(tx["date"] for tx in loan_txs if tx["source"] == "loan_generated")
+    assert generated_dates == ["2026-03-10"]
+    assert any(tx["id"] == manual_credit["id"] for tx in loan_txs)
+
+    # Opening debit 1,000 - Mar 10 generated 100 - manual 50 = 850 debt (-850).
+    fetched = (await client.get(f"/api/accounts/{loan['id']}", headers=auth_headers)).json()
+    assert fetched["current_balance"] == -850.0
+
+    # Case 2: Indexed loan with paying account — readjustments on or before the
+    # new snapshot date are removed while later readjustments and payer-account
+    # generated debits stay intact.
+    checking = (
+        await client.post(
+            "/api/accounts",
+            headers=auth_headers,
+            json={
+                "name": "Payer",
+                "type": "checking",
+                "balance": 5000,
+                "balance_date": "2026-01-01",
+                "currency": "USD",
+            },
+        )
+    ).json()
+    indexed_loan = await _loan(
+        client,
+        auth_headers,
+        name="Indexed Snapshot",
+        balance=1200,
+        balance_date="2026-01-01",
+        currency="USD",
+        loan_original_amount=1200,
+        loan_interest_rate=0,
+        loan_rate_period="monthly",
+        loan_term_months=12,
+        loan_amortization="sac",
+        loan_first_payment_date="2026-01-10",
+        loan_readjustments=[
+            {"date": "2026-01-15", "percent": 10},
+            {"date": "2026-03-15", "percent": 5},
+        ],
+        generate_past_payments=True,
+        past_payments_account_id=checking["id"],
+    )
+    move_resp = await client.patch(
+        f"/api/accounts/{indexed_loan['id']}",
+        headers=auth_headers,
+        json={"balance": 1000, "balance_date": "2026-02-28"},
+    )
+    assert move_resp.status_code == 200, move_resp.text
+
+    indexed_txs = (
+        await client.get(
+            "/api/transactions",
+            headers=auth_headers,
+            params={"account_id": indexed_loan["id"], "limit": 50},
+        )
+    ).json()["items"]
+    adj_dates = sorted(tx["date"] for tx in indexed_txs if tx["source"] == "loan_generated")
+    assert adj_dates == ["2026-03-15"]
+    # Principal allocation entries on or before Feb 28 were also reconciled away.
+    principal_dates = [tx["date"] for tx in indexed_txs if tx["source"] == "mortgage_principal"]
+    assert principal_dates == ["2026-03-10"]
+    # Paying account generated rows are untouched.
+    checking_txs = (
+        await client.get(
+            "/api/transactions",
+            headers=auth_headers,
+            params={"account_id": checking["id"], "limit": 50},
+        )
+    ).json()["items"]
+    assert len([tx for tx in checking_txs if tx["source"] == "loan_generated"]) == 3
