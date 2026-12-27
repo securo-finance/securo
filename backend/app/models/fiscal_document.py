@@ -4,17 +4,20 @@ Nothing here names a country or an issuer (ADR 0103). The tables exist on every
 install; with `FISCAL_DOCUMENTS_ENABLED` off nothing writes to them.
 """
 import uuid
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
+from decimal import Decimal
 from typing import Any, Optional
 
 from sqlalchemy import (
     JSON,
     Boolean,
     CheckConstraint,
+    Date,
     DateTime,
     ForeignKey,
     Index,
     Integer,
+    Numeric,
     String,
     Text,
     UniqueConstraint,
@@ -203,6 +206,11 @@ class FiscalDocument(Base):
     #: The invoice as it was when the document was asked for, and the settings
     #: used. Never a sealed field.
     payload: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    #: Of the payload, what a list shows and filters by.
+    customer_name: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    currency: Mapped[Optional[str]] = mapped_column(String(3), nullable=True)
+    total: Mapped[Optional[Decimal]] = mapped_column(Numeric(15, 2), nullable=True)
+    competence_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     updated_at: Mapped[datetime] = mapped_column(

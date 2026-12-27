@@ -307,7 +307,8 @@ app.add_middleware(
     allow_headers=["*"],
     # A frontend on another origin reads the session handed back after a
     # password change (ADR 0063).
-    expose_headers=[SESSION_TOKEN_HEADER],
+    # `X-Files-Missing` says what an archive of fiscal documents left out.
+    expose_headers=[SESSION_TOKEN_HEADER, "X-Files-Missing"],
 )
 
 

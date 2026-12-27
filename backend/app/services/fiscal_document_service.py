@@ -63,6 +63,26 @@ async def settings_for(
     )
 
 
+async def active_settings(
+    session: AsyncSession, workspace: Workspace
+) -> tuple[FiscalIssuer, FiscalIssuerSettings] | None:
+    """Who issues for this workspace now, and how it was set up."""
+    rows = await session.scalars(
+        select(FiscalIssuerSettings)
+        .where(
+            FiscalIssuerSettings.workspace_id == workspace.id,
+            FiscalIssuerSettings.is_active.is_(True),
+        )
+        .order_by(FiscalIssuerSettings.document_type)
+    )
+    for row in rows:
+        try:
+            return issuer_of(workspace, row.issuer), row
+        except LookupError:
+            continue
+    return None
+
+
 async def credentials_for(
     session: AsyncSession, workspace_id: uuid.UUID, issuer: str
 ) -> list[FiscalCredential]:

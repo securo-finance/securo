@@ -18,7 +18,7 @@ from datetime import date as _date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any, Literal, Optional
 
-from sqlalchemy import Select, func, select
+from sqlalchemy import ColumnElement, Select, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -407,6 +407,7 @@ async def list_invoices(
     payee_id: Optional[uuid.UUID] = None,
     schedule_id: Optional[uuid.UUID] = None,
     q: Optional[str] = None,
+    only: Optional[ColumnElement[bool]] = None,
     limit: int = 100,
     offset: int = 0,
 ) -> list[Invoice]:
@@ -432,14 +433,37 @@ async def list_invoices(
     if q:
         pattern = f"%{q.lower()}%"
         query = query.where(func.lower(Invoice.notes).like(pattern))
+    if only is not None:
+        query = query.where(only)
 
-    query = query.order_by(Invoice.issue_date.desc(), Invoice.created_at.desc())
+    # The id last: a page never repeats or skips one written in the same instant.
+    query = query.order_by(
+        Invoice.issue_date.desc(), Invoice.created_at.desc(), Invoice.id
+    )
     result = await session.execute(query)
     invoices = list(result.unique().scalars().all())
 
     if state:
         invoices = [inv for inv in invoices if derive_state(inv) == state]
     return invoices[offset : offset + limit]
+
+
+async def count_invoices(
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    only: ColumnElement[bool],
+    *,
+    year: Optional[int] = None,
+    direction: str = DEFAULT_DIRECTION,
+) -> int:
+    """How many `list_invoices` would list with the same `only`."""
+    query = select(func.count(Invoice.id)).where(
+        Invoice.workspace_id == workspace_id,
+        Invoice.document_type == "invoice",
+        Invoice.direction == direction,
+        only,
+    )
+    return await session.scalar(_apply_year(query, year)) or 0
 
 
 def _apply_year(query: Select, year: Optional[int]) -> Select:

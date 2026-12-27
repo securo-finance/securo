@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Literal
 
@@ -182,6 +182,7 @@ class FiscalDocumentRead(BaseModel):
     customer_name: str | None
     currency: str | None
     total: Decimal | None
+    competence_date: date | None
     created_at: datetime
     requested_at: datetime
     issued_at: datetime | None
@@ -191,3 +192,19 @@ class FiscalDocumentRead(BaseModel):
 class FiscalDocumentPage(BaseModel):
     items: list[FiscalDocumentRead]
     total: int
+
+
+class FiscalDocumentCounts(BaseModel):
+    all: int
+    refused: int
+    waiting: int
+    issued: int
+    cancelled: int
+
+
+class FiscalDocumentFacets(BaseModel):
+    #: The one the list shows when none is asked for.
+    environment: Environment
+    #: Those with any document in them.
+    environments: list[Environment]
+    counts: FiscalDocumentCounts

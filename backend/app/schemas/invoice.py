@@ -258,6 +258,9 @@ class InvoiceRead(BaseModel):
     sequence: Optional[int] = None
     period_start: Optional[_Date] = None
     period_end: Optional[_Date] = None
+    #: What its fiscal document came to, or `missing` where one could be
+    #: issued. Filled in the list alone, and null while nothing is set up.
+    fiscal_status: Optional[str] = None
     lines: list[InvoiceLineRead] = []
     allocations: list[InvoiceAllocationRead] = []
     installments: list[InstallmentRead] = []
@@ -332,6 +335,8 @@ class InvoiceFacetCounts(BaseModel):
     overdue: int
     paid: int
     draft: int
+    #: Issued and without a fiscal document. Null while nothing is set up.
+    no_document: Optional[int] = None
 
 
 class InvoiceFacets(BaseModel):

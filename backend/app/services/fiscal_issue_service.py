@@ -14,13 +14,13 @@ from __future__ import annotations
 
 import logging
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any, Literal
 
-from sqlalchemy import ColumnElement, func, select, update
+from sqlalchemy import ColumnElement, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -46,7 +46,6 @@ from app.fiscal_documents.contract import (
 from app.fiscal_documents.registry import get_issuer
 from app.models.fiscal_document import FiscalDocument, FiscalIssuerSettings, FiscalNumberSeries
 from app.models.invoice import Invoice
-from app.models.invoice_attachment import InvoiceAttachment
 from app.models.product import Product
 from app.models.workspace import Workspace, WorkspaceTaxId
 from app.schemas.payee import PayeeUpdate
@@ -380,20 +379,10 @@ async def _keep_codes(
 
 
 async def _active(session: AsyncSession, workspace: Workspace) -> FiscalIssuer:
-    rows = await session.scalars(
-        select(FiscalIssuerSettings)
-        .where(
-            FiscalIssuerSettings.workspace_id == workspace.id,
-            FiscalIssuerSettings.is_active.is_(True),
-        )
-        .order_by(FiscalIssuerSettings.document_type)
-    )
-    for row in rows:
-        try:
-            return setup_service.issuer_of(workspace, row.issuer)
-        except LookupError:
-            continue
-    raise CannotIssue("not_set_up", "Choose and set up who issues your fiscal documents")
+    found = await setup_service.active_settings(session, workspace)
+    if found is None:
+        raise CannotIssue("not_set_up", "Choose and set up who issues your fiscal documents")
+    return found[0]
 
 
 async def _prepare(
@@ -617,6 +606,9 @@ async def issue(
     try:
         document = await _row_for(session, invoice, issuer, environment)
         document.payload = _to_payload(data, account.config)
+        document.customer_name = data.counterparty.name
+        document.currency, document.total = data.currency, data.total
+        document.competence_date = data.competence_date or data.issue_date
         document.refusals = []
         document.locator = issuer.locator(account, _request(document))
         document.requested_at = _now()
@@ -856,48 +848,3 @@ async def get_document(
             FiscalDocument.id == document_id, FiscalDocument.workspace_id == workspace_id
         )
     )
-
-
-async def list_documents(
-    session: AsyncSession,
-    workspace_id: uuid.UUID,
-    *,
-    invoice_id: uuid.UUID | None = None,
-    limit: int = 50,
-    offset: int = 0,
-) -> tuple[list[FiscalDocument], int]:
-    """A page of them, newest first, and how many there are."""
-    where = [FiscalDocument.workspace_id == workspace_id]
-    if invoice_id is not None:
-        where.append(FiscalDocument.invoice_id == invoice_id)
-    rows = await session.scalars(
-        select(FiscalDocument)
-        .where(*where)
-        .order_by(FiscalDocument.created_at.desc(), FiscalDocument.id)
-        .limit(limit)
-        .offset(offset)
-    )
-    total = await session.scalar(select(func.count(FiscalDocument.id)).where(*where))
-    return list(rows), total or 0
-
-
-async def files_of(
-    session: AsyncSession, documents: Sequence[FiscalDocument]
-) -> dict[uuid.UUID, list[InvoiceAttachment]]:
-    """The files each document has, by its id."""
-    by_request = {str(document.request_id): document.id for document in documents}
-    rows = await session.scalars(
-        select(InvoiceAttachment)
-        .where(
-            InvoiceAttachment.invoice_id.in_({each.invoice_id for each in documents}),
-            InvoiceAttachment.workspace_id.in_({each.workspace_id for each in documents}),
-            InvoiceAttachment.kind == "fiscal",
-        )
-        .order_by(InvoiceAttachment.external_id)
-    )
-    found: dict[uuid.UUID, list[InvoiceAttachment]] = {}
-    for row in rows:
-        document_id = by_request.get((row.external_id or "").partition(":")[0])
-        if document_id is not None:
-            found.setdefault(document_id, []).append(row)
-    return found

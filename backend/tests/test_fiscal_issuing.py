@@ -924,6 +924,7 @@ async def test_the_screen_gets_and_sends_all_of_it(client, auth_headers, invoice
         URL, headers=auth_headers, json={**asked, "environment": "production"}
     )
     assert (made.status_code, made.json()["customer_name"]) == (201, "Acme Ltda")
+    assert made.json()["competence_date"] == invoice.issue_date.isoformat()
 
 
 async def test_a_document_says_which_files_it_has(

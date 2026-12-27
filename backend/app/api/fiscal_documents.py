@@ -6,11 +6,17 @@ access tokens: no scope maps this prefix (ADR 0012).
 """
 import uuid
 from collections.abc import Sequence
+from dataclasses import replace
+from datetime import date
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.background import BackgroundTask
 from starlette.datastructures import UploadFile
 
+from app.core.content_disposition import content_disposition
 from app.core.database import get_async_session
 from app.core.module_gate import require_module, require_module_write
 from app.core.workspace_context import WorkspaceContext
@@ -31,6 +37,8 @@ from app.schemas.fiscal_document import (
     CheckRequest,
     CredentialRead,
     CustomerTaxId,
+    FiscalDocumentCounts,
+    FiscalDocumentFacets,
     FiscalDocumentPage,
     FiscalDocumentRead,
     FiscalFileRead,
@@ -46,15 +54,19 @@ from app.schemas.fiscal_document import (
     RefusalRead,
 )
 from app.services import fiscal_document_service as service
-from app.services import fiscal_issue_service, invoice_service
+from app.services import fiscal_issue_service, fiscal_listing_service, invoice_service
 from app.services.fiscal_document_service import InvalidConfig
 from app.services.fiscal_issue_service import CannotIssue, Identity
+from app.services.fiscal_listing_service import CannotArchive, Filters
 from app.services.module_service import ModuleId
 
 router = APIRouter(prefix="/api/fiscal-documents", tags=["fiscal-documents"])
 
 read_ctx = require_module(ModuleId.INVOICES)
 write_ctx = require_module_write(ModuleId.INVOICES)
+
+#: How many files an archive should have and doesn't.
+FILES_MISSING_HEADER = "X-Files-Missing"
 
 #: A certificate with its whole chain is well under this.
 MAX_CREDENTIALS_BYTES = 256 * 1024
@@ -256,12 +268,11 @@ async def check_issuer(
 async def _read(
     session: AsyncSession, documents: Sequence[FiscalDocument]
 ) -> list[FiscalDocumentRead]:
-    files = await fiscal_issue_service.files_of(session, documents)
+    files = await fiscal_listing_service.files_of(session, documents)
     return [_shown(document, files.get(document.id, [])) for document in documents]
 
 
 def _shown(document: FiscalDocument, files: list[InvoiceAttachment]) -> FiscalDocumentRead:
-    asked = document.payload.get("document") or {}
     return FiscalDocumentRead(
         id=document.id,
         invoice_id=document.invoice_id,
@@ -278,14 +289,15 @@ def _shown(document: FiscalDocument, files: list[InvoiceAttachment]) -> FiscalDo
         files=[
             FiscalFileRead(
                 id=file.id,
-                format=(file.external_id or "").rpartition(":")[2],
+                format=fiscal_listing_service.file_format(file),
                 filename=file.filename,
             )
             for file in files
         ],
-        customer_name=(asked.get("counterparty") or {}).get("name"),
-        currency=asked.get("currency"),
-        total=asked.get("total"),
+        customer_name=document.customer_name,
+        currency=document.currency,
+        total=document.total,
+        competence_date=document.competence_date,
         created_at=document.created_at,
         requested_at=document.requested_at,
         issued_at=document.issued_at,
@@ -302,18 +314,91 @@ async def _document(
     return document
 
 
+async def _filters(
+    environment: Environment | None = Query(
+        None, description="Left out, the one the workspace issues in now"
+    ),
+    start: date | None = Query(None, description="First day, by competence"),
+    end: date | None = Query(None, description="Last day, by competence"),
+    q: str = Query("", max_length=100, description="Client, number or key"),
+    ctx: WorkspaceContext = Depends(read_ctx),
+    session: AsyncSession = Depends(get_async_session),
+) -> Filters:
+    if environment is None:
+        chosen, _ = await fiscal_listing_service.environments(session, ctx.workspace)
+    else:
+        chosen = environment.value
+    return Filters(environment=chosen, start=start, end=end, query=q)
+
+
+Group = Literal["refused", "waiting", "issued", "cancelled"]
+
+
 @router.get("", response_model=FiscalDocumentPage)
 async def list_documents(
     invoice_id: uuid.UUID | None = None,
+    group: Group | None = Query(None, alias="status"),
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
+    filters: Filters = Depends(_filters),
     ctx: WorkspaceContext = Depends(read_ctx),
     session: AsyncSession = Depends(get_async_session),
 ):
-    rows, total = await fiscal_issue_service.list_documents(
-        session, ctx.workspace.id, invoice_id=invoice_id, limit=limit, offset=offset
+    """Those that need something first. Of one invoice, every environment, newest first."""
+    if invoice_id is not None:
+        filters = Filters(invoice_id=invoice_id)
+    rows, total = await fiscal_listing_service.list_documents(
+        session, ctx.workspace.id, replace(filters, group=group), limit=limit, offset=offset
     )
     return FiscalDocumentPage(items=await _read(session, rows), total=total)
+
+
+@router.get("/facets", response_model=FiscalDocumentFacets)
+async def read_facets(
+    filters: Filters = Depends(_filters),
+    ctx: WorkspaceContext = Depends(read_ctx),
+    session: AsyncSession = Depends(get_async_session),
+):
+    """How many the same filters list in each status, and where there are any."""
+    current, having = await fiscal_listing_service.environments(session, ctx.workspace)
+    found = await fiscal_listing_service.counts(session, ctx.workspace.id, filters)
+    return FiscalDocumentFacets(
+        environment=Environment(current),
+        environments=[Environment(each) for each in having],
+        counts=FiscalDocumentCounts(**found),
+    )
+
+
+@router.get("/archive", response_class=StreamingResponse)
+async def download_archive(
+    group: Group | None = Query(None, alias="status"),
+    filters: Filters = Depends(_filters),
+    ctx: WorkspaceContext = Depends(read_ctx),
+    session: AsyncSession = Depends(get_async_session),
+):
+    """A zip with the files of what the same filters list."""
+    try:
+        made = await fiscal_listing_service.archive(
+            session, ctx.workspace, replace(filters, group=group)
+        )
+    except CannotArchive as exc:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            {
+                "code": exc.code,
+                "message": str(exc),
+                "limit": fiscal_listing_service.ARCHIVE_LIMIT,
+            },
+        ) from None
+    return StreamingResponse(
+        iter(lambda: made.file.read(64 * 1024), b""),
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": content_disposition("attachment", made.filename),
+            FILES_MISSING_HEADER: str(made.missing),
+        },
+        background=BackgroundTask(made.file.close),
+    )
 
 
 def _identity(body: PreviewRequest) -> Identity:
