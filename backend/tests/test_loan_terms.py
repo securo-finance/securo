@@ -804,13 +804,17 @@ async def test_generated_mortgage_expenses_default_to_housing_category_when_omit
 
 @pytest.mark.asyncio
 async def test_indexed_loan_past_payments_post_readjustments_and_match_scheduled_balance(
-    client: AsyncClient, auth_headers
+    client: AsyncClient, auth_headers, monkeypatch: pytest.MonkeyPatch
 ):
-    first_payment = add_months(app_today().replace(day=1), -3).replace(day=1)
-    balance_date = add_months(first_payment, -1)
-    inflation_date = add_months(first_payment, 1)  # before installment 2
-    deflation_date = add_months(first_payment, 2)  # before installment 3
-    in_force_date = app_today()  # after installment 4 (due on the 1st), before installment 5
+    # Freeze clock to a mid-month date so installment 4 (due on the 1st) is
+    # strictly in the past for `summarize` regardless of when tests run.
+    fixed_today = date(2026, 4, 25)
+    monkeypatch.setattr("app.services.account_service.app_today", lambda: fixed_today)
+    first_payment = date(2026, 1, 1)
+    balance_date = date(2025, 12, 1)
+    inflation_date = date(2026, 2, 1)  # before installment 2
+    deflation_date = date(2026, 3, 1)  # before installment 3
+    in_force_date = date(2026, 4, 15)  # after installment 4 (due Apr 1), before installment 5
 
     loan = await _loan(
         client,
@@ -957,26 +961,24 @@ async def test_generated_loan_payment_text_uses_user_language(
 
 @pytest.mark.asyncio
 async def test_multiple_readjustments_between_installments_post_on_their_own_dates(
-    client: AsyncClient, auth_headers
+    client: AsyncClient, auth_headers, monkeypatch: pytest.MonkeyPatch
 ):
-    first_payment = add_months(app_today().replace(day=1), -2).replace(day=10)
-    balance_date = first_payment.replace(day=1)
-    adj1_date = first_payment.replace(day=15)
-    adj2_date = first_payment.replace(day=20)
-    # Also test two in-force readjustments before the next upcoming installment.
-    in_force_1 = add_months(first_payment, 2).replace(day=15)
-    in_force_2 = add_months(first_payment, 2).replace(day=20)
+    fixed_today = date(2026, 3, 25)
+    monkeypatch.setattr("app.services.account_service.app_today", lambda: fixed_today)
+    monkeypatch.setattr("app.api.accounts.app_today", lambda: fixed_today)
+    first_payment = date(2026, 1, 10)
+    balance_date = date(2026, 1, 1)
+    adj1_date = date(2026, 1, 15)
+    adj2_date = date(2026, 1, 20)
+    # Also test two in-force readjustments before the next upcoming installment (Apr 10).
+    in_force_1 = date(2026, 3, 15)
+    in_force_2 = date(2026, 3, 20)
     readjustments = [
         {"date": adj1_date.isoformat(), "percent": 10},
         {"date": adj2_date.isoformat(), "percent": -10},
+        {"date": in_force_1.isoformat(), "percent": 10},
+        {"date": in_force_2.isoformat(), "percent": -10},
     ]
-    if in_force_2 <= app_today():
-        readjustments.extend(
-            [
-                {"date": in_force_1.isoformat(), "percent": 10},
-                {"date": in_force_2.isoformat(), "percent": -10},
-            ]
-        )
 
     loan = await _loan(
         client,
@@ -1016,6 +1018,96 @@ async def test_multiple_readjustments_between_installments_post_on_their_own_dat
     ).json()
     assert schedule["current_debt"] == schedule["scheduled_balance"]
     assert schedule["ahead_by"] == 0
+
+
+@pytest.mark.asyncio
+async def test_calendar_keeps_forecast_principal_visible_when_payer_account_is_closed(
+    client: AsyncClient, auth_headers
+):
+    today = app_today()
+    future_date = add_months(today.replace(day=1), 1).replace(day=15)
+    checking = (
+        await client.post(
+            "/api/accounts",
+            headers=auth_headers,
+            json={
+                "name": "Closed Payer",
+                "type": "checking",
+                "balance": 5000,
+                "balance_date": today.isoformat(),
+                "currency": "USD",
+            },
+        )
+    ).json()
+    loan = await _loan(
+        client,
+        auth_headers,
+        name="Open Loan",
+        balance=10000,
+        balance_date=today.isoformat(),
+        currency="USD",
+    )
+    payment = (
+        await client.post(
+            "/api/transactions",
+            headers=auth_headers,
+            json={
+                "account_id": checking["id"],
+                "description": "Future mortgage payment",
+                "amount": 1000,
+                "currency": "USD",
+                "date": future_date.isoformat(),
+                "type": "debit",
+                "status": "posted",
+            },
+        )
+    ).json()
+    allocated = await client.put(
+        f"/api/mortgage-payments/{payment['id']}",
+        headers=auth_headers,
+        json={
+            "allocations": [
+                {
+                    "loan_account_id": loan["id"],
+                    "principal_amount": 700,
+                    "interest_amount": 300,
+                }
+            ]
+        },
+    )
+    assert allocated.status_code == 200, allocated.text
+
+    # While payer is open, combined calendar shows the payment and hides the duplicate principal leg.
+    month_param = future_date.replace(day=1).isoformat()
+    open_cal = await client.get(
+        "/api/transactions/calendar",
+        headers=auth_headers,
+        params={"month": month_param},
+    )
+    assert open_cal.status_code == 200, open_cal.text
+    open_items = [item for day in open_cal.json()["days"] for item in day["items"]]
+    assert any(item["description"] == "Future mortgage payment" for item in open_items)
+    assert not any(item["description"].startswith("Principal repayment:") for item in open_items)
+
+    # Close the payer account: forecast queries drop closed accounts, so the
+    # loan's principal repayment must remain visible in BOTH unfiltered and
+    # filtered calendar views.
+    closed = await client.post(f"/api/accounts/{checking['id']}/close", headers=auth_headers)
+    assert closed.status_code == 200, closed.text
+
+    for params in (
+        {"month": month_param},
+        [("month", month_param), ("account_ids", loan["id"]), ("account_ids", checking["id"])],
+    ):
+        cal = await client.get(
+            "/api/transactions/calendar",
+            headers=auth_headers,
+            params=params,
+        )
+        assert cal.status_code == 200, cal.text
+        items = [item for day in cal.json()["days"] for item in day["items"]]
+        assert not any(item["description"] == "Future mortgage payment" for item in items)
+        assert any(item["description"].startswith("Principal repayment:") for item in items)
 
 
 @pytest.mark.asyncio

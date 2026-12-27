@@ -1397,12 +1397,12 @@ export function AccountDialog({
   })
   const { data: categoryList } = useQuery({
     queryKey: ['categories'],
-    queryFn: categoriesApi.list,
+    queryFn: () => categoriesApi.list(),
     enabled: pastPaymentOptionsEnabled,
   })
   const { data: groupList } = useQuery({
     queryKey: ['categoryGroups'],
-    queryFn: categoryGroupsApi.list,
+    queryFn: () => categoryGroupsApi.list(),
     enabled: pastPaymentOptionsEnabled,
   })
 
