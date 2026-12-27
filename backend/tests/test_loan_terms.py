@@ -802,14 +802,23 @@ async def test_generated_mortgage_expenses_default_to_housing_category_when_omit
     assert all(tx["category_id"] is None for tx in uncat_txs)
 
 
+def _freeze_today(monkeypatch: pytest.MonkeyPatch, fixed_today: date) -> None:
+    for target in (
+        "app.core.app_clock.app_today",
+        "app.api.accounts.app_today",
+        "app.services.account_service.app_today",
+        "app.services.transaction_service.app_today",
+    ):
+        monkeypatch.setattr(target, lambda: fixed_today)
+
+
 @pytest.mark.asyncio
 async def test_indexed_loan_past_payments_post_readjustments_and_match_scheduled_balance(
     client: AsyncClient, auth_headers, monkeypatch: pytest.MonkeyPatch
 ):
     # Freeze clock to a mid-month date so installment 4 (due on the 1st) is
     # strictly in the past for `summarize` regardless of when tests run.
-    fixed_today = date(2026, 4, 25)
-    monkeypatch.setattr("app.services.account_service.app_today", lambda: fixed_today)
+    _freeze_today(monkeypatch, date(2026, 4, 25))
     first_payment = date(2026, 1, 1)
     balance_date = date(2025, 12, 1)
     inflation_date = date(2026, 2, 1)  # before installment 2
@@ -963,9 +972,7 @@ async def test_generated_loan_payment_text_uses_user_language(
 async def test_multiple_readjustments_between_installments_post_on_their_own_dates(
     client: AsyncClient, auth_headers, monkeypatch: pytest.MonkeyPatch
 ):
-    fixed_today = date(2026, 3, 25)
-    monkeypatch.setattr("app.services.account_service.app_today", lambda: fixed_today)
-    monkeypatch.setattr("app.api.accounts.app_today", lambda: fixed_today)
+    _freeze_today(monkeypatch, date(2026, 3, 25))
     first_payment = date(2026, 1, 10)
     balance_date = date(2026, 1, 1)
     adj1_date = date(2026, 1, 15)
