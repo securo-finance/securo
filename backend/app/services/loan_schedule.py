@@ -393,28 +393,53 @@ def project_payments_between(
     return rows
 
 
-def in_force_readjustment(
+def readjustment_deltas(
+    balance: Decimal,
+    readjustments: Sequence[Readjustment],
+) -> list[tuple[date, Decimal]]:
+    """Per-readjustment debt deltas on their effective dates.
+
+    Walks `readjustments` in chronological order from `balance`, recording the
+    step change on each readjustment's own date. Any rounding difference
+    between stepping one by one and applying the combined factor is absorbed by
+    the final readjustment so the ending balance equals
+    `_cents(balance * _factor(readjustments))`.
+    """
+    if not readjustments or balance <= 0:
+        return []
+    ordered = sorted(readjustments, key=lambda r: r.date)
+    target = _cents(Decimal(balance) * _factor(ordered))
+    steps: list[tuple[date, Decimal]] = []
+    running = Decimal(balance)
+    for idx, readjustment in enumerate(ordered):
+        if idx == len(ordered) - 1:
+            next_balance = target
+        else:
+            next_balance = _cents(
+                running * (Decimal(1) + Decimal(readjustment.percent) / 100)
+            )
+        delta = next_balance - running
+        if delta != Decimal("0.00"):
+            steps.append((readjustment.date, delta))
+        running = next_balance
+    return steps
+
+
+def in_force_readjustments(
     schedule: list[Installment],
     *,
     balance: Decimal,
     balance_date: date,
     today: date,
-) -> tuple[Decimal, Optional[date]]:
-    """Debt delta from readjustments dated in (`balance_date`, `today`] on the next upcoming installment.
-
-    Returns `(delta, latest_date)` where `delta` is `0.00` and `latest_date` is
-    `None` when no such readjustment is in force yet.
-    """
+) -> list[tuple[date, Decimal]]:
+    """Per-date debt deltas from readjustments in (`balance_date`, `today`] on the next upcoming installment."""
     if not schedule or balance <= 0 or balance_date >= today:
-        return Decimal("0.00"), None
+        return []
     upcoming = next((row for row in schedule if row.due_date > today), None)
     if upcoming is None:
-        return Decimal("0.00"), None
+        return []
     in_force = [r for r in upcoming.readjustments if balance_date < r.date <= today]
-    if not in_force:
-        return Decimal("0.00"), None
-    adjusted = _cents(Decimal(balance) * _factor(in_force))
-    return adjusted - Decimal(balance), in_force[-1].date
+    return readjustment_deltas(balance, in_force)
 
 
 def summarize(

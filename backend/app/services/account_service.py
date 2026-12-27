@@ -1202,15 +1202,11 @@ async def _generate_past_loan_payments(
         payer_opening_date = await mortgage_service.opening_balance_date(session, paying_account)
 
     for installment in projected:
-        readjustment_delta = (installment.balance + installment.principal) - installment.balance_before
-        if readjustment_delta != Decimal("0.00"):
-            adj_date = (
-                installment.readjustments[-1].date
-                if installment.readjustments
-                else installment.due_date
-            )
+        for adj_date, adj_delta in loan_schedule.readjustment_deltas(
+            installment.balance_before, installment.readjustments
+        ):
             await _post_readjustment(
-                readjustment_delta,
+                adj_delta,
                 adj_date,
                 loan_payment_text.readjustment_description(installment.number, language),
             )
@@ -1299,16 +1295,15 @@ async def _generate_past_loan_payments(
         )
     )
     if remaining_balance > 0 and not stopped_before_today:
-        in_force_delta, in_force_date = loan_schedule.in_force_readjustment(
+        for adj_date, adj_delta in loan_schedule.in_force_readjustments(
             schedule,
             balance=remaining_balance,
             balance_date=opening_date,
             today=today,
-        )
-        if in_force_delta != Decimal("0.00") and in_force_date is not None:
+        ):
             await _post_readjustment(
-                in_force_delta,
-                in_force_date,
+                adj_delta,
+                adj_date,
                 loan_payment_text.readjustment_description(None, language),
             )
 

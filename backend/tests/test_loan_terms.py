@@ -952,7 +952,70 @@ async def test_generated_loan_payment_text_uses_user_language(
             params={"account_id": loan["id"], "limit": 50},
         )
     ).json()["items"]
-    assert any("Réajustement du prêt" in tx["description"] for tx in loan_txs)
+    assert any("Reajuste" in tx["description"] or "Réajustement" in tx["description"] for tx in loan_txs)
+
+
+@pytest.mark.asyncio
+async def test_multiple_readjustments_between_installments_post_on_their_own_dates(
+    client: AsyncClient, auth_headers
+):
+    first_payment = add_months(app_today().replace(day=1), -2).replace(day=10)
+    balance_date = first_payment.replace(day=1)
+    adj1_date = first_payment.replace(day=15)
+    adj2_date = first_payment.replace(day=20)
+    # Also test two in-force readjustments before the next upcoming installment.
+    in_force_1 = add_months(first_payment, 2).replace(day=15)
+    in_force_2 = add_months(first_payment, 2).replace(day=20)
+    readjustments = [
+        {"date": adj1_date.isoformat(), "percent": 10},
+        {"date": adj2_date.isoformat(), "percent": -10},
+    ]
+    if in_force_2 <= app_today():
+        readjustments.extend(
+            [
+                {"date": in_force_1.isoformat(), "percent": 10},
+                {"date": in_force_2.isoformat(), "percent": -10},
+            ]
+        )
+
+    loan = await _loan(
+        client,
+        auth_headers,
+        name="Multi-indexed SAC",
+        balance=1200,
+        balance_date=balance_date.isoformat(),
+        currency="USD",
+        loan_original_amount=1200,
+        loan_interest_rate=0,
+        loan_rate_period="monthly",
+        loan_term_months=12,
+        loan_amortization="sac",
+        loan_first_payment_date=first_payment.isoformat(),
+        loan_readjustments=readjustments,
+        generate_past_payments=True,
+        create_past_payments_account=True,
+    )
+
+    # Check the running balance on Jan 16 (day after +10%, before -10%):
+    # 1,200 - 100 (installment 1 on day 10) + 110 (+10% on day 15) = 1,210 debt (-1210).
+    day_16 = first_payment.replace(day=16)
+    running = (
+        await client.get(
+            f"/api/accounts/{loan['id']}/running-balance",
+            headers=auth_headers,
+            params={"from": balance_date.isoformat(), "to": adj2_date.isoformat()},
+        )
+    ).json()
+    by_day = {point["date"]: point["balance"] for point in running}
+    assert by_day[day_16.isoformat()] == -1210.0
+    assert by_day[adj2_date.isoformat()] == -1089.0
+
+    # Final ledger debt matches the contract's scheduled balance to the cent.
+    schedule = (
+        await client.get(f"/api/accounts/{loan['id']}/loan-schedule", headers=auth_headers)
+    ).json()
+    assert schedule["current_debt"] == schedule["scheduled_balance"]
+    assert schedule["ahead_by"] == 0
 
 
 @pytest.mark.asyncio

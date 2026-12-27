@@ -7,8 +7,10 @@ from app.services.loan_schedule import (
     Readjustment,
     add_months,
     build_schedule,
+    in_force_readjustments,
     monthly_rate,
     project_payments_between,
+    readjustment_deltas,
     summarize,
 )
 
@@ -927,3 +929,45 @@ def test_project_payments_between_advances_past_term_installments_beyond_balance
     assert [row.due_date for row in after_due] == [date(2026, 12, 10)]
     assert [row.principal for row in after_due] == [Decimal("100.00")]
     assert after_due[-1].balance == Decimal("150.00")
+
+
+def test_readjustment_deltas_preserve_each_effective_date_and_ending_balance():
+    schedule = build_schedule(
+        principal=Decimal("1200"),
+        rate_percent=Decimal("0"),
+        rate_period="monthly",
+        term_months=12,
+        first_payment_date=date(2026, 1, 10),
+        method="sac",
+        readjustments=[
+            Readjustment(date=date(2026, 1, 15), percent=Decimal("10")),
+            Readjustment(date=date(2026, 1, 20), percent=Decimal("-10")),
+        ],
+    )
+
+    # Through Feb 10: installment 2 carries both readjustments on their own dates.
+    rows = project_payments_between(
+        schedule,
+        starting_balance=Decimal("1200"),
+        balance_date=date(2026, 1, 1),
+        today=date(2026, 2, 10),
+        method="sac",
+        rate=Decimal("0"),
+    )
+    assert [row.due_date for row in rows] == [date(2026, 1, 10), date(2026, 2, 10)]
+    assert readjustment_deltas(rows[1].balance_before, rows[1].readjustments) == [
+        (date(2026, 1, 15), Decimal("110.00")),
+        (date(2026, 1, 20), Decimal("-121.00")),
+    ]
+
+    # Mid-month on Jan 25 (before installment 2): in_force_readjustments also returns both dates.
+    in_force = in_force_readjustments(
+        schedule,
+        balance=Decimal("1100"),
+        balance_date=date(2026, 1, 1),
+        today=date(2026, 1, 25),
+    )
+    assert in_force == [
+        (date(2026, 1, 15), Decimal("110.00")),
+        (date(2026, 1, 20), Decimal("-121.00")),
+    ]
