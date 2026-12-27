@@ -187,6 +187,27 @@ async def test_a_number_used_by_another_document_is_a_refusal(issuer, account, s
     assert len(simulator.notes) == 1
 
 
+async def test_the_same_document_asked_for_twice_is_two_documents(issuer, account, simulator):
+    """The company's other workspace, or Securo installed again, charged the same."""
+    await issuer.issue(account, replace(make_request(), request_id="another"))
+    with pytest.raises(Refused) as raised:
+        await issuer.issue(account, make_request())
+    assert raised.value.number_taken
+
+
+async def test_a_note_of_someone_else_is_never_found_as_this_one(issuer, account, simulator):
+    """Their number is the same, and this one never arrived."""
+    theirs, mine = replace(make_request(discount="10"), request_id="another"), make_request()
+    await issuer.issue(account, theirs)
+    simulator.fail("POST", "/nfse$", Fault())
+    with pytest.raises(UnknownOutcome):
+        await issuer.issue(account, mine)
+    state = await issuer.consult(account, reference_for(issuer, account, mine))
+    assert state.status is DocumentStatus.NOT_FOUND
+    found = await issuer.consult(account, reference_for(issuer, account, theirs))
+    assert found.status is DocumentStatus.ISSUED
+
+
 async def test_a_repeated_send_that_cant_be_checked_is_an_unknown_outcome(
     issuer, account, simulator
 ):

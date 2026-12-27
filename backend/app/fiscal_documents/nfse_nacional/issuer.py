@@ -59,6 +59,7 @@ from app.fiscal_documents.nfse_nacional.dps import (
     applied,
     build_dps,
     missing_data,
+    written_by,
 )
 from app.fiscal_documents.nfse_nacional.events import (
     CANCELLATION,
@@ -149,6 +150,10 @@ class _Note:
         path = "/".join(f"{{{NAMESPACE}}}{name}" for name in ("infNFSe", "DPS", "infDPS"))
         return self.root.find(path)
 
+    def is_from(self, request_id: str) -> bool:
+        said = None if self.dps is None else self.dps.findtext(f"{{{NAMESPACE}}}verAplic")
+        return said == written_by(request_id)
+
     def state(self, environment: Environment) -> DocumentState:
         return DocumentState(
             DocumentStatus.ISSUED,
@@ -210,7 +215,7 @@ def _event_time(content: bytes, key: str) -> datetime:
 
 
 def _declared(info: etree._Element) -> bytes:
-    """What a DPS says, apart from when it was written."""
+    """What a DPS says and which request it is, apart from when it was written."""
     alone = etree.fromstring(etree.tostring(info, with_tail=False), parser())
     for moment in alone.findall(f"{{{NAMESPACE}}}dhEmi"):
         alone.remove(moment)
@@ -313,7 +318,11 @@ class NfseNacional(FiscalIssuer):
                 key = await self._key(client, reference)
             except NotFound:
                 return DocumentState(DocumentStatus.NOT_FOUND)
-            return await self._standing(client, await self._read(client, key), account.environment)
+            note = await self._read(client, key)
+            if not reference.external_id and not note.is_from(reference.request_id):
+                # Something else used the number, so this one never arrived.
+                return DocumentState(DocumentStatus.NOT_FOUND)
+            return await self._standing(client, note, account.environment)
 
     async def cancel(self, account: Account, request: CancelRequest) -> DocumentState:
         certificate, _ = self._open(account.sealed, None)

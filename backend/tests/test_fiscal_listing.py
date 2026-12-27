@@ -186,6 +186,19 @@ async def test_found_by_client_number_or_key(client, auth_headers, add):
     assert await names(client, auth_headers, q="_") == []
 
 
+@pytest.mark.parametrize("typed", ["bistro", "BISTRÔ", "bistró sao", "o sao joao (matriz)"])
+async def test_accents_and_capitals_dont_matter(client, auth_headers, add, typed):
+    await add(customer_name="Bistrô São João (Matriz)")
+    await add(customer_name="Bistra Sul")
+    assert await names(client, auth_headers, q=typed) == ["Bistrô São João (Matriz)"]
+
+
+@pytest.mark.parametrize("typed", [".*", "[a-z]", "ana|", "(", "\\", "^a", "a{1}"])
+async def test_what_is_typed_is_never_a_pattern(client, auth_headers, add, typed):
+    await add(customer_name="Ana")
+    assert await names(client, auth_headers, q=typed) == []
+
+
 async def test_filtered_by_period_and_status(client, auth_headers, add):
     await add(customer_name="November", competence_date=date(2026, 11, 30))
     await add(customer_name="First", competence_date=date(2026, 12, 1))

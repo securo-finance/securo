@@ -12,6 +12,7 @@ of its own: this one never learns a second version.
 """
 from __future__ import annotations
 
+import hashlib
 import re
 from collections.abc import Mapping
 from datetime import date, datetime, timedelta, timezone
@@ -97,6 +98,15 @@ def build_dps(account: Account, request: IssueRequest, now: datetime) -> etree._
 def dps_id(municipality: str, cnpj: str, series: str, number: int) -> str:
     """What Sefin knows the document by, before and after it is issued (E0004)."""
     return f"DPS{municipality}2{cnpj}{series.zfill(5)}{number:015d}"
+
+
+def written_by(request_id: str) -> str:
+    """`verAplic`, free text: Securo, and which of its requests this one is.
+
+    The number alone doesn't tell: the company's other workspace, or Securo
+    installed again, may have used it, even for a document that says the same.
+    """
+    return f"Securo-{hashlib.sha256(request_id.encode()).hexdigest()[:13]}"
 
 
 def add(parent: etree._Element, name: str, text: str | None = None) -> etree._Element:
@@ -304,7 +314,7 @@ class _Draft:
         info.set("Id", dps_id(self.city, cnpj, request.series, request.number))
         add(info, "tpAmb", "1" if self.account.environment is Environment.PRODUCTION else "2")
         add(info, "dhEmi", self.now.isoformat(timespec="seconds"))
-        add(info, "verAplic", "Securo")
+        add(info, "verAplic", written_by(request.request_id))
         add(info, "serie", request.series)
         add(info, "nDPS", str(request.number))
         if self.competence > self.now.date():  # E0015

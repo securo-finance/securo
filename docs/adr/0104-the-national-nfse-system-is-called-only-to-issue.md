@@ -19,6 +19,7 @@ The first issuer (ADR 0103) is for the NFS-e, the Brazilian service invoice, in 
 - A workspace starts in the test environment. Production is a choice someone makes.
 - What is sent is what the document requires. Nothing is sent to build or validate a document: that happens inside Securo.
 - No other service sees the data. The printable version is made here too.
+- Every declaration says which request of Securo's it came from, in the free text that names the software (`verAplic`): a fingerprint of the request's id, nothing about the company or the client. A number can already be used by the company's other workspace or by an installation before this one, and only a note that carries this request's mark is taken as its answer.
 
 ## Consequences
 

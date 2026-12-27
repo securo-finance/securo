@@ -92,8 +92,29 @@ async def environments(session: AsyncSession, workspace: Workspace) -> tuple[str
     return active or (having[0] if having else "test"), having
 
 
-def _like(term: str) -> str:
-    return term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+def _bare(char: str) -> str:
+    return unicodedata.normalize("NFD", char)[0].lower()
+
+
+#: Each plain letter and all the ways it is written: "a" to "aAáÁàÀ...".
+_WRITTEN = {
+    letter: "".join(char for char in map(chr, range(0x41, 0x180)) if _bare(char) == letter)
+    for letter in "abcdefghijklmnopqrstuvwxyz"
+}
+
+
+def _named_like(typed: str) -> str:
+    """A pattern for a name with this in it, whatever its accents and capitals.
+
+    A pattern and not `unaccent`, an extension a database may not have.
+    """
+    parts = []
+    for char in unicodedata.normalize("NFC", typed):
+        if written := _WRITTEN.get(_bare(char)):
+            parts.append(f"[{written}]")
+        else:
+            parts.append(char if char.isalnum() else f"\\{char}")
+    return "".join(parts)
 
 
 def _digits(query: str) -> str:
@@ -103,7 +124,7 @@ def _digits(query: str) -> str:
 
 
 def _matches(query: str) -> ColumnElement[bool]:
-    named = FiscalDocument.customer_name.ilike(f"%{_like(query)}%", escape="\\")
+    named = FiscalDocument.customer_name.regexp_match(_named_like(query))
     digits = _digits(query)
     if not digits:
         return named
