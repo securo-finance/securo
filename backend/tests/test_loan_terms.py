@@ -1382,10 +1382,6 @@ async def test_delete_loan_with_undo_generated_payments_leaves_other_payer_trans
     assert listed_loan["generated_past_payments_count"] == 3
     assert listed_loan["can_undo_generated_past_payments"] is True
 
-    # Without undo_generated_payments, deleting the loan is still refused.
-    refused = await client.delete(f"/api/accounts/{loan['id']}", headers=auth_headers)
-    assert refused.status_code == 400
-
     # With undo_generated_payments=true, the loan and its 3 generated payments are removed.
     deleted = await client.delete(
         f"/api/accounts/{loan['id']}",
@@ -1409,6 +1405,81 @@ async def test_delete_loan_with_undo_generated_payments_leaves_other_payer_trans
     assert [tx["id"] for tx in checking_txs] == [unrelated["id"]]
     checking_after = (await client.get(f"/api/accounts/{checking['id']}", headers=auth_headers)).json()
     assert checking_after["current_balance"] == pytest.approx(5000 - 125.50)
+
+
+@pytest.mark.asyncio
+async def test_delete_loan_without_undo_detaches_generated_allocations_and_keeps_payer_payments(
+    client: AsyncClient, auth_headers, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+):
+    import uuid
+
+    from sqlalchemy import select
+
+    from app.models.mortgage_payment_allocation import MortgagePaymentAllocation
+
+    _freeze_today(monkeypatch, date(2026, 3, 25))
+    balance_date = date(2025, 12, 15)
+    first_payment = date(2026, 1, 10)
+
+    checking = (
+        await client.post(
+            "/api/accounts",
+            headers=auth_headers,
+            json={
+                "name": "Main Checking",
+                "type": "checking",
+                "balance": 5000,
+                "balance_date": balance_date.isoformat(),
+                "currency": "USD",
+            },
+        )
+    ).json()
+    loan = await _loan(
+        client,
+        auth_headers,
+        name="Keep Payments Mortgage",
+        balance=10000,
+        balance_date=balance_date.isoformat(),
+        currency="USD",
+        loan_first_payment_date=first_payment.isoformat(),
+        generate_past_payments=True,
+        past_payments_account_id=checking["id"],
+    )
+    balance_before = (
+        await client.get(f"/api/accounts/{checking['id']}", headers=auth_headers)
+    ).json()["current_balance"]
+
+    # Switching undo off (undo_generated_payments=false) detaches the generated
+    # allocations, deletes the loan, and keeps all 3 payer transactions intact.
+    deleted = await client.delete(
+        f"/api/accounts/{loan['id']}",
+        headers=auth_headers,
+        params={"undo_generated_payments": "false"},
+    )
+    assert deleted.status_code == 204, deleted.text
+
+    gone = await client.get(f"/api/accounts/{loan['id']}", headers=auth_headers)
+    assert gone.status_code == 404
+
+    remaining_allocs = (
+        await session.scalars(
+            select(MortgagePaymentAllocation).where(
+                MortgagePaymentAllocation.loan_account_id == uuid.UUID(loan["id"])
+            )
+        )
+    ).all()
+    assert remaining_allocs == []
+
+    checking_txs = (
+        await client.get(
+            "/api/transactions",
+            headers=auth_headers,
+            params={"account_id": checking["id"], "limit": 50},
+        )
+    ).json()["items"]
+    assert len(checking_txs) == 3
+    checking_after = (await client.get(f"/api/accounts/{checking['id']}", headers=auth_headers)).json()
+    assert checking_after["current_balance"] == pytest.approx(balance_before)
 
 
 @pytest.mark.asyncio
@@ -1473,7 +1544,14 @@ async def test_delete_loan_with_undo_refuses_when_manual_breakdown_also_exists(
     )
     assert alloc_resp.status_code == 200, alloc_resp.text
 
-    # Undo must refuse when a non-generated breakdown exists, leaving everything untouched.
+    # Both undo=true and undo=false must refuse when a non-generated breakdown exists.
+    refused_without_undo = await client.delete(
+        f"/api/accounts/{loan['id']}",
+        headers=auth_headers,
+        params={"undo_generated_payments": "false"},
+    )
+    assert refused_without_undo.status_code == 400
+
     refused = await client.delete(
         f"/api/accounts/{loan['id']}",
         headers=auth_headers,

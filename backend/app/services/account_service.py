@@ -2113,14 +2113,21 @@ async def keep_balance_as_manual(session: AsyncSession, account: Account, balanc
     await _convert_opening_again(session, account, opening)
 
 
-async def _undo_generated_loan_payments(
-    session: AsyncSession, account: Account, workspace_id: uuid.UUID
+async def _cleanup_generated_loan_allocations(
+    session: AsyncSession,
+    account: Account,
+    workspace_id: uuid.UUID,
+    *,
+    delete_payments: bool,
 ) -> None:
-    """Remove auto-generated past payment breakdowns and their payer rows for `account`.
+    """Detach auto-generated past payment breakdowns (and optionally delete their payer rows).
 
     Refuses to remove anything if the loan also has non-generated (manual/bank)
     mortgage payment breakdowns, so hand-entered allocations stay protected.
-    Never touches any other transaction on the paying account.
+    When `delete_payments` is False, detaches the generated breakdowns while
+    retaining all payer transactions intact. When `delete_payments` is True,
+    also deletes solo `loan_generated` payer transactions without touching any
+    other transaction on the paying account.
     """
     from app.services.attachment_service import cleanup_attachment_files
 
@@ -2137,35 +2144,35 @@ async def _undo_generated_loan_payments(
     alloc_ids = [aid for _lid, aid, _pid, _source in alloc_rows]
     payment_tx_ids = list({pid for _lid, _aid, pid, _source in alloc_rows})
 
-    # Keep any payment transaction that is also linked to a different loan.
-    shared_payment_ids = set(
-        (
-            await session.scalars(
-                select(MortgagePaymentAllocation.payment_transaction_id).where(
-                    MortgagePaymentAllocation.workspace_id == workspace_id,
-                    MortgagePaymentAllocation.payment_transaction_id.in_(payment_tx_ids),
-                    MortgagePaymentAllocation.loan_account_id != account.id,
-                )
-            )
-        ).all()
-    )
-    solo_payment_ids = [pid for pid in payment_tx_ids if pid not in shared_payment_ids]
-
     await session.execute(
         delete(MortgagePaymentAllocation).where(
             MortgagePaymentAllocation.id.in_(alloc_ids),
             MortgagePaymentAllocation.workspace_id == workspace_id,
         )
     )
-    if solo_payment_ids:
-        await cleanup_attachment_files(session, solo_payment_ids)
-        await session.execute(
-            delete(Transaction).where(
-                Transaction.id.in_(solo_payment_ids),
-                Transaction.workspace_id == workspace_id,
-                Transaction.source == LOAN_GENERATED_PAYMENT_SOURCE,
-            )
+    if delete_payments:
+        # Keep any payment transaction that is also linked to a different loan.
+        shared_payment_ids = set(
+            (
+                await session.scalars(
+                    select(MortgagePaymentAllocation.payment_transaction_id).where(
+                        MortgagePaymentAllocation.workspace_id == workspace_id,
+                        MortgagePaymentAllocation.payment_transaction_id.in_(payment_tx_ids),
+                        MortgagePaymentAllocation.loan_account_id != account.id,
+                    )
+                )
+            ).all()
         )
+        solo_payment_ids = [pid for pid in payment_tx_ids if pid not in shared_payment_ids]
+        if solo_payment_ids:
+            await cleanup_attachment_files(session, solo_payment_ids)
+            await session.execute(
+                delete(Transaction).where(
+                    Transaction.id.in_(solo_payment_ids),
+                    Transaction.workspace_id == workspace_id,
+                    Transaction.source == LOAN_GENERATED_PAYMENT_SOURCE,
+                )
+            )
     await session.flush()
 
 
@@ -2185,8 +2192,9 @@ async def delete_account(
         raise ValueError("Cannot delete bank-connected accounts")
     if account.type == "loan":
         await _delete_orphaned_mortgage_allocations(session, account, workspace_id)
-    if undo_generated_payments and account.type == "loan":
-        await _undo_generated_loan_payments(session, account, workspace_id)
+        await _cleanup_generated_loan_allocations(
+            session, account, workspace_id, delete_payments=undo_generated_payments
+        )
     if await _has_mortgage_allocations(session, account):
         raise ValueError("Remove this loan's mortgage payment breakdowns before deleting it")
 
