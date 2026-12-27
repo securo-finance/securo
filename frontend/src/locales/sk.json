@@ -6037,6 +6037,7 @@
   "fiscalDocuments": {
     "title": "Daňové doklady",
     "setup": {
+      "title": "Nastavenie daňových dokladov",
       "intro": "Nastavte to raz a vystavujte priamo zo svojich faktúr. Každý krok sa ukladá priebežne, takže môžete prestať a vrátiť sa neskôr.",
       "progress": "Hotové kroky: {{done}} z {{total}}",
       "issuer": "Vystavovať cez",

@@ -210,6 +210,7 @@ describe('fiscal document setup', () => {
     expect(api.fiscalDocuments.check).toHaveBeenCalledWith(NFSE.key, 'test')
     expect(server.environment).toBe('test')
     expect(server.config).toEqual(COMPLETE)
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(t('fiscalDocuments.setup.title'))
     expect(screen.getByRole('heading', { name: t('fiscalDocuments.environment.testReady') })).toBeInTheDocument()
     expect(screen.getByTestId('fiscal-certificate')).toHaveTextContent('ACME LTDA')
     expect(screen.getByTestId('fiscal-certificate')).toHaveTextContent('11.222.333/0001-81')

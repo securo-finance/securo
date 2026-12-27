@@ -5823,6 +5823,7 @@
   "fiscalDocuments": {
     "title": "Fiscale documenten",
     "setup": {
+      "title": "Fiscale documenten instellen",
       "intro": "Stel dit één keer in en geef direct uit vanuit je facturen. Elke stap wordt meteen opgeslagen, dus je kunt stoppen en later verdergaan.",
       "progress": "{{done}} van {{total}} stappen klaar",
       "issuer": "Uitgeven via",

@@ -5848,8 +5848,9 @@
     "rateWorksOut": "{{rate}} → {{tax}}"
   },
   "fiscalDocuments": {
-    "title": "Nota fiscal",
+    "title": "Notas fiscais",
     "setup": {
+      "title": "Configurar nota fiscal",
       "intro": "Configure uma vez e emita direto das suas cobranças. Cada passo é salvo na hora, então dá para parar e continuar depois.",
       "progress": "{{done}} de {{total}} passos prontos",
       "issuer": "Emitir por",

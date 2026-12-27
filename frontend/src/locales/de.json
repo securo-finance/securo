@@ -5822,6 +5822,7 @@
   "fiscalDocuments": {
     "title": "Steuerdokumente",
     "setup": {
+      "title": "Steuerdokumente einrichten",
       "intro": "Richten Sie das einmal ein und stellen Sie direkt aus Ihren Rechnungen aus. Jeder Schritt wird sofort gespeichert, Sie können also jederzeit aufhören und später weitermachen.",
       "progress": "{{done}} von {{total}} Schritten fertig",
       "issuer": "Ausstellen über",

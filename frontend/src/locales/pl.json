@@ -6005,6 +6005,7 @@
   "fiscalDocuments": {
     "title": "Dokumenty fiskalne",
     "setup": {
+      "title": "Ustawienia dokumentów fiskalnych",
       "intro": "Skonfiguruj to raz i wystawiaj prosto ze swoich faktur. Każdy krok zapisuje się od razu, więc możesz przerwać i wrócić później.",
       "progress": "Gotowe kroki: {{done}} z {{total}}",
       "issuer": "Wystawiaj przez",

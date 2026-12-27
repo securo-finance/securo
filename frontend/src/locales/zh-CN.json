@@ -5821,6 +5821,7 @@
   "fiscalDocuments": {
     "title": "税务单据",
     "setup": {
+      "title": "税务单据设置",
       "intro": "设置一次，即可直接从发票开具。每一步都会即时保存，可以随时停下，稍后继续。",
       "progress": "已完成 {{done}}/{{total}} 步",
       "issuer": "开具方式",

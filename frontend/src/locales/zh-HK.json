@@ -5821,6 +5821,7 @@
   "fiscalDocuments": {
     "title": "稅務單據",
     "setup": {
+      "title": "稅務單據設定",
       "intro": "設定一次，即可直接從發票開立。每一步都會即時儲存，可以隨時停下，稍後繼續。",
       "progress": "已完成 {{done}}/{{total}} 步",
       "issuer": "開立方式",

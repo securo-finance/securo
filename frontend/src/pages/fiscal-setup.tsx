@@ -113,7 +113,7 @@ export default function FiscalSetupPage() {
         <ArrowLeft className="h-3.5 w-3.5 rtl:rotate-180" aria-hidden="true" />
         {t(from ? 'fiscalDocuments.issue.backToInvoice' : 'invoices.backToList')}
       </button>
-      <PageHeader section={t('invoices.title')} title={t('fiscalDocuments.title')} />
+      <PageHeader section={t('invoices.title')} title={t('fiscalDocuments.setup.title')} />
 
       <div className="max-w-2xl space-y-4">
         {failed ? (

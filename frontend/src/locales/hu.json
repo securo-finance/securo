@@ -5821,6 +5821,7 @@
   "fiscalDocuments": {
     "title": "Adóügyi bizonylatok",
     "setup": {
+      "title": "Adóügyi bizonylatok beállítása",
       "intro": "Állítsa be egyszer, és állítson ki közvetlenül a számláiból. Minden lépés azonnal mentődik, így bármikor abbahagyhatja, és később folytathatja.",
       "progress": "{{total}} lépésből {{done}} kész",
       "issuer": "Kiállítás ezzel",

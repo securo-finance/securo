@@ -5850,6 +5850,7 @@
   "fiscalDocuments": {
     "title": "Documents fiscaux",
     "setup": {
+      "title": "Configurer les documents fiscaux",
       "intro": "Configurez une fois et émettez directement depuis vos factures. Chaque étape est enregistrée au fur et à mesure : vous pouvez vous arrêter et reprendre plus tard.",
       "progress": "{{done}} étapes prêtes sur {{total}}",
       "issuer": "Émettre via",

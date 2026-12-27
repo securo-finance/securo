@@ -5821,6 +5821,7 @@
   "fiscalDocuments": {
     "title": "Fiscal documents",
     "setup": {
+      "title": "Fiscal document settings",
       "intro": "Set this up once and issue straight from your invoices. Each step is saved as you go, so you can stop and come back later.",
       "progress": "{{done}} of {{total}} steps ready",
       "issuer": "Issued through",

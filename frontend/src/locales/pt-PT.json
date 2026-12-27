@@ -5849,6 +5849,7 @@
   "fiscalDocuments": {
     "title": "Documentos fiscais",
     "setup": {
+      "title": "Configurar documentos fiscais",
       "intro": "Configure uma vez e emita diretamente das suas faturas. Cada passo é guardado na hora, por isso pode parar e continuar mais tarde.",
       "progress": "{{done}} de {{total}} passos prontos",
       "issuer": "Emitir através de",
