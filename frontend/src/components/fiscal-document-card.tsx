@@ -208,6 +208,7 @@ function Document({
     onError: () => toast.error(t('fiscalDocuments.document.checkFailed')),
   })
 
+  const called = each.document_name ?? t('invoices.documents.kind.fiscal')
   const refusal = each.refusals[0]
   const why = refusalOf(refusal?.code ?? '')
   const total =
@@ -227,7 +228,7 @@ function Document({
     if (each.status === 'issued') {
       const date = day(each.issued_at)
       return {
-        title: t(`${at}issued`, { number: each.document_number ?? '' }),
+        title: t(`${at}issued`, { document: called, number: each.document_number ?? '' }),
         text: [date && t(`${at}issuedAt`, { date }), total].filter(Boolean).join(' · '),
       }
     }
@@ -236,7 +237,7 @@ function Document({
     }
     if (each.status === 'cancelled') {
       return {
-        title: t(`${at}cancelled`, { number: each.document_number ?? '' }),
+        title: t(`${at}cancelled`, { document: called, number: each.document_number ?? '' }),
         text: each.cancelled_at ? t(`${at}cancelledAt`, { date: day(each.cancelled_at) }) : undefined,
       }
     }

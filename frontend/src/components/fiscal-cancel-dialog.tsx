@@ -23,7 +23,6 @@ import { fiscalDocuments } from '@/lib/api'
 import {
   CANCEL_REASON,
   cancelReasonText,
-  documentName,
   isBeingCancelled,
   isGoodCancelText,
   issueError,
@@ -193,7 +192,7 @@ function Body({
         data-testid="fiscal-cancel-summary"
       >
         <p className="flex flex-wrap items-center gap-x-2 gap-y-1 font-medium">
-          {documentName(each.document_type, each.document_number)}
+          {each.document_name ?? t('invoices.documents.kind.fiscal')} {each.document_number}
           {each.environment === 'test' && <FiscalTestBadge />}
         </p>
         {each.customer_name && <p className="mt-0.5 break-words">{each.customer_name}</p>}

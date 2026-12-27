@@ -39,7 +39,6 @@ import {
 import { search as searchApi, type SearchHit, type SearchHitType } from '@/lib/api'
 import { cn, normalizeText } from '@/lib/utils'
 import { transactionDescription } from '@/lib/transaction-description'
-import { documentName } from '@/lib/fiscal-issue'
 import { FiscalStatusText } from '@/components/fiscal-status'
 import type { InvoiceFiscalStatus } from '@/types'
 
@@ -570,7 +569,7 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
                             ? 'opening_balance' : undefined
                           const isFiscal = hit.type === 'fiscal_document'
                           const label = isFiscal
-                            ? documentName(String(hit.meta.document_type), hit.label) || t(meta.labelKey)
+                            ? `${hit.meta.document_name ?? t('invoices.documents.kind.fiscal')} ${hit.label}`.trim()
                             : transactionDescription(hit.label, source, t)
                           const amount = formatHitAmount(hit.amount, hit.currency, locale)
                           const dateLabel = formatHitDate(hit.date, locale)

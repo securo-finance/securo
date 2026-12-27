@@ -136,6 +136,7 @@ const made = (rest: Partial<FiscalDocument> = {}): FiscalDocument => ({
   invoice_id: 'inv-1',
   issuer: NFSE.key,
   document_type: 'nfse',
+  document_name: 'NFS-e',
   environment: 'test',
   status: 'issued',
   series: '900',
@@ -248,7 +249,7 @@ describe('issuing from an invoice', () => {
     expect(within(dialog).getByText(t('fiscalDocuments.environment.test'))).toBeInTheDocument()
 
     await user.click(await submit())
-    expect(await screen.findByText(t('fiscalDocuments.document.issued', { number: '12' }))).toBeInTheDocument()
+    expect(await screen.findByText(t('fiscalDocuments.document.issued', { document: 'NFS-e', number: '12' }))).toBeInTheDocument()
     expect(api.fiscalDocuments.issue).toHaveBeenCalledExactlyOnceWith({
       invoice_id: 'inv-1',
       environment: 'test',
@@ -513,7 +514,7 @@ describe('cancelling the document', () => {
 
     await user.click(await reason('2'))
     await user.click(screen.getByTestId('fiscal-cancel-submit'))
-    expect(await screen.findByText(t('fiscalDocuments.document.cancelled', { number: '12' }))).toBeInTheDocument()
+    expect(await screen.findByText(t('fiscalDocuments.document.cancelled', { document: 'NFS-e', number: '12' }))).toBeInTheDocument()
     expect(api.fiscalDocuments.cancel).toHaveBeenCalledExactlyOnceWith('doc-1', {
       reason: 'O serviço não foi prestado.',
       reason_code: '2',
@@ -563,7 +564,7 @@ describe('cancelling the document', () => {
     await user.click(screen.getByTestId('fiscal-cancel-submit'))
     expect(await screen.findByText(t('fiscalDocuments.cancel.why.deadline'))).toBeInTheDocument()
     expect(screen.getByText(t('fiscalDocuments.cancel.askCity'))).toBeInTheDocument()
-    expect(screen.getByText(t('fiscalDocuments.document.issued', { number: '12' }))).toBeInTheDocument()
+    expect(screen.getByText(t('fiscalDocuments.document.issued', { document: 'NFS-e', number: '12' }))).toBeInTheDocument()
     expect(screen.queryByText('Prazo expirado')).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: t('fiscalDocuments.document.original') }))
     expect(screen.getByText('Prazo expirado')).toBeInTheDocument()
@@ -586,7 +587,7 @@ describe('cancelling the document', () => {
     const { user } = show()
     expect(await screen.findByText(t('fiscalDocuments.cancel.waiting'))).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: t('fiscalDocuments.document.checkNow') }))
-    expect(await screen.findByText(t('fiscalDocuments.document.cancelled', { number: '12' }))).toBeInTheDocument()
+    expect(await screen.findByText(t('fiscalDocuments.document.cancelled', { document: 'NFS-e', number: '12' }))).toBeInTheDocument()
   })
 
   it('tells a lost answer from a request that never left', async () => {
@@ -620,9 +621,9 @@ describe('cancelling the document', () => {
   })
 
   it('has no button when the issuer does not cancel', async () => {
-    documents = [made({ can_cancel: false })]
+    documents = [made({ can_cancel: false, document_name: 'Goods note' })]
     show()
-    await screen.findByText(t('fiscalDocuments.document.issued', { number: '12' }))
+    await screen.findByText(t('fiscalDocuments.document.issued', { document: 'Goods note', number: '12' }))
     expect(screen.queryByRole('button', { name: t('fiscalDocuments.cancel.action') })).not.toBeInTheDocument()
   })
 
@@ -642,7 +643,7 @@ describe('cancelling the document', () => {
     expect(api.invoices.void).not.toHaveBeenCalled()
     await user.click(await reason('2'))
     await user.click(screen.getByTestId('fiscal-cancel-submit'))
-    await screen.findByText(t('fiscalDocuments.document.cancelled', { number: '12' }))
+    await screen.findByText(t('fiscalDocuments.document.cancelled', { document: 'NFS-e', number: '12' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
 
     await voidIt()
@@ -707,7 +708,7 @@ describe('following the document', () => {
     expect(await screen.findByText(t('fiscalDocuments.document.unknown'))).toBeInTheDocument()
     expect(screen.queryByTestId('invoice-fiscal-issue')).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: t('fiscalDocuments.document.checkNow') }))
-    expect(await screen.findByText(t('fiscalDocuments.document.issued', { number: '12' }))).toBeInTheDocument()
+    expect(await screen.findByText(t('fiscalDocuments.document.issued', { document: 'NFS-e', number: '12' }))).toBeInTheDocument()
   })
 
   it('explains a refusal and keeps the original words one click away', async () => {
@@ -769,7 +770,7 @@ describe('following the document', () => {
   it('offers another after a cancelled one', async () => {
     documents = [made({ status: 'cancelled', cancelled_at: '2026-12-20T15:00:00Z' })]
     const { user } = show()
-    expect(await screen.findByText(t('fiscalDocuments.document.cancelled', { number: '12' }))).toBeInTheDocument()
+    expect(await screen.findByText(t('fiscalDocuments.document.cancelled', { document: 'NFS-e', number: '12' }))).toBeInTheDocument()
     await user.click(await screen.findByRole('button', { name: t('fiscalDocuments.document.issueAnother') }))
     expect(await submit()).toBeInTheDocument()
   })
@@ -839,7 +840,7 @@ describe('what the invoice needs', () => {
       need = { ...need, automatic: null }
       documents = [made()]
       await act(() => vi.advanceTimersByTimeAsync(5_000))
-      expect(await screen.findByText(t('fiscalDocuments.document.issued', { number: '12' }))).toBeInTheDocument()
+      expect(await screen.findByText(t('fiscalDocuments.document.issued', { document: 'NFS-e', number: '12' }))).toBeInTheDocument()
       expect(screen.queryByTestId('fiscal-need')).not.toBeInTheDocument()
     } finally {
       vi.useRealTimers()

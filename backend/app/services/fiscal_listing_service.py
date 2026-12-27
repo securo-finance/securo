@@ -31,7 +31,7 @@ from app.services import (
     invoice_service,
 )
 from app.services.accountant_export_service import workspace_slug
-from app.services.fiscal_issue_service import OVER, UNSETTLED
+from app.services.fiscal_issue_service import OVER, UNSETTLED, document_name
 from app.services.search_service import SearchHit
 
 #: What a person looks for, and the statuses each one is. Of the refused, only
@@ -255,7 +255,7 @@ async def search_hits(
                 "invoice_id": str(document.invoice_id) if document.invoice_id else None,
                 "status": document.status,
                 "environment": document.environment,
-                "document_type": document.document_type,
+                "document_name": document_name(document),
             },
         ).to_dict()
         for document in documents

@@ -843,6 +843,14 @@ def can_cancel(document: FiscalDocument) -> bool:
         return False
 
 
+def document_name(document: FiscalDocument) -> str | None:
+    """What people call it, in its issuer's words. Of a plugin that is gone, unknown."""
+    try:
+        return get_issuer(document.issuer).spec.shown_document
+    except LookupError:
+        return None
+
+
 async def cancel(
     session: AsyncSession,
     workspace_id: uuid.UUID,

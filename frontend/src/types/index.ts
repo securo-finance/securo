@@ -3281,6 +3281,8 @@ export interface FiscalDocument {
   invoice_id: string | null
   issuer: string
   document_type: string
+  /** What people call it. Null once its issuer is gone. */
+  document_name: string | null
   environment: FiscalEnvironment
   status: FiscalDocumentStatus
   series: string

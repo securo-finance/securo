@@ -474,7 +474,7 @@ async def test_the_global_search_finds_them(client, auth_headers, business, sess
             "invoice_id": str(made.invoice_id),
             "status": "issued",
             "environment": "test",
-            "document_type": made.document_type,
+            "document_name": "Instant",
         }
     # Without the module there is no page to open them in.
     business.kind = "personal"

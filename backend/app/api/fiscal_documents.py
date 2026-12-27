@@ -364,6 +364,7 @@ def _shown(document: FiscalDocument, files: list[InvoiceAttachment]) -> FiscalDo
         requested_at=document.requested_at,
         issued_at=document.issued_at,
         cancelled_at=document.cancelled_at,
+        document_name=fiscal_issue_service.document_name(document),
         can_cancel=fiscal_issue_service.can_cancel(document),
         cancel_requested_at=document.cancel_requested_at,
         cancel_reason=document.cancel_reason,

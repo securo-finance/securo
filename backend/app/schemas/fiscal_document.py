@@ -235,6 +235,8 @@ class FiscalDocumentRead(BaseModel):
     invoice_id: uuid.UUID | None
     issuer: str
     document_type: str
+    #: Null once whoever issued it is no longer registered.
+    document_name: str | None
     environment: Environment
     status: str
     series: str

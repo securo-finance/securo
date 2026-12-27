@@ -1148,6 +1148,7 @@ async def test_the_api_says_it_was_already_asked_for(client, auth_headers, invoi
 async def test_cancelling_through_the_api(client, auth_headers, invoice, issuer):
     made = (await client.post(URL, headers=auth_headers, json=body_for(invoice))).json()
     assert made["can_cancel"] and made["cancel_requested_at"] is None
+    assert made["document_name"] == "Scripted"
     url = f"{URL}/{made['id']}/cancel"
     blank = await client.post(url, headers=auth_headers, json={"reason": "  "})
     assert blank.status_code == 422

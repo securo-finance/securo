@@ -15,7 +15,7 @@ vi.mock('@/hooks/use-display-locale', () => ({ useDisplayLocale: () => 'en-US' }
 const hit: SearchHit = {
   type: 'fiscal_document', id: 'doc-1', label: '42', subtitle: 'Acme', amount: 1500, currency: 'BRL',
   date: '2026-11-30', icon: null, color: null,
-  meta: { document_type: 'nfse', status: 'issued', environment: 'production', invoice_id: 'inv-1' },
+  meta: { document_name: 'NFS-e', status: 'issued', environment: 'production', invoice_id: 'inv-1' },
 }
 
 function Harness() {

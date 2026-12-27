@@ -26,6 +26,7 @@ const document = (patch: Partial<FiscalDocument> = {}): FiscalDocument => ({
   invoice_id: 'inv-1',
   issuer: 'nfse-nacional',
   document_type: 'nfse',
+  document_name: 'NFS-e',
   environment: 'test',
   status: 'issued',
   series: '1',
