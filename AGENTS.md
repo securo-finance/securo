@@ -121,7 +121,7 @@ Paths are under `frontend/src/`.
   - Categories `categories.tsx`; payees `payees.tsx`; collections `collections.tsx`; budgets `budgets.tsx`; goals `goals.tsx`; recurring `recurring.tsx`.
   - Assets `assets.tsx` (`asset-income-tab.tsx`, `custom-benchmark-dialog.tsx`); reports `reports.tsx` (`components/reports/`).
   - Shared expense groups `groups.tsx`, `group-detail.tsx`.
-  - Invoices `invoices.tsx`, `invoice-detail.tsx`, `invoice-schedules.tsx`, `invoice-schedule-detail.tsx`, `products.tsx` (`invoice-ui.tsx`, `invoice-line-editor.tsx`, `invoice-document.tsx`); public shared invoice `shared-invoice.tsx` (`/i/:token`, no auth).
+  - Invoices `invoices.tsx`, `invoice-detail.tsx`, `invoice-schedules.tsx`, `invoice-schedule-detail.tsx`, `products.tsx` (`invoice-ui.tsx`, `invoice-line-editor.tsx`, `invoice-document.tsx`); public shared invoice `shared-invoice.tsx` (`/i/:token`, no auth). Setting up the fiscal documents, one step at a time from what the issuer asks for: `fiscal-setup.tsx` (`fiscal-field.tsx`, `fiscal-lookup.tsx`, `fiscal-certificate.tsx`, `fiscal-environment.tsx`, steps and states `lib/fiscal-setup.ts`).
   - Notifications `notifications.tsx` (`notification-item.tsx`, `notification-preferences.tsx`, texts `lib/notification-text.ts`).
   - Workspace settings `workspace-settings.tsx`; admin `pages/admin/settings.tsx` (`components/provider-settings*.tsx`).
   - Plugins `plugins.tsx`, `plugin-detail.tsx` (`components/plugin-*.tsx`); agents `agents-list.tsx`, `agent-detail.tsx`, `agent-connections.tsx` (`components/agents/`, streaming `lib/agents-stream.ts`).

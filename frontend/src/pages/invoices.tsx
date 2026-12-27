@@ -6,6 +6,7 @@ import {
   Calendar as CalendarIcon,
   ChevronDown,
   EllipsisVertical,
+  FileCheck2,
   Package,
   Plus,
   Receipt,
@@ -56,6 +57,7 @@ import {
   useDateLocale,
 } from '@/hooks/use-display-locale'
 import type { AmountNotation } from '@/hooks/use-amount-reader'
+import { useFiscalIssuers } from '@/hooks/use-fiscal-issuers'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { useAuth } from '@/contexts/auth-context'
@@ -113,6 +115,7 @@ export default function InvoicesPage() {
   const [filter, setFilter] = useState<Filter>('all')
   const [createOpen, setCreateOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const { available: issuesFiscalDocuments } = useFiscalIssuers()
 
   const { data: settings } = useQuery({
     queryKey: ['invoice-settings'],
@@ -187,6 +190,12 @@ export default function InvoicesPage() {
                       <Repeat size={16} />
                       {t('invoices.schedules.title')}
                     </DropdownMenuItem>
+                    {issuesFiscalDocuments && (
+                      <DropdownMenuItem className="min-h-11" onSelect={() => navigate('/invoices/fiscal-setup')}>
+                        <FileCheck2 size={16} />
+                        {t('fiscalDocuments.title')}
+                      </DropdownMenuItem>
+                    )}
                   </>
                 )}
                 <DropdownMenuItem className="min-h-11" onSelect={() => setSettingsOpen(true)}>
@@ -220,6 +229,17 @@ export default function InvoicesPage() {
                   <Repeat className="h-4 w-4 me-1.5" />
                   {t('invoices.schedules.title')}
                 </Button>
+                {issuesFiscalDocuments && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => navigate('/invoices/fiscal-setup')}
+                    data-testid="invoice-fiscal-button"
+                  >
+                    <FileCheck2 className="h-4 w-4 me-1.5" />
+                    {t('fiscalDocuments.title')}
+                  </Button>
+                )}
               </>
             )}
             <Button

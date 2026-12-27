@@ -202,7 +202,7 @@ async def remove_credentials(
 async def find_options(
     key: str,
     body: OptionsRequest,
-    ctx: WorkspaceContext = Depends(write_ctx),
+    ctx: WorkspaceContext = Depends(read_ctx),
 ):
     """Answers to a lookup field, by name or code. Saves and contacts nothing."""
     issuer = _issuer(ctx, key)

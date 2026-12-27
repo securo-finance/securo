@@ -130,14 +130,18 @@ def _linked(config: Mapping[str, Any], *given: str) -> list[dict[str, str]]:
 
 
 def _settled(links: Iterable[Mapping[str, str]], *keys: str) -> dict[str, str]:
-    """The codes that leave no choice. Paying less tax is always one."""
+    """The codes nobody has to be asked for: the only one there is, or full tax.
+
+    Paying less is a right the company has to know it has, so it is never
+    filled in. Paying in full needs none, so it is wherever it is possible.
+    """
     links = list(links)
     found = {key: {link[key] for link in links} for key in keys}
     return {
         key: code
         for key, codes in found.items()
-        if len(codes) == 1 and (key != "tax_class" or codes == {_FULL_TAX})
-        for code in codes
+        for code in (codes & {_FULL_TAX} if key == "tax_class" else codes)
+        if key == "tax_class" or len(codes) == 1
     }
 
 
@@ -238,6 +242,7 @@ def _service_code(query: str, config: Mapping[str, Any]) -> list[Option]:
             code,
             f"{code[:2]}.{code[2:4]}.{code[4:]} {label}",
             _follow(code),
+            _to_review(code),
         )
         for code, label in found
     ]
@@ -246,6 +251,12 @@ def _service_code(query: str, config: Mapping[str, Any]) -> list[Option]:
 def _follow(service: str) -> dict[str, str]:
     """The other codes go with the service: empty where there is still a choice."""
     return dict.fromkeys(_LINKED, "") | _settled(_linked({"service_code": service}), *_LINKED)
+
+
+def _to_review(service: str) -> tuple[str, ...]:
+    """Filled in with full tax while some companies have a right to pay less."""
+    classes = {link["tax_class"] for link in _linked({"service_code": service})}
+    return ("tax_class",) if _FULL_TAX in classes and len(classes) > 1 else ()
 
 
 def _of_the_service(

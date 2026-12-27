@@ -68,6 +68,8 @@ class Option:
     label: str
     #: What choosing it makes of other settings, by key. Empty text clears one.
     sets: Mapping[str, str] = field(default_factory=dict)
+    #: Of those, the ones filled with the usual answer while there are others.
+    review: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

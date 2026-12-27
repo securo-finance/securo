@@ -3114,6 +3114,78 @@ export interface IssuerProfile {
   tax_ids: IssuerTaxId[]
 }
 
+export type FiscalEnvironment = 'test' | 'production'
+
+export type FiscalFieldKind =
+  | 'text'
+  | 'percentage'
+  | 'select'
+  | 'boolean'
+  | 'lookup'
+  | 'certificate'
+  | 'secret'
+
+/** One thing an issuer asks a workspace for before it can issue. */
+export interface FiscalConfigField {
+  key: string
+  /** A translation key, or plain text from an issuer that brings its own. */
+  label: string
+  kind: FiscalFieldKind
+  required: boolean
+  choices: string[]
+}
+
+export interface FiscalIssuer {
+  key: string
+  name: string
+  jurisdiction: string
+  document_type: string
+  environments: FiscalEnvironment[]
+  config_fields: FiscalConfigField[]
+  can_cancel: boolean
+  can_replace: boolean
+  can_check: boolean
+}
+
+export type FiscalConfig = Record<string, string | boolean>
+
+/** What a saved certificate is recognized by. The thing itself never comes back. */
+export interface FiscalCredential {
+  key: string
+  holder: string | null
+  tax_id: string | null
+  valid_until: string | null
+}
+
+export interface FiscalIssuerSetup {
+  issuer: string
+  is_active: boolean
+  environment: FiscalEnvironment
+  config: FiscalConfig
+  credentials: FiscalCredential[]
+  /** Required fields with nothing saved. */
+  missing: string[]
+}
+
+export interface FiscalOption {
+  value: string
+  label: string
+  /** Other settings this choice decides. Empty text clears one. */
+  sets: Record<string, string>
+  /** Of those, the ones filled with the usual answer while there are others. */
+  review: string[]
+}
+
+export interface FiscalProblem {
+  field: string
+  message: string
+}
+
+export interface FiscalCheck {
+  environment: FiscalEnvironment
+  problems: FiscalProblem[]
+}
+
 export interface InvoiceShareLink {
   token: string
   /** A path, not a URL: only the browser reliably knows the public origin. */

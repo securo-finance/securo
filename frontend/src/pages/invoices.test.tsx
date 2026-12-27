@@ -14,12 +14,16 @@ const api = vi.hoisted(() => ({
   },
   payees: { list: vi.fn() },
   fiscal: { taxIdKinds: vi.fn() },
+  info: { get: vi.fn() },
+  fiscalDocuments: { issuers: vi.fn() },
 }))
 
 vi.mock('@/lib/api', () => ({
   invoices: api.invoices,
   payees: api.payees,
   fiscal: api.fiscal,
+  info: api.info,
+  fiscalDocuments: api.fiscalDocuments,
 }))
 
 // A small store, so a test can land the number-format setting while the
@@ -394,5 +398,29 @@ describe('new invoice dialog', () => {
     // A draft would save without the schedule.
     expect(within(dialog).getByTestId('invoice-save-draft')).toBeDisabled()
     expect(within(dialog).getByRole('alert')).toHaveTextContent(t('common.invalidAmount', { example: '1234.56' }))
+  })
+})
+
+describe('fiscal document setup', () => {
+  beforeEach(() => {
+    api.info.get.mockResolvedValue({ features: { fiscal_documents: true } })
+    api.fiscalDocuments.issuers.mockResolvedValue([{ key: 'nfse-nacional' }])
+  })
+
+  it('is one click away where documents can be issued', async () => {
+    renderWithProviders(<InvoicesPage />)
+    expect(await screen.findByTestId('invoice-fiscal-button')).toHaveTextContent(t('fiscalDocuments.title'))
+  })
+
+  it.each([
+    ['the feature is off', () => api.info.get.mockResolvedValue({ features: {} })],
+    ['nobody issues for this workspace', () => api.fiscalDocuments.issuers.mockResolvedValue([])],
+    ['it cannot be known', () => api.fiscalDocuments.issuers.mockRejectedValue(new Error('down'))],
+  ])('does not show when %s', async (_, arrange) => {
+    arrange()
+    const { queryClient } = renderWithProviders(<InvoicesPage />)
+    expect(await screen.findByTestId('invoice-new-button')).toBeInTheDocument()
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0))
+    expect(screen.queryByTestId('invoice-fiscal-button')).not.toBeInTheDocument()
   })
 })

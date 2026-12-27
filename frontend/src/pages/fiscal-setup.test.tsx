@@ -1,0 +1,562 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { screen, waitFor, within } from '@testing-library/react'
+import { Route, Routes } from 'react-router-dom'
+
+import FiscalSetupPage from '@/pages/fiscal-setup'
+import { renderWithProviders, t } from '@/test/utils'
+import type { FiscalConfigField, FiscalIssuer, FiscalIssuerSetup } from '@/types'
+
+const api = vi.hoisted(() => ({
+  info: { get: vi.fn() },
+  fiscal: { taxIdKinds: vi.fn() },
+  invoices: { issuer: vi.fn(), updateIssuer: vi.fn() },
+  fiscalDocuments: {
+    issuers: vi.fn(),
+    setup: vi.fn(),
+    saveSetup: vi.fn(),
+    saveSealed: vi.fn(),
+    removeSealed: vi.fn(),
+    options: vi.fn(),
+    check: vi.fn(),
+  },
+}))
+vi.mock('@/lib/api', () => api)
+
+const shown = vi.hoisted(() => ({ locale: 'en-US' }))
+vi.mock('@/hooks/use-display-locale', () => ({
+  useDisplayLocale: () => shown.locale,
+  useDisplayLocaleSettled: () => true,
+  useDisplayLocaleFailed: () => false,
+  useDateLocale: () => 'en-US',
+}))
+
+let canWrite = true
+vi.mock('@/contexts/workspace-context', () => ({ useWorkspace: () => ({ canWrite }) }))
+
+const field = (key: string, kind: FiscalConfigField['kind'], rest: Partial<FiscalConfigField> = {}) => ({
+  key,
+  kind,
+  label: `fiscalDocuments.nfse.config.${key}`,
+  required: false,
+  choices: [],
+  ...rest,
+})
+
+const NFSE: FiscalIssuer = {
+  key: 'nfse-nacional',
+  name: 'NFS-e Nacional',
+  jurisdiction: 'BR',
+  document_type: 'nfse',
+  environments: ['test', 'production'],
+  config_fields: [
+    field('certificate', 'certificate', { required: true }),
+    field('password', 'secret', { required: true }),
+    field('municipality', 'lookup', { required: true }),
+    field('tax_regime', 'select', { required: true, choices: ['mei', 'simples', 'normal'] }),
+    field('simples_regime', 'select', { choices: ['1', '2', '3'] }),
+    field('simples_rate', 'percentage'),
+    field('federal_tax_share', 'percentage'),
+    field('state_tax_share', 'percentage'),
+    field('municipal_tax_share', 'percentage'),
+    field('special_regime', 'select', { choices: ['0', '1', '2', '3', '4', '5', '6', '9'] }),
+    field('send_municipal_registration', 'boolean'),
+    field('service_code', 'lookup'),
+    field('municipal_service_code', 'text'),
+    field('nbs', 'lookup'),
+    field('tax_class', 'lookup'),
+    field('operation_code', 'lookup'),
+  ],
+  can_cancel: true,
+  can_replace: true,
+  can_check: true,
+}
+
+const inDays = (days: number) => new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString()
+
+const sealed = (days = 200) => [
+  { key: 'certificate', holder: 'ACME LTDA', tax_id: '11222333000181', valid_until: inDays(days) },
+  { key: 'password', holder: null, tax_id: null, valid_until: null },
+]
+
+/** The server, as far as this page can tell. */
+let server: FiscalIssuerSetup
+let taxIds: { kind: string; value: string }[]
+
+const COMPLETE = { municipality: '3550308', tax_regime: 'mei' }
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  canWrite = true
+  shown.locale = 'en-US'
+  server = {
+    issuer: NFSE.key,
+    is_active: false,
+    environment: 'test',
+    config: {},
+    credentials: [],
+    missing: [],
+  }
+  taxIds = []
+  api.info.get.mockResolvedValue({ features: { fiscal_documents: true } })
+  api.fiscal.taxIdKinds.mockResolvedValue({
+    jurisdiction: 'BR',
+    kinds: [
+      { kind: 'cnpj', label_key: 'fiscal.kind.cnpj', mask: '##.###.###/####-##', offered: true },
+      { kind: 'im', label_key: 'fiscal.kind.im', mask: null, offered: true },
+    ],
+    jurisdictions: [],
+  })
+  const profile = () => ({ legal_name: 'Acme', address: null, tax_jurisdiction: 'BR', tax_ids: taxIds })
+  api.invoices.issuer.mockImplementation(async () => profile())
+  api.invoices.updateIssuer.mockImplementation(async (payload) => {
+    taxIds = payload.tax_ids.map((each: { kind: string; value: string }) => ({
+      ...each,
+      value: each.value.replace(/\D/g, ''),
+    }))
+    return profile()
+  })
+  api.fiscalDocuments.issuers.mockResolvedValue([NFSE])
+  api.fiscalDocuments.setup.mockImplementation(async () => server)
+  api.fiscalDocuments.saveSetup.mockImplementation(async (_issuer, payload) => {
+    server = { ...server, ...payload, is_active: true }
+    return server
+  })
+  api.fiscalDocuments.saveSealed.mockImplementation(async () => {
+    server = { ...server, credentials: sealed() }
+    return server
+  })
+  api.fiscalDocuments.removeSealed.mockImplementation(async () => {
+    server = { ...server, credentials: [] }
+  })
+  api.fiscalDocuments.check.mockImplementation(async (_issuer, environment) => ({
+    environment,
+    problems: [],
+  }))
+  api.fiscalDocuments.options.mockImplementation(async (_issuer, { field: key }) =>
+    key === 'municipality'
+      ? [{ value: '3550308', label: 'São Paulo, SP', sets: {}, review: [] }]
+      : key === 'service_code'
+        ? [
+            {
+              value: '010701',
+              label: '01.07.01 Suporte técnico',
+              sets: { nbs: '115013000', tax_class: '000001', operation_code: '' },
+              review: [],
+            },
+            {
+              value: '010801',
+              label: '01.08.01 Sites',
+              sets: { nbs: '115013000', tax_class: '000001', operation_code: '100301' },
+              review: ['tax_class'],
+            },
+          ]
+        : [{ value: '100301', label: '100301 Fornecimento', sets: {}, review: [] }],
+  )
+})
+
+const show = () =>
+  renderWithProviders(
+    <Routes>
+      <Route path="/invoices" element={<p>the invoices</p>} />
+      <Route path="/invoices/fiscal-setup" element={<FiscalSetupPage />} />
+    </Routes>,
+    { route: '/invoices/fiscal-setup' },
+  )
+
+const stepButton = (id: string) => screen.findByTestId(`fiscal-step-button-${id}`)
+const label = (key: string) => t(`fiscalDocuments.nfse.config.${key}`)
+const saveNext = () => screen.getByRole('button', { name: t('fiscalDocuments.setup.saveNext') })
+
+function refuse(status: number, detail: unknown) {
+  return Object.assign(new Error('refused'), { isAxiosError: true, response: { status, data: { detail } } })
+}
+
+describe('fiscal document setup', () => {
+  it('goes from nothing to ready without leaving the page', async () => {
+    const { user } = show()
+    expect(await stepButton('company')).toHaveAttribute('aria-expanded', 'true')
+
+    await user.type(screen.getByLabelText('CNPJ'), '11222333000181')
+    expect(screen.getByLabelText('CNPJ')).toHaveValue('11.222.333/0001-81')
+    await user.click(screen.getByRole('combobox', { name: label('municipality') }))
+    await user.type(screen.getByPlaceholderText(t('fiscalDocuments.setup.searchPlaceholder')), 'sao paulo')
+    await user.click(await screen.findByRole('option', { name: 'São Paulo, SP' }))
+    await user.click(saveNext())
+
+    await waitFor(async () => expect(await stepButton('taxes')).toHaveFocus())
+    expect(api.invoices.updateIssuer).toHaveBeenCalledWith({
+      tax_ids: [{ kind: 'cnpj', value: '11.222.333/0001-81' }],
+    })
+    expect(await stepButton('company')).toHaveTextContent('11.222.333/0001-81 · São Paulo, SP')
+
+    await user.click(screen.getByRole('radio', { name: /^MEI/ }))
+    await user.click(saveNext())
+    await waitFor(async () => expect(await stepButton('service')).toHaveAttribute('aria-expanded', 'true'))
+    await user.click(screen.getByRole('button', { name: t('fiscalDocuments.setup.skip') }))
+
+    expect(await stepButton('certificate')).toHaveAttribute('aria-expanded', 'true')
+    const file = new File(['pfx'], 'acme.pfx')
+    await user.upload(screen.getByTestId('fiscal-certificate-file'), file)
+    expect(screen.getByText('acme.pfx')).toBeInTheDocument()
+    await user.type(screen.getByLabelText(label('password')), 'one two')
+    await user.click(saveNext())
+
+    expect(await screen.findByText(t('fiscalDocuments.check.ok'))).toBeInTheDocument()
+    expect(api.fiscalDocuments.saveSealed).toHaveBeenCalledWith(NFSE.key, {
+      certificate: file,
+      password: 'one two',
+    })
+    expect(api.fiscalDocuments.check).toHaveBeenCalledWith(NFSE.key, 'test')
+    expect(server.environment).toBe('test')
+    expect(server.config).toEqual(COMPLETE)
+    expect(screen.getByRole('heading', { name: t('fiscalDocuments.environment.testReady') })).toBeInTheDocument()
+    expect(screen.getByTestId('fiscal-certificate')).toHaveTextContent('ACME LTDA')
+    expect(screen.getByTestId('fiscal-certificate')).toHaveTextContent('11.222.333/0001-81')
+  })
+
+  it('opens at the first step still missing, with what was saved before', async () => {
+    taxIds = [{ kind: 'cnpj', value: '11222333000181' }]
+    server.config = { municipality: '3550308' }
+    const { user } = show()
+    expect(await stepButton('taxes')).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByText(t('fiscalDocuments.setup.progress', { done: 1, total: 4 }))).toBeInTheDocument()
+    await user.click(await stepButton('company'))
+    expect(screen.getByLabelText('CNPJ')).toHaveValue('11.222.333/0001-81')
+    expect(await screen.findByRole('combobox', { name: label('municipality') })).toHaveTextContent('São Paulo, SP')
+    // Nothing talks to the government just because the page was opened.
+    expect(api.fiscalDocuments.check).not.toHaveBeenCalled()
+  })
+
+  it('keeps the other documents of the company', async () => {
+    taxIds = [
+      { kind: 'cnpj', value: '45997418000153' },
+      { kind: 'ie', value: '123' },
+    ]
+    server.config = { ...COMPLETE }
+    const { user } = show()
+    await user.click(await stepButton('company'))
+    await user.clear(screen.getByLabelText('CNPJ'))
+    await user.type(screen.getByLabelText('CNPJ'), '11222333000181')
+    await user.click(saveNext())
+    await waitFor(() =>
+      expect(api.invoices.updateIssuer).toHaveBeenCalledWith({
+        tax_ids: [
+          { kind: 'ie', value: '123' },
+          { kind: 'cnpj', value: '11.222.333/0001-81' },
+        ],
+      }),
+    )
+  })
+
+  it('says what is missing where it is missing', async () => {
+    const { user } = show()
+    await stepButton('company')
+    await user.click(saveNext())
+    const cnpj = screen.getByLabelText('CNPJ')
+    expect(cnpj).toHaveFocus()
+    expect(cnpj).toBeInvalid()
+    expect(cnpj).toHaveAccessibleDescription(t('fiscalDocuments.setup.needed'))
+    expect(api.fiscalDocuments.saveSetup).not.toHaveBeenCalled()
+  })
+
+  it('points at a CNPJ the server refuses', async () => {
+    server.config = { municipality: '3550308' }
+    api.invoices.updateIssuer.mockRejectedValue(
+      refuse(400, { code: 'invalid_tax_id:cnpj:check_digit', message: 'no' }),
+    )
+    const { user } = show()
+    await stepButton('company')
+    await user.type(screen.getByLabelText('CNPJ'), '11222333000100')
+    await user.click(saveNext())
+    expect(await screen.findByText(t('payees.invalidTaxId'))).toBeInTheDocument()
+    expect(screen.getByLabelText('CNPJ')).toHaveFocus()
+  })
+
+  it('reads a percentage the way the person writes it', async () => {
+    shown.locale = 'pt-BR'
+    taxIds = [{ kind: 'cnpj', value: '11222333000181' }]
+    server.config = { municipality: '3550308' }
+    const { user } = show()
+    await stepButton('taxes')
+    await user.click(screen.getByRole('radio', { name: /^Simples Nacional/ }))
+    const rate = screen.getByLabelText(label('simples_rate'))
+    await user.type(rate, '160')
+    await user.click(saveNext())
+    expect(await screen.findByText(t('fiscalDocuments.setup.percentage'))).toBeInTheDocument()
+    await user.clear(rate)
+    await user.type(rate, '6,54')
+    await user.click(saveNext())
+    await waitFor(() =>
+      expect(server.config).toEqual({
+        municipality: '3550308',
+        tax_regime: 'simples',
+        simples_rate: '6.54',
+        simples_regime: '1',
+      }),
+    )
+    await user.click(await stepButton('taxes'))
+    expect(screen.getByLabelText(label('simples_rate'))).toHaveValue('6,54')
+  })
+
+  it('offers a special regime only where the government takes one', async () => {
+    taxIds = [{ kind: 'cnpj', value: '11222333000181' }]
+    server.config = {
+      municipality: '3550308',
+      tax_regime: 'normal',
+      federal_tax_share: '10',
+      state_tax_share: '0',
+      municipal_tax_share: '3',
+      special_regime: '6',
+    }
+    const { user } = show()
+    await user.click(await stepButton('taxes'))
+    await user.click(screen.getByRole('button', { name: t('fiscalDocuments.setup.more') }))
+    expect(screen.getByRole('combobox', { name: label('special_regime') })).toBeInTheDocument()
+    await user.click(screen.getByRole('radio', { name: /^MEI/ }))
+    expect(screen.queryByRole('combobox', { name: label('special_regime') })).not.toBeInTheDocument()
+    await user.click(saveNext())
+    await waitFor(() => expect(server.config.tax_regime).toBe('mei'))
+    expect(server.config).not.toHaveProperty('special_regime')
+  })
+
+  it('asks only what the service leaves open', async () => {
+    taxIds = [{ kind: 'cnpj', value: '11222333000181' }]
+    server.config = { ...COMPLETE }
+    const { user } = show()
+    await user.click(await stepButton('service'))
+    await user.click(screen.getByRole('combobox', { name: label('service_code') }))
+    await user.click(await screen.findByRole('option', { name: '01.07.01 Suporte técnico' }))
+    expect(screen.queryByRole('combobox', { name: label('nbs') })).not.toBeInTheDocument()
+    await user.click(saveNext())
+    const operation = screen.getByRole('combobox', { name: label('operation_code') })
+    expect(operation).toHaveFocus()
+    await user.click(operation)
+    await user.click(await screen.findByRole('option', { name: '100301 Fornecimento' }))
+    // Answered, it stays where it was.
+    expect(screen.getByRole('combobox', { name: label('operation_code') })).toBeInTheDocument()
+    await user.click(saveNext())
+    await waitFor(() =>
+      expect(server.config).toEqual({
+        ...COMPLETE,
+        service_code: '010701',
+        nbs: '115013000',
+        tax_class: '000001',
+        operation_code: '100301',
+      }),
+    )
+  })
+
+  it('picks the first thing found with Enter, however late it was found', async () => {
+    taxIds = [{ kind: 'cnpj', value: '11222333000181' }]
+    server.config = { ...COMPLETE }
+    const found = { label: '13.03.01 Photography', sets: { nbs: '1', tax_class: '000001', operation_code: '1' }, review: [] }
+    api.fiscalDocuments.options.mockImplementation(async (_issuer, { query }) => {
+      if (!query) return ['010101', '010102'].map((value) => ({ ...found, value, label: `Another ${value}` }))
+      await new Promise((done) => setTimeout(done, 50))
+      return [{ ...found, value: '130301' }]
+    })
+    const { user } = show()
+    await user.click(await stepButton('service'))
+    await user.click(screen.getByRole('combobox', { name: label('service_code') }))
+    await screen.findByRole('option', { name: 'Another 010101' })
+    await user.keyboard('{ArrowDown}')
+    await user.keyboard('photo')
+    expect(await screen.findByRole('option', { name: found.label })).toHaveAttribute('aria-selected', 'true')
+    await user.keyboard('{Enter}')
+    await user.click(saveNext())
+    await waitFor(() => expect(server.config).toMatchObject({ service_code: '130301' }))
+  })
+
+  it('fills in the usual answer and leaves it in sight while there are others', async () => {
+    taxIds = [{ kind: 'cnpj', value: '11222333000181' }]
+    server.config = { ...COMPLETE }
+    const { user } = show()
+    await user.click(await stepButton('service'))
+    await user.click(screen.getByRole('combobox', { name: label('service_code') }))
+    await user.click(await screen.findByRole('option', { name: '01.08.01 Sites' }))
+    expect(screen.getByRole('combobox', { name: label('tax_class') })).toHaveTextContent('000001')
+    await user.click(saveNext())
+    await waitFor(() => expect(server.config).toMatchObject({ service_code: '010801', tax_class: '000001' }))
+  })
+
+  it('asks for the city registration only when the city wants it', async () => {
+    taxIds = [{ kind: 'cnpj', value: '11222333000181' }]
+    server.config = { ...COMPLETE }
+    const { user } = show()
+    await user.click(await stepButton('taxes'))
+    await user.click(screen.getByRole('button', { name: t('fiscalDocuments.setup.more') }))
+    expect(screen.queryByLabelText(t('fiscal.kind.im'))).not.toBeInTheDocument()
+    await user.click(screen.getByRole('switch', { name: label('send_municipal_registration') }))
+    await user.click(saveNext())
+    expect(screen.getByLabelText(t('fiscal.kind.im'))).toHaveFocus()
+    await user.type(screen.getByLabelText(t('fiscal.kind.im')), '998877')
+    await user.click(saveNext())
+    await waitFor(() => expect(taxIds).toContainEqual({ kind: 'im', value: '998877' }))
+  })
+
+  describe('certificate', () => {
+    beforeEach(() => {
+      taxIds = [{ kind: 'cnpj', value: '11222333000181' }]
+      server.config = { ...COMPLETE }
+    })
+
+    it.each([
+      ['wrong_password', 'password', 'password'],
+      ['other_holder', 'certificate', 'certificate'],
+    ])('says why it was refused: %s', async (reason, on, key) => {
+      api.fiscalDocuments.saveSealed.mockRejectedValue(
+        refuse(400, { code: 'invalid_credential', reason, field: on, message: 'x' }),
+      )
+      const { user } = show()
+      await stepButton('certificate')
+      await user.upload(screen.getByTestId('fiscal-certificate-file'), new File(['x'], 'a.pfx'))
+      await user.type(screen.getByLabelText(label('password')), 'nope')
+      await user.click(saveNext())
+      const said = await screen.findByText(t(`fiscalDocuments.certificate.error.${reason}`))
+      expect(document.getElementById(`fiscal-${key}`)).toHaveFocus()
+      expect(document.getElementById(`fiscal-${key}`)).toHaveAttribute('aria-describedby', said.id)
+      // The file stays, so only what was wrong is done again.
+      expect(screen.getByText('a.pfx')).toBeInTheDocument()
+    })
+
+    it('warns before it expires', async () => {
+      server.credentials = sealed(20)
+      const { user } = show()
+      // Said on the closed step too: nobody opens what is marked as done.
+      await waitFor(async () => expect(await stepButton('certificate')).toHaveTextContent(/expires on/))
+      await user.click(await stepButton('certificate'))
+      expect(screen.getByTestId('fiscal-certificate')).toHaveTextContent(/expires on/)
+    })
+
+    it('counts for nothing once expired', async () => {
+      server.credentials = sealed(-1)
+      show()
+      expect(await stepButton('certificate')).toHaveAttribute('aria-expanded', 'true')
+      expect(screen.getByTestId('fiscal-certificate')).toHaveTextContent(/expired on/)
+      expect(screen.getByRole('button', { name: t('fiscalDocuments.environment.goLive') })).toBeDisabled()
+    })
+
+    it('is replaced or removed', async () => {
+      server.credentials = sealed()
+      const { user } = show()
+      await user.click(await stepButton('certificate'))
+      await user.click(screen.getByRole('button', { name: t('fiscalDocuments.certificate.replace') }))
+      expect(screen.getByLabelText(label('password'))).toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: t('common.cancel') }))
+      await user.click(screen.getByRole('button', { name: t('common.remove') }))
+      const dialog = await screen.findByRole('dialog')
+      await user.click(within(dialog).getByRole('button', { name: t('common.remove') }))
+      await waitFor(() => expect(api.fiscalDocuments.removeSealed).toHaveBeenCalledWith(NFSE.key))
+      expect(await screen.findByLabelText(label('password'))).toBeInTheDocument()
+    })
+  })
+
+  describe('test and production', () => {
+    beforeEach(() => {
+      taxIds = [{ kind: 'cnpj', value: '11222333000181' }]
+      server.config = { ...COMPLETE }
+      server.credentials = sealed()
+    })
+    const goLive = () => screen.findByRole('button', { name: t('fiscalDocuments.environment.goLive') })
+
+    it('issues for real only after a check and a confirmation', async () => {
+      const { user } = show()
+      await user.click(await goLive())
+      const dialog = await screen.findByRole('dialog')
+      expect(api.fiscalDocuments.check).toHaveBeenCalledWith(NFSE.key, 'production')
+      expect(dialog).toHaveTextContent(t('fiscalDocuments.environment.confirmText'))
+      expect(api.fiscalDocuments.saveSetup).not.toHaveBeenCalled()
+      await user.click(within(dialog).getByRole('button', { name: t('fiscalDocuments.environment.confirm') }))
+      await waitFor(() =>
+        expect(api.fiscalDocuments.saveSetup).toHaveBeenCalledWith(NFSE.key, {
+          environment: 'production',
+          config: COMPLETE,
+        }),
+      )
+      const now = await screen.findByRole('heading', { name: t('fiscalDocuments.environment.production') })
+      await waitFor(() => expect(now).toHaveFocus())
+      await user.click(
+        await screen.findByRole('button', { name: t('fiscalDocuments.environment.backToTest') }),
+      )
+      await waitFor(() => expect(server.environment).toBe('test'))
+    })
+
+    it('stays in test mode when the check finds a problem, and leads to it', async () => {
+      api.fiscalDocuments.check.mockResolvedValue({
+        environment: 'production',
+        problems: [
+          { field: 'config.municipality', message: 'fiscalDocuments.nfse.missing.cityNotJoined' },
+        ],
+      })
+      const { user } = show()
+      await user.click(await goLive())
+      expect(
+        await screen.findByText(t('fiscalDocuments.nfse.missing.cityNotJoined'), { exact: false }),
+      ).toBeInTheDocument()
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: t('fiscalDocuments.check.fix') }))
+      expect(await stepButton('company')).toHaveAttribute('aria-expanded', 'true')
+    })
+
+    it('tells an outage from a mistake', async () => {
+      api.fiscalDocuments.check.mockRejectedValue(refuse(503, { code: 'unavailable' }))
+      const { user } = show()
+      await user.click(await screen.findByRole('button', { name: t('fiscalDocuments.check.action') }))
+      expect(await screen.findByText(t('fiscalDocuments.check.unavailable'))).toBeInTheDocument()
+    })
+  })
+
+  it('shows a viewer how it is, and nothing to change', async () => {
+    canWrite = false
+    taxIds = [{ kind: 'cnpj', value: '11222333000181' }]
+    server.config = { ...COMPLETE }
+    server.credentials = sealed()
+    const { user } = show()
+    await waitFor(async () => expect(await stepButton('company')).toHaveTextContent('São Paulo, SP'))
+    await user.click(await stepButton('company'))
+    expect(screen.getByText(t('fiscalDocuments.setup.readOnly'))).toBeInTheDocument()
+    expect(screen.getByLabelText('CNPJ')).toBeDisabled()
+    await user.click(await stepButton('certificate'))
+    expect(screen.getByTestId('fiscal-certificate')).toHaveTextContent('ACME LTDA')
+    expect(screen.queryByRole('button', { name: t('common.remove') })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: t('fiscalDocuments.environment.goLive') }),
+    ).not.toBeInTheDocument()
+  })
+
+  it('asks for the settings of an issuer it knows nothing about', async () => {
+    api.fiscalDocuments.issuers.mockResolvedValue([
+      {
+        ...NFSE,
+        key: 'other',
+        name: 'Other',
+        config_fields: [
+          { key: 'token', label: 'Token', kind: 'secret', required: true, choices: [] },
+          { key: 'office', label: 'Office number', kind: 'text', required: true, choices: [] },
+        ],
+      },
+    ])
+    const { user } = show()
+    expect(await stepButton('settings')).toHaveAttribute('aria-expanded', 'true')
+    await user.type(screen.getByLabelText('Office number'), '7')
+    await user.click(saveNext())
+    expect(await screen.findByLabelText('Token')).toBeInTheDocument()
+    expect(server.config).toEqual({ office: '7' })
+  })
+
+  it.each([
+    ['the feature is off', () => api.info.get.mockResolvedValue({ features: {} })],
+    ['nobody issues in this country', () => api.fiscalDocuments.issuers.mockResolvedValue([])],
+  ])('goes back to the invoices when %s', async (_, arrange) => {
+    arrange()
+    show()
+    expect(await screen.findByText('the invoices')).toBeInTheDocument()
+  })
+
+  it('offers to try again when it could not load', async () => {
+    api.fiscalDocuments.setup.mockRejectedValueOnce(new Error('down'))
+    const { user } = show()
+    await user.click(await screen.findByRole('button', { name: t('common.retry') }))
+    expect(await stepButton('company')).toBeInTheDocument()
+  })
+})

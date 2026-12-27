@@ -407,7 +407,7 @@ async def test_a_lookup_is_answered_by_the_issuer(client, auth_headers, business
     url = f"{BASE}/options"
     asked = {"field": "city", "query": "sao", "config": {"regime": "b"}}
     response = await client.post(url, headers=auth_headers, json=asked)
-    assert response.json() == [{"value": "1", "label": "city sao b", "sets": {"regime": "a"}}]
+    assert response.json() == [{"value": "1", "label": "city sao b", "sets": {"regime": "a"}, "review": []}]
     for field in ("regime", "certificate", "nope"):
         response = await client.post(url, headers=auth_headers, json={"field": field})
         assert response.status_code == 404
@@ -456,11 +456,13 @@ async def test_an_issuer_with_nothing_to_check_says_so(client, auth_headers, bus
 async def test_a_viewer_reads_the_setup_and_changes_nothing(client, viewer_auth_headers, business):
     headers = viewer_auth_headers
     assert (await client.get(SETUP, headers=headers)).status_code == 200
+    # What a saved code is called, or the setup would read as numbers.
+    names = await client.post(f"{BASE}/options", headers=headers, json={"field": "city"})
+    assert names.status_code == 200
     for response in (
         await client.put(SETUP, headers=headers, json={"config": {}}),
         await client.put(CREDENTIALS, headers=headers, **form(make_pfx())),
         await client.delete(CREDENTIALS, headers=headers),
-        await client.post(f"{BASE}/options", headers=headers, json={"field": "city"}),
         await client.post(f"{BASE}/check", headers=headers, json={}),
     ):
         assert response.status_code == 403

@@ -137,6 +137,21 @@ def test_a_reduced_tax_class_is_never_chosen_for_the_person():
     assert "tax_class" not in options("nbs", "", {"service_code": "171401"})[0].sets
 
 
+def test_paying_in_full_is_filled_in_and_the_other_classes_are_offered():
+    # Annex VIII: 01.08 has full tax, and a class only for what the government buys.
+    service = chosen("service_code", "010801")
+    assert service.sets["tax_class"] == "000001"
+    assert service.review == ("tax_class",)
+    assert values("tax_class", "", service_code="010801") == ["000001", "200040"]
+    nbs = options("nbs", "", {"service_code": "010801"})
+    assert all(each.sets.get("tax_class") in (None, "000001") for each in nbs)
+
+
+def test_what_leaves_no_choice_needs_no_second_look():
+    assert chosen("service_code", "010701").review == ()
+    assert chosen("service_code", "171401").review == ()
+
+
 def test_without_a_service_every_code_can_be_searched():
     assert len(options("nbs", "", {})) == LIMIT
     assert values("tax_class", "200052") == ["200052"]

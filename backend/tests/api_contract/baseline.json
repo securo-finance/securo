@@ -1598,7 +1598,7 @@
   "POST /api/export/backup": 200,
   "POST /api/fiscal-documents": 403,
   "POST /api/fiscal-documents/issuers/{key}/check": 403,
-  "POST /api/fiscal-documents/issuers/{key}/options": 403,
+  "POST /api/fiscal-documents/issuers/{key}/options": 404,
   "POST /api/fiscal-documents/preview": 403,
   "POST /api/fiscal-documents/{document_id}/refresh": 403,
   "POST /api/fx-rates/refresh": 403,

@@ -69,6 +69,8 @@ class OptionRead(BaseModel):
     label: str
     #: What choosing it makes of other settings, by key. Empty text clears one.
     sets: dict[str, str]
+    #: Of those, the ones filled with the usual answer while there are others.
+    review: list[str]
 
 
 _Key = Annotated[str, StringConstraints(max_length=60)]

@@ -66,6 +66,12 @@ import type {
   PriceBilling,
   InvoiceLineInput,
   InvoiceShareLink,
+  FiscalCheck,
+  FiscalConfig,
+  FiscalEnvironment,
+  FiscalIssuer,
+  FiscalIssuerSetup,
+  FiscalOption,
   IssuerProfile,
   IssuerTaxId,
   InvoiceSettings,
@@ -3703,6 +3709,51 @@ export const invoiceSchedules = {
   /** Say an existing invoice answers for a period of this agreement. */
   link: async (id: string, payload: { invoice_id: string; period_start: string }): Promise<Invoice> => {
     const { data } = await api.post(`/invoice-schedules/${id}/link`, payload)
+    return data
+  },
+}
+
+export const fiscalDocuments = {
+  issuers: async (): Promise<FiscalIssuer[]> => {
+    const { data } = await api.get('/fiscal-documents/issuers')
+    return data
+  },
+  setup: async (issuer: string): Promise<FiscalIssuerSetup> => {
+    const { data } = await api.get(`/fiscal-documents/issuers/${issuer}/setup`)
+    return data
+  },
+  /** Replaces the whole config. */
+  saveSetup: async (
+    issuer: string,
+    payload: { environment: FiscalEnvironment; config: FiscalConfig },
+  ): Promise<FiscalIssuerSetup> => {
+    const { data } = await api.put(`/fiscal-documents/issuers/${issuer}/setup`, payload)
+    return data
+  },
+  /** What the issuer signs with, all of it together: it replaces what was there. */
+  saveSealed: async (issuer: string, values: Record<string, File | string>): Promise<FiscalIssuerSetup> => {
+    const formData = new FormData()
+    for (const [key, value] of Object.entries(values)) formData.append(key, value)
+    const { data } = await api.put(`/fiscal-documents/issuers/${issuer}/credentials`, formData)
+    return data
+  },
+  removeSealed: async (issuer: string): Promise<void> => {
+    await api.delete(`/fiscal-documents/issuers/${issuer}/credentials`)
+  },
+  options: async (
+    issuer: string,
+    payload: { field: string; query: string; config: FiscalConfig },
+  ): Promise<FiscalOption[]> => {
+    const { data } = await api.post(`/fiscal-documents/issuers/${issuer}/options`, payload, readOnly)
+    return data
+  },
+  /** Contacts the issuer with what is saved. Issues nothing. */
+  check: async (issuer: string, environment: FiscalEnvironment): Promise<FiscalCheck> => {
+    const { data } = await api.post(
+      `/fiscal-documents/issuers/${issuer}/check`,
+      { environment },
+      readOnly,
+    )
     return data
   },
 }
