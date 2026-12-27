@@ -250,7 +250,8 @@ function formatHitAmount(amount: number | null, currency: string | null, locale:
 function formatHitDate(iso: string | null, locale: string): string | null {
   if (!iso) return null
   try {
-    const d = new Date(iso)
+    // A day has no time zone: read as UTC, it would be the one before in Brazil.
+    const d = new Date(iso.length === 10 ? `${iso}T00:00:00` : iso)
     return new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric' }).format(d)
   } catch {
     return iso

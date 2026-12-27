@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { screen } from '@testing-library/react'
-import { beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { useLocation } from 'react-router-dom'
 
 import { CommandPalette } from '@/components/command-palette'
@@ -29,6 +29,7 @@ function Harness() {
 }
 
 beforeEach(() => vi.clearAllMocks())
+afterEach(() => vi.unstubAllEnvs())
 
 it('finds a fiscal document, says how it stands and opens its invoice', async () => {
   api.query.mockResolvedValue([
@@ -45,4 +46,12 @@ it('finds a fiscal document, says how it stands and opens its invoice', async ()
   expect(refused).toHaveTextContent(t('fiscalDocuments.document.testBadge'))
   await user.click(issued)
   expect(screen.getByTestId('where')).toHaveTextContent('/invoices/inv-1')
+})
+
+it('shows the day of a result as it is, west of Greenwich too', async () => {
+  vi.stubEnv('TZ', 'America/Sao_Paulo')
+  api.query.mockResolvedValue([{ ...hit, label: '43' }])
+  const { user } = renderWithProviders(<Harness />)
+  await user.type(screen.getByRole('combobox'), 'acme')
+  expect(await screen.findByRole('option', { name: /NFS-e 43/ })).toHaveTextContent('Nov 30')
 })
