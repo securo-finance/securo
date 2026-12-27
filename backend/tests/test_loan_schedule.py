@@ -8,6 +8,7 @@ from app.services.loan_schedule import (
     add_months,
     build_schedule,
     monthly_rate,
+    project_payments_between,
     summarize,
 )
 
@@ -817,3 +818,74 @@ def test_a_paid_off_loan_past_its_term_projects_no_next_payment():
 
     assert summary.next_payment is None
     assert summary.projected_next_payment is None
+
+
+def test_project_payments_between_matches_contract_installments_when_on_schedule():
+    schedule = _price_12()
+    # Start right after installment 1 (due 2026-01-10); installments 2, 3, 4 fall in (2026-01-10, 2026-04-10].
+    rows = project_payments_between(
+        schedule,
+        starting_balance=schedule[0].balance,
+        balance_date=date(2026, 1, 10),
+        today=date(2026, 4, 10),
+        method="price",
+        rate=Decimal("0.01"),
+    )
+
+    assert [row.number for row in rows] == [2, 3, 4]
+    assert [row.principal for row in rows] == [schedule[1].principal, schedule[2].principal, schedule[3].principal]
+    assert rows[-1].balance == schedule[3].balance
+
+
+def test_project_payments_between_projects_from_lower_balance_and_stops_at_zero():
+    schedule = _price_12()
+    # Only 1500 left on 2026-01-01: two installments pay it off before April.
+    rows = project_payments_between(
+        schedule,
+        starting_balance=Decimal("1500"),
+        balance_date=date(2026, 1, 1),
+        today=date(2026, 6, 1),
+        method="price",
+        rate=Decimal("0.01"),
+    )
+
+    assert len(rows) == 2
+    assert rows[0].due_date == date(2026, 1, 10)
+    assert rows[0].interest == Decimal("15.00")
+    assert rows[0].principal == Decimal("873.49")
+    assert rows[1].due_date == date(2026, 2, 10)
+    assert rows[1].balance == Decimal("0.00")
+    assert sum((row.principal for row in rows), Decimal("0")) == Decimal("1500.00")
+
+
+def test_project_payments_between_supports_sac_and_edge_cases():
+    sac = build_schedule(
+        principal=Decimal("12000"),
+        rate_percent=Decimal("1"),
+        rate_period="monthly",
+        term_months=12,
+        first_payment_date=date(2026, 1, 10),
+        method="sac",
+    )
+
+    rows = project_payments_between(
+        sac,
+        starting_balance=Decimal("2500"),
+        balance_date=date(2026, 1, 1),
+        today=date(2026, 5, 1),
+        method="sac",
+        rate=Decimal("0.01"),
+    )
+    assert [row.principal for row in rows] == [Decimal("1000.00"), Decimal("1000.00"), Decimal("500.00")]
+    assert rows[-1].balance == Decimal("0.00")
+
+    # Balance date on or after today, zero balance, or negative amortization yields nothing.
+    assert project_payments_between(
+        sac, starting_balance=Decimal("2500"), balance_date=date(2026, 5, 1), today=date(2026, 5, 1), method="sac", rate=Decimal("0.01")
+    ) == []
+    assert project_payments_between(
+        sac, starting_balance=Decimal("0"), balance_date=date(2026, 1, 1), today=date(2026, 5, 1), method="sac", rate=Decimal("0.01")
+    ) == []
+    assert project_payments_between(
+        _price_12(), starting_balance=Decimal("100000"), balance_date=date(2026, 1, 1), today=date(2026, 5, 1), method="price", rate=Decimal("0.01")
+    ) == []

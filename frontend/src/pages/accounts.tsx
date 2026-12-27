@@ -14,7 +14,7 @@ import { useDisplayLocale, useDisplayLocaleSettled, useDateLocale } from '@/hook
 import { useEffectiveTimezone } from '@/hooks/use-timezone'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import axios from 'axios'
-import { accounts, assets, connections, currencies, plugins as pluginsApi } from '@/lib/api'
+import { accounts, assets, categories as categoriesApi, categoryGroups as categoryGroupsApi, connections, currencies, plugins as pluginsApi } from '@/lib/api'
 import { localDateString, todayInTimezone } from '@/lib/date-utils'
 import { extractApiError } from '@/lib/api-errors'
 import { fullCounter } from '@/lib/quota'
@@ -32,7 +32,10 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog'
 import { DatePickerInput } from '@/components/ui/date-picker-input'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Switch } from '@/components/ui/switch'
 import { Badge } from '@/components/ui/badge'
+import { CategorySelect } from '@/components/category-select'
 import { Skeleton } from '@/components/ui/skeleton'
 import type { Account, AccountConnectionLink, AccountConnectionLinkAction, BankConnection, InstalledPlugin, LoanAmortization, LoanRatePeriod, PluginConnection } from '@/types'
 import { RefreshCw, TriangleAlert, Unlink, Settings, Users, X } from 'lucide-react'
@@ -1104,6 +1107,29 @@ type LoanTermsForm = {
 
 const LOAN_KINDS = ['mortgage', 'auto', 'personal', 'student', 'other'] as const
 
+// Default "Housing" category display names across locales (mirrors backend/app/data/default_categories.json).
+const HOUSING_CATEGORY_NAMES = new Set([
+  'housing',
+  'moradia',
+  'habitação',
+  'wohnen',
+  'logement',
+  'vivienda',
+  'casa',
+  'mieszkanie',
+  'жильё',
+  'житло',
+  'wonen',
+  'bývanie',
+  'lakhatás',
+  'bydlení',
+  'στέγαση',
+  'आवास',
+  '住居',
+  'דיור',
+  '住房',
+])
+
 /** Decimals and range of the loan rate fields (schemas/account.py); the
  * rate is stored with 6 decimals, so a saved one opens and saves back whole. */
 const LOAN_RATE_BOUNDS = { places: 6, min: 0, max: 100 }
@@ -1217,6 +1243,11 @@ export function AccountDialog({
     credit_limit?: number | null
     statement_close_day?: number | null
     payment_due_day?: number | null
+    generate_past_payments?: boolean
+    past_payments_account_id?: string | null
+    create_past_payments_account?: boolean
+    past_payments_account_name?: string | null
+    past_payments_category_id?: string | null
   }) => void
   loading: boolean
 }) {
@@ -1258,6 +1289,11 @@ export function AccountDialog({
   const [loanTerms, setLoanTerms] = useState(() => loanTermsFrom(account, account?.currency ?? userCurrency, locale))
   // Opened by the user, not by the amount: clearing the amount must not collapse it.
   const [termsOpen, setTermsOpen] = useState(() => account?.loan_original_amount != null)
+  const [generatePastPayments, setGeneratePastPayments] = useState(false)
+  const [pastPaymentsAccountMode, setPastPaymentsAccountMode] = useState('__create__')
+  const [pastPaymentsAccountName, setPastPaymentsAccountName] = useState('')
+  const [pastPaymentsCategoryId, setPastPaymentsCategoryId] = useState('')
+  const [pastPaymentsCategoryPicked, setPastPaymentsCategoryPicked] = useState(false)
   const [readjustmentError, setReadjustmentError] = useState<ReadjustmentProblem | null>(null)
   // Amounts that did not read before a format change and would read after
   // it, by field: each stays refused until edited (see relocaleDraft).
@@ -1296,6 +1332,11 @@ export function AccountDialog({
     setReadjustmentError(null)
     setStaleDrafts({})
     setTermsOpen(account?.loan_original_amount != null)
+    setGeneratePastPayments(false)
+    setPastPaymentsAccountMode('__create__')
+    setPastPaymentsAccountName('')
+    setPastPaymentsCategoryId('')
+    setPastPaymentsCategoryPicked(false)
   } else if (formSource.locale !== locale) {
     // The number format can land after the dialog opened: write every amount
     // again in it, keeping the number it meant, or "5.25" written under the
@@ -1332,6 +1373,38 @@ export function AccountDialog({
   const autoBalanceDate = !!account && !balanceDatePicked && !!timeZone
     && typedBalance != null && typedBalance !== Number(account.balance)
   const effectiveBalanceDate = autoBalanceDate ? todayInTimezone(timeZone) : balanceDate
+  const today = timeZone ? todayInTimezone(timeZone) : localDateString()
+  const isPastBalanceDate = Boolean(effectiveBalanceDate && effectiveBalanceDate < today)
+  const loanTermsNumber = Number(loanTerms.term)
+  const loanTermsComplete =
+    type === 'loan'
+    && !isStale('loanAmount', loanTerms.amount)
+    && (parseAmountInput(loanTerms.amount, locale) ?? 0) > 0
+    && !isStale('loanRate', loanTerms.rate)
+    && readAmount(loanTerms.rate, locale, LOAN_RATE_BOUNDS) !== null
+    && Number.isInteger(loanTermsNumber)
+    && loanTermsNumber >= 1
+    && loanTermsNumber <= 600
+    && Boolean(loanTerms.firstPayment)
+  const showPastPaymentsToggle = !account && type === 'loan' && isPastBalanceDate && (typedBalance ?? 0) > 0
+  const canGeneratePastPayments = showPastPaymentsToggle && loanTermsComplete
+  const pastPaymentOptionsEnabled = open && canGeneratePastPayments && generatePastPayments
+
+  const { data: existingAccounts } = useQuery({
+    queryKey: ['accounts'],
+    queryFn: () => accounts.list(),
+    enabled: pastPaymentOptionsEnabled,
+  })
+  const { data: categoryList } = useQuery({
+    queryKey: ['categories'],
+    queryFn: categoriesApi.list,
+    enabled: pastPaymentOptionsEnabled,
+  })
+  const { data: groupList } = useQuery({
+    queryKey: ['categoryGroups'],
+    queryFn: categoryGroupsApi.list,
+    enabled: pastPaymentOptionsEnabled,
+  })
 
   // A new account starts on a free preference or the instance default, and the
   // select only lists the supported codes: without this the list showed one
@@ -1345,6 +1418,25 @@ export function AccountDialog({
         ? userCurrency
         : supportedCodes[0]
       : currency
+
+  const payingAccounts = (existingAccounts ?? []).filter(
+    (acc) => !acc.is_closed && acc.type !== 'loan' && acc.currency.toUpperCase() === effectiveCurrency.toUpperCase(),
+  )
+  const createPastPaymentsAccount = pastPaymentsAccountMode === '__create__'
+  const selectedPayingAccountValid =
+    !createPastPaymentsAccount
+    && pastPaymentsAccountMode !== '__none__'
+    && payingAccounts.some((acc) => acc.id === pastPaymentsAccountMode)
+  const recordsPastPaymentExpenses = createPastPaymentsAccount || selectedPayingAccountValid
+  const expenseCategories = (categoryList ?? []).filter((cat) => !cat.is_ignored)
+  const defaultHousingCategory =
+    expenseCategories
+      .filter((cat) => !cat.treat_as_transfer && HOUSING_CATEGORY_NAMES.has(cat.name.trim().toLowerCase()))
+      .sort((a, b) => Number(a.is_hidden) - Number(b.is_hidden) || Number(b.is_system) - Number(a.is_system))[0]
+    ?? null
+  const effectivePastPaymentsCategoryId = pastPaymentsCategoryPicked
+    ? pastPaymentsCategoryId
+    : (defaultHousingCategory?.id ?? '')
 
   return (
     <Dialog open={open} onOpenChange={onClose}>
@@ -1395,6 +1487,28 @@ export function AccountDialog({
               ...(type === 'loan' && {
                 secured_asset_id: securedAssetIsListed ? securedAssetId : null,
                 ...loanTermsPayload(loanTerms, locale),
+                ...(canGeneratePastPayments && generatePastPayments && {
+                  generate_past_payments: true,
+                  ...(createPastPaymentsAccount && {
+                    create_past_payments_account: true,
+                    ...(pastPaymentsAccountName.trim() && {
+                      past_payments_account_name: pastPaymentsAccountName.trim(),
+                    }),
+                    ...(pastPaymentsCategoryPicked
+                      ? { past_payments_category_id: pastPaymentsCategoryId || null }
+                      : effectivePastPaymentsCategoryId
+                        ? { past_payments_category_id: effectivePastPaymentsCategoryId }
+                        : {}),
+                  }),
+                  ...(selectedPayingAccountValid && {
+                    past_payments_account_id: pastPaymentsAccountMode,
+                    ...(pastPaymentsCategoryPicked
+                      ? { past_payments_category_id: pastPaymentsCategoryId || null }
+                      : effectivePastPaymentsCategoryId
+                        ? { past_payments_category_id: effectivePastPaymentsCategoryId }
+                        : {}),
+                  }),
+                }),
               }),
               display_name: displayName.trim() || null,
               ...(isCC && {
@@ -1505,6 +1619,114 @@ export function AccountDialog({
                 <p className="text-xs text-muted-foreground -mt-2">
                   {t('accounts.balanceCreditCardHint')}
                 </p>
+              )}
+              {type === 'loan' && (
+                <p className="text-xs text-muted-foreground -mt-2">
+                  {t('accounts.balanceLoanHint')}
+                </p>
+              )}
+              {showPastPaymentsToggle && (
+                <div className="space-y-3 rounded-lg border border-border p-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="space-y-1">
+                      <Label
+                        id={`${formId}-generate-past-payments-label`}
+                        htmlFor={`${formId}-generate-past-payments`}
+                        className={loanTermsComplete ? 'cursor-pointer' : 'cursor-not-allowed opacity-70'}
+                      >
+                        {t('accounts.loanGeneratePastPayments')}
+                      </Label>
+                      <p className="text-xs text-muted-foreground">
+                        {loanTermsComplete
+                          ? t('accounts.loanGeneratePastPaymentsHint')
+                          : t('accounts.loanGeneratePastPaymentsNeedsTerms')}
+                      </p>
+                    </div>
+                    <Switch
+                      id={`${formId}-generate-past-payments`}
+                      aria-labelledby={`${formId}-generate-past-payments-label`}
+                      checked={loanTermsComplete && generatePastPayments}
+                      onCheckedChange={setGeneratePastPayments}
+                      disabled={!loanTermsComplete || !localeSettled}
+                    />
+                  </div>
+                  {loanTermsComplete && generatePastPayments && (
+                    <div className="space-y-3 border-t border-border pt-3">
+                      <div className="space-y-1.5">
+                        <Label htmlFor={`${formId}-past-payments-account`}>
+                          {t('accounts.loanPastPaymentsAccount')}
+                        </Label>
+                        <Select
+                          value={
+                            createPastPaymentsAccount
+                              ? '__create__'
+                              : selectedPayingAccountValid
+                                ? pastPaymentsAccountMode
+                                : '__none__'
+                          }
+                          onValueChange={setPastPaymentsAccountMode}
+                        >
+                          <SelectTrigger id={`${formId}-past-payments-account`} className="w-full">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="__create__">{t('accounts.loanPastPaymentsAccountCreate')}</SelectItem>
+                            {payingAccounts.map((acc) => (
+                              <SelectItem key={acc.id} value={acc.id}>
+                                {getAccountName(acc)}
+                              </SelectItem>
+                            ))}
+                            <SelectItem value="__none__">{t('accounts.loanPastPaymentsAccountNone')}</SelectItem>
+                          </SelectContent>
+                        </Select>
+                        <p className="text-xs text-muted-foreground">
+                          {createPastPaymentsAccount
+                            ? t('accounts.loanPastPaymentsCreateHint')
+                            : selectedPayingAccountValid
+                              ? t('accounts.loanPastPaymentsAccountHint')
+                              : t('accounts.loanPastPaymentsNoneHint')}
+                        </p>
+                      </div>
+                      {createPastPaymentsAccount && (
+                        <div className="space-y-1.5">
+                          <Label htmlFor={`${formId}-past-payments-account-name`}>
+                            {t('accounts.loanPastPaymentsAccountName')}
+                          </Label>
+                          <Input
+                            id={`${formId}-past-payments-account-name`}
+                            value={pastPaymentsAccountName}
+                            onChange={(e) => setPastPaymentsAccountName(e.target.value)}
+                            placeholder={`${name.trim() || t('accounts.typeLoan')} — ${t('accounts.payments')}`}
+                            maxLength={255}
+                          />
+                        </div>
+                      )}
+                      {recordsPastPaymentExpenses && (
+                        <div className="space-y-1.5">
+                          <Label
+                            id={`${formId}-past-payments-category-label`}
+                            htmlFor={`${formId}-past-payments-category`}
+                          >
+                            {t('accounts.loanPastPaymentsCategory')}
+                          </Label>
+                          <CategorySelect
+                            id={`${formId}-past-payments-category`}
+                            labelledBy={`${formId}-past-payments-category-label`}
+                            value={effectivePastPaymentsCategoryId}
+                            onChange={(value) => {
+                              setPastPaymentsCategoryId(value)
+                              setPastPaymentsCategoryPicked(true)
+                            }}
+                            categories={expenseCategories}
+                            groups={groupList ?? []}
+                            allowNone
+                            creatable
+                          />
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
               )}
             </>
           )}

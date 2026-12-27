@@ -279,3 +279,441 @@ async def test_the_schedule_projects_the_next_payment_on_the_real_balance(client
     assert len(body["projected_installments"]) == 6
     assert body["projected_installments"][0] == body["projected_next_payment"]
     assert body["projected_installments"][-1]["balance"] == 0
+
+
+@pytest.mark.asyncio
+async def test_creating_a_loan_with_past_balance_date_can_generate_past_principal_payments(
+    client: AsyncClient, auth_headers
+):
+    first_payment = add_months(app_today().replace(day=1), -3).replace(day=1)
+    balance_date = add_months(first_payment, -1)
+
+    loan = await _loan(
+        client,
+        auth_headers,
+        balance=10000,
+        balance_date=balance_date.isoformat(),
+        loan_first_payment_date=first_payment.isoformat(),
+        generate_past_payments=True,
+    )
+
+    txs = (
+        await client.get(
+            "/api/transactions",
+            headers=auth_headers,
+            params={"account_id": loan["id"], "limit": 50},
+        )
+    ).json()["items"]
+    generated = [tx for tx in txs if tx["source"] == "manual"]
+
+    # Four installments fell on the 1st of months -3, -2, -1, and 0 (all <= today).
+    assert len(generated) == 4
+    assert all(tx["type"] == "credit" for tx in generated)
+    assert all(tx["exclude_from_pnl"] is True for tx in generated)
+    assert sorted(tx["date"] for tx in generated) == [
+        add_months(first_payment, i).isoformat() for i in range(4)
+    ]
+
+    schedule = (await client.get(f"/api/accounts/{loan['id']}/loan-schedule", headers=auth_headers)).json()
+    expected_debt = round(10000 - sum(float(tx["amount"]) for tx in generated), 2)
+    assert schedule["current_debt"] == expected_debt
+    # Installment 4's scheduled ending balance matches the walked-down ledger balance.
+    assert schedule["current_debt"] == schedule["installments"][3]["balance"]
+
+
+@pytest.mark.asyncio
+async def test_past_payments_are_not_generated_unless_opted_in(client: AsyncClient, auth_headers):
+    first_payment = add_months(app_today().replace(day=1), -2).replace(day=1)
+    balance_date = add_months(first_payment, -1)
+
+    loan = await _loan(
+        client,
+        auth_headers,
+        balance=10000,
+        balance_date=balance_date.isoformat(),
+        loan_first_payment_date=first_payment.isoformat(),
+    )
+
+    txs = (
+        await client.get(
+            "/api/transactions",
+            headers=auth_headers,
+            params={"account_id": loan["id"], "limit": 50},
+        )
+    ).json()["items"]
+    assert [tx for tx in txs if tx["source"] == "manual"] == []
+
+    schedule = (await client.get(f"/api/accounts/{loan['id']}/loan-schedule", headers=auth_headers)).json()
+    assert schedule["current_debt"] == 10000
+
+
+@pytest.mark.asyncio
+async def test_generated_past_payments_project_from_entered_balance_and_stop_at_zero(
+    client: AsyncClient, auth_headers
+):
+    first_payment = add_months(app_today().replace(day=1), -5).replace(day=1)
+    balance_date = add_months(first_payment, -1)
+
+    loan = await _loan(
+        client,
+        auth_headers,
+        balance=1500,
+        balance_date=balance_date.isoformat(),
+        loan_first_payment_date=first_payment.isoformat(),
+        generate_past_payments=True,
+    )
+
+    txs = (
+        await client.get(
+            "/api/transactions",
+            headers=auth_headers,
+            params={"account_id": loan["id"], "limit": 50},
+        )
+    ).json()["items"]
+    generated = [tx for tx in txs if tx["source"] == "manual"]
+
+    # 1,500 is paid off in 2 installments even though 6 due dates have passed.
+    assert len(generated) == 2
+    assert round(sum(float(tx["amount"]) for tx in generated), 2) == 1500.00
+    schedule = (await client.get(f"/api/accounts/{loan['id']}/loan-schedule", headers=auth_headers)).json()
+    assert schedule["current_debt"] == 0
+    assert schedule["paid_off"] is True
+
+
+@pytest.mark.asyncio
+async def test_generate_past_payments_is_ignored_without_complete_terms(client: AsyncClient, auth_headers):
+    balance_date = add_months(app_today().replace(day=1), -3)
+    loan = await _loan(
+        client,
+        auth_headers,
+        balance=10000,
+        balance_date=balance_date.isoformat(),
+        loan_interest_rate=None,
+        generate_past_payments=True,
+    )
+
+    txs = (
+        await client.get(
+            "/api/transactions",
+            headers=auth_headers,
+            params={"account_id": loan["id"], "limit": 50},
+        )
+    ).json()["items"]
+    assert [tx for tx in txs if tx["source"] == "manual"] == []
+
+
+@pytest.mark.asyncio
+async def test_past_payments_with_paying_account_record_mortgage_expenses_and_breakdowns(
+    client: AsyncClient, auth_headers
+):
+    first_payment = add_months(app_today().replace(day=1), -2).replace(day=1)
+    balance_date = add_months(first_payment, -1)
+    checking = (
+        await client.post(
+            "/api/accounts",
+            headers=auth_headers,
+            json={
+                "name": "Checking",
+                "type": "checking",
+                "balance": 10000,
+                "balance_date": balance_date.isoformat(),
+                "currency": "USD",
+            },
+        )
+    ).json()
+    mortgage_cat = (
+        await client.post(
+            "/api/categories",
+            headers=auth_headers,
+            json={"name": "Mortgage", "icon": "home", "color": "#3b82f6"},
+        )
+    ).json()
+
+    loan = await _loan(
+        client,
+        auth_headers,
+        name="Home mortgage",
+        balance=10000,
+        balance_date=balance_date.isoformat(),
+        currency="USD",
+        loan_first_payment_date=first_payment.isoformat(),
+        generate_past_payments=True,
+        past_payments_account_id=checking["id"],
+        past_payments_category_id=mortgage_cat["id"],
+    )
+
+    checking_txs = (
+        await client.get(
+            "/api/transactions",
+            headers=auth_headers,
+            params={"account_id": checking["id"], "limit": 50},
+        )
+    ).json()["items"]
+    expenses = sorted(
+        [tx for tx in checking_txs if tx["source"] == "manual"],
+        key=lambda tx: tx["date"],
+    )
+    # The general monthly transactions list only shows the full interest+principal
+    # expenses, not the synthetic mortgage_principal ledger entries.
+    all_txs = (
+        await client.get(
+            "/api/transactions",
+            headers=auth_headers,
+            params={"limit": 50},
+        )
+    ).json()["items"]
+    assert all(tx["source"] != "mortgage_principal" for tx in all_txs)
+
+    # The loan account's ledger view (include_opening_balance=true) still keeps
+    # the principal repayments so the debt balance walks down accurately.
+    loan_txs = (
+        await client.get(
+            "/api/transactions",
+            headers=auth_headers,
+            params={"account_id": loan["id"], "include_opening_balance": True, "limit": 50},
+        )
+    ).json()["items"]
+    principals = [tx for tx in loan_txs if tx["source"] == "mortgage_principal"]
+
+    # Three installments fell on the 1st of months -2, -1, and 0.
+    assert len(expenses) == 3
+    assert all(tx["type"] == "debit" for tx in expenses)
+    assert all(tx["exclude_from_pnl"] is False for tx in expenses)
+    assert all(tx["category_id"] == mortgage_cat["id"] for tx in expenses)
+    assert all(float(tx["amount"]) == 888.49 for tx in expenses)
+
+    assert len(principals) == 3
+    assert all(tx["type"] == "credit" for tx in principals)
+    assert all(tx["exclude_from_pnl"] is True for tx in principals)
+
+    # First expense carries the linked mortgage breakdown (principal + interest).
+    breakdown = (
+        await client.get(f"/api/mortgage-payments/{expenses[0]['id']}", headers=auth_headers)
+    ).json()
+    assert breakdown["principal_total"] == 788.49
+    assert breakdown["interest_total"] == 100.00
+    assert breakdown["allocations"][0]["loan_account_id"] == loan["id"]
+
+    # Loan debt walked down by the three principal payments; checking dropped by 3 * 888.49.
+    schedule = (await client.get(f"/api/accounts/{loan['id']}/loan-schedule", headers=auth_headers)).json()
+    assert schedule["current_debt"] == schedule["installments"][2]["balance"]
+    fetched_checking = (
+        await client.get(f"/api/accounts/{checking['id']}", headers=auth_headers)
+    ).json()
+    assert fetched_checking["current_balance"] == round(10000 - 3 * 888.49, 2)
+
+    # Loan account summary counts the linked mortgage payment made in the period.
+    today = app_today()
+    loan_summary = (
+        await client.get(
+            f"/api/accounts/{loan['id']}/summary",
+            headers=auth_headers,
+            params={"from": today.replace(day=1).isoformat(), "to": today.isoformat()},
+        )
+    ).json()
+    assert loan_summary["monthly_expenses"] == 888.49
+    assert loan_summary["monthly_income"] == 0.0
+
+
+@pytest.mark.asyncio
+async def test_past_payment_targets_are_validated(client: AsyncClient, auth_headers):
+    other_loan = await _loan(client, auth_headers, name="Other loan")
+    eur_checking = (
+        await client.post(
+            "/api/accounts",
+            headers=auth_headers,
+            json={"name": "Euro checking", "type": "checking", "balance": 5000, "currency": "EUR"},
+        )
+    ).json()
+    ignored_cat = (
+        await client.post(
+            "/api/categories",
+            headers=auth_headers,
+            json={"name": "Ignored", "icon": "eye-off", "color": "#64748b", "is_ignored": True},
+        )
+    ).json()
+    balance_date = add_months(app_today().replace(day=1), -2).isoformat()
+    base = {
+        "name": "Mortgage",
+        "type": "loan",
+        "balance": 10000,
+        "balance_date": balance_date,
+        "currency": "USD",
+        "loan_first_payment_date": _first_payment(1),
+        "generate_past_payments": True,
+        **TERMS,
+    }
+
+    loan_as_payer = await client.post(
+        "/api/accounts",
+        headers=auth_headers,
+        json={**base, "past_payments_account_id": other_loan["id"]},
+    )
+    wrong_currency = await client.post(
+        "/api/accounts",
+        headers=auth_headers,
+        json={**base, "past_payments_account_id": eur_checking["id"]},
+    )
+    unknown_payer = await client.post(
+        "/api/accounts",
+        headers=auth_headers,
+        json={**base, "past_payments_account_id": str(uuid.uuid4())},
+    )
+    ignored_category = await client.post(
+        "/api/accounts",
+        headers=auth_headers,
+        json={**base, "past_payments_category_id": ignored_cat["id"]},
+    )
+
+    assert loan_as_payer.status_code == 400
+    assert wrong_currency.status_code == 400
+    assert unknown_payer.status_code == 400
+    assert ignored_category.status_code == 400
+
+    both_payer_modes = await client.post(
+        "/api/accounts",
+        headers=auth_headers,
+        json={
+            **base,
+            "create_past_payments_account": True,
+            "past_payments_account_id": str(uuid.uuid4()),
+        },
+    )
+    assert both_payer_modes.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_creating_a_loan_can_auto_create_checking_account_for_past_mortgage_expenses(
+    client: AsyncClient, auth_headers
+):
+    first_payment = add_months(app_today().replace(day=1), -2).replace(day=1)
+    balance_date = add_months(first_payment, -1)
+    mortgage_cat = (
+        await client.post(
+            "/api/categories",
+            headers=auth_headers,
+            json={"name": "Mortgage", "icon": "home", "color": "#3b82f6"},
+        )
+    ).json()
+
+    loan = await _loan(
+        client,
+        auth_headers,
+        name="Home mortgage",
+        balance=10000,
+        balance_date=balance_date.isoformat(),
+        currency="USD",
+        loan_first_payment_date=first_payment.isoformat(),
+        generate_past_payments=True,
+        create_past_payments_account=True,
+        past_payments_account_name="Mortgage Payments",
+        past_payments_category_id=mortgage_cat["id"],
+    )
+
+    all_accounts = (await client.get("/api/accounts", headers=auth_headers)).json()
+    payer = next(acc for acc in all_accounts if acc["name"] == "Mortgage Payments")
+    assert payer["type"] == "checking"
+    assert payer["currency"] == "USD"
+    assert payer["current_balance"] == round(-3 * 888.49, 2)
+
+    payer_txs = (
+        await client.get(
+            "/api/transactions",
+            headers=auth_headers,
+            params={"account_id": payer["id"], "limit": 50},
+        )
+    ).json()["items"]
+    assert len(payer_txs) == 3
+    assert all(tx["type"] == "debit" for tx in payer_txs)
+    assert all(tx["exclude_from_pnl"] is False for tx in payer_txs)
+    assert all(tx["category_id"] == mortgage_cat["id"] for tx in payer_txs)
+    assert all(float(tx["amount"]) == 888.49 for tx in payer_txs)
+
+    # Reports pick up the generated interest + principal mortgage expenses.
+    today = app_today()
+    payer_summary = (
+        await client.get(
+            f"/api/accounts/{payer['id']}/summary",
+            headers=auth_headers,
+            params={"from": today.replace(day=1).isoformat(), "to": today.isoformat()},
+        )
+    ).json()
+    assert payer_summary["monthly_expenses"] == 888.49
+
+    loan_summary = (
+        await client.get(
+            f"/api/accounts/{loan['id']}/summary",
+            headers=auth_headers,
+            params={"from": today.replace(day=1).isoformat(), "to": today.isoformat()},
+        )
+    ).json()
+    assert loan_summary["monthly_expenses"] == 888.49
+
+    schedule = (await client.get(f"/api/accounts/{loan['id']}/loan-schedule", headers=auth_headers)).json()
+    assert schedule["current_debt"] == schedule["installments"][2]["balance"]
+
+
+@pytest.mark.asyncio
+async def test_generated_mortgage_expenses_default_to_housing_category_when_omitted(
+    client: AsyncClient, auth_headers
+):
+    first_payment = add_months(app_today().replace(day=1), -1).replace(day=1)
+    balance_date = add_months(first_payment, -1)
+    housing_cat = (
+        await client.post(
+            "/api/categories",
+            headers=auth_headers,
+            json={"name": "Housing", "icon": "house", "color": "#8B5CF6"},
+        )
+    ).json()
+
+    await _loan(
+        client,
+        auth_headers,
+        name="Condo loan",
+        balance=10000,
+        balance_date=balance_date.isoformat(),
+        currency="USD",
+        loan_first_payment_date=first_payment.isoformat(),
+        generate_past_payments=True,
+        create_past_payments_account=True,
+        past_payments_account_name="Condo Payments",
+    )
+
+    all_accounts = (await client.get("/api/accounts", headers=auth_headers)).json()
+    payer = next(acc for acc in all_accounts if acc["name"] == "Condo Payments")
+    payer_txs = (
+        await client.get(
+            "/api/transactions",
+            headers=auth_headers,
+            params={"account_id": payer["id"], "limit": 50},
+        )
+    ).json()["items"]
+    assert len(payer_txs) == 2
+    assert all(tx["category_id"] == housing_cat["id"] for tx in payer_txs)
+
+    # Explicit null keeps expenses uncategorized instead of forcing Housing.
+    await _loan(
+        client,
+        auth_headers,
+        name="Uncategorized loan",
+        balance=10000,
+        balance_date=balance_date.isoformat(),
+        currency="USD",
+        loan_first_payment_date=first_payment.isoformat(),
+        generate_past_payments=True,
+        create_past_payments_account=True,
+        past_payments_account_name="Uncategorized Payments",
+        past_payments_category_id=None,
+    )
+    all_accounts = (await client.get("/api/accounts", headers=auth_headers)).json()
+    uncat_payer = next(acc for acc in all_accounts if acc["name"] == "Uncategorized Payments")
+    uncat_txs = (
+        await client.get(
+            "/api/transactions",
+            headers=auth_headers,
+            params={"account_id": uncat_payer["id"], "limit": 50},
+        )
+    ).json()["items"]
+    assert len(uncat_txs) == 2
+    assert all(tx["category_id"] is None for tx in uncat_txs)

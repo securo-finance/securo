@@ -690,9 +690,13 @@ async def get_transactions(
                 )
             )
 
-    # Exclude opening_balance transactions from the normal list unless explicitly requested
+    # Exclude synthetic opening_balance and mortgage_principal ledger entries
+    # from the normal list unless explicitly requested (e.g. account ledger).
     if not include_opening_balance:
-        base_query = base_query.where(Transaction.source != "opening_balance")
+        base_query = base_query.where(
+            Transaction.source != "opening_balance",
+            Transaction.source != MORTGAGE_PRINCIPAL_SOURCE,
+        )
 
     # Apply filters
     # Multi-id filters take precedence over single-id filters.

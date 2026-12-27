@@ -727,6 +727,11 @@ export const accounts = {
     credit_limit?: number | null
     statement_close_day?: number | null
     payment_due_day?: number | null
+    generate_past_payments?: boolean
+    past_payments_account_id?: string | null
+    create_past_payments_account?: boolean
+    past_payments_account_name?: string | null
+    past_payments_category_id?: string | null
   }): Promise<Account> => {
     const { data } = await api.post('/accounts', account)
     return data

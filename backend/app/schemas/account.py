@@ -68,6 +68,17 @@ class AccountCreate(BaseModel):
     loan_first_payment_date: Optional[date] = None
     loan_amortization: Optional[LoanAmortization] = None
     loan_readjustments: Optional[list[LoanReadjustment]] = Field(default=None, max_length=600)
+    # Loan accounts only: when True and contract terms + a past balance_date
+    # are provided, generate transactions for installments due between
+    # balance_date (exclusive) and today (inclusive). When
+    # past_payments_account_id is set (or create_past_payments_account is True),
+    # full payments are posted as expenses on that account with linked mortgage
+    # breakdowns; otherwise principal-only credits are posted directly on the loan.
+    generate_past_payments: bool = False
+    past_payments_account_id: Optional[uuid.UUID] = None
+    create_past_payments_account: bool = False
+    past_payments_account_name: Optional[str] = Field(default=None, max_length=255)
+    past_payments_category_id: Optional[uuid.UUID] = None
 
     _readjustments = field_validator("loan_readjustments")(_check_readjustments)
 

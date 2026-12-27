@@ -11,14 +11,36 @@ vi.mock('@/hooks/use-display-locale', () => ({
 vi.mock('@/contexts/auth-context', () => ({ useAuth: () => ({ user: null }) }))
 vi.mock('@/lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api')>()),
+  accounts: {
+    list: vi.fn().mockResolvedValue([
+      { id: 'chk-1', name: 'Main Checking', display_name: null, type: 'checking', currency: 'USD', is_closed: false },
+      { id: 'eur-1', name: 'Euro Checking', display_name: null, type: 'checking', currency: 'EUR', is_closed: false },
+      { id: 'loan-other', name: 'Other Loan', display_name: null, type: 'loan', currency: 'USD', is_closed: false },
+    ]),
+  },
+  categories: {
+    list: vi.fn().mockResolvedValue([
+      { id: 'cat-housing', name: 'Housing', icon: 'house', color: '#8B5CF6', is_system: true, is_hidden: false, treat_as_transfer: false, is_ignored: false },
+      { id: 'cat-mortgage', name: 'Mortgage', icon: 'home', color: '#3b82f6', is_system: false, is_hidden: false, treat_as_transfer: false, is_ignored: false },
+    ]),
+  },
+  categoryGroups: { list: vi.fn().mockResolvedValue([]) },
   currencies: { list: vi.fn().mockResolvedValue([]) },
   assets: { list: vi.fn().mockResolvedValue([]) },
 }))
 // A plain input stands in for the calendar popover.
 vi.mock('@/components/ui/date-picker-input', () => ({
-  DatePickerInput: ({ value, onChange }: { value: string; onChange: (v: string) => void }) => (
-    <input value={value} onChange={(e) => onChange(e.target.value)} />
-  ),
+  DatePickerInput: ({
+    id,
+    labelledBy,
+    value,
+    onChange,
+  }: {
+    id?: string
+    labelledBy?: string
+    value: string
+    onChange: (v: string) => void
+  }) => <input id={id} aria-labelledby={labelledBy} value={value} onChange={(e) => onChange(e.target.value)} />,
 }))
 
 import { AccountDialog } from './accounts'
@@ -181,4 +203,119 @@ it('refuses two readjustments on the same date', () => {
 
   expect(onSave).not.toHaveBeenCalled()
   expect(screen.getByRole('alert')).toHaveTextContent(t('accounts.loanReadjustmentDuplicateDate'))
+})
+
+it('offers an opt-in switch to generate past principal payments for a new loan with a past balance date', async () => {
+  const onSave = vi.fn()
+  renderWithProviders(<AccountDialog open onClose={vi.fn()} account={null} onSave={onSave} loading={false} />)
+
+  fireEvent.change(screen.getByLabelText(t('accounts.accountName')), { target: { value: 'Home mortgage' } })
+  fireEvent.change(screen.getByLabelText(t('accounts.accountType')), { target: { value: 'loan' } })
+  fireEvent.change(screen.getByLabelText(t('accounts.balanceLoan')), { target: { value: '200000' } })
+  fireEvent.change(screen.getByLabelText(t('accounts.balanceDate')), { target: { value: '2020-01-01' } })
+
+  // Visible with a past balance date, disabled until contract terms are filled in.
+  const toggle = screen.getByRole('switch', { name: t('accounts.loanGeneratePastPayments') })
+  expect(toggle).toBeDisabled()
+  expect(screen.getByText(t('accounts.loanGeneratePastPaymentsNeedsTerms'))).toBeInTheDocument()
+
+  // Fill in contract terms -> toggle enables.
+  fireEvent.change(within(termsSection()).getByLabelText(t('accounts.loanOriginalAmount')), { target: { value: '250000' } })
+  fireEvent.change(within(termsSection()).getByLabelText(t('accounts.loanInterestRate')), { target: { value: '6' } })
+  fireEvent.change(within(termsSection()).getByLabelText(t('accounts.loanTermMonths')), { target: { value: '360' } })
+  fireEvent.change(within(termsSection()).getByLabelText(t('accounts.loanFirstPayment')), { target: { value: '2020-02-01' } })
+
+  expect(toggle).not.toBeDisabled()
+  expect(screen.getByText(t('accounts.loanGeneratePastPaymentsHint'))).toBeInTheDocument()
+
+  fireEvent.click(toggle)
+  // Defaults to the Housing category once categories load.
+  await screen.findByText('Housing')
+  fireEvent.change(screen.getByLabelText(t('accounts.loanPastPaymentsAccountName')), {
+    target: { value: 'Mortgage Checking' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: t('common.save') }))
+
+  expect(onSave).toHaveBeenCalledWith(
+    expect.objectContaining({
+      type: 'loan',
+      balance: 200000,
+      balance_date: '2020-01-01',
+      generate_past_payments: true,
+      create_past_payments_account: true,
+      past_payments_account_name: 'Mortgage Checking',
+      past_payments_category_id: 'cat-housing',
+    }),
+  )
+})
+
+it('does not send generate_past_payments unless the switch is turned on, and hides it when editing', () => {
+  const onSave = vi.fn()
+  renderWithProviders(<AccountDialog open onClose={vi.fn()} account={null} onSave={onSave} loading={false} />)
+
+  fireEvent.change(screen.getByLabelText(t('accounts.accountName')), { target: { value: 'Home mortgage' } })
+  fireEvent.change(screen.getByLabelText(t('accounts.accountType')), { target: { value: 'loan' } })
+  fireEvent.change(screen.getByLabelText(t('accounts.balanceLoan')), { target: { value: '200000' } })
+  fireEvent.change(screen.getByLabelText(t('accounts.balanceDate')), { target: { value: '2020-01-01' } })
+  fireEvent.change(within(termsSection()).getByLabelText(t('accounts.loanOriginalAmount')), { target: { value: '250000' } })
+  fireEvent.change(within(termsSection()).getByLabelText(t('accounts.loanInterestRate')), { target: { value: '6' } })
+  fireEvent.change(within(termsSection()).getByLabelText(t('accounts.loanTermMonths')), { target: { value: '360' } })
+  fireEvent.change(within(termsSection()).getByLabelText(t('accounts.loanFirstPayment')), { target: { value: '2020-02-01' } })
+  fireEvent.click(screen.getByRole('button', { name: t('common.save') }))
+
+  expect(onSave).toHaveBeenCalledTimes(1)
+  expect(onSave.mock.calls[0][0]).not.toHaveProperty('generate_past_payments')
+})
+
+it('does not offer past payment generation when editing an existing loan', () => {
+  renderWithProviders(
+    <AccountDialog
+      open
+      onClose={vi.fn()}
+      account={{ ...loan, balance: 30000, balance_date: '2020-01-01' } as Account}
+      onSave={vi.fn()}
+      loading={false}
+    />,
+  )
+
+  expect(screen.queryByRole('switch', { name: t('accounts.loanGeneratePastPayments') })).not.toBeInTheDocument()
+})
+
+it('sends paying account and expense category when chosen for generated past payments', async () => {
+  const onSave = vi.fn()
+  renderWithProviders(<AccountDialog open onClose={vi.fn()} account={null} onSave={onSave} loading={false} />)
+
+  fireEvent.change(screen.getByLabelText(t('accounts.accountName')), { target: { value: 'Home mortgage' } })
+  fireEvent.change(screen.getByLabelText(t('accounts.accountType')), { target: { value: 'loan' } })
+  fireEvent.change(screen.getByLabelText(t('accounts.balanceLoan')), { target: { value: '200000' } })
+  fireEvent.change(screen.getByLabelText(t('accounts.balanceDate')), { target: { value: '2020-01-01' } })
+  fireEvent.change(within(termsSection()).getByLabelText(t('accounts.loanOriginalAmount')), { target: { value: '250000' } })
+  fireEvent.change(within(termsSection()).getByLabelText(t('accounts.loanInterestRate')), { target: { value: '6' } })
+  fireEvent.change(within(termsSection()).getByLabelText(t('accounts.loanTermMonths')), { target: { value: '360' } })
+  fireEvent.change(within(termsSection()).getByLabelText(t('accounts.loanFirstPayment')), { target: { value: '2020-02-01' } })
+
+  fireEvent.click(screen.getByRole('switch', { name: t('accounts.loanGeneratePastPayments') }))
+
+  // Pick the USD checking account (EUR and loan accounts are filtered out).
+  const payerTrigger = await screen.findByRole('combobox', { name: t('accounts.loanPastPaymentsAccount') })
+  fireEvent.click(payerTrigger)
+  expect(await screen.findByRole('option', { name: 'Main Checking' })).toBeInTheDocument()
+  expect(screen.queryByRole('option', { name: 'Euro Checking' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('option', { name: 'Other Loan' })).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('option', { name: 'Main Checking' }))
+
+  // Expense category picker appears once a paying account is selected.
+  const categoryTrigger = await screen.findByLabelText(t('accounts.loanPastPaymentsCategory'))
+  fireEvent.click(categoryTrigger)
+  fireEvent.click(await screen.findByText('Mortgage'))
+
+  fireEvent.click(screen.getByRole('button', { name: t('common.save') }))
+
+  expect(onSave).toHaveBeenCalledWith(
+    expect.objectContaining({
+      generate_past_payments: true,
+      past_payments_account_id: 'chk-1',
+      past_payments_category_id: 'cat-mortgage',
+    }),
+  )
 })

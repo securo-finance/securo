@@ -307,6 +307,67 @@ def _rows_at_balance(
     return rows, False
 
 
+def project_payments_between(
+    schedule: list[Installment],
+    *,
+    starting_balance: Decimal,
+    balance_date: date,
+    today: date,
+    method: str,
+    rate: Decimal,
+) -> list[Installment]:
+    """Projected installments due after `balance_date` and on or before `today`.
+
+    Starts from `starting_balance` (the actual debt on `balance_date`),
+    applies each installment's contract payment and any readjustment dated
+    after `balance_date`, and stops once `today` is passed, the debt reaches
+    zero, or the contract payment no longer covers interest.
+    """
+    if not schedule or starting_balance <= 0 or balance_date >= today:
+        return []
+    start = sum(1 for row in schedule if row.due_date <= balance_date)
+    last = schedule[-1]
+    first_due = add_months(schedule[0].due_date, start)
+    if first_due > today:
+        return []
+    first_tolerance = max(_PAYOFF_TOLERANCE, _last_rounding(schedule, first_due, method, rate))
+    later_tolerance = max(_PAYOFF_TOLERANCE, _last_rounding(schedule, last.due_date, method, rate))
+
+    rows: list[Installment] = []
+    balance = Decimal(starting_balance)
+    for index in range(start, start + _MAX_PROJECTION_MONTHS):
+        due_date = add_months(schedule[0].due_date, index)
+        if due_date > today:
+            break
+        if index < len(schedule):
+            template = schedule[index]
+            ahead = (
+                [r for r in template.readjustments if r.date > balance_date]
+                if index == start
+                else template.readjustments
+            )
+            balance = _cents(balance * _factor(ahead))
+        else:
+            template = replace(
+                last,
+                number=index + 1,
+                due_date=due_date,
+                readjusted_by=None,
+                readjustments=(),
+                contract_amount_before=_cents(last.contract_amount_before * _factor(last.readjustments)),
+            )
+        amount = _cents(template.contract_amount_before * _factor(template.readjustments))
+        tolerance = first_tolerance if index == start else later_tolerance
+        row = _next_payment_at_balance(template, amount, balance, method, rate, tolerance)
+        if row is None:
+            break
+        rows.append(row)
+        balance = row.balance
+        if balance <= 0:
+            break
+    return rows
+
+
 def summarize(
     schedule: list[Installment],
     *,

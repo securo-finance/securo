@@ -60,6 +60,10 @@ from app.services._query_filters import (
     with_category_lines,
 )
 from app.services import loan_schedule, mortgage_service
+from app.services.category_defaults import (
+    default_category_key_for_name,
+    default_category_source_keys,
+)
 from app.services.card_bill_status_service import (
     Settlement,
     get_bill_settlements,
@@ -914,6 +918,93 @@ async def get_account(
     return result.scalar_one_or_none()
 
 
+async def _default_housing_category_id(
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+) -> Optional[uuid.UUID]:
+    """Return the workspace's default Housing category id when available."""
+    rows = (
+        await session.execute(
+            select(
+                Category.id,
+                Category.name,
+                Category.source,
+                Category.source_key,
+                Category.is_system,
+                Category.is_hidden,
+            ).where(
+                Category.workspace_id == workspace_id,
+                Category.is_ignored.is_(False),
+                Category.treat_as_transfer.is_(False),
+            )
+        )
+    ).all()
+    if not rows:
+        return None
+    by_source = default_category_source_keys(
+        (cid, source, source_key, is_system, is_hidden)
+        for cid, _name, source, source_key, is_system, is_hidden in rows
+    )
+    if "housing" in by_source:
+        return uuid.UUID(by_source["housing"])
+    matches = [
+        (bool(is_hidden), not bool(is_system), str(cid), cid)
+        for cid, name, _source, _source_key, is_system, is_hidden in rows
+        if default_category_key_for_name(name) == "housing"
+    ]
+    if not matches:
+        return None
+    matches.sort()
+    return matches[0][3]
+
+
+async def _validate_past_payment_targets(
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    data: AccountCreate,
+) -> tuple[Optional[Account], Optional[uuid.UUID]]:
+    if data.type != "loan" or not data.generate_past_payments:
+        return None, None
+
+    if data.create_past_payments_account and data.past_payments_account_id is not None:
+        raise ValueError("Cannot both select an existing paying account and create a new one")
+
+    paying_account: Optional[Account] = None
+    if data.past_payments_account_id is not None:
+        paying_account = await session.scalar(
+            select(Account).where(
+                Account.id == data.past_payments_account_id,
+                Account.workspace_id == workspace_id,
+            )
+        )
+        if paying_account is None:
+            raise ValueError("Paying account not found")
+        if paying_account.type == "loan":
+            raise ValueError("Paying account cannot be a loan account")
+        if paying_account.is_closed:
+            raise ValueError("Paying account is closed")
+        if paying_account.currency.upper() != data.currency.upper():
+            raise ValueError("Paying account must use the same currency as the loan")
+
+    category_explicit = "past_payments_category_id" in data.model_fields_set
+    category_id = data.past_payments_category_id
+    if category_id is not None:
+        category = await session.scalar(
+            select(Category).where(
+                Category.id == category_id,
+                Category.workspace_id == workspace_id,
+            )
+        )
+        if category is None:
+            raise ValueError("Category not found")
+        if category.is_ignored:
+            raise ValueError("A payment in an ignored category cannot have a mortgage breakdown")
+    elif not category_explicit and (paying_account is not None or data.create_past_payments_account):
+        category_id = await _default_housing_category_id(session, workspace_id)
+
+    return paying_account, category_id
+
+
 async def create_account(
     session: AsyncSession,
     workspace_id: uuid.UUID,
@@ -921,6 +1012,9 @@ async def create_account(
     data: AccountCreate,
 ) -> Account:
     await _validate_secured_asset(session, workspace_id, data.type, data.secured_asset_id)
+    paying_account, payment_category_id = await _validate_past_payment_targets(
+        session, workspace_id, data
+    )
     is_cc = data.type == "credit_card"
     account = Account(
         user_id=user_id,
@@ -946,6 +1040,7 @@ async def create_account(
 
     if data.balance != Decimal("0.00"):
         amount, opening_type = _opening_balance_values(data.type, data.balance)
+        opening_date = data.balance_date or app_today()
         opening_tx = Transaction(
             user_id=user_id,
             workspace_id=workspace_id,
@@ -953,16 +1048,162 @@ async def create_account(
             description="Saldo inicial",
             amount=amount,
             currency=data.currency,
-            date=data.balance_date or app_today(),
+            date=opening_date,
             type=opening_type,
             source="opening_balance",
         )
         apply_effective_date(opening_tx, account)
         session.add(opening_tx)
 
+        if data.type == "loan" and data.generate_past_payments and data.balance > Decimal("0.00"):
+            await _generate_past_loan_payments(
+                session,
+                account,
+                user_id,
+                opening_date,
+                data.balance,
+                paying_account=paying_account,
+                create_paying_account=data.create_past_payments_account,
+                paying_account_name=data.past_payments_account_name,
+                category_id=payment_category_id,
+            )
+
     await session.commit()
     await session.refresh(account)
     return account
+
+
+async def _generate_past_loan_payments(
+    session: AsyncSession,
+    account: Account,
+    user_id: uuid.UUID,
+    opening_date: _Date,
+    starting_balance: Decimal,
+    *,
+    paying_account: Optional[Account] = None,
+    create_paying_account: bool = False,
+    paying_account_name: Optional[str] = None,
+    category_id: Optional[uuid.UUID] = None,
+) -> None:
+    """Post scheduled past installments in (opening_date, today].
+
+    When `paying_account` is given (or `create_paying_account` is True), posts
+    each full installment (principal + interest) as an expense debit on that
+    account with a linked `MortgagePaymentAllocation` and principal repayment
+    on the loan. Otherwise posts principal-only credits directly on the loan
+    (excluded from P&L).
+    """
+    today = app_today()
+    if opening_date >= today:
+        return
+    if (
+        account.loan_original_amount is None
+        or account.loan_interest_rate is None
+        or account.loan_rate_period is None
+        or account.loan_term_months is None
+        or account.loan_first_payment_date is None
+        or account.loan_amortization is None
+    ):
+        return
+
+    schedule = loan_schedule.build_schedule(
+        principal=Decimal(str(account.loan_original_amount)),
+        rate_percent=Decimal(str(account.loan_interest_rate)),
+        rate_period=account.loan_rate_period,
+        term_months=account.loan_term_months,
+        first_payment_date=account.loan_first_payment_date,
+        method=account.loan_amortization,
+        readjustments=_loan_readjustments(account.loan_readjustments),
+    )
+    projected = loan_schedule.project_payments_between(
+        schedule,
+        starting_balance=starting_balance,
+        balance_date=opening_date,
+        today=today,
+        method=account.loan_amortization,
+        rate=loan_schedule.monthly_rate(
+            Decimal(str(account.loan_interest_rate)), account.loan_rate_period
+        ),
+    )
+    if not projected:
+        return
+
+    if paying_account is None and create_paying_account:
+        payer_name = (paying_account_name or "").strip() or f"{account.shown_name} — Payments"
+        paying_account = Account(
+            user_id=user_id,
+            workspace_id=account.workspace_id,
+            name=payer_name,
+            type="checking",
+            balance=Decimal("0.00"),
+            currency=account.currency,
+        )
+        session.add(paying_account)
+        await session.flush()
+    for installment in projected:
+        if paying_account is not None:
+            if installment.payment <= 0:
+                continue
+            payment_tx = Transaction(
+                user_id=user_id,
+                workspace_id=account.workspace_id,
+                account_id=paying_account.id,
+                category_id=category_id,
+                description=f"{account.shown_name} — Installment #{installment.number}",
+                amount=installment.payment,
+                currency=account.currency,
+                date=installment.due_date,
+                type="debit",
+                status="posted",
+                source="manual",
+                exclude_from_pnl=False,
+            )
+            apply_effective_date(payment_tx, paying_account)
+            await stamp_primary_amount(session, user_id, payment_tx, allow_fetch=False)
+            session.add(payment_tx)
+            await session.flush()
+
+            loan_tx_id = None
+            if installment.principal > 0:
+                principal_tx = await mortgage_service.create_principal_entry(
+                    session,
+                    account,
+                    user_id,
+                    payment_tx,
+                    installment.principal,
+                    allow_fetch=False,
+                )
+                loan_tx_id = principal_tx.id
+
+            session.add(
+                MortgagePaymentAllocation(
+                    workspace_id=account.workspace_id,
+                    payment_transaction_id=payment_tx.id,
+                    loan_account_id=account.id,
+                    principal_amount=installment.principal,
+                    interest_amount=installment.interest,
+                    loan_transaction_id=loan_tx_id,
+                )
+            )
+        else:
+            if installment.principal <= 0:
+                continue
+            tx = Transaction(
+                user_id=user_id,
+                workspace_id=account.workspace_id,
+                account_id=account.id,
+                description=f"Installment #{installment.number} (principal)",
+                amount=installment.principal,
+                currency=account.currency,
+                date=installment.due_date,
+                type="credit",
+                status="posted",
+                source="manual",
+                exclude_from_pnl=True,
+            )
+            apply_effective_date(tx, account)
+            await stamp_primary_amount(session, user_id, tx, allow_fetch=False)
+            session.add(tx)
 
 
 async def update_account(
@@ -2081,6 +2322,42 @@ async def get_account_summary(
     forecast_expenses = float(forecast_expense_result.scalar() or 0) - (
         netted_total - netted_now
     )
+
+    if account.type == "loan":
+        allocated_total = (
+            MortgagePaymentAllocation.principal_amount
+            + MortgagePaymentAllocation.interest_amount
+        )
+        allocated_actual = await session.execute(
+            select(func.coalesce(func.sum(allocated_total), 0))
+            .select_from(MortgagePaymentAllocation)
+            .join(Transaction, Transaction.id == MortgagePaymentAllocation.payment_transaction_id)
+            .where(
+                MortgagePaymentAllocation.loan_account_id == account_id,
+                MortgagePaymentAllocation.workspace_id == workspace_id,
+                bucket_date >= date_from,
+                bucket_date <= date_to,
+                bucket_date <= today,
+                Transaction.status == "posted",
+                counts_as_pnl(Transaction.category_id),
+            )
+        )
+        monthly_expenses += float(allocated_actual.scalar() or 0)
+
+        allocated_forecast = await session.execute(
+            select(func.coalesce(func.sum(allocated_total), 0))
+            .select_from(MortgagePaymentAllocation)
+            .join(Transaction, Transaction.id == MortgagePaymentAllocation.payment_transaction_id)
+            .where(
+                MortgagePaymentAllocation.loan_account_id == account_id,
+                MortgagePaymentAllocation.workspace_id == workspace_id,
+                bucket_date >= date_from,
+                bucket_date <= date_to,
+                forecast_condition,
+                counts_as_pnl(Transaction.category_id),
+            )
+        )
+        forecast_expenses += float(allocated_forecast.scalar() or 0)
 
     opening_balance = (
         await get_period_opening_balance(session, account, date_from)

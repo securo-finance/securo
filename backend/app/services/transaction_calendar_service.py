@@ -13,6 +13,7 @@ from app.core.config import get_settings
 from app.core.currency import same_currency
 from app.models.account import Account
 from app.models.category import Category
+from app.models.mortgage_payment_allocation import MORTGAGE_PRINCIPAL_SOURCE
 from app.models.recurring_transaction import RecurringTransaction
 from app.models.transaction import Transaction
 from app.models.user import User
@@ -396,6 +397,7 @@ async def _load_actual_transactions(
             activity_date_col < end,
             Transaction.date <= app_today(),
             Transaction.status == "posted",
+            Transaction.source != MORTGAGE_PRINCIPAL_SOURCE,
         )
         .options(
             selectinload(Transaction.account),
