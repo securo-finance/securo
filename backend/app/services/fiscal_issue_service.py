@@ -351,11 +351,13 @@ async def _codes_place(
 async def _keep_codes(
     session: AsyncSession, invoice: Invoice, issuer: FiscalIssuer, details: Mapping[str, Any]
 ) -> None:
-    given = {
-        code: value
-        for code in issuer.spec.item_codes
-        if isinstance(details.get(code), str) and (value := details[code].strip())
-    }
+    given = issuer.lasting(
+        {
+            code: value
+            for code in issuer.spec.item_codes
+            if isinstance(details.get(code), str) and (value := details[code].strip())
+        }
+    )
     if not given:
         return
     place = await _codes_place(session, invoice, issuer)
@@ -363,6 +365,8 @@ async def _keep_codes(
         place.config = {**place.config, **given}
         return
     for product in place or ():
+        if given.items() <= (product.fiscal_refs or {}).items():
+            continue  # Nothing new, and it may have more.
         # They go together: what is left of another answer would be wrong.
         others = {
             key: value

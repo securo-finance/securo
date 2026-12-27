@@ -147,6 +147,17 @@ def test_paying_in_full_is_filled_in_and_the_other_classes_are_offered():
     assert all(each.sets.get("tax_class") in (None, "000001") for each in nbs)
 
 
+@pytest.mark.parametrize("abroad", [{"customer_country": "PT"}, {"service_country": "PT"}])
+def test_a_sale_abroad_is_offered_the_export_classes_first(abroad):
+    offered = values("tax_class", "", service_code="010801", **abroad)
+    assert offered == ["410004", "410027", "000001", "200040"]
+    assert values("tax_class", "", service_code="010801", customer_country="BR")[0] == "000001"
+    # Full tax is not taken for granted there either.
+    assert chosen("service_code", "010801", **abroad).sets["tax_class"] == ""
+    # Its short name says any service, and the law only those of exported goods.
+    assert "exportação de bens materiais" in chosen("tax_class", "410027").label
+
+
 def test_what_leaves_no_choice_needs_no_second_look():
     assert chosen("service_code", "010701").review == ()
     assert chosen("service_code", "171401").review == ()

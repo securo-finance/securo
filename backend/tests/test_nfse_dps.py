@@ -125,8 +125,8 @@ def text(dps: etree._Element, path: str) -> str | None:
 
 
 def export(**details: Any) -> dict[str, Any]:
-    """Class 410027 is the export of a service, which has no operation code."""
-    return {"iss_treatment": "export", "tax_class": "410027", **details}
+    """Class 410004 is what is exported, which has no operation code."""
+    return {"iss_treatment": "export", "tax_class": "410004", **details}
 
 
 def fields(account: Account, request: IssueRequest) -> set[str]:
@@ -377,6 +377,27 @@ def test_an_operation_taxed_at_the_customers_address_does_not_fit_one_abroad():
     details = {"iss_treatment": "export"}
     found = fields(make_account(), make_request(ABROAD, details=details))
     assert found == {"details.tax_class"}
+
+
+@pytest.mark.parametrize(
+    ("kept", "counterparty", "asked"),
+    [
+        ("000001", COMPANY, False),
+        ("410004", COMPANY, True),
+        ("410027", COMPANY, True),
+        ("410004", ABROAD, False),
+        ("000001", ABROAD, True),
+    ],
+)
+def test_a_class_kept_from_other_sales_never_crosses_the_border(kept, counterparty, asked):
+    # 01.07 with an operation that isn't taxed at the customer's: nothing else asks.
+    account = make_account(tax_class=kept, operation_code="050101")
+    treatment = {"iss_treatment": "export"} if counterparty is ABROAD else {}
+    found = fields(account, make_request(counterparty, details=treatment))
+    assert found == ({"details.tax_class"} if asked else set())
+    # Said for this sale, it is the person's answer.
+    said = make_request(counterparty, details={**treatment, "tax_class": kept})
+    assert fields(account, said) == set()
 
 
 @pytest.mark.parametrize(

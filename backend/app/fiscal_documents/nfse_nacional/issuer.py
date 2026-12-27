@@ -50,6 +50,7 @@ from app.fiscal_documents.nfse_nacional.client import (
     tls_context,
     unpack,
 )
+from app.fiscal_documents.nfse_nacional.codes import EXPORT_CLASSES
 from app.fiscal_documents.nfse_nacional.codes import options as code_options
 from app.fiscal_documents.nfse_nacional.danfse import PUBLIC_PAGE, render
 from app.fiscal_documents.nfse_nacional.dps import (
@@ -253,6 +254,12 @@ class NfseNacional(FiscalIssuer):
 
     def options(self, key: str, query: str, config: Mapping[str, Any]) -> tuple[Option, ...]:
         return code_options(key, query, config)
+
+    def lasting(self, codes: Mapping[str, str]) -> Mapping[str, str]:
+        if codes.get("tax_class") not in EXPORT_CLASSES:
+            return codes
+        # What one customer abroad doesn't pay, the next one here does.
+        return {k: v for k, v in codes.items() if k not in ("tax_class", "operation_code")}
 
     def applied(self, account: Account, request: IssueRequest) -> Mapping[str, str]:
         return applied(account, request, self._now())

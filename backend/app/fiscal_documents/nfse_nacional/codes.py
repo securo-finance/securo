@@ -92,9 +92,14 @@ _STEM = 6
 
 _Row = tuple[str, str]
 _LINKED = ("nbs", "operation_code", "tax_class")
+#: Where the customer is and where the service was done.
+_COUNTRIES = ("customer_country", "service_country")
 #: Taxed in full. Every other class has conditions only the company knows it meets.
 _FULL_TAX = "000001"
 _REDUCED = "200"
+#: What is sold abroad: articles 8 and 80 of LC 214. Annex VIII leaves them out.
+#: https://dfe-portal.svrs.rs.gov.br/DFE/ClassificacaoTributaria
+EXPORT_CLASSES = ("410004", "410027")
 
 
 def _rows(name: str) -> list[list[str]]:
@@ -241,7 +246,8 @@ def _service_code(query: str, config: Mapping[str, Any]) -> list[Option]:
         Option(
             code,
             f"{code[:2]}.{code[2:4]}.{code[4:]} {label}",
-            _follow(code),
+            # Whether an export pays is never a guess.
+            _follow(code) | ({"tax_class": ""} if _is_abroad(config) else {}),
             _to_review(code),
         )
         for code, label in found
@@ -259,6 +265,10 @@ def _to_review(service: str) -> tuple[str, ...]:
     return ("tax_class",) if _FULL_TAX in classes and len(classes) > 1 else ()
 
 
+def _is_abroad(config: Mapping[str, Any]) -> bool:
+    return any(config.get(key) not in (None, "", "BR") for key in _COUNTRIES)
+
+
 def _of_the_service(
     key: str, table: str, narrowed_by: tuple[str, ...], settles: tuple[str, ...]
 ) -> Callable[[str, Mapping[str, Any]], list[Option]]:
@@ -267,6 +277,8 @@ def _of_the_service(
         fitting = dict.fromkeys(link[key] for link in links)
         if key == "tax_class" and all(code.startswith(_REDUCED) for code in fitting):
             fitting[_FULL_TAX] = None
+        if key == "tax_class" and _is_abroad(config):
+            fitting = dict.fromkeys(EXPORT_CLASSES) | fitting
         rows, texts = _table(table), _plain_table(table)
         found = _search([(code, rows[code]) for code in fitting], query, texts) if links else []
         # What goes with the service comes from the usual cases, not from all of them.

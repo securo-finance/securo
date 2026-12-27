@@ -30,6 +30,7 @@ from app.fiscal_documents.contract import (
     NotSupported,
     Party,
 )
+from app.fiscal_documents.nfse_nacional.codes import EXPORT_CLASSES
 from app.fiscal_documents.nfse_nacional.currencies import CURRENCY_CODES
 from app.fiscal_documents.nfse_nacional.text import to_latin
 
@@ -258,6 +259,11 @@ class _Draft:
             return None, None
         required = self.competence >= _CONSUMPTION_TAX_REQUIRED
         tax_class = self._code("tax_class", 6, "taxClass", required)
+        said = bool(_digits(self.details.get("tax_class")))
+        if tax_class and not said and (tax_class in EXPORT_CLASSES) is not self.is_abroad:
+            # Kept from a sale on the other side of the border: a valid
+            # document that pays the wrong tax.
+            self._miss("details.tax_class", "taxClassAbroad" if self.is_abroad else "taxClass")
         if tax_class is None or tax_class.startswith(_UNTAXED):
             return tax_class, None
         operation = self._code("operation_code", 6, "operationCode")

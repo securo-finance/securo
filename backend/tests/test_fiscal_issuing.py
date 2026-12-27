@@ -832,6 +832,15 @@ async def test_a_code_chosen_stays_with_the_product(
     assert (await chosen(session, business)).config == {"place": "here"}
 
 
+async def test_a_code_of_one_sale_alone_is_not_kept(
+    session, business, test_user, invoice, issuer, monkeypatch
+):
+    monkeypatch.setattr(issuer, "lasting", lambda codes: {})
+    product = await with_product(session, business, test_user, invoice, code="1", gtin="9")
+    await issue(session, business, invoice, details={"code": "2"})
+    assert await refs_of(session, product) == {"code": "1", "gtin": "9"}
+
+
 async def test_a_code_for_several_products_never_changes_the_one_they_have(
     session, business, test_user, invoice, issuer
 ):

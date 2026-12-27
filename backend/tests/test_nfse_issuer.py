@@ -364,6 +364,14 @@ async def test_the_file_is_gone_even_when_it_cant_be_used(issuer, account, monke
     assert list(tmp_path.iterdir()) == []
 
 
+def test_the_class_of_an_export_is_of_that_sale_alone():
+    codes = {"service_code": "010801", "nbs": "114031000"}
+    issuer = NfseNacional()
+    assert issuer.lasting({**codes, "tax_class": "410004", "operation_code": "100301"}) == codes
+    kept = {**codes, "tax_class": "000001", "operation_code": "100301"}
+    assert issuer.lasting(kept) == kept
+
+
 def test_the_certificate_is_only_shown_to_the_governments_hosts():
     addresses = [url for hosts in HOSTS.values() for url in (hosts.sefin, hosts.parameters)]
     assert all(httpx.URL(url).scheme == "https" for url in addresses)

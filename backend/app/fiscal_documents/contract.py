@@ -341,6 +341,10 @@ class FiscalIssuer(ABC):
         """
         return {}
 
+    def lasting(self, codes: Mapping[str, str]) -> Mapping[str, str]:
+        """The ones of `item_codes` chosen for a document that go on to the next."""
+        return codes
+
     def options(self, key: str, query: str, config: Mapping[str, Any]) -> tuple[Option, ...]:
         """A few answers to a `LOOKUP` field, the best first. Offline.
 
