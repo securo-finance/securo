@@ -717,3 +717,148 @@ async def test_generated_mortgage_expenses_default_to_housing_category_when_omit
     ).json()["items"]
     assert len(uncat_txs) == 2
     assert all(tx["category_id"] is None for tx in uncat_txs)
+
+
+@pytest.mark.asyncio
+async def test_indexed_loan_past_payments_post_readjustments_and_match_scheduled_balance(
+    client: AsyncClient, auth_headers
+):
+    first_payment = add_months(app_today().replace(day=1), -3).replace(day=1)
+    balance_date = add_months(first_payment, -1)
+    inflation_date = add_months(first_payment, 1)  # before installment 2
+    deflation_date = add_months(first_payment, 2)  # before installment 3
+    in_force_date = app_today()  # after installment 4 (due on the 1st), before installment 5
+
+    loan = await _loan(
+        client,
+        auth_headers,
+        name="Indexed mortgage",
+        balance=10000,
+        balance_date=balance_date.isoformat(),
+        currency="USD",
+        loan_first_payment_date=first_payment.isoformat(),
+        loan_readjustments=[
+            {"date": inflation_date.isoformat(), "percent": 10},
+            {"date": deflation_date.isoformat(), "percent": -5},
+            {"date": in_force_date.isoformat(), "percent": 2},
+        ],
+        generate_past_payments=True,
+        create_past_payments_account=True,
+    )
+
+    schedule = (
+        await client.get(f"/api/accounts/{loan['id']}/loan-schedule", headers=auth_headers)
+    ).json()
+    # With inflation, deflation, and an in-force mid-month readjustment all posted,
+    # the loan's ledger debt matches the contract's scheduled balance to the cent.
+    assert schedule["current_debt"] == schedule["scheduled_balance"]
+    assert schedule["ahead_by"] == 0
+
+
+@pytest.mark.asyncio
+async def test_default_housing_skips_hidden_and_income_categories_and_long_payer_name_fits(
+    client: AsyncClient,
+    auth_headers,
+    session: AsyncSession,
+    test_user: User,
+    test_workspace: Workspace,
+):
+    from app.models.category import Category
+
+    first_payment = add_months(app_today().replace(day=1), -1).replace(day=1)
+    balance_date = add_months(first_payment, -1)
+    session.add_all(
+        [
+            Category(
+                id=uuid.uuid4(),
+                user_id=test_user.id,
+                workspace_id=test_workspace.id,
+                name="Housing",
+                icon="house",
+                color="#8B5CF6",
+                is_system=True,
+                is_hidden=True,
+                source_key="housing",
+            ),
+            Category(
+                id=uuid.uuid4(),
+                user_id=test_user.id,
+                workspace_id=test_workspace.id,
+                name="Moradia",
+                icon="house",
+                color="#8B5CF6",
+                is_income=True,
+            ),
+        ]
+    )
+    await session.commit()
+
+    long_name = "L" * 255
+    await _loan(
+        client,
+        auth_headers,
+        name=long_name,
+        balance=10000,
+        balance_date=balance_date.isoformat(),
+        currency="USD",
+        loan_first_payment_date=first_payment.isoformat(),
+        generate_past_payments=True,
+        create_past_payments_account=True,
+    )
+
+    all_accounts = (await client.get("/api/accounts", headers=auth_headers)).json()
+    payer = next(acc for acc in all_accounts if acc["type"] == "checking")
+    assert len(payer["name"]) <= 255
+    assert payer["name"].endswith(" — Payments")
+    payer_txs = (
+        await client.get(
+            "/api/transactions",
+            headers=auth_headers,
+            params={"account_id": payer["id"], "limit": 50},
+        )
+    ).json()["items"]
+    assert len(payer_txs) == 2
+    assert all(tx["category_id"] is None for tx in payer_txs)
+
+
+@pytest.mark.asyncio
+async def test_calendar_hides_mortgage_principal_globally_but_shows_it_when_filtered_to_loan(
+    client: AsyncClient, auth_headers
+):
+    first_payment = app_today().replace(day=1)
+    balance_date = add_months(first_payment, -1)
+    loan = await _loan(
+        client,
+        auth_headers,
+        name="Calendar loan",
+        balance=10000,
+        balance_date=balance_date.isoformat(),
+        currency="USD",
+        loan_first_payment_date=first_payment.isoformat(),
+        generate_past_payments=True,
+        create_past_payments_account=True,
+    )
+    month_param = first_payment.isoformat()
+
+    global_cal = (
+        await client.get(
+            "/api/transactions/calendar",
+            headers=auth_headers,
+            params={"month": month_param},
+        )
+    )
+    assert global_cal.status_code == 200, global_cal.text
+    global_items = [item for day in global_cal.json()["days"] for item in day["items"]]
+    assert any(item["description"].startswith("Calendar loan — Installment") for item in global_items)
+    assert not any(item["description"].startswith("Principal repayment:") for item in global_items)
+
+    loan_cal = (
+        await client.get(
+            "/api/transactions/calendar",
+            headers=auth_headers,
+            params={"month": month_param, "account_ids": loan["id"]},
+        )
+    )
+    assert loan_cal.status_code == 200, loan_cal.text
+    loan_items = [item for day in loan_cal.json()["days"] for item in day["items"]]
+    assert any(item["description"].startswith("Principal repayment:") for item in loan_items)

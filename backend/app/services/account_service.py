@@ -935,6 +935,8 @@ async def _default_housing_category_id(
             ).where(
                 Category.workspace_id == workspace_id,
                 Category.is_ignored.is_(False),
+                Category.is_hidden.is_(False),
+                Category.is_income.is_(False),
                 Category.treat_as_transfer.is_(False),
             )
         )
@@ -1125,11 +1127,37 @@ async def _generate_past_loan_payments(
             Decimal(str(account.loan_interest_rate)), account.loan_rate_period
         ),
     )
-    if not projected:
-        return
 
-    if paying_account is None and create_paying_account:
-        payer_name = (paying_account_name or "").strip() or f"{account.shown_name} — Payments"
+    async def _post_readjustment(
+        delta: Decimal,
+        adj_date: _Date,
+        description: str,
+    ) -> None:
+        if delta == Decimal("0.00"):
+            return
+        grew = delta > 0
+        adj_tx = Transaction(
+            user_id=user_id,
+            workspace_id=account.workspace_id,
+            account_id=account.id,
+            category_id=category_id if grew else None,
+            description=description,
+            amount=abs(delta),
+            currency=account.currency,
+            date=adj_date,
+            type="debit" if grew else "credit",
+            status="posted",
+            source="manual",
+            exclude_from_pnl=not grew,
+        )
+        apply_effective_date(adj_tx, account)
+        await stamp_primary_amount(session, user_id, adj_tx, allow_fetch=False)
+        session.add(adj_tx)
+
+    if projected and paying_account is None and create_paying_account:
+        suffix = " — Payments"
+        default_name = f"{account.shown_name[: 255 - len(suffix)]}{suffix}"
+        payer_name = (paying_account_name or "").strip()[:255] or default_name
         paying_account = Account(
             user_id=user_id,
             workspace_id=account.workspace_id,
@@ -1140,7 +1168,21 @@ async def _generate_past_loan_payments(
         )
         session.add(paying_account)
         await session.flush()
+
     for installment in projected:
+        readjustment_delta = (installment.balance + installment.principal) - installment.balance_before
+        if readjustment_delta != Decimal("0.00"):
+            adj_date = (
+                installment.readjustments[-1].date
+                if installment.readjustments
+                else installment.due_date
+            )
+            await _post_readjustment(
+                readjustment_delta,
+                adj_date,
+                f"Loan readjustment (installment #{installment.number})",
+            )
+
         if paying_account is not None:
             if installment.payment <= 0:
                 continue
@@ -1204,6 +1246,26 @@ async def _generate_past_loan_payments(
             apply_effective_date(tx, account)
             await stamp_primary_amount(session, user_id, tx, allow_fetch=False)
             session.add(tx)
+
+    # Apply any readjustment already in force by `today` for the next upcoming installment.
+    remaining_balance = projected[-1].balance if projected else starting_balance
+    stopped_before_today = (
+        remaining_balance > 0
+        and any(
+            row.due_date > (projected[-1].due_date if projected else opening_date)
+            and row.due_date <= today
+            for row in schedule
+        )
+    )
+    if remaining_balance > 0 and not stopped_before_today:
+        in_force_delta, in_force_date = loan_schedule.in_force_readjustment(
+            schedule,
+            balance=remaining_balance,
+            balance_date=opening_date,
+            today=today,
+        )
+        if in_force_delta != Decimal("0.00") and in_force_date is not None:
+            await _post_readjustment(in_force_delta, in_force_date, "Loan readjustment")
 
 
 async def update_account(

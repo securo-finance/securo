@@ -265,10 +265,11 @@ async def get_transaction_calendar(
                     day.expense += spent
                     day.projected_expense += spent
                     day.has_expense = True
-        day.projected_count += 1
-        day.items.append(
-            _forecast_item(tx, activity_date, amount_primary, is_transfer, ignored)
-        )
+        if requested_account_ids is not None or tx.source != MORTGAGE_PRINCIPAL_SOURCE:
+            day.projected_count += 1
+            day.items.append(
+                _forecast_item(tx, activity_date, amount_primary, is_transfer, ignored)
+            )
 
         # Forecast rows are excluded from actual deltas but included in the
         # projected walk. The seed already contains forecast rows before the
@@ -397,7 +398,6 @@ async def _load_actual_transactions(
             activity_date_col < end,
             Transaction.date <= app_today(),
             Transaction.status == "posted",
-            Transaction.source != MORTGAGE_PRINCIPAL_SOURCE,
         )
         .options(
             selectinload(Transaction.account),
@@ -408,6 +408,12 @@ async def _load_actual_transactions(
     )
     if account_ids is not None:
         stmt = stmt.where(Transaction.account_id.in_(account_ids))
+    else:
+        # All-accounts calendar already shows the paying account's full
+        # mortgage payment; omit the synthetic principal leg so it doesn't
+        # duplicate the payment, while keeping it visible when filtering to
+        # specific accounts (e.g. a loan account on its own).
+        stmt = stmt.where(Transaction.source != MORTGAGE_PRINCIPAL_SOURCE)
     result = await session.execute(stmt)
     return list(result.scalars().all())
 
