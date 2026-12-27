@@ -1431,12 +1431,23 @@ export function AccountDialog({
   const expenseCategories = (categoryList ?? []).filter((cat) => !cat.is_ignored)
   const defaultHousingCategory =
     expenseCategories
-      .filter((cat) => !cat.treat_as_transfer && HOUSING_CATEGORY_NAMES.has(cat.name.trim().toLowerCase()))
-      .sort((a, b) => Number(a.is_hidden) - Number(b.is_hidden) || Number(b.is_system) - Number(a.is_system))[0]
+      .filter(
+        (cat) =>
+          !cat.is_hidden
+          && !cat.is_income
+          && !cat.treat_as_transfer
+          && HOUSING_CATEGORY_NAMES.has(cat.name.normalize('NFKC').trim().toLowerCase()),
+      )
+      .sort((a, b) => Number(b.is_system) - Number(a.is_system))[0]
     ?? null
   const effectivePastPaymentsCategoryId = pastPaymentsCategoryPicked
     ? pastPaymentsCategoryId
     : (defaultHousingCategory?.id ?? '')
+  const pastPaymentsCategoryPayload = pastPaymentsCategoryPicked
+    ? { past_payments_category_id: pastPaymentsCategoryId || null }
+    : categoryList !== undefined
+      ? { past_payments_category_id: defaultHousingCategory?.id ?? null }
+      : {}
 
   return (
     <Dialog open={open} onOpenChange={onClose}>
@@ -1494,19 +1505,11 @@ export function AccountDialog({
                     ...(pastPaymentsAccountName.trim() && {
                       past_payments_account_name: pastPaymentsAccountName.trim(),
                     }),
-                    ...(pastPaymentsCategoryPicked
-                      ? { past_payments_category_id: pastPaymentsCategoryId || null }
-                      : effectivePastPaymentsCategoryId
-                        ? { past_payments_category_id: effectivePastPaymentsCategoryId }
-                        : {}),
+                    ...pastPaymentsCategoryPayload,
                   }),
                   ...(selectedPayingAccountValid && {
                     past_payments_account_id: pastPaymentsAccountMode,
-                    ...(pastPaymentsCategoryPicked
-                      ? { past_payments_category_id: pastPaymentsCategoryId || null }
-                      : effectivePastPaymentsCategoryId
-                        ? { past_payments_category_id: effectivePastPaymentsCategoryId }
-                        : {}),
+                    ...pastPaymentsCategoryPayload,
                   }),
                 }),
               }),

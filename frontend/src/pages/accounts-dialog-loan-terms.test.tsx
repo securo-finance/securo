@@ -319,3 +319,40 @@ it('sends paying account and expense category when chosen for generated past pay
     }),
   )
 })
+
+it('skips hidden and income Housing categories and sends null when none is selected', async () => {
+  const { categories } = await import('@/lib/api')
+  vi.mocked(categories.list).mockResolvedValueOnce([
+    { id: 'cat-hidden-housing', name: 'Housing', icon: 'house', color: '#8B5CF6', is_system: true, is_hidden: true, treat_as_transfer: false, is_ignored: false } as never,
+    { id: 'cat-income-housing', name: 'Moradia', icon: 'house', color: '#8B5CF6', is_system: false, is_hidden: false, treat_as_transfer: false, is_ignored: false, is_income: true } as never,
+    { id: 'cat-other', name: 'Other', icon: 'tag', color: '#64748b', is_system: false, is_hidden: false, treat_as_transfer: false, is_ignored: false } as never,
+  ])
+  const onSave = vi.fn()
+  renderWithProviders(<AccountDialog open onClose={vi.fn()} account={null} onSave={onSave} loading={false} />)
+
+  fireEvent.change(screen.getByLabelText(t('accounts.accountName')), { target: { value: 'Home mortgage' } })
+  fireEvent.change(screen.getByLabelText(t('accounts.accountType')), { target: { value: 'loan' } })
+  fireEvent.change(screen.getByLabelText(t('accounts.balanceLoan')), { target: { value: '200000' } })
+  fireEvent.change(screen.getByLabelText(t('accounts.balanceDate')), { target: { value: '2020-01-01' } })
+  fireEvent.change(within(termsSection()).getByLabelText(t('accounts.loanOriginalAmount')), { target: { value: '250000' } })
+  fireEvent.change(within(termsSection()).getByLabelText(t('accounts.loanInterestRate')), { target: { value: '6' } })
+  fireEvent.change(within(termsSection()).getByLabelText(t('accounts.loanTermMonths')), { target: { value: '360' } })
+  fireEvent.change(within(termsSection()).getByLabelText(t('accounts.loanFirstPayment')), { target: { value: '2020-02-01' } })
+
+  fireEvent.click(screen.getByRole('switch', { name: t('accounts.loanGeneratePastPayments') }))
+  const categoryTrigger = await screen.findByLabelText(t('accounts.loanPastPaymentsCategory'))
+  // Open and close the picker after categories load so React Query state has settled,
+  // confirming neither the hidden nor the income Housing category was auto-selected.
+  fireEvent.click(categoryTrigger)
+  expect(await screen.findByText('Other')).toBeInTheDocument()
+  fireEvent.click(categoryTrigger)
+  fireEvent.click(screen.getByRole('button', { name: t('common.save') }))
+
+  expect(onSave).toHaveBeenCalledWith(
+    expect.objectContaining({
+      generate_past_payments: true,
+      create_past_payments_account: true,
+      past_payments_category_id: null,
+    }),
+  )
+})
