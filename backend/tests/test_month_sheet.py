@@ -2021,3 +2021,171 @@ async def test_a_link_to_an_ignored_purchase_changes_nothing(checking, tx, sheet
 
     assert (await sheet()).income.total == Decimal("1000.00")
 
+
+
+JANUARY = date(2027, 1, 1)
+
+
+async def _cycle_card(add, name="Card", synced=False, **fields):
+    """Closes on the 10th, due on the 3rd: a purchase of November 14 is due on January 3."""
+    if synced:
+        fields["connection_id"] = await _connection(add)
+    return await add(
+        Account, name=name, type="credit_card", balance=Decimal("0"), currency="BRL",
+        statement_close_day=10, payment_due_day=3, **fields,
+    )
+
+
+async def _forecasts(sheet, monkeypatch, *months, today=date(2026, 11, 26)) -> list[Decimal]:
+    """Each month's forecast, checking that it opens with the one before."""
+    _set_today(monkeypatch, today)
+    closing = []
+    for month in months:
+        result = await sheet(month)
+        if closing:
+            assert result.opening_balance == closing[-1]
+        closing.append(result.expected_balance)
+    return closing
+
+
+@pytest.mark.parametrize("published", [False, True])
+@pytest.mark.parametrize("synced", [False, True])
+@pytest.mark.parametrize("day", [
+    date(2026, 11, 29), date(2026, 12, 3), date(2026, 12, 20), date(2026, 12, 28), date(2027, 1, 5),
+])
+async def test_a_payment_dated_before_the_month_its_bill_is_due_leaves_once(
+    add, checking, tx, sheet, monkeypatch, day, synced, published
+):
+    card = await _cycle_card(add, synced=synced)
+    due = date(2027, 1, 3)
+    await tx(card, date(2026, 11, 14), "70.00", effective_date=due)
+    if published:
+        await add(CreditCardBill, account_id=card.id, external_id="jan", due_date=due,
+                  total_amount=Decimal("70.00"), currency="BRL")
+    await _pay_card(tx, checking, card, day, "70.00")
+
+    november, december, january, february = await _forecasts(
+        sheet, monkeypatch, NOVEMBER, DECEMBER, JANUARY, date(2027, 2, 1)
+    )
+
+    assert november == Decimal("430.00" if day < DECEMBER else "500.00")
+    assert december == Decimal("430.00" if day < JANUARY else "500.00")
+    assert january == february == Decimal("430.00")
+
+
+@pytest.mark.parametrize("synced", [False, True])
+async def test_a_part_paid_ahead_leaves_the_rest_of_the_bill_to_pay(add, checking, tx, sheet, monkeypatch, synced):
+    card = await _cycle_card(add, synced=synced)
+    await tx(card, date(2026, 11, 14), "70.00", effective_date=date(2027, 1, 3))
+    await _pay_card(tx, checking, card, date(2026, 12, 20), "30.00")
+
+    assert await _forecasts(sheet, monkeypatch, DECEMBER, JANUARY) == [Decimal("470.00"), Decimal("430.00")]
+    january = await sheet(JANUARY)
+    (row,) = january.cards.rows
+    assert (row.status, row.remaining, row.paid_outside_month) == ("partial", Decimal("40.00"), Decimal("30.00"))
+    assert january.result == Decimal("-40.00")
+
+
+async def test_what_is_paid_ahead_goes_on_to_the_bills_after(add, checking, tx, sheet, monkeypatch):
+    """100 paid in December: 70 for January's bill, the rest for February's 50."""
+    card = await _cycle_card(add)
+    await tx(card, date(2026, 11, 14), "70.00", effective_date=date(2027, 1, 3))
+    await tx(card, date(2026, 12, 14), "50.00", effective_date=date(2027, 2, 3))
+    await _pay_card(tx, checking, card, date(2026, 12, 20), "100.00")
+
+    assert await _forecasts(sheet, monkeypatch, DECEMBER, JANUARY, date(2027, 2, 1), date(2027, 3, 1)) == [
+        Decimal("400.00"), Decimal("400.00"), Decimal("380.00"), Decimal("380.00"),
+    ]
+
+
+@pytest.mark.parametrize("synced", [False, True])
+@pytest.mark.parametrize("payer", [0, 1])
+async def test_a_payment_ahead_covers_every_card_of_a_shared_line(
+    add, checking, tx, sheet, monkeypatch, synced, payer
+):
+    cards = [await _cycle_card(add, name, synced, shared_balance_group="line") for name in ("First", "Second")]
+    for card, amount in zip(cards, ("40.00", "30.00")):
+        await tx(card, date(2026, 11, 14), amount, effective_date=date(2027, 1, 3))
+    await _pay_card(tx, checking, cards[payer], date(2026, 12, 20), "70.00")
+
+    assert await _forecasts(sheet, monkeypatch, DECEMBER, JANUARY) == [Decimal("430.00")] * 2
+
+
+async def test_a_payment_ahead_to_one_card_leaves_the_bill_of_another(add, checking, tx, sheet, monkeypatch):
+    paid, other = await _cycle_card(add, "Paid"), await _cycle_card(add, "Other")
+    await tx(other, date(2026, 11, 14), "70.00", effective_date=date(2027, 1, 3))
+    await _pay_card(tx, checking, paid, date(2026, 12, 20), "50.00")
+
+    assert await _forecasts(sheet, monkeypatch, DECEMBER, JANUARY) == [Decimal("450.00"), Decimal("380.00")]
+
+
+@pytest.mark.parametrize("day", [date(2026, 11, 29), date(2026, 12, 8)])
+async def test_an_old_bill_paid_later_does_not_pay_the_next_one_too(add, checking, tx, sheet, monkeypatch, day):
+    card = await _cycle_card(add)
+    await tx(card, date(2026, 9, 14), "30.00", effective_date=date(2026, 11, 3))
+    await tx(card, date(2026, 10, 14), "10.00", effective_date=date(2026, 12, 3))
+    await _pay_card(tx, checking, card, day, "30.00")
+
+    assert await _forecasts(sheet, monkeypatch, NOVEMBER, DECEMBER, JANUARY) == [
+        Decimal("470.00"), Decimal("460.00"), Decimal("460.00"),
+    ]
+
+
+@pytest.mark.parametrize("recurring", [False, True])
+async def test_a_payment_ahead_known_by_the_cards_name_covers_its_bill(
+    add, checking, tx, rent, sheet, monkeypatch, recurring
+):
+    """A row naming the card, or a recurring payment that is only forecast."""
+    card = await _cycle_card(add, "Nimbus")
+    paying = await add(Category, name="Card payment", icon="circle", color="#000000", treat_as_transfer=True)
+    await tx(card, date(2026, 11, 14), "70.00", effective_date=date(2027, 1, 3))
+    on = date(2026, 12, 20)
+    if recurring:
+        await rent(description="Pagamento fatura Nimbus", amount=Decimal("70.00"), category_id=paying.id,
+                   start_date=on, next_occurrence=on, end_date=on)
+    else:
+        await tx(checking, on, "70.00", description="Pagamento fatura Nimbus", category_id=paying.id)
+
+    assert await _forecasts(sheet, monkeypatch, DECEMBER, JANUARY) == [Decimal("430.00")] * 2
+
+
+@pytest.mark.parametrize("synced", [False, True])
+async def test_a_payment_the_card_already_counts_pays_no_other_bill(add, checking, tx, sheet, monkeypatch, synced):
+    """The card shows the payment on November 20 and the account is debited in
+    December. It paid January's 70, so February's 50 is still to pay."""
+    card = await _cycle_card(add, synced=synced)
+    await tx(card, date(2026, 11, 14), "70.00", effective_date=date(2027, 1, 3))
+    await tx(card, date(2026, 12, 14), "50.00", effective_date=date(2027, 2, 3))
+    pair = {"transfer_pair_id": uuid.uuid4()}
+    await tx(card, date(2026, 11, 20), "70.00", "credit", description="Payment", card_credit_kind="payment", **pair)
+    await tx(checking, date(2026, 12, 20), "70.00", description="Card payment", **pair)
+
+    assert await _forecasts(sheet, monkeypatch, NOVEMBER, DECEMBER, JANUARY, date(2027, 2, 1)) == [
+        Decimal("500.00"), Decimal("430.00"), Decimal("430.00"), Decimal("380.00"),
+    ]
+
+
+async def test_a_payment_the_card_already_counts_leaves_beside_a_bill_of_its_month(
+    add, checking, tx, sheet, monkeypatch
+):
+    """The 70 paid November's bill on the card; December's 50 is another debt."""
+    card = await _cycle_card(add)
+    await tx(card, date(2026, 9, 14), "70.00", effective_date=date(2026, 11, 3))
+    await tx(card, date(2026, 10, 14), "50.00", effective_date=date(2026, 12, 3))
+    pair = {"transfer_pair_id": uuid.uuid4()}
+    await tx(card, date(2026, 11, 3), "70.00", "credit", description="Payment", card_credit_kind="payment", **pair)
+    await tx(checking, date(2026, 12, 1), "70.00", description="Card payment", **pair)
+
+    assert await _forecasts(sheet, monkeypatch, NOVEMBER, DECEMBER) == [Decimal("500.00"), Decimal("380.00")]
+
+
+async def test_a_pending_payment_the_balance_let_go_covers_a_later_bill(add, tx, sheet, monkeypatch):
+    bank = await add(Account, name="Bank", type="checking", balance=Decimal("430.00"), currency="BRL",
+                     connection_id=await _connection(add))
+    card = await _cycle_card(add, synced=True)
+    await tx(card, date(2026, 11, 14), "70.00", effective_date=date(2027, 1, 3))
+    pair = {"transfer_pair_id": uuid.uuid4(), "status": "pending", "source": "sync"}
+    await tx(bank, date(2026, 11, 25), "70.00", **pair)
+    await tx(card, date(2026, 11, 25), "70.00", "credit", card_credit_kind="payment", **pair)
+
+    assert await _forecasts(sheet, monkeypatch, NOVEMBER, DECEMBER, JANUARY) == [Decimal("430.00")] * 3
