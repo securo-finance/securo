@@ -1,6 +1,5 @@
 """Localized labels for system-generated past loan payment entries."""
 
-from collections.abc import Iterable
 from typing import Optional
 
 _STRINGS: dict[str, dict[str, str]] = {
@@ -177,39 +176,3 @@ def readjustment_description(number: Optional[int], language: Optional[str]) -> 
     if number is None:
         return bundle["readjustment"]
     return bundle["readjustment_installment"].format(number=number)
-
-
-def _compile_installment_templates() -> tuple[tuple[str, str, str], ...]:
-    templates: set[tuple[str, str, str]] = set()
-    for bundle in _STRINGS.values():
-        pattern = bundle["installment"]
-        before_loan, rest = pattern.split("{loan}", 1)
-        between, after_number = rest.split("{number}", 1)
-        templates.add((before_loan, between, after_number))
-    return tuple(templates)
-
-
-_INSTALLMENT_TEMPLATES = _compile_installment_templates()
-
-
-def is_generated_installment_description(
-    description: Optional[str],
-    loan_names: Iterable[str],
-) -> bool:
-    """Match an installment description produced by an earlier iteration (`source="manual"`)."""
-    if not description:
-        return False
-    for loan_name in loan_names:
-        if not loan_name:
-            continue
-        for before_loan, between, after_number in _INSTALLMENT_TEMPLATES:
-            prefix = f"{before_loan}{loan_name}{between}"
-            if not description.startswith(prefix):
-                continue
-            if after_number and not description.endswith(after_number):
-                continue
-            end = len(description) - len(after_number) if after_number else len(description)
-            number = description[len(prefix):end]
-            if number and number.isascii() and number.isdigit() and int(number) >= 1:
-                return True
-    return False

@@ -642,64 +642,28 @@ async def _load_active_connection_links(
     return by_account
 
 
-def _loan_match_names(account: Account) -> tuple[str, ...]:
-    """Candidate names a loan's legacy generated payment descriptions may carry."""
-    seen: set[str] = set()
-    out: list[str] = []
-    for raw in (account.shown_name, account.display_name, account.name):
-        if raw:
-            name = raw.strip()
-            if name and name not in seen:
-                seen.add(name)
-                out.append(name)
-    return tuple(out)
-
-
-def _is_generated_payment_tx(
-    source: str,
-    tx_type: str,
-    description: Optional[str],
-    loan_names: tuple[str, ...],
-) -> bool:
-    """True for generated past payments, including legacy `source='manual'` rows."""
-    if source == LOAN_GENERATED_PAYMENT_SOURCE:
-        return True
-    return (
-        source == "manual"
-        and tx_type == "debit"
-        and loan_payment_text.is_generated_installment_description(description, loan_names)
-    )
-
-
 async def _generated_past_payment_counts(
     session: AsyncSession, workspace_id: uuid.UUID, accounts: list[Account]
 ) -> dict[uuid.UUID, int]:
-    loan_names_by_id = {
-        acc.id: _loan_match_names(acc) for acc in accounts if acc.type == "loan"
-    }
-    if not loan_names_by_id:
+    loan_ids = [acc.id for acc in accounts if acc.type == "loan"]
+    if not loan_ids:
         return {}
     rows = (
         await session.execute(
             select(
                 MortgagePaymentAllocation.loan_account_id,
-                Transaction.source,
-                Transaction.type,
-                Transaction.description,
+                func.count(MortgagePaymentAllocation.id),
             )
             .join(Transaction, Transaction.id == MortgagePaymentAllocation.payment_transaction_id)
             .where(
                 MortgagePaymentAllocation.workspace_id == workspace_id,
-                MortgagePaymentAllocation.loan_account_id.in_(loan_names_by_id.keys()),
-                Transaction.source.in_((LOAN_GENERATED_PAYMENT_SOURCE, "manual")),
+                MortgagePaymentAllocation.loan_account_id.in_(loan_ids),
+                Transaction.source == LOAN_GENERATED_PAYMENT_SOURCE,
             )
+            .group_by(MortgagePaymentAllocation.loan_account_id)
         )
     ).all()
-    counts: dict[uuid.UUID, int] = {}
-    for loan_id, source, tx_type, description in rows:
-        if _is_generated_payment_tx(source, tx_type, description, loan_names_by_id[loan_id]):
-            counts[loan_id] = counts.get(loan_id, 0) + 1
-    return counts
+    return {loan_id: int(count) for loan_id, count in rows}
 
 
 async def get_accounts(session: AsyncSession, workspace_id: uuid.UUID, include_closed: bool = False) -> list[dict]:
@@ -1904,24 +1868,18 @@ async def _undo_generated_loan_payments(
 ) -> None:
     """Remove auto-generated past payment breakdowns and their payer rows for `account`.
 
-    Matches both current `source="loan_generated"` rows and legacy generated
-    rows created by earlier iterations (`source="manual"` with the loan's exact
-    localized installment description). Refuses to remove anything if the loan
-    also has non-generated (manual/bank) mortgage payment breakdowns, so
-    hand-entered allocations stay protected. Never touches any other transaction
-    on the paying account.
+    Refuses to remove anything if the loan also has non-generated (manual/bank)
+    mortgage payment breakdowns, so hand-entered allocations stay protected.
+    Never touches any other transaction on the paying account.
     """
     from app.services.attachment_service import cleanup_attachment_files
 
-    loan_names = _loan_match_names(account)
     alloc_rows = (
         await session.execute(
             select(
                 MortgagePaymentAllocation.id,
                 MortgagePaymentAllocation.payment_transaction_id,
                 Transaction.source,
-                Transaction.type,
-                Transaction.description,
             )
             .join(Transaction, Transaction.id == MortgagePaymentAllocation.payment_transaction_id)
             .where(
@@ -1932,14 +1890,11 @@ async def _undo_generated_loan_payments(
     ).all()
     if not alloc_rows:
         return
-    if any(
-        not _is_generated_payment_tx(source, tx_type, description, loan_names)
-        for _aid, _pid, source, tx_type, description in alloc_rows
-    ):
+    if any(source != LOAN_GENERATED_PAYMENT_SOURCE for _aid, _pid, source in alloc_rows):
         raise ValueError("Remove this loan's mortgage payment breakdowns before deleting it")
 
-    alloc_ids = [aid for aid, _pid, _source, _tx_type, _description in alloc_rows]
-    payment_tx_ids = list({pid for _aid, pid, _source, _tx_type, _description in alloc_rows})
+    alloc_ids = [aid for aid, _pid, _source in alloc_rows]
+    payment_tx_ids = list({pid for _aid, pid, _source in alloc_rows})
 
     # Keep any payment transaction that is also linked to a different loan.
     shared_payment_ids = set(
@@ -1967,7 +1922,7 @@ async def _undo_generated_loan_payments(
             delete(Transaction).where(
                 Transaction.id.in_(solo_payment_ids),
                 Transaction.workspace_id == workspace_id,
-                Transaction.source.in_((LOAN_GENERATED_PAYMENT_SOURCE, "manual")),
+                Transaction.source == LOAN_GENERATED_PAYMENT_SOURCE,
             )
         )
     await session.flush()
