@@ -28,7 +28,7 @@ from sqlalchemy import (
     update,
 )
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import aliased, selectinload
+from sqlalchemy.orm import selectinload
 from sqlalchemy.orm.attributes import set_committed_value
 
 from app.core import row_security
@@ -690,47 +690,9 @@ async def get_transactions(
                 )
             )
 
-    # Exclude synthetic opening_balance entries from the normal list unless
-    # explicitly requested (e.g. account ledger). Also omit mortgage_principal
-    # entries when the linked paying account is in view (combined list/export),
-    # while keeping them visible when filtering specifically to the loan (or
-    # exporting explicit transaction_ids).
+    # Exclude opening_balance transactions from the normal list unless explicitly requested
     if not include_opening_balance:
         base_query = base_query.where(Transaction.source != "opening_balance")
-        if not transaction_ids:
-            filtered_account_ids = (
-                account_ids if account_ids else ([account_id] if account_id else None)
-            )
-            if filtered_account_ids is None and not account_types:
-                base_query = base_query.where(
-                    Transaction.source != MORTGAGE_PRINCIPAL_SOURCE
-                )
-            else:
-                payment_tx = aliased(Transaction)
-                payer_account = aliased(Account)
-                payer_conditions = [
-                    MortgagePaymentAllocation.workspace_id == workspace_id,
-                    MortgagePaymentAllocation.loan_transaction_id == Transaction.id,
-                ]
-                if filtered_account_ids is not None:
-                    payer_conditions.append(
-                        payment_tx.account_id.in_(filtered_account_ids)
-                    )
-                if account_types:
-                    payer_conditions.append(payer_account.type.in_(account_types))
-                payer_in_view = exists(
-                    select(1)
-                    .select_from(MortgagePaymentAllocation)
-                    .join(
-                        payment_tx,
-                        payment_tx.id == MortgagePaymentAllocation.payment_transaction_id,
-                    )
-                    .join(payer_account, payer_account.id == payment_tx.account_id)
-                    .where(*payer_conditions)
-                )
-                base_query = base_query.where(
-                    or_(Transaction.source != MORTGAGE_PRINCIPAL_SOURCE, ~payer_in_view)
-                )
 
     # Apply filters
     # Multi-id filters take precedence over single-id filters.

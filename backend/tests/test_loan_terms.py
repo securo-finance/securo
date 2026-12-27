@@ -453,8 +453,8 @@ async def test_past_payments_with_paying_account_record_mortgage_expenses_and_br
         [tx for tx in checking_txs if tx["source"] == "loan_generated"],
         key=lambda tx: tx["date"],
     )
-    # The general monthly transactions list only shows the full interest+principal
-    # expenses, not the synthetic mortgage_principal ledger entries.
+    # get_transactions stays as on main: principal repayments remain visible in
+    # the unfiltered list, combined filter, loan filter, search, and CSV export.
     all_txs = (
         await client.get(
             "/api/transactions",
@@ -462,7 +462,16 @@ async def test_past_payments_with_paying_account_record_mortgage_expenses_and_br
             params={"limit": 50},
         )
     ).json()["items"]
-    assert all(tx["source"] != "mortgage_principal" for tx in all_txs)
+    assert len([tx for tx in all_txs if tx["source"] == "mortgage_principal"]) == 3
+
+    search_txs = (
+        await client.get(
+            "/api/transactions",
+            headers=auth_headers,
+            params={"q": "Principal", "limit": 50},
+        )
+    ).json()["items"]
+    assert len([tx for tx in search_txs if tx["source"] == "mortgage_principal"]) == 3
 
     # Filtering by the loan account keeps principal repayments visible in BOTH
     # the transactions list and CSV export (even without include_opening_balance).
@@ -483,7 +492,13 @@ async def test_past_payments_with_paying_account_record_mortgage_expenses_and_br
     assert loan_csv.status_code == 200
     assert "Principal repayment:" in loan_csv.text
 
-    # Filtering by BOTH loan and payer omits the duplicate principal leg.
+    all_csv = await client.get(
+        "/api/transactions/export",
+        headers=auth_headers,
+    )
+    assert all_csv.status_code == 200
+    assert all_csv.text.count("Principal repayment:") == 3
+
     both_list = (
         await client.get(
             "/api/transactions",
@@ -491,7 +506,7 @@ async def test_past_payments_with_paying_account_record_mortgage_expenses_and_br
             params=[("account_ids", loan["id"]), ("account_ids", checking["id"]), ("limit", "50")],
         )
     ).json()["items"]
-    assert all(tx["source"] != "mortgage_principal" for tx in both_list)
+    assert len([tx for tx in both_list if tx["source"] == "mortgage_principal"]) == 3
 
     # The loan account's ledger view (include_opening_balance=true) still keeps
     # the principal repayments so the debt balance walks down accurately.
