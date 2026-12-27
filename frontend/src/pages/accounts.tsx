@@ -1443,11 +1443,12 @@ export function AccountDialog({
   const effectivePastPaymentsCategoryId = pastPaymentsCategoryPicked
     ? pastPaymentsCategoryId
     : (defaultHousingCategory?.id ?? '')
-  const pastPaymentsCategoryPayload = pastPaymentsCategoryPicked
-    ? { past_payments_category_id: pastPaymentsCategoryId || null }
-    : categoryList !== undefined
-      ? { past_payments_category_id: defaultHousingCategory?.id ?? null }
-      : {}
+  // Always send the displayed selection explicitly (including null when empty)
+  // so the backend never silently assigns a renamed default category that was
+  // not shown in the picker.
+  const pastPaymentsCategoryPayload = {
+    past_payments_category_id: effectivePastPaymentsCategoryId || null,
+  }
 
   return (
     <Dialog open={open} onOpenChange={onClose}>

@@ -356,3 +356,48 @@ it('skips hidden and income Housing categories and sends null when none is selec
     }),
   )
 })
+
+it('sends explicit null for both paying-account branches when Housing is renamed and picker stays empty', async () => {
+  const { categories } = await import('@/lib/api')
+  vi.mocked(categories.list).mockResolvedValue([
+    { id: 'cat-renamed', name: 'Home costs', icon: 'house', color: '#8B5CF6', is_system: true, is_hidden: false, treat_as_transfer: false, is_ignored: false } as never,
+  ])
+  const onSave = vi.fn()
+  const { unmount } = renderWithProviders(
+    <AccountDialog open onClose={vi.fn()} account={null} onSave={onSave} loading={false} />,
+  )
+
+  fireEvent.change(screen.getByLabelText(t('accounts.accountName')), { target: { value: 'Home mortgage' } })
+  fireEvent.change(screen.getByLabelText(t('accounts.accountType')), { target: { value: 'loan' } })
+  fireEvent.change(screen.getByLabelText(t('accounts.balanceLoan')), { target: { value: '200000' } })
+  fireEvent.change(screen.getByLabelText(t('accounts.balanceDate')), { target: { value: '2020-01-01' } })
+  fireEvent.change(within(termsSection()).getByLabelText(t('accounts.loanOriginalAmount')), { target: { value: '250000' } })
+  fireEvent.change(within(termsSection()).getByLabelText(t('accounts.loanInterestRate')), { target: { value: '6' } })
+  fireEvent.change(within(termsSection()).getByLabelText(t('accounts.loanTermMonths')), { target: { value: '360' } })
+  fireEvent.change(within(termsSection()).getByLabelText(t('accounts.loanFirstPayment')), { target: { value: '2020-02-01' } })
+  fireEvent.click(screen.getByRole('switch', { name: t('accounts.loanGeneratePastPayments') }))
+
+  // Branch 1: auto-created checking account with untouched empty picker sends explicit null.
+  fireEvent.click(screen.getByRole('button', { name: t('common.save') }))
+  expect(onSave).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      generate_past_payments: true,
+      create_past_payments_account: true,
+      past_payments_category_id: null,
+    }),
+  )
+
+  // Branch 2: existing paying account with untouched empty picker also sends explicit null.
+  const payerTrigger = await screen.findByRole('combobox', { name: t('accounts.loanPastPaymentsAccount') })
+  fireEvent.click(payerTrigger)
+  fireEvent.click(await screen.findByRole('option', { name: 'Main Checking' }))
+  fireEvent.click(screen.getByRole('button', { name: t('common.save') }))
+  expect(onSave).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      generate_past_payments: true,
+      past_payments_account_id: 'chk-1',
+      past_payments_category_id: null,
+    }),
+  )
+  unmount()
+})
