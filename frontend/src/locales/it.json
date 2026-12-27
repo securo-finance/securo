@@ -324,6 +324,7 @@
       "draft_not_voidable": "Elimina la bozza invece di annullarla.",
       "void_with_allocations": "Scollega i pagamenti prima di annullare questa fattura.",
       "only_drafts_deletable": "Una fattura emessa non si elimina mai — annullala.",
+      "has_fiscal_documents": "Per questa fattura è stato richiesto un documento fiscale, quindi non può essere eliminata.",
       "issued_invoice_immutable": "Una fattura emessa non può cambiare. Annullala ed emettine un'altra.",
       "over_allocation": "È più di quanto questa fattura deve ancora.",
       "transaction_over_allocation": "È più di quanto resta di questa transazione da collegare.",

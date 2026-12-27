@@ -324,6 +324,7 @@
       "draft_not_voidable": "Exclua o rascunho em vez de cancelar.",
       "void_with_allocations": "Desvincule os pagamentos antes de cancelar.",
       "only_drafts_deletable": "Uma cobrança emitida nunca é excluída — cancele-a.",
+      "has_fiscal_documents": "Já foi pedida uma nota fiscal para esta cobrança, então ela não pode ser excluída.",
       "issued_invoice_immutable": "Uma cobrança emitida não muda. Cancele e emita outra.",
       "over_allocation": "Isso é mais do que esta cobrança ainda deve.",
       "transaction_over_allocation": "Isso é mais do que resta desta transação para vincular.",

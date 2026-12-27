@@ -120,9 +120,18 @@ class Account:
 
     environment: Environment
     config: Mapping[str, Any] = field(default_factory=dict)
-    #: The sealed fields, opened for this call only. Kept out of `repr`, so
-    #: out of the logs.
+    #: The sealed fields, opened for this call only: `bytes` for a certificate,
+    #: `str` for the rest. Kept out of `repr`, so out of the logs.
     sealed: Mapping[str, Any] = field(default_factory=dict, repr=False)
+
+
+@dataclass(frozen=True)
+class CredentialInfo:
+    """What may be shown of a sealed field, so a person recognizes it."""
+
+    holder: str | None = None
+    tax_id: str | None = None
+    valid_until: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -256,9 +265,20 @@ class Unavailable(IssuerError):
 
 
 class InvalidCredential(IssuerError):
-    """The certificate, password or key was not accepted."""
+    """The certificate, password or key was not accepted.
+
+    `reason` is stable, for a screen to say it in the person's language:
+    `not_a_certificate`, `wrong_password`, `no_private_key`, `expired`,
+    `not_yet_valid`, `wrong_kind`, `other_holder`, `missing`, `unreadable` or
+    `rejected`. The message never carries what was sent.
+    """
 
     code = "invalid_credential"
+
+    def __init__(self, message: str, *, reason: str = "rejected", field: str | None = None):
+        self.reason = reason
+        self.field = field
+        super().__init__(message)
 
 
 class NotSupported(IssuerError):
@@ -278,6 +298,16 @@ class FiscalIssuer(ABC):
 
         Offline and free of side effects, so a screen may call it at any time.
         """
+
+    def check_credentials(
+        self, sealed: Mapping[str, Any], tax_ids: Mapping[str, str]
+    ) -> Mapping[str, CredentialInfo]:
+        """Look at the sealed fields before they are saved, all together.
+
+        `tax_ids` are the workspace's, by `TaxIdKind` value; empty when it has
+        none yet. Raises `InvalidCredential`. Offline, as `validate` is.
+        """
+        return {}
 
     @abstractmethod
     async def issue(self, account: Account, request: IssueRequest) -> DocumentState:

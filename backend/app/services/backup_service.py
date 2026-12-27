@@ -40,6 +40,7 @@ from app.models.category_group import CategoryGroup
 from app.models.collection import Collection, collection_accounts, collection_asset_groups
 from app.models.credit_card_bill import CreditCardBill
 from app.models.custom_benchmark import CustomBenchmark, CustomBenchmarkComponent
+from app.models.fiscal_document import FiscalDocument, FiscalIssuerSettings, FiscalNumberSeries
 from app.models.goal import Goal
 from app.models.group import Group, GroupMember
 from app.models.group_settlement import GroupSettlement
@@ -89,7 +90,8 @@ from app.schemas.backup import (
     BackupRestoreResult,
 )
 
-FORMAT_VERSION = "1.3"
+FORMAT_VERSION = "1.4"
+# 1.4 adds fiscal documents, their number series and the issuers' settings.
 # 1.3 adds the payouts holdings made (`asset_incomes`, #2457). A release
 # restores no format newer than its own: it would skip the tables it does not
 # know and report the restore as done.
@@ -198,6 +200,9 @@ RESTORE_ORDER: list[str] = [
     "custom_benchmarks",
     "custom_benchmark_components",
     "goals",
+    "fiscal_issuer_settings",
+    "fiscal_number_series",
+    "fiscal_documents",
 ]
 
 MODEL_SPECS: dict[str, EntitySpec] = {
@@ -262,6 +267,9 @@ MODEL_SPECS: dict[str, EntitySpec] = {
         "custom_benchmark_components", CustomBenchmarkComponent
     ),
     "goals": EntitySpec("goals", Goal),
+    "fiscal_issuer_settings": EntitySpec("fiscal_issuer_settings", FiscalIssuerSettings),
+    "fiscal_number_series": EntitySpec("fiscal_number_series", FiscalNumberSeries),
+    "fiscal_documents": EntitySpec("fiscal_documents", FiscalDocument),
 }
 
 
@@ -318,6 +326,7 @@ CONFIG_NAMES = [
     "custom_benchmarks",
     "custom_benchmark_components",
     "goals",
+    "fiscal_issuer_settings",
 ]
 DATA_NAMES = [
     "workspace_tax_ids",
@@ -367,6 +376,9 @@ DATA_NAMES = [
     "custom_benchmarks",
     "custom_benchmark_components",
     "goals",
+    "fiscal_issuer_settings",
+    "fiscal_number_series",
+    "fiscal_documents",
 ]
 BOTH_NAMES = list(dict.fromkeys([*DATA_NAMES, *CONFIG_NAMES]))
 
@@ -387,6 +399,7 @@ EXCLUDED_WORKSPACE_TABLES: dict[str, str] = {
     "category_fallback_settings": "which agent categorizes what the rules miss; agents are not backed up either",
     "category_suggestions": "what an agent answered for an uncategorized row; the categories it set are on the transactions",
     "plugin_connections": "plugin secrets",
+    "fiscal_credentials": "what fiscal document issuers sign with; sent again after a restore",
     "agent_routines": "routines of the optional agents module, tied to its agents",
     "agent_routine_runs": "what routines of the optional agents module ran and reported",
     "agent_memories": "what agents of the optional agents module remember, tied to its agents",
@@ -1743,6 +1756,26 @@ async def _clear_workspace_entities(
                     )
                 )
 
+    # An archive from before 1.4 brings the invoices back and says nothing of
+    # their fiscal documents: those stay, each with its invoice.
+    if "invoices" in name_set and "fiscal_documents" not in name_set:
+        result = await session.execute(
+            select(FiscalDocument.id, FiscalDocument.invoice_id).where(
+                FiscalDocument.workspace_id == workspace_id,
+                FiscalDocument.invoice_id.is_not(None),
+            )
+        )
+        preserved_references.extend(
+            PreservedReference(FiscalDocument, document_id, {"invoice_id": invoice_id})
+            for document_id, invoice_id in result.all()
+            if str(invoice_id) in archived_ids
+        )
+        await session.execute(
+            update(FiscalDocument)
+            .where(FiscalDocument.workspace_id == workspace_id)
+            .values(invoice_id=None)
+        )
+
     product_fields: set[str] = set()
     if "invoice_lines" not in name_set:
         if "products" in name_set:
@@ -1849,6 +1882,9 @@ async def _clear_workspace_entities(
         )
 
     delete_order = [
+        "fiscal_documents",
+        "fiscal_number_series",
+        "fiscal_issuer_settings",
         "reconciliation_events",
         "reconciliation_suggestions",
         "invoice_attachments",

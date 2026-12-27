@@ -328,6 +328,7 @@
       "draft_not_voidable": "Koncept smažte, nestornujte ho.",
       "void_with_allocations": "Před stornováním zrušte přiřazení plateb.",
       "only_drafts_deletable": "Vystavená faktura se nikdy nemaže — stornujte ji.",
+      "has_fiscal_documents": "K této faktuře byl vyžádán daňový doklad, proto ji nelze smazat.",
       "issued_invoice_immutable": "Vystavenou fakturu nelze měnit. Stornujte ji a vystavte novou.",
       "over_allocation": "To je víc, než tato faktura ještě dluží.",
       "transaction_over_allocation": "To je víc, než této transakci ještě zbývá k přiřazení.",

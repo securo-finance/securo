@@ -324,6 +324,7 @@
       "draft_not_voidable": "Delete the draft instead of voiding it.",
       "void_with_allocations": "Unlink the payments before voiding this invoice.",
       "only_drafts_deletable": "An issued invoice is never deleted — void it instead.",
+      "has_fiscal_documents": "A fiscal document was requested for this invoice, so it can't be deleted.",
       "issued_invoice_immutable": "An issued invoice cannot change. Void it and issue a new one.",
       "over_allocation": "That is more than this invoice still owes.",
       "transaction_over_allocation": "That is more than this transaction has left to link.",

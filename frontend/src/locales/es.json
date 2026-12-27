@@ -324,6 +324,7 @@
       "draft_not_voidable": "Elimina el borrador en lugar de anularlo.",
       "void_with_allocations": "Desvincula los pagos antes de anular esta factura.",
       "only_drafts_deletable": "Una factura emitida nunca se elimina — anúlala.",
+      "has_fiscal_documents": "Se solicitó un documento fiscal para esta factura, así que no se puede eliminar.",
       "issued_invoice_immutable": "Una factura emitida no puede cambiar. Anúlala y emite otra.",
       "over_allocation": "Eso es más de lo que esta factura aún debe.",
       "transaction_over_allocation": "Eso es más de lo que le queda a esta transacción por vincular.",

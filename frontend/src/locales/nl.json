@@ -324,6 +324,7 @@
       "draft_not_voidable": "Verwijder het concept in plaats van het te annuleren.",
       "void_with_allocations": "Ontkoppel de betalingen voordat je deze factuur annuleert.",
       "only_drafts_deletable": "Een uitgegeven factuur wordt nooit verwijderd — annuleer hem.",
+      "has_fiscal_documents": "Voor deze factuur is een fiscaal document aangevraagd, dus hij kan niet worden verwijderd.",
       "issued_invoice_immutable": "Een uitgegeven factuur kan niet veranderen. Annuleer hem en geef een nieuwe uit.",
       "over_allocation": "Dat is meer dan deze factuur nog openstaat.",
       "transaction_over_allocation": "Dat is meer dan er van deze transactie nog te koppelen is.",

@@ -324,6 +324,7 @@
       "draft_not_voidable": "下書きは無効化せずに削除してください。",
       "void_with_allocations": "この請求書を無効化する前に、入金の紐付けを解除してください。",
       "only_drafts_deletable": "発行済みの請求書は削除されません — 無効化してください。",
+      "has_fiscal_documents": "この請求書には税務書類の発行が依頼されているため、削除できません。",
       "issued_invoice_immutable": "発行済みの請求書は変更できません。無効化して新しく発行してください。",
       "over_allocation": "この請求書の残額を超えています。",
       "transaction_over_allocation": "この取引で紐付けできる残額を超えています。",

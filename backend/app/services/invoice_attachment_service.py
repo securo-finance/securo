@@ -14,6 +14,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
+from app.models.fiscal_document import FiscalDocument
 from app.models.invoice import Invoice
 from app.models.invoice_attachment import ATTACHMENT_KINDS, InvoiceAttachment
 from app.providers import get_storage_provider
@@ -86,7 +87,10 @@ async def upload(
     document_number: Optional[str] = None,
     issued_at: Optional[_date] = None,
     is_primary: Optional[bool] = None,
+    within_limit: bool = True,
 ) -> InvoiceAttachment:
+    """File it. `within_limit=False` is for a document that has to be kept,
+    which a full folder must not turn away."""
     if kind not in ATTACHMENT_KINDS:
         raise ValueError(f"Unknown document kind '{kind}'.")
 
@@ -100,7 +104,7 @@ async def upload(
             select(func.count()).where(InvoiceAttachment.invoice_id == invoice_id)
         )
     ).scalar_one()
-    if count >= settings.storage_max_attachments_per_invoice:
+    if within_limit and count >= settings.storage_max_attachments_per_invoice:
         raise ValueError(
             f"Maximum of {settings.storage_max_attachments_per_invoice} documents per invoice reached."
         )
@@ -212,6 +216,28 @@ async def _get(
     return attachment
 
 
+async def _assert_not_fiscal(session: AsyncSession, attachment: InvoiceAttachment) -> None:
+    """A file an issuer handed over for a fiscal document stays as it came.
+
+    Its external id starts with the document's request id. A copy somebody
+    uploaded by hand matches no document, and is theirs to remove.
+    """
+    if not attachment.source or not attachment.external_id:
+        return
+    try:
+        request_id = uuid.UUID(attachment.external_id.split(":")[0])
+    except ValueError:
+        return
+    if await session.scalar(
+        select(FiscalDocument.id).where(
+            FiscalDocument.workspace_id == attachment.workspace_id,
+            FiscalDocument.issuer == attachment.source,
+            FiscalDocument.request_id == request_id,
+        )
+    ):
+        raise ValueError("This file belongs to a fiscal document and can't be changed or removed.")
+
+
 async def download(
     session: AsyncSession, attachment_id: uuid.UUID, workspace_id: uuid.UUID
 ) -> tuple[InvoiceAttachment, bytes]:
@@ -232,6 +258,9 @@ async def update(
     data: dict,
 ) -> InvoiceAttachment:
     attachment = await _get(session, attachment_id, workspace_id)
+    # Which file the invoice shows first is still the person's choice.
+    if set(data) - {"is_primary"}:
+        await _assert_not_fiscal(session, attachment)
 
     if "kind" in data and data["kind"] is not None:
         if data["kind"] not in ATTACHMENT_KINDS:
@@ -258,6 +287,7 @@ async def delete(
     session: AsyncSession, attachment_id: uuid.UUID, workspace_id: uuid.UUID
 ) -> None:
     attachment = await _get(session, attachment_id, workspace_id)
+    await _assert_not_fiscal(session, attachment)
     storage = get_storage_provider()
     await storage.delete(attachment.storage_key)
     await session.delete(attachment)

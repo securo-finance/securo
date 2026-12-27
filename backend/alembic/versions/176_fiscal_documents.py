@@ -1,0 +1,149 @@
+"""fiscal documents: issuer settings, credentials, number series and documents
+
+Revision ID: 176
+Revises: 175
+"""
+
+import sqlalchemy as sa
+from sqlalchemy.dialects import postgresql
+
+from alembic import op
+
+revision = "176"
+down_revision = "175"
+branch_labels = None
+depends_on = None
+
+_ENVIRONMENTS = "environment IN ('test', 'production')"
+
+
+def _id() -> sa.Column:
+    return sa.Column("id", postgresql.UUID(as_uuid=True), primary_key=True)
+
+
+def _workspace() -> sa.Column:
+    return sa.Column(
+        "workspace_id",
+        postgresql.UUID(as_uuid=True),
+        sa.ForeignKey("workspaces.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+
+
+def _moment(name: str, nullable: bool = False) -> sa.Column:
+    return sa.Column(name, sa.DateTime(timezone=True), nullable=nullable)
+
+
+def upgrade() -> None:
+    op.create_table(
+        "fiscal_issuer_settings",
+        _id(),
+        _workspace(),
+        sa.Column("issuer", sa.String(60), nullable=False),
+        sa.Column("document_type", sa.String(40), nullable=False),
+        sa.Column("environment", sa.String(12), nullable=False, server_default="test"),
+        sa.Column("config", sa.JSON(), nullable=False),
+        sa.Column("is_active", sa.Boolean(), nullable=False, server_default=sa.text("true")),
+        _moment("created_at"),
+        _moment("updated_at"),
+        sa.UniqueConstraint("workspace_id", "issuer", name="uq_fiscal_issuer_settings_issuer"),
+        sa.CheckConstraint(_ENVIRONMENTS, name="ck_fiscal_issuer_settings_environment"),
+    )
+    op.create_index(
+        "uq_fiscal_issuer_settings_active",
+        "fiscal_issuer_settings",
+        ["workspace_id", "document_type"],
+        unique=True,
+        postgresql_where=sa.text("is_active"),
+    )
+
+    op.create_table(
+        "fiscal_credentials",
+        _id(),
+        _workspace(),
+        sa.Column("issuer", sa.String(60), nullable=False),
+        sa.Column("key", sa.String(60), nullable=False),
+        sa.Column("sealed", sa.Text(), nullable=False),
+        sa.Column("holder", sa.String(255), nullable=True),
+        sa.Column("tax_id", sa.String(60), nullable=True),
+        _moment("valid_until", nullable=True),
+        _moment("created_at"),
+        sa.UniqueConstraint("workspace_id", "issuer", "key", name="uq_fiscal_credentials_key"),
+    )
+
+    op.create_table(
+        "fiscal_number_series",
+        _id(),
+        _workspace(),
+        sa.Column("issuer", sa.String(60), nullable=False),
+        sa.Column("environment", sa.String(12), nullable=False),
+        sa.Column("series", sa.String(20), nullable=False),
+        sa.Column("next_number", sa.Integer(), nullable=False, server_default="1"),
+        sa.UniqueConstraint(
+            "workspace_id", "issuer", "environment", "series", name="uq_fiscal_number_series"
+        ),
+        sa.CheckConstraint("next_number > 0", name="ck_fiscal_number_series_next_number"),
+        sa.CheckConstraint(_ENVIRONMENTS, name="ck_fiscal_number_series_environment"),
+    )
+
+    op.create_table(
+        "fiscal_documents",
+        _id(),
+        _workspace(),
+        sa.Column(
+            "invoice_id",
+            postgresql.UUID(as_uuid=True),
+            sa.ForeignKey("invoices.id", ondelete="SET NULL"),
+            nullable=True,
+        ),
+        sa.Column("issuer", sa.String(60), nullable=False),
+        sa.Column("document_type", sa.String(40), nullable=False),
+        sa.Column("environment", sa.String(12), nullable=False),
+        sa.Column("series", sa.String(20), nullable=False),
+        sa.Column("number", sa.Integer(), nullable=False),
+        sa.Column("request_id", postgresql.UUID(as_uuid=True), nullable=False),
+        sa.Column("status", sa.String(12), nullable=False, server_default="pending"),
+        sa.Column("external_id", sa.String(255), nullable=True),
+        sa.Column("document_number", sa.String(120), nullable=True),
+        sa.Column("verification_url", sa.String(500), nullable=True),
+        sa.Column("refusals", sa.JSON(), nullable=False),
+        sa.Column("payload", sa.JSON(), nullable=False),
+        _moment("created_at"),
+        _moment("updated_at"),
+        _moment("sent_at", nullable=True),
+        _moment("issued_at", nullable=True),
+        _moment("cancelled_at", nullable=True),
+        sa.UniqueConstraint(
+            "workspace_id",
+            "issuer",
+            "environment",
+            "series",
+            "number",
+            name="uq_fiscal_documents_number",
+        ),
+        sa.UniqueConstraint("workspace_id", "request_id", name="uq_fiscal_documents_request"),
+        sa.CheckConstraint(
+            "status IN ('pending', 'processing', 'unknown', 'issued', 'refused', 'cancelled')",
+            name="ck_fiscal_documents_status",
+        ),
+        sa.CheckConstraint(_ENVIRONMENTS, name="ck_fiscal_documents_environment"),
+        sa.CheckConstraint("number > 0", name="ck_fiscal_documents_number"),
+    )
+    op.create_index("ix_fiscal_documents_invoice_id", "fiscal_documents", ["invoice_id"])
+    op.create_index(
+        "ix_fiscal_documents_workspace_created", "fiscal_documents", ["workspace_id", "created_at"]
+    )
+    op.create_index(
+        "uq_fiscal_documents_standing",
+        "fiscal_documents",
+        ["invoice_id", "document_type", "environment"],
+        unique=True,
+        postgresql_where=sa.text("status NOT IN ('refused', 'cancelled')"),
+    )
+
+
+def downgrade() -> None:
+    op.drop_table("fiscal_documents")
+    op.drop_table("fiscal_number_series")
+    op.drop_table("fiscal_credentials")
+    op.drop_table("fiscal_issuer_settings")

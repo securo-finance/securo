@@ -324,6 +324,7 @@
       "draft_not_voidable": "草稿無需作廢，請直接刪除。",
       "void_with_allocations": "作廢此發票前，請先取消關聯所有款項。",
       "only_drafts_deletable": "已開具的發票不可刪除，請將其作廢。",
+      "has_fiscal_documents": "已為此發票申請稅務憑證，因此無法刪除。",
       "issued_invoice_immutable": "已開具的發票無法修改，請作廢後重新開具。",
       "over_allocation": "核銷金額超出了此發票的未結結餘。",
       "transaction_over_allocation": "核銷金額超出了此交易的可關聯結餘。",

@@ -159,7 +159,7 @@ from app.worker import celery_app
 celery_app.loader.import_default_modules()
 print(json.dumps({
     "routes": [p for p in app.openapi()["paths"] if p.startswith("/api/fiscal-documents")],
-    "modules": [m for m in sys.modules if "fiscal_document" in m],
+    "modules": [m for m in sys.modules if "fiscal_document" in m and m != "app.models.fiscal_document"],
     "jobs": [j["task"] for j in celery_app.conf.beat_schedule.values() if "fiscal_document" in j["task"]],
     "tasks": [t for t in celery_app.tasks if "fiscal_document" in t],
 }))
@@ -181,7 +181,10 @@ def _loaded(value: str) -> dict:
 
 
 def test_off_it_leaves_no_trace():
-    """No route, import, job or task, and so nobody to call out (ADR 0004)."""
+    """No route, import, job or task, and so nobody to call out (ADR 0004).
+
+    The tables are on every install, so their models always load.
+    """
     assert _loaded("false") == {"routes": [], "modules": [], "jobs": [], "tasks": []}
 
 
@@ -207,9 +210,13 @@ async def test_the_frontend_learns_the_switch(client, monkeypatch, enabled):
     [
         "app/fiscal_documents/__init__.py",
         "app/fiscal_documents/contract.py",
+        "app/fiscal_documents/certificate.py",
         "app/fiscal_documents/registry.py",
+        "app/fiscal_documents/vault.py",
         "app/api/fiscal_documents.py",
+        "app/models/fiscal_document.py",
         "app/schemas/fiscal_document.py",
+        "app/services/fiscal_document_service.py",
     ],
 )
 def test_the_core_names_no_country_or_document(path):

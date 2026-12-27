@@ -324,6 +324,7 @@
       "draft_not_voidable": "Löschen Sie den Entwurf, statt ihn zu stornieren.",
       "void_with_allocations": "Lösen Sie die Zahlungen, bevor Sie diese Rechnung stornieren.",
       "only_drafts_deletable": "Eine ausgestellte Rechnung wird nie gelöscht — stornieren Sie sie.",
+      "has_fiscal_documents": "Für diese Rechnung wurde ein Steuerbeleg angefordert, daher kann sie nicht gelöscht werden.",
       "issued_invoice_immutable": "Eine ausgestellte Rechnung kann sich nicht ändern. Stornieren und neu ausstellen.",
       "over_allocation": "Das ist mehr, als diese Rechnung noch offen hat.",
       "transaction_over_allocation": "Das ist mehr, als von dieser Transaktion noch zuzuordnen ist.",

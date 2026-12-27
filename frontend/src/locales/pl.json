@@ -324,6 +324,7 @@
       "draft_not_voidable": "Usuń szkic zamiast go anulować.",
       "void_with_allocations": "Odłącz płatności przed anulowaniem tej faktury.",
       "only_drafts_deletable": "Wystawionej faktury nigdy się nie usuwa — anuluj ją.",
+      "has_fiscal_documents": "Dla tej faktury zażądano dokumentu podatkowego, więc nie można jej usunąć.",
       "issued_invoice_immutable": "Wystawiona faktura nie może się zmienić. Anuluj ją i wystaw nową.",
       "over_allocation": "To więcej, niż ta faktura jeszcze wynosi.",
       "transaction_over_allocation": "To więcej, niż z tej transakcji zostało do przypisania.",

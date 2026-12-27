@@ -25,6 +25,7 @@ from sqlalchemy.orm import selectinload
 
 from app.core.app_clock import app_timezone, app_today
 from app.fiscal.registry import TaxIdKind, normalise_and_validate
+from app.models.fiscal_document import FiscalDocument
 from app.models.invoice import (
     DEDUCTION_KINDS,
     MANUAL_METHOD,
@@ -1131,6 +1132,15 @@ async def delete_invoice(session: AsyncSession, invoice: Invoice) -> None:
     if invoice.status != "draft":
         raise InvoiceError(
             "only_drafts_deletable", "An issued invoice is never deleted — void it instead"
+        )
+    # Refused and test ones count too: they are the record of what was sent,
+    # and their numbers were used.
+    if await session.scalar(
+        select(FiscalDocument.id).where(FiscalDocument.invoice_id == invoice.id).limit(1)
+    ):
+        raise InvoiceError(
+            "has_fiscal_documents",
+            "A fiscal document was requested for this invoice, so it can't be deleted",
         )
     # The attachment rows go with the invoice through the cascade, but the
     # stored files have to be asked for by name — nothing in the database

@@ -324,6 +324,7 @@
       "draft_not_voidable": "草稿无需作废，请直接删除。",
       "void_with_allocations": "作废此发票前，请先取消关联所有款项。",
       "only_drafts_deletable": "已开具的发票不可删除，请将其作废。",
+      "has_fiscal_documents": "已为此发票申请税务凭证，因此无法删除。",
       "issued_invoice_immutable": "已开具的发票无法修改，请作废后重新开具。",
       "over_allocation": "核销金额超出了此发票的未结余额。",
       "transaction_over_allocation": "核销金额超出了此交易的可关联余额。",

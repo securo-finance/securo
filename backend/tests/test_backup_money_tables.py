@@ -700,7 +700,7 @@ async def test_round_trip_keeps_the_currency_a_budget_was_typed_in(
 
     archive = await client.get("/api/export/backup", headers=auth_headers)
     assert archive.status_code == 200
-    assert backup_service.FORMAT_VERSION == "1.3"
+    assert backup_service.FORMAT_VERSION == "1.4"
 
     restored_workspace_id = await _restore_into_a_new_workspace(
         client, auth_headers, archive.content

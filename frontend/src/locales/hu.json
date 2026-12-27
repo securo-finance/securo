@@ -324,6 +324,7 @@
       "draft_not_voidable": "A piszkozatot érvénytelenítés helyett töröld.",
       "void_with_allocations": "A számla érvénytelenítése előtt válaszd le a befizetéseket.",
       "only_drafts_deletable": "Kiállított számla nem törölhető – érvénytelenítsd helyette.",
+      "has_fiscal_documents": "Ehhez a számlához adóügyi bizonylatot kértek, ezért nem törölhető.",
       "issued_invoice_immutable": "Kiállított számla nem módosítható. Érvénytelenítsd, és állíts ki újat.",
       "over_allocation": "Ez több, mint amennyi még hátravan ezen a számlán.",
       "transaction_over_allocation": "Ez több, mint amennyi ebből a tranzakcióból még hozzárendelhető.",
