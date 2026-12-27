@@ -709,6 +709,7 @@ async def get_transactions(
                 payment_tx = aliased(Transaction)
                 payer_account = aliased(Account)
                 payer_conditions = [
+                    MortgagePaymentAllocation.workspace_id == workspace_id,
                     MortgagePaymentAllocation.loan_transaction_id == Transaction.id,
                 ]
                 if filtered_account_ids is not None:

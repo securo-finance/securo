@@ -146,7 +146,7 @@ async def get_transaction_calendar(
         activity_date_col,
     )
     hidden_actual_principals = await _hidden_mortgage_principal_ids(
-        session, actual_rows
+        session, workspace_id, actual_rows
     )
     balance_deltas = await _daily_balance_deltas_by_date(
         session,
@@ -242,7 +242,7 @@ async def get_transaction_calendar(
         else {}
     )
     hidden_forecast_principals = await _hidden_mortgage_principal_ids(
-        session, forecast_rows
+        session, workspace_id, forecast_rows
     )
     forecast_deltas: dict[date, float] = {}
     for tx in forecast_rows:
@@ -394,6 +394,7 @@ def _date_range(start: date, end: date):
 
 async def _hidden_mortgage_principal_ids(
     session: AsyncSession,
+    workspace_id: uuid.UUID,
     rows: Sequence[Transaction],
 ) -> set[uuid.UUID]:
     """Return synthetic principal-repayment ids whose linked payer row is visible in `rows`.
@@ -411,6 +412,7 @@ async def _hidden_mortgage_principal_ids(
     visible_tx_ids = {tx.id for tx in rows}
     result = await session.execute(
         select(MortgagePaymentAllocation.loan_transaction_id).where(
+            MortgagePaymentAllocation.workspace_id == workspace_id,
             MortgagePaymentAllocation.loan_transaction_id.in_(principal_ids),
             MortgagePaymentAllocation.payment_transaction_id.in_(visible_tx_ids),
         )
