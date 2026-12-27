@@ -5,6 +5,9 @@ certificates belongs to the issuer.
 """
 from __future__ import annotations
 
+import asyncio
+import sys
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
@@ -19,6 +22,20 @@ from app.fiscal_documents.contract import InvalidCredential
 # readable without its password.
 _VERSION = b"\x02\x01\x03"
 _PKCS7_DATA = bytes.fromhex("06092a864886f70d010701")
+
+#: Any real file opens in a fraction of this.
+OPENING_SECONDS = 10.0
+#: Its input: the password's length in 4 bytes, the password, the file. Says nothing.
+_OPEN_ONCE = """
+import sys
+from cryptography.hazmat.primitives.serialization import pkcs12
+given = sys.stdin.buffer.read()
+end = 4 + int.from_bytes(given[:4], "big")
+try:
+    pkcs12.load_key_and_certificates(given[end:], given[4:end])
+except Exception:
+    pass
+"""
 
 
 @dataclass(frozen=True)
@@ -40,6 +57,41 @@ class Certificate:
 def _is_pkcs12(data: bytes) -> bool:
     head = data[:64]
     return data[:1] == b"\x30" and _VERSION in head and _PKCS7_DATA in head
+
+
+async def check_opening_time(data: bytes, passwords: Iterable[str]) -> None:
+    """Refuse a file made to take minutes to open. For one that just arrived.
+
+    How long it takes is written in the file, some of it under its password, and
+    opening it stops everything else in the process. So it is tried in another
+    one first, which can be stopped. Whether it opens is for `read_certificate`.
+    """
+    if not _is_pkcs12(data):
+        return
+    for password in passwords:
+        word = password.encode("utf-8")
+        trial = await asyncio.create_subprocess_exec(
+            sys.executable,
+            "-I",
+            "-c",
+            _OPEN_ONCE,
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.DEVNULL,
+        )
+        try:
+            await asyncio.wait_for(
+                trial.communicate(len(word).to_bytes(4, "big") + word + data), OPENING_SECONDS
+            )
+        except TimeoutError:
+            raise InvalidCredential(
+                "This file takes too long to open. Export the certificate again.",
+                reason="not_a_certificate",
+            ) from None
+        finally:
+            if trial.returncode is None:
+                trial.kill()
+                await trial.wait()
 
 
 def read_certificate(data: bytes, password: str, now: datetime | None = None) -> Certificate:

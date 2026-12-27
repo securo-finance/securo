@@ -1310,3 +1310,18 @@ async def test_a_number_another_program_used(
     document = await issue(session, brazilian, other, Environment.TEST, customer=ADDRESS)
     assert (document.status, document.number) == ("issued", 2), document.refusals
     assert len(simulator.notes) == 2
+
+
+@pytest.mark.parametrize(
+    ("url", "kept"),
+    [
+        ("https://example.gov/note/1", True),
+        ("javascript:alert(1)", False),
+        ("https://example.gov/" + "1" * 500, False),
+        (None, False),
+    ],
+)
+def test_only_a_web_address_becomes_a_link(url, kept):
+    document = FiscalDocument(status="pending", requested_at=datetime.now(timezone.utc))
+    service._settle(document, DocumentState(DocumentStatus.ISSUED, verification_url=url))
+    assert document.verification_url == (url if kept else None)

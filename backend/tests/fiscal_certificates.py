@@ -175,3 +175,16 @@ def make_pfx(password: str = PASSWORD, *, with_key: bool = True, **options) -> b
     if with_key:
         return pkcs12.serialize_key_and_certificates(b"a1", _key(), certificate, None, protection)
     return pkcs12.serialize_key_and_certificates(None, None, None, [certificate], protection)
+
+
+def make_slow_pfx(rounds: int = 5_000_000) -> bytes:
+    """Opens, and takes seconds to: the file says how many rounds its password goes through."""
+    protection = (
+        PrivateFormat.PKCS12.encryption_builder()
+        .kdf_rounds(rounds)
+        .hmac_hash(hashes.SHA256())
+        .build(PASSWORD.encode())
+    )
+    return pkcs12.serialize_key_and_certificates(
+        b"a1", _key(), make_certificate(), None, protection
+    )

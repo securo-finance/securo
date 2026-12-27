@@ -14,6 +14,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
 from app.core.config import get_settings
+from app.fiscal_documents import certificate as certificates
 from app.fiscal_documents import registry, vault
 from app.fiscal_documents.certificate import read_certificate
 from app.fiscal_documents.contract import (
@@ -48,6 +49,7 @@ from tests.fiscal_certificates import (
     PASSWORD,
     make_old_pfx,
     make_pfx,
+    make_slow_pfx,
 )
 from tests.fiscal_fakes import InstantIssuer, QueuedIssuer
 
@@ -277,6 +279,19 @@ def test_a_file_from_an_older_tool_opens():
 
 def test_an_opened_certificate_does_not_print_its_key():
     assert "key=" not in repr(read_certificate(make_pfx(), PASSWORD))
+
+
+async def test_a_file_made_to_take_long_is_given_up_on(
+    client, auth_headers, business, monkeypatch
+):
+    monkeypatch.setattr(certificates, "OPENING_SECONDS", 0.3)
+    opened = []
+    monkeypatch.setattr(SigningIssuer, "check_credentials", lambda *_: opened.append(1) or {})
+    answer = await client.put(CREDENTIALS, headers=auth_headers, **form(make_slow_pfx()))
+    assert answer.status_code == 400, answer.text
+    assert answer.json()["detail"]["reason"] == "not_a_certificate"
+    assert answer.json()["detail"]["field"] == "certificate"
+    assert opened == []
 
 
 # --- The seal -----------------------------------------------------------------

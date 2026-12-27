@@ -656,6 +656,12 @@ def _refused_by(error: IssuerError) -> list[dict[str, str]]:
     return [{"code": error.code, "message": str(error)}]
 
 
+def _link(url: str | None) -> str | None:
+    """An address a page may link to. Any other is an issuer's mistake, and is left out."""
+    fits = url is not None and url.startswith("https://") and len(url) <= 500
+    return url if fits else None
+
+
 def _settle(document: FiscalDocument, state: DocumentState) -> None:
     """Write down the issuer's answer. What was issued never goes back."""
     if state.status is DocumentStatus.NOT_FOUND:
@@ -672,7 +678,7 @@ def _settle(document: FiscalDocument, state: DocumentState) -> None:
     document.status = state.status.value
     document.external_id = state.external_id or document.external_id
     document.document_number = state.document_number or document.document_number
-    document.verification_url = state.verification_url or document.verification_url
+    document.verification_url = _link(state.verification_url) or document.verification_url
     document.issued_at = state.issued_at or document.issued_at
     document.cancelled_at = state.cancelled_at or document.cancelled_at
     # Processing: ask again. Issued: its files are still to come. Cancelled: the

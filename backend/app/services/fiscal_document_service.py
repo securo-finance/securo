@@ -15,6 +15,7 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.fiscal_documents import vault
+from app.fiscal_documents.certificate import check_opening_time
 from app.fiscal_documents.contract import (
     Account,
     ConfigField,
@@ -228,7 +229,17 @@ async def save_credentials(
         elif isinstance(value, bytes) is not (field.kind is FieldKind.CERTIFICATE):
             raise InvalidConfig(key, "Send a certificate as a file and the rest as text")
 
-    found = issuer.check_credentials(values, await _tax_ids(session, workspace.id))
+    tax_ids = await _tax_ids(session, workspace.id)
+    await session.commit()  # hold no connection while a file is tried
+    words = [value for value in values.values() if isinstance(value, str)]
+    for key, value in values.items():
+        if isinstance(value, bytes):
+            try:
+                await check_opening_time(value, words)
+            except InvalidCredential as error:
+                error.field = key
+                raise
+    found = issuer.check_credentials(values, tax_ids)
 
     await _one_at_a_time(session, workspace.id)
     await _delete_credentials(session, workspace.id, issuer.spec.key)
