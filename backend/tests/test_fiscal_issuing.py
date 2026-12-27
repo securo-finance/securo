@@ -1,0 +1,865 @@
+"""One invoice, one fiscal document, whatever happens on the way (ADR 0103)."""
+from __future__ import annotations
+
+import uuid
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
+
+import pytest
+from sqlalchemy import delete, select
+
+from app.core.access_token_scopes import required_scope
+from app.core.config import get_settings
+from app.fiscal_documents import registry
+from app.fiscal_documents.contract import (
+    Account,
+    ConfigField,
+    DocumentReference,
+    DocumentState,
+    DocumentStatus,
+    Environment,
+    InvalidCredential,
+    IssueRequest,
+    IssuerSpec,
+    MissingField,
+    Refusal,
+    Refused,
+    Unavailable,
+    UnknownOutcome,
+)
+from app.fiscal_documents.nfse_nacional.issuer import NfseNacional
+from app.models.fiscal_document import (
+    FiscalCredential,
+    FiscalDocument,
+    FiscalIssuerSettings,
+    FiscalNumberSeries,
+)
+from app.models.invoice import Invoice, InvoiceLine
+from app.models.invoice_attachment import InvoiceAttachment
+from app.models.payee import Payee, PayeeTaxId
+from app.models.workspace import WorkspaceTaxId
+from app.services import fiscal_document_service, invoice_service
+from app.services import fiscal_issue_service as service
+from app.services.fiscal_issue_service import CannotIssue
+from app.services.invoice_service import InvoiceError
+from app.tasks import fiscal_document_tasks
+from tests.conftest import TestSessionLocal
+from tests.fiscal_certificates import CNPJ, PASSWORD, make_pfx
+from tests.fiscal_fakes import InstantIssuer, QueuedIssuer
+from tests.nfse_simulator import Fault, Simulator
+from tests.test_nfse_dps import ADDRESS, OTHER_CNPJ, make_account
+
+URL = "/api/fiscal-documents"
+NO = Refused((Refusal("E1", "The city says no"),))
+TAKEN = Refused((Refusal("E2", "Number already used"),), number_taken=True)
+
+
+class ScriptedIssuer(InstantIssuer):
+    """Fails as told. `(error, True)` made the document and lost the answer."""
+
+    spec = IssuerSpec(
+        key="fake-scripted",
+        name="Scripted",
+        jurisdiction="XX",
+        document_type="service",
+        environments=(Environment.TEST, Environment.PRODUCTION),
+        config_fields=(ConfigField("place", "Place", required=False),),
+        can_cancel=True,
+        series="7",
+    )
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.sent: list[IssueRequest] = []
+        self.accounts: list[Account] = []
+        self.consulted: list[DocumentReference] = []
+        self.issue_script: list = []
+        self.consult_script: list = []
+        self.files_script: list = []
+
+    def validate(self, account, request):
+        missing = super().validate(account, request)
+        if request.document.details.get("incomplete"):
+            missing += (MissingField("details.incomplete", "Fill it in"),)
+        return missing
+
+    def locator(self, account, request):
+        return f"{account.config.get('place')}-{request.series}-{request.number}"
+
+    async def issue(self, account, request):
+        self.sent.append(request)
+        self.accounts.append(account)
+        error, done = self.issue_script.pop(0) if self.issue_script else (None, True)
+        state = await super().issue(account, request) if done else None
+        if error:
+            raise error
+        return state
+
+    async def consult(self, account, reference):
+        self.consulted.append(reference)
+        self.accounts.append(account)
+        if self.consult_script:
+            answer = self.consult_script.pop(0)
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+        return await super().consult(account, reference)
+
+    async def files(self, account, reference):
+        if self.files_script:
+            raise self.files_script.pop(0)
+        return await super().files(account, reference)
+
+
+@pytest.fixture
+def issuer():
+    made = ScriptedIssuer()
+    registry.register_issuer(made)
+    yield made
+    registry.unregister_issuer(made.spec.key)
+
+
+@pytest.fixture(autouse=True)
+def storage(tmp_path, monkeypatch):
+    monkeypatch.setattr(get_settings(), "storage_local_path", str(tmp_path))
+
+
+@pytest.fixture
+async def business(session, test_workspace, issuer):
+    test_workspace.kind = "business"
+    test_workspace.tax_jurisdiction = "XX"
+    session.add_all(
+        [
+            WorkspaceTaxId(workspace_id=test_workspace.id, kind="cnpj", value=CNPJ),
+            FiscalIssuerSettings(
+                workspace_id=test_workspace.id,
+                issuer=issuer.spec.key,
+                document_type="service",
+                environment="production",
+                config={"place": "here"},
+            ),
+        ]
+    )
+    await session.commit()
+    return test_workspace
+
+
+async def make_invoice(session, workspace, user, payee=None, **values) -> Invoice:
+    values = {
+        "status": "open",
+        "currency": "BRL",
+        "subtotal": Decimal("150.00"),
+        "total": Decimal("150.00"),
+        "payee_id": payee.id if payee else None,
+        **values,
+    }
+    if values["status"] != "draft":
+        values.setdefault("number", int(uuid.uuid4()) % 100000 + 1)
+    invoice = Invoice(
+        id=uuid.uuid4(),
+        workspace_id=workspace.id,
+        user_id=user.id,
+        issue_date=date(2026, 12, 1),
+        due_date=date(2026, 12, 20),
+        **values,
+    )
+    session.add(invoice)
+    await session.flush()
+    session.add(
+        InvoiceLine(
+            invoice_id=invoice.id,
+            workspace_id=workspace.id,
+            description="Design",
+            quantity=Decimal("1.5"),
+            unit_price=Decimal("100.00"),
+            total=Decimal("150.00"),
+        )
+    )
+    await session.commit()
+    session.expunge(invoice)
+    return invoice
+
+
+@pytest.fixture
+async def client_payee(session, business, test_user):
+    payee = Payee(workspace_id=business.id, user_id=test_user.id, name="Acme", email="a@acme.test")
+    session.add(payee)
+    await session.flush()
+    session.add(
+        PayeeTaxId(
+            payee_id=payee.id, workspace_id=business.id, kind="cnpj", value=OTHER_CNPJ
+        )
+    )
+    await session.commit()
+    await session.refresh(payee, ["tax_ids"])
+    return payee
+
+
+@pytest.fixture
+async def invoice(session, business, test_user, client_payee):
+    return await make_invoice(session, business, test_user, client_payee)
+
+
+async def issue(session, workspace, invoice, environment=Environment.PRODUCTION, **answers):
+    return await service.issue(session, workspace, invoice.id, environment, **answers)
+
+
+async def resolve(session, document_id, **asked) -> FiscalDocument:
+    document = await service.resolve(session, document_id, **asked)
+    assert document is not None
+    return document
+
+
+async def load(session, invoice) -> Invoice:
+    loaded = await invoice_service.get_invoice(session, invoice.id, invoice.workspace_id)
+    assert loaded is not None
+    return loaded
+
+
+async def chosen(session, workspace) -> FiscalIssuerSettings:
+    row = await fiscal_document_service.settings_for(session, workspace.id, "fake-scripted")
+    assert row is not None
+    return row
+
+
+async def rows(session) -> list[FiscalDocument]:
+    result = await session.scalars(
+        select(FiscalDocument)
+        .order_by(FiscalDocument.created_at)
+        .execution_options(populate_existing=True)
+    )
+    return list(result)
+
+
+async def make_due(session, document) -> None:
+    document.next_check_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+    await session.commit()
+
+
+# --- Issuing --------------------------------------------------------------------------
+
+
+async def test_an_invoice_becomes_a_document_with_its_file(session, business, invoice, issuer):
+    document = await issue(session, business, invoice)
+    assert (document.status, document.series, document.number) == ("issued", "7", 1)
+    assert document.document_number == "1" and document.external_id and document.issued_at
+    assert document.next_check_at is None
+    [file] = (await session.scalars(select(InvoiceAttachment))).all()
+    assert (file.kind, file.source, file.invoice_id) == ("fiscal", "fake-scripted", invoice.id)
+
+
+async def test_the_issuer_gets_the_invoice_and_who_the_parties_are_now(
+    session, business, invoice, client_payee, issuer
+):
+    client_payee.name = "Acme Corrected"
+    await session.commit()
+    await issue(session, business, invoice, details={"a": "b"}, customer={"street": "Main"})
+    [sent] = issuer.sent
+    data = sent.document
+    assert data.issuer.tax_ids == {"cnpj": CNPJ}
+    assert data.counterparty.name == "Acme Corrected"
+    assert data.counterparty.tax_ids == {"cnpj": OTHER_CNPJ}
+    assert data.counterparty.details == {"street": "Main"}
+    assert data.details == {"a": "b"}
+    [item] = data.items
+    assert (item.quantity, item.unit_price, item.total) == (
+        Decimal("1.5"),
+        Decimal("100.00"),
+        Decimal("150.00"),
+    )
+    assert data.total == Decimal("150.00") and data.issue_date == date(2026, 12, 1)
+
+
+async def test_the_request_is_saved_before_it_goes_out(
+    session, business, invoice, issuer, monkeypatch
+):
+    seen = {}
+
+    async def look(account, request):
+        async with TestSessionLocal() as other:
+            [row] = await rows(other)
+            seen.update(status=row.status, number=row.number, locator=row.locator)
+            assert row.sent_at and row.next_check_at and row.payload["config"] == {"place": "here"}
+        raise UnknownOutcome("lost")
+
+    monkeypatch.setattr(issuer, "issue", look)
+    await issue(session, business, invoice)
+    assert seen == {"status": "pending", "number": 1, "locator": "here-7-1"}
+
+
+@pytest.mark.parametrize(
+    ("values", "code"),
+    [
+        ({"status": "draft"}, "draft_invoice"),
+        ({"status": "void"}, "void_invoice"),
+        ({"direction": "payable", "origin": "imported", "number": None}, "payable_invoice"),
+        ({"document_type": "credit_note"}, "not_an_invoice"),
+    ],
+    ids=["draft", "void", "payable", "credit note"],
+)
+async def test_some_invoices_never_issue(session, business, test_user, issuer, values, code):
+    made = await make_invoice(session, business, test_user, **values)
+    with pytest.raises(CannotIssue) as raised:
+        await issue(session, business, made)
+    assert raised.value.code == code
+    assert issuer.sent == [] and await rows(session) == []
+
+
+async def test_what_is_missing_takes_no_number(session, business, invoice, issuer):
+    with pytest.raises(service.MissingData):
+        await issue(session, business, invoice, details={"incomplete": True})
+    await session.rollback()
+    assert await rows(session) == []
+    assert (await session.scalars(select(FiscalNumberSeries))).all() == []
+
+
+async def test_a_bad_certificate_takes_no_number(session, business, invoice, issuer, monkeypatch):
+    def expired(sealed, tax_ids):
+        raise InvalidCredential("Expired", reason="expired")
+
+    monkeypatch.setattr(issuer, "check_credentials", expired)
+    with pytest.raises(InvalidCredential):
+        await issue(session, business, invoice)
+    await session.rollback()
+    assert issuer.sent == [] and await rows(session) == []
+
+
+async def test_a_real_document_never_comes_out_of_a_test_screen(
+    session, business, invoice, issuer
+):
+    with pytest.raises(CannotIssue) as raised:
+        await issue(session, business, invoice, Environment.TEST)
+    assert raised.value.code == "environment_changed"
+    assert issuer.sent == []
+
+
+async def test_nobody_chosen_to_issue(session, business, invoice):
+    settings = await chosen(session, business)
+    settings.is_active = False
+    await session.commit()
+    with pytest.raises(CannotIssue) as raised:
+        await issue(session, business, invoice)
+    assert raised.value.code == "not_set_up"
+
+
+# --- One document per invoice -----------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [(None, True), (UnknownOutcome("lost"), False), (Unavailable("down"), False)],
+    ids=["issued", "unknown", "waiting"],
+)
+async def test_asking_twice_sends_once(session, business, invoice, issuer, answer):
+    issuer.issue_script = [answer]
+    await issue(session, business, invoice)
+    with pytest.raises(CannotIssue) as raised:
+        await issue(session, business, invoice)
+    assert raised.value.code == "already_requested"
+    assert len(issuer.sent) == 1 and len(await rows(session)) == 1
+
+
+async def test_a_test_document_leaves_room_for_the_real_one(session, business, invoice, issuer):
+    settings = await chosen(session, business)
+    settings.environment = "test"
+    await session.commit()
+    await issue(session, business, invoice, Environment.TEST)
+    settings.environment = "production"
+    await session.commit()
+    issuer.documents.clear()  # the fake has one shelf for both environments
+    real = await issue(session, business, invoice)
+    assert (real.status, real.number, real.environment) == ("issued", 1, "production")
+
+
+# --- Refused ----------------------------------------------------------------------------
+
+
+async def test_a_refusal_is_corrected_with_the_same_number(session, business, invoice, issuer):
+    issuer.issue_script = [(NO, False)]
+    refused = await issue(session, business, invoice, details={"code": "old"})
+    assert refused.status == "refused" and refused.next_check_at is None
+    assert refused.refusals == [{"code": "E1", "message": "The city says no"}]
+
+    again = await issue(session, business, invoice, details={"code": "new"})
+    assert (again.id, again.number, again.status) == (refused.id, 1, "issued")
+    assert again.refusals == []
+    first, second = issuer.sent
+    assert first.request_id == second.request_id and first.number == second.number == 1
+    assert second.document.details == {"code": "new"}
+
+
+async def test_numbers_have_no_gap_and_no_repetition(
+    session, business, test_user, invoice, issuer
+):
+    other = await make_invoice(session, business, test_user)
+    third = await make_invoice(session, business, test_user)
+    issuer.issue_script = [(NO, False)]
+    await issue(session, business, invoice)
+    assert (await issue(session, business, other)).number == 2
+    assert (await issue(session, business, invoice)).number == 1
+    assert (await issue(session, business, third)).number == 3
+
+
+async def test_a_number_used_elsewhere_is_skipped(session, business, invoice, issuer):
+    issuer.issue_script = [(TAKEN, False), (TAKEN, False)]
+    document = await issue(session, business, invoice)
+    assert (document.status, document.number, document.locator) == ("issued", 3, "here-7-3")
+    assert len(await rows(session)) == 1
+
+
+async def test_it_stops_skipping_and_says_why(session, business, invoice, issuer):
+    issuer.issue_script = [(TAKEN, False)] * service.MAX_TAKEN_NUMBERS
+    document = await issue(session, business, invoice)
+    assert document.status == "refused" and document.refusals[0]["code"] == "E2"
+    again = await issue(session, business, invoice)
+    assert (again.status, again.number) == ("issued", service.MAX_TAKEN_NUMBERS + 1)
+
+
+async def test_a_certificate_the_issuer_turns_down_can_be_changed(
+    session, business, invoice, issuer
+):
+    issuer.issue_script = [(InvalidCredential("Not accepted"), False)]
+    document = await issue(session, business, invoice)
+    assert document.status == "refused"
+    assert document.refusals == [{"code": "invalid_credential", "message": "Not accepted"}]
+    assert (await issue(session, business, invoice)).status == "issued"
+
+
+# --- Lost answers -----------------------------------------------------------------------
+
+
+async def test_a_crash_after_saving_recovers_alone(
+    session, business, test_user, invoice, issuer
+):
+    """The process died in the middle: nobody caught anything."""
+    for number, made in ((1, False), (2, True)):
+        current = invoice if number == 1 else await make_invoice(session, business, test_user)
+        issuer.issue_script = [(KeyboardInterrupt(), made)]
+        with pytest.raises(KeyboardInterrupt):
+            await issue(session, business, current)
+        await session.rollback()
+        document = (await rows(session))[-1]
+        assert document.status == "pending" and document.number == number
+
+        # Too early: it may still be on its way.
+        assert await fiscal_document_tasks.resolve_due(TestSessionLocal) == 0
+        await make_due(session, document)
+        assert await fiscal_document_tasks.resolve_due(TestSessionLocal) == 1
+        document = (await rows(session))[-1]
+        assert (document.status, document.number) == ("issued", number)
+    assert len(issuer.documents) == 2
+    assert len((await session.scalars(select(InvoiceAttachment))).all()) == 2
+
+
+
+
+async def test_a_lost_answer_is_asked_about_and_not_sent_again(
+    session, business, invoice, issuer
+):
+    issuer.issue_script = [(UnknownOutcome("timeout"), True)]
+    document = await issue(session, business, invoice)
+    assert document.status == "unknown"
+    await make_due(session, document)
+    found = await resolve(session, document.id)
+    assert found.status == "issued" and found.external_id
+    assert len(issuer.sent) == 1
+    assert issuer.consulted[0].locator == "here-7-1"
+
+
+async def test_what_never_arrived_is_sent_again_as_it_was(
+    session, business, invoice, client_payee, issuer
+):
+    issuer.issue_script = [(UnknownOutcome("timeout"), False)]
+    document = await issue(session, business, invoice)
+    client_payee.name = "Renamed meanwhile"
+    settings = await chosen(session, business)
+    settings.config = {"place": "elsewhere"}
+    await make_due(session, document)
+    found = await resolve(session, document.id)
+    assert found.status == "issued" and found.number == 1
+    first, second = issuer.sent
+    assert first == second
+    assert {account.config["place"] for account in issuer.accounts} == {"here"}
+
+
+async def test_an_error_nobody_foresaw_counts_as_unknown(session, business, invoice, issuer):
+    issuer.issue_script = [(RuntimeError("bug"), True)]
+    document = await issue(session, business, invoice)
+    assert document.status == "unknown"
+    assert (await resolve(session, document.id, asked=True)).status == "issued"
+    assert len(issuer.sent) == 1
+
+
+async def test_out_of_reach_waits_and_is_sent_later(session, business, invoice, issuer):
+    issuer.issue_script = [(Unavailable("down"), False)]
+    document = await issue(session, business, invoice)
+    assert document.status == "pending" and document.sent_at is None
+    await make_due(session, document)
+    assert (await resolve(session, document.id)).status == "issued"
+
+
+async def test_after_a_day_it_goes_back_to_the_person(session, business, invoice, issuer):
+    issuer.issue_script = [(Unavailable("down"), False)]
+    document = await issue(session, business, invoice)
+    document.requested_at -= service.GIVE_UP + timedelta(minutes=1)
+    await make_due(session, document)
+    found = await resolve(session, document.id)
+    assert found.status == "refused" and found.refusals[0]["code"] == "unavailable"
+    assert len(issuer.sent) == 1
+    assert (await issue(session, business, invoice)).status == "issued"
+
+
+async def test_an_unknown_document_is_never_given_up_on(session, business, invoice, issuer):
+    issuer.issue_script = [(UnknownOutcome("lost"), True)]
+    document = await issue(session, business, invoice)
+    document.requested_at -= timedelta(days=30)
+    issuer.consult_script = [Unavailable("down"), InvalidCredential("expired")]
+    for _ in range(2):
+        await make_due(session, document)
+        document = await resolve(session, document.id)
+        assert document.status == "unknown"
+        assert document.next_check_at is not None
+        wait = service._utc(document.next_check_at) - datetime.now(timezone.utc)
+        assert timedelta(minutes=50) < wait <= timedelta(hours=1)
+
+
+async def test_nobody_touches_what_is_being_sent(session, business, invoice, issuer):
+    issuer.issue_script = [(KeyboardInterrupt(), True)]
+    with pytest.raises(KeyboardInterrupt):
+        await issue(session, business, invoice)
+    await session.rollback()
+    [document] = await rows(session)
+    assert (await resolve(session, document.id, asked=True)).status == "pending"
+    assert issuer.consulted == []
+
+
+async def test_a_resend_that_lost_the_race_sends_nothing(
+    session, business, invoice, issuer, monkeypatch
+):
+    """Two checks hear it never arrived. The one that comes second stops."""
+    issuer.issue_script = [(UnknownOutcome("lost"), False)]
+    document = await issue(session, business, invoice)
+    real = issuer.consult
+
+    async def meanwhile(account, reference):
+        monkeypatch.setattr(issuer, "consult", real)
+        async with TestSessionLocal() as other:
+            await service.resolve(other, document.id, asked=True)
+        return DocumentState(DocumentStatus.NOT_FOUND)
+
+    monkeypatch.setattr(issuer, "consult", meanwhile)
+    found = await resolve(session, document.id, asked=True)
+    assert found.status == "issued"
+    assert len(issuer.sent) == 2
+
+
+async def test_a_file_that_failed_comes_later(session, business, invoice, issuer):
+    issuer.files_script = [Unavailable("down")]
+    document = await issue(session, business, invoice)
+    assert document.status == "issued" and document.next_check_at is not None
+    assert (await session.scalars(select(InvoiceAttachment))).all() == []
+    await make_due(session, document)
+    found = await resolve(session, document.id)
+    assert found.next_check_at is None
+    assert len((await session.scalars(select(InvoiceAttachment))).all()) == 1
+
+
+async def test_an_issued_document_never_goes_back(session, business, invoice, issuer):
+    await issue(session, business, invoice)
+    [document] = await rows(session)
+    for state in (DocumentStatus.NOT_FOUND, DocumentStatus.PROCESSING, DocumentStatus.REFUSED):
+        issuer.consult_script = [DocumentState(state)]
+        found = await resolve(session, document.id, asked=True)
+        assert (found.status, found.next_check_at) == ("issued", None)
+    assert len(issuer.sent) == 1
+
+
+async def test_a_document_cancelled_elsewhere_is_noticed(session, business, invoice, issuer):
+    document = await issue(session, business, invoice)
+    ended = datetime(2026, 12, 5, tzinfo=timezone.utc)
+    issuer.consult_script = [DocumentState(DocumentStatus.CANCELLED, cancelled_at=ended)]
+    found = await resolve(session, document.id, asked=True)
+    assert found.status == "cancelled" and found.external_id
+    issuer.documents.clear()
+    assert (await issue(session, business, invoice)).number == 2
+
+
+async def test_one_that_breaks_stops_none_of_the_others(
+    session, business, test_user, invoice, issuer, monkeypatch
+):
+    other = await make_invoice(session, business, test_user)
+    issuer.issue_script = [(UnknownOutcome("lost"), True)] * 2
+    broken = await issue(session, business, invoice)
+    await make_due(session, broken)
+    await make_due(session, await issue(session, business, other))
+    real = service.resolve
+
+    async def breaks(session, document_id):
+        if document_id == broken.id:
+            raise RuntimeError("the database went away")
+        return await real(session, document_id)
+
+    monkeypatch.setattr(service, "resolve", breaks)
+    assert await fiscal_document_tasks.resolve_due(TestSessionLocal) == 2
+    assert [row.status for row in await rows(session)] == ["unknown", "issued"]
+
+
+async def test_a_queue_is_followed_to_its_end(session, business, invoice):
+    queued = QueuedIssuer()
+    registry.register_issuer(queued)
+    try:
+        await fiscal_document_service.save_settings(
+            session, business, queued, Environment.TEST, {"branch": "main"}
+        )
+        await fiscal_document_service.save_credentials(session, business, queued, {"access": "k"})
+        document = await issue(session, business, invoice, Environment.TEST)
+        assert document.status == "processing"
+        assert "access" not in str(document.payload)
+        for expected in ("processing", "issued"):
+            await make_due(session, document)
+            document = await resolve(session, document.id)
+            assert document.status == expected
+    finally:
+        registry.unregister_issuer(queued.spec.key)
+
+
+# --- The invoice around it ----------------------------------------------------------------
+
+
+@pytest.mark.parametrize("status", ["pending", "processing", "unknown", "issued"])
+async def test_an_invoice_with_a_real_document_is_not_voided(
+    session, business, invoice, issuer, status
+):
+    document = await issue(session, business, invoice)
+    document.status = status
+    await session.commit()
+    loaded = await load(session, invoice)
+    with pytest.raises(InvoiceError) as raised:
+        await invoice_service.void_invoice(session, loaded)
+    assert raised.value.code == "void_with_fiscal_document"
+
+
+@pytest.mark.parametrize(
+    ("status", "environment"),
+    [("refused", "production"), ("cancelled", "production"), ("issued", "test")],
+)
+async def test_a_document_that_does_not_count_lets_it_be_voided(
+    session, business, invoice, issuer, status, environment
+):
+    document = await issue(session, business, invoice)
+    document.status, document.environment = status, environment
+    await session.commit()
+    loaded = await load(session, invoice)
+    assert (await invoice_service.void_invoice(session, loaded)).status == "void"
+
+
+async def test_notes_change_and_amounts_do_not_once_issued(
+    client, auth_headers, business, invoice, issuer, session
+):
+    await issue(session, business, invoice)
+    url = f"/api/invoices/{invoice.id}"
+    kept = await client.patch(url, headers=auth_headers, json={"internal_notes": "sent"})
+    assert kept.status_code == 200
+    refused = await client.patch(url, headers=auth_headers, json={"issue_date": "2026-11-01"})
+    assert refused.status_code >= 400
+    assert (await client.delete(url, headers=auth_headers)).status_code >= 400
+    voided = await client.post(f"{url}/void", headers=auth_headers)
+    assert voided.json()["detail"]["code"] == "void_with_fiscal_document"
+
+
+# --- Preview ------------------------------------------------------------------------------
+
+
+async def test_the_preview_says_what_is_missing_and_saves_nothing(
+    client, auth_headers, invoice, issuer, session
+):
+    response = await client.post(
+        f"{URL}/preview",
+        headers=auth_headers,
+        json={"invoice_id": str(invoice.id), "details": {"incomplete": True}},
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["missing"] == [{"field": "details.incomplete", "message": "Fill it in"}]
+    assert (body["environment"], body["customer_name"], body["total"]) == (
+        "production",
+        "Acme",
+        "150.00",
+    )
+    assert issuer.sent == [] and await rows(session) == []
+
+
+async def test_what_was_filled_in_is_there_next_time(
+    session, business, test_user, client_payee, invoice, issuer
+):
+    issuer.issue_script = [(NO, False)]
+    await issue(session, business, invoice, details={"code": "1"}, customer={"street": "Main"})
+    loaded = await load(session, invoice)
+    same = (await service.preview(session, business, loaded)).document
+    assert (same.details, same.counterparty.details) == ({"code": "1"}, {"street": "Main"})
+
+    # Another invoice of the same client: who they are, not what was done.
+    other = await make_invoice(session, business, test_user, client_payee)
+    loaded = await load(session, other)
+    new = (await service.preview(session, business, loaded)).document
+    assert (new.details, new.counterparty.details) == ({}, {"street": "Main"})
+
+
+# --- The API ------------------------------------------------------------------------------
+
+
+def body_for(invoice, **values) -> dict:
+    return {"invoice_id": str(invoice.id), "environment": "production", **values}
+
+
+async def test_the_whole_way_through_the_api(client, auth_headers, invoice, issuer):
+    issuer.issue_script = [(UnknownOutcome("lost"), True)]
+    made = await client.post(URL, headers=auth_headers, json=body_for(invoice))
+    assert made.status_code == 201
+    document = made.json()
+    assert (document["status"], document["customer_name"]) == ("unknown", "Acme")
+    one = f"{URL}/{document['id']}"
+    assert (await client.get(one, headers=auth_headers)).json()["status"] == "unknown"
+    fresh = await client.post(f"{one}/refresh", headers=auth_headers)
+    assert fresh.json()["status"] == "issued"
+    listed = await client.get(URL, headers=auth_headers, params={"invoice_id": str(invoice.id)})
+    assert listed.json() == {"items": [fresh.json()], "total": 1}
+    nothing = await client.get(URL, headers=auth_headers, params={"invoice_id": str(uuid.uuid4())})
+    assert nothing.json() == {"items": [], "total": 0}
+
+
+async def test_the_api_names_what_is_missing(client, auth_headers, invoice, issuer):
+    response = await client.post(
+        URL, headers=auth_headers, json=body_for(invoice, details={"incomplete": True})
+    )
+    assert response.status_code == 422
+    detail = response.json()["detail"]
+    assert detail["code"] == "missing_data"
+    assert detail["fields"] == [{"field": "details.incomplete", "message": "Fill it in"}]
+
+
+async def test_the_api_says_it_was_already_asked_for(client, auth_headers, invoice, issuer):
+    await client.post(URL, headers=auth_headers, json=body_for(invoice))
+    again = await client.post(URL, headers=auth_headers, json=body_for(invoice))
+    assert (again.status_code, again.json()["detail"]["code"]) == (409, "already_requested")
+
+
+async def test_a_viewer_sees_and_does_not_issue(
+    client, auth_headers, viewer_auth_headers, invoice, issuer
+):
+    made = (await client.post(URL, headers=auth_headers, json=body_for(invoice))).json()
+    one = f"{URL}/{made['id']}"
+    assert (await client.get(URL, headers=viewer_auth_headers)).json()["total"] == 1
+    assert (await client.get(one, headers=viewer_auth_headers)).status_code == 200
+    for url, body in (
+        (URL, body_for(invoice)),
+        (f"{URL}/preview", {"invoice_id": str(invoice.id)}),
+        (f"{one}/refresh", None),
+    ):
+        response = await client.post(url, headers=viewer_auth_headers, json=body)
+        assert response.status_code == 403
+    assert len(issuer.sent) == 1
+
+
+async def test_another_workspace_knows_nothing_of_it(
+    client, auth_headers, session, business, test_user, invoice, issuer
+):
+    """A document and an invoice of a workspace the person isn't looking at."""
+    from app.models.workspace import Workspace, WorkspaceMember
+
+    other = Workspace(
+        name="Other", kind="business", tax_jurisdiction="XX", created_by_user_id=test_user.id
+    )
+    session.add(other)
+    await session.flush()
+    session.add(WorkspaceMember(workspace_id=other.id, user_id=test_user.id, role="owner"))
+    await session.commit()
+    document = await issue(session, business, invoice)
+    headers = {**auth_headers, "X-Workspace-Id": str(other.id)}
+    one = f"{URL}/{document.id}"
+    assert (await client.get(URL, headers=headers)).json() == {"items": [], "total": 0}
+    assert (await client.get(one, headers=headers)).status_code == 404
+    assert (await client.post(f"{one}/refresh", headers=headers)).status_code == 404
+    for url, body in (
+        (URL, body_for(invoice)),
+        (f"{URL}/preview", {"invoice_id": str(invoice.id)}),
+    ):
+        assert (await client.post(url, headers=headers, json=body)).status_code == 404
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("GET", URL),
+        ("POST", URL),
+        ("POST", f"{URL}/preview"),
+        ("GET", f"{URL}/{uuid.UUID(int=1)}"),
+        ("POST", f"{URL}/{uuid.UUID(int=1)}/refresh"),
+    ],
+    ids=["list", "issue", "preview", "read", "refresh"],
+)
+def test_no_access_token_reaches_them(method, path):
+    assert required_scope(method, path) is None
+
+
+# --- With the national NFS-e ----------------------------------------------------------------
+
+
+@pytest.fixture
+def simulator(monkeypatch):
+    with Simulator() as running:
+        made = NfseNacional({Environment.TEST: running.hosts}, running.trust)
+        monkeypatch.setattr(registry, "_load", lambda key: made)
+        yield running
+
+
+@pytest.fixture
+async def brazilian(session, business, simulator):
+    business.tax_jurisdiction = "BR"
+    settings = await chosen(session, business)
+    settings.issuer, settings.document_type = "nfse-nacional", "nfse"
+    settings.environment, settings.config = "test", dict(make_account().config)
+    await session.commit()
+    issuer = registry.get_issuer("nfse-nacional")
+    await fiscal_document_service.save_credentials(
+        session, business, issuer, {"certificate": make_pfx(), "password": PASSWORD}
+    )
+    assert (await session.scalars(select(FiscalCredential))).all()
+    return business
+
+
+async def test_a_note_from_an_invoice(session, brazilian, invoice, simulator):
+    document = await issue(session, brazilian, invoice, Environment.TEST, customer=ADDRESS)
+    assert (document.status, document.series) == ("issued", "900"), document.refusals
+    [file] = (await session.scalars(select(InvoiceAttachment))).all()
+    assert file.filename == f"{document.external_id}.xml"
+    assert list(simulator.notes) == [document.external_id]
+
+
+async def test_a_note_whose_answer_was_lost(session, brazilian, invoice, simulator):
+    simulator.fail("POST", "/nfse$", Fault(done=True, status=502, body=b"", content_type=""))
+    document = await issue(session, brazilian, invoice, Environment.TEST, customer=ADDRESS)
+    assert document.status == "unknown"
+    found = await resolve(session, document.id, asked=True)
+    assert found.status == "issued" and list(simulator.notes) == [found.external_id]
+
+
+async def test_a_number_another_program_used(
+    session, brazilian, test_user, client_payee, invoice, simulator
+):
+    """A backup restored, or the same company in two places: the series starts over."""
+    first = await issue(session, brazilian, invoice, Environment.TEST, customer=ADDRESS)
+    await session.delete(first)
+    await session.execute(delete(FiscalNumberSeries))
+    await session.commit()
+    other = await make_invoice(
+        session,
+        brazilian,
+        test_user,
+        client_payee,
+        subtotal=Decimal("90.00"),
+        total=Decimal("90.00"),
+    )
+    document = await issue(session, brazilian, other, Environment.TEST, customer=ADDRESS)
+    assert (document.status, document.number) == ("issued", 2), document.refusals
+    assert len(simulator.notes) == 2

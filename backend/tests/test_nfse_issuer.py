@@ -181,6 +181,7 @@ async def test_a_number_used_by_another_document_is_a_refusal(issuer, account, s
     with pytest.raises(Refused) as raised:
         await issuer.issue(account, make_request(discount="10"))
     assert raised.value.refusals[0].code == "E0014"
+    assert raised.value.number_taken
     assert len(simulator.notes) == 1
 
 

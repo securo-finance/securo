@@ -204,6 +204,9 @@ class NfseNacional(FiscalIssuer):
         environments=(Environment.TEST, Environment.PRODUCTION),
         config_fields=_fields(),
         can_cancel=True,
+        # Up to 49999 is for a company's own software (E0010), and series 1 is
+        # what the one it used before most likely had.
+        series="900",
     )
 
     def __init__(
@@ -251,7 +254,7 @@ class NfseNacional(FiscalIssuer):
                 # An attempt that did arrive, or a number someone else used.
                 state = await self._made_from(client, dps[0], account.environment)
                 if state is None:
-                    raise
+                    raise Refused(refused.refusals, number_taken=True) from None
                 return state
         try:
             note = _note(answer)

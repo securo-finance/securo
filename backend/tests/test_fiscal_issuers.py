@@ -188,8 +188,11 @@ def test_off_it_leaves_no_trace():
     assert _loaded("false") == {"routes": [], "modules": [], "jobs": [], "tasks": []}
 
 
-def test_on_the_routes_are_there():
-    assert URL in _loaded("true")["routes"]
+def test_on_the_routes_and_the_job_are_there():
+    loaded = _loaded("true")
+    assert URL in loaded["routes"]
+    task = "app.tasks.fiscal_document_tasks.resolve_fiscal_documents"
+    assert loaded["jobs"] == loaded["tasks"] == [task]
 
 
 def test_it_is_off_unless_someone_turns_it_on():
@@ -217,6 +220,8 @@ async def test_the_frontend_learns_the_switch(client, monkeypatch, enabled):
         "app/models/fiscal_document.py",
         "app/schemas/fiscal_document.py",
         "app/services/fiscal_document_service.py",
+        "app/services/fiscal_issue_service.py",
+        "app/tasks/fiscal_document_tasks.py",
     ],
 )
 def test_the_core_names_no_country_or_document(path):

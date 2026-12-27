@@ -31,6 +31,7 @@ FISCAL_DOCUMENT_STATUSES = ("pending", "processing", "unknown", "issued", "refus
 
 _ONE_ACTIVE = text("is_active")
 _STANDING = text("status NOT IN ('refused', 'cancelled')")
+_WAITING = text("next_check_at IS NOT NULL")
 
 
 def _now() -> datetime:
@@ -157,6 +158,13 @@ class FiscalDocument(Base):
             sqlite_where=_STANDING,
         ),
         Index("ix_fiscal_documents_workspace_created", "workspace_id", "created_at"),
+        # Read every minute by the job, and nearly always empty.
+        Index(
+            "ix_fiscal_documents_next_check",
+            "next_check_at",
+            postgresql_where=_WAITING,
+            sqlite_where=_WAITING,
+        ),
         CheckConstraint(
             "status IN ('pending', 'processing', 'unknown', 'issued', 'refused', 'cancelled')",
             name="ck_fiscal_documents_status",
@@ -200,6 +208,13 @@ class FiscalDocument(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=_now, onupdate=_now
     )
+    #: When a person last asked for it: a refused one is asked for again.
+    requested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    #: The last time it may have gone out. Null while it is certain it didn't.
     sent_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    #: When to ask the issuer about it. Null when nothing is left to find out.
+    next_check_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     issued_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     cancelled_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)

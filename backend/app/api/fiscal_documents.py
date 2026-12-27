@@ -4,23 +4,40 @@ Imported and mounted only with FISCAL_DOCUMENTS_ENABLED on (ADR 0004). Part of
 the invoices module, so a workspace without it gets a 404 here too. Closed to
 access tokens: no scope maps this prefix (ADR 0012).
 """
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+import uuid
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.datastructures import UploadFile
 
 from app.core.database import get_async_session
 from app.core.module_gate import require_module, require_module_write
 from app.core.workspace_context import WorkspaceContext
-from app.fiscal_documents.contract import Environment, FiscalIssuer, InvalidCredential
+from app.fiscal_documents.contract import (
+    Environment,
+    FiscalIssuer,
+    InvalidCredential,
+    MissingData,
+)
 from app.fiscal_documents.registry import issuers_for
+from app.models.fiscal_document import FiscalDocument
 from app.schemas.fiscal_document import (
     CredentialRead,
+    FiscalDocumentPage,
+    FiscalDocumentRead,
+    IssueDocumentRequest,
     IssuerRead,
     IssuerSetupRead,
     IssuerSetupWrite,
+    MissingFieldRead,
+    PreviewRead,
+    PreviewRequest,
+    RefusalRead,
 )
 from app.services import fiscal_document_service as service
+from app.services import fiscal_issue_service, invoice_service
 from app.services.fiscal_document_service import InvalidConfig
+from app.services.fiscal_issue_service import CannotIssue
 from app.services.module_service import ModuleId
 
 router = APIRouter(prefix="/api/fiscal-documents", tags=["fiscal-documents"])
@@ -43,6 +60,19 @@ def _bad_config(error: InvalidConfig) -> HTTPException:
     return HTTPException(
         status.HTTP_400_BAD_REQUEST,
         {"code": "invalid_config", "field": error.field, "message": str(error)},
+    )
+
+
+def _bad_credential(error: InvalidCredential) -> HTTPException:
+    return HTTPException(
+        status.HTTP_400_BAD_REQUEST,
+        {"code": error.code, "reason": error.reason, "field": error.field, "message": str(error)},
+    )
+
+
+def _cannot(error: CannotIssue) -> HTTPException:
+    return HTTPException(
+        status.HTTP_409_CONFLICT, {"code": error.code, "message": str(error)}
     )
 
 
@@ -148,10 +178,7 @@ async def save_credentials(
     except InvalidConfig as exc:
         raise _bad_config(exc) from None
     except InvalidCredential as exc:
-        raise HTTPException(
-            status.HTTP_400_BAD_REQUEST,
-            {"code": exc.code, "reason": exc.reason, "field": exc.field, "message": str(exc)},
-        ) from None
+        raise _bad_credential(exc) from None
     return await _setup(session, ctx, issuer)
 
 
@@ -162,3 +189,138 @@ async def remove_credentials(
     session: AsyncSession = Depends(get_async_session),
 ):
     await service.remove_credentials(session, ctx.workspace, _issuer(ctx, key))
+
+
+# --- Documents -----------------------------------------------------------------------
+
+
+def _read(document: FiscalDocument) -> FiscalDocumentRead:
+    asked = document.payload.get("document") or {}
+    return FiscalDocumentRead(
+        id=document.id,
+        invoice_id=document.invoice_id,
+        issuer=document.issuer,
+        document_type=document.document_type,
+        environment=Environment(document.environment),
+        status=document.status,
+        series=document.series,
+        number=document.number,
+        external_id=document.external_id,
+        document_number=document.document_number,
+        verification_url=document.verification_url,
+        refusals=[RefusalRead(**refusal) for refusal in document.refusals],
+        customer_name=(asked.get("counterparty") or {}).get("name"),
+        currency=asked.get("currency"),
+        total=asked.get("total"),
+        created_at=document.created_at,
+        requested_at=document.requested_at,
+        issued_at=document.issued_at,
+        cancelled_at=document.cancelled_at,
+    )
+
+
+async def _document(
+    session: AsyncSession, ctx: WorkspaceContext, document_id: uuid.UUID
+) -> FiscalDocument:
+    document = await fiscal_issue_service.get_document(session, ctx.workspace.id, document_id)
+    if document is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Fiscal document not found")
+    return document
+
+
+@router.get("", response_model=FiscalDocumentPage)
+async def list_documents(
+    invoice_id: uuid.UUID | None = None,
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    ctx: WorkspaceContext = Depends(read_ctx),
+    session: AsyncSession = Depends(get_async_session),
+):
+    rows, total = await fiscal_issue_service.list_documents(
+        session, ctx.workspace.id, invoice_id=invoice_id, limit=limit, offset=offset
+    )
+    return FiscalDocumentPage(items=[_read(row) for row in rows], total=total)
+
+
+@router.post("/preview", response_model=PreviewRead)
+async def preview_document(
+    body: PreviewRequest,
+    ctx: WorkspaceContext = Depends(write_ctx),
+    session: AsyncSession = Depends(get_async_session),
+):
+    """What would be issued and what is still missing. Saves and contacts nothing."""
+    invoice = await invoice_service.get_invoice(session, body.invoice_id, ctx.workspace.id)
+    if invoice is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Invoice not found")
+    try:
+        found = await fiscal_issue_service.preview(
+            session, ctx.workspace, invoice, body.details, body.customer
+        )
+    except CannotIssue as exc:
+        raise _cannot(exc) from None
+    except InvalidCredential as exc:
+        raise _bad_credential(exc) from None
+    return PreviewRead(
+        issuer=found.issuer,
+        environment=found.environment,
+        customer_name=found.document.counterparty.name,
+        currency=found.document.currency,
+        total=found.document.total,
+        details=dict(found.document.details),
+        customer=dict(found.document.counterparty.details),
+        missing=[MissingFieldRead.model_validate(item) for item in found.missing],
+    )
+
+
+@router.post("", response_model=FiscalDocumentRead, status_code=status.HTTP_201_CREATED)
+async def issue_document(
+    body: IssueDocumentRequest,
+    ctx: WorkspaceContext = Depends(write_ctx),
+    session: AsyncSession = Depends(get_async_session),
+):
+    """Issue an invoice's document, or send a refused one again.
+
+    A 201 means it was asked for, not that it was issued: `status` says which.
+    """
+    try:
+        document = await fiscal_issue_service.issue(
+            session, ctx.workspace, body.invoice_id, body.environment, body.details, body.customer
+        )
+    except LookupError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Invoice not found") from None
+    except CannotIssue as exc:
+        raise _cannot(exc) from None
+    except MissingData as exc:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            {
+                "code": exc.code,
+                "message": "Something is missing. Nothing was sent.",
+                "fields": [{"field": f.field, "message": f.message} for f in exc.fields],
+            },
+        ) from None
+    except InvalidCredential as exc:
+        raise _bad_credential(exc) from None
+    return _read(document)
+
+
+@router.get("/{document_id}", response_model=FiscalDocumentRead)
+async def read_document(
+    document_id: uuid.UUID,
+    ctx: WorkspaceContext = Depends(read_ctx),
+    session: AsyncSession = Depends(get_async_session),
+):
+    """What is saved. Contacts nothing."""
+    return _read(await _document(session, ctx, document_id))
+
+
+@router.post("/{document_id}/refresh", response_model=FiscalDocumentRead)
+async def refresh_document(
+    document_id: uuid.UUID,
+    ctx: WorkspaceContext = Depends(write_ctx),
+    session: AsyncSession = Depends(get_async_session),
+):
+    """Ask the issuer now, instead of waiting for the job that does it."""
+    document = await _document(session, ctx, document_id)
+    fresh = await fiscal_issue_service.resolve(session, document.id, asked=True)
+    return _read(fresh or document)

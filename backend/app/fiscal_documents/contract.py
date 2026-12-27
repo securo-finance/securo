@@ -71,6 +71,9 @@ class IssuerSpec:
     can_cancel: bool = False
     #: Whether `IssueRequest.replaces` is understood.
     can_replace: bool = False
+    #: The series Securo numbers its requests in. One that other software is
+    #: unlikely to use for the same company, where that can happen.
+    series: str = "1"
 
 
 @dataclass(frozen=True)
@@ -243,14 +246,19 @@ class MissingData(IssuerError):
 
 
 class Refused(IssuerError):
-    """The issuer looked at the request and said no. Nothing was changed."""
+    """The issuer looked at the request and said no. Nothing was changed.
+
+    `number_taken` when the only reason is that another document has its series
+    and number: Securo then sends it with the next one.
+    """
 
     code = "refused"
 
-    def __init__(self, refusals: tuple[Refusal, ...]):
+    def __init__(self, refusals: tuple[Refusal, ...], *, number_taken: bool = False):
         if not refusals:
             raise ValueError("Refused carries at least one reason")
         self.refusals = refusals
+        self.number_taken = number_taken
         super().__init__("; ".join(f"{item.code}: {item.message}" for item in refusals))
 
 

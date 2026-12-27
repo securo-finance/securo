@@ -111,7 +111,9 @@ def upgrade() -> None:
         sa.Column("payload", sa.JSON(), nullable=False),
         _moment("created_at"),
         _moment("updated_at"),
+        _moment("requested_at"),
         _moment("sent_at", nullable=True),
+        _moment("next_check_at", nullable=True),
         _moment("issued_at", nullable=True),
         _moment("cancelled_at", nullable=True),
         sa.UniqueConstraint(
@@ -133,6 +135,12 @@ def upgrade() -> None:
     op.create_index("ix_fiscal_documents_invoice_id", "fiscal_documents", ["invoice_id"])
     op.create_index(
         "ix_fiscal_documents_workspace_created", "fiscal_documents", ["workspace_id", "created_at"]
+    )
+    op.create_index(
+        "ix_fiscal_documents_next_check",
+        "fiscal_documents",
+        ["next_check_at"],
+        postgresql_where=sa.text("next_check_at IS NOT NULL"),
     )
     op.create_index(
         "uq_fiscal_documents_standing",

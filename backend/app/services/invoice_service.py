@@ -1100,6 +1100,23 @@ async def void_invoice(session: AsyncSession, invoice: Invoice) -> Invoice:
         raise InvoiceError(
             "void_with_allocations", "Unlink the payments before voiding this invoice"
         )
+    # The same row issuing locks, so neither happens behind the other's back.
+    await session.execute(select(Invoice.id).where(Invoice.id == invoice.id).with_for_update())
+    # A voided invoice would hide a document that still counts at the tax
+    # office. One with no legal value stops nothing.
+    if await session.scalar(
+        select(FiscalDocument.id)
+        .where(
+            FiscalDocument.invoice_id == invoice.id,
+            FiscalDocument.environment == "production",
+            FiscalDocument.status.not_in(("refused", "cancelled")),
+        )
+        .limit(1)
+    ):
+        raise InvoiceError(
+            "void_with_fiscal_document",
+            "Cancel this invoice's fiscal document before voiding it",
+        )
     invoice.status = "void"
     await session.flush()
     return invoice
