@@ -11,7 +11,9 @@ from importlib import import_module
 from app.fiscal_documents.contract import FiscalIssuer, IssuerSpec
 
 #: Issuer key to (module, class).
-_BUILT_IN: dict[str, tuple[str, str]] = {}
+_BUILT_IN: dict[str, tuple[str, str]] = {
+    "nfse-nacional": ("app.fiscal_documents.nfse_nacional.issuer", "NfseNacional"),
+}
 
 _REGISTERED: dict[str, FiscalIssuer] = {}
 

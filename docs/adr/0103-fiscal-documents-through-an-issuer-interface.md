@@ -17,7 +17,7 @@ In many countries an invoice also needs a fiscal document that a government syst
 - The files a document has are invoice attachments of the kind `fiscal`, with the issuer's key as their source. Nobody edits or deletes one, and an invoice that asked for a document is not deleted.
 - A backup carries settings, number series and documents. It never carries a sealed credential: after a restore the person sends it again.
 - Failures have one vocabulary: `MissingData` (which field), `Refused` (the issuer's code and words), `UnknownOutcome`, `Unavailable`, `InvalidCredential` and `NotSupported`.
-- An issuer never repeats a send. When it can't tell whether a request arrived it raises `UnknownOutcome`, and `consult` has to find the document from the request alone. `Unavailable` promises that nothing was issued.
+- An issuer never repeats a send. When it can't tell whether a request arrived it raises `UnknownOutcome`, and `consult` has to find the document from the request alone. What the issuer needs for that, it gives before the send (`locator`), and it is stored with the document: settings can change in between. `Unavailable` promises that nothing was issued.
 - `FISCAL_DOCUMENTS_ENABLED` turns the whole area on, off by default (ADR 0004). It belongs to the invoices module, not to one of its own: a document has no life outside its invoice.
 
 ## Consequences

@@ -184,6 +184,8 @@ class FiscalDocument(Base):
     request_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), default=uuid.uuid4)
     status: Mapped[str] = mapped_column(String(12), default="pending", server_default="pending")
 
+    #: `FiscalIssuer.locator`, saved before the request goes out.
+    locator: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     #: The document's key at the issuer, and the number on its face.
     external_id: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     document_number: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)

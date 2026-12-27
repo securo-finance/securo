@@ -41,8 +41,13 @@ class IssuerContract:
         return IssueRequest(request_id="req-1", series="1", number=1, document=document)
 
     @pytest.fixture
-    def reference(self, request_) -> DocumentReference:
-        return DocumentReference(request_.request_id, request_.series, request_.number)
+    def reference(self, issuer, account, request_) -> DocumentReference:
+        return DocumentReference(
+            request_.request_id,
+            request_.series,
+            request_.number,
+            locator=issuer.locator(account, request_),
+        )
 
     def test_the_registry_finds_it_by_key_and_by_what_it_issues(self, issuer):
         spec = issuer.spec

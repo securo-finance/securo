@@ -27,4 +27,4 @@ The first issuer (ADR 0103) is for the NFS-e, the Brazilian service invoice, in 
 
 ## Enforced by
 
-`tests/test_fiscal_issuers.py` checks that with the switch off nothing that could make the call is loaded. The rest is review, as in ADR 0016, until the client exists.
+`tests/test_fiscal_issuers.py` checks that with the switch off nothing that could make the call is loaded. `tests/test_nfse_issuer.py` checks that the hosts are the government's, that a redirect isn't followed, that nothing is sent while data is missing or to a server the public authorities don't vouch for, and that the key is never in a readable file. It runs against `tests/nfse_simulator.py`, a copy of both services on the machine that runs the tests, which the image leaves out. When a call happens is review, as in ADR 0016.

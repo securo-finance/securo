@@ -103,6 +103,7 @@ def upgrade() -> None:
         sa.Column("number", sa.Integer(), nullable=False),
         sa.Column("request_id", postgresql.UUID(as_uuid=True), nullable=False),
         sa.Column("status", sa.String(12), nullable=False, server_default="pending"),
+        sa.Column("locator", sa.String(255), nullable=True),
         sa.Column("external_id", sa.String(255), nullable=True),
         sa.Column("document_number", sa.String(120), nullable=True),
         sa.Column("verification_url", sa.String(500), nullable=True),

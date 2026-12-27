@@ -155,6 +155,8 @@ class DocumentReference:
     number: int
     #: Missing when the answer that would have carried it was lost.
     external_id: str | None = None
+    #: What `FiscalIssuer.locator` gave for the request.
+    locator: str | None = None
 
 
 class DocumentStatus(StrEnum):
@@ -308,6 +310,16 @@ class FiscalIssuer(ABC):
         none yet. Raises `InvalidCredential`. Offline, as `validate` is.
         """
         return {}
+
+    def locator(self, account: Account, request: IssueRequest) -> str | None:
+        """What the issuer's system will know this request by, if it isn't in it.
+
+        Offline. Securo saves it before `issue` and gives it back in every
+        `DocumentReference`, so a document is still found after the workspace
+        changes its settings or its certificate. Raises as `issue` does when
+        there isn't enough to tell.
+        """
+        return None
 
     @abstractmethod
     async def issue(self, account: Account, request: IssueRequest) -> DocumentState:

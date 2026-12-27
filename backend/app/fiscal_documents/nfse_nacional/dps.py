@@ -37,10 +37,10 @@ NAMESPACE = "http://www.sped.fazenda.gov.br/nfse"
 VERSION = "1.02"
 
 #: Brazil has had no daylight saving since 2019. The layout takes whole hours.
-_BRASILIA = timezone(timedelta(hours=-3))
+BRASILIA = timezone(timedelta(hours=-3))
 _CENTS = Decimal("0.01")
 _TOO_MUCH = 10**15
-_MESSAGES = "fiscalDocuments.nfse.missing."
+MESSAGES = "fiscalDocuments.nfse.missing."
 
 _EMAIL = re.compile(r"[!-?A-~]+@[!-?A-~]+\.[!-?A-~]+")
 #: Characters XML has no way to carry.
@@ -98,7 +98,7 @@ def dps_id(municipality: str, cnpj: str, series: str, number: int) -> str:
     return f"DPS{municipality}2{cnpj}{series.zfill(5)}{number:015d}"
 
 
-def _add(parent: etree._Element, name: str, text: str | None = None) -> etree._Element:
+def add(parent: etree._Element, name: str, text: str | None = None) -> etree._Element:
     child = etree.SubElement(parent, f"{{{NAMESPACE}}}{name}")
     child.text = text
     return child
@@ -141,7 +141,7 @@ class _Draft:
         self.document = request.document
         self.config = account.config
         self.details = request.document.details
-        self.now = now.astimezone(_BRASILIA)
+        self.now = now.astimezone(BRASILIA)
         self.missing: dict[str, MissingField] = {}
 
         # What more than one group depends on.
@@ -159,7 +159,7 @@ class _Draft:
     # --- reading ---------------------------------------------------------------
 
     def _miss(self, field: str, message: str) -> None:
-        self.missing.setdefault(field, MissingField(field, _MESSAGES + message))
+        self.missing.setdefault(field, MissingField(field, MESSAGES + message))
 
     def _choice(self, field: str, value: str) -> str | None:
         if value in _REGIMES:
@@ -268,36 +268,36 @@ class _Draft:
         cnpj = self._own_cnpj()
         nsmap: Any = {None: NAMESPACE}
         root = etree.Element(f"{{{NAMESPACE}}}DPS", nsmap=nsmap, versao=VERSION)
-        info = _add(root, "infDPS")
+        info = add(root, "infDPS")
         info.set("Id", dps_id(self.city, cnpj, request.series, request.number))
-        _add(info, "tpAmb", "1" if self.account.environment is Environment.PRODUCTION else "2")
-        _add(info, "dhEmi", self.now.isoformat(timespec="seconds"))
-        _add(info, "verAplic", "Securo")
-        _add(info, "serie", request.series)
-        _add(info, "nDPS", str(request.number))
+        add(info, "tpAmb", "1" if self.account.environment is Environment.PRODUCTION else "2")
+        add(info, "dhEmi", self.now.isoformat(timespec="seconds"))
+        add(info, "verAplic", "Securo")
+        add(info, "serie", request.series)
+        add(info, "nDPS", str(request.number))
         if self.competence > self.now.date():  # E0015
             self._miss("competence_date", "futureDate")
-        _add(info, "dCompet", self.competence.isoformat())
-        _add(info, "tpEmit", "1")
-        _add(info, "finNFSe", "0")
-        _add(info, "cLocEmi", self.city)
+        add(info, "dCompet", self.competence.isoformat())
+        add(info, "tpEmit", "1")
+        add(info, "finNFSe", "0")
+        add(info, "cLocEmi", self.city)
         self._provider(info, cnpj)
         self._customer(info, cnpj)
-        _add(info, "indDest", "0")
+        add(info, "indDest", "0")
         self._service(info)
         price, discount = self._amounts()
-        values = _add(info, "valores")
-        _add(_add(values, "vServPrest"), "vServ", str(price))
+        values = add(info, "valores")
+        add(add(values, "vServPrest"), "vServ", str(price))
         if discount:
-            _add(_add(values, "vDescCondIncond"), "vDescIncond", str(discount))
-        self._taxes(_add(values, "trib"))
+            add(add(values, "vDescCondIncond"), "vDescIncond", str(discount))
+        self._taxes(add(values, "trib"))
         if self.tax_class:
-            group = _add(info, "IBSCBS")
+            group = add(info, "IBSCBS")
             if self.operation:
-                _add(group, "cIndOp", self.operation)
-            tax = _add(_add(group, "valores"), "trib")
-            _add(tax, "CST", self.tax_class[:3])  # E0959
-            _add(tax, "cClassTrib", self.tax_class)
+                add(group, "cIndOp", self.operation)
+            tax = add(add(group, "valores"), "trib")
+            add(tax, "CST", self.tax_class[:3])  # E0959
+            add(tax, "cClassTrib", self.tax_class)
         return root
 
     def _own_cnpj(self) -> str:
@@ -310,35 +310,35 @@ class _Draft:
         # Its name and address come from the government's registry: sending
         # them is refused (E0121, E0128).
         issuer = self.document.issuer
-        provider = _add(info, "prest")
-        _add(provider, "CNPJ", cnpj)
+        provider = add(info, "prest")
+        add(provider, "CNPJ", cnpj)
         # Only for a company in the city's registry of taxpayers (E0116, E0120).
         if self.config.get("send_municipal_registration") is True:
             registration = normalise_upper_alnum(issuer.tax_ids.get("im") or "")
             if not 1 <= len(registration) <= 15:
                 self._miss("issuer.tax_ids", "ownRegistration")
-            _add(provider, "IM", registration)
+            add(provider, "IM", registration)
         self._contact(provider, issuer)
-        regime = _add(provider, "regTrib")
-        _add(regime, "opSimpNac", _REGIMES.get(self.regime or "", ""))
+        regime = add(provider, "regTrib")
+        add(regime, "opSimpNac", _REGIMES.get(self.regime or "", ""))
         if self.regime == "simples":  # E0162, E0166
             if self.simples_regime not in ("1", "2", "3"):
                 self._miss("config.simples_regime", "simplesRegime")
-            _add(regime, "regApTribSN", self.simples_regime)
-        _add(regime, "regEspTrib", self.special_regime)
+            add(regime, "regApTribSN", self.simples_regime)
+        add(regime, "regEspTrib", self.special_regime)
 
     def _contact(self, parent: etree._Element, party: Party) -> None:
         """Optional in the layout, so one it would refuse is left out."""
         phone = _digits(party.details.get("phone"))
         if 6 <= len(phone) <= 20:
-            _add(parent, "fone", phone)
+            add(parent, "fone", phone)
         email = _written(party.email)
         if len(email) <= 80 and _EMAIL.fullmatch(email):  # E0247
-            _add(parent, "email", email)
+            add(parent, "email", email)
 
     def _customer(self, info: etree._Element, own_cnpj: str) -> None:
         party = self.document.counterparty
-        customer = _add(info, "toma")
+        customer = add(info, "toma")
         if self.customer_country != "BR":
             self._foreign_id(customer, party)
             needs_address = True
@@ -346,12 +346,12 @@ class _Draft:
             needs_address = self._brazilian_id(customer, party, own_cnpj)
         # E0233
         name = self._text("counterparty.name", party.legal_name or party.name, 300, "customerName")
-        _add(customer, "xNome", name)
+        add(customer, "xNome", name)
         details = party.details
         parts = ("street", "district", "municipality", "postal_code")
         complete = all(_written(details.get(part)) for part in parts)
         if needs_address or complete:
-            self._address(_add(customer, "end"), details)
+            self._address(add(customer, "end"), details)
         self._contact(customer, party)
 
     def _brazilian_id(self, customer: etree._Element, party: Party, own_cnpj: str) -> bool:
@@ -363,11 +363,11 @@ class _Draft:
                 self._miss("counterparty.tax_ids", "customerTaxId")
             elif cnpj == own_cnpj:  # E0202
                 self._miss("counterparty.tax_ids", "customerIsYou")
-            _add(customer, "CNPJ", cnpj)
+            add(customer, "CNPJ", cnpj)
             return True  # E0235
         if not cpf or validate_br_cpf(cpf) is not None:  # E0206
             self._miss("counterparty.tax_ids", "customerTaxId")
-        _add(customer, "CPF", cpf)
+        add(customer, "CPF", cpf)
         # E0237, E0241 and E0239, E0243
         return self.withheld or self.operation in _AT_THE_CUSTOMERS
 
@@ -377,12 +377,12 @@ class _Draft:
         reason = _written(party.details.get("no_tax_id_reason"))
         if number:
             field = "counterparty.tax_ids"
-            _add(customer, "NIF", self._text(field, number, 40, "foreignTaxId"))
+            add(customer, "NIF", self._text(field, number, 40, "foreignTaxId"))
             return
         # 1, the country exempts this customer; 2, it has no such number (E0226).
         if reason not in ("1", "2"):
             self._miss("counterparty.tax_ids", "foreignTaxId")
-        _add(customer, "cNaoNIF", reason)
+        add(customer, "cNaoNIF", reason)
 
     def _address(self, address: etree._Element, details: Mapping[str, Any]) -> None:
         at = "counterparty.details."
@@ -394,53 +394,53 @@ class _Draft:
         # goes as a dash.
         gap = None
         if self.customer_country == "BR":
-            national = _add(address, "endNac")
-            _add(national, "cMun", self._city(at + "municipality", details))
+            national = add(address, "endNac")
+            add(national, "cMun", self._city(at + "municipality", details))
             postal_code = _digits(details.get("postal_code"))
             if len(postal_code) != 8:
                 self._miss(at + "postal_code", "postalCode")
-            _add(national, "CEP", postal_code)
+            add(national, "CEP", postal_code)
         else:
             gap = "-"
-            foreign = _add(address, "endExt")
-            _add(foreign, "cPais", self.customer_country)
-            _add(foreign, "cEndPost", part("postal_code", 11, "postalCode", gap))
-            _add(foreign, "xCidade", part("city", 60, "city"))
-            _add(foreign, "xEstProvReg", part("region", 60, "region", gap))
-        _add(address, "xLgr", part("street", 255, "street"))
-        _add(address, "nro", part("number", 60, "number", "S/N"))
+            foreign = add(address, "endExt")
+            add(foreign, "cPais", self.customer_country)
+            add(foreign, "cEndPost", part("postal_code", 11, "postalCode", gap))
+            add(foreign, "xCidade", part("city", 60, "city"))
+            add(foreign, "xEstProvReg", part("region", 60, "region", gap))
+        add(address, "xLgr", part("street", 255, "street"))
+        add(address, "nro", part("number", 60, "number", "S/N"))
         complement = part("complement", 156, "complement", "")
         if complement:
-            _add(address, "xCpl", complement)
-        _add(address, "xBairro", part("district", 60, "district", gap))
+            add(address, "xCpl", complement)
+        add(address, "xBairro", part("district", 60, "district", gap))
 
     def _service(self, info: etree._Element) -> None:
-        service = _add(info, "serv")
-        place = _add(service, "locPrest")
+        service = add(info, "serv")
+        place = add(service, "locPrest")
         if self.service_country:
-            _add(place, "cPaisPrestacao", self.service_country)
+            add(place, "cPaisPrestacao", self.service_country)
         else:
             here = _written(self.details.get("service_municipality")) or self.city
             if here != self.city and not re.fullmatch(r"[0-9]{7}", here):
                 self._miss("details.service_municipality", "municipality")
-            _add(place, "cLocPrestacao", here)
-        codes = _add(service, "cServ")
+            add(place, "cLocPrestacao", here)
+        codes = add(service, "cServ")
         national = self._code("service_code", 6, "serviceCode")
         if national and national.startswith(_UNSUPPORTED_SERVICES):
             self._miss(self._source("service_code"), "serviceNotSupported")
-        _add(codes, "cTribNac", national)
+        add(codes, "cTribNac", national)
         municipal = self._code("municipal_service_code", 3, "municipalServiceCode", False)
         if municipal:
-            _add(codes, "cTribMun", municipal)
+            add(codes, "cTribMun", municipal)
         # E0316, E0318, E0322
         needs_nbs = self.tax_class is not None or self.treatment == _EXPORT
         required = needs_nbs or self.competence >= _CONSUMPTION_TAX_REQUIRED
         nbs = self._code("nbs", 9, "nbs", required)
         if nbs:
-            _add(codes, "cNBS", nbs)
-        _add(codes, "xDescServ", self._description())
+            add(codes, "cNBS", nbs)
+        add(codes, "xDescServ", self._description())
         if self.is_abroad or self.treatment == _EXPORT:  # E0330
-            self._foreign_trade(_add(service, "comExt"))
+            self._foreign_trade(add(service, "comExt"))
 
     def _source(self, key: str) -> str:
         """Where the code in use was written."""
@@ -464,22 +464,22 @@ class _Draft:
             mode = "1"
         if mode not in ("1", "2", "3", "4", "5"):
             self._miss("details.service_mode", "serviceMode")
-        _add(trade, "mdPrestacao", mode)
+        add(trade, "mdPrestacao", mode)
         relationship = _written(self.details.get("relationship")) or "0"
         if relationship not in ("0", "1", "2", "3", "4", "5", "6"):
             self._miss("details.relationship", "relationship")
-        _add(trade, "vincPrest", relationship)
+        add(trade, "vincPrest", relationship)
         currency = CURRENCY_CODES.get(self.document.currency.upper())
         if currency is None:
             self._miss("currency", "currency")
-        _add(trade, "tpMoeda", currency)
-        _add(trade, "vFatura", str(self.document.total.quantize(_CENTS)))
+        add(trade, "tpMoeda", currency)
+        add(trade, "vFatura", str(self.document.total.quantize(_CENTS)))
         # No support program, no goods crossing the border, nothing to report
         # to the trade ministry.
-        _add(trade, "mecAFComexP", "01")
-        _add(trade, "mecAFComexT", "01")
-        _add(trade, "movTempBens", "1")
-        _add(trade, "mdic", "0")
+        add(trade, "mecAFComexP", "01")
+        add(trade, "mecAFComexT", "01")
+        add(trade, "movTempBens", "1")
+        add(trade, "mdic", "0")
 
     def _amounts(self) -> tuple[Decimal, Decimal]:
         """Price and discount in reais, to the cent, half to even."""
@@ -505,28 +505,28 @@ class _Draft:
         return price, discount
 
     def _taxes(self, taxes: etree._Element) -> None:
-        city = _add(taxes, "tribMun")
-        _add(city, "tribISSQN", self.treatment)
+        city = add(taxes, "tribMun")
+        add(city, "tribISSQN", self.treatment)
         if self.treatment == _EXPORT and not self.service_country:  # E0590, E0591
             result = _written(self.details.get("result_country")).upper() or self.customer_country
             if not _COUNTRY.fullmatch(result) or result == "BR":
                 self._miss("details.result_country", "resultCountry")
-            _add(city, "cPaisResult", result)
+            add(city, "cPaisResult", result)
         rate = self._withholding()
-        _add(city, "tpRetISSQN", "2" if self.withheld else "1")
+        add(city, "tpRetISSQN", "2" if self.withheld else "1")
         if rate:
-            _add(city, "pAliq", rate)
+            add(city, "pAliq", rate)
 
-        total = _add(taxes, "totTrib")
+        total = add(taxes, "totTrib")
         if self.regime == "mei":  # E0710
-            _add(total, "indTotTrib", "0")
+            add(total, "indTotTrib", "0")
         elif self.regime == "simples":  # E0712
-            _add(total, "pTotTribSN", self._percentage("config.simples_rate", "taxShare", "99.99"))
+            add(total, "pTotTribSN", self._percentage("config.simples_rate", "taxShare", "99.99"))
         elif self.regime == "normal":  # E0713
-            shares = _add(total, "pTotTrib")
+            shares = add(total, "pTotTrib")
             for name, key in (("Fed", "federal"), ("Est", "state"), ("Mun", "municipal")):
                 share = self._percentage(f"config.{key}_tax_share", "taxShare")
-                _add(shares, f"pTotTrib{name}", share)
+                add(shares, f"pTotTrib{name}", share)
 
     def _withholding(self) -> str | None:
         """Checks what is withheld and gives the rate to send, if any."""
