@@ -61,7 +61,6 @@ import { useAuth } from '@/contexts/auth-context'
 import { useCollectionFilter } from '@/contexts/collection-filter-context'
 import { useHasModule, useWorkspace } from '@/contexts/workspace-context'
 import { formatAmountInput, formatCurrency, parseAmountInput } from '@/lib/format'
-import { previewPastLoanPayments } from '@/lib/loan-payments-preview'
 import { AmountField } from '@/components/amount-field'
 import { amountText, readAmount, relocaleDraft, unreadableAmount } from '@/lib/amount-bounds'
 import { billNotice } from '@/lib/card-bill-status'
@@ -1290,6 +1289,7 @@ export function AccountDialog({
     create_past_payments_account?: boolean
     past_payments_account_name?: string | null
     past_payments_category_id?: string | null
+    skip_existing_past_payments?: boolean
   }) => void
   loading: boolean
 }) {
@@ -1336,6 +1336,7 @@ export function AccountDialog({
   const [pastPaymentsAccountName, setPastPaymentsAccountName] = useState('')
   const [pastPaymentsCategoryId, setPastPaymentsCategoryId] = useState('')
   const [pastPaymentsCategoryPicked, setPastPaymentsCategoryPicked] = useState(false)
+  const [skipExistingPastPayments, setSkipExistingPastPayments] = useState(true)
   const [readjustmentError, setReadjustmentError] = useState<ReadjustmentProblem | null>(null)
   // Amounts that did not read before a format change and would read after
   // it, by field: each stays refused until edited (see relocaleDraft).
@@ -1379,6 +1380,7 @@ export function AccountDialog({
     setPastPaymentsAccountName('')
     setPastPaymentsCategoryId('')
     setPastPaymentsCategoryPicked(false)
+    setSkipExistingPastPayments(true)
   } else if (formSource.locale !== locale) {
     // The number format can land after the dialog opened: write every amount
     // again in it, keeping the number it meant, or "5.25" written under the
@@ -1476,8 +1478,10 @@ export function AccountDialog({
       : null
   const selectedPayingAccountValid = selectedPayingAccount !== null
   const recordsPastPaymentExpenses = createPastPaymentsAccount || selectedPayingAccountValid
-  const pastPaymentsPreview = (() => {
-    if (!canGeneratePastPayments || !generatePastPayments || typedBalance == null) return null
+  const pastPaymentsPreviewInput = (() => {
+    if (!open || !canGeneratePastPayments || !generatePastPayments || typedBalance == null || typedBalance <= 0) {
+      return null
+    }
     if (readjustmentProblem(loanTerms, locale, staleReadjustment)) return null
     const payload = loanTermsPayload(loanTerms, locale)
     if (
@@ -1490,25 +1494,25 @@ export function AccountDialog({
     ) {
       return null
     }
-    return previewPastLoanPayments({
-      startingBalance: typedBalance,
-      balanceDate: effectiveBalanceDate,
-      today,
-      originalAmount: payload.loan_original_amount,
-      interestRate: payload.loan_interest_rate,
-      ratePeriod: payload.loan_rate_period,
-      termMonths: payload.loan_term_months,
-      firstPaymentDate: payload.loan_first_payment_date,
-      amortization: payload.loan_amortization,
-      readjustments: payload.loan_readjustments ?? undefined,
-      payerMode: createPastPaymentsAccount
-        ? 'create'
-        : selectedPayingAccountValid
-          ? 'existing'
-          : 'none',
-      payerBalanceDate: selectedPayingAccount?.balance_date ?? null,
-    })
+    return {
+      balance: typedBalance,
+      balance_date: effectiveBalanceDate,
+      loan_original_amount: payload.loan_original_amount,
+      loan_interest_rate: payload.loan_interest_rate,
+      loan_rate_period: payload.loan_rate_period,
+      loan_term_months: payload.loan_term_months,
+      loan_first_payment_date: payload.loan_first_payment_date,
+      loan_amortization: payload.loan_amortization,
+      loan_readjustments: payload.loan_readjustments ?? null,
+      past_payments_account_id: selectedPayingAccountValid ? pastPaymentsAccountMode : null,
+      create_past_payments_account: createPastPaymentsAccount,
+    }
   })()
+  const { data: pastPaymentsPreview } = useQuery({
+    queryKey: ['loan-past-payments-preview', pastPaymentsPreviewInput],
+    queryFn: () => accounts.previewLoanPastPayments(pastPaymentsPreviewInput!),
+    enabled: pastPaymentsPreviewInput !== null,
+  })
   const expenseCategories = (categoryList ?? []).filter((cat) => !cat.is_ignored)
   const defaultHousingCategory =
     expenseCategories
@@ -1592,6 +1596,9 @@ export function AccountDialog({
                   ...(selectedPayingAccountValid && {
                     past_payments_account_id: pastPaymentsAccountMode,
                     ...pastPaymentsCategoryPayload,
+                    ...(pastPaymentsPreview && pastPaymentsPreview.matched_count > 0 && {
+                      skip_existing_past_payments: skipExistingPastPayments,
+                    }),
                   }),
                 }),
               }),
@@ -1749,7 +1756,10 @@ export function AccountDialog({
                                 ? pastPaymentsAccountMode
                                 : '__none__'
                           }
-                          onValueChange={setPastPaymentsAccountMode}
+                          onValueChange={(value) => {
+                            setPastPaymentsAccountMode(value)
+                            setSkipExistingPastPayments(true)
+                          }}
                         >
                           <SelectTrigger id={`${formId}-past-payments-account`} className="w-full">
                             <SelectValue />
@@ -1809,67 +1819,153 @@ export function AccountDialog({
                           />
                         </div>
                       )}
-                      {pastPaymentsPreview && (
-                        <div
-                          role="status"
-                          data-testid="past-payments-preview"
-                          className={
-                            pastPaymentsPreview.totalCount === 0
-                              ? 'rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-300 space-y-1'
-                              : 'rounded-md border border-border bg-muted/50 px-3 py-2 text-xs text-foreground space-y-1'
-                          }
-                        >
-                          {pastPaymentsPreview.totalCount === 0 ? (
-                            <p>
-                              {pastPaymentsPreview.stopReason === 'payment_below_interest'
-                                ? t('accounts.loanPastPaymentsPreviewZeroBelowInterest')
-                                : t('accounts.loanPastPaymentsPreviewZeroNoDates')}
-                            </p>
-                          ) : (
-                            <>
-                              <p className="tabular-nums">
-                                {pastPaymentsPreview.expenseCount > 0 && pastPaymentsPreview.principalOnlyCount > 0
-                                  ? t('accounts.loanPastPaymentsPreviewMixed', {
-                                      expenseCount: pastPaymentsPreview.expenseCount,
-                                      expenseTotal: formatCurrency(
-                                        pastPaymentsPreview.expenseTotal,
-                                        effectiveCurrency,
-                                        locale,
-                                      ),
-                                      principalCount: pastPaymentsPreview.principalOnlyCount,
-                                      principalTotal: formatCurrency(
-                                        pastPaymentsPreview.principalOnlyTotal,
-                                        effectiveCurrency,
-                                        locale,
-                                      ),
-                                    })
-                                  : pastPaymentsPreview.expenseCount > 0
-                                    ? t('accounts.loanPastPaymentsPreviewExpenses', {
-                                        count: pastPaymentsPreview.expenseCount,
+                      {pastPaymentsPreview && (() => {
+                        const matchedCount = pastPaymentsPreview.matched_count
+                        const hasMatches = matchedCount > 0
+                        const skipMatched = hasMatches && skipExistingPastPayments
+                        const newExpenseCount = skipMatched
+                          ? Math.max(0, pastPaymentsPreview.expense_count - matchedCount)
+                          : pastPaymentsPreview.expense_count
+                        const newExpenseTotal = skipMatched
+                          ? Math.max(0, Math.round((pastPaymentsPreview.expense_total - pastPaymentsPreview.matched_total) * 100) / 100)
+                          : pastPaymentsPreview.expense_total
+                        return (
+                          <div
+                            role="status"
+                            data-testid="past-payments-preview"
+                            className={
+                              pastPaymentsPreview.total_count === 0 || hasMatches
+                                ? 'rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200 space-y-2'
+                                : 'rounded-md border border-border bg-muted/50 px-3 py-2 text-xs text-foreground space-y-1'
+                            }
+                          >
+                            {pastPaymentsPreview.total_count === 0 ? (
+                              <p>
+                                {pastPaymentsPreview.stop_reason === 'payment_below_interest'
+                                  ? t('accounts.loanPastPaymentsPreviewZeroBelowInterest')
+                                  : t('accounts.loanPastPaymentsPreviewZeroNoDates')}
+                              </p>
+                            ) : (
+                              <>
+                                {hasMatches && (
+                                  <div className="space-y-2" data-testid="past-payments-matches">
+                                    <p className="font-medium tabular-nums">
+                                      {t('accounts.loanPastPaymentsMatchedTitle', {
+                                        count: matchedCount,
                                         total: formatCurrency(
-                                          pastPaymentsPreview.expenseTotal,
-                                          effectiveCurrency,
-                                          locale,
-                                        ),
-                                      })
-                                    : t('accounts.loanPastPaymentsPreviewPrincipal', {
-                                        count: pastPaymentsPreview.principalOnlyCount,
-                                        total: formatCurrency(
-                                          pastPaymentsPreview.principalOnlyTotal,
+                                          pastPaymentsPreview.matched_total,
                                           effectiveCurrency,
                                           locale,
                                         ),
                                       })}
-                              </p>
-                              {pastPaymentsPreview.stopReason === 'payment_below_interest' && (
-                                <p className="text-amber-800 dark:text-amber-300">
-                                  {t('accounts.loanPastPaymentsPreviewStoppedBelowInterest')}
+                                    </p>
+                                    <ul className="max-h-28 space-y-1 overflow-y-auto rounded border border-amber-500/20 bg-background/60 px-2 py-1.5 text-[11px] text-foreground tabular-nums">
+                                      {pastPaymentsPreview.matched_payments.map((match) => (
+                                        <li key={match.number} className="flex items-center justify-between gap-2">
+                                          <span className="min-w-0 truncate">
+                                            {t('accounts.loanPastPaymentsMatchedRow', {
+                                              number: match.number,
+                                              date: match.due_date,
+                                              description: match.existing_description || t('accounts.payments'),
+                                            })}
+                                          </span>
+                                          <span className="shrink-0 font-medium">
+                                            {formatCurrency(match.amount, effectiveCurrency, locale)}
+                                          </span>
+                                        </li>
+                                      ))}
+                                    </ul>
+                                    <div
+                                      role="radiogroup"
+                                      aria-label={t('accounts.loanPastPaymentsMatchedChoiceLabel')}
+                                      className="space-y-1 text-foreground"
+                                    >
+                                      <label className="flex cursor-pointer items-start gap-2">
+                                        <input
+                                          type="radio"
+                                          name={`${formId}-existing-past-payments`}
+                                          className="mt-0.5 accent-primary"
+                                          checked={skipExistingPastPayments}
+                                          onChange={() => setSkipExistingPastPayments(true)}
+                                        />
+                                        <span>{t('accounts.loanPastPaymentsSkipExisting')}</span>
+                                      </label>
+                                      <label className="flex cursor-pointer items-start gap-2">
+                                        <input
+                                          type="radio"
+                                          name={`${formId}-existing-past-payments`}
+                                          className="mt-0.5 accent-primary"
+                                          checked={!skipExistingPastPayments}
+                                          onChange={() => setSkipExistingPastPayments(false)}
+                                        />
+                                        <span>{t('accounts.loanPastPaymentsIncludeExisting')}</span>
+                                      </label>
+                                    </div>
+                                  </div>
+                                )}
+                                <p className="tabular-nums">
+                                  {skipMatched
+                                    ? newExpenseCount > 0
+                                      ? t('accounts.loanPastPaymentsPreviewAfterSkip', {
+                                          expenseCount: newExpenseCount,
+                                          expenseTotal: formatCurrency(
+                                            newExpenseTotal,
+                                            effectiveCurrency,
+                                            locale,
+                                          ),
+                                          skippedCount: matchedCount,
+                                        })
+                                      : t('accounts.loanPastPaymentsPreviewAllSkipped', {
+                                          skippedCount: matchedCount,
+                                        })
+                                    : pastPaymentsPreview.expense_count > 0 && pastPaymentsPreview.principal_only_count > 0
+                                      ? t('accounts.loanPastPaymentsPreviewMixed', {
+                                          expenseCount: pastPaymentsPreview.expense_count,
+                                          expenseTotal: formatCurrency(
+                                            pastPaymentsPreview.expense_total,
+                                            effectiveCurrency,
+                                            locale,
+                                          ),
+                                          principalCount: pastPaymentsPreview.principal_only_count,
+                                          principalTotal: formatCurrency(
+                                            pastPaymentsPreview.principal_only_total,
+                                            effectiveCurrency,
+                                            locale,
+                                          ),
+                                        })
+                                      : pastPaymentsPreview.expense_count > 0
+                                        ? t('accounts.loanPastPaymentsPreviewExpenses', {
+                                            count: pastPaymentsPreview.expense_count,
+                                            total: formatCurrency(
+                                              pastPaymentsPreview.expense_total,
+                                              effectiveCurrency,
+                                              locale,
+                                            ),
+                                          })
+                                        : t('accounts.loanPastPaymentsPreviewPrincipal', {
+                                            count: pastPaymentsPreview.principal_only_count,
+                                            total: formatCurrency(
+                                              pastPaymentsPreview.principal_only_total,
+                                              effectiveCurrency,
+                                              locale,
+                                            ),
+                                          })}
                                 </p>
-                              )}
-                            </>
-                          )}
-                        </div>
-                      )}
+                                {hasMatches && !skipExistingPastPayments && (
+                                  <p className="text-amber-900 dark:text-amber-200">
+                                    {t('accounts.loanPastPaymentsIncludeWarning', { count: matchedCount })}
+                                  </p>
+                                )}
+                                {pastPaymentsPreview.stop_reason === 'payment_below_interest' && (
+                                  <p className="text-amber-900 dark:text-amber-200">
+                                    {t('accounts.loanPastPaymentsPreviewStoppedBelowInterest')}
+                                  </p>
+                                )}
+                              </>
+                            )}
+                          </div>
+                        )
+                      })()}
                     </div>
                   )}
                 </div>

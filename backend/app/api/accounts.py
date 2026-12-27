@@ -22,6 +22,8 @@ from app.schemas.account import (
     AccountRunningBalancePoint,
     LoanBalanceAdjustment,
     LoanBalanceUpdate,
+    LoanPastPaymentsPreviewRead,
+    LoanPastPaymentsPreviewRequest,
     LoanScheduleRead,
     AccountSummary,
     AccountUpdate,
@@ -78,6 +80,18 @@ async def list_linked_cards(
 ):
     """List provider-discovered card endings for the current workspace."""
     return await account_service.get_workspace_linked_cards(session, ctx.workspace.id)
+
+
+@router.post("/loan-past-payments-preview", response_model=LoanPastPaymentsPreviewRead)
+async def preview_loan_past_payments(
+    data: LoanPastPaymentsPreviewRequest,
+    ctx: WorkspaceContext = Depends(current_writable_workspace),
+    session: AsyncSession = Depends(get_async_session),
+):
+    try:
+        return await account_service.preview_past_loan_payments(session, ctx.workspace.id, data)
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
 
 @router.get("/{account_id}/summary", response_model=AccountSummary)

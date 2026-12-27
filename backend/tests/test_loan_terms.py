@@ -1541,3 +1541,129 @@ async def test_delete_loan_cleans_up_orphaned_mortgage_allocations(
         )
     ).all()
     assert remaining == []
+
+
+@pytest.mark.asyncio
+async def test_preview_and_skip_matching_existing_payments_on_paying_account(
+    client: AsyncClient, auth_headers, monkeypatch: pytest.MonkeyPatch
+):
+    _freeze_today(monkeypatch, date(2026, 3, 25))
+    balance_date = date(2025, 12, 15)
+    first_payment = date(2026, 1, 10)
+
+    # Zero-interest SAC loan of 1,200 over 12 months => 100.00/mo on Jan 10, Feb 10, Mar 10.
+    checking = (
+        await client.post(
+            "/api/accounts",
+            headers=auth_headers,
+            json={
+                "name": "Existing Checking",
+                "type": "checking",
+                "balance": 5000,
+                "balance_date": balance_date.isoformat(),
+                "currency": "USD",
+            },
+        )
+    ).json()
+    # Two of the three installments are already recorded on the checking account.
+    tx1 = (
+        await client.post(
+            "/api/transactions",
+            headers=auth_headers,
+            json={
+                "account_id": checking["id"],
+                "description": "Bank Mortgage Jan",
+                "amount": 100.00,
+                "currency": "USD",
+                "date": "2026-01-10",
+                "type": "debit",
+            },
+        )
+    ).json()
+    tx2 = (
+        await client.post(
+            "/api/transactions",
+            headers=auth_headers,
+            json={
+                "account_id": checking["id"],
+                "description": "Bank Mortgage Feb",
+                "amount": 100.00,
+                "currency": "USD",
+                "date": "2026-02-10",
+                "type": "debit",
+            },
+        )
+    ).json()
+    balance_before = (
+        await client.get(f"/api/accounts/{checking['id']}", headers=auth_headers)
+    ).json()["current_balance"]
+    assert balance_before == 4800.0
+
+    preview = await client.post(
+        "/api/accounts/loan-past-payments-preview",
+        headers=auth_headers,
+        json={
+            "balance": "1200.00",
+            "balance_date": balance_date.isoformat(),
+            "loan_original_amount": "1200.00",
+            "loan_interest_rate": "0",
+            "loan_rate_period": "monthly",
+            "loan_term_months": 12,
+            "loan_first_payment_date": first_payment.isoformat(),
+            "loan_amortization": "sac",
+            "past_payments_account_id": checking["id"],
+        },
+    )
+    assert preview.status_code == 200, preview.text
+    pdata = preview.json()
+    assert pdata["total_count"] == 3
+    assert pdata["expense_count"] == 3
+    assert pdata["expense_total"] == 300.0
+    assert pdata["matched_count"] == 2
+    assert pdata["matched_total"] == 200.0
+    assert [m["existing_transaction_id"] for m in pdata["matched_payments"]] == [tx1["id"], tx2["id"]]
+    assert [m["existing_description"] for m in pdata["matched_payments"]] == [
+        "Bank Mortgage Jan",
+        "Bank Mortgage Feb",
+    ]
+    assert [m["number"] for m in pdata["matched_payments"]] == [1, 2]
+
+    # Saving with skip_existing_past_payments=true posts only the unmatched Mar 10
+    # debit on the checking account, while recording principal-only credits for Jan & Feb.
+    loan = await _loan(
+        client,
+        auth_headers,
+        name="No-Dup Loan",
+        balance=1200,
+        balance_date=balance_date.isoformat(),
+        currency="USD",
+        loan_original_amount=1200,
+        loan_interest_rate=0,
+        loan_rate_period="monthly",
+        loan_term_months=12,
+        loan_amortization="sac",
+        loan_first_payment_date=first_payment.isoformat(),
+        generate_past_payments=True,
+        past_payments_account_id=checking["id"],
+        skip_existing_past_payments=True,
+    )
+    checking_after = (
+        await client.get(f"/api/accounts/{checking['id']}", headers=auth_headers)
+    ).json()
+    assert checking_after["current_balance"] == 4700.0
+
+    checking_txs = (
+        await client.get(
+            "/api/transactions",
+            headers=auth_headers,
+            params={"account_id": checking["id"], "limit": 50},
+        )
+    ).json()["items"]
+    assert len(checking_txs) == 3
+    assert len([tx for tx in checking_txs if tx["source"] == "loan_generated"]) == 1
+
+    # Loan debt still drops by all 3 installments (1,200 - 300 = 900).
+    loan_after = (
+        await client.get(f"/api/accounts/{loan['id']}", headers=auth_headers)
+    ).json()
+    assert loan_after["current_balance"] == -900.0

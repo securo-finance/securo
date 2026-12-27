@@ -307,7 +307,7 @@ def _rows_at_balance(
     return rows, False
 
 
-def project_payments_between(
+def project_payments_between_with_reason(
     schedule: list[Installment],
     *,
     starting_balance: Decimal,
@@ -315,16 +315,10 @@ def project_payments_between(
     today: date,
     method: str,
     rate: Decimal,
-) -> list[Installment]:
-    """Projected installments due after `balance_date` and on or before `today`.
-
-    Starts from `starting_balance` (the actual debt on `balance_date`),
-    applies each installment's contract payment and any readjustment dated
-    after `balance_date`, and stops once `today` is passed, the debt reaches
-    zero, or the contract payment no longer covers interest.
-    """
+) -> tuple[list[Installment], Optional[str]]:
+    """Like `project_payments_between`, also returning why projection stopped early or empty."""
     if not schedule or starting_balance <= 0 or balance_date >= today:
-        return []
+        return [], "no_due_dates"
     start = sum(1 for row in schedule if row.due_date <= balance_date)
     # Past the term, the rows go on from the first due date strictly after
     # balance_date, not from the month right after the term, which may lie
@@ -340,12 +334,13 @@ def project_payments_between(
     last = schedule[-1]
     first_due = add_months(schedule[0].due_date, start)
     if first_due > today:
-        return []
+        return [], "no_due_dates"
     first_tolerance = max(_PAYOFF_TOLERANCE, _last_rounding(schedule, first_due, method, rate))
     later_tolerance = max(_PAYOFF_TOLERANCE, _last_rounding(schedule, last.due_date, method, rate))
 
     rows: list[Installment] = []
     balance = Decimal(starting_balance)
+    stopped_below_interest = False
     for index in range(start, start + _MAX_PROJECTION_MONTHS):
         due_date = add_months(schedule[0].due_date, index)
         if due_date > today:
@@ -378,6 +373,7 @@ def project_payments_between(
         tolerance = first_tolerance if index == start else later_tolerance
         row = _next_payment_at_balance(template, amount, balance, method, rate, tolerance)
         if row is None:
+            stopped_below_interest = True
             break
         rows.append(
             replace(
@@ -390,6 +386,37 @@ def project_payments_between(
         balance = row.balance
         if balance <= 0:
             break
+    if stopped_below_interest:
+        return rows, "payment_below_interest"
+    if not rows:
+        return rows, "no_due_dates"
+    return rows, None
+
+
+def project_payments_between(
+    schedule: list[Installment],
+    *,
+    starting_balance: Decimal,
+    balance_date: date,
+    today: date,
+    method: str,
+    rate: Decimal,
+) -> list[Installment]:
+    """Projected installments due after `balance_date` and on or before `today`.
+
+    Starts from `starting_balance` (the actual debt on `balance_date`),
+    applies each installment's contract payment and any readjustment dated
+    after `balance_date`, and stops once `today` is passed, the debt reaches
+    zero, or the contract payment no longer covers interest.
+    """
+    rows, _reason = project_payments_between_with_reason(
+        schedule,
+        starting_balance=starting_balance,
+        balance_date=balance_date,
+        today=today,
+        method=method,
+        rate=rate,
+    )
     return rows
 
 

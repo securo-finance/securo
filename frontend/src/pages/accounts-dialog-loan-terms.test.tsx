@@ -19,6 +19,17 @@ vi.mock('@/lib/api', async (importOriginal) => ({
       { id: 'eur-1', name: 'Euro Checking', display_name: null, type: 'checking', currency: 'EUR', is_closed: false, connection_id: null },
       { id: 'loan-other', name: 'Other Loan', display_name: null, type: 'loan', currency: 'USD', is_closed: false, connection_id: null },
     ]),
+    previewLoanPastPayments: vi.fn().mockResolvedValue({
+      total_count: 3,
+      expense_count: 0,
+      expense_total: 0,
+      principal_only_count: 3,
+      principal_only_total: 300,
+      matched_count: 0,
+      matched_total: 0,
+      matched_payments: [],
+      stop_reason: null,
+    }),
   },
   categories: {
     list: vi.fn().mockResolvedValue([
@@ -421,7 +432,7 @@ it('sends explicit null for both paying-account branches when Housing is renamed
   unmount()
 })
 
-it('previews payment count, total, and why 0 payments will be created before saving', async () => {
+it('shows matching existing payments and lets the user choose skip or include', async () => {
   const { accounts: accountsApi } = await import('@/lib/api')
   vi.mocked(accountsApi.list).mockResolvedValue([
     {
@@ -432,11 +443,66 @@ it('previews payment count, total, and why 0 payments will be created before sav
       currency: 'USD',
       is_closed: false,
       connection_id: null,
-      balance_date: '2020-03-01',
+      balance_date: '2020-01-01',
     } as never,
   ])
+  vi.mocked(accountsApi.previewLoanPastPayments).mockImplementation(async (payload) => {
+    if (payload.balance > payload.loan_original_amount) {
+      return {
+        total_count: 0,
+        expense_count: 0,
+        expense_total: 0,
+        principal_only_count: 0,
+        principal_only_total: 0,
+        matched_count: 0,
+        matched_total: 0,
+        matched_payments: [],
+        stop_reason: 'payment_below_interest',
+      }
+    }
+    if (payload.past_payments_account_id === 'chk-1') {
+      return {
+        total_count: 12,
+        expense_count: 12,
+        expense_total: 1200,
+        principal_only_count: 0,
+        principal_only_total: 0,
+        matched_count: 2,
+        matched_total: 200,
+        matched_payments: [
+          {
+            number: 1,
+            due_date: '2020-02-01',
+            amount: 100,
+            existing_transaction_id: 'tx-1',
+            existing_description: 'Mortgage Jan',
+          },
+          {
+            number: 2,
+            due_date: '2020-03-01',
+            amount: 100,
+            existing_transaction_id: 'tx-2',
+            existing_description: 'Mortgage Feb',
+          },
+        ],
+        stop_reason: null,
+      }
+    }
+    return {
+      total_count: 12,
+      expense_count: 0,
+      expense_total: 0,
+      principal_only_count: 12,
+      principal_only_total: 1200,
+      matched_count: 0,
+      matched_total: 0,
+      matched_payments: [],
+      stop_reason: null,
+    }
+  })
 
-  renderWithProviders(<AccountDialog open onClose={vi.fn()} account={null} onSave={vi.fn()} loading={false} />)
+  const onSave = vi.fn()
+  renderWithProviders(<AccountDialog open onClose={vi.fn()} account={null} onSave={onSave} loading={false} />)
 
   fireEvent.change(screen.getByLabelText(t('accounts.accountName')), { target: { value: 'Home mortgage' } })
   fireEvent.change(screen.getByLabelText(t('accounts.accountType')), { target: { value: 'loan' } })
@@ -448,24 +514,45 @@ it('previews payment count, total, and why 0 payments will be created before sav
   fireEvent.change(within(termsSection()).getByLabelText(t('accounts.loanFirstPayment')), { target: { value: '2020-02-01' } })
 
   fireEvent.click(screen.getByRole('switch', { name: t('accounts.loanGeneratePastPayments') }))
+  await screen.findByText(/Will create 12 principal repayments/)
 
-  // Default "None" shows principal repayments preview.
-  const preview = await screen.findByTestId('past-payments-preview')
-  expect(preview).toHaveTextContent('12')
-  expect(preview).toHaveTextContent('$1,200.00')
-
-  // Switching to an existing paying account opened on 2020-03-01 splits 2 earlier principal
-  // repayments (Feb 1, Mar 1) and 10 later expenses on the paying account.
   const payerTrigger = await screen.findByRole('combobox', { name: t('accounts.loanPastPaymentsAccount') })
   fireEvent.click(payerTrigger)
   fireEvent.click(await screen.findByRole('option', { name: 'Main Checking' }))
-  expect(preview).toHaveTextContent('10')
-  expect(preview).toHaveTextContent('2')
 
-  // Balance higher than the original amount where the Price payment doesn't cover monthly
-  // interest shows 0 payments and explains why before saving.
+  // Matched existing payments are shown and Skip is selected by default.
+  const matches = await screen.findByTestId('past-payments-matches')
+  expect(matches).toHaveTextContent('Mortgage Jan')
+  expect(matches).toHaveTextContent('Mortgage Feb')
+  const skipRadio = screen.getByRole('radio', { name: t('accounts.loanPastPaymentsSkipExisting') })
+  const includeRadio = screen.getByRole('radio', { name: t('accounts.loanPastPaymentsIncludeExisting') })
+  expect(skipRadio).toBeChecked()
+  expect(screen.getByTestId('past-payments-preview')).toHaveTextContent('10')
+
+  fireEvent.click(screen.getByRole('button', { name: t('common.save') }))
+  expect(onSave).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      past_payments_account_id: 'chk-1',
+      skip_existing_past_payments: true,
+    }),
+  )
+
+  // Switching to Include warns about duplicates and sends skip_existing_past_payments: false.
+  fireEvent.click(includeRadio)
+  expect(screen.getByTestId('past-payments-preview')).toHaveTextContent(
+    t('accounts.loanPastPaymentsIncludeWarning', { count: 2 }),
+  )
+  fireEvent.click(screen.getByRole('button', { name: t('common.save') }))
+  expect(onSave).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      past_payments_account_id: 'chk-1',
+      skip_existing_past_payments: false,
+    }),
+  )
+
+  // Zero-payment interest-coverage warning still displays.
   fireEvent.change(screen.getByLabelText(t('accounts.balanceLoan')), { target: { value: '100000' } })
   fireEvent.change(within(termsSection()).getByLabelText(t('accounts.loanOriginalAmount')), { target: { value: '10000' } })
   fireEvent.change(within(termsSection()).getByLabelText(t('accounts.loanInterestRate')), { target: { value: '12' } })
-  expect(preview).toHaveTextContent(t('accounts.loanPastPaymentsPreviewZeroBelowInterest'))
+  await screen.findByText(t('accounts.loanPastPaymentsPreviewZeroBelowInterest'))
 })

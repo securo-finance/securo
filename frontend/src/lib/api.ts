@@ -32,6 +32,8 @@ import type {
   ConnectionSettings,
   SyncResult,
   Account,
+  LoanPastPaymentsPreview,
+  LoanPastPaymentsPreviewRequest,
   AccountCard,
   AccountSummary,
   AccountRunningBalancePoint,
@@ -732,6 +734,7 @@ export const accounts = {
     create_past_payments_account?: boolean
     past_payments_account_name?: string | null
     past_payments_category_id?: string | null
+    skip_existing_past_payments?: boolean
   }): Promise<Account> => {
     const { data } = await api.post('/accounts', account)
     return data
@@ -763,6 +766,12 @@ export const accounts = {
   },
   loanSchedule: async (id: string): Promise<LoanSchedule> => {
     const { data } = await api.get(`/accounts/${id}/loan-schedule`)
+    return data
+  },
+  previewLoanPastPayments: async (
+    payload: LoanPastPaymentsPreviewRequest,
+  ): Promise<LoanPastPaymentsPreview> => {
+    const { data } = await api.post('/accounts/loan-past-payments-preview', payload)
     return data
   },
   adjustLoanBalance: async (id: string, body: LoanBalanceUpdate): Promise<LoanBalanceAdjustment> => {

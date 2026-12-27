@@ -79,6 +79,7 @@ class AccountCreate(BaseModel):
     create_past_payments_account: bool = False
     past_payments_account_name: Optional[str] = Field(default=None, max_length=255)
     past_payments_category_id: Optional[uuid.UUID] = None
+    skip_existing_past_payments: bool = False
 
     _readjustments = field_validator("loan_readjustments")(_check_readjustments)
 
@@ -306,6 +307,42 @@ class LoanInstallmentRead(BaseModel):
     balance: float
     # The combined percent of the readjustments applied from this installment on.
     readjusted_by: Optional[float] = None
+
+
+class LoanPastPaymentsMatchedPayment(BaseModel):
+    number: int
+    due_date: date
+    amount: float
+    existing_transaction_id: uuid.UUID
+    existing_description: str
+
+
+class LoanPastPaymentsPreviewRequest(BaseModel):
+    balance: Decimal = Field(gt=0)
+    balance_date: date
+    loan_original_amount: Decimal = Field(gt=0)
+    loan_interest_rate: Decimal = Field(ge=0, le=100)
+    loan_rate_period: LoanRatePeriod
+    loan_term_months: int = Field(ge=1, le=600)
+    loan_first_payment_date: date
+    loan_amortization: LoanAmortization
+    loan_readjustments: Optional[list[LoanReadjustment]] = Field(default=None, max_length=600)
+    past_payments_account_id: Optional[uuid.UUID] = None
+    create_past_payments_account: bool = False
+
+    _readjustments = field_validator("loan_readjustments")(_check_readjustments)
+
+
+class LoanPastPaymentsPreviewRead(BaseModel):
+    total_count: int
+    expense_count: int
+    expense_total: float
+    principal_only_count: int
+    principal_only_total: float
+    matched_count: int = 0
+    matched_total: float = 0.0
+    matched_payments: list[LoanPastPaymentsMatchedPayment] = []
+    stop_reason: Optional[Literal["payment_below_interest", "no_due_dates"]] = None
 
 
 class LoanScheduleRead(BaseModel):

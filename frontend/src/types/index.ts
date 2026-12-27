@@ -513,6 +513,40 @@ export interface CreditCardBill {
   settlement?: BillSettlement | null
 }
 
+export interface LoanPastPaymentsMatchedPayment {
+  number: number
+  due_date: string
+  amount: number
+  existing_transaction_id: string
+  existing_description: string
+}
+
+export interface LoanPastPaymentsPreviewRequest {
+  balance: number
+  balance_date: string
+  loan_original_amount: number
+  loan_interest_rate: number
+  loan_rate_period: LoanRatePeriod
+  loan_term_months: number
+  loan_first_payment_date: string
+  loan_amortization: LoanAmortization
+  loan_readjustments?: LoanReadjustment[] | null
+  past_payments_account_id?: string | null
+  create_past_payments_account?: boolean
+}
+
+export interface LoanPastPaymentsPreview {
+  total_count: number
+  expense_count: number
+  expense_total: number
+  principal_only_count: number
+  principal_only_total: number
+  matched_count: number
+  matched_total: number
+  matched_payments: LoanPastPaymentsMatchedPayment[]
+  stop_reason: 'payment_below_interest' | 'no_due_dates' | null
+}
+
 export interface AccountCard {
   id: string
   account_id: string

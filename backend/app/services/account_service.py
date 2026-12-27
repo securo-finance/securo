@@ -41,6 +41,9 @@ from app.schemas.account import (
     BillSettlementRead,
     CreditCardBillRead,
     LoanBalanceUpdate,
+    LoanPastPaymentsMatchedPayment,
+    LoanPastPaymentsPreviewRead,
+    LoanPastPaymentsPreviewRequest,
 )
 from app.services._query_filters import (
     account_totals_aggregate_first,
@@ -1045,6 +1048,168 @@ async def _validate_past_payment_targets(
     return paying_account, category_id
 
 
+async def _find_matching_payer_transactions(
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    paying_account: Account,
+    installments: list[loan_schedule.Installment],
+) -> dict[int, Transaction]:
+    """Match projected installments to existing debits on `paying_account` by exact date and amount.
+
+    Each existing transaction can match at most one installment.
+    """
+    candidates = [row for row in installments if row.payment > 0]
+    if not candidates:
+        return {}
+    min_date = min(row.due_date for row in candidates)
+    max_date = max(row.due_date for row in candidates)
+    amounts = list({row.payment for row in candidates})
+    existing = (
+        await session.scalars(
+            select(Transaction)
+            .where(
+                Transaction.workspace_id == workspace_id,
+                Transaction.account_id == paying_account.id,
+                Transaction.type == "debit",
+                Transaction.currency == paying_account.currency,
+                Transaction.source != "opening_balance",
+                Transaction.is_ignored.is_(False),
+                Transaction.date >= min_date,
+                Transaction.date <= max_date,
+                Transaction.amount.in_(amounts),
+            )
+            .order_by(Transaction.date, Transaction.created_at, Transaction.id)
+        )
+    ).all()
+    if not existing:
+        return {}
+
+    by_key: dict[tuple[_Date, Decimal], list[Transaction]] = {}
+    for tx in existing:
+        key = (tx.date, Decimal(str(tx.amount)).quantize(Decimal("0.01")))
+        by_key.setdefault(key, []).append(tx)
+
+    matched: dict[int, Transaction] = {}
+    for row in candidates:
+        key = (row.due_date, Decimal(str(row.payment)).quantize(Decimal("0.01")))
+        bucket = by_key.get(key)
+        if bucket:
+            matched[row.number] = bucket.pop(0)
+    return matched
+
+
+async def preview_past_loan_payments(
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    data: LoanPastPaymentsPreviewRequest,
+) -> LoanPastPaymentsPreviewRead:
+    """Preview past installments that `_generate_past_loan_payments` would post.
+
+    Also lists installments that already have a matching debit (same date and
+    exact amount) on the selected existing paying account so the user can choose
+    whether to skip or include them.
+    """
+    if data.create_past_payments_account and data.past_payments_account_id is not None:
+        raise ValueError("Cannot both select an existing paying account and create a new one")
+
+    paying_account: Optional[Account] = None
+    payer_opening_date: Optional[_Date] = None
+    if data.past_payments_account_id is not None:
+        paying_account = await session.scalar(
+            select(Account).where(
+                Account.id == data.past_payments_account_id,
+                Account.workspace_id == workspace_id,
+            )
+        )
+        if paying_account is None:
+            raise ValueError("Paying account not found")
+        payer_opening_date = await mortgage_service.opening_balance_date(session, paying_account)
+
+    readjustments = [
+        loan_schedule.Readjustment(date=row.date, percent=Decimal(str(row.percent)))
+        for row in (data.loan_readjustments or [])
+    ]
+    schedule = loan_schedule.build_schedule(
+        principal=data.loan_original_amount,
+        rate_percent=data.loan_interest_rate,
+        rate_period=data.loan_rate_period,
+        term_months=data.loan_term_months,
+        first_payment_date=data.loan_first_payment_date,
+        method=data.loan_amortization,
+        readjustments=readjustments,
+    )
+    projected, stop_reason = loan_schedule.project_payments_between_with_reason(
+        schedule,
+        starting_balance=data.balance,
+        balance_date=data.balance_date,
+        today=app_today(),
+        method=data.loan_amortization,
+        rate=loan_schedule.monthly_rate(data.loan_interest_rate, data.loan_rate_period),
+    )
+
+    payer_candidates: list[loan_schedule.Installment] = []
+    expense_count = 0
+    expense_total = Decimal("0.00")
+    principal_only_count = 0
+    principal_only_total = Decimal("0.00")
+    for installment in projected:
+        posts_to_payer = data.create_past_payments_account or (
+            paying_account is not None
+            and (payer_opening_date is None or installment.due_date > payer_opening_date)
+        )
+        if posts_to_payer:
+            if installment.payment <= 0:
+                continue
+            expense_count += 1
+            expense_total += installment.payment
+            if paying_account is not None:
+                payer_candidates.append(installment)
+        else:
+            if installment.principal <= 0:
+                continue
+            principal_only_count += 1
+            principal_only_total += installment.principal
+
+    matched_payments: list[LoanPastPaymentsMatchedPayment] = []
+    matched_total = Decimal("0.00")
+    if paying_account is not None and payer_candidates:
+        matches = await _find_matching_payer_transactions(
+            session, workspace_id, paying_account, payer_candidates
+        )
+        for installment in payer_candidates:
+            existing_tx = matches.get(installment.number)
+            if existing_tx is None:
+                continue
+            matched_total += installment.payment
+            matched_payments.append(
+                LoanPastPaymentsMatchedPayment(
+                    number=installment.number,
+                    due_date=installment.due_date,
+                    amount=float(installment.payment),
+                    existing_transaction_id=existing_tx.id,
+                    existing_description=existing_tx.description or "",
+                )
+            )
+
+    total_count = expense_count + principal_only_count
+    effective_reason = (
+        stop_reason
+        if stop_reason == "payment_below_interest"
+        else ("no_due_dates" if total_count == 0 else None)
+    )
+    return LoanPastPaymentsPreviewRead(
+        total_count=total_count,
+        expense_count=expense_count,
+        expense_total=float(expense_total),
+        principal_only_count=principal_only_count,
+        principal_only_total=float(principal_only_total),
+        matched_count=len(matched_payments),
+        matched_total=float(matched_total),
+        matched_payments=matched_payments,
+        stop_reason=effective_reason,
+    )
+
+
 async def create_account(
     session: AsyncSession,
     workspace_id: uuid.UUID,
@@ -1108,6 +1273,7 @@ async def create_account(
                 create_paying_account=data.create_past_payments_account,
                 paying_account_name=data.past_payments_account_name,
                 category_id=payment_category_id,
+                skip_existing_payments=data.skip_existing_past_payments,
                 language=language,
             )
 
@@ -1127,6 +1293,7 @@ async def _generate_past_loan_payments(
     create_paying_account: bool = False,
     paying_account_name: Optional[str] = None,
     category_id: Optional[uuid.UUID] = None,
+    skip_existing_payments: bool = False,
     language: Optional[str] = None,
 ) -> None:
     """Post scheduled past installments in (opening_date, today].
@@ -1237,6 +1404,19 @@ async def _generate_past_loan_payments(
     elif paying_account is not None:
         payer_opening_date = await mortgage_service.opening_balance_date(session, paying_account)
 
+    matched_existing: dict[int, Transaction] = {}
+    if skip_existing_payments and paying_account is not None and not create_paying_account:
+        payer_candidates = [
+            row
+            for row in projected
+            if row.payment > 0
+            and (payer_opening_date is None or row.due_date > payer_opening_date)
+        ]
+        if payer_candidates:
+            matched_existing = await _find_matching_payer_transactions(
+                session, account.workspace_id, paying_account, payer_candidates
+            )
+
     for installment in projected:
         for adj_date, adj_delta in loan_schedule.readjustment_deltas(
             installment.balance_before, installment.readjustments
@@ -1250,6 +1430,7 @@ async def _generate_past_loan_payments(
         posts_to_payer = (
             paying_account is not None
             and (payer_opening_date is None or installment.due_date > payer_opening_date)
+            and installment.number not in matched_existing
         )
         if posts_to_payer:
             assert paying_account is not None
