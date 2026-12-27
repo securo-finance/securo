@@ -1098,9 +1098,27 @@ async def _find_matching_payer_transactions(
                 Transaction.workspace_id == workspace_id,
                 Transaction.account_id == paying_account.id,
                 Transaction.type == "debit",
+                Transaction.status == "posted",
                 Transaction.currency == paying_account.currency,
                 Transaction.source != "opening_balance",
                 Transaction.is_ignored.is_(False),
+                Transaction.transfer_pair_id.is_(None),
+                Transaction.has_category_lines.is_(False),
+                or_(
+                    Transaction.category_id.is_(None),
+                    ~exists(
+                        select(1).where(
+                            Category.id == Transaction.category_id,
+                            Category.is_ignored.is_(True),
+                        )
+                    ),
+                ),
+                ~exists(
+                    select(1).where(
+                        MortgagePaymentAllocation.payment_transaction_id == Transaction.id,
+                        MortgagePaymentAllocation.workspace_id == workspace_id,
+                    )
+                ),
                 Transaction.date >= min_date,
                 Transaction.date <= max_date,
                 Transaction.amount.in_(amounts),
@@ -1454,12 +1472,36 @@ async def _generate_past_loan_payments(
                 loan_payment_text.readjustment_description(installment.number, language),
             )
 
+        matched_tx = matched_existing.get(installment.number)
         posts_to_payer = (
             paying_account is not None
             and (payer_opening_date is None or installment.due_date > payer_opening_date)
-            and installment.number not in matched_existing
         )
-        if posts_to_payer:
+        if matched_tx is not None:
+            if installment.payment <= 0:
+                continue
+            loan_tx_id = None
+            if installment.principal > 0:
+                principal_tx = await mortgage_service.create_principal_entry(
+                    session,
+                    account,
+                    user_id,
+                    matched_tx,
+                    installment.principal,
+                    allow_fetch=False,
+                )
+                loan_tx_id = principal_tx.id
+            session.add(
+                MortgagePaymentAllocation(
+                    workspace_id=account.workspace_id,
+                    payment_transaction_id=matched_tx.id,
+                    loan_account_id=account.id,
+                    principal_amount=installment.principal,
+                    interest_amount=installment.interest,
+                    loan_transaction_id=loan_tx_id,
+                )
+            )
+        elif posts_to_payer:
             assert paying_account is not None
             if installment.payment <= 0:
                 continue

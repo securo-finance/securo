@@ -1597,10 +1597,37 @@ async def test_preview_and_skip_matching_existing_payments_on_paying_account(
             },
         )
     ).json()
+    # A paired transfer on Mar 10 of 100.00 must NOT match as a mortgage payment.
+    savings = (
+        await client.post(
+            "/api/accounts",
+            headers=auth_headers,
+            json={
+                "name": "Savings",
+                "type": "savings",
+                "balance": 1000,
+                "balance_date": balance_date.isoformat(),
+                "currency": "USD",
+            },
+        )
+    ).json()
+    transfer_resp = await client.post(
+        "/api/transactions/transfer",
+        headers=auth_headers,
+        json={
+            "from_account_id": checking["id"],
+            "to_account_id": savings["id"],
+            "amount": 100.00,
+            "date": "2026-03-10",
+            "description": "Transfer to savings",
+        },
+    )
+    assert transfer_resp.status_code in (200, 201), transfer_resp.text
+
     balance_before = (
         await client.get(f"/api/accounts/{checking['id']}", headers=auth_headers)
     ).json()["current_balance"]
-    assert balance_before == 4800.0
+    assert balance_before == 4700.0
 
     preview = await client.post(
         "/api/accounts/loan-past-payments-preview",
@@ -1632,7 +1659,8 @@ async def test_preview_and_skip_matching_existing_payments_on_paying_account(
     assert [m["number"] for m in pdata["matched_payments"]] == [1, 2]
 
     # Saving with skip_existing_past_payments=true posts only the unmatched Mar 10
-    # debit on the checking account, while recording principal-only credits for Jan & Feb.
+    # debit on the checking account and links Jan & Feb existing debits via
+    # MortgagePaymentAllocation (so principal can never be double-counted).
     loan = await _loan(
         client,
         auth_headers,
@@ -1653,7 +1681,7 @@ async def test_preview_and_skip_matching_existing_payments_on_paying_account(
     checking_after = (
         await client.get(f"/api/accounts/{checking['id']}", headers=auth_headers)
     ).json()
-    assert checking_after["current_balance"] == 4700.0
+    assert checking_after["current_balance"] == 4600.0
 
     checking_txs = (
         await client.get(
@@ -1662,14 +1690,45 @@ async def test_preview_and_skip_matching_existing_payments_on_paying_account(
             params={"account_id": checking["id"], "limit": 50},
         )
     ).json()["items"]
-    assert len(checking_txs) == 3
+    assert len(checking_txs) == 4  # tx1, tx2, transfer, and generated Mar 10
     assert len([tx for tx in checking_txs if tx["source"] == "loan_generated"]) == 1
 
-    # Loan debt still drops by all 3 installments (1,200 - 300 = 900).
+    # Existing matched payments now carry linked mortgage breakdowns.
+    for existing_id in (tx1["id"], tx2["id"]):
+        bd = (await client.get(f"/api/mortgage-payments/{existing_id}", headers=auth_headers)).json()
+        assert bd["principal_total"] == 100.0
+        assert bd["interest_total"] == 0.0
+        assert bd["allocations"][0]["loan_account_id"] == loan["id"]
+
+    # Loan debt drops by all 3 installments (1,200 - 300 = 900), and all 3 principal
+    # entries on the loan are allocation-backed `mortgage_principal` rows.
     loan_after = (
         await client.get(f"/api/accounts/{loan['id']}", headers=auth_headers)
     ).json()
     assert loan_after["current_balance"] == -900.0
+    assert loan_after["generated_past_payments_count"] == 1
+    assert loan_after["can_undo_generated_past_payments"] is False
+
+    # Re-saving the breakdown on tx1 replaces the existing allocation without
+    # double-counting principal on the loan.
+    resave = await client.put(
+        f"/api/mortgage-payments/{tx1['id']}",
+        headers=auth_headers,
+        json={
+            "allocations": [
+                {
+                    "loan_account_id": loan["id"],
+                    "principal_amount": "100.00",
+                    "interest_amount": "0.00",
+                }
+            ]
+        },
+    )
+    assert resave.status_code == 200, resave.text
+    loan_after_resave = (
+        await client.get(f"/api/accounts/{loan['id']}", headers=auth_headers)
+    ).json()
+    assert loan_after_resave["current_balance"] == -900.0
 
 
 @pytest.mark.asyncio
