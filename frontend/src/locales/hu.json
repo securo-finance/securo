@@ -5825,6 +5825,9 @@
       "intro": "Állítsa be egyszer, és állítson ki közvetlenül a számláiból. Minden lépés azonnal mentődik, így bármikor abbahagyhatja, és később folytathatja.",
       "progress": "{{total}} lépésből {{done}} kész",
       "issuer": "Kiállítás ezzel",
+      "use": "Ennek a kibocsátónak a használata",
+      "notInUse": "Kész, de még nincs használatban",
+      "notInUseText": "A számláid csak akkor mennek ezen keresztül, ha kiválasztod.",
       "optional": "Nem kötelező",
       "done": "Kész",
       "saveNext": "Mentés és tovább",
@@ -5850,6 +5853,8 @@
       "serviceHint": "Az a szolgáltatás, amely a legtöbb bizonylatára kerül. Minden számlánál választhat másikat.",
       "certificate": "Digitális tanúsítvány",
       "certificateHint": "A cég A1 tanúsítványa, egy hitelesítésszolgáltatótól vásárolt fájl. Ez írja alá a bizonylatait.",
+      "access": "Hozzáférési kulcs",
+      "accessHint": "A kulcs, amelyet ettől a kibocsátótól kaptál. Kiállításkor ez azonosítja a cégedet.",
       "settings": "Beállítások",
       "settingsHint": "Amit ennek a kiállítónak a cégéről tudnia kell."
     },
@@ -5865,6 +5870,9 @@
       "removeTitle": "Eltávolítja a tanúsítványt?",
       "removeText": "Amíg nem ad hozzá másikat, semmit sem lehet kiállítani. A már kiállított bizonylatok változatlanok maradnak.",
       "removed": "Tanúsítvány eltávolítva",
+      "removeAccessTitle": "Eltávolítod a hozzáférési kulcsot?",
+      "removeAccessText": "Semmi sem állítható ki, amíg nem adsz hozzá másik kulcsot. A már kiállított bizonylatok változatlanok maradnak.",
+      "removedAccess": "Hozzáférési kulcs eltávolítva",
       "error": {
         "not_a_certificate": "Ez a fájl nem tanúsítvány. Válassza azt, amelyik .pfx vagy .p12 végű.",
         "wrong_password": "Ez nem a tanúsítvány jelszava.",

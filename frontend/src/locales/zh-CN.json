@@ -5825,6 +5825,9 @@
       "intro": "设置一次，即可直接从发票开具。每一步都会即时保存，可以随时停下，稍后继续。",
       "progress": "已完成 {{done}}/{{total}} 步",
       "issuer": "开具方式",
+      "use": "使用此开具方",
+      "notInUse": "已就绪，但尚未使用",
+      "notInUseText": "选择它之后，您的发票才会通过它开具。",
       "optional": "可选",
       "done": "已完成",
       "saveNext": "保存并继续",
@@ -5850,6 +5853,8 @@
       "serviceHint": "大多数单据上的服务。每张发票都可以另选。",
       "certificate": "数字证书",
       "certificateHint": "公司的 A1 证书，是从认证机构购买的文件，用于签署您的单据。",
+      "access": "访问密钥",
+      "accessHint": "此开具方提供给您的密钥，开具时用于识别您的公司。",
       "settings": "设置",
       "settingsHint": "此开具方需要了解的公司信息。"
     },
@@ -5865,6 +5870,9 @@
       "removeTitle": "移除证书？",
       "removeText": "添加其他证书之前无法开具任何单据。已开具的单据保持不变。",
       "removed": "证书已移除",
+      "removeAccessTitle": "移除访问密钥？",
+      "removeAccessText": "添加其他密钥之前无法开具任何单据。已开具的单据保持不变。",
+      "removedAccess": "访问密钥已移除",
       "error": {
         "not_a_certificate": "此文件不是证书。请选择以 .pfx 或 .p12 结尾的文件。",
         "wrong_password": "这不是证书的密码。",

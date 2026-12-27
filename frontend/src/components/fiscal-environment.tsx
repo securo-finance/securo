@@ -17,7 +17,7 @@ import {
 } from '@/components/ui/dialog'
 import type { useFiscalCheck } from '@/hooks/use-fiscal-check'
 import { fiscalDocuments } from '@/lib/api'
-import { fiscalError, stepOfProblem, type FiscalStep, type FiscalStepId } from '@/lib/fiscal-setup'
+import { fiscalError, issuerSays, stepOfProblem, type FiscalStep, type FiscalStepId } from '@/lib/fiscal-setup'
 import type { FiscalEnvironment, FiscalIssuer, FiscalIssuerSetup } from '@/types'
 
 type FiscalCheckMutation = ReturnType<typeof useFiscalCheck>
@@ -222,7 +222,7 @@ function CheckResult({
       const step = stepOfProblem(steps, problem)
       return (
         <Problem key={`${problem.field}:${problem.message}`}>
-          {t(problem.message, problem.message)}{' '}
+          {issuerSays(t, problem.message)}{' '}
           {step && (
             <button
               type="button"

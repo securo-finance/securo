@@ -5827,6 +5827,9 @@
       "intro": "Stel dit één keer in en geef direct uit vanuit je facturen. Elke stap wordt meteen opgeslagen, dus je kunt stoppen en later verdergaan.",
       "progress": "{{done}} van {{total}} stappen klaar",
       "issuer": "Uitgeven via",
+      "use": "Deze uitgever gebruiken",
+      "notInUse": "Klaar, maar nog niet in gebruik",
+      "notInUseText": "Je facturen lopen hier pas via als je hem kiest.",
       "optional": "Optioneel",
       "done": "Klaar",
       "saveNext": "Opslaan en doorgaan",
@@ -5852,6 +5855,8 @@
       "serviceHint": "De dienst die op de meeste documenten staat. Bij elke factuur kun je een andere kiezen.",
       "certificate": "Digitaal certificaat",
       "certificateHint": "Het A1-certificaat van het bedrijf, een bestand dat je koopt bij een certificeringsinstantie. Het ondertekent je documenten.",
+      "access": "Toegangssleutel",
+      "accessHint": "De sleutel die je van deze uitgever hebt gekregen. Die identificeert je bedrijf bij het uitgeven.",
       "settings": "Instellingen",
       "settingsHint": "Wat deze uitgever over je bedrijf moet weten."
     },
@@ -5867,6 +5872,9 @@
       "removeTitle": "Certificaat verwijderen?",
       "removeText": "Er kan niets worden uitgegeven tot je een ander toevoegt. Al uitgegeven documenten blijven zoals ze zijn.",
       "removed": "Certificaat verwijderd",
+      "removeAccessTitle": "Toegangssleutel verwijderen?",
+      "removeAccessText": "Er kan niets worden uitgegeven totdat je een andere sleutel toevoegt. Al uitgegeven documenten blijven zoals ze zijn.",
+      "removedAccess": "Toegangssleutel verwijderd",
       "error": {
         "not_a_certificate": "Dit bestand is geen certificaat. Kies het bestand dat eindigt op .pfx of .p12.",
         "wrong_password": "Dit is niet het wachtwoord van het certificaat.",

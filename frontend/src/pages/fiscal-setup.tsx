@@ -189,6 +189,9 @@ function Steps({
   const isPercentage = (key: string) => fieldOf(key)?.kind === 'percentage'
   const kindOf = (kind: string) => kinds.find((each) => each.kind === kind)
   const sealed = issuer.config_fields.filter(isSealed)
+  // Not every issuer signs with a certificate: one may ask only for its key.
+  const signs = sealed.some((each) => each.kind === 'certificate')
+  const stepName = (id: FiscalStepId) => (id === 'certificate' && !signs ? 'access' : id)
   const taxIds = Object.fromEntries(profile.tax_ids.map((each) => [each.kind, each.value]))
 
   /** What was typed and not saved yet. Percentages as typed. */
@@ -218,9 +221,10 @@ function Steps({
   useEffect(() => {
     const target = focusNext.current
     if (!target) return
+    const found = headings.current[target as FiscalStepId] ?? document.getElementById(target)
+    if (!found) return
     focusNext.current = null
-    const heading = headings.current[target as FiscalStepId]
-    ;(heading ?? document.getElementById(target))?.focus()
+    found.focus()
   })
   const goTo = (id: FiscalStepId | null) => {
     setOpen(id)
@@ -323,6 +327,21 @@ function Steps({
     saveStep.mutate({ step, values: settledConfig(issuer, values) })
   }
 
+  /** Issue through this one from now on, set up as it already is. */
+  const putInUse = useMutation({
+    mutationFn: () =>
+      fiscalDocuments.saveSetup(issuer.key, {
+        environment: setup.environment,
+        config: setup.config,
+      }),
+    onSuccess: (saved) => {
+      keep(saved)
+      // The button is gone: what it is set to do now is said in its place.
+      focusNext.current = 'fiscal-environment'
+    },
+    onError,
+  })
+
   const saveSealed = useMutation({
     mutationFn: () => fiscalDocuments.saveSealed(issuer.key, sealedDraft),
     onSuccess: (saved) => {
@@ -355,7 +374,7 @@ function Steps({
       setReplacing(false)
       check.reset()
       focusNext.current = 'certificate'
-      toast.success(t('fiscalDocuments.certificate.removed'))
+      toast.success(t(`fiscalDocuments.certificate.${signs ? 'removed' : 'removedAccess'}`))
     },
     onError: () => toast.error(t('fiscalDocuments.setup.saveFailed')),
   })
@@ -459,189 +478,223 @@ function Steps({
       <p className="text-sm text-muted-foreground">
         {t(canWrite ? 'fiscalDocuments.setup.intro' : 'fiscalDocuments.setup.readOnly')}
       </p>
-      <SectionCard>
-        <p
-          role="status"
-          className="border-b border-border px-4 py-2.5 text-xs font-medium text-muted-foreground sm:px-5"
-        >
-          {t('fiscalDocuments.setup.progress', { done: doneIds.size, total: steps.length })}
-        </p>
-        <ol className="divide-y divide-border">
-          {steps.map((step, position) => {
-            const isOpen = open === step.id
-            const done = doneIds.has(step.id)
-            const held = summary(step)
-            const warning =
-              step.id === 'certificate' &&
-              certificate?.valid_until &&
-              certificateState(certificate.valid_until) !== 'valid' &&
-              t(`fiscalDocuments.certificate.${certificateState(certificate.valid_until)}`, {
-                date: new Date(certificate.valid_until).toLocaleDateString(dateLocale),
-              })
-            const showsCard = step.id === 'certificate' && !!certificate && !replacing
-            return (
-              <li key={step.id}>
-                <h2>
-                  <button
-                    ref={(node) => {
-                      headings.current[step.id] = node
-                    }}
-                    type="button"
-                    aria-expanded={isOpen}
-                    aria-controls={isOpen ? `fiscal-step-${step.id}` : undefined}
-                    onClick={() => setOpen(isOpen ? null : step.id)}
-                    className="flex w-full items-center gap-3 px-4 py-3.5 text-start transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:px-5"
-                    data-testid={`fiscal-step-button-${step.id}`}
-                  >
-                    <span
-                      className={cn(
-                        'flex size-7 shrink-0 items-center justify-center rounded-full border text-xs font-semibold',
-                        done
-                          ? 'border-emerald-700 bg-emerald-700 text-white'
-                          : 'border-muted-foreground text-foreground',
-                      )}
+      {steps.length > 0 && (
+        <SectionCard>
+          <p
+            role="status"
+            className="border-b border-border px-4 py-2.5 text-xs font-medium text-muted-foreground sm:px-5"
+          >
+            {t('fiscalDocuments.setup.progress', { done: doneIds.size, total: steps.length })}
+          </p>
+          <ol className="divide-y divide-border">
+            {steps.map((step, position) => {
+              const isOpen = open === step.id
+              const done = doneIds.has(step.id)
+              const held = summary(step)
+              const warning =
+                step.id === 'certificate' &&
+                certificate?.valid_until &&
+                certificateState(certificate.valid_until) !== 'valid' &&
+                t(`fiscalDocuments.certificate.${certificateState(certificate.valid_until)}`, {
+                  date: new Date(certificate.valid_until).toLocaleDateString(dateLocale),
+                })
+              const showsCard = step.id === 'certificate' && !!certificate && !replacing
+              return (
+                <li key={step.id}>
+                  <h2>
+                    <button
+                      ref={(node) => {
+                        headings.current[step.id] = node
+                      }}
+                      type="button"
+                      aria-expanded={isOpen}
+                      aria-controls={isOpen ? `fiscal-step-${step.id}` : undefined}
+                      onClick={() => setOpen(isOpen ? null : step.id)}
+                      className="flex w-full items-center gap-3 px-4 py-3.5 text-start transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:px-5"
+                      data-testid={`fiscal-step-button-${step.id}`}
                     >
-                      {done ? <Check className="size-4" aria-hidden="true" /> : position + 1}
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="flex flex-wrap items-center gap-x-2 text-sm font-semibold">
-                        {t(`fiscalDocuments.step.${step.id}`)}
-                        {done ? (
-                          <span className="sr-only">{t('fiscalDocuments.setup.done')}</span>
-                        ) : (
-                          step.optional && (
-                            <span className="text-xs font-normal text-muted-foreground">
-                              {t('fiscalDocuments.setup.optional')}
-                            </span>
-                          )
+                      <span
+                        className={cn(
+                          'flex size-7 shrink-0 items-center justify-center rounded-full border text-xs font-semibold',
+                          done
+                            ? 'border-emerald-700 bg-emerald-700 text-white'
+                            : 'border-muted-foreground text-foreground',
+                        )}
+                      >
+                        {done ? <Check className="size-4" aria-hidden="true" /> : position + 1}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="flex flex-wrap items-center gap-x-2 text-sm font-semibold">
+                          {t(`fiscalDocuments.step.${stepName(step.id)}`)}
+                          {done ? (
+                            <span className="sr-only">{t('fiscalDocuments.setup.done')}</span>
+                          ) : (
+                            step.optional && (
+                              <span className="text-xs font-normal text-muted-foreground">
+                                {t('fiscalDocuments.setup.optional')}
+                              </span>
+                            )
+                          )}
+                        </span>
+                        {held && !isOpen && (
+                          <span className="mt-0.5 line-clamp-2 block break-words text-xs font-normal text-muted-foreground">
+                            {held}
+                          </span>
+                        )}
+                        {warning && !isOpen && (
+                          <span className="mt-1 flex items-start gap-1.5 text-xs font-normal text-amber-700 dark:text-amber-300">
+                            <TriangleAlert className="mt-px size-3.5 shrink-0" aria-hidden="true" />
+                            {warning}
+                          </span>
                         )}
                       </span>
-                      {held && !isOpen && (
-                        <span className="mt-0.5 line-clamp-2 block break-words text-xs font-normal text-muted-foreground">
-                          {held}
-                        </span>
+                      <ChevronDown
+                        className={cn(
+                          'size-4 shrink-0 text-muted-foreground transition-transform',
+                          isOpen && 'rotate-180',
+                        )}
+                        aria-hidden="true"
+                      />
+                    </button>
+                  </h2>
+                  {isOpen && (
+                    <form
+                      id={`fiscal-step-${step.id}`}
+                      noValidate
+                      className="space-y-4 px-4 pb-5 pt-1 sm:ps-15 sm:pe-5"
+                      onSubmit={(event) => {
+                        event.preventDefault()
+                        if (saving) return
+                        if (step.id === 'certificate') submitSealed()
+                        else submitStep(step)
+                      }}
+                    >
+                      <p className="text-sm text-muted-foreground">
+                        {t(`fiscalDocuments.step.${stepName(step.id)}Hint`)}
+                      </p>
+                      {step.id !== 'taxes' && step.taxIds.map(renderTaxId)}
+                      {step.fields.map(renderField)}
+                      {step.more.length > 0 && (
+                        <More
+                          // Open when it holds the field to fix.
+                          forced={[...step.more, 'tax:im'].some((key) => errors[key])}
+                        >
+                          {step.more.map(renderField)}
+                          {step.id === 'taxes' && step.taxIds.map(renderTaxId)}
+                        </More>
                       )}
-                      {warning && !isOpen && (
-                        <span className="mt-1 flex items-start gap-1.5 text-xs font-normal text-amber-700 dark:text-amber-300">
-                          <TriangleAlert className="mt-px size-3.5 shrink-0" aria-hidden="true" />
-                          {warning}
-                        </span>
-                      )}
-                    </span>
-                    <ChevronDown
-                      className={cn(
-                        'size-4 shrink-0 text-muted-foreground transition-transform',
-                        isOpen && 'rotate-180',
-                      )}
-                      aria-hidden="true"
-                    />
-                  </button>
-                </h2>
-                {isOpen && (
-                  <form
-                    id={`fiscal-step-${step.id}`}
-                    noValidate
-                    className="space-y-4 px-4 pb-5 pt-1 sm:ps-15 sm:pe-5"
-                    onSubmit={(event) => {
-                      event.preventDefault()
-                      if (saving) return
-                      if (step.id === 'certificate') submitSealed()
-                      else submitStep(step)
-                    }}
-                  >
-                    <p className="text-sm text-muted-foreground">
-                      {t(`fiscalDocuments.step.${step.id}Hint`)}
-                    </p>
-                    {step.id !== 'taxes' && step.taxIds.map(renderTaxId)}
-                    {step.fields.map(renderField)}
-                    {step.more.length > 0 && (
-                      <More
-                        // Open when it holds the field to fix.
-                        forced={[...step.more, 'tax:im'].some((key) => errors[key])}
-                      >
-                        {step.more.map(renderField)}
-                        {step.id === 'taxes' && step.taxIds.map(renderTaxId)}
-                      </More>
-                    )}
-                    {step.id === 'certificate' &&
-                      (showsCard ? (
-                        <CertificateCard
-                          certificate={certificate}
-                          taxId={certificate.tax_id && formatTaxId(certificate.tax_id, cnpjMask)}
-                          canWrite={canWrite}
-                          onReplace={() => {
-                            setReplacing(true)
-                            focusNext.current = sealed[0] ? fieldId(sealed[0].key) : null
-                          }}
-                          onRemove={() => setRemoving(true)}
-                        />
-                      ) : (
-                        canWrite && (
-                          <SealedFields
-                            fields={sealed}
-                            draft={sealedDraft}
-                            errors={errors}
-                            onChange={(key, value) => {
-                              setSealedDraft((before) => ({ ...before, [key]: value }))
-                              clearError(key)
+                      {step.id === 'certificate' &&
+                        (showsCard ? (
+                          <CertificateCard
+                            certificate={certificate}
+                            name={t(`fiscalDocuments.step.${stepName('certificate')}`)}
+                            taxId={certificate.tax_id && formatTaxId(certificate.tax_id, cnpjMask)}
+                            canWrite={canWrite}
+                            onReplace={() => {
+                              setReplacing(true)
+                              focusNext.current = sealed[0] ? fieldId(sealed[0].key) : null
                             }}
+                            onRemove={() => setRemoving(true)}
                           />
-                        )
-                      ))}
-                    {canWrite && !showsCard && (
-                      <div className="flex flex-wrap gap-2 pt-1">
-                        <Button type="submit" className="max-sm:h-11" disabled={saving}>
-                          {t(saving ? 'common.saving' : 'fiscalDocuments.setup.saveNext')}
-                        </Button>
-                        {step.optional && !done && (
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            className="max-sm:h-11"
-                            disabled={saving}
-                            onClick={() => advance(step.id, setup, taxIds)}
-                          >
-                            {t('fiscalDocuments.setup.skip')}
+                        ) : (
+                          canWrite && (
+                            <SealedFields
+                              fields={sealed}
+                              draft={sealedDraft}
+                              errors={errors}
+                              onChange={(key, value) => {
+                                setSealedDraft((before) => ({ ...before, [key]: value }))
+                                clearError(key)
+                              }}
+                            />
+                          )
+                        ))}
+                      {canWrite && !showsCard && (
+                        <div className="flex flex-wrap gap-2 pt-1">
+                          <Button type="submit" className="max-sm:h-11" disabled={saving}>
+                            {t(saving ? 'common.saving' : 'fiscalDocuments.setup.saveNext')}
                           </Button>
-                        )}
-                        {replacing && step.id === 'certificate' && (
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            className="max-sm:h-11"
-                            disabled={saving}
-                            onClick={() => {
-                              setReplacing(false)
-                              setSealedDraft({})
-                              setErrors({})
-                              focusNext.current = 'certificate'
-                            }}
-                          >
-                            {t('common.cancel')}
-                          </Button>
-                        )}
-                      </div>
-                    )}
-                  </form>
-                )}
-              </li>
-            )
-          })}
-        </ol>
-      </SectionCard>
+                          {step.optional && !done && (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              className="max-sm:h-11"
+                              disabled={saving}
+                              onClick={() => advance(step.id, setup, taxIds)}
+                            >
+                              {t('fiscalDocuments.setup.skip')}
+                            </Button>
+                          )}
+                          {replacing && step.id === 'certificate' && (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              className="max-sm:h-11"
+                              disabled={saving}
+                              onClick={() => {
+                                setReplacing(false)
+                                setSealedDraft({})
+                                setErrors({})
+                                focusNext.current = 'certificate'
+                              }}
+                            >
+                              {t('common.cancel')}
+                            </Button>
+                          )}
+                        </div>
+                      )}
+                    </form>
+                  )}
+                </li>
+              )
+            })}
+          </ol>
+        </SectionCard>
+      )}
 
-      <FiscalEnvironmentCard
-        issuer={issuer}
-        setup={setup}
-        steps={steps}
-        ready={ready}
-        canWrite={canWrite}
-        check={check}
-        onSaved={keep}
-        onOpenStep={goTo}
-      />
+      {ready && !setup.is_active ? (
+        <SectionCard>
+          <section aria-labelledby="fiscal-not-in-use" className="space-y-4 px-4 py-4 sm:px-5">
+            <div>
+              <h2 id="fiscal-not-in-use" className="text-sm font-semibold">
+                {t('fiscalDocuments.setup.notInUse')}
+              </h2>
+              <p className="mt-0.5 text-sm text-muted-foreground">
+                {t('fiscalDocuments.setup.notInUseText')}
+              </p>
+              {setup.environment === 'production' && (
+                <p className="mt-0.5 text-sm text-muted-foreground">
+                  {t('fiscalDocuments.environment.productionText')}
+                </p>
+              )}
+            </div>
+            {canWrite && (
+              <Button
+                type="button"
+                size="sm"
+                className="max-sm:h-11"
+                disabled={putInUse.isPending}
+                onClick={() => putInUse.mutate()}
+              >
+                {t('fiscalDocuments.setup.use')}
+              </Button>
+            )}
+          </section>
+        </SectionCard>
+      ) : (
+        <FiscalEnvironmentCard
+          issuer={issuer}
+          setup={setup}
+          steps={steps}
+          ready={ready}
+          canWrite={canWrite}
+          check={check}
+          onSaved={keep}
+          onOpenStep={goTo}
+        />
+      )}
 
-      {onContinue && ready && (
+      {onContinue && ready && setup.is_active && (
         <Button className="max-sm:h-11 max-sm:w-full" onClick={onContinue}>
           {t('fiscalDocuments.issue.continue')}
         </Button>
@@ -649,8 +702,8 @@ function Steps({
 
       <DeleteConfirmationDialog
         open={removing}
-        title={t('fiscalDocuments.certificate.removeTitle')}
-        description={t('fiscalDocuments.certificate.removeText')}
+        title={t(`fiscalDocuments.certificate.${signs ? 'removeTitle' : 'removeAccessTitle'}`)}
+        description={t(`fiscalDocuments.certificate.${signs ? 'removeText' : 'removeAccessText'}`)}
         confirmLabel={t('common.remove')}
         isPending={removeSealed.isPending}
         onClose={() => setRemoving(false)}

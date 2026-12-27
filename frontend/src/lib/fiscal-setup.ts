@@ -99,6 +99,9 @@ function nfseSteps(config: FiscalConfig, asked: string[]): FiscalStep[] {
 export const isSealed = (field: FiscalConfigField) =>
   field.kind === 'certificate' || field.kind === 'secret'
 
+/** What says which company issues, where an issuer without a layout works. */
+const COMPANY_TAX_ID: Record<string, string> = { BR: 'cnpj' }
+
 /** The id a setting's control has on the page, for its label and to put the focus on it. */
 export const fieldId = (key: string) => `fiscal-${key.replace(/\W/g, '-')}`
 
@@ -111,10 +114,12 @@ export function fiscalSteps(
   if (issuer.key === NFSE) return nfseSteps(config, asked)
   const open = issuer.config_fields.filter((field) => !isSealed(field))
   const sealed = issuer.config_fields.some(isSealed)
+  const company = COMPANY_TAX_ID[issuer.jurisdiction]
   return [
-    ...(open.length
+    ...(open.length || company
       ? [
           step('settings', {
+            taxIds: company ? [company] : [],
             fields: open.map((field) => field.key),
             required: open.filter((field) => field.required).map((field) => field.key),
           }),
@@ -203,6 +208,16 @@ export function stepOfProblem(steps: FiscalStep[], problem: FiscalProblem): Fisc
   const key = problem.field.replace(/^config\./, '')
   return steps.find((each) => each.fields.includes(key) || each.more.includes(key))?.id
 }
+
+/**
+ * What an issuer says, for the person: a text of ours by its key, or its own
+ * words. A key without a text is no help, so the field is pointed at instead.
+ */
+export const issuerSays = (
+  t: (key: string, fallback: string) => string,
+  message: string,
+): string =>
+  t(message, /\s/.test(message) ? message : t('fiscalDocuments.setup.checkField', ''))
 
 /** A saved percentage ("6.5") as the person writes numbers. */
 export function percentageText(saved: unknown, locale: string): string {

@@ -114,12 +114,15 @@ function FilePicker({
 /** Whose certificate is saved and until when, with what can be done about it. */
 export function CertificateCard({
   certificate,
+  name,
   taxId,
   canWrite,
   onReplace,
   onRemove,
 }: {
   certificate: FiscalCredential
+  /** What it is called when nobody's name came with it. */
+  name: string
   /** Its document, already written the way people read it. */
   taxId: string | null
   canWrite: boolean
@@ -136,7 +139,7 @@ export function CertificateCard({
     <div className="space-y-3">
       <div className="rounded-lg border border-border px-3 py-3" data-testid="fiscal-certificate">
         <p className="break-words text-sm font-medium">
-          {certificate.holder ?? t('fiscalDocuments.step.certificate')}
+          {certificate.holder ?? name}
         </p>
         {taxId && <p className="mt-0.5 text-sm tabular-nums text-muted-foreground">{taxId}</p>}
         {date && state === 'valid' && (

@@ -6057,6 +6057,9 @@
       "intro": "Nastavte to jednou a vystavujte přímo ze svých faktur. Každý krok se ukládá průběžně, takže můžete přestat a vrátit se později.",
       "progress": "Hotové kroky: {{done}} z {{total}}",
       "issuer": "Vystavovat přes",
+      "use": "Používat tohoto vystavitele",
+      "notInUse": "Připraveno, ale zatím se nepoužívá",
+      "notInUseText": "Vaše faktury přes něj půjdou, až si ho vyberete.",
       "optional": "Volitelné",
       "done": "Hotovo",
       "saveNext": "Uložit a pokračovat",
@@ -6082,6 +6085,8 @@
       "serviceHint": "Služba, která je na většině vašich dokladů. U každé faktury můžete vybrat jinou.",
       "certificate": "Digitální certifikát",
       "certificateHint": "Certifikát A1 firmy, soubor koupený u certifikační autority. Podepisuje vaše doklady.",
+      "access": "Přístupový klíč",
+      "accessHint": "Klíč, který jste dostali od tohoto vystavitele. Při vystavování identifikuje vaši firmu.",
       "settings": "Nastavení",
       "settingsHint": "Co tento vystavitel potřebuje vědět o vaší firmě."
     },
@@ -6097,6 +6102,9 @@
       "removeTitle": "Odebrat certifikát?",
       "removeText": "Dokud nepřidáte jiný, nelze nic vystavit. Už vystavené doklady zůstanou beze změny.",
       "removed": "Certifikát odebrán",
+      "removeAccessTitle": "Odebrat přístupový klíč?",
+      "removeAccessText": "Dokud nepřidáte jiný klíč, nelze nic vystavit. Již vystavené doklady zůstanou beze změny.",
+      "removedAccess": "Přístupový klíč odebrán",
       "error": {
         "not_a_certificate": "Tento soubor není certifikát. Vyberte ten, který končí na .pfx nebo .p12.",
         "wrong_password": "Tohle není heslo k certifikátu.",

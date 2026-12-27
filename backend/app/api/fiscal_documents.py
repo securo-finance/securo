@@ -110,7 +110,7 @@ async def _setup(
     return IssuerSetupRead(
         issuer=issuer.spec.key,
         is_active=bool(saved and saved.is_active),
-        environment=Environment(saved.environment) if saved else Environment.TEST,
+        environment=Environment(saved.environment) if saved else issuer.spec.first_environment,
         config=config,
         credentials=[CredentialRead.model_validate(row) for row in credentials],
         missing=[

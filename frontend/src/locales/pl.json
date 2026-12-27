@@ -6009,6 +6009,9 @@
       "intro": "Skonfiguruj to raz i wystawiaj prosto ze swoich faktur. Każdy krok zapisuje się od razu, więc możesz przerwać i wrócić później.",
       "progress": "Gotowe kroki: {{done}} z {{total}}",
       "issuer": "Wystawiaj przez",
+      "use": "Użyj tego wystawcy",
+      "notInUse": "Gotowe, ale jeszcze nieużywane",
+      "notInUseText": "Twoje faktury będą przez niego wystawiane dopiero, gdy go wybierzesz.",
       "optional": "Opcjonalne",
       "done": "Gotowe",
       "saveNext": "Zapisz i kontynuuj",
@@ -6034,6 +6037,8 @@
       "serviceHint": "Usługa, która jest na większości Twoich dokumentów. Na każdej fakturze możesz wybrać inną.",
       "certificate": "Certyfikat cyfrowy",
       "certificateHint": "Certyfikat A1 firmy, plik kupiony w urzędzie certyfikacji. To nim podpisywane są Twoje dokumenty.",
+      "access": "Klucz dostępu",
+      "accessHint": "Klucz otrzymany od tego wystawcy. Identyfikuje Twoją firmę przy wystawianiu.",
       "settings": "Ustawienia",
       "settingsHint": "Co ten wystawca musi wiedzieć o Twojej firmie."
     },
@@ -6049,6 +6054,9 @@
       "removeTitle": "Usunąć certyfikat?",
       "removeText": "Nic nie będzie można wystawić, dopóki nie dodasz innego. Wystawione już dokumenty pozostają bez zmian.",
       "removed": "Certyfikat usunięty",
+      "removeAccessTitle": "Usunąć klucz dostępu?",
+      "removeAccessText": "Nic nie zostanie wystawione, dopóki nie dodasz innego klucza. Wystawione już dokumenty pozostają bez zmian.",
+      "removedAccess": "Klucz dostępu usunięty",
       "error": {
         "not_a_certificate": "Ten plik nie jest certyfikatem. Wybierz plik z końcówką .pfx lub .p12.",
         "wrong_password": "To nie jest hasło certyfikatu.",

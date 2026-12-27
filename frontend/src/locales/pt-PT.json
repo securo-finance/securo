@@ -5853,6 +5853,9 @@
       "intro": "Configure uma vez e emita diretamente das suas faturas. Cada passo é guardado na hora, por isso pode parar e continuar mais tarde.",
       "progress": "{{done}} de {{total}} passos prontos",
       "issuer": "Emitir através de",
+      "use": "Usar este emissor",
+      "notInUse": "Pronto, mas ainda não está em uso",
+      "notInUseText": "As suas faturas só passam a emitir por aqui quando o escolher.",
       "optional": "Opcional",
       "done": "Pronto",
       "saveNext": "Guardar e continuar",
@@ -5878,6 +5881,8 @@
       "serviceHint": "O serviço que vai na maioria dos seus documentos. Em cada fatura pode escolher outro.",
       "certificate": "Certificado digital",
       "certificateHint": "O certificado A1 da empresa, um ficheiro comprado a uma entidade certificadora. É ele que assina os seus documentos.",
+      "access": "Chave de acesso",
+      "accessHint": "A chave que este emissor lhe deu. Identifica a sua empresa ao emitir.",
       "settings": "Configuração",
       "settingsHint": "O que este emissor precisa de saber sobre a sua empresa."
     },
@@ -5893,6 +5898,9 @@
       "removeTitle": "Remover o certificado?",
       "removeText": "Nada pode ser emitido até adicionar outro. Os documentos já emitidos ficam como estão.",
       "removed": "Certificado removido",
+      "removeAccessTitle": "Remover a chave de acesso?",
+      "removeAccessText": "Nada pode ser emitido até adicionar outra chave. Os documentos já emitidos ficam como estão.",
+      "removedAccess": "Chave de acesso removida",
       "error": {
         "not_a_certificate": "Este ficheiro não é um certificado. Escolha o que termina em .pfx ou .p12.",
         "wrong_password": "Esta não é a palavra-passe do certificado.",

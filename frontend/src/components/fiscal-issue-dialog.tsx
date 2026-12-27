@@ -19,6 +19,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { fiscalDocumentsKey } from '@/hooks/use-fiscal-invoice'
 import { fiscalDocuments } from '@/lib/api'
 import { fieldOfMissing, issueError, type IssueError } from '@/lib/fiscal-issue'
+import { issuerSays } from '@/lib/fiscal-setup'
 import type {
   FiscalDocument,
   FiscalEnvironment,
@@ -270,7 +271,7 @@ function NeedsSetup({ invoiceId, reasons }: { invoiceId: string; reasons: string
           )}
         </p>
         {known.map((reason) => (
-          <Problem key={reason}>{t(reason, t('fiscalDocuments.setup.checkField'))}</Problem>
+          <Problem key={reason}>{issuerSays(t, reason)}</Problem>
         ))}
         <p className="text-muted-foreground">{t('fiscalDocuments.issue.setupReturn')}</p>
       </div>

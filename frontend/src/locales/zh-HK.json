@@ -5825,6 +5825,9 @@
       "intro": "設定一次，即可直接從發票開立。每一步都會即時儲存，可以隨時停下，稍後繼續。",
       "progress": "已完成 {{done}}/{{total}} 步",
       "issuer": "開立方式",
+      "use": "使用此開立方",
+      "notInUse": "已準備好，但尚未使用",
+      "notInUseText": "選擇它之後，您的發票才會經它開立。",
       "optional": "選填",
       "done": "已完成",
       "saveNext": "儲存並繼續",
@@ -5850,6 +5853,8 @@
       "serviceHint": "大多數單據上的服務。每張發票都可以另選。",
       "certificate": "數碼證書",
       "certificateHint": "公司的 A1 證書，是向核證機關購買的檔案，用於簽署您的單據。",
+      "access": "存取金鑰",
+      "accessHint": "此開立方提供給您的金鑰，開立時用來識別您的公司。",
       "settings": "設定",
       "settingsHint": "此開立方需要了解的公司資料。"
     },
@@ -5865,6 +5870,9 @@
       "removeTitle": "移除證書？",
       "removeText": "加入其他證書之前無法開立任何單據。已開立的單據維持不變。",
       "removed": "證書已移除",
+      "removeAccessTitle": "移除存取金鑰？",
+      "removeAccessText": "加入其他金鑰之前無法開立任何單據。已開立的單據維持不變。",
+      "removedAccess": "已移除存取金鑰",
       "error": {
         "not_a_certificate": "此檔案不是證書。請選擇以 .pfx 或 .p12 結尾的檔案。",
         "wrong_password": "這不是證書的密碼。",

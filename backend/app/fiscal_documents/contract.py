@@ -97,6 +97,13 @@ class IssuerSpec:
     #: unlikely to use for the same company, where that can happen.
     series: str = "1"
 
+    @property
+    def first_environment(self) -> Environment:
+        """Where a workspace starts: in test, wherever the issuer has one."""
+        if Environment.TEST in self.environments:
+            return Environment.TEST
+        return self.environments[0]
+
 
 @dataclass(frozen=True)
 class Party:

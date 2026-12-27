@@ -5854,6 +5854,9 @@
       "intro": "Configure uma vez e emita direto das suas cobranças. Cada passo é salvo na hora, então dá para parar e continuar depois.",
       "progress": "{{done}} de {{total}} passos prontos",
       "issuer": "Emitir por",
+      "use": "Usar este emissor",
+      "notInUse": "Pronto, mas ainda não está em uso",
+      "notInUseText": "Suas cobranças só passam a emitir por aqui quando você escolher.",
       "optional": "Opcional",
       "done": "Pronto",
       "saveNext": "Salvar e continuar",
@@ -5879,6 +5882,8 @@
       "serviceHint": "O serviço que vai na maioria das suas notas. Em cada cobrança dá para escolher outro.",
       "certificate": "Certificado digital",
       "certificateHint": "O certificado A1 da empresa, um arquivo comprado de uma certificadora. É ele que assina suas notas.",
+      "access": "Chave de acesso",
+      "accessHint": "A chave que este emissor deu a você. Ela identifica sua empresa na hora de emitir.",
       "settings": "Configuração",
       "settingsHint": "O que este emissor precisa saber sobre a sua empresa."
     },
@@ -5894,6 +5899,9 @@
       "removeTitle": "Remover o certificado?",
       "removeText": "Nenhuma nota sai até você colocar outro. As notas já emitidas continuam como estão.",
       "removed": "Certificado removido",
+      "removeAccessTitle": "Remover a chave de acesso?",
+      "removeAccessText": "Nenhuma nota sai até você colocar outra chave. As notas já emitidas continuam como estão.",
+      "removedAccess": "Chave de acesso removida",
       "error": {
         "not_a_certificate": "Este arquivo não é um certificado. Escolha o que termina em .pfx ou .p12.",
         "wrong_password": "Esta não é a senha do certificado.",

@@ -5826,6 +5826,9 @@
       "intro": "Richten Sie das einmal ein und stellen Sie direkt aus Ihren Rechnungen aus. Jeder Schritt wird sofort gespeichert, Sie können also jederzeit aufhören und später weitermachen.",
       "progress": "{{done}} von {{total}} Schritten fertig",
       "issuer": "Ausstellen über",
+      "use": "Diesen Aussteller verwenden",
+      "notInUse": "Bereit, aber noch nicht in Verwendung",
+      "notInUseText": "Ihre Rechnungen laufen erst darüber, wenn Sie ihn auswählen.",
       "optional": "Optional",
       "done": "Fertig",
       "saveNext": "Speichern und weiter",
@@ -5851,6 +5854,8 @@
       "serviceHint": "Die Leistung, die auf den meisten Ihrer Dokumente steht. Bei jeder Rechnung können Sie eine andere wählen.",
       "certificate": "Digitales Zertifikat",
       "certificateHint": "Das A1-Zertifikat des Unternehmens, eine Datei von einer Zertifizierungsstelle. Damit werden Ihre Dokumente signiert.",
+      "access": "Zugangsschlüssel",
+      "accessHint": "Der Schlüssel, den Sie von diesem Aussteller erhalten haben. Er weist Ihr Unternehmen beim Ausstellen aus.",
       "settings": "Einstellungen",
       "settingsHint": "Was dieser Aussteller über Ihr Unternehmen wissen muss."
     },
@@ -5866,6 +5871,9 @@
       "removeTitle": "Zertifikat entfernen?",
       "removeText": "Bis Sie ein anderes hinzufügen, kann nichts ausgestellt werden. Bereits ausgestellte Dokumente bleiben, wie sie sind.",
       "removed": "Zertifikat entfernt",
+      "removeAccessTitle": "Zugangsschlüssel entfernen?",
+      "removeAccessText": "Bis Sie einen anderen Schlüssel hinzufügen, kann nichts ausgestellt werden. Bereits ausgestellte Dokumente bleiben, wie sie sind.",
+      "removedAccess": "Zugangsschlüssel entfernt",
       "error": {
         "not_a_certificate": "Diese Datei ist kein Zertifikat. Wählen Sie die Datei, die auf .pfx oder .p12 endet.",
         "wrong_password": "Das ist nicht das Passwort des Zertifikats.",

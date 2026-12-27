@@ -17,7 +17,7 @@ import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { fiscal as fiscalApi, fiscalDocuments } from '@/lib/api'
 import { countryName } from '@/lib/country-name'
 import { fieldOfMissing, isNfse, issueField, splitTaxId } from '@/lib/fiscal-issue'
-import { fieldId } from '@/lib/fiscal-setup'
+import { fieldId, issuerSays } from '@/lib/fiscal-setup'
 import { formatAmountInput, formatCurrency } from '@/lib/format'
 import { formatTaxId } from '@/lib/tax-id'
 import type {
@@ -208,7 +208,7 @@ export function FiscalIssueForm({
   const errorOf = (key: string) => {
     const message = missing.get(key)
     if (!message || (attempts === 0 && !(isChanged(key) && left.includes(fieldId(key))))) return undefined
-    return t(message, t('fiscalDocuments.setup.checkField'))
+    return issuerSays(t, message)
   }
 
   const form = useRef<HTMLFormElement>(null)
@@ -372,7 +372,7 @@ export function FiscalIssueForm({
       }}
     >
       {ofTheInvoice.map((each) => (
-        <Problem key={each.field}>{t(each.message, t('fiscalDocuments.setup.checkField'))}</Problem>
+        <Problem key={each.field}>{issuerSays(t, each.message)}</Problem>
       ))}
 
       <Group

@@ -4,6 +4,7 @@ import io
 import logging
 import uuid
 import zipfile
+from dataclasses import replace
 from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any
@@ -360,6 +361,31 @@ async def test_an_environment_the_issuer_lacks_is_refused(client, auth_headers, 
         json={"environment": "production", "config": {}},
     )
     assert response.status_code == 400
+
+
+async def test_an_issuer_without_a_test_environment_starts_in_its_own(
+    session, client, auth_headers, business
+):
+    class RealOnly(InstantIssuer):
+        spec = replace(
+            InstantIssuer.spec, key="fake-real", environments=(Environment.PRODUCTION,)
+        )
+
+    issuer = RealOnly()
+    registry.register_issuer(issuer)
+    try:
+        setup = f"{ISSUERS}/fake-real/setup"
+        body = (await client.get(setup, headers=auth_headers)).json()
+        assert body["environment"] == "production"
+        account = await service.account_for(session, business.id, issuer)
+        assert account.environment is Environment.PRODUCTION
+        # What was read can be saved as it is.
+        saved = await client.put(
+            setup, headers=auth_headers, json={"environment": body["environment"], "config": {}}
+        )
+        assert saved.status_code == 200, saved.text
+    finally:
+        registry.unregister_issuer("fake-real")
 
 
 async def test_choosing_another_issuer_keeps_the_first_ones_settings(

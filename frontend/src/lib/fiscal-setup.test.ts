@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { certificateState, fiscalError, percentageValue } from '@/lib/fiscal-setup'
+import { certificateState, fiscalError, issuerSays, percentageValue } from '@/lib/fiscal-setup'
 
 const DAY = 24 * 60 * 60 * 1000
 const NOW = Date.UTC(2026, 0, 1)
@@ -18,6 +18,20 @@ describe('certificateState', () => {
 
   it('says nothing about one without a date', () => {
     expect(certificateState(null, NOW)).toBe('valid')
+  })
+})
+
+describe('issuerSays', () => {
+  const t = (key: string, fallback?: string) =>
+    ({ known: 'Known', 'fiscalDocuments.setup.checkField': 'Check this' })[key] ?? fallback ?? key
+  it.each([
+    ['known', 'Known'],
+    // An issuer from outside writes its own words, and they are what helps.
+    ['Your tax number is missing.', 'Your tax number is missing.'],
+    // A key nobody translated helps no one.
+    ['other.issuer.missing', 'Check this'],
+  ])('%j is said as %j', (message, said) => {
+    expect(issuerSays(t, message)).toBe(said)
   })
 })
 

@@ -5825,6 +5825,9 @@
       "intro": "Set this up once and issue straight from your invoices. Each step is saved as you go, so you can stop and come back later.",
       "progress": "{{done}} of {{total}} steps ready",
       "issuer": "Issued through",
+      "use": "Use this issuer",
+      "notInUse": "Ready, but not in use",
+      "notInUseText": "Your invoices only issue through it once you choose it.",
       "optional": "Optional",
       "done": "Ready",
       "saveNext": "Save and continue",
@@ -5850,6 +5853,8 @@
       "serviceHint": "The service that goes on most of your documents. You can choose another one on each invoice.",
       "certificate": "Digital certificate",
       "certificateHint": "The company's A1 certificate, a file bought from a certificate authority. It signs your documents.",
+      "access": "Access key",
+      "accessHint": "The key this issuer gave you. It identifies your company when issuing.",
       "settings": "Settings",
       "settingsHint": "What this issuer needs to know about your company."
     },
@@ -5865,6 +5870,9 @@
       "removeTitle": "Remove the certificate?",
       "removeText": "Nothing can be issued until you add another one. Documents already issued stay as they are.",
       "removed": "Certificate removed",
+      "removeAccessTitle": "Remove the access key?",
+      "removeAccessText": "Nothing can be issued until you add another key. Documents already issued stay as they are.",
+      "removedAccess": "Access key removed",
       "error": {
         "not_a_certificate": "This file isn't a certificate. Choose the one that ends in .pfx or .p12.",
         "wrong_password": "This isn't the certificate's password.",

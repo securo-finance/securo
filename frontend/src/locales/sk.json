@@ -6041,6 +6041,9 @@
       "intro": "Nastavte to raz a vystavujte priamo zo svojich faktúr. Každý krok sa ukladá priebežne, takže môžete prestať a vrátiť sa neskôr.",
       "progress": "Hotové kroky: {{done}} z {{total}}",
       "issuer": "Vystavovať cez",
+      "use": "Používať tohto vystaviteľa",
+      "notInUse": "Pripravené, ale zatiaľ sa nepoužíva",
+      "notInUseText": "Vaše faktúry cez neho pôjdu, až keď si ho vyberiete.",
       "optional": "Voliteľné",
       "done": "Hotovo",
       "saveNext": "Uložiť a pokračovať",
@@ -6066,6 +6069,8 @@
       "serviceHint": "Služba, ktorá je na väčšine vašich dokladov. Pri každej faktúre môžete vybrať inú.",
       "certificate": "Digitálny certifikát",
       "certificateHint": "Certifikát A1 firmy, súbor kúpený od certifikačnej autority. Podpisuje vaše doklady.",
+      "access": "Prístupový kľúč",
+      "accessHint": "Kľúč, ktorý ste dostali od tohto vystaviteľa. Pri vystavovaní identifikuje vašu firmu.",
       "settings": "Nastavenia",
       "settingsHint": "Čo tento vystaviteľ potrebuje vedieť o vašej firme."
     },
@@ -6081,6 +6086,9 @@
       "removeTitle": "Odstrániť certifikát?",
       "removeText": "Kým nepridáte iný, nedá sa nič vystaviť. Už vystavené doklady zostanú bez zmeny.",
       "removed": "Certifikát odstránený",
+      "removeAccessTitle": "Odstrániť prístupový kľúč?",
+      "removeAccessText": "Kým nepridáte iný kľúč, nedá sa nič vystaviť. Už vystavené doklady zostanú bez zmeny.",
+      "removedAccess": "Prístupový kľúč odstránený",
       "error": {
         "not_a_certificate": "Tento súbor nie je certifikát. Vyberte ten, ktorý sa končí na .pfx alebo .p12.",
         "wrong_password": "Toto nie je heslo certifikátu.",

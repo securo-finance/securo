@@ -29,7 +29,7 @@ import {
   issueError,
   type IssueError,
 } from '@/lib/fiscal-issue'
-import { fieldId } from '@/lib/fiscal-setup'
+import { fieldId, issuerSays } from '@/lib/fiscal-setup'
 import { formatCurrency } from '@/lib/format'
 import type { FiscalDocument } from '@/types'
 
@@ -246,7 +246,7 @@ function Body({
         <div role="alert" className="space-y-2">
           <Problem>
             {failure.message
-              ? t(failure.message, t('fiscalDocuments.setup.checkField'))
+              ? issuerSays(t, failure.message)
               : t('fiscalDocuments.cancel.failed')}
           </Problem>
           {failure.code === 'needs_setup' && (

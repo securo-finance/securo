@@ -256,6 +256,98 @@ describe('fiscal document setup', () => {
     expect(await screen.findByText('invoice, {"issue":true}')).toBeInTheDocument()
   })
 
+  describe('with another issuer', () => {
+    const other = (config_fields: FiscalConfigField[] = []): FiscalIssuer => ({
+      ...NFSE,
+      jurisdiction: 'XX',
+      key: 'another',
+      name: 'Another',
+      environments: ['test'],
+      config_fields,
+      item_codes: [],
+      can_check: false,
+    })
+    let saved: Record<string, FiscalIssuerSetup>
+    const start = (issuer: FiscalIssuer) => {
+      taxIds = [{ kind: 'cnpj', value: '11222333000181' }]
+      saved = {
+        [NFSE.key]: { ...server, is_active: true, config: { ...COMPLETE }, credentials: sealed() },
+        another: { ...server, issuer: 'another' },
+      }
+      api.fiscalDocuments.issuers.mockResolvedValue([NFSE, issuer])
+      api.fiscalDocuments.setup.mockImplementation(async (key: string) => saved[key])
+      api.fiscalDocuments.saveSetup.mockImplementation(async (key: string, payload) => {
+        for (const each of Object.keys(saved)) saved[each] = { ...saved[each], is_active: each === key }
+        saved[key] = { ...saved[key], ...payload }
+        return saved[key]
+      })
+      api.fiscalDocuments.saveSealed.mockImplementation(async (key: string) => {
+        const credentials = [{ key: 'access', holder: null, tax_id: null, valid_until: null }]
+        saved[key] = { ...saved[key], credentials }
+        return saved[key]
+      })
+    }
+    const pick = async (user: ReturnType<typeof show>['user'], name: string) => {
+      await user.click(await screen.findByRole('combobox', { name: t('fiscalDocuments.setup.issuer') }))
+      await user.click(await screen.findByRole('option', { name }))
+    }
+    const useIt = () => screen.queryByRole('button', { name: t('fiscalDocuments.setup.use') })
+    const testReady = () =>
+      screen.queryByRole('heading', { name: t('fiscalDocuments.environment.testReady') })
+
+    it('is chosen by a click when it asks for nothing, and so is the one before', async () => {
+      start(other())
+      const { user } = show()
+      await stepButton('company')
+      expect(useIt()).not.toBeInTheDocument()
+
+      await pick(user, 'Another')
+      expect(
+        screen.queryByText(t('fiscalDocuments.setup.progress', { done: 0, total: 0 })),
+      ).not.toBeInTheDocument()
+      // Not in use, so nothing says it is ready to issue.
+      expect(testReady()).not.toBeInTheDocument()
+      await user.click(useIt()!)
+      await waitFor(() => expect(testReady()).toHaveFocus())
+      expect(api.fiscalDocuments.saveSetup).toHaveBeenCalledWith('another', {
+        environment: 'test',
+        config: {},
+      })
+
+      await pick(user, NFSE.name)
+      await waitFor(() => expect(useIt()).toBeInTheDocument())
+      await user.click(useIt()!)
+      await waitFor(() => expect(saved[NFSE.key].is_active).toBe(true))
+      // Changing who issues keeps how it was set up.
+      expect(saved[NFSE.key]).toMatchObject({ environment: 'test', config: COMPLETE })
+    })
+
+    it('asks for its key as a key, not as a certificate', async () => {
+      start(other([field('access', 'secret', { required: true, label: 'Access key' })]))
+      const { user } = show()
+      await pick(user, 'Another')
+      expect(await stepButton('certificate')).toHaveTextContent(t('fiscalDocuments.step.access'))
+      expect(screen.getByText(t('fiscalDocuments.step.accessHint'))).toBeInTheDocument()
+      expect(useIt()).not.toBeInTheDocument()
+      await user.type(screen.getByLabelText('Access key'), 'abc')
+      await user.click(saveNext())
+      await waitFor(() => expect(useIt()).toBeInTheDocument())
+      expect(screen.getByTestId('fiscal-certificate')).toHaveTextContent(t('fiscalDocuments.step.access'))
+      await user.click(screen.getByRole('button', { name: t('common.remove') }))
+      expect(await screen.findByText(t('fiscalDocuments.certificate.removeAccessTitle'))).toBeInTheDocument()
+      expect(screen.getByText(t('fiscalDocuments.certificate.removeAccessText'))).toBeInTheDocument()
+    })
+
+    it('leaves who issues to who can edit', async () => {
+      canWrite = false
+      start(other())
+      const { user } = show()
+      await pick(user, 'Another')
+      expect(await screen.findByText(t('fiscalDocuments.setup.notInUse'))).toBeInTheDocument()
+      expect(useIt()).not.toBeInTheDocument()
+    })
+  })
+
   it('keeps the other documents of the company', async () => {
     taxIds = [
       { kind: 'cnpj', value: '45997418000153' },
@@ -483,6 +575,7 @@ describe('fiscal document setup', () => {
   describe('test and production', () => {
     beforeEach(() => {
       taxIds = [{ kind: 'cnpj', value: '11222333000181' }]
+      server.is_active = true
       server.config = { ...COMPLETE }
       server.credentials = sealed()
     })
@@ -538,6 +631,7 @@ describe('fiscal document setup', () => {
   it('shows a viewer how it is, and nothing to change', async () => {
     canWrite = false
     taxIds = [{ kind: 'cnpj', value: '11222333000181' }]
+    server.is_active = true
     server.config = { ...COMPLETE }
     server.credentials = sealed()
     const { user } = show()
@@ -567,10 +661,13 @@ describe('fiscal document setup', () => {
     ])
     const { user } = show()
     expect(await stepButton('settings')).toHaveAttribute('aria-expanded', 'true')
+    // Whoever issues does it for a company, so its CNPJ is asked for here too.
+    await user.type(screen.getByLabelText('CNPJ'), '11222333000181')
     await user.type(screen.getByLabelText('Office number'), '7')
     await user.click(saveNext())
     expect(await screen.findByLabelText('Token')).toBeInTheDocument()
     expect(server.config).toEqual({ office: '7' })
+    expect(taxIds).toEqual([{ kind: 'cnpj', value: '11222333000181' }])
   })
 
   it.each([

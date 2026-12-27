@@ -269,7 +269,9 @@ async def account_for(
     """
     settings = await settings_for(session, workspace_id, issuer.spec.key)
     if environment is None:
-        environment = Environment(settings.environment) if settings else Environment.TEST
+        environment = (
+            Environment(settings.environment) if settings else issuer.spec.first_environment
+        )
     fields = _sealed_fields(issuer)
     return Account(
         environment=environment,
