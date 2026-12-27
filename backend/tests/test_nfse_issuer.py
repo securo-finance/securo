@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import base64
 import gzip
+import io
 import json
 import logging
 import os
@@ -16,6 +17,7 @@ from pathlib import Path
 import httpx
 import pytest
 from cryptography.hazmat.primitives.serialization import load_pem_private_key
+from pypdf import PdfReader
 
 from app.fiscal_documents.contract import (
     Account,
@@ -462,10 +464,33 @@ async def test_cancelling_what_was_never_issued_is_refused(issuer, account):
 
 async def test_the_xml_is_the_one_sefin_made_to_the_byte(issuer, account, simulator):
     reference = await issued(issuer, account)
-    (file,) = await issuer.files(account, reference)
+    file, _ = await issuer.files(account, reference)
     assert file.format is FileFormat.XML
     assert file.filename == f"{reference.external_id}.xml"
     assert file.content == simulator.notes[reference.external_id]
+
+
+async def test_the_pdf_goes_with_the_xml(issuer, account):
+    reference = await issued(issuer, account)
+    _, file = await issuer.files(account, reference)
+    assert (file.format, file.filename) == (FileFormat.PDF, f"{reference.external_id}.pdf")
+    text = PdfReader(io.BytesIO(file.content)).pages[0].extract_text()
+    assert str(reference.external_id) in text
+    assert "SEM VALIDADE JURÍDICA" in text
+    assert "CANCELADA" not in text
+
+
+@pytest.mark.parametrize(
+    ("kind", "word"),
+    [("101101", "CANCELADA"), ("105102", "SUBSTITUÍDA"), ("305101", "CANCELADA")],
+    ids=["cancelled", "replaced", "by the city"],
+)
+async def test_the_pdf_of_a_note_that_ended_says_so(issuer, account, simulator, kind, word):
+    reference = await issued(issuer, account)
+    simulator.end(reference.external_id, kind)
+    xml, pdf = await issuer.files(account, reference)
+    assert xml.content == simulator.notes[reference.external_id]
+    assert word in PdfReader(io.BytesIO(pdf.content)).pages[0].extract_text()
 
 
 async def test_another_note_in_the_answer_is_not_taken_for_ours(issuer, account, simulator):

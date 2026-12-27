@@ -22,9 +22,10 @@ from app.fiscal_documents.nfse_nacional.dps import (
 from app.fiscal_documents.nfse_nacional.text import to_latin
 
 CANCELLATION = "101101"
+REPLACEMENT = "105102"
 #: Every event that ends a note: asked for by the company, by replacing it, by
 #: the city granting it and by the city on its own.
-ENDINGS = (CANCELLATION, "105102", "105104", "305101")
+ENDINGS = (CANCELLATION, REPLACEMENT, "105104", "305101")
 #: The note already has the event, or another that ends it.
 ALREADY_CANCELLED = frozenset({"E0802", "E0840"})
 

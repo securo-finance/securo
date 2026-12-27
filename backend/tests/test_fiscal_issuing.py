@@ -831,8 +831,9 @@ async def brazilian(session, business, simulator):
 async def test_a_note_from_an_invoice(session, brazilian, invoice, simulator):
     document = await issue(session, brazilian, invoice, Environment.TEST, customer=ADDRESS)
     assert (document.status, document.series) == ("issued", "900"), document.refusals
-    [file] = (await session.scalars(select(InvoiceAttachment))).all()
-    assert file.filename == f"{document.external_id}.xml"
+    files = (await session.scalars(select(InvoiceAttachment))).all()
+    names = {f"{document.external_id}.{kind}" for kind in ("xml", "pdf")}
+    assert {file.filename for file in files} == names
     assert list(simulator.notes) == [document.external_id]
 
 

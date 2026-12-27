@@ -49,6 +49,7 @@ from app.fiscal_documents.nfse_nacional.client import (
     tls_context,
     unpack,
 )
+from app.fiscal_documents.nfse_nacional.danfse import PUBLIC_PAGE, render
 from app.fiscal_documents.nfse_nacional.dps import (
     MESSAGES,
     NAMESPACE,
@@ -59,6 +60,7 @@ from app.fiscal_documents.nfse_nacional.events import (
     ALREADY_CANCELLED,
     CANCELLATION,
     ENDINGS,
+    REPLACEMENT,
     cancellation,
 )
 from app.fiscal_documents.nfse_nacional.schemas import check_schema, parser
@@ -68,11 +70,10 @@ _ACCESS_KEY = re.compile(r"[0-9]{9}[0-9A-Z]{14}[0-9]{22}[0-9A-Z]{4}[0-9]")
 _DPS_ID = re.compile(r"DPS[0-9]{7}2[0-9A-Z]{14}[0-9]{20}")
 #: This DPS already made a note.
 _ALREADY_ISSUED = "E0014"
+#: What goes across the DANFSe of a note that an event ended (NT 008, item 2.5).
+_WATERMARKS = {kind: "CANCELADA" for kind in ENDINGS} | {REPLACEMENT: "SUBSTITUÍDA"}
 #: A document from the future is refused (E0008, E1843), and clocks disagree.
 _CLOCK_SKEW = timedelta(seconds=30)
-#: Where anyone checks a note (NT 008, on the QR code). No official document
-#: gives such a page for the notes of the test environment.
-_PUBLIC_PAGE = "https://www.nfse.gov.br/ConsultaPublica/?tpc=1&chave="
 
 
 def _label(key: str) -> str:
@@ -143,8 +144,9 @@ class _Note:
             external_id=self.key,
             document_number=self.text("nNFSe"),
             issued_at=_moment(self.text("dhProc")),
+            # No official document gives such a page for notes of the test environment.
             verification_url=(
-                _PUBLIC_PAGE + self.key if environment is Environment.PRODUCTION else None
+                PUBLIC_PAGE + self.key if environment is Environment.PRODUCTION else None
             ),
         )
 
@@ -309,9 +311,17 @@ class NfseNacional(FiscalIssuer):
         async with self._client(account) as client:
             try:
                 note = await self._read(client, await self._key(client, reference))
+                ended = await self._ending(client, note)
             except NotFound:
                 raise Refused((Refusal("404", "This NFS-e doesn't exist."),)) from None
-        return (IssuedFile(FileFormat.XML, f"{note.key}.xml", "application/xml", note.content),)
+        try:
+            pdf = render(note.content, _WATERMARKS[ended[0]] if ended else None)
+        except ValueError as error:
+            raise Unavailable("The note can't be read.") from error
+        return (
+            IssuedFile(FileFormat.XML, f"{note.key}.xml", "application/xml", note.content),
+            IssuedFile(FileFormat.PDF, f"{note.key}.pdf", "application/pdf", pdf),
+        )
 
     async def city(self, account: Account, municipality: str) -> City:
         """Whether the companies of a city issue here. A city with no agreement doesn't."""
@@ -406,10 +416,17 @@ class NfseNacional(FiscalIssuer):
     ) -> DocumentState:
         """The note's own state: issued, unless an event ended it."""
         state = note.state(environment)
+        ended = await self._ending(client, note)
+        if ended is None:
+            return state
+        return replace(state, status=DocumentStatus.CANCELLED, cancelled_at=ended[1])
+
+    async def _ending(self, client: Client, note: _Note) -> tuple[str, datetime] | None:
+        """The kind of event that ended the note, and when. None if none did."""
         for kind in ENDINGS:
             try:
                 answer = await client.find(f"/nfse/{note.key}/eventos/{kind}/1")
-                ended = _event_time(unpack(answer.get("eventoXmlGZipB64")), note.key)
+                return kind, _event_time(unpack(answer.get("eventoXmlGZipB64")), note.key)
             except NotFound:
                 continue
             except Refused:
@@ -419,8 +436,7 @@ class NfseNacional(FiscalIssuer):
                 continue
             except ValueError as error:
                 raise Unavailable("Sefin's answer can't be read.") from error
-            return replace(state, status=DocumentStatus.CANCELLED, cancelled_at=ended)
-        return state
+        return None
 
     async def _made_from(
         self, client: Client, declared: etree._Element, environment: Environment

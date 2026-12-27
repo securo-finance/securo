@@ -81,6 +81,8 @@ dev = [
     "aiosqlite>=0.19.0",
     # Verifies the signature of fiscal documents with code that isn't ours.
     "signxml>=5.5.0",
+    # Reads the QR code off a printed NFS-e, as a phone would.
+    "zxing-cpp>=3.0.0",
     "lxml-stubs>=0.5.1",
     # Upper-bounded so CI lint stays deterministic: ruff 0.16 reformats the
     # historical alembic/ migration import blocks. Bump deliberately (with the
@@ -112,6 +114,7 @@ include = ["app*"]
 app = [
     "data/*.json",
     "data/rule_packs/*.json",
+    "fiscal_documents/nfse_nacional/assets/*",
     "fiscal_documents/nfse_nacional/schemas/*.xsd",
 ]
 
