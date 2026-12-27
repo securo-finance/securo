@@ -39,7 +39,7 @@ export function FiscalDocumentSelect({
   const usual = kind && defaultDocument(choices, kind)
   return (
     <div className="space-y-1.5">
-      <Label htmlFor={id}>{t('fiscalDocuments.title')}</Label>
+      <Label htmlFor={id}>{t('invoices.documents.kind.fiscal')}</Label>
       <Select
         value={value ?? USUAL}
         onValueChange={(next) => onChange(next === USUAL ? null : next)}

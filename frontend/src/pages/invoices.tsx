@@ -1065,6 +1065,8 @@ function InvoiceSettingsDialog({
         </DialogHeader>
 
         <div className="overflow-y-auto flex-1 -mx-1 px-1 grid gap-x-8 gap-y-5 sm:grid-cols-2">
+          <FiscalSettingsRow />
+
           <div className="space-y-4">
           <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
             {t('invoices.settings.groupBehaviour')}
@@ -1190,8 +1192,6 @@ function InvoiceSettingsDialog({
           </div>
 
           </div>
-
-          <FiscalSettingsRow />
 
           <div className="sm:col-span-2">
           <LabelSection

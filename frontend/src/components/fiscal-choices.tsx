@@ -125,7 +125,7 @@ export function FiscalModeCard({
                 id={`fiscal-mode-${name}`}
                 type="radio"
                 name="fiscal-mode"
-                className="mt-1"
+                className="mt-0.5 size-4 shrink-0 accent-primary"
                 checked={setup.automatic === automatic}
                 onChange={() => pick(automatic)}
                 aria-labelledby={`fiscal-mode-${name}-name`}
