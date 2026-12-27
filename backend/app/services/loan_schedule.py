@@ -326,6 +326,17 @@ def project_payments_between(
     if not schedule or starting_balance <= 0 or balance_date >= today:
         return []
     start = sum(1 for row in schedule if row.due_date <= balance_date)
+    # Past the term, the rows go on from the first due date strictly after
+    # balance_date, not from the month right after the term, which may lie
+    # long before balance_date.
+    if start >= len(schedule):
+        months_ahead = (
+            (balance_date.year - schedule[0].due_date.year) * 12
+            + (balance_date.month - schedule[0].due_date.month)
+        )
+        start = max(start, months_ahead)
+        while add_months(schedule[0].due_date, start) <= balance_date:
+            start += 1
     last = schedule[-1]
     first_due = add_months(schedule[0].due_date, start)
     if first_due > today:
@@ -339,14 +350,21 @@ def project_payments_between(
         due_date = add_months(schedule[0].due_date, index)
         if due_date > today:
             break
+        prev_balance = balance
+        applied_readjustments: tuple[Readjustment, ...] = ()
+        readjusted_by: Optional[Decimal] = None
         if index < len(schedule):
             template = schedule[index]
             ahead = (
                 [r for r in template.readjustments if r.date > balance_date]
                 if index == start
-                else template.readjustments
+                else list(template.readjustments)
             )
-            balance = _cents(balance * _factor(ahead))
+            factor = _factor(ahead)
+            if factor != 1:
+                readjusted_by = ((factor - 1) * 100).quantize(Decimal("0.000001"))
+                balance = _cents(balance * factor)
+            applied_readjustments = tuple(ahead)
         else:
             template = replace(
                 last,
@@ -361,11 +379,42 @@ def project_payments_between(
         row = _next_payment_at_balance(template, amount, balance, method, rate, tolerance)
         if row is None:
             break
-        rows.append(row)
+        rows.append(
+            replace(
+                row,
+                balance_before=prev_balance,
+                readjusted_by=readjusted_by,
+                readjustments=applied_readjustments,
+            )
+        )
         balance = row.balance
         if balance <= 0:
             break
     return rows
+
+
+def in_force_readjustment(
+    schedule: list[Installment],
+    *,
+    balance: Decimal,
+    balance_date: date,
+    today: date,
+) -> tuple[Decimal, Optional[date]]:
+    """Debt delta from readjustments dated in (`balance_date`, `today`] on the next upcoming installment.
+
+    Returns `(delta, latest_date)` where `delta` is `0.00` and `latest_date` is
+    `None` when no such readjustment is in force yet.
+    """
+    if not schedule or balance <= 0 or balance_date >= today:
+        return Decimal("0.00"), None
+    upcoming = next((row for row in schedule if row.due_date > today), None)
+    if upcoming is None:
+        return Decimal("0.00"), None
+    in_force = [r for r in upcoming.readjustments if balance_date < r.date <= today]
+    if not in_force:
+        return Decimal("0.00"), None
+    adjusted = _cents(Decimal(balance) * _factor(in_force))
+    return adjusted - Decimal(balance), in_force[-1].date
 
 
 def summarize(

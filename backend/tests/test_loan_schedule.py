@@ -889,3 +889,41 @@ def test_project_payments_between_supports_sac_and_edge_cases():
     assert project_payments_between(
         _price_12(), starting_balance=Decimal("100000"), balance_date=date(2026, 1, 1), today=date(2026, 5, 1), method="price", rate=Decimal("0.01")
     ) == []
+
+
+def test_project_payments_between_advances_past_term_installments_beyond_balance_date():
+    schedule = build_schedule(
+        principal=Decimal("1200"),
+        rate_percent=Decimal("0"),
+        rate_period="monthly",
+        term_months=12,
+        first_payment_date=date(2025, 1, 10),
+        method="sac",
+    )
+
+    rows = project_payments_between(
+        schedule,
+        starting_balance=Decimal("250"),
+        balance_date=date(2026, 11, 1),
+        today=date(2026, 12, 27),
+        method="sac",
+        rate=Decimal("0"),
+    )
+
+    assert [row.due_date for row in rows] == [date(2026, 11, 10), date(2026, 12, 10)]
+    assert [row.number for row in rows] == [23, 24]
+    assert [row.principal for row in rows] == [Decimal("100.00"), Decimal("100.00")]
+    assert rows[-1].balance == Decimal("50.00")
+
+    # On the due date itself, only the following month falls strictly after balance_date.
+    after_due = project_payments_between(
+        schedule,
+        starting_balance=Decimal("250"),
+        balance_date=date(2026, 11, 10),
+        today=date(2026, 12, 27),
+        method="sac",
+        rate=Decimal("0"),
+    )
+    assert [row.due_date for row in after_due] == [date(2026, 12, 10)]
+    assert [row.principal for row in after_due] == [Decimal("100.00")]
+    assert after_due[-1].balance == Decimal("150.00")
