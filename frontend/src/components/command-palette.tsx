@@ -33,11 +33,15 @@ import {
   ArrowUpRight,
   Zap,
   Compass,
+  FileCheck2,
 } from 'lucide-react'
 
 import { search as searchApi, type SearchHit, type SearchHitType } from '@/lib/api'
 import { cn, normalizeText } from '@/lib/utils'
 import { transactionDescription } from '@/lib/transaction-description'
+import { documentName } from '@/lib/fiscal-issue'
+import { FiscalStatusText } from '@/components/fiscal-status'
+import type { InvoiceFiscalStatus } from '@/types'
 
 // ---------------------------------------------------------------------------
 // Static actions & navigation registry
@@ -159,6 +163,13 @@ const ENTITY_META: Record<SearchHitType, { icon: React.ElementType; tintClass: s
     bgClass: 'bg-rose-500/10',
     labelKey: 'cmdk.groups.assets',
     pathFor: () => '/assets',
+  },
+  fiscal_document: {
+    icon: FileCheck2,
+    tintClass: 'text-teal-600 dark:text-teal-300',
+    bgClass: 'bg-teal-500/10',
+    labelKey: 'fiscalDocuments.title',
+    pathFor: (hit) => hit.meta.invoice_id ? `/invoices/${hit.meta.invoice_id}` : '/invoices/fiscal-documents',
   },
 }
 
@@ -542,7 +553,7 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
                   )}
 
                   {/* Entity results — highest priority when searching */}
-                  {(['transaction', 'account', 'payee', 'category', 'goal', 'asset'] as SearchHitType[]).map((type) => {
+                  {(['transaction', 'account', 'payee', 'category', 'goal', 'asset', 'fiscal_document'] as SearchHitType[]).map((type) => {
                     const items = grouped.get(type) ?? []
                     if (items.length === 0) return null
                     const meta = ENTITY_META[type]
@@ -556,7 +567,10 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
                         {items.map((hit) => {
                           const source = hit.type === 'transaction' && hit.meta?.source === 'opening_balance'
                             ? 'opening_balance' : undefined
-                          const label = transactionDescription(hit.label, source, t)
+                          const isFiscal = hit.type === 'fiscal_document'
+                          const label = isFiscal
+                            ? documentName(String(hit.meta.document_type), hit.label) || t(meta.labelKey)
+                            : transactionDescription(hit.label, source, t)
                           const amount = formatHitAmount(hit.amount, hit.currency, locale)
                           const dateLabel = formatHitDate(hit.date, locale)
                           const isPositive = (hit.amount ?? 0) > 0 && hit.type === 'transaction' && (hit.meta?.tx_type === 'credit' || hit.amount! > 0)
@@ -564,11 +578,11 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
                           return (
                             <Command.Item
                               key={`${hit.type}-${hit.id}`}
-                              value={`${hit.type} ${label} ${hit.subtitle ?? ''}`}
+                              value={`${hit.type} ${label} ${hit.subtitle ?? ''}${isFiscal ? ` ${hit.id}` : ''}`}
                               onSelect={() =>
                                 runAndClose({
                                   id: `${hit.type}-${hit.id}`,
-                                  label: hit.label,
+                                  label: isFiscal ? label : hit.label,
                                   path: meta.pathFor(hit),
                                   iconName: hit.type,
                                   sublabel: hit.subtitle,
@@ -587,6 +601,12 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
                                     {hit.subtitle}
                                     {dateLabel && <span className="mx-1.5 text-muted-foreground/40">•</span>}
                                     {dateLabel}
+                                  </div>
+                                )}
+                                {isFiscal && (
+                                  <div className="truncate text-[11.5px] text-muted-foreground/90">
+                                    <FiscalStatusText status={hit.meta.status as InvoiceFiscalStatus} />
+                                    {hit.meta.environment === 'test' && ` · ${t('fiscalDocuments.document.testBadge')}`}
                                   </div>
                                 )}
                               </div>

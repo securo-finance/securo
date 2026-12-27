@@ -6328,6 +6328,33 @@
       "unavailable": "Systém vlády bol príliš dlho nedostupný, takže sme prestali skúšať. Nič nebolo vystavené. Skúste to teraz znova.",
       "missing": "Pri odoslaní chýbali niektoré údaje. Otvorte to a zistite ktoré, doplňte ich a vystavte znova.",
       "other": "Systém vlády ho odmietol z dôvodu uvedeného nižšie. Skontrolujte údaje a vystavte znova. Ak to nie je jasné, ukážte správu svojmu účtovníkovi."
+    },
+    "list": {
+      "search": "Klient, číslo alebo kľúč",
+      "anyPeriod": "Ľubovoľné obdobie",
+      "toFix": "Na opravu",
+      "waiting": "Prebieha",
+      "issued": "Vystavené",
+      "cancelled": "Zrušené",
+      "status": {
+        "issued": "Vystavené",
+        "refused": "Nevystavené",
+        "waiting": "Prebieha",
+        "cancelled": "Zrušené",
+        "missing": "Bez daňového dokladu"
+      },
+      "withoutOne": "Bez dokladu",
+      "competence": "Dátum plnenia",
+      "issuedOn": "Vystavené dňa",
+      "download": "Stiahnuť XML a PDF",
+      "downloading": "Pripravuje sa súbor…",
+      "tooMany": "Na jeden súbor je dokladov príliš veľa. Zvoľte kratšie obdobie.",
+      "filesMissing": "Súbory, ktoré v stiahnutí chýbajú: {{total}}. Ak boli doklady vystavené práve teraz, súbory sa ešte pripravujú. Stiahnite ich znova o pár minút.",
+      "empty": "Tu sa zobrazia doklady, ktoré vystavíte. Ak chcete doklad vystaviť, otvorte faktúru a zvoľte vystavenie dokladu.",
+      "loadFailed": "Doklady sa nepodarilo načítať.",
+      "which": "Ktoré doklady zobraziť",
+      "real": "Skutočné",
+      "test": "Testovacie"
     }
   }
 }

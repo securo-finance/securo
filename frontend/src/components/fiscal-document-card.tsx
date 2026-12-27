@@ -11,13 +11,13 @@ import {
   Copy,
   Download,
   ExternalLink,
-  FlaskConical,
   Loader2,
   type LucideIcon,
 } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { More } from '@/components/fiscal-parts'
+import { FiscalTestBadge } from '@/components/fiscal-status'
 import { SectionCard } from '@/components/invoice-ui'
 import { Button } from '@/components/ui/button'
 import { useDateLocale, useDisplayLocale } from '@/hooks/use-display-locale'
@@ -127,7 +127,6 @@ function Heading({
   text?: string
   isTest?: boolean
 }) {
-  const { t } = useTranslation()
   return (
     <div className="flex items-start gap-3">
       <Icon
@@ -143,15 +142,7 @@ function Heading({
           >
             {title}
           </h2>
-          {isTest && (
-            <span
-              className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-semibold text-amber-700 dark:text-amber-300"
-              data-testid="fiscal-document-test"
-            >
-              <FlaskConical className="size-3" aria-hidden="true" />
-              {t('fiscalDocuments.document.testBadge')}
-            </span>
-          )}
+          {isTest && <FiscalTestBadge />}
         </div>
         {text && <p className="mt-1 text-sm text-muted-foreground">{text}</p>}
       </div>

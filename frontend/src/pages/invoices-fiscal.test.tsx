@@ -1,0 +1,105 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { screen, waitFor, within } from '@testing-library/react'
+import { useLocation } from 'react-router-dom'
+
+import InvoicesPage from '@/pages/invoices'
+import { renderWithProviders, t } from '@/test/utils'
+
+const api = vi.hoisted(() => ({
+  invoices: { settings: vi.fn(), summary: vi.fn(), facets: vi.fn(), list: vi.fn() },
+  payees: { list: vi.fn() },
+  fiscal: { taxIdKinds: vi.fn() },
+  info: { get: vi.fn() },
+  fiscalDocuments: { issuers: vi.fn() },
+}))
+
+vi.mock('@/lib/api', () => api)
+vi.mock('@/hooks/use-feature-flags', () => ({
+  useFeatureFlags: () => ({ fiscalDocumentsEnabled: true, isLoading: false, isError: false }),
+}))
+vi.mock('@/hooks/use-display-locale', () => ({
+  useDisplayLocale: () => 'en-US',
+  useDateLocale: () => 'en-US',
+  useDisplayLocaleSettled: () => true,
+  useDisplayLocaleFailed: () => false,
+}))
+vi.mock('@/contexts/auth-context', () => ({
+  useAuth: () => ({ user: { preferences: { currency_display: 'BRL' } } }),
+}))
+vi.mock('@/contexts/workspace-context', () => ({ useWorkspace: () => ({ canWrite: true }) }))
+vi.mock('@/hooks/use-privacy-mode', () => ({
+  usePrivacyMode: () => ({ mask: (value: string) => value }),
+}))
+
+const invoice = (id: string, fiscal_status: string | null = null) => ({
+  id, fiscal_status, number: id, payee: { name: `Client ${id}` }, payee_name: `Client ${id}`,
+  direction: 'receivable', state: 'open', status: 'open', total: '10.00', balance: '10.00',
+  amount_paid: '0', currency: 'BRL', issue_date: '2026-12-01', due_date: '2026-12-31',
+  schedule_id: null, installments: [], items: [], allocations: [],
+})
+
+const Where = () => <output data-testid="where">{useLocation().pathname}</output>
+const show = () => renderWithProviders(<><InvoicesPage /><Where /></>, { route: '/invoices' })
+
+describe('fiscal documents in the invoice list', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    api.invoices.settings.mockResolvedValue({ default_payment_terms_days: 30, tax_fields: 'hidden' })
+    api.invoices.summary.mockResolvedValue({
+      outstanding: '0', overdue_amount: '0', overdue_count: 0, received_this_month: '0', buckets: {}, upcoming: [],
+    })
+    api.invoices.facets.mockResolvedValue({
+      years: [2026], counts: { all: 3, open: 3, overdue: 0, paid: 0, draft: 0, no_document: 1 },
+    })
+    api.invoices.list.mockResolvedValue([
+      invoice('a', 'issued'), invoice('b', 'refused'), invoice('c', 'missing'), invoice('d'),
+    ])
+    api.payees.list.mockResolvedValue([])
+    api.fiscal.taxIdKinds.mockResolvedValue([])
+    api.fiscalDocuments.issuers.mockResolvedValue([{ key: 'nfse-nacional' }])
+  })
+
+  it('marks each invoice, naming the mark, and leaves the others alone', async () => {
+    show()
+    expect(await screen.findByTestId('invoice-row-fiscal-issued')).toHaveAccessibleName(
+      t('fiscalDocuments.list.status.issued'),
+    )
+    expect(screen.getByTestId('invoice-row-fiscal-refused')).toBeVisible()
+    expect(screen.getByTestId('invoice-row-fiscal-missing')).toBeVisible()
+    const plain = screen.getAllByText('Client d')[0].closest('tr')!
+    expect(within(plain).queryByTestId(/invoice-row-fiscal/)).not.toBeInTheDocument()
+  })
+
+  it('asks the server for those without a document, a page at a time', async () => {
+    const all = Array.from({ length: 101 }, (_, i) => invoice(`n${i}`, 'missing'))
+    api.invoices.list.mockImplementation(({ limit, offset }) =>
+      Promise.resolve(all.slice(offset, offset + limit)),
+    )
+    const { user } = show()
+    await user.click(await screen.findByRole('button', { name: new RegExp(t('fiscalDocuments.list.withoutOne')) }))
+    await waitFor(() =>
+      expect(api.invoices.list).toHaveBeenLastCalledWith({
+        direction: 'receivable', year: 2026, fiscal: 'missing', limit: 100, offset: 0,
+      }),
+    )
+    expect(screen.queryByText('Client n100')).not.toBeInTheDocument()
+    await user.click(await screen.findByRole('button', { name: t('accessLog.loadMore') }))
+    expect(await screen.findByText('Client n100')).toBeVisible()
+    expect(screen.queryByRole('button', { name: t('accessLog.loadMore') })).not.toBeInTheDocument()
+  })
+
+  it('opens the documents once set up, and the settings before that', async () => {
+    const { user, unmount } = show()
+    await screen.findByRole('button', { name: new RegExp(t('fiscalDocuments.list.withoutOne')) })
+    await user.click(screen.getByTestId('invoice-fiscal-button'))
+    expect(screen.getByTestId('where')).toHaveTextContent('/invoices/fiscal-documents')
+    unmount()
+
+    api.invoices.facets.mockResolvedValue({ years: [2026], counts: { all: 3, no_document: null } })
+    show()
+    const button = await screen.findByTestId('invoice-fiscal-button')
+    expect(screen.queryByText(t('fiscalDocuments.list.withoutOne'))).not.toBeInTheDocument()
+    await user.click(button)
+    expect(screen.getByTestId('where')).toHaveTextContent('/invoices/fiscal-setup')
+  })
+})

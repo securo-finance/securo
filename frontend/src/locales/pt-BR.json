@@ -6141,6 +6141,33 @@
       "unavailable": "O sistema do governo ficou fora do ar por tempo demais, então paramos de tentar. Nada foi emitido. Tente de novo agora.",
       "missing": "Faltava algum dado na hora do envio. Abra para ver o que falta, preencha e emita de novo.",
       "other": "O sistema do governo recusou pelo motivo abaixo. Confira os dados e emita de novo. Se não ficar claro, mostre a mensagem ao seu contador."
+    },
+    "list": {
+      "search": "Cliente, número ou chave",
+      "anyPeriod": "Qualquer período",
+      "toFix": "Para corrigir",
+      "waiting": "Em andamento",
+      "issued": "Emitidas",
+      "cancelled": "Canceladas",
+      "status": {
+        "issued": "Emitida",
+        "refused": "Não emitida",
+        "waiting": "Em andamento",
+        "cancelled": "Cancelada",
+        "missing": "Sem nota"
+      },
+      "withoutOne": "Sem nota",
+      "competence": "Competência",
+      "issuedOn": "Emissão",
+      "download": "Baixar XML e PDF",
+      "downloading": "Preparando o arquivo…",
+      "tooMany": "São notas demais para um arquivo só. Escolha um período menor.",
+      "filesMissing": "Arquivos que ficaram de fora: {{total}}. Se a nota acabou de ser emitida, eles ainda estão sendo preparados. Baixe de novo em alguns minutos.",
+      "empty": "As notas que você emitir aparecem aqui. Para emitir uma, abra uma cobrança e escolha emitir a nota fiscal.",
+      "loadFailed": "Não foi possível carregar as notas.",
+      "which": "Quais notas ver",
+      "real": "De verdade",
+      "test": "De teste"
     }
   }
 }

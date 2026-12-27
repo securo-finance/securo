@@ -6112,6 +6112,33 @@
       "unavailable": "A kormány rendszere túl sokáig nem működött, ezért abbahagytuk a próbálkozást. Semmi sem lett kiállítva. Próbálja újra most.",
       "missing": "Küldéskor hiányzott néhány adat. Nyissa meg, nézze meg, melyik, töltse ki, és állítsa ki újra.",
       "other": "A kormány rendszere az alábbi okból utasította el. Ellenőrizze az adatokat, és állítsa ki újra. Ha nem világos, mutassa meg az üzenetet a könyvelőjének."
+    },
+    "list": {
+      "search": "Ügyfél, szám vagy kulcs",
+      "anyPeriod": "Bármely időszak",
+      "toFix": "Javítandó",
+      "waiting": "Folyamatban",
+      "issued": "Kiállított",
+      "cancelled": "Érvénytelenített",
+      "status": {
+        "issued": "Kiállítva",
+        "refused": "Nincs kiállítva",
+        "waiting": "Folyamatban",
+        "cancelled": "Érvénytelenítve",
+        "missing": "Nincs adóügyi bizonylat"
+      },
+      "withoutOne": "Bizonylat nélkül",
+      "competence": "Teljesítés dátuma",
+      "issuedOn": "Kiállítás dátuma",
+      "download": "XML és PDF letöltése",
+      "downloading": "A fájl előkészítése…",
+      "tooMany": "Túl sok bizonylat egyetlen fájlhoz. Válasszon rövidebb időszakot.",
+      "filesMissing": "A letöltésből kimaradt fájlok: {{total}}. Ha a bizonylatokat most állították ki, a fájlok még készülnek. Néhány perc múlva töltse le újra.",
+      "empty": "Az Ön által kiállított bizonylatok itt jelennek meg. Kiállításhoz nyisson meg egy számlát, és válassza a bizonylat kiállítását.",
+      "loadFailed": "A bizonylatokat nem sikerült betölteni.",
+      "which": "Melyik bizonylatok látszanak",
+      "real": "Valódi",
+      "test": "Teszt"
     }
   }
 }

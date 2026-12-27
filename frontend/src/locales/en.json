@@ -6112,6 +6112,33 @@
       "unavailable": "The government's system was down for too long, so we stopped trying. Nothing was issued. Try again now.",
       "missing": "Some data was missing when it was sent. Open it to see what, fill it in and issue again.",
       "other": "The government's system refused it for the reason below. Check the data and issue again. If it isn't clear, show the message to your accountant."
+    },
+    "list": {
+      "search": "Client, number or key",
+      "anyPeriod": "Any period",
+      "toFix": "To fix",
+      "waiting": "In progress",
+      "issued": "Issued",
+      "cancelled": "Cancelled",
+      "status": {
+        "issued": "Issued",
+        "refused": "Not issued",
+        "waiting": "In progress",
+        "cancelled": "Cancelled",
+        "missing": "No fiscal document"
+      },
+      "withoutOne": "No document",
+      "competence": "Accrual date",
+      "issuedOn": "Issued on",
+      "download": "Download XML and PDF",
+      "downloading": "Getting the file ready…",
+      "tooMany": "There are too many documents for one file. Choose a shorter period.",
+      "filesMissing": "Files left out of the download: {{total}}. If they were just issued, they are still getting ready. Download again in a few minutes.",
+      "empty": "The documents you issue show up here. To issue one, open an invoice and choose to issue its document.",
+      "loadFailed": "The documents couldn't be loaded.",
+      "which": "Which documents to see",
+      "real": "Real",
+      "test": "Tests"
     }
   }
 }

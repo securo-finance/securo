@@ -124,6 +124,7 @@ const PREVIEW: FiscalPreview = {
 
 const made = (rest: Partial<FiscalDocument> = {}): FiscalDocument => ({
   id: 'doc-1',
+  competence_date: null,
   invoice_id: 'inv-1',
   issuer: NFSE.key,
   document_type: 'nfse',

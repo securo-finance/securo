@@ -69,6 +69,8 @@ import type {
   FiscalCheck,
   FiscalConfig,
   FiscalDocument,
+  FiscalDocumentFacets,
+  FiscalDocumentGroup,
   FiscalEnvironment,
   FiscalIssuePayload,
   FiscalIssuer,
@@ -2832,6 +2834,7 @@ export type SearchHitType =
   | 'category'
   | 'goal'
   | 'asset'
+  | 'fiscal_document'
 
 export interface SearchHit {
   type: SearchHitType
@@ -3716,6 +3719,15 @@ export const invoiceSchedules = {
   },
 }
 
+export interface FiscalDocumentFilters {
+  environment?: FiscalEnvironment
+  /** By competence, both days in. */
+  start?: string
+  end?: string
+  /** Client, number or key. */
+  q?: string
+}
+
 export const fiscalDocuments = {
   issuers: async (): Promise<FiscalIssuer[]> => {
     const { data } = await api.get('/fiscal-documents/issuers')
@@ -3777,6 +3789,50 @@ export const fiscalDocuments = {
     const { data } = await api.get('/fiscal-documents', { params: { invoice_id: invoiceId } })
     return data.items
   },
+  /** Of one environment: the one issued in now, unless told. */
+  list: async (
+    params: FiscalDocumentFilters & {
+      status?: FiscalDocumentGroup
+      limit?: number
+      offset?: number
+    },
+  ): Promise<{ items: FiscalDocument[]; total: number }> => {
+    const { data } = await api.get('/fiscal-documents', { params })
+    return data
+  },
+  facets: async (params: FiscalDocumentFilters): Promise<FiscalDocumentFacets> => {
+    const { data } = await api.get('/fiscal-documents/facets', { params })
+    return data
+  },
+  /** One file with the XML and the PDF of all that the filters list. Says how
+   *  many files aren't in it. A refusal is thrown with its `code`. */
+  downloadArchive: async (
+    params: FiscalDocumentFilters & { status?: FiscalDocumentGroup },
+  ): Promise<{ missing: number }> => {
+    const { data, headers } = await api
+      .get('/fiscal-documents/archive', { params, responseType: 'blob' })
+      .catch(async (error) => {
+        // A blob was asked for, so the reason comes as one too.
+        if (axios.isAxiosError(error) && error.response?.data instanceof Blob) {
+          error.response.data = await error.response.data
+            .text()
+            .then(JSON.parse)
+            .catch(() => null)
+        }
+        throw error
+      })
+    const url = URL.createObjectURL(new Blob([data], { type: 'application/zip' }))
+    const anchor = document.createElement('a')
+    anchor.href = url
+    anchor.download =
+      /filename="?([^";]+)"?/.exec(String(headers['content-disposition'] ?? ''))?.[1] ??
+      'fiscal-documents.zip'
+    document.body.appendChild(anchor)
+    anchor.click()
+    anchor.remove()
+    URL.revokeObjectURL(url)
+    return { missing: Number(headers['x-files-missing'] ?? 0) }
+  },
   /** Asks the issuer how it stands. */
   refresh: async (id: string): Promise<FiscalDocument> => {
     const { data } = await api.post(`/fiscal-documents/${id}/refresh`)
@@ -3791,7 +3847,7 @@ export const invoices = {
     })
     return data
   },
-  list: async (params?: { state?: string; year?: number; direction?: InvoiceDirection; payee_id?: string; schedule_id?: string; q?: string; limit?: number } | Record<string, unknown>): Promise<Invoice[]> => {
+  list: async (params?: { state?: string; year?: number; direction?: InvoiceDirection; payee_id?: string; schedule_id?: string; q?: string; fiscal?: 'missing'; limit?: number; offset?: number } | Record<string, unknown>): Promise<Invoice[]> => {
     const cleanParams = params && !('queryKey' in params) ? params : undefined
     const { data } = await api.get('/invoices', { params: cleanParams })
     return data

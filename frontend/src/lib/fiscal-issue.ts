@@ -51,6 +51,12 @@ const NFSE_FIELDS = [
   field('details.relationship', 'select', { choices: ['0', '1', '2', '3', '4', '5', '6'] }),
 ]
 
+/** What people call each kind of document, the same in every language. */
+const DOCUMENT_NAMES: Record<string, string> = { nfse: 'NFS-e' }
+
+export const documentName = (type: string, number?: string | null) =>
+  [DOCUMENT_NAMES[type], number].filter(Boolean).join(' ')
+
 export const isNfse = (issuer: FiscalIssuer) => issuer.key === NFSE
 
 /** How to ask for one field, by the name the server gives it. */

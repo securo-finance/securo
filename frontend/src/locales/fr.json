@@ -6141,6 +6141,33 @@
       "unavailable": "Le système du gouvernement est resté indisponible trop longtemps, nous avons donc arrêté d'essayer. Rien n'a été émis. Réessayez maintenant.",
       "missing": "Il manquait des données lors de l'envoi. Ouvrez pour voir lesquelles, complétez et émettez de nouveau.",
       "other": "Le système du gouvernement l'a refusé pour la raison ci-dessous. Vérifiez les données et émettez de nouveau. Si ce n'est pas clair, montrez le message à votre comptable."
+    },
+    "list": {
+      "search": "Client, numéro ou clé",
+      "anyPeriod": "Toute période",
+      "toFix": "À corriger",
+      "waiting": "En cours",
+      "issued": "Émis",
+      "cancelled": "Annulés",
+      "status": {
+        "issued": "Émis",
+        "refused": "Non émis",
+        "waiting": "En cours",
+        "cancelled": "Annulé",
+        "missing": "Aucun document fiscal"
+      },
+      "withoutOne": "Sans document",
+      "competence": "Date de rattachement",
+      "issuedOn": "Émis le",
+      "download": "Télécharger XML et PDF",
+      "downloading": "Préparation du fichier…",
+      "tooMany": "Il y a trop de documents pour un seul fichier. Choisissez une période plus courte.",
+      "filesMissing": "Fichiers absents du téléchargement : {{total}}. S'ils viennent d'être émis, ils sont encore en préparation. Téléchargez à nouveau dans quelques minutes.",
+      "empty": "Les documents que vous émettez apparaissent ici. Pour en émettre un, ouvrez une facture et choisissez d'émettre son document.",
+      "loadFailed": "Impossible de charger les documents.",
+      "which": "Quels documents voir",
+      "real": "Réels",
+      "test": "De test"
     }
   }
 }

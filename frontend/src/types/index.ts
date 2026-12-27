@@ -2862,6 +2862,8 @@ export interface Invoice {
   amount_deducted: string
   balance: string
   days_overdue: number
+  /** In a list, where the workspace issues them. Null where it can't have one. */
+  fiscal_status?: InvoiceFiscalStatus | null
   /** The next date money is late after; null once nothing is owed. */
   next_due_date: string | null
   notes: string | null
@@ -3255,10 +3257,26 @@ export interface FiscalDocument {
   customer_name: string | null
   currency: string | null
   total: string | null
+  /** The day the service was delivered, which the month's taxes go by. */
+  competence_date: string | null
   created_at: string
   requested_at: string
   issued_at: string | null
   cancelled_at: string | null
+}
+
+/** How an invoice's fiscal document stands. `missing`: it could have one. */
+export type InvoiceFiscalStatus = FiscalDocumentStatus | 'missing'
+
+export type FiscalDocumentGroup = 'refused' | 'waiting' | 'issued' | 'cancelled'
+
+export interface FiscalDocumentFacets {
+  /** Where the workspace issues now. */
+  environment: FiscalEnvironment
+  /** Those with any document. */
+  environments: FiscalEnvironment[]
+  /** `refused` is only what is still to be put right. */
+  counts: Record<'all' | FiscalDocumentGroup, number>
 }
 
 export interface InvoiceShareLink {
@@ -3277,6 +3295,8 @@ export interface InvoiceFacets {
     overdue: number
     paid: number
     draft: number
+    /** Without a fiscal document. Null where none is issued. */
+    no_document?: number | null
   }
 }
 

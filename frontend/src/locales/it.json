@@ -6141,6 +6141,33 @@
       "unavailable": "Il sistema del governo non ha risposto per troppo tempo, quindi abbiamo smesso di provare. Non è stato emesso nulla. Riprova ora.",
       "missing": "Mancava qualche dato al momento dell'invio. Apri per vedere cosa, compila ed emetti di nuovo.",
       "other": "Il sistema del governo l'ha rifiutato per il motivo qui sotto. Controlla i dati ed emetti di nuovo. Se non è chiaro, mostra il messaggio al tuo commercialista."
+    },
+    "list": {
+      "search": "Cliente, numero o chiave",
+      "anyPeriod": "Qualsiasi periodo",
+      "toFix": "Da correggere",
+      "waiting": "In corso",
+      "issued": "Emessi",
+      "cancelled": "Annullati",
+      "status": {
+        "issued": "Emesso",
+        "refused": "Non emesso",
+        "waiting": "In corso",
+        "cancelled": "Annullato",
+        "missing": "Nessun documento fiscale"
+      },
+      "withoutOne": "Senza documento",
+      "competence": "Data di competenza",
+      "issuedOn": "Emesso il",
+      "download": "Scarica XML e PDF",
+      "downloading": "Preparazione del file…",
+      "tooMany": "Ci sono troppi documenti per un solo file. Scegli un periodo più breve.",
+      "filesMissing": "File rimasti fuori dal download: {{total}}. Se sono stati appena emessi, sono ancora in preparazione. Scarica di nuovo tra qualche minuto.",
+      "empty": "I documenti che emetti compaiono qui. Per emetterne uno, apri una fattura e scegli di emettere il suo documento.",
+      "loadFailed": "Non è stato possibile caricare i documenti.",
+      "which": "Quali documenti vedere",
+      "real": "Reali",
+      "test": "Di prova"
     }
   }
 }

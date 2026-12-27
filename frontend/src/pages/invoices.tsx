@@ -1,7 +1,7 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router-dom'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Calendar as CalendarIcon,
   ChevronDown,
@@ -40,6 +40,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { FiscalStatusIcon, FiscalStatusText } from '@/components/fiscal-status'
 import { PageHeader } from '@/components/page-header'
 import { SectionCard, Segmented, StateBadge, TH } from '@/components/invoice-ui'
 import { InvoiceLineEditor } from '@/components/invoice-line-editor'
@@ -88,11 +89,22 @@ import type {
  * there.
  */
 
-type Filter = 'all' | 'open' | 'overdue' | 'paid' | 'draft'
+type Filter = 'all' | 'open' | 'overdue' | 'paid' | 'draft' | 'no_document'
 
-/** The three derived states where money is still expected. `open` in the
- *  filter bar means all of them, which is why it is not a server query. */
-const OUTSTANDING: string[] = ['open', 'partial', 'overdue']
+const FILTERS: Filter[] = ['all', 'open', 'overdue', 'paid', 'draft']
+
+/** What each filter asks the server. `open` in the filter bar is every state
+ *  where money is still expected. */
+const FILTER_PARAMS: Record<Filter, Record<string, string>> = {
+  all: {},
+  open: { state: 'outstanding' },
+  overdue: { state: 'overdue' },
+  paid: { state: 'paid' },
+  draft: { state: 'draft' },
+  no_document: { fiscal: 'missing' },
+}
+
+const PAGE = 100
 
 export default function InvoicesPage() {
   const { t } = useTranslation()
@@ -112,7 +124,7 @@ export default function InvoicesPage() {
   // rather than among the filters.
   const [direction, setDirection] = useState<InvoiceDirection>('receivable')
   const [year, setYear] = useState<number | null>(() => new Date().getFullYear())
-  const [filter, setFilter] = useState<Filter>('all')
+  const [picked, setFilter] = useState<Filter>('all')
   const [createOpen, setCreateOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const { available: issuesFiscalDocuments } = useFiscalIssuers()
@@ -129,22 +141,29 @@ export default function InvoicesPage() {
     queryKey: ['invoice-facets', year, direction],
     queryFn: () => invoicesApi.facets(year ?? undefined, direction),
   })
-  const { data: list, isLoading } = useQuery({
+  // A number only where the workspace issues fiscal documents.
+  const withoutDocument = facets?.counts.no_document ?? null
+  // Gone with the ledger it was picked in: a bill never has one.
+  const filter = picked === 'no_document' && direction === 'payable' ? 'all' : picked
+  const list = useInfiniteQuery({
     queryKey: ['invoices', filter, year, direction],
-    queryFn: () =>
+    queryFn: ({ pageParam }) =>
       invoicesApi.list({
         direction,
-        // `open` spans three derived states, so it is filtered here
-        // rather than asked for three times.
-        ...(filter === 'all' || filter === 'open' ? {} : { state: filter }),
+        ...FILTER_PARAMS[filter],
         ...(year ? { year } : {}),
+        limit: PAGE,
+        offset: pageParam,
       }),
+    initialPageParam: 0,
+    getNextPageParam: (last, pages) => (last.length === PAGE ? pages.length * PAGE : undefined),
   })
-
-  const visible = useMemo(() => {
-    if (!list) return []
-    return filter === 'open' ? list.filter((i) => OUTSTANDING.includes(i.state)) : list
-  }, [list, filter])
+  const { isLoading } = list
+  const visible = [
+    // A page fetched after one was added can bring back one already here.
+    ...new Map(list.data?.pages.flat().map((each) => [each.id, each])).values(),
+  ]
+  const fiscalPath = withoutDocument === null ? '/invoices/fiscal-setup' : '/invoices/fiscal-documents'
 
   const money = (value: string | number | null | undefined, code?: string) =>
     mask(formatCurrency(Number(value ?? 0), code ?? currency, locale))
@@ -191,7 +210,7 @@ export default function InvoicesPage() {
                       {t('invoices.schedules.title')}
                     </DropdownMenuItem>
                     {issuesFiscalDocuments && (
-                      <DropdownMenuItem className="min-h-11" onSelect={() => navigate('/invoices/fiscal-setup')}>
+                      <DropdownMenuItem className="min-h-11" onSelect={() => navigate(fiscalPath)}>
                         <FileCheck2 size={16} />
                         {t('fiscalDocuments.title')}
                       </DropdownMenuItem>
@@ -233,7 +252,7 @@ export default function InvoicesPage() {
                   <Button
                     variant="outline"
                     size="sm"
-                    onClick={() => navigate('/invoices/fiscal-setup')}
+                    onClick={() => navigate(fiscalPath)}
                     data-testid="invoice-fiscal-button"
                   >
                     <FileCheck2 className="h-4 w-4 me-1.5" />
@@ -379,11 +398,22 @@ export default function InvoicesPage() {
           value={filter}
           onChange={setFilter}
           testIdPrefix="invoice-filter"
-          options={(['all', 'open', 'overdue', 'paid', 'draft'] as const).map((value) => ({
-            value,
-            label: t(`invoices.filter.${value}`),
-            count: facets?.counts[value],
-          }))}
+          options={[
+            ...FILTERS.map((value) => ({
+              value,
+              label: t(`invoices.filter.${value}`),
+              count: facets?.counts[value] ?? undefined,
+            })),
+            ...(withoutDocument === null
+              ? []
+              : [
+                  {
+                    value: 'no_document' as const,
+                    label: t('fiscalDocuments.list.withoutOne'),
+                    count: withoutDocument,
+                  },
+                ]),
+          ]}
         />
 
         {/* The year sits with the list's own controls, not with the
@@ -519,6 +549,7 @@ export default function InvoicesPage() {
                               : t('invoices.noClient')}
                           </span>
                         )}
+                        {invoice.fiscal_status && <FiscalStatusIcon status={invoice.fiscal_status} />}
                       </div>
                       {/* The number and date fold in here on small screens
                           rather than disappearing with their columns. */}
@@ -526,6 +557,12 @@ export default function InvoicesPage() {
                         {displayNumber(invoice, settings?.number_prefix) ?? t('invoices.noNumber')}
                         {' · '}
                         {showDate(invoice.due_date)}
+                        {invoice.fiscal_status && (
+                          <>
+                            {' · '}
+                            <FiscalStatusText status={invoice.fiscal_status} />
+                          </>
+                        )}
                       </div>
                     </td>
                     <td className="py-3 text-xs text-muted-foreground tabular-nums hidden sm:table-cell">
@@ -565,6 +602,19 @@ export default function InvoicesPage() {
                 ))}
               </tbody>
             </table>
+            {list.hasNextPage && (
+              <div className="border-t border-border p-3 text-center">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="max-sm:h-11"
+                  disabled={list.isFetchingNextPage}
+                  onClick={() => void list.fetchNextPage()}
+                >
+                  {t(list.isFetchingNextPage ? 'common.loading' : 'accessLog.loadMore')}
+                </Button>
+              </div>
+            )}
           </div>
         )}
       </SectionCard>

@@ -6296,6 +6296,33 @@
       "unavailable": "System rządowy był zbyt długo niedostępny, więc przestaliśmy próbować. Nic nie zostało wystawione. Spróbuj teraz ponownie.",
       "missing": "Przy wysyłce brakowało danych. Otwórz, żeby zobaczyć których, uzupełnij je i wystaw ponownie.",
       "other": "System rządowy odrzucił go z powodu podanego niżej. Sprawdź dane i wystaw ponownie. Jeśli to niejasne, pokaż komunikat księgowemu."
+    },
+    "list": {
+      "search": "Klient, numer lub klucz",
+      "anyPeriod": "Dowolny okres",
+      "toFix": "Do poprawy",
+      "waiting": "W toku",
+      "issued": "Wystawione",
+      "cancelled": "Anulowane",
+      "status": {
+        "issued": "Wystawiony",
+        "refused": "Niewystawiony",
+        "waiting": "W toku",
+        "cancelled": "Anulowany",
+        "missing": "Brak dokumentu fiskalnego"
+      },
+      "withoutOne": "Bez dokumentu",
+      "competence": "Data wykonania",
+      "issuedOn": "Data wystawienia",
+      "download": "Pobierz XML i PDF",
+      "downloading": "Przygotowywanie pliku…",
+      "tooMany": "Jest za dużo dokumentów na jeden plik. Wybierz krótszy okres.",
+      "filesMissing": "Pliki pominięte w pobranym archiwum: {{total}}. Jeśli dokumenty wystawiono przed chwilą, pliki są jeszcze przygotowywane. Pobierz ponownie za kilka minut.",
+      "empty": "Tutaj pojawią się wystawione przez Ciebie dokumenty. Aby wystawić dokument, otwórz fakturę i wybierz jego wystawienie.",
+      "loadFailed": "Nie udało się wczytać dokumentów.",
+      "which": "Które dokumenty pokazać",
+      "real": "Prawdziwe",
+      "test": "Testowe"
     }
   }
 }

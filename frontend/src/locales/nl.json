@@ -6114,6 +6114,33 @@
       "unavailable": "Het systeem van de overheid was te lang onbereikbaar, dus we zijn gestopt met proberen. Er is niets uitgegeven. Probeer het nu opnieuw.",
       "missing": "Bij het versturen ontbraken gegevens. Open het om te zien welke, vul ze in en geef opnieuw uit.",
       "other": "Het systeem van de overheid weigerde het om de reden hieronder. Controleer de gegevens en geef opnieuw uit. Is het niet duidelijk, laat het bericht dan aan je boekhouder zien."
+    },
+    "list": {
+      "search": "Klant, nummer of sleutel",
+      "anyPeriod": "Elke periode",
+      "toFix": "Te corrigeren",
+      "waiting": "In behandeling",
+      "issued": "Uitgegeven",
+      "cancelled": "Geannuleerd",
+      "status": {
+        "issued": "Uitgegeven",
+        "refused": "Niet uitgegeven",
+        "waiting": "In behandeling",
+        "cancelled": "Geannuleerd",
+        "missing": "Geen fiscaal document"
+      },
+      "withoutOne": "Zonder document",
+      "competence": "Prestatiedatum",
+      "issuedOn": "Uitgegeven op",
+      "download": "XML en PDF downloaden",
+      "downloading": "Bestand wordt voorbereid…",
+      "tooMany": "Er zijn te veel documenten voor één bestand. Kies een kortere periode.",
+      "filesMissing": "Bestanden die niet in de download zitten: {{total}}. Als ze net zijn uitgegeven, worden ze nog voorbereid. Download over een paar minuten opnieuw.",
+      "empty": "De documenten die je uitgeeft, verschijnen hier. Open een factuur en kies om het document uit te geven.",
+      "loadFailed": "De documenten konden niet worden geladen.",
+      "which": "Welke documenten je ziet",
+      "real": "Echt",
+      "test": "Tests"
     }
   }
 }

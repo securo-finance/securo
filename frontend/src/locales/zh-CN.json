@@ -6112,6 +6112,33 @@
       "unavailable": "政府系统停机时间过长，我们已停止尝试。没有开具任何单据。请现在重试。",
       "missing": "发送时缺少部分数据。请打开查看缺少什么，填写后重新开具。",
       "other": "政府系统因以下原因拒绝了单据。请检查数据后重新开具。如果看不明白，请把消息给您的会计看。"
+    },
+    "list": {
+      "search": "客户、编号或密钥",
+      "anyPeriod": "任意期间",
+      "toFix": "待更正",
+      "waiting": "处理中",
+      "issued": "已开具",
+      "cancelled": "已取消",
+      "status": {
+        "issued": "已开具",
+        "refused": "未开具",
+        "waiting": "处理中",
+        "cancelled": "已取消",
+        "missing": "无税务单据"
+      },
+      "withoutOne": "无单据",
+      "competence": "服务日期",
+      "issuedOn": "开具日期",
+      "download": "下载 XML 和 PDF",
+      "downloading": "正在准备文件…",
+      "tooMany": "单据太多，无法放入一个文件。请选择更短的期间。",
+      "filesMissing": "未包含在下载中的文件：{{total}}。如果单据刚刚开具，文件仍在准备中。请几分钟后重新下载。",
+      "empty": "您开具的单据会显示在这里。要开具单据，请打开一张发票并选择开具其单据。",
+      "loadFailed": "无法加载单据。",
+      "which": "要查看的单据",
+      "real": "正式",
+      "test": "测试"
     }
   }
 }

@@ -6141,6 +6141,33 @@
       "unavailable": "El sistema del gobierno estuvo caído demasiado tiempo, así que dejamos de intentarlo. No se emitió nada. Inténtalo de nuevo ahora.",
       "missing": "Faltaba algún dato al enviarlo. Ábrelo para ver cuál, complétalo y emite de nuevo.",
       "other": "El sistema del gobierno lo rechazó por el motivo de abajo. Revisa los datos y emite de nuevo. Si no queda claro, muestra el mensaje a tu contador."
+    },
+    "list": {
+      "search": "Cliente, número o clave",
+      "anyPeriod": "Cualquier período",
+      "toFix": "Por corregir",
+      "waiting": "En curso",
+      "issued": "Emitidos",
+      "cancelled": "Cancelados",
+      "status": {
+        "issued": "Emitido",
+        "refused": "No emitido",
+        "waiting": "En curso",
+        "cancelled": "Cancelado",
+        "missing": "Sin documento fiscal"
+      },
+      "withoutOne": "Sin documento",
+      "competence": "Fecha de devengo",
+      "issuedOn": "Emitido el",
+      "download": "Descargar XML y PDF",
+      "downloading": "Preparando el archivo…",
+      "tooMany": "Hay demasiados documentos para un solo archivo. Elige un período más corto.",
+      "filesMissing": "Archivos que quedaron fuera de la descarga: {{total}}. Si se acaban de emitir, todavía se están preparando. Descarga de nuevo en unos minutos.",
+      "empty": "Los documentos que emitas aparecen aquí. Para emitir uno, abre una factura y elige emitir su documento.",
+      "loadFailed": "No se pudieron cargar los documentos.",
+      "which": "Qué documentos ver",
+      "real": "Reales",
+      "test": "De prueba"
     }
   }
 }

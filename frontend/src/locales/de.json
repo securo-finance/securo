@@ -6113,6 +6113,33 @@
       "unavailable": "Das System der Regierung war zu lange nicht erreichbar, daher haben wir aufgehört. Es wurde nichts ausgestellt. Versuchen Sie es jetzt erneut.",
       "missing": "Beim Senden fehlten Daten. Öffnen Sie es, um zu sehen welche, ergänzen Sie sie und stellen Sie erneut aus.",
       "other": "Das System der Regierung hat es aus dem unten genannten Grund abgelehnt. Prüfen Sie die Daten und stellen Sie erneut aus. Wenn es unklar ist, zeigen Sie die Meldung Ihrer Steuerberatung."
+    },
+    "list": {
+      "search": "Kunde, Nummer oder Schlüssel",
+      "anyPeriod": "Beliebiger Zeitraum",
+      "toFix": "Zu korrigieren",
+      "waiting": "In Bearbeitung",
+      "issued": "Ausgestellt",
+      "cancelled": "Storniert",
+      "status": {
+        "issued": "Ausgestellt",
+        "refused": "Nicht ausgestellt",
+        "waiting": "In Bearbeitung",
+        "cancelled": "Storniert",
+        "missing": "Kein Steuerdokument"
+      },
+      "withoutOne": "Ohne Dokument",
+      "competence": "Leistungsdatum",
+      "issuedOn": "Ausgestellt am",
+      "download": "XML und PDF herunterladen",
+      "downloading": "Datei wird vorbereitet…",
+      "tooMany": "Es sind zu viele Dokumente für eine Datei. Wählen Sie einen kürzeren Zeitraum.",
+      "filesMissing": "Im Download fehlende Dateien: {{total}}. Wenn sie gerade erst ausgestellt wurden, werden sie noch vorbereitet. Laden Sie in einigen Minuten erneut herunter.",
+      "empty": "Die Dokumente, die Sie ausstellen, erscheinen hier. Um eines auszustellen, öffnen Sie eine Rechnung und wählen Sie, ihr Dokument auszustellen.",
+      "loadFailed": "Die Dokumente konnten nicht geladen werden.",
+      "which": "Welche Dokumente angezeigt werden",
+      "real": "Echte",
+      "test": "Tests"
     }
   }
 }
