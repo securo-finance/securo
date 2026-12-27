@@ -337,7 +337,9 @@ Group = Literal["refused", "waiting", "issued", "cancelled"]
 @router.get("", response_model=FiscalDocumentPage)
 async def list_documents(
     invoice_id: uuid.UUID | None = None,
-    group: Group | None = Query(None, alias="status"),
+    group: Group | None = Query(
+        None, alias="status", description="`refused` is those still to be put right"
+    ),
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
     filters: Filters = Depends(_filters),

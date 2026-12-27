@@ -150,6 +150,25 @@ async def test_what_needs_the_person_comes_first(client, auth_headers, add):
     ]
 
 
+async def test_a_refusal_solved_since_asks_for_nothing(client, auth_headers, session, add):
+    first = await add("refused", customer_name="First try")
+    again = await add("refused", customer_name="Second try")
+    solved = await add("refused", customer_name="Solved")
+    issued = await add("issued", customer_name="Issued after")
+    await add("refused", customer_name="Voided", invoice={"status": "void"})
+    for later, before in ((again, first), (issued, solved)):
+        await session.execute(
+            update(FiscalDocument)
+            .where(FiscalDocument.id == later.id)
+            .values(invoice_id=before.invoice_id)
+        )
+    await session.commit()
+    assert await names(client, auth_headers, status="refused") == ["Second try"]
+    assert (await names(client, auth_headers))[0] == "Second try"
+    counts = (await client.get(f"{URL}/facets", headers=auth_headers)).json()["counts"]
+    assert (counts["all"], counts["refused"], counts["issued"]) == (5, 1, 1)
+
+
 async def test_found_by_client_number_or_key(client, auth_headers, add):
     await add(customer_name="Padaria do Zé", document_number="12", external_id=KEY)
     await add(customer_name="Estúdio 12", document_number="7")
@@ -370,6 +389,25 @@ async def test_invoices_without_a_document(client, auth_headers, session, add):
     assert shown.pop(str(waiting.invoice_id)) == "unknown"
     assert shown.pop(str(real_only.invoice_id)) == "missing"
     assert set(shown.values()) == {None}
+
+
+async def test_invoices_still_to_be_paid_come_in_pages(client, auth_headers, session, add):
+    for day in (1, 2, 3):
+        await add(None, invoice={"issue_date": date(2026, 12, day)})
+    await add(None, invoice={"issue_date": date(2026, 12, 4), "status": "draft"})
+    late = {"issue_date": date(2026, 11, 1), "due_date": date(2026, 11, 2)}
+    await add(None, invoice=late)
+    counts = (await client.get("/api/invoices/facets", headers=auth_headers)).json()["counts"]
+    seen = []
+    for offset in (0, 2, 4):
+        page = await client.get(
+            "/api/invoices",
+            headers=auth_headers,
+            params={"state": "outstanding", "limit": 2, "offset": offset},
+        )
+        seen += [row["issue_date"] for row in page.json()]
+    assert seen == ["2026-12-03", "2026-12-02", "2026-12-01", "2026-11-01"]
+    assert counts["open"] == len(seen)
 
 
 async def test_nothing_is_missing_before_it_is_set_up(client, auth_headers, session, add):

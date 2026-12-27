@@ -234,7 +234,10 @@ async def write_issuer(
 # ---------------------------------------------------------------------------
 @router.get("", response_model=list[InvoiceRead])
 async def list_invoices(
-    state: Optional[str] = Query(None, description="Filter by derived state"),
+    state: Optional[str] = Query(
+        None,
+        description="Filter by derived state, or `outstanding`: open, partial and overdue",
+    ),
     # Scopes the list only. The summary stays global on purpose: an
     # unpaid invoice from two years ago is still owed today, so
     # "outstanding" has no year.

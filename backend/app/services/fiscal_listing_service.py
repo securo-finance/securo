@@ -16,8 +16,9 @@ from dataclasses import dataclass
 from datetime import date
 from typing import IO, Any
 
-from sqlalchemy import ColumnElement, and_, case, exists, func, or_, select
+from sqlalchemy import ColumnElement, and_, case, exists, func, not_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from app.models.fiscal_document import FiscalDocument
 from app.models.invoice import Invoice
@@ -28,7 +29,8 @@ from app.services.accountant_export_service import workspace_slug
 from app.services.fiscal_issue_service import OVER, UNSETTLED
 from app.services.search_service import SearchHit
 
-#: What a person looks for, and the statuses each one is.
+#: What a person looks for, and the statuses each one is. Of the refused, only
+#: those still to be put right (`_to_put_right`): the rest are history.
 GROUPS: dict[str, tuple[str, ...]] = {
     "refused": ("refused",),
     "waiting": UNSETTLED,
@@ -110,6 +112,28 @@ def _matches(query: str) -> ColumnElement[bool]:
     return or_(named, FiscalDocument.document_number.startswith(digits))
 
 
+def _to_put_right() -> ColumnElement[bool]:
+    """Refused, for an invoice that still stands, and not tried again since."""
+    later = aliased(FiscalDocument)
+    return and_(
+        FiscalDocument.status == "refused",
+        exists().where(Invoice.id == FiscalDocument.invoice_id, Invoice.status != "void"),
+        not_(
+            exists().where(
+                later.invoice_id == FiscalDocument.invoice_id,
+                later.environment == FiscalDocument.environment,
+                later.requested_at > FiscalDocument.requested_at,
+            )
+        ),
+    )
+
+
+def _in_group(group: str) -> ColumnElement[bool]:
+    if group == "refused":
+        return _to_put_right()
+    return FiscalDocument.status.in_(GROUPS[group])
+
+
 def _where(workspace_id: uuid.UUID, filters: Filters) -> list[ColumnElement[bool]]:
     where = [FiscalDocument.workspace_id == workspace_id]
     if filters.environment is not None:
@@ -121,7 +145,7 @@ def _where(workspace_id: uuid.UUID, filters: Filters) -> list[ColumnElement[bool
     if filters.end is not None:
         where.append(FiscalDocument.competence_date <= filters.end)
     if filters.group is not None:
-        where.append(FiscalDocument.status.in_(GROUPS[filters.group]))
+        where.append(_in_group(filters.group))
     if query := filters.query.strip():
         where.append(_matches(query))
     return where
@@ -132,16 +156,7 @@ def _order(filters: Filters) -> list[ColumnElement[Any]]:
     if filters.invoice_id is not None:
         return [FiscalDocument.created_at.desc(), FiscalDocument.id.asc()]
     needs_action = case(
-        (
-            and_(
-                FiscalDocument.status == "refused",
-                Invoice.id.is_not(None),
-                Invoice.status != "void",
-            ),
-            0,
-        ),
-        (FiscalDocument.status.in_(UNSETTLED), 1),
-        else_=2,
+        (_to_put_right(), 0), (FiscalDocument.status.in_(UNSETTLED), 1), else_=2
     )
     order: list[ColumnElement[Any]] = [
         needs_action,
@@ -165,7 +180,6 @@ async def list_documents(
     where = _where(workspace_id, filters)
     rows = await session.scalars(
         select(FiscalDocument)
-        .outerjoin(Invoice, Invoice.id == FiscalDocument.invoice_id)
         .where(*where)
         .order_by(*_order(filters))
         .limit(limit)
@@ -207,19 +221,13 @@ async def counts(
     session: AsyncSession, workspace_id: uuid.UUID, filters: Filters
 ) -> dict[str, int]:
     """How many each group would list."""
-    rows = await session.execute(
-        select(FiscalDocument.status, func.count(FiscalDocument.id))
-        .where(*_where(workspace_id, filters))
-        .group_by(FiscalDocument.status)
-    )
-    by_status = {status: count for status, count in rows}
-    return {
-        "all": sum(by_status.values()),
-        **{
-            group: sum(by_status.get(status, 0) for status in statuses)
-            for group, statuses in GROUPS.items()
-        },
-    }
+    groups = [func.count(case((_in_group(group), FiscalDocument.id))) for group in GROUPS]
+    row = (
+        await session.execute(
+            select(func.count(FiscalDocument.id), *groups).where(*_where(workspace_id, filters))
+        )
+    ).one()
+    return dict(zip(("all", *GROUPS), row, strict=True))
 
 
 async def files_of(

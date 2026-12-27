@@ -444,7 +444,9 @@ async def list_invoices(
     invoices = list(result.unique().scalars().all())
 
     if state:
-        invoices = [inv for inv in invoices if derive_state(inv) == state]
+        # "outstanding" is every state where money is still expected.
+        wanted = FACET_STATES["open"] if state == "outstanding" else (state,)
+        invoices = [inv for inv in invoices if derive_state(inv) in wanted]
     return invoices[offset : offset + limit]
 
 
