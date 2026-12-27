@@ -13,9 +13,11 @@ vi.mock('@/lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api')>()),
   accounts: {
     list: vi.fn().mockResolvedValue([
-      { id: 'chk-1', name: 'Main Checking', display_name: null, type: 'checking', currency: 'USD', is_closed: false },
-      { id: 'eur-1', name: 'Euro Checking', display_name: null, type: 'checking', currency: 'EUR', is_closed: false },
-      { id: 'loan-other', name: 'Other Loan', display_name: null, type: 'loan', currency: 'USD', is_closed: false },
+      { id: 'chk-1', name: 'Main Checking', display_name: null, type: 'checking', currency: 'USD', is_closed: false, connection_id: null },
+      { id: 'conn-chk-1', name: 'Synced Checking', display_name: null, type: 'checking', currency: 'USD', is_closed: false, connection_id: 'conn-1' },
+      { id: 'cc-1', name: 'Credit Card', display_name: null, type: 'credit_card', currency: 'USD', is_closed: false, connection_id: null },
+      { id: 'eur-1', name: 'Euro Checking', display_name: null, type: 'checking', currency: 'EUR', is_closed: false, connection_id: null },
+      { id: 'loan-other', name: 'Other Loan', display_name: null, type: 'loan', currency: 'USD', is_closed: false, connection_id: null },
     ]),
   },
   categories: {
@@ -229,6 +231,10 @@ it('offers an opt-in switch to generate past principal payments for a new loan w
   expect(screen.getByText(t('accounts.loanGeneratePastPaymentsHint'))).toBeInTheDocument()
 
   fireEvent.click(toggle)
+  // Defaults to "None (principal only on loan)" so net worth is not altered unexpectedly.
+  const payerTrigger = await screen.findByRole('combobox', { name: t('accounts.loanPastPaymentsAccount') })
+  fireEvent.click(payerTrigger)
+  fireEvent.click(await screen.findByRole('option', { name: t('accounts.loanPastPaymentsAccountCreate') }))
   // Defaults to the Housing category once categories load.
   await screen.findByText('Housing')
   fireEvent.change(screen.getByLabelText(t('accounts.loanPastPaymentsAccountName')), {
@@ -296,10 +302,12 @@ it('sends paying account and expense category when chosen for generated past pay
 
   fireEvent.click(screen.getByRole('switch', { name: t('accounts.loanGeneratePastPayments') }))
 
-  // Pick the USD checking account (EUR and loan accounts are filtered out).
+  // Pick the USD manual checking account (synced, credit card, EUR, and loan accounts are filtered out).
   const payerTrigger = await screen.findByRole('combobox', { name: t('accounts.loanPastPaymentsAccount') })
   fireEvent.click(payerTrigger)
   expect(await screen.findByRole('option', { name: 'Main Checking' })).toBeInTheDocument()
+  expect(screen.queryByRole('option', { name: 'Synced Checking' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('option', { name: 'Credit Card' })).not.toBeInTheDocument()
   expect(screen.queryByRole('option', { name: 'Euro Checking' })).not.toBeInTheDocument()
   expect(screen.queryByRole('option', { name: 'Other Loan' })).not.toBeInTheDocument()
   fireEvent.click(screen.getByRole('option', { name: 'Main Checking' }))
@@ -340,12 +348,13 @@ it('skips hidden and income Housing categories and sends null when none is selec
   fireEvent.change(within(termsSection()).getByLabelText(t('accounts.loanFirstPayment')), { target: { value: '2020-02-01' } })
 
   fireEvent.click(screen.getByRole('switch', { name: t('accounts.loanGeneratePastPayments') }))
+  const payerTrigger = await screen.findByRole('combobox', { name: t('accounts.loanPastPaymentsAccount') })
+  fireEvent.click(payerTrigger)
+  fireEvent.click(await screen.findByRole('option', { name: t('accounts.loanPastPaymentsAccountCreate') }))
   const categoryTrigger = await screen.findByLabelText(t('accounts.loanPastPaymentsCategory'))
-  // Open and close the picker after categories load so React Query state has settled,
-  // confirming neither the hidden nor the income Housing category was auto-selected.
-  fireEvent.click(categoryTrigger)
-  expect(await screen.findByText('Other')).toBeInTheDocument()
-  fireEvent.click(categoryTrigger)
+  // Neither the hidden nor the income Housing category should be auto-selected.
+  expect(categoryTrigger).not.toHaveTextContent('Housing')
+  expect(categoryTrigger).not.toHaveTextContent('Moradia')
   fireEvent.click(screen.getByRole('button', { name: t('common.save') }))
 
   expect(onSave).toHaveBeenCalledWith(
@@ -377,7 +386,18 @@ it('sends explicit null for both paying-account branches when Housing is renamed
   fireEvent.change(within(termsSection()).getByLabelText(t('accounts.loanFirstPayment')), { target: { value: '2020-02-01' } })
   fireEvent.click(screen.getByRole('switch', { name: t('accounts.loanGeneratePastPayments') }))
 
+  // Default is None (principal only on loan), so saving sends neither paying-account flag.
+  fireEvent.click(screen.getByRole('button', { name: t('common.save') }))
+  expect(onSave).toHaveBeenLastCalledWith(
+    expect.objectContaining({ generate_past_payments: true }),
+  )
+  expect(onSave.mock.calls.at(-1)?.[0]).not.toHaveProperty('create_past_payments_account')
+  expect(onSave.mock.calls.at(-1)?.[0]).not.toHaveProperty('past_payments_account_id')
+
   // Branch 1: auto-created checking account with untouched empty picker sends explicit null.
+  const payerTrigger = await screen.findByRole('combobox', { name: t('accounts.loanPastPaymentsAccount') })
+  fireEvent.click(payerTrigger)
+  fireEvent.click(await screen.findByRole('option', { name: t('accounts.loanPastPaymentsAccountCreate') }))
   fireEvent.click(screen.getByRole('button', { name: t('common.save') }))
   expect(onSave).toHaveBeenLastCalledWith(
     expect.objectContaining({
@@ -388,7 +408,6 @@ it('sends explicit null for both paying-account branches when Housing is renamed
   )
 
   // Branch 2: existing paying account with untouched empty picker also sends explicit null.
-  const payerTrigger = await screen.findByRole('combobox', { name: t('accounts.loanPastPaymentsAccount') })
   fireEvent.click(payerTrigger)
   fireEvent.click(await screen.findByRole('option', { name: 'Main Checking' }))
   fireEvent.click(screen.getByRole('button', { name: t('common.save') }))

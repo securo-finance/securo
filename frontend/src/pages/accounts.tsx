@@ -1290,7 +1290,7 @@ export function AccountDialog({
   // Opened by the user, not by the amount: clearing the amount must not collapse it.
   const [termsOpen, setTermsOpen] = useState(() => account?.loan_original_amount != null)
   const [generatePastPayments, setGeneratePastPayments] = useState(false)
-  const [pastPaymentsAccountMode, setPastPaymentsAccountMode] = useState('__create__')
+  const [pastPaymentsAccountMode, setPastPaymentsAccountMode] = useState('__none__')
   const [pastPaymentsAccountName, setPastPaymentsAccountName] = useState('')
   const [pastPaymentsCategoryId, setPastPaymentsCategoryId] = useState('')
   const [pastPaymentsCategoryPicked, setPastPaymentsCategoryPicked] = useState(false)
@@ -1333,7 +1333,7 @@ export function AccountDialog({
     setStaleDrafts({})
     setTermsOpen(account?.loan_original_amount != null)
     setGeneratePastPayments(false)
-    setPastPaymentsAccountMode('__create__')
+    setPastPaymentsAccountMode('__none__')
     setPastPaymentsAccountName('')
     setPastPaymentsCategoryId('')
     setPastPaymentsCategoryPicked(false)
@@ -1420,7 +1420,12 @@ export function AccountDialog({
       : currency
 
   const payingAccounts = (existingAccounts ?? []).filter(
-    (acc) => !acc.is_closed && acc.type !== 'loan' && acc.currency.toUpperCase() === effectiveCurrency.toUpperCase(),
+    (acc) =>
+      !acc.is_closed
+      && !acc.connection_id
+      && acc.type !== 'loan'
+      && acc.type !== 'credit_card'
+      && acc.currency.toUpperCase() === effectiveCurrency.toUpperCase(),
   )
   const createPastPaymentsAccount = pastPaymentsAccountMode === '__create__'
   const selectedPayingAccountValid =
@@ -1674,13 +1679,13 @@ export function AccountDialog({
                             <SelectValue />
                           </SelectTrigger>
                           <SelectContent>
+                            <SelectItem value="__none__">{t('accounts.loanPastPaymentsAccountNone')}</SelectItem>
                             <SelectItem value="__create__">{t('accounts.loanPastPaymentsAccountCreate')}</SelectItem>
                             {payingAccounts.map((acc) => (
                               <SelectItem key={acc.id} value={acc.id}>
                                 {getAccountName(acc)}
                               </SelectItem>
                             ))}
-                            <SelectItem value="__none__">{t('accounts.loanPastPaymentsAccountNone')}</SelectItem>
                           </SelectContent>
                         </Select>
                         <p className="text-xs text-muted-foreground">
