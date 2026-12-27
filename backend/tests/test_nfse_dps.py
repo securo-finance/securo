@@ -432,11 +432,13 @@ def test_a_foreign_currency_is_converted_and_rounded_to_even(rate, price, off):
         ({"currency": "USD", "details": {"exchange_rate": "0"}}, "details.exchange_rate"),
         ({"currency": "USD", "details": {"exchange_rate": "NaN"}}, "details.exchange_rate"),
         ({"currency": "USD", "details": {"exchange_rate": "9e40"}}, "total"),
+        ({"currency": "USD", "details": {"exchange_rate": "1e999999"}}, "total"),
+        ({"currency": "USD", "details": {"exchange_rate": "1e-999999"}}, "total"),
         ({"discount": "1000.00"}, "discount"),
         ({"tax_total": Decimal("10.00")}, "tax_total"),
         ({"subtotal": Decimal(0)}, "total"),
     ],
-    ids=["no rate", "zero rate", "nan", "huge rate", "all discount", "tax on top", "nothing"],
+    ids="no,zero,nan,huge,too huge,too small,all discount,tax on top,nothing".split(","),
 )
 def test_amounts_that_have_no_translation_are_asked_about(changes, field):
     assert field in fields(make_account(), make_request(**changes))

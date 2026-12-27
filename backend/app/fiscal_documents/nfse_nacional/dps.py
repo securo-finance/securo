@@ -490,7 +490,8 @@ class _Draft:
             if rate is None or rate <= 0:
                 self._miss("details.exchange_rate", "exchangeRate")
                 rate = Decimal(1)
-        if document.subtotal * rate >= _TOO_MUCH:
+        # The rate alone first: one with a huge exponent can't even be multiplied.
+        if rate >= _TOO_MUCH or document.subtotal * rate >= _TOO_MUCH:
             self._miss("total", "tooLarge")
             rate = Decimal(0)
         price = (document.subtotal * rate).quantize(_CENTS)

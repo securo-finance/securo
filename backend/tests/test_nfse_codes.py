@@ -58,7 +58,7 @@ def test_cities_are_not_listed_until_something_is_typed():
         ("propaganda", "170601"),
         ("aulas de inglês", "080201"),
         ("advogado", "171401"),
-        ("arquiteto", "070101"),
+        ("arquiteto", "070104"),
         ("psicóloga", "041601"),
         ("designer", "230101"),
         ("marketing", "170601"),
@@ -66,10 +66,42 @@ def test_cities_are_not_listed_until_something_is_typed():
         ("dentista", "041201"),
         ("frete", "160201"),
         ("personal trainer", "060401"),
+        ("design", "230101"),
+        ("design gráfico", "230101"),
+        ("web designer", "010801"),
+        ("marketing digital", "170601"),
+        ("social media", "170601"),
+        ("gestão de redes sociais", "170601"),
+        ("tráfego pago", "170601"),
+        ("professor particular", "080201"),
+        ("consultoria em ti", "010601"),
+        ("manutenção de computador", "010701"),
+        ("edição de vídeo", "130301"),
+        ("arquitetura", "070104"),
+        ("nutricionista", "041001"),
+        ("cabeleireira", "060101"),
+        ("manicure", "060101"),
+        ("faxina", "071002"),
+        ("diarista", "071002"),
     ],
 )
 def test_a_service_is_among_the_first_for_an_everyday_word(query, code):
     assert code in values("service_code", query)[:5], labels("service_code", query)[:5]
+
+
+@pytest.mark.parametrize(
+    ("query", "code"),
+    [
+        ("design", "230101"),
+        ("web designer", "010801"),
+        ("social media", "170601"),
+        ("consultoria em TI", "010601"),
+        ("arquiteta", "070104"),
+        ("faxina", "071002"),
+    ],
+)
+def test_a_word_the_tables_lack_still_brings_its_service_first(query, code):
+    assert values("service_code", query)[0] == code
 
 
 @pytest.mark.parametrize("query", ["010701", "01.07.01", "1.07.01"])

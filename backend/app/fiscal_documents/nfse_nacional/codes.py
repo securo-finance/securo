@@ -32,25 +32,60 @@ _SAME = {
     "aluguel": "locacao",
     "app": "aplicativos",
     "apps": "aplicativos",
+    "arquiteta": "arquitetura urbanismo",
+    "arquiteto": "arquitetura urbanismo",
+    "arquitetura": "arquitetura urbanismo",
     "aula": "instrucao",
     "aulas": "instrucao",
     "buffet": "bufe",
+    "cabeleireira": "cabeleireiros",
+    "cabeleireiro": "cabeleireiros",
+    "coach": "treinamento",
+    "computador": "informatica",
+    "computadores": "informatica",
     "contador": "contabilidade",
     "contadora": "contabilidade",
+    "copywriter": "redacao",
     "dentista": "odontologia",
+    "design": "comunicacao visual",
+    "designer": "comunicacao visual",
+    "diarista": "limpeza manutencao e conservacao de imoveis",
     "eletricista": "instalacao eletrica",
+    "faxina": "limpeza manutencao e conservacao de imoveis",
+    "faxineira": "limpeza manutencao e conservacao de imoveis",
     "frete": "outros servicos de transporte",
     "influenciador": "propaganda",
     "influenciadora": "propaganda",
+    "manicure": "manicuros",
+    "marcenaria": "carpintaria",
+    "marceneiro": "carpintaria",
+    "marketing": "propaganda e publicidade",
     "motoboy": "coleta remessa",
+    "notebook": "informatica",
+    "nutricionista": "nutricao",
+    "pedicure": "pedicuros",
     "pedreiro": "construcao civil",
     "personal": "ginastica",
     "professor": "instrucao",
     "professora": "instrucao",
-    "site": "paginas eletronicas",
-    "sites": "paginas eletronicas",
+    "redator": "redacao",
+    "redatora": "redacao",
+    "site": "atualizacao de paginas eletronicas",
+    "sites": "atualizacao de paginas eletronicas",
     "software": "programas",
     "ti": "informatica",
+    "video": "cinematografia",
+    "videos": "cinematografia",
+}
+#: The same for words that only mean it together.
+_PHRASES = {
+    "professor particular": "professor",
+    "professora particular": "professora",
+    "redes sociais": "marketing",
+    "social media": "marketing",
+    "trafego pago": "marketing",
+    "web design": "site",
+    "web designer": "site",
 }
 #: Enough of a long word to find its relatives: `programador`, `programacao`.
 _STEM = 6
@@ -111,15 +146,22 @@ def _plain(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", "".join(c for c in bare if not unicodedata.combining(c)))
 
 
+def _words(query: str) -> list[str]:
+    plain = f" {_plain(query).strip()} "
+    for phrase, meaning in _PHRASES.items():
+        plain = plain.replace(f" {phrase} ", f" {meaning} ")
+    return [word for word in plain.split() if word not in _FILLERS]
+
+
 def _score(words: list[str], text: str) -> int:
     """How well a text answers a search: whole words over their relatives."""
     text = f" {text}"
     total = 0
     for word in words:
-        if f" {word}" in text:
+        if word in _SAME and f" {_SAME[word]}" in text:
+            total += 4  # Said on purpose, so over a word that happens to be there.
+        elif f" {word}" in text:
             total += 3
-        elif f" {_SAME.get(word, word)}" in text:
-            total += 2
         elif len(word) > _STEM and f" {word[:_STEM]}" in text:
             total += 1
     return total
@@ -133,7 +175,7 @@ def _search(rows: Iterable[_Row], query: str, texts: Mapping[str, str]) -> list[
     if digits.isdigit():
         exact = [row for row in rows if row[0] == digits]
         return exact or [row for row in rows if row[0].startswith(digits)]
-    words = [word for word in _plain(query).split() if word not in _FILLERS]
+    words = _words(query)
     if not words:
         return rows if not query.strip() else []
     scored = [(_score(words, texts[code]), (code, label)) for code, label in rows]
@@ -186,7 +228,7 @@ def _service_texts() -> dict[str, str]:
 def _service_code(query: str, config: Mapping[str, Any]) -> list[Option]:
     names = _plain_table("services")
     found = _search(_table("services").items(), query, _service_texts())
-    words = [word for word in _plain(query).split() if word not in _FILLERS]
+    words = _words(query)
     if words and not words[0].isdigit():
         # Its own name says more than what is filed under it.
         texts = _service_texts()
