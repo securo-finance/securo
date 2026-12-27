@@ -504,6 +504,10 @@ export default function AccountsPage() {
   const deletingAccount = accountsList?.find((a) => a.id === deletingId) ?? null
   const deletingGeneratedCount =
     deletingAccount?.type === 'loan' ? (deletingAccount.generated_past_payments_count ?? 0) : 0
+  const deletingCanUndoGenerated =
+    deletingAccount?.type === 'loan'
+    && deletingGeneratedCount > 0
+    && Boolean(deletingAccount.can_undo_generated_past_payments)
 
   const renderOpenAccount = (acc: Account, connectionId?: string) => {
     const cfg = getAccountTypeConfig(acc.type)
@@ -916,7 +920,7 @@ export default function AccountsPage() {
           <p className="text-sm text-muted-foreground">
             {t('accounts.confirmDeleteDesc')}
           </p>
-          {deletingGeneratedCount > 0 && (
+          {deletingCanUndoGenerated && (
             <div className="flex items-start justify-between gap-3 rounded-lg border border-border p-3">
               <div className="space-y-1">
                 <Label
@@ -948,7 +952,7 @@ export default function AccountsPage() {
                 deletingId &&
                 deleteMutation.mutate({
                   id: deletingId,
-                  undoGeneratedPayments: deletingGeneratedCount > 0 && undoGeneratedOnDelete,
+                  undoGeneratedPayments: deletingCanUndoGenerated && undoGeneratedOnDelete,
                 })
               }
               disabled={deleteMutation.isPending}

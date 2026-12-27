@@ -1373,12 +1373,14 @@ async def test_delete_loan_with_undo_generated_payments_leaves_other_payer_trans
         past_payments_account_id=checking["id"],
     )
 
-    # Account read exposes the exact count of generated past payments on the paying account.
+    # Account read exposes the exact count and confirms undo can complete.
     fetched = (await client.get(f"/api/accounts/{loan['id']}", headers=auth_headers)).json()
     assert fetched["generated_past_payments_count"] == 3
+    assert fetched["can_undo_generated_past_payments"] is True
     listed = (await client.get("/api/accounts", headers=auth_headers)).json()
     listed_loan = next(a for a in listed if a["id"] == loan["id"])
     assert listed_loan["generated_past_payments_count"] == 3
+    assert listed_loan["can_undo_generated_past_payments"] is True
 
     # Without undo_generated_payments, deleting the loan is still refused.
     refused = await client.delete(f"/api/accounts/{loan['id']}", headers=auth_headers)
@@ -1479,10 +1481,11 @@ async def test_delete_loan_with_undo_refuses_when_manual_breakdown_also_exists(
     )
     assert refused.status_code == 400
 
-    # Loan and all 4 payments (3 generated + 1 manual) still exist.
+    # Loan keeps the accurate generated count, reports undo unavailable, and all 4 payments still exist.
     still_there = await client.get(f"/api/accounts/{loan['id']}", headers=auth_headers)
     assert still_there.status_code == 200
     assert still_there.json()["generated_past_payments_count"] == 3
+    assert still_there.json()["can_undo_generated_past_payments"] is False
     checking_txs = (
         await client.get(
             "/api/transactions",

@@ -645,28 +645,49 @@ async def _load_active_connection_links(
     return by_account
 
 
-async def _generated_past_payment_counts(
+def _live_loan_allocations_query(workspace_id: uuid.UUID, loan_ids: list[uuid.UUID]):
+    """Live breakdowns for `loan_ids` whose payment transaction and paying account still exist."""
+    return (
+        select(
+            MortgagePaymentAllocation.loan_account_id,
+            MortgagePaymentAllocation.id,
+            MortgagePaymentAllocation.payment_transaction_id,
+            Transaction.source,
+        )
+        .join(Transaction, Transaction.id == MortgagePaymentAllocation.payment_transaction_id)
+        .join(Account, Account.id == Transaction.account_id)
+        .where(
+            MortgagePaymentAllocation.workspace_id == workspace_id,
+            MortgagePaymentAllocation.loan_account_id.in_(loan_ids),
+            Transaction.workspace_id == workspace_id,
+            Account.workspace_id == workspace_id,
+        )
+    )
+
+
+async def _generated_past_payment_status(
     session: AsyncSession, workspace_id: uuid.UUID, accounts: list[Account]
-) -> dict[uuid.UUID, int]:
+) -> dict[uuid.UUID, tuple[int, bool]]:
+    """Return `(generated_count, can_undo)` per loan using the same rule as delete undo."""
     loan_ids = [acc.id for acc in accounts if acc.type == "loan"]
     if not loan_ids:
         return {}
     rows = (
         await session.execute(
-            select(
-                MortgagePaymentAllocation.loan_account_id,
-                func.count(MortgagePaymentAllocation.id),
-            )
-            .join(Transaction, Transaction.id == MortgagePaymentAllocation.payment_transaction_id)
-            .where(
-                MortgagePaymentAllocation.workspace_id == workspace_id,
-                MortgagePaymentAllocation.loan_account_id.in_(loan_ids),
-                Transaction.source == LOAN_GENERATED_PAYMENT_SOURCE,
-            )
-            .group_by(MortgagePaymentAllocation.loan_account_id)
+            _live_loan_allocations_query(workspace_id, loan_ids)
         )
     ).all()
-    return {loan_id: int(count) for loan_id, count in rows}
+    generated: dict[uuid.UUID, int] = {}
+    has_non_generated: set[uuid.UUID] = set()
+    for loan_id, _alloc_id, _payment_id, source in rows:
+        if source == LOAN_GENERATED_PAYMENT_SOURCE:
+            generated[loan_id] = generated.get(loan_id, 0) + 1
+        else:
+            has_non_generated.add(loan_id)
+    return {
+        loan_id: (count, loan_id not in has_non_generated)
+        for loan_id, count in generated.items()
+    }
 
 
 async def get_accounts(session: AsyncSession, workspace_id: uuid.UUID, include_closed: bool = False) -> list[dict]:
@@ -687,7 +708,7 @@ async def get_accounts(session: AsyncSession, workspace_id: uuid.UUID, include_c
         session, workspace_id, [row[0] for row in rows], current_bills
     )
     line_bills = await get_shared_line_bills(session, [row[0] for row in rows])
-    generated_counts = await _generated_past_payment_counts(
+    generated_status = await _generated_past_payment_status(
         session, workspace_id, [row[0] for row in rows]
     )
     return [
@@ -702,7 +723,8 @@ async def get_accounts(session: AsyncSession, workspace_id: uuid.UUID, include_c
             balance_date=balance_date,
             connection_links=links_by_account.get(acc.id, []),
             current_bill=current_bills.get(acc.id),
-            generated_past_payments_count=generated_counts.get(acc.id, 0),
+            generated_past_payments_count=generated_status.get(acc.id, (0, False))[0],
+            can_undo_generated_past_payments=generated_status.get(acc.id, (0, False))[1],
         )
         for (
             acc,
@@ -742,7 +764,9 @@ async def get_account_with_balances(
             )
         )
         line_bills = await get_shared_line_bills(session, list(line))
-    generated_counts = await _generated_past_payment_counts(session, workspace_id, [acc])
+    generated_count, can_undo_generated = (
+        await _generated_past_payment_status(session, workspace_id, [acc])
+    ).get(acc.id, (0, False))
     return serialize_account(
         acc,
         current_balance,
@@ -754,7 +778,8 @@ async def get_account_with_balances(
         balance_date=balance_date,
         connection_links=links_by_account.get(acc.id, []),
         current_bill=current_bills.get(acc.id),
-        generated_past_payments_count=generated_counts.get(acc.id, 0),
+        generated_past_payments_count=generated_count,
+        can_undo_generated_past_payments=can_undo_generated,
     )
 
 
@@ -793,6 +818,7 @@ def serialize_account(
     connection_links: Optional[list[dict]] = None,
     current_bill: Optional[Settlement] = None,
     generated_past_payments_count: int = 0,
+    can_undo_generated_past_payments: bool = False,
 ) -> dict:
     # Connected credit cards and loans store positive for debt → negate.
     # Manual accounts: transaction math already gives correct sign.
@@ -859,6 +885,7 @@ def serialize_account(
             else None
         ),
         "generated_past_payments_count": generated_past_payments_count,
+        "can_undo_generated_past_payments": can_undo_generated_past_payments,
         "shared_balance_group": acc.shared_balance_group,
         # What the card pays on its next due date (`_open_bill_totals`), or
         # on a shared credit line the card's own open bill. Null for every
@@ -2057,25 +2084,16 @@ async def _undo_generated_loan_payments(
 
     alloc_rows = (
         await session.execute(
-            select(
-                MortgagePaymentAllocation.id,
-                MortgagePaymentAllocation.payment_transaction_id,
-                Transaction.source,
-            )
-            .join(Transaction, Transaction.id == MortgagePaymentAllocation.payment_transaction_id)
-            .where(
-                MortgagePaymentAllocation.loan_account_id == account.id,
-                MortgagePaymentAllocation.workspace_id == workspace_id,
-            )
+            _live_loan_allocations_query(workspace_id, [account.id])
         )
     ).all()
     if not alloc_rows:
         return
-    if any(source != LOAN_GENERATED_PAYMENT_SOURCE for _aid, _pid, source in alloc_rows):
+    if any(source != LOAN_GENERATED_PAYMENT_SOURCE for _lid, _aid, _pid, source in alloc_rows):
         raise ValueError("Remove this loan's mortgage payment breakdowns before deleting it")
 
-    alloc_ids = [aid for aid, _pid, _source in alloc_rows]
-    payment_tx_ids = list({pid for _aid, pid, _source in alloc_rows})
+    alloc_ids = [aid for _lid, aid, _pid, _source in alloc_rows]
+    payment_tx_ids = list({pid for _lid, _aid, pid, _source in alloc_rows})
 
     # Keep any payment transaction that is also linked to a different loan.
     shared_payment_ids = set(

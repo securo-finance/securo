@@ -100,6 +100,7 @@ function makeLoan(overrides: Partial<Account> = {}): Account {
     payment_due_day: null,
     is_closed: false,
     generated_past_payments_count: 12,
+    can_undo_generated_past_payments: true,
     ...overrides,
   } as unknown as Account
 }
@@ -153,12 +154,35 @@ describe('AccountsPage deleting a loan with generated past payments', () => {
 
   it('hides the undo switch when the loan has no generated past payments', async () => {
     api.accountsList.mockImplementation((includeClosed: boolean) =>
-      Promise.resolve(includeClosed ? [] : [makeLoan({ generated_past_payments_count: 0 })]),
+      Promise.resolve(
+        includeClosed
+          ? []
+          : [makeLoan({ generated_past_payments_count: 0, can_undo_generated_past_payments: false })],
+      ),
     )
     const { user } = renderWithProviders(<AccountsPage />, { route: '/accounts' })
 
     await user.click(await screen.findByRole('button', { name: 'Delete Mistaken Mortgage' }))
     expect(screen.queryByRole('switch')).not.toBeInTheDocument()
+  })
+
+  it('hides the undo switch and sends undoGeneratedPayments=false when non-generated breakdowns block undo', async () => {
+    api.accountsList.mockImplementation((includeClosed: boolean) =>
+      Promise.resolve(
+        includeClosed
+          ? []
+          : [makeLoan({ generated_past_payments_count: 1, can_undo_generated_past_payments: false })],
+      ),
+    )
+    const { user } = renderWithProviders(<AccountsPage />, { route: '/accounts' })
+
+    await user.click(await screen.findByRole('button', { name: 'Delete Mistaken Mortgage' }))
+    expect(screen.queryByRole('switch')).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: t('common.delete') }))
+    await waitFor(() =>
+      expect(api.deleteAccount).toHaveBeenCalledWith('loan-1', { undoGeneratedPayments: false }),
+    )
   })
 })
 
