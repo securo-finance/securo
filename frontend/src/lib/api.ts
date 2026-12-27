@@ -2847,7 +2847,7 @@ export const search = {
 
 // App-level feature flags (whether optional modules like agents are mounted)
 export interface AppInfo {
-  features: { agents: boolean; tesouro_direto?: boolean; performance_benchmarks?: boolean; plugins?: boolean; document_ai?: boolean; voice_input?: boolean; category_fallback?: boolean; category_fallback_settings?: boolean; managed?: boolean }
+  features: { agents: boolean; tesouro_direto?: boolean; performance_benchmarks?: boolean; plugins?: boolean; document_ai?: boolean; voice_input?: boolean; category_fallback?: boolean; category_fallback_settings?: boolean; fiscal_documents?: boolean; managed?: boolean }
   /** The operator's page for the account holder's subscription; only a hosted instance sends one. */
   account_management_url?: string | null
 }

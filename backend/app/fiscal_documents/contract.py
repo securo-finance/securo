@@ -1,0 +1,301 @@
+"""What an issuer of fiscal documents is, whoever writes it (ADR 0103).
+
+An issuer turns an invoice into one kind of fiscal document for one
+jurisdiction. It may be code in this repository, a plugin or a client of an
+external API; Securo only sees what is here.
+
+Two rules carry the safety of the whole flow:
+
+  - **An issuer never sends the same request twice on its own.** When it can't
+    tell whether a request arrived it raises `UnknownOutcome`, and Securo asks
+    with `consult` before anything else is sent.
+  - **`Unavailable` means nothing was issued.** An issuer that isn't sure of
+    that raises `UnknownOutcome`.
+"""
+from __future__ import annotations
+
+from abc import ABC, abstractmethod
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from datetime import date, datetime
+from decimal import Decimal
+from enum import StrEnum
+from typing import Any, ClassVar
+
+
+class Environment(StrEnum):
+    #: Documents here have no legal value.
+    TEST = "test"
+    PRODUCTION = "production"
+
+
+class FieldKind(StrEnum):
+    TEXT = "text"
+    SELECT = "select"
+    BOOLEAN = "boolean"
+    #: A certificate file. Stored sealed, never sent back.
+    CERTIFICATE = "certificate"
+    #: A password or an API key. Stored sealed, never sent back.
+    SECRET = "secret"
+
+
+@dataclass(frozen=True)
+class ConfigField:
+    """One thing the issuer asks a workspace for before it can issue."""
+
+    key: str
+    #: An i18n key. A plugin or an external issuer may send plain text.
+    label: str
+    kind: FieldKind = FieldKind.TEXT
+    required: bool = True
+    choices: tuple[str, ...] = ()
+
+    @property
+    def is_sealed(self) -> bool:
+        return self.kind in (FieldKind.CERTIFICATE, FieldKind.SECRET)
+
+
+@dataclass(frozen=True)
+class IssuerSpec:
+    """What an issuer says about itself, read without contacting anything."""
+
+    #: Unique and permanent: it is saved with every document it issues.
+    key: str
+    name: str
+    #: A code `app.fiscal.registry` knows, uppercase.
+    jurisdiction: str
+    #: Which document, in the jurisdiction's own words, lowercase.
+    document_type: str
+    environments: tuple[Environment, ...]
+    config_fields: tuple[ConfigField, ...] = ()
+    can_cancel: bool = False
+    #: Whether `IssueRequest.replaces` is understood.
+    can_replace: bool = False
+
+
+@dataclass(frozen=True)
+class Party:
+    name: str | None
+    legal_name: str | None = None
+    #: By `TaxIdKind` value.
+    tax_ids: Mapping[str, str] = field(default_factory=dict)
+    email: str | None = None
+    address: str | None = None
+    #: What the issuer asked for beyond this, by its own keys.
+    details: Mapping[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Item:
+    description: str
+    quantity: Decimal
+    unit_price: Decimal
+    total: Decimal
+    tax_rate: Decimal | None = None
+    #: The jurisdiction's codes for it, as `product_fields` names them.
+    fiscal_refs: Mapping[str, str] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class DocumentData:
+    """The invoice as the issuer sees it, frozen when the request is made."""
+
+    issuer: Party
+    counterparty: Party
+    items: tuple[Item, ...]
+    currency: str
+    subtotal: Decimal
+    discount: Decimal
+    tax_total: Decimal
+    total: Decimal
+    issue_date: date
+    competence_date: date | None = None
+    #: What the person filled in for this document alone.
+    details: Mapping[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Account:
+    """The workspace's side of an issuer: its settings and what it signs with."""
+
+    environment: Environment
+    config: Mapping[str, Any] = field(default_factory=dict)
+    #: The sealed fields, opened for this call only. Kept out of `repr`, so
+    #: out of the logs.
+    sealed: Mapping[str, Any] = field(default_factory=dict, repr=False)
+
+
+@dataclass(frozen=True)
+class IssueRequest:
+    #: The same for every attempt at the same document, so an issuer that can
+    #: deduplicate has something to do it with.
+    request_id: str
+    series: str
+    number: int
+    document: DocumentData
+    #: `external_id` of the document this one replaces.
+    replaces: str | None = None
+
+
+@dataclass(frozen=True)
+class DocumentReference:
+    """Enough to find a document again, with or without an answer to its issue."""
+
+    request_id: str
+    series: str
+    number: int
+    #: Missing when the answer that would have carried it was lost.
+    external_id: str | None = None
+
+
+class DocumentStatus(StrEnum):
+    PROCESSING = "processing"
+    ISSUED = "issued"
+    CANCELLED = "cancelled"
+    REFUSED = "refused"
+    #: The issuer is certain it never got the request: sending it is safe.
+    NOT_FOUND = "not_found"
+
+
+@dataclass(frozen=True)
+class Refusal:
+    """Why the issuer said no, in its own code and words."""
+
+    code: str
+    message: str
+
+
+@dataclass(frozen=True)
+class DocumentState:
+    status: DocumentStatus
+    #: The document's key at the issuer. Set whenever it was issued.
+    external_id: str | None = None
+    #: The number on its face, which may not be the number of the request.
+    document_number: str | None = None
+    issued_at: datetime | None = None
+    cancelled_at: datetime | None = None
+    #: Where anyone can check the document.
+    verification_url: str | None = None
+    #: With `REFUSED`, as received.
+    refusals: tuple[Refusal, ...] = ()
+
+
+@dataclass(frozen=True)
+class CancelRequest:
+    reference: DocumentReference
+    reason: str
+    reason_code: str | None = None
+
+
+class FileFormat(StrEnum):
+    #: The document itself, exactly the bytes the issuer handed over.
+    XML = "xml"
+    #: Its printable form.
+    PDF = "pdf"
+
+
+@dataclass(frozen=True)
+class IssuedFile:
+    format: FileFormat
+    filename: str
+    content_type: str
+    content: bytes = field(repr=False)
+
+
+@dataclass(frozen=True)
+class MissingField:
+    """One thing to fill in, and where."""
+
+    #: Dotted path: `issuer.tax_ids`, `items.0.fiscal_refs.service_code`,
+    #: `config.<key>` for a setting (sealed or not) or `details.<key>`.
+    field: str
+    #: For the person, naming the field in their words. An i18n key or text.
+    message: str
+
+
+class IssuerError(Exception):
+    """Everything an issuer may raise. `code` is stable, for the API."""
+
+    code: ClassVar[str] = "issuer_error"
+
+
+class MissingData(IssuerError):
+    """Nothing was sent: the document isn't complete."""
+
+    code = "missing_data"
+
+    def __init__(self, fields: tuple[MissingField, ...]):
+        if not fields:
+            raise ValueError("MissingData names at least one field")
+        self.fields = fields
+        super().__init__(", ".join(item.field for item in fields))
+
+
+class Refused(IssuerError):
+    """The issuer looked at the request and said no. Nothing was changed."""
+
+    code = "refused"
+
+    def __init__(self, refusals: tuple[Refusal, ...]):
+        if not refusals:
+            raise ValueError("Refused carries at least one reason")
+        self.refusals = refusals
+        super().__init__("; ".join(f"{item.code}: {item.message}" for item in refusals))
+
+
+class UnknownOutcome(IssuerError):
+    """It may or may not have gone through. Consult; never send again."""
+
+    code = "unknown_outcome"
+
+
+class Unavailable(IssuerError):
+    """The issuer is out of reach and nothing was changed. Try later."""
+
+    code = "unavailable"
+
+
+class InvalidCredential(IssuerError):
+    """The certificate, password or key was not accepted."""
+
+    code = "invalid_credential"
+
+
+class NotSupported(IssuerError):
+    """The issuer doesn't do this, as its spec already said."""
+
+    code = "not_supported"
+
+
+class FiscalIssuer(ABC):
+    """One issuer. Stateless: everything about a workspace comes in `Account`."""
+
+    spec: ClassVar[IssuerSpec]
+
+    @abstractmethod
+    def validate(self, account: Account, request: IssueRequest) -> tuple[MissingField, ...]:
+        """All that is missing, at once. Empty when it can be sent.
+
+        Offline and free of side effects, so a screen may call it at any time.
+        """
+
+    @abstractmethod
+    async def issue(self, account: Account, request: IssueRequest) -> DocumentState:
+        """Send it once. `PROCESSING` when the answer comes later.
+
+        Raises `MissingData` for whatever `validate` reports, before sending.
+        """
+
+    @abstractmethod
+    async def consult(self, account: Account, reference: DocumentReference) -> DocumentState:
+        """Where a document stands. Has to work with no `external_id`."""
+
+    async def cancel(self, account: Account, request: CancelRequest) -> DocumentState:
+        """Cancel it. Cancelling a cancelled document answers `CANCELLED`."""
+        raise NotSupported(f"{self.spec.key} does not cancel documents")
+
+    @abstractmethod
+    async def files(
+        self, account: Account, reference: DocumentReference
+    ) -> tuple[IssuedFile, ...]:
+        """The issued document: its `XML`, its `PDF` or both."""

@@ -20,6 +20,9 @@ os.environ["SECRET_KEY"] = "synthetic-test-signing-key-not-for-production"
 # sweeps. tests/test_pluggy_webhook.py checks the app without it.
 os.environ.setdefault("PLUGGY_WEBHOOK_SECRET", "whsec_" + "0" * 64)
 os.environ["CREDENTIALS_DIRECTORY"] = ""
+# Fiscal documents are mounted only when turned on, too;
+# tests/test_fiscal_issuers.py checks the app without them.
+os.environ["FISCAL_DOCUMENTS_ENABLED"] = "true"
 
 # pgvector's Vector type only compiles on PostgreSQL. Tests use SQLite, so
 # we shim it with JSON before any model module imports it. Production runs

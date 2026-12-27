@@ -452,6 +452,11 @@ class Settings(BaseSettings):
     document_ai_max_pages: int = 20
     document_ai_max_file_size_mb: int = 10
 
+    # Issuing fiscal documents from invoices (ADR 0103). While off, no route,
+    # module or job of it is loaded. An issuer may contact a government system
+    # or another service, only for a document someone asked for.
+    fiscal_documents_enabled: bool = False
+
     @property
     def oidc_login_available(self) -> bool:
         return bool(self.oidc_enabled and self.oidc_client_id and self.oidc_discovery_url)
