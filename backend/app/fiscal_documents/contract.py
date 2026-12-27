@@ -33,6 +33,9 @@ class FieldKind(StrEnum):
     TEXT = "text"
     SELECT = "select"
     BOOLEAN = "boolean"
+    #: A code nobody knows by heart, found by its name with `options`. Text
+    #: that isn't among them is still taken: the issuer's list may be behind.
+    LOOKUP = "lookup"
     #: A certificate file. Stored sealed, never sent back.
     CERTIFICATE = "certificate"
     #: A password or an API key. Stored sealed, never sent back.
@@ -56,6 +59,16 @@ class ConfigField:
 
 
 @dataclass(frozen=True)
+class Option:
+    """One answer to a `LOOKUP` field."""
+
+    value: str
+    label: str
+    #: What choosing it makes of other settings, by key. Empty text clears one.
+    sets: Mapping[str, str] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
 class IssuerSpec:
     """What an issuer says about itself, read without contacting anything."""
 
@@ -71,6 +84,8 @@ class IssuerSpec:
     can_cancel: bool = False
     #: Whether `IssueRequest.replaces` is understood.
     can_replace: bool = False
+    #: Whether `check` can tell that the workspace is ready.
+    can_check: bool = False
     #: The series Securo numbers its requests in. One that other software is
     #: unlikely to use for the same company, where that can happen.
     series: str = "1"
@@ -318,6 +333,26 @@ class FiscalIssuer(ABC):
         none yet. Raises `InvalidCredential`. Offline, as `validate` is.
         """
         return {}
+
+    def options(self, key: str, query: str, config: Mapping[str, Any]) -> tuple[Option, ...]:
+        """A few answers to a `LOOKUP` field, the best first. Offline.
+
+        `query` is what the person typed, by name or by code; the value of an
+        option finds that option. `config` is what they chose so far, saved or
+        not, for an issuer whose answers depend on each other.
+        """
+        return ()
+
+    async def check(
+        self, account: Account, tax_ids: Mapping[str, str]
+    ) -> tuple[MissingField, ...]:
+        """Contact the issuer, issue nothing, and say what is in the way.
+
+        Empty when documents can be issued in the account's environment.
+        `tax_ids` as in `check_credentials`. Raises `InvalidCredential` and
+        `Unavailable`.
+        """
+        raise NotSupported(f"{self.spec.key} has nothing to check")
 
     def locator(self, account: Account, request: IssueRequest) -> str | None:
         """What the issuer's system will know this request by, if it isn't in it.

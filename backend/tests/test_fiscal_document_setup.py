@@ -6,6 +6,7 @@ import uuid
 import zipfile
 from datetime import date, timedelta
 from decimal import Decimal
+from typing import Any
 
 import pytest
 from sqlalchemy import func, select
@@ -22,6 +23,9 @@ from app.fiscal_documents.contract import (
     InvalidCredential,
     IssuedFile,
     IssuerSpec,
+    MissingField,
+    Option,
+    Unavailable,
 )
 from app.fiscal_documents.nfse_nacional.certificate import open_company_certificate
 from app.models.fiscal_document import (
@@ -47,6 +51,7 @@ from tests.fiscal_certificates import (
 from tests.fiscal_fakes import InstantIssuer, QueuedIssuer
 
 ISSUERS = "/api/fiscal-documents/issuers"
+BASE = f"{ISSUERS}/fake-signing"
 SETUP = f"{ISSUERS}/fake-signing/setup"
 CREDENTIALS = f"{ISSUERS}/fake-signing/credentials"
 
@@ -62,11 +67,24 @@ class SigningIssuer(InstantIssuer):
         environments=(Environment.TEST, Environment.PRODUCTION),
         config_fields=(
             ConfigField("regime", "Regime", FieldKind.SELECT, choices=("a", "b")),
+            ConfigField("city", "City", FieldKind.LOOKUP, required=False),
             ConfigField("retained", "Retained", FieldKind.BOOLEAN, required=False),
             ConfigField("certificate", "Certificate", FieldKind.CERTIFICATE),
             ConfigField("password", "Password", FieldKind.SECRET),
         ),
+        can_check=True,
     )
+    #: What `check` finds, or raises.
+    finds: Any = ()
+
+    def options(self, key, query, config):
+        return (Option("1", f"{key} {query} {config.get('regime')}", {"regime": "a"}),)
+
+    async def check(self, account, tax_ids):
+        self.asked = (account.environment, dict(account.config), dict(tax_ids))
+        if isinstance(self.finds, Exception):
+            raise self.finds
+        return self.finds
 
     def check_credentials(self, sealed, tax_ids):
         _, info = open_company_certificate(
@@ -375,6 +393,56 @@ async def test_the_credentials_can_be_removed(session, client, auth_headers, bus
     assert await session.scalar(select(func.count(FiscalCredential.id))) == 0
 
 
+async def test_a_lookup_is_answered_by_the_issuer(client, auth_headers, business):
+    url = f"{BASE}/options"
+    asked = {"field": "city", "query": "sao", "config": {"regime": "b"}}
+    response = await client.post(url, headers=auth_headers, json=asked)
+    assert response.json() == [{"value": "1", "label": "city sao b", "sets": {"regime": "a"}}]
+    for field in ("regime", "certificate", "nope"):
+        response = await client.post(url, headers=auth_headers, json={"field": field})
+        assert response.status_code == 404
+
+
+async def test_the_connection_is_checked_with_what_is_saved(
+    client, auth_headers, business, issuers
+):
+    url = f"{BASE}/check"
+    await client.put(SETUP, headers=auth_headers, json={"config": {"regime": "b"}})
+    response = await client.post(url, headers=auth_headers, json={})
+    assert response.json() == {"environment": "test", "problems": []}
+    assert issuers[0].asked == (Environment.TEST, {"regime": "b"}, {"cnpj": CNPJ})
+
+    issuers[0].finds = (MissingField("config.city", "Not here"),)
+    asked = {"environment": "production"}
+    response = await client.post(url, headers=auth_headers, json=asked)
+    problems = [{"field": "config.city", "message": "Not here"}]
+    assert response.json() == {"environment": "production", "problems": problems}
+    # Looking at production isn't going there.
+    setup = (await client.get(SETUP, headers=auth_headers)).json()
+    assert setup["environment"] == "test"
+
+
+@pytest.mark.parametrize(
+    ("error", "status", "code"),
+    [
+        (Unavailable("Down"), 503, "unavailable"),
+        (InvalidCredential("No", reason="rejected"), 400, "invalid_credential"),
+    ],
+)
+async def test_a_check_that_fails_says_why(
+    client, auth_headers, business, issuers, error, status, code
+):
+    issuers[0].finds = error
+    response = await client.post(f"{BASE}/check", headers=auth_headers, json={})
+    assert (response.status_code, response.json()["detail"]["code"]) == (status, code)
+
+
+async def test_an_issuer_with_nothing_to_check_says_so(client, auth_headers, business, issuers):
+    other = f"{ISSUERS}/{issuers[1].spec.key}/check"
+    response = await client.post(other, headers=auth_headers, json={})
+    assert (response.status_code, response.json()["detail"]["code"]) == (409, "not_supported")
+
+
 async def test_a_viewer_reads_the_setup_and_changes_nothing(client, viewer_auth_headers, business):
     headers = viewer_auth_headers
     assert (await client.get(SETUP, headers=headers)).status_code == 200
@@ -382,6 +450,8 @@ async def test_a_viewer_reads_the_setup_and_changes_nothing(client, viewer_auth_
         await client.put(SETUP, headers=headers, json={"config": {}}),
         await client.put(CREDENTIALS, headers=headers, **form(make_pfx())),
         await client.delete(CREDENTIALS, headers=headers),
+        await client.post(f"{BASE}/options", headers=headers, json={"field": "city"}),
+        await client.post(f"{BASE}/check", headers=headers, json={}),
     ):
         assert response.status_code == 403
 

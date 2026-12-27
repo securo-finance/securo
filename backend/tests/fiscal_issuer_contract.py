@@ -15,6 +15,7 @@ from app.fiscal_documents.contract import (
     CancelRequest,
     DocumentReference,
     DocumentStatus,
+    FieldKind,
     FiscalIssuer,
     IssueRequest,
     MissingData,
@@ -79,6 +80,24 @@ class IssuerContract:
         missing = {item.field for item in issuer.validate(empty, request_)}
         required = {f"config.{item.key}" for item in issuer.spec.config_fields if item.required}
         assert required <= missing
+
+    def test_the_answers_to_a_lookup_are_found_again_by_their_value(self, issuer, account):
+        plain = {item.key for item in issuer.spec.config_fields if not item.is_sealed}
+        for item in issuer.spec.config_fields:
+            if item.kind is not FieldKind.LOOKUP:
+                continue
+            for option in issuer.options(item.key, "a", account.config):
+                assert option.label and set(option.sets) <= plain - {item.key}
+                found = issuer.options(item.key, option.value, account.config)
+                assert [each.value for each in found] == [option.value]
+
+    async def test_checking_does_what_the_spec_says(self, issuer, account, document):
+        if issuer.spec.can_check:
+            missing = await issuer.check(account, document.issuer.tax_ids)
+            assert all(item.field and item.message for item in missing)
+        else:
+            with pytest.raises(NotSupported):
+                await issuer.check(account, document.issuer.tax_ids)
 
     async def test_an_issued_document_is_found_without_its_key(
         self, issuer, account, request_, reference

@@ -23,6 +23,7 @@ from app.fiscal_documents.contract import (
     FiscalIssuer,
     InvalidCredential,
     IssuedFile,
+    MissingField,
 )
 from app.fiscal_documents.registry import issuers_for
 from app.models.fiscal_document import FiscalCredential, FiscalDocument, FiscalIssuerSettings
@@ -155,6 +156,31 @@ async def _delete_credentials(session: AsyncSession, workspace_id: uuid.UUID, is
     )
 
 
+async def _tax_ids(session: AsyncSession, workspace_id: uuid.UUID) -> dict[str, str]:
+    rows = await session.execute(
+        select(WorkspaceTaxId.kind, WorkspaceTaxId.value).where(
+            WorkspaceTaxId.workspace_id == workspace_id
+        )
+    )
+    return {kind: value for kind, value in rows}
+
+
+async def check(
+    session: AsyncSession,
+    workspace: Workspace,
+    issuer: FiscalIssuer,
+    environment: Environment | None = None,
+) -> tuple[Environment, tuple[MissingField, ...]]:
+    """Ask the issuer whether the workspace is ready, in an environment or the saved one."""
+    if environment is not None and environment not in issuer.spec.environments:
+        raise InvalidConfig("environment", "This issuer doesn't have this environment")
+    account = await account_for(session, workspace.id, issuer, environment)
+    tax_ids = await _tax_ids(session, workspace.id)
+    # The answer may take a while, and nothing here needs the connection.
+    await session.commit()
+    return account.environment, await issuer.check(account, tax_ids)
+
+
 async def save_credentials(
     session: AsyncSession,
     workspace: Workspace,
@@ -177,12 +203,7 @@ async def save_credentials(
         elif isinstance(value, bytes) is not (field.kind is FieldKind.CERTIFICATE):
             raise InvalidConfig(key, "Send a certificate as a file and the rest as text")
 
-    tax_ids = await session.execute(
-        select(WorkspaceTaxId.kind, WorkspaceTaxId.value).where(
-            WorkspaceTaxId.workspace_id == workspace.id
-        )
-    )
-    found = issuer.check_credentials(values, {kind: value for kind, value in tax_ids})
+    found = issuer.check_credentials(values, await _tax_ids(session, workspace.id))
 
     await _one_at_a_time(session, workspace.id)
     await _delete_credentials(session, workspace.id, issuer.spec.key)

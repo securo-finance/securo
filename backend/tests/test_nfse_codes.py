@@ -1,0 +1,136 @@
+"""Finding a city and the codes of a service without knowing any of them."""
+import pytest
+
+from app.fiscal_documents.nfse_nacional.codes import LIMIT, options
+
+
+def labels(field, query, **config):
+    return [option.label for option in options(field, query, config)]
+
+
+def values(field, query, **config):
+    return [option.value for option in options(field, query, config)]
+
+
+def chosen(field, code, **config):
+    (option,) = options(field, code, config)
+    assert option.value == code
+    return option
+
+
+@pytest.mark.parametrize(
+    ("query", "first"),
+    [
+        ("sao paulo", "São Paulo, SP"),
+        ("São Paulo", "São Paulo, SP"),
+        ("rio de janeiro", "Rio de Janeiro, RJ"),
+        ("campinas", "Campinas, SP"),
+        ("bom jesus pi", "Bom Jesus, PI"),
+        ("Bom Jesus, RS", "Bom Jesus, RS"),
+        ("3550308", "São Paulo, SP"),
+        ("florianop", "Florianópolis, SC"),
+    ],
+)
+def test_a_city_is_found_by_name(query, first):
+    assert labels("municipality", query)[0] == first
+
+
+def test_cities_are_not_listed_until_something_is_typed():
+    assert labels("municipality", "") == labels("municipality", "de") == []
+    assert labels("municipality", "xyzw") == []
+
+
+@pytest.mark.parametrize(
+    ("query", "code"),
+    [
+        ("programação", "010201"),
+        ("programador", "010201"),
+        ("desenvolvimento de software", "010101"),
+        ("site", "010801"),
+        ("criação de sites", "010801"),
+        ("suporte técnico", "010701"),
+        ("consultoria", "170101"),
+        ("contador", "171901"),
+        ("contabilidade", "171901"),
+        ("fotografia", "130301"),
+        ("fotógrafo", "130301"),
+        ("tradução", "170202"),
+        ("propaganda", "170601"),
+        ("aulas de inglês", "080201"),
+        ("advogado", "171401"),
+        ("arquiteto", "070101"),
+        ("psicóloga", "041601"),
+        ("designer", "230101"),
+        ("marketing", "170601"),
+        ("palestra", "172401"),
+        ("dentista", "041201"),
+        ("frete", "160201"),
+        ("personal trainer", "060401"),
+    ],
+)
+def test_a_service_is_among_the_first_for_an_everyday_word(query, code):
+    assert code in values("service_code", query)[:5], labels("service_code", query)[:5]
+
+
+@pytest.mark.parametrize("query", ["010701", "01.07.01", "1.07.01"])
+def test_a_service_is_found_by_its_code_however_it_is_written(query):
+    assert values("service_code", query) == ["010701"]
+
+
+def test_part_of_a_code_lists_what_is_under_it():
+    assert values("service_code", "1.07") == ["010701"]
+    assert set(values("service_code", "01.03")) == {"010301", "010302"}
+
+
+def test_the_service_settles_the_codes_that_leave_no_choice():
+    # Annex VIII: 01.07 has four NBS codes, one tax class and three operation codes.
+    service = chosen("service_code", "010701")
+    assert service.sets == {"nbs": "", "tax_class": "000001", "operation_code": ""}
+    nbs = options("nbs", "", {"service_code": "010701"})
+    assert {o.value for o in nbs} == {"115013000", "115080000", "115021000", "115022000"}
+    assert chosen("nbs", "115022000", service_code="010701").sets == {
+        "operation_code": "100301",
+        "tax_class": "000001",
+    }
+    assert "operation_code" not in chosen("nbs", "115013000", service_code="010701").sets
+    left = values("operation_code", "", service_code="010701", nbs="115013000")
+    assert left == ["050101", "050102", "100301"]
+
+
+def test_a_reduced_tax_class_is_never_chosen_for_the_person():
+    # 17.14, legal services: the table has only the class of the regulated professions.
+    service = chosen("service_code", "171401")
+    assert service.sets["tax_class"] == ""
+    assert values("tax_class", "", service_code="171401") == ["200052", "000001"]
+    assert "tax_class" not in options("nbs", "", {"service_code": "171401"})[0].sets
+
+
+def test_without_a_service_every_code_can_be_searched():
+    assert len(options("nbs", "", {})) == LIMIT
+    assert values("tax_class", "200052") == ["200052"]
+    assert values("operation_code", "100301") == ["100301"]
+
+
+def test_a_search_can_leave_the_codes_of_the_service():
+    """The table links the usual ones: another code is still found by its number."""
+    assert "115022000" not in {o.value for o in options("nbs", "", {"service_code": "171401"})}
+    assert values("nbs", "115022000", service_code="171401") == ["115022000"]
+
+
+def test_odd_input_finds_nothing_and_breaks_nothing():
+    for field in ("municipality", "service_code", "nbs", "tax_class", "operation_code"):
+        for query in ("%%", "---", "\x00", "ª", "🙂", "٣", "a" * 200):
+            options(field, query, {"service_code": True, "nbs": "??", "tax_class": ""})
+    assert options("tax_regime", "mei", {}) == ()
+
+
+def test_every_link_points_to_a_code_that_is_in_the_tables():
+    from app.fiscal_documents.nfse_nacional import codes
+
+    for links in codes._links().values():
+        for link in links:
+            assert link["nbs"] in codes._table("nbs")
+            assert link["tax_class"] in codes._table("tax_classes")
+            assert link["operation_code"] in codes._table("operations")
+    services = codes._table("services")
+    assert {code for code in services if code[:4] not in codes._links()} == {"990101"}

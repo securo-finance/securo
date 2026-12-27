@@ -34,6 +34,7 @@ from app.fiscal_documents.contract import (
     IssuerSpec,
     MissingData,
     MissingField,
+    Option,
     Refusal,
     Refused,
     Unavailable,
@@ -49,6 +50,7 @@ from app.fiscal_documents.nfse_nacional.client import (
     tls_context,
     unpack,
 )
+from app.fiscal_documents.nfse_nacional.codes import options as code_options
 from app.fiscal_documents.nfse_nacional.danfse import PUBLIC_PAGE, render
 from app.fiscal_documents.nfse_nacional.dps import (
     MESSAGES,
@@ -84,13 +86,16 @@ def _fields() -> tuple[ConfigField, ...]:
     def text(key: str, required: bool = False) -> ConfigField:
         return ConfigField(key, _label(key), required=required)
 
+    def lookup(key: str, required: bool = False) -> ConfigField:
+        return ConfigField(key, _label(key), FieldKind.LOOKUP, required)
+
     def choice(key: str, *choices: str, required: bool = False) -> ConfigField:
         return ConfigField(key, _label(key), FieldKind.SELECT, required, choices)
 
     return (
         ConfigField("certificate", _label("certificate"), FieldKind.CERTIFICATE),
         ConfigField("password", _label("password"), FieldKind.SECRET),
-        text("municipality", required=True),
+        lookup("municipality", required=True),
         choice("tax_regime", "mei", "simples", "normal", required=True),
         choice("simples_regime", "1", "2", "3"),
         text("simples_rate"),
@@ -104,11 +109,11 @@ def _fields() -> tuple[ConfigField, ...]:
             FieldKind.BOOLEAN,
             required=False,
         ),
-        text("service_code"),
+        lookup("service_code"),
         text("municipal_service_code"),
-        text("nbs"),
-        text("tax_class"),
-        text("operation_code"),
+        lookup("nbs"),
+        lookup("tax_class"),
+        lookup("operation_code"),
     )
 
 
@@ -206,6 +211,7 @@ class NfseNacional(FiscalIssuer):
         environments=(Environment.TEST, Environment.PRODUCTION),
         config_fields=_fields(),
         can_cancel=True,
+        can_check=True,
         # Up to 49999 is for a company's own software (E0010), and series 1 is
         # what the one it used before most likely had.
         series="900",
@@ -233,6 +239,9 @@ class NfseNacional(FiscalIssuer):
     ) -> Mapping[str, CredentialInfo]:
         _, info = self._open(sealed, tax_ids.get("cnpj"))
         return {"certificate": info}
+
+    def options(self, key: str, query: str, config: Mapping[str, Any]) -> tuple[Option, ...]:
+        return code_options(key, query, config)
 
     def locator(self, account: Account, request: IssueRequest) -> str | None:
         return build_dps(account, request, self._now())[0].get("Id")
@@ -322,6 +331,30 @@ class NfseNacional(FiscalIssuer):
             IssuedFile(FileFormat.XML, f"{note.key}.xml", "application/xml", note.content),
             IssuedFile(FileFormat.PDF, f"{note.key}.pdf", "application/pdf", pdf),
         )
+
+    async def check(
+        self, account: Account, tax_ids: Mapping[str, str]
+    ) -> tuple[MissingField, ...]:
+        """Whether Sefin takes the certificate and the city's companies issue here."""
+        municipality = str(account.config.get("municipality") or "")
+        if not re.fullmatch(r"[0-9]{7}", municipality):
+            return (MissingField("config.municipality", MESSAGES + "municipality"),)
+        cnpj = tax_ids.get("cnpj")
+        if not cnpj:
+            return (MissingField("issuer.tax_ids", MESSAGES + "ownCnpj"),)
+        certificate, _ = self._open(account.sealed, cnpj)
+        # A DPS that can't exist: only who has an accepted certificate is told so.
+        nothing = f"DPS{municipality}2{cnpj}{0:020d}"
+        async with self._client(account, certificate) as client:
+            try:
+                await client.find(f"/dps/{nothing}")
+            except (NotFound, Refused):
+                pass  # Either way the certificate was taken.
+        city = await self.city(account, municipality)
+        if city.issues_here:
+            return ()
+        message = "cityIssuesElsewhere" if city.joined else "cityNotJoined"
+        return (MissingField("config.municipality", MESSAGES + message),)
 
     async def city(self, account: Account, municipality: str) -> City:
         """Whether the companies of a city issue here. A city with no agreement doesn't."""

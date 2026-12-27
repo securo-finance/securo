@@ -1,0 +1,244 @@
+"""The codes a note asks for, searched the way a person who doesn't know them would.
+
+From the portal's own tables, read on 2026-12-27: Annex B v1.01 (national
+service codes and NBS), Annex C (operation codes) and Annex VIII v01.02.00 (which
+of them go together):
+https://www.gov.br/nfse/pt-br/biblioteca/documentacao-tecnica
+
+They help to choose and never decide what is valid: Sefin's own tables may be
+newer, so a code typed by hand is still accepted.
+"""
+from __future__ import annotations
+
+import csv
+import re
+import unicodedata
+from collections.abc import Callable, Iterable, Mapping
+from functools import lru_cache
+from pathlib import Path
+from typing import Any
+
+from app.fiscal_documents.contract import Option
+from app.fiscal_documents.nfse_nacional.municipalities import municipalities, state_of
+
+LIMIT = 20
+
+_ASSETS = Path(__file__).parent / "assets"
+_FILLERS = frozenset("a as o os e de da das do dos em no na nos nas para por com um uma ou".split())
+#: Words people use that the tables, some of them from 2003, do not.
+_SAME = {
+    "advogada": "advocacia",
+    "advogado": "advocacia",
+    "aluguel": "locacao",
+    "app": "aplicativos",
+    "apps": "aplicativos",
+    "aula": "instrucao",
+    "aulas": "instrucao",
+    "buffet": "bufe",
+    "contador": "contabilidade",
+    "contadora": "contabilidade",
+    "dentista": "odontologia",
+    "eletricista": "instalacao eletrica",
+    "frete": "outros servicos de transporte",
+    "influenciador": "propaganda",
+    "influenciadora": "propaganda",
+    "motoboy": "coleta remessa",
+    "pedreiro": "construcao civil",
+    "personal": "ginastica",
+    "professor": "instrucao",
+    "professora": "instrucao",
+    "site": "paginas eletronicas",
+    "sites": "paginas eletronicas",
+    "software": "programas",
+    "ti": "informatica",
+}
+#: Enough of a long word to find its relatives: `programador`, `programacao`.
+_STEM = 6
+
+_Row = tuple[str, str]
+_LINKED = ("nbs", "operation_code", "tax_class")
+#: Taxed in full. Every other class has conditions only the company knows it meets.
+_FULL_TAX = "000001"
+_REDUCED = "200"
+
+
+def _rows(name: str) -> list[list[str]]:
+    with (_ASSETS / f"{name}.csv").open(encoding="utf-8", newline="") as file:
+        return list(csv.reader(file))
+
+
+@lru_cache
+def _table(name: str) -> dict[str, str]:
+    return {code: label for code, label in _rows(name)}
+
+
+@lru_cache
+def _links() -> dict[str, list[dict[str, str]]]:
+    """By item of LC 116, the codes that go together."""
+    links: dict[str, list[dict[str, str]]] = {}
+    for item, *codes in _rows("service_links"):
+        links.setdefault(item, []).append(dict(zip(_LINKED, codes, strict=True)))
+    return links
+
+
+def _digits(value: Any) -> str:
+    return re.sub(r"[^0-9]", "", value) if isinstance(value, str) else ""
+
+
+def _linked(config: Mapping[str, Any], *given: str) -> list[dict[str, str]]:
+    """What goes with the service chosen, narrowed by the other codes given."""
+    links = _links().get(_digits(config.get("service_code"))[:4], [])
+    for key in given:
+        code = _digits(config.get(key))
+        links = [link for link in links if link[key] == code] or links
+    return links
+
+
+def _settled(links: Iterable[Mapping[str, str]], *keys: str) -> dict[str, str]:
+    """The codes that leave no choice. Paying less tax is always one."""
+    links = list(links)
+    found = {key: {link[key] for link in links} for key in keys}
+    return {
+        key: code
+        for key, codes in found.items()
+        if len(codes) == 1 and (key != "tax_class" or codes == {_FULL_TAX})
+        for code in codes
+    }
+
+
+def _plain(text: str) -> str:
+    bare = unicodedata.normalize("NFKD", text.lower())
+    return re.sub(r"[^a-z0-9]+", " ", "".join(c for c in bare if not unicodedata.combining(c)))
+
+
+def _score(words: list[str], text: str) -> int:
+    """How well a text answers a search: whole words over their relatives."""
+    text = f" {text}"
+    total = 0
+    for word in words:
+        if f" {word}" in text:
+            total += 3
+        elif f" {_SAME.get(word, word)}" in text:
+            total += 2
+        elif len(word) > _STEM and f" {word[:_STEM]}" in text:
+            total += 1
+    return total
+
+
+def _search(rows: Iterable[_Row], query: str, texts: Mapping[str, str]) -> list[_Row]:
+    """The rows that answer it, the best first. All of them with no query."""
+    rows = list(rows)
+    # `1.07` is how the law itself writes 01.07.
+    digits = re.sub(r"[\s./-]", "", re.sub(r"^\s*(\d)\.(?=\d{2}\b)", r"0\1.", query))
+    if digits.isdigit():
+        exact = [row for row in rows if row[0] == digits]
+        return exact or [row for row in rows if row[0].startswith(digits)]
+    words = [word for word in _plain(query).split() if word not in _FILLERS]
+    if not words:
+        return rows if not query.strip() else []
+    scored = [(_score(words, texts[code]), (code, label)) for code, label in rows]
+    return [row for score, row in sorted(scored, key=lambda each: -each[0]) if score]
+
+
+@lru_cache
+def _plain_table(name: str) -> dict[str, str]:
+    return {code: _plain(label) for code, label in _table(name).items()}
+
+
+@lru_cache
+def _cities() -> dict[str, str]:
+    return {code: f"{name}, {state_of(code)}" for code, name in municipalities().items()}
+
+
+@lru_cache
+def _plain_cities() -> dict[str, str]:
+    return {code: _plain(label) for code, label in _cities().items()}
+
+
+def _municipality(query: str, _config: Mapping[str, Any]) -> list[Option]:
+    name = _plain(query).strip()
+    if not name:
+        return []
+    found = _search(_cities().items(), query, _plain_cities())
+    # São Paulo before São Paulo de Olivença, and both before Paulo Afonso.
+    texts = _plain_cities()
+    found.sort(
+        key=lambda row: (
+            name not in (texts[row[0]], texts[row[0]][:-3]),
+            not texts[row[0]].startswith(name),
+        )
+    )
+    return [Option(code, label) for code, label in found]
+
+
+@lru_cache
+def _service_texts() -> dict[str, str]:
+    """A service also answers to the names of what the NBS files under it."""
+    nbs = _plain_table("nbs")
+    return {
+        code: " ".join(
+            [label, *sorted({nbs[link["nbs"]] for link in _links().get(code[:4], ())})]
+        )
+        for code, label in _plain_table("services").items()
+    }
+
+
+def _service_code(query: str, config: Mapping[str, Any]) -> list[Option]:
+    names = _plain_table("services")
+    found = _search(_table("services").items(), query, _service_texts())
+    words = [word for word in _plain(query).split() if word not in _FILLERS]
+    if words and not words[0].isdigit():
+        # Its own name says more than what is filed under it.
+        texts = _service_texts()
+        found.sort(key=lambda row: -(_score(words, texts[row[0]]) + _score(words, names[row[0]])))
+    return [
+        Option(
+            code,
+            f"{code[:2]}.{code[2:4]}.{code[4:]} {label}",
+            _follow(code),
+        )
+        for code, label in found
+    ]
+
+
+def _follow(service: str) -> dict[str, str]:
+    """The other codes go with the service: empty where there is still a choice."""
+    return dict.fromkeys(_LINKED, "") | _settled(_linked({"service_code": service}), *_LINKED)
+
+
+def _of_the_service(
+    key: str, table: str, narrowed_by: tuple[str, ...], settles: tuple[str, ...]
+) -> Callable[[str, Mapping[str, Any]], list[Option]]:
+    def options(query: str, config: Mapping[str, Any]) -> list[Option]:
+        links = _linked(config, *narrowed_by)
+        fitting = dict.fromkeys(link[key] for link in links)
+        if key == "tax_class" and all(code.startswith(_REDUCED) for code in fitting):
+            fitting[_FULL_TAX] = None
+        rows, texts = _table(table), _plain_table(table)
+        found = _search([(code, rows[code]) for code in fitting], query, texts) if links else []
+        # What goes with the service comes from the usual cases, not from all of them.
+        found = found or _search(rows.items(), query, texts)
+        return [
+            Option(
+                code,
+                f"{code} {label}",
+                _settled([link for link in links if link[key] == code], *settles),
+            )
+            for code, label in found
+        ]
+
+    return options
+
+
+_FIELDS: dict[str, Callable[[str, Mapping[str, Any]], list[Option]]] = {
+    "municipality": _municipality,
+    "service_code": _service_code,
+    "nbs": _of_the_service("nbs", "nbs", (), ("operation_code", "tax_class")),
+    "tax_class": _of_the_service("tax_class", "tax_classes", ("nbs",), ("operation_code",)),
+    "operation_code": _of_the_service("operation_code", "operations", ("nbs", "tax_class"), ()),
+}
+
+
+def options(field: str, query: str, config: Mapping[str, Any]) -> tuple[Option, ...]:
+    search = _FIELDS.get(field)
+    return tuple(search(query, config)[:LIMIT]) if search else ()

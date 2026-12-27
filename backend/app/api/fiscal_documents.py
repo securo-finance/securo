@@ -15,13 +15,18 @@ from app.core.module_gate import require_module, require_module_write
 from app.core.workspace_context import WorkspaceContext
 from app.fiscal_documents.contract import (
     Environment,
+    FieldKind,
     FiscalIssuer,
     InvalidCredential,
     MissingData,
+    NotSupported,
+    Unavailable,
 )
 from app.fiscal_documents.registry import issuers_for
 from app.models.fiscal_document import FiscalDocument
 from app.schemas.fiscal_document import (
+    CheckRead,
+    CheckRequest,
     CredentialRead,
     FiscalDocumentPage,
     FiscalDocumentRead,
@@ -30,6 +35,8 @@ from app.schemas.fiscal_document import (
     IssuerSetupRead,
     IssuerSetupWrite,
     MissingFieldRead,
+    OptionRead,
+    OptionsRequest,
     PreviewRead,
     PreviewRequest,
     RefusalRead,
@@ -189,6 +196,54 @@ async def remove_credentials(
     session: AsyncSession = Depends(get_async_session),
 ):
     await service.remove_credentials(session, ctx.workspace, _issuer(ctx, key))
+
+
+@router.post("/issuers/{key}/options", response_model=list[OptionRead])
+async def find_options(
+    key: str,
+    body: OptionsRequest,
+    ctx: WorkspaceContext = Depends(write_ctx),
+):
+    """Answers to a lookup field, by name or code. Saves and contacts nothing."""
+    issuer = _issuer(ctx, key)
+    fields = {f.key for f in issuer.spec.config_fields if f.kind is FieldKind.LOOKUP}
+    if body.field not in fields:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Field not found")
+    return [
+        OptionRead.model_validate(option)
+        for option in issuer.options(body.field, body.query, body.config)
+    ]
+
+
+@router.post("/issuers/{key}/check", response_model=CheckRead)
+async def check_issuer(
+    key: str,
+    body: CheckRequest,
+    ctx: WorkspaceContext = Depends(write_ctx),
+    session: AsyncSession = Depends(get_async_session),
+):
+    """Contact the issuer with what is saved. Issues nothing."""
+    issuer = _issuer(ctx, key)
+    try:
+        environment, problems = await service.check(
+            session, ctx.workspace, issuer, body.environment
+        )
+    except InvalidConfig as exc:
+        raise _bad_config(exc) from None
+    except InvalidCredential as exc:
+        raise _bad_credential(exc) from None
+    except NotSupported as exc:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, {"code": exc.code, "message": str(exc)}
+        ) from None
+    except Unavailable as exc:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, {"code": exc.code, "message": str(exc)}
+        ) from None
+    return CheckRead(
+        environment=environment,
+        problems=[MissingFieldRead.model_validate(item) for item in problems],
+    )
 
 
 # --- Documents -----------------------------------------------------------------------

@@ -9,7 +9,7 @@ In many countries an invoice also needs a fiscal document that a government syst
 
 ## Decision
 
-- An issuer turns an invoice into one type of document for one jurisdiction. It implements `FiscalIssuer` in `backend/app/fiscal_documents/contract.py`: an `IssuerSpec` that says what it issues, what it asks for and what it can do, plus `validate`, `issue`, `consult`, `cancel` and `files`.
+- An issuer turns an invoice into one type of document for one jurisdiction. It implements `FiscalIssuer` in `backend/app/fiscal_documents/contract.py`: an `IssuerSpec` that says what it issues, what it asks for and what it can do, plus `validate`, `issue`, `consult`, `cancel` and `files`. For the setup it may also answer `options`, so nobody types a code from memory, and `check`, which contacts the service and issues nothing.
 - `backend/app/fiscal_documents/registry.py` is the only way to reach one, by its key or by jurisdiction and document type. An issuer in this repository is listed there and imported when first asked for. A plugin or a client of an external API calls `register_issuer` and is no different from then on.
 - An issuer keeps no state. The workspace's settings and sealed credentials come with each call, in `Account`.
 - What an issuer asks for is data in its spec, and `backend/app/services/fiscal_document_service.py` keeps it: plain fields in `fiscal_issuer_settings`, sealed ones in `fiscal_credentials`. Sealed fields are checked by the issuer (`check_credentials`) before they are stored, are replaced as a whole, and are encrypted with the key the instance's other secrets use, so a new `CREDENTIAL_ENCRYPTION_KEY` moves them too. No response, log, export or error carries one: what is read back is who it belongs to and until when it is valid.

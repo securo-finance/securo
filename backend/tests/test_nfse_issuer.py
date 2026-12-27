@@ -538,6 +538,57 @@ async def test_whether_a_citys_companies_issue_here(issuer, account, simulator):
     assert await issuer.city(account, "1100015") == City(joined=False, issues_here=False)
 
 
+JOINED = {"aderenteAmbienteNacional": 1, "aderenteEmissorNacional": 1}
+
+
+async def test_a_company_that_is_ready_has_nothing_in_the_way(issuer, account, simulator):
+    simulator.cities[account.config["municipality"]] = JOINED
+    assert await issuer.check(account, {"cnpj": CNPJ}) == ()
+    assert not simulator.sent("POST") and not simulator.notes
+
+
+@pytest.mark.parametrize(
+    ("agreed", "message"),
+    [(JOINED | {"aderenteEmissorNacional": 0}, "cityIssuesElsewhere"), (None, "cityNotJoined")],
+)
+async def test_a_city_that_does_not_issue_here_is_said(issuer, account, simulator, agreed, message):
+    if agreed:
+        simulator.cities[account.config["municipality"]] = agreed
+    (problem,) = await issuer.check(account, {"cnpj": CNPJ})
+    assert problem.field == "config.municipality"
+    assert problem.message.endswith(f".{message}")
+
+
+async def test_what_is_not_filled_in_is_said_before_anything_is_sent(issuer, account, simulator):
+    nowhere = replace(account, config={**account.config, "municipality": ""})
+    (problem,) = await issuer.check(nowhere, {"cnpj": CNPJ})
+    assert problem.field == "config.municipality"
+    (problem,) = await issuer.check(account, {})
+    assert problem.field == "issuer.tax_ids"
+    with pytest.raises(InvalidCredential) as raised:
+        await issuer.check(replace(account, sealed={}), {"cnpj": CNPJ})
+    assert (raised.value.reason, raised.value.field) == ("missing", "certificate")
+    with pytest.raises(InvalidCredential) as raised:
+        await issuer.check(account, {"cnpj": OTHER_CNPJ})
+    assert raised.value.reason == "other_holder"
+    assert simulator.calls == []
+
+
+async def test_a_certificate_sefin_turns_away_is_said(issuer, account, simulator):
+    simulator.cities[account.config["municipality"]] = JOINED
+    simulator.fail("GET", "/dps/", HTML)
+    with pytest.raises(InvalidCredential):
+        await issuer.check(account, {"cnpj": CNPJ})
+
+
+@pytest.mark.parametrize("path", ["/dps/", "/convenio"])
+async def test_a_service_that_is_down_is_not_called_ready(issuer, account, simulator, path):
+    simulator.cities[account.config["municipality"]] = JOINED
+    simulator.fail("GET", path, Fault(status=503, body=b"", content_type=""))
+    with pytest.raises(Unavailable):
+        await issuer.check(account, {"cnpj": CNPJ})
+
+
 async def test_the_rate_a_city_charges(issuer, account, simulator):
     simulator.rates["3550308", "01.07.01.000"] = [
         {"Incidencia": "SIM", "Aliq": 2.9, "DtIni": "2022-12-30T00:00:00", "DtFim": None}

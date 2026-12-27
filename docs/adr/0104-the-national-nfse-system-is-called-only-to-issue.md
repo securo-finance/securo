@@ -12,7 +12,7 @@ The first issuer (ADR 0103) is for the NFS-e, the Brazilian service invoice, in 
 
 | Call | Happens only when |
 |---|---|
-| Sefin Nacional, `sefin.nfse.gov.br` in production and `sefin.producaorestrita.nfse.gov.br` in the test environment | `FISCAL_DOCUMENTS_ENABLED` is on, the workspace set up this issuer with its own certificate, and someone issues, checks or cancels a document, or one is still waiting for its answer |
+| Sefin Nacional, `sefin.nfse.gov.br` in production and `sefin.producaorestrita.nfse.gov.br` in the test environment | `FISCAL_DOCUMENTS_ENABLED` is on, the workspace set up this issuer with its own certificate, and someone checks the connection, issues, checks or cancels a document, or one is still waiting for its answer |
 | ADN, `adn.nfse.gov.br` and `adn.producaorestrita.nfse.gov.br`, for the parameters of the workspace's city | the same switch and setup, when someone sets up the issuer or issues a document |
 
 - The hosts are the ones the [official page](https://www.gov.br/nfse/pt-br/biblioteca/documentacao-tecnica/apis-prod-restrita-e-producao) lists. They are constants, not settings: a certificate is only ever presented to them.

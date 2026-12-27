@@ -33,6 +33,7 @@ class IssuerRead(BaseModel):
     config_fields: list[ConfigFieldRead]
     can_cancel: bool
     can_replace: bool
+    can_check: bool
 
 
 class CredentialRead(BaseModel):
@@ -61,10 +62,31 @@ class IssuerSetupWrite(BaseModel):
     config: dict[str, str | bool] = {}
 
 
+class OptionRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    value: str
+    label: str
+    #: What choosing it makes of other settings, by key. Empty text clears one.
+    sets: dict[str, str]
+
+
 _Key = Annotated[str, StringConstraints(max_length=60)]
 _Text = Annotated[str, StringConstraints(max_length=2000)]
 #: What a person fills in for one document, by the issuer's own keys.
 Answers = Annotated[dict[_Key, bool | _Text], Field(max_length=50)]
+
+
+class OptionsRequest(BaseModel):
+    field: _Key
+    query: Annotated[str, StringConstraints(max_length=200)] = ""
+    #: What was chosen so far, saved or not.
+    config: Answers = {}
+
+
+class CheckRequest(BaseModel):
+    #: Left out, the one that is saved.
+    environment: Environment | None = None
 
 
 class PreviewRequest(BaseModel):
@@ -84,6 +106,12 @@ class MissingFieldRead(BaseModel):
 
     field: str
     message: str
+
+
+class CheckRead(BaseModel):
+    environment: Environment
+    #: What is in the way. Empty when documents can be issued.
+    problems: list[MissingFieldRead]
 
 
 class PreviewRead(BaseModel):
