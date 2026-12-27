@@ -114,3 +114,4 @@ Each file here records one decision about how Securo is built: what we chose, wh
 | [0102](0102-a-read-can-ask-for-the-other-card-accounting-mode.md) | A read can ask for the other card accounting mode |
 | [0103](0103-fiscal-documents-through-an-issuer-interface.md) | Fiscal documents are issued through an interface any issuer can implement |
 | [0104](0104-the-national-nfse-system-is-called-only-to-issue.md) | The national NFS-e system is called only for a document someone asked for |
+| [0105](0105-how-an-invoice-becomes-a-dps.md) | How an invoice becomes a DPS |

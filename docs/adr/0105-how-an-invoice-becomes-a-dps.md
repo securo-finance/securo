@@ -1,0 +1,52 @@
+# 0105. How an invoice becomes a DPS
+
+- Status: Accepted
+- Date: 2026-12-27
+- Extends: [0103](0103-fiscal-documents-through-an-issuer-interface.md)
+
+## Context
+
+An NFS-e is issued from a DPS, a signed XML declaration. Its layout, 1.02, has hundreds of fields and over six hundred rules, changes every few months, and asks for things an invoice doesn't have or has in another shape: amounts in reais, one service per document, tax classifications. A wrong guess here becomes a wrong tax document.
+
+## Decision
+
+**The document is built in this repository**, in `app/fiscal_documents/nfse_nacional/dps.py`, with `lxml` and `cryptography`. [nfelib](https://github.com/akretion/nfelib) (MIT) was evaluated first. It generates classes from the same schemas, but its latest release carries an older package of them, its signing brings three more libraries, and the part that takes work is the rules, which it doesn't have.
+
+**A layout version is one module.** The official schemas are kept beside it, unchanged, and every document is held against them before it leaves.
+
+**What would be refused is asked for first.** One pass collects everything missing, each with the field where it is filled in. What depends on a city's parameters or on tables the government keeps is left to Sefin, whose refusal is shown as received.
+
+**Money**
+
+| On the invoice | In the DPS |
+|---|---|
+| Another currency | Converted at a rate the person gives, never one looked up. Price and discount are each rounded to the cent, half to even. The original currency and amount go in the foreign trade group when there is one |
+| Discount | Declared as unconditional, not taken from the price |
+| Several items | One service: their descriptions, one per line, and their sum. Items with different service codes don't fit one document |
+| Tax added on top | Asked about. ISS is part of the price |
+
+**What is assumed, and what never is.** The service happens in the company's city and across the border, between companies with no tie, with no support program and no goods crossing it, unless the person says otherwise. Whether work for abroad is an export, the tax classes, the percentages and the exchange rate are always the person's answer.
+
+**IBS and CBS** go from the service period of January 2026 and are required from October 2026, for every regime. One technical note postpones them for Simples, but the published rule that refuses the document (E0855) makes no exception.
+
+**Signature**: enveloped, over `infDPS`, RSA with SHA-256 and inclusive canonicalization, with the certificate in `KeyInfo`. The official documents say where it goes and not which algorithm. This has to be confirmed in the government's test environment before anyone can choose production. Canonicalization reparses the element first, because `lxml` canonicalizes part of a tree wrongly.
+
+**Out of this version**: services that need a construction site or an event, federal withholding, deductions, immunity, municipal benefits, an intermediary, a recipient other than the customer, and companies that issue with a CPF. The ones a person can run into are turned down with a message, not sent incomplete.
+
+## Consequences
+
+- A new layout is a new module and a new folder of schemas, and the two can coexist while cities move.
+- The tables copied here (service exceptions, operation codes, currency numbers) have to be reviewed with each layout.
+- A person has to know their tax class and operation code once. The setup screen has to make that easy.
+
+## Enforced by
+
+`tests/test_nfse_dps.py` checks every document it builds against the official schemas and verifies the signature with `signxml`, which has no part in signing.
+
+## Sources
+
+- [Schemas 1.02](https://www.gov.br/nfse/pt-br/biblioteca/documentacao-tecnica/documentacao-atual/esquemas-xsd-v1.02-20261208.zip)
+- [Annex I, layout and rules](https://www.gov.br/nfse/pt-br/biblioteca/documentacao-tecnica/documentacao-atual/anexo-i-sefin-adn-dps-nfse-snnfse-v1-02-20261210.xlsx)
+- [Annex C, operation codes](https://www.gov.br/nfse/pt-br/biblioteca/documentacao-tecnica/documentacao-atual/anexo-c-indop-ibscbs-snnfse-v1.01.xlsx)
+- [Tax situations and classes](https://dfe-portal.svrs.rs.gov.br/DFE/ClassificacaoTributaria)
+- [Banco Central currency table](https://www4.bcb.gov.br/Download/fechamento/M20261223.csv)

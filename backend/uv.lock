@@ -1956,6 +1956,15 @@ wheels = [
 ]
 
 [[package]]
+name = "lxml-stubs"
+version = "0.5.1"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/99/da/1a3a3e5d159b249fc2970d73437496b908de8e4716a089c69591b4ffa6fd/lxml-stubs-0.5.1.tar.gz", hash = "sha256:e0ec2aa1ce92d91278b719091ce4515c12adc1d564359dfaf81efa7d4feab79d", size = 14778, upload-time = "2024-01-10T09:37:46.521Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/1f/c9/e0f8e4e6e8a69e5959b06499582dca6349db6769cc7fdfb8a02a7c75a9ae/lxml_stubs-0.5.1-py3-none-any.whl", hash = "sha256:1f689e5dbc4b9247cb09ae820c7d34daeb1fdbd1db06123814b856dae7787272", size = 13584, upload-time = "2024-01-10T09:37:44.931Z" },
+]
+
+[[package]]
 name = "makefun"
 version = "1.16.0"
 source = { registry = "https://pypi.org/simple" }
@@ -3680,6 +3689,7 @@ dependencies = [
     { name = "fastembed" },
     { name = "holidays" },
     { name = "httpx" },
+    { name = "lxml" },
     { name = "ofxparse" },
     { name = "pgvector" },
     { name = "pillow" },
@@ -3705,12 +3715,14 @@ dependencies = [
 dev = [
     { name = "aiosqlite" },
     { name = "httpx" },
+    { name = "lxml-stubs" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
     { name = "pytest-cov" },
     { name = "pytest-split" },
     { name = "pytest-xdist" },
     { name = "ruff" },
+    { name = "signxml" },
     { name = "ty" },
 ]
 
@@ -3729,6 +3741,8 @@ requires-dist = [
     { name = "holidays", specifier = ">=0.80" },
     { name = "httpx", specifier = ">=0.26.0" },
     { name = "httpx", marker = "extra == 'dev'", specifier = ">=0.26.0" },
+    { name = "lxml", specifier = ">=6.0.0" },
+    { name = "lxml-stubs", marker = "extra == 'dev'", specifier = ">=0.5.1" },
     { name = "ofxparse", specifier = ">=0.21" },
     { name = "pgvector", specifier = ">=0.3.0" },
     { name = "pillow", specifier = ">=11.0.0" },
@@ -3749,6 +3763,7 @@ requires-dist = [
     { name = "redis", extras = ["hiredis"], specifier = ">=5.0.0" },
     { name = "reportlab", specifier = ">=4.2.0" },
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.17,<0.18" },
+    { name = "signxml", marker = "extra == 'dev'", specifier = ">=5.5.0" },
     { name = "sqlalchemy", specifier = ">=2.0.0" },
     { name = "ty", marker = "extra == 'dev'", specifier = "==0.0.115" },
     { name = "tzlocal", specifier = ">=5.0.0" },
@@ -3757,6 +3772,20 @@ requires-dist = [
     { name = "yfinance", specifier = ">=1.3.0" },
 ]
 provides-extras = ["dev"]
+
+[[package]]
+name = "signxml"
+version = "5.5.2"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "certifi" },
+    { name = "cryptography" },
+    { name = "lxml" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/75/4d/235862931a84ee46a0361c261429a954544ee3a9edf2683e91adab32f1db/signxml-5.5.2.tar.gz", hash = "sha256:03b0dab2262bd9e5f0d80c246d1d8499c538fe9efa267ea43aa636f9bec1edb1", size = 1782982, upload-time = "2026-12-19T20:19:09.727Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/0a/97/d580eebd9a2f36e222c892d21c85a19707e139f48e735f8a420f7a78375b/signxml-5.5.2-py3-none-any.whl", hash = "sha256:6f991a9fdabdb392753198347ab72028bac44dfb1e68b151fbe3a55d5b67f103", size = 78452, upload-time = "2026-12-19T20:19:08.288Z" },
+]
 
 [[package]]
 name = "six"

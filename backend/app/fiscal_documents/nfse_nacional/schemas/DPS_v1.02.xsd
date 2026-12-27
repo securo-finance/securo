@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           targetNamespace="http://www.sped.fazenda.gov.br/nfse"
+           xmlns="http://www.sped.fazenda.gov.br/nfse"
+           attributeFormDefault="unqualified"
+           elementFormDefault="qualified">
+  <xs:import namespace="http://www.w3.org/2000/09/xmldsig#" schemaLocation="xmldsig-core-schema.xsd"/>
+  <xs:include schemaLocation="tiposComplexos_v1.02.xsd"/>
+  <xs:element name="DPS" type="TCDPS">
+    <xs:annotation>
+      <xs:documentation>Schema XML da Declaração de Prestação de Serviços - DPS</xs:documentation>
+    </xs:annotation>
+  </xs:element>  
+</xs:schema>
