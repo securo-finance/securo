@@ -2113,6 +2113,27 @@ async def keep_balance_as_manual(session: AsyncSession, account: Account, balanc
     await _convert_opening_again(session, account, opening)
 
 
+def _lock_payment_transactions_query(
+    workspace_id: uuid.UUID, payment_tx_ids: list[uuid.UUID]
+):
+    """Lock candidate generated payer transactions in deterministic order (`FOR UPDATE`).
+
+    Matches `PUT /api/mortgage-payments/{payment_id}`, which locks `Transaction`
+    `FOR UPDATE`, so a concurrent breakdown saved for another loan cannot land
+    between the shared-payment check and deleting solo payer rows.
+    """
+    return (
+        select(Transaction.id)
+        .where(
+            Transaction.workspace_id == workspace_id,
+            Transaction.id.in_(payment_tx_ids),
+            Transaction.source == LOAN_GENERATED_PAYMENT_SOURCE,
+        )
+        .order_by(Transaction.id)
+        .with_for_update()
+    )
+
+
 async def _cleanup_generated_loan_allocations(
     session: AsyncSession,
     account: Account,
@@ -2126,8 +2147,8 @@ async def _cleanup_generated_loan_allocations(
     mortgage payment breakdowns, so hand-entered allocations stay protected.
     When `delete_payments` is False, detaches the generated breakdowns while
     retaining all payer transactions intact. When `delete_payments` is True,
-    also deletes solo `loan_generated` payer transactions without touching any
-    other transaction on the paying account.
+    locks the candidate payer transactions `FOR UPDATE` before checking for
+    breakdowns on other loans and deletes only solo `loan_generated` payer rows.
     """
     from app.services.attachment_service import cleanup_attachment_files
 
@@ -2141,29 +2162,54 @@ async def _cleanup_generated_loan_allocations(
     if any(source != LOAN_GENERATED_PAYMENT_SOURCE for _lid, _aid, _pid, source in alloc_rows):
         raise ValueError("Remove this loan's mortgage payment breakdowns before deleting it")
 
-    alloc_ids = [aid for _lid, aid, _pid, _source in alloc_rows]
-    payment_tx_ids = list({pid for _lid, _aid, pid, _source in alloc_rows})
-
-    await session.execute(
-        delete(MortgagePaymentAllocation).where(
-            MortgagePaymentAllocation.id.in_(alloc_ids),
-            MortgagePaymentAllocation.workspace_id == workspace_id,
-        )
-    )
+    payment_tx_ids = sorted({pid for _lid, _aid, pid, _source in alloc_rows})
+    locked_payment_ids: list[uuid.UUID] = []
     if delete_payments:
+        locked_payment_ids = list(
+            (
+                await session.scalars(
+                    _lock_payment_transactions_query(workspace_id, payment_tx_ids)
+                )
+            ).all()
+        )
+        # Re-read under the row locks so any breakdown replaced concurrently for
+        # this loan or added for another loan is observed before deleting rows.
+        alloc_rows = (
+            await session.execute(
+                _live_loan_allocations_query(workspace_id, [account.id])
+            )
+        ).all()
+        if any(source != LOAN_GENERATED_PAYMENT_SOURCE for _lid, _aid, _pid, source in alloc_rows):
+            raise ValueError("Remove this loan's mortgage payment breakdowns before deleting it")
+        locked_set = set(locked_payment_ids)
+        locked_payment_ids = [
+            pid
+            for pid in sorted({pid for _lid, _aid, pid, _source in alloc_rows})
+            if pid in locked_set
+        ]
+
+    alloc_ids = [aid for _lid, aid, _pid, _source in alloc_rows]
+    if alloc_ids:
+        await session.execute(
+            delete(MortgagePaymentAllocation).where(
+                MortgagePaymentAllocation.id.in_(alloc_ids),
+                MortgagePaymentAllocation.workspace_id == workspace_id,
+            )
+        )
+    if delete_payments and locked_payment_ids:
         # Keep any payment transaction that is also linked to a different loan.
         shared_payment_ids = set(
             (
                 await session.scalars(
                     select(MortgagePaymentAllocation.payment_transaction_id).where(
                         MortgagePaymentAllocation.workspace_id == workspace_id,
-                        MortgagePaymentAllocation.payment_transaction_id.in_(payment_tx_ids),
+                        MortgagePaymentAllocation.payment_transaction_id.in_(locked_payment_ids),
                         MortgagePaymentAllocation.loan_account_id != account.id,
                     )
                 )
             ).all()
         )
-        solo_payment_ids = [pid for pid in payment_tx_ids if pid not in shared_payment_ids]
+        solo_payment_ids = [pid for pid in locked_payment_ids if pid not in shared_payment_ids]
         if solo_payment_ids:
             await cleanup_attachment_files(session, solo_payment_ids)
             await session.execute(

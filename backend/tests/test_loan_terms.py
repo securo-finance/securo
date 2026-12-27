@@ -1482,6 +1482,118 @@ async def test_delete_loan_without_undo_detaches_generated_allocations_and_keeps
     assert checking_after["current_balance"] == pytest.approx(balance_before)
 
 
+def test_undo_payment_lock_query_uses_for_update_in_deterministic_order():
+    import uuid
+
+    from sqlalchemy.dialects import postgresql
+
+    from app.services.account_service import _lock_payment_transactions_query
+
+    stmt = _lock_payment_transactions_query(uuid.uuid4(), [uuid.uuid4(), uuid.uuid4()])
+    sql = str(stmt.compile(dialect=postgresql.dialect()))
+    assert "ORDER BY transactions.id" in sql
+    assert sql.endswith("FOR UPDATE")
+
+
+@pytest.mark.asyncio
+async def test_delete_loan_with_undo_keeps_generated_payment_shared_with_another_loan(
+    client: AsyncClient, auth_headers, monkeypatch: pytest.MonkeyPatch
+):
+    _freeze_today(monkeypatch, date(2026, 3, 25))
+    balance_date = date(2025, 12, 15)
+    first_payment = date(2026, 1, 10)
+
+    checking = (
+        await client.post(
+            "/api/accounts",
+            headers=auth_headers,
+            json={
+                "name": "Main Checking",
+                "type": "checking",
+                "balance": 5000,
+                "balance_date": balance_date.isoformat(),
+                "currency": "USD",
+            },
+        )
+    ).json()
+    loan_a = await _loan(
+        client,
+        auth_headers,
+        name="Loan A",
+        balance=10000,
+        balance_date=balance_date.isoformat(),
+        currency="USD",
+        loan_first_payment_date=first_payment.isoformat(),
+        generate_past_payments=True,
+        past_payments_account_id=checking["id"],
+    )
+    loan_b = await _loan(
+        client,
+        auth_headers,
+        name="Loan B",
+        balance=5000,
+        balance_date=balance_date.isoformat(),
+        currency="USD",
+    )
+
+    checking_txs = sorted(
+        (
+            await client.get(
+                "/api/transactions",
+                headers=auth_headers,
+                params={"account_id": checking["id"], "limit": 50},
+            )
+        ).json()["items"],
+        key=lambda tx: tx["date"],
+    )
+    shared_tx = checking_txs[0]
+    # Split the first generated payment across both Loan A and Loan B.
+    split_resp = await client.put(
+        f"/api/mortgage-payments/{shared_tx['id']}",
+        headers=auth_headers,
+        json={
+            "allocations": [
+                {
+                    "loan_account_id": loan_a["id"],
+                    "principal_amount": "500.00",
+                    "interest_amount": "88.49",
+                },
+                {
+                    "loan_account_id": loan_b["id"],
+                    "principal_amount": "250.00",
+                    "interest_amount": "50.00",
+                },
+            ]
+        },
+    )
+    assert split_resp.status_code == 200, split_resp.text
+
+    # Deleting Loan A with undo=true removes the 2 solo generated payments,
+    # detaches Loan A from shared_tx, and preserves shared_tx + Loan B's breakdown.
+    deleted = await client.delete(
+        f"/api/accounts/{loan_a['id']}",
+        headers=auth_headers,
+        params={"undo_generated_payments": "true"},
+    )
+    assert deleted.status_code == 204, deleted.text
+
+    remaining_txs = (
+        await client.get(
+            "/api/transactions",
+            headers=auth_headers,
+            params={"account_id": checking["id"], "limit": 50},
+        )
+    ).json()["items"]
+    assert [tx["id"] for tx in remaining_txs] == [shared_tx["id"]]
+
+    bd = (
+        await client.get(f"/api/mortgage-payments/{shared_tx['id']}", headers=auth_headers)
+    ).json()
+    assert len(bd["allocations"]) == 1
+    assert bd["allocations"][0]["loan_account_id"] == loan_b["id"]
+    assert bd["principal_total"] == 250.0
+
+
 @pytest.mark.asyncio
 async def test_delete_loan_with_undo_refuses_when_manual_breakdown_also_exists(
     client: AsyncClient, auth_headers, monkeypatch: pytest.MonkeyPatch
