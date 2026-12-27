@@ -439,6 +439,8 @@ export interface Account {
   loan_amortization?: LoanAmortization | null
   // Corrections of an indexed contract, oldest first.
   loan_readjustments?: LoanReadjustment[] | null
+  // Count of auto-generated historical payments on a paying account linked to this loan.
+  generated_past_payments_count?: number
   balance: number
   // Provider balance as reported; reserves are a separate display-only breakdown.
   current_balance: number

@@ -9,6 +9,7 @@ from sqlalchemy import (
     and_,
     case,
     delete,
+    exists,
     func,
     not_,
     or_,
@@ -28,7 +29,10 @@ from app.models.account_connection_link import AccountConnectionLink
 from app.models.asset import LOAN_COLLATERAL_TYPES, Asset
 from app.models.bank_connection import BankConnection
 from app.models.credit_card_bill import CreditCardBill
-from app.models.mortgage_payment_allocation import MortgagePaymentAllocation
+from app.models.mortgage_payment_allocation import (
+    LOAN_GENERATED_PAYMENT_SOURCE,
+    MortgagePaymentAllocation,
+)
 from app.models.transaction import Transaction
 from app.schemas.account import (
     AccountCardLabelUpdate,
@@ -638,6 +642,66 @@ async def _load_active_connection_links(
     return by_account
 
 
+def _loan_match_names(account: Account) -> tuple[str, ...]:
+    """Candidate names a loan's legacy generated payment descriptions may carry."""
+    seen: set[str] = set()
+    out: list[str] = []
+    for raw in (account.shown_name, account.display_name, account.name):
+        if raw:
+            name = raw.strip()
+            if name and name not in seen:
+                seen.add(name)
+                out.append(name)
+    return tuple(out)
+
+
+def _is_generated_payment_tx(
+    source: str,
+    tx_type: str,
+    description: Optional[str],
+    loan_names: tuple[str, ...],
+) -> bool:
+    """True for generated past payments, including legacy `source='manual'` rows."""
+    if source == LOAN_GENERATED_PAYMENT_SOURCE:
+        return True
+    return (
+        source == "manual"
+        and tx_type == "debit"
+        and loan_payment_text.is_generated_installment_description(description, loan_names)
+    )
+
+
+async def _generated_past_payment_counts(
+    session: AsyncSession, workspace_id: uuid.UUID, accounts: list[Account]
+) -> dict[uuid.UUID, int]:
+    loan_names_by_id = {
+        acc.id: _loan_match_names(acc) for acc in accounts if acc.type == "loan"
+    }
+    if not loan_names_by_id:
+        return {}
+    rows = (
+        await session.execute(
+            select(
+                MortgagePaymentAllocation.loan_account_id,
+                Transaction.source,
+                Transaction.type,
+                Transaction.description,
+            )
+            .join(Transaction, Transaction.id == MortgagePaymentAllocation.payment_transaction_id)
+            .where(
+                MortgagePaymentAllocation.workspace_id == workspace_id,
+                MortgagePaymentAllocation.loan_account_id.in_(loan_names_by_id.keys()),
+                Transaction.source.in_((LOAN_GENERATED_PAYMENT_SOURCE, "manual")),
+            )
+        )
+    ).all()
+    counts: dict[uuid.UUID, int] = {}
+    for loan_id, source, tx_type, description in rows:
+        if _is_generated_payment_tx(source, tx_type, description, loan_names_by_id[loan_id]):
+            counts[loan_id] = counts.get(loan_id, 0) + 1
+    return counts
+
+
 async def get_accounts(session: AsyncSession, workspace_id: uuid.UUID, include_closed: bool = False) -> list[dict]:
     account_ids = await _account_ids_in_scope(
         session, workspace_id, include_closed=include_closed
@@ -656,6 +720,9 @@ async def get_accounts(session: AsyncSession, workspace_id: uuid.UUID, include_c
         session, workspace_id, [row[0] for row in rows], current_bills
     )
     line_bills = await get_shared_line_bills(session, [row[0] for row in rows])
+    generated_counts = await _generated_past_payment_counts(
+        session, workspace_id, [row[0] for row in rows]
+    )
     return [
         serialize_account(
             acc,
@@ -668,6 +735,7 @@ async def get_accounts(session: AsyncSession, workspace_id: uuid.UUID, include_c
             balance_date=balance_date,
             connection_links=links_by_account.get(acc.id, []),
             current_bill=current_bills.get(acc.id),
+            generated_past_payments_count=generated_counts.get(acc.id, 0),
         )
         for (
             acc,
@@ -707,6 +775,7 @@ async def get_account_with_balances(
             )
         )
         line_bills = await get_shared_line_bills(session, list(line))
+    generated_counts = await _generated_past_payment_counts(session, workspace_id, [acc])
     return serialize_account(
         acc,
         current_balance,
@@ -718,6 +787,7 @@ async def get_account_with_balances(
         balance_date=balance_date,
         connection_links=links_by_account.get(acc.id, []),
         current_bill=current_bills.get(acc.id),
+        generated_past_payments_count=generated_counts.get(acc.id, 0),
     )
 
 
@@ -755,6 +825,7 @@ def serialize_account(
     balance_date: Optional[_Date] = None,
     connection_links: Optional[list[dict]] = None,
     current_bill: Optional[Settlement] = None,
+    generated_past_payments_count: int = 0,
 ) -> dict:
     # Connected credit cards and loans store positive for debt → negate.
     # Manual accounts: transaction math already gives correct sign.
@@ -820,6 +891,7 @@ def serialize_account(
             if acc.loan_readjustments is not None
             else None
         ),
+        "generated_past_payments_count": generated_past_payments_count,
         "shared_balance_group": acc.shared_balance_group,
         # What the card pays on its next due date (`_open_bill_totals`), or
         # on a shared credit line the card's own open bill. Null for every
@@ -1232,7 +1304,7 @@ async def _generate_past_loan_payments(
                 date=installment.due_date,
                 type="debit",
                 status="posted",
-                source="manual",
+                source=LOAN_GENERATED_PAYMENT_SOURCE,
                 exclude_from_pnl=False,
             )
             apply_effective_date(payment_tx, paying_account)
@@ -1535,10 +1607,39 @@ async def _validate_secured_asset(
 async def _has_mortgage_allocations(session: AsyncSession, account: Account) -> bool:
     linked = await session.scalar(
         select(MortgagePaymentAllocation.id)
-        .where(MortgagePaymentAllocation.loan_account_id == account.id)
+        .join(Transaction, Transaction.id == MortgagePaymentAllocation.payment_transaction_id)
+        .join(Account, Account.id == Transaction.account_id)
+        .where(
+            MortgagePaymentAllocation.loan_account_id == account.id,
+            MortgagePaymentAllocation.workspace_id == account.workspace_id,
+            Transaction.workspace_id == account.workspace_id,
+            Account.workspace_id == account.workspace_id,
+        )
         .limit(1)
     )
     return linked is not None
+
+
+async def _delete_orphaned_mortgage_allocations(
+    session: AsyncSession, account: Account, workspace_id: uuid.UUID
+) -> None:
+    """Drop stale breakdown rows whose payment transaction or paying account is gone."""
+    live_payment_tx = (
+        select(Transaction.id)
+        .join(Account, Account.id == Transaction.account_id)
+        .where(
+            Transaction.id == MortgagePaymentAllocation.payment_transaction_id,
+            Transaction.workspace_id == workspace_id,
+            Account.workspace_id == workspace_id,
+        )
+    )
+    await session.execute(
+        delete(MortgagePaymentAllocation).where(
+            MortgagePaymentAllocation.loan_account_id == account.id,
+            MortgagePaymentAllocation.workspace_id == workspace_id,
+            ~exists(live_payment_tx),
+        )
+    )
 
 
 def _card_type_changed(old_type: str, new_type: str) -> bool:
@@ -1798,7 +1899,87 @@ async def keep_balance_as_manual(session: AsyncSession, account: Account, balanc
     await _convert_opening_again(session, account, opening)
 
 
-async def delete_account(session: AsyncSession, account_id: uuid.UUID, workspace_id: uuid.UUID) -> bool:
+async def _undo_generated_loan_payments(
+    session: AsyncSession, account: Account, workspace_id: uuid.UUID
+) -> None:
+    """Remove auto-generated past payment breakdowns and their payer rows for `account`.
+
+    Matches both current `source="loan_generated"` rows and legacy generated
+    rows created by earlier iterations (`source="manual"` with the loan's exact
+    localized installment description). Refuses to remove anything if the loan
+    also has non-generated (manual/bank) mortgage payment breakdowns, so
+    hand-entered allocations stay protected. Never touches any other transaction
+    on the paying account.
+    """
+    from app.services.attachment_service import cleanup_attachment_files
+
+    loan_names = _loan_match_names(account)
+    alloc_rows = (
+        await session.execute(
+            select(
+                MortgagePaymentAllocation.id,
+                MortgagePaymentAllocation.payment_transaction_id,
+                Transaction.source,
+                Transaction.type,
+                Transaction.description,
+            )
+            .join(Transaction, Transaction.id == MortgagePaymentAllocation.payment_transaction_id)
+            .where(
+                MortgagePaymentAllocation.loan_account_id == account.id,
+                MortgagePaymentAllocation.workspace_id == workspace_id,
+            )
+        )
+    ).all()
+    if not alloc_rows:
+        return
+    if any(
+        not _is_generated_payment_tx(source, tx_type, description, loan_names)
+        for _aid, _pid, source, tx_type, description in alloc_rows
+    ):
+        raise ValueError("Remove this loan's mortgage payment breakdowns before deleting it")
+
+    alloc_ids = [aid for aid, _pid, _source, _tx_type, _description in alloc_rows]
+    payment_tx_ids = list({pid for _aid, pid, _source, _tx_type, _description in alloc_rows})
+
+    # Keep any payment transaction that is also linked to a different loan.
+    shared_payment_ids = set(
+        (
+            await session.scalars(
+                select(MortgagePaymentAllocation.payment_transaction_id).where(
+                    MortgagePaymentAllocation.workspace_id == workspace_id,
+                    MortgagePaymentAllocation.payment_transaction_id.in_(payment_tx_ids),
+                    MortgagePaymentAllocation.loan_account_id != account.id,
+                )
+            )
+        ).all()
+    )
+    solo_payment_ids = [pid for pid in payment_tx_ids if pid not in shared_payment_ids]
+
+    await session.execute(
+        delete(MortgagePaymentAllocation).where(
+            MortgagePaymentAllocation.id.in_(alloc_ids),
+            MortgagePaymentAllocation.workspace_id == workspace_id,
+        )
+    )
+    if solo_payment_ids:
+        await cleanup_attachment_files(session, solo_payment_ids)
+        await session.execute(
+            delete(Transaction).where(
+                Transaction.id.in_(solo_payment_ids),
+                Transaction.workspace_id == workspace_id,
+                Transaction.source.in_((LOAN_GENERATED_PAYMENT_SOURCE, "manual")),
+            )
+        )
+    await session.flush()
+
+
+async def delete_account(
+    session: AsyncSession,
+    account_id: uuid.UUID,
+    workspace_id: uuid.UUID,
+    *,
+    undo_generated_payments: bool = False,
+) -> bool:
     account = await get_account(session, account_id, workspace_id)
     if not account:
         return False
@@ -1806,6 +1987,10 @@ async def delete_account(session: AsyncSession, account_id: uuid.UUID, workspace
     # Only allow deleting manual accounts
     if account.connection_id is not None:
         raise ValueError("Cannot delete bank-connected accounts")
+    if account.type == "loan":
+        await _delete_orphaned_mortgage_allocations(session, account, workspace_id)
+    if undo_generated_payments and account.type == "loan":
+        await _undo_generated_loan_payments(session, account, workspace_id)
     if await _has_mortgage_allocations(session, account):
         raise ValueError("Remove this loan's mortgage payment breakdowns before deleting it")
 

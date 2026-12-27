@@ -327,11 +327,20 @@ async def update_account(
 @router.delete("/{account_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_account(
     account_id: uuid.UUID,
+    undo_generated_payments: bool = Query(
+        False,
+        description="For loan accounts: also remove auto-generated past payments and their breakdowns from paying accounts before deleting the loan.",
+    ),
     ctx: WorkspaceContext = Depends(current_writable_workspace),
     session: AsyncSession = Depends(get_async_session),
 ):
     try:
-        deleted = await account_service.delete_account(session, account_id, ctx.workspace.id)
+        deleted = await account_service.delete_account(
+            session,
+            account_id,
+            ctx.workspace.id,
+            undo_generated_payments=undo_generated_payments,
+        )
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
     if not deleted:

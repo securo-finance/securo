@@ -11,6 +11,10 @@ from app.core.database import Base
 # Transaction.source of the principal entry a breakdown posts to its loan. The
 # entry is owned by the breakdown: edit or remove it through the bank payment.
 MORTGAGE_PRINCIPAL_SOURCE = "mortgage_principal"
+# Transaction.source of past mortgage payments auto-generated on a paying
+# account when a loan is created, so deleting the loan can undo them cleanly
+# without touching any other transaction on that paying account.
+LOAN_GENERATED_PAYMENT_SOURCE = "loan_generated"
 
 
 class MortgagePaymentAllocation(Base):

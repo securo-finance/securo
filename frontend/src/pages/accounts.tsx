@@ -61,6 +61,7 @@ import { useAuth } from '@/contexts/auth-context'
 import { useCollectionFilter } from '@/contexts/collection-filter-context'
 import { useHasModule, useWorkspace } from '@/contexts/workspace-context'
 import { formatAmountInput, formatCurrency, parseAmountInput } from '@/lib/format'
+import { previewPastLoanPayments } from '@/lib/loan-payments-preview'
 import { AmountField } from '@/components/amount-field'
 import { amountText, readAmount, relocaleDraft, unreadableAmount } from '@/lib/amount-bounds'
 import { billNotice } from '@/lib/card-bill-status'
@@ -146,6 +147,7 @@ export default function AccountsPage() {
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editingAccount, setEditingAccount] = useState<Account | null>(null)
   const [deletingId, setDeletingId] = useState<string | null>(null)
+  const [undoGeneratedOnDelete, setUndoGeneratedOnDelete] = useState(true)
   const [selectedProvider, setSelectedProvider] = useState<Provider | null>(null)
   const [settingsConnection, setSettingsConnection] = useState<BankConnection | null>(null)
   const [disconnectingConnection, setDisconnectingConnection] = useState<BankConnection | null>(null)
@@ -458,14 +460,15 @@ export default function AccountsPage() {
   })
 
   const deleteMutation = useMutation({
-    mutationFn: (id: string) => accounts.delete(id),
+    mutationFn: ({ id, undoGeneratedPayments }: { id: string; undoGeneratedPayments: boolean }) =>
+      accounts.delete(id, { undoGeneratedPayments }),
     onSuccess: () => {
       invalidateFinancialQueries(queryClient)
       queryClient.invalidateQueries({ queryKey: ['import-logs'] })
       setDeletingId(null)
       toast.success(t('accounts.deleted'))
     },
-    onError: () => toast.error(t('common.error')),
+    onError: (error) => toast.error(extractApiError(error, t('common.error'))),
   })
 
   const closeMutation = useMutation({
@@ -498,6 +501,10 @@ export default function AccountsPage() {
   const manualAccounts = visibleAccounts.filter(
     (a) => a.connection_id === null && !activeLinksByAccountId.has(a.id),
   )
+
+  const deletingAccount = accountsList?.find((a) => a.id === deletingId) ?? null
+  const deletingGeneratedCount =
+    deletingAccount?.type === 'loan' ? (deletingAccount.generated_past_payments_count ?? 0) : 0
 
   const renderOpenAccount = (acc: Account, connectionId?: string) => {
     const cfg = getAccountTypeConfig(acc.type)
@@ -547,7 +554,14 @@ export default function AccountsPage() {
               accountName={getAccountName(acc)}
               onEdit={() => { setEditingAccount(acc); setDialogOpen(true) }}
               onClose={() => setClosingAccountId(acc.id)}
-              onDelete={connectionId === undefined ? () => setDeletingId(acc.id) : undefined}
+              onDelete={
+                connectionId === undefined
+                  ? () => {
+                      setUndoGeneratedOnDelete(true)
+                      setDeletingId(acc.id)
+                    }
+                  : undefined
+              }
               deletePending={deleteMutation.isPending}
             />
           </div>
@@ -903,13 +917,41 @@ export default function AccountsPage() {
           <p className="text-sm text-muted-foreground">
             {t('accounts.confirmDeleteDesc')}
           </p>
+          {deletingGeneratedCount > 0 && (
+            <div className="flex items-start justify-between gap-3 rounded-lg border border-border p-3">
+              <div className="space-y-1">
+                <Label
+                  id="delete-undo-generated-label"
+                  htmlFor="delete-undo-generated"
+                  className="cursor-pointer"
+                >
+                  {t('accounts.deleteUndoGeneratedPayments', { count: deletingGeneratedCount })}
+                </Label>
+                <p className="text-xs text-muted-foreground">
+                  {t('accounts.deleteUndoGeneratedPaymentsHint')}
+                </p>
+              </div>
+              <Switch
+                id="delete-undo-generated"
+                aria-labelledby="delete-undo-generated-label"
+                checked={undoGeneratedOnDelete}
+                onCheckedChange={setUndoGeneratedOnDelete}
+              />
+            </div>
+          )}
           <DialogFooter>
             <Button variant="outline" onClick={() => setDeletingId(null)}>
               {t('common.cancel')}
             </Button>
             <Button
               variant="destructive"
-              onClick={() => deletingId && deleteMutation.mutate(deletingId)}
+              onClick={() =>
+                deletingId &&
+                deleteMutation.mutate({
+                  id: deletingId,
+                  undoGeneratedPayments: deletingGeneratedCount > 0 && undoGeneratedOnDelete,
+                })
+              }
               disabled={deleteMutation.isPending}
             >
               {deleteMutation.isPending ? t('common.loading') : t('common.delete')}
@@ -1428,11 +1470,45 @@ export function AccountDialog({
       && acc.currency.toUpperCase() === effectiveCurrency.toUpperCase(),
   )
   const createPastPaymentsAccount = pastPaymentsAccountMode === '__create__'
-  const selectedPayingAccountValid =
-    !createPastPaymentsAccount
-    && pastPaymentsAccountMode !== '__none__'
-    && payingAccounts.some((acc) => acc.id === pastPaymentsAccountMode)
+  const selectedPayingAccount =
+    !createPastPaymentsAccount && pastPaymentsAccountMode !== '__none__'
+      ? (payingAccounts.find((acc) => acc.id === pastPaymentsAccountMode) ?? null)
+      : null
+  const selectedPayingAccountValid = selectedPayingAccount !== null
   const recordsPastPaymentExpenses = createPastPaymentsAccount || selectedPayingAccountValid
+  const pastPaymentsPreview = (() => {
+    if (!canGeneratePastPayments || !generatePastPayments || typedBalance == null) return null
+    if (readjustmentProblem(loanTerms, locale, staleReadjustment)) return null
+    const payload = loanTermsPayload(loanTerms, locale)
+    if (
+      payload.loan_original_amount == null
+      || payload.loan_interest_rate == null
+      || payload.loan_rate_period == null
+      || payload.loan_term_months == null
+      || !payload.loan_first_payment_date
+      || payload.loan_amortization == null
+    ) {
+      return null
+    }
+    return previewPastLoanPayments({
+      startingBalance: typedBalance,
+      balanceDate: effectiveBalanceDate,
+      today,
+      originalAmount: payload.loan_original_amount,
+      interestRate: payload.loan_interest_rate,
+      ratePeriod: payload.loan_rate_period,
+      termMonths: payload.loan_term_months,
+      firstPaymentDate: payload.loan_first_payment_date,
+      amortization: payload.loan_amortization,
+      readjustments: payload.loan_readjustments ?? undefined,
+      payerMode: createPastPaymentsAccount
+        ? 'create'
+        : selectedPayingAccountValid
+          ? 'existing'
+          : 'none',
+      payerBalanceDate: selectedPayingAccount?.balance_date ?? null,
+    })
+  })()
   const expenseCategories = (categoryList ?? []).filter((cat) => !cat.is_ignored)
   const defaultHousingCategory =
     expenseCategories
@@ -1731,6 +1807,67 @@ export function AccountDialog({
                             allowNone
                             creatable
                           />
+                        </div>
+                      )}
+                      {pastPaymentsPreview && (
+                        <div
+                          role="status"
+                          data-testid="past-payments-preview"
+                          className={
+                            pastPaymentsPreview.totalCount === 0
+                              ? 'rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-300 space-y-1'
+                              : 'rounded-md border border-border bg-muted/50 px-3 py-2 text-xs text-foreground space-y-1'
+                          }
+                        >
+                          {pastPaymentsPreview.totalCount === 0 ? (
+                            <p>
+                              {pastPaymentsPreview.stopReason === 'payment_below_interest'
+                                ? t('accounts.loanPastPaymentsPreviewZeroBelowInterest')
+                                : t('accounts.loanPastPaymentsPreviewZeroNoDates')}
+                            </p>
+                          ) : (
+                            <>
+                              <p className="tabular-nums">
+                                {pastPaymentsPreview.expenseCount > 0 && pastPaymentsPreview.principalOnlyCount > 0
+                                  ? t('accounts.loanPastPaymentsPreviewMixed', {
+                                      expenseCount: pastPaymentsPreview.expenseCount,
+                                      expenseTotal: formatCurrency(
+                                        pastPaymentsPreview.expenseTotal,
+                                        effectiveCurrency,
+                                        locale,
+                                      ),
+                                      principalCount: pastPaymentsPreview.principalOnlyCount,
+                                      principalTotal: formatCurrency(
+                                        pastPaymentsPreview.principalOnlyTotal,
+                                        effectiveCurrency,
+                                        locale,
+                                      ),
+                                    })
+                                  : pastPaymentsPreview.expenseCount > 0
+                                    ? t('accounts.loanPastPaymentsPreviewExpenses', {
+                                        count: pastPaymentsPreview.expenseCount,
+                                        total: formatCurrency(
+                                          pastPaymentsPreview.expenseTotal,
+                                          effectiveCurrency,
+                                          locale,
+                                        ),
+                                      })
+                                    : t('accounts.loanPastPaymentsPreviewPrincipal', {
+                                        count: pastPaymentsPreview.principalOnlyCount,
+                                        total: formatCurrency(
+                                          pastPaymentsPreview.principalOnlyTotal,
+                                          effectiveCurrency,
+                                          locale,
+                                        ),
+                                      })}
+                              </p>
+                              {pastPaymentsPreview.stopReason === 'payment_below_interest' && (
+                                <p className="text-amber-800 dark:text-amber-300">
+                                  {t('accounts.loanPastPaymentsPreviewStoppedBelowInterest')}
+                                </p>
+                              )}
+                            </>
+                          )}
                         </div>
                       )}
                     </div>

@@ -450,7 +450,7 @@ async def test_past_payments_with_paying_account_record_mortgage_expenses_and_br
         )
     ).json()["items"]
     expenses = sorted(
-        [tx for tx in checking_txs if tx["source"] == "manual"],
+        [tx for tx in checking_txs if tx["source"] == "loan_generated"],
         key=lambda tx: tx["date"],
     )
     # The general monthly transactions list only shows the full interest+principal
@@ -1308,3 +1308,352 @@ async def test_calendar_hides_mortgage_principal_globally_but_shows_it_when_filt
     combined_items = [item for day in combined_cal.json()["days"] for item in day["items"]]
     assert any(item["description"].startswith("Calendar loan — ") for item in combined_items)
     assert not any(item["description"].startswith("Principal repayment:") for item in combined_items)
+
+
+@pytest.mark.asyncio
+async def test_delete_loan_with_undo_generated_payments_leaves_other_payer_transactions_untouched(
+    client: AsyncClient, auth_headers, monkeypatch: pytest.MonkeyPatch
+):
+    _freeze_today(monkeypatch, date(2026, 3, 25))
+    balance_date = date(2025, 12, 15)
+    first_payment = date(2026, 1, 10)
+
+    checking = (
+        await client.post(
+            "/api/accounts",
+            headers=auth_headers,
+            json={
+                "name": "Main Checking",
+                "type": "checking",
+                "balance": 5000,
+                "balance_date": balance_date.isoformat(),
+                "currency": "USD",
+            },
+        )
+    ).json()
+    unrelated = (
+        await client.post(
+            "/api/transactions",
+            headers=auth_headers,
+            json={
+                "account_id": checking["id"],
+                "description": "Groceries",
+                "amount": 125.50,
+                "currency": "USD",
+                "date": "2026-02-05",
+                "type": "debit",
+            },
+        )
+    ).json()
+
+    loan = await _loan(
+        client,
+        auth_headers,
+        name="Mistaken Mortgage",
+        balance=10000,
+        balance_date=balance_date.isoformat(),
+        currency="USD",
+        loan_first_payment_date=first_payment.isoformat(),
+        generate_past_payments=True,
+        past_payments_account_id=checking["id"],
+    )
+
+    # Account read exposes the exact count of generated past payments on the paying account.
+    fetched = (await client.get(f"/api/accounts/{loan['id']}", headers=auth_headers)).json()
+    assert fetched["generated_past_payments_count"] == 3
+    listed = (await client.get("/api/accounts", headers=auth_headers)).json()
+    listed_loan = next(a for a in listed if a["id"] == loan["id"])
+    assert listed_loan["generated_past_payments_count"] == 3
+
+    # Without undo_generated_payments, deleting the loan is still refused.
+    refused = await client.delete(f"/api/accounts/{loan['id']}", headers=auth_headers)
+    assert refused.status_code == 400
+
+    # With undo_generated_payments=true, the loan and its 3 generated payments are removed.
+    deleted = await client.delete(
+        f"/api/accounts/{loan['id']}",
+        headers=auth_headers,
+        params={"undo_generated_payments": "true"},
+    )
+    assert deleted.status_code == 204, deleted.text
+
+    # The loan is gone.
+    gone = await client.get(f"/api/accounts/{loan['id']}", headers=auth_headers)
+    assert gone.status_code == 404
+
+    # The unrelated groceries transaction remains intact and the checking balance is restored.
+    checking_txs = (
+        await client.get(
+            "/api/transactions",
+            headers=auth_headers,
+            params={"account_id": checking["id"], "limit": 50},
+        )
+    ).json()["items"]
+    assert [tx["id"] for tx in checking_txs] == [unrelated["id"]]
+    checking_after = (await client.get(f"/api/accounts/{checking['id']}", headers=auth_headers)).json()
+    assert checking_after["current_balance"] == pytest.approx(5000 - 125.50)
+
+
+@pytest.mark.asyncio
+async def test_delete_loan_with_undo_refuses_when_manual_breakdown_also_exists(
+    client: AsyncClient, auth_headers, monkeypatch: pytest.MonkeyPatch
+):
+    _freeze_today(monkeypatch, date(2026, 3, 25))
+    balance_date = date(2025, 12, 15)
+    first_payment = date(2026, 1, 10)
+
+    checking = (
+        await client.post(
+            "/api/accounts",
+            headers=auth_headers,
+            json={
+                "name": "Main Checking",
+                "type": "checking",
+                "balance": 5000,
+                "balance_date": balance_date.isoformat(),
+                "currency": "USD",
+            },
+        )
+    ).json()
+    loan = await _loan(
+        client,
+        auth_headers,
+        name="Mixed Mortgage",
+        balance=10000,
+        balance_date=balance_date.isoformat(),
+        currency="USD",
+        loan_first_payment_date=first_payment.isoformat(),
+        generate_past_payments=True,
+        past_payments_account_id=checking["id"],
+    )
+    # Add a separate hand-entered payment with a manual breakdown pointing to the same loan.
+    manual_tx = (
+        await client.post(
+            "/api/transactions",
+            headers=auth_headers,
+            json={
+                "account_id": checking["id"],
+                "description": "Extra manual payment",
+                "amount": 500.00,
+                "currency": "USD",
+                "date": "2026-03-20",
+                "type": "debit",
+            },
+        )
+    ).json()
+    alloc_resp = await client.put(
+        f"/api/mortgage-payments/{manual_tx['id']}",
+        headers=auth_headers,
+        json={
+            "allocations": [
+                {
+                    "loan_account_id": loan["id"],
+                    "principal_amount": "400.00",
+                    "interest_amount": "100.00",
+                }
+            ]
+        },
+    )
+    assert alloc_resp.status_code == 200, alloc_resp.text
+
+    # Undo must refuse when a non-generated breakdown exists, leaving everything untouched.
+    refused = await client.delete(
+        f"/api/accounts/{loan['id']}",
+        headers=auth_headers,
+        params={"undo_generated_payments": "true"},
+    )
+    assert refused.status_code == 400
+
+    # Loan and all 4 payments (3 generated + 1 manual) still exist.
+    still_there = await client.get(f"/api/accounts/{loan['id']}", headers=auth_headers)
+    assert still_there.status_code == 200
+    assert still_there.json()["generated_past_payments_count"] == 3
+    checking_txs = (
+        await client.get(
+            "/api/transactions",
+            headers=auth_headers,
+            params={"account_id": checking["id"], "limit": 50},
+        )
+    ).json()["items"]
+    assert len(checking_txs) == 4
+
+
+def test_is_generated_installment_description_matches_legacy_templates():
+    from app.services import loan_payment_text
+
+    assert loan_payment_text.is_generated_installment_description(
+        "Home Loan (2024) + Garage — Installment #12",
+        ("Home Loan (2024) + Garage",),
+    )
+    assert loan_payment_text.is_generated_installment_description(
+        "Prêt — Échéance #3",
+        ("Prêt",),
+    )
+    assert loan_payment_text.is_generated_installment_description(
+        "住宅ローン — 第1回返済",
+        ("住宅ローン",),
+    )
+    assert loan_payment_text.is_generated_installment_description(
+        "Lakáshitel — 4. törlesztőrészlet",
+        ("Lakáshitel",),
+    )
+    assert not loan_payment_text.is_generated_installment_description(
+        "Extra manual payment",
+        ("Home Loan",),
+    )
+    assert not loan_payment_text.is_generated_installment_description(
+        "Home Loan — Installment #0",
+        ("Home Loan",),
+    )
+    assert not loan_payment_text.is_generated_installment_description(
+        "Home Loan — Installment #abc",
+        ("Home Loan",),
+    )
+    assert not loan_payment_text.is_generated_installment_description(
+        "Other Loan — Installment #1",
+        ("Home Loan",),
+    )
+
+
+@pytest.mark.asyncio
+async def test_delete_legacy_loan_with_manual_source_generated_payments(
+    client: AsyncClient,
+    auth_headers,
+    session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    from sqlalchemy import update
+
+    from app.models.transaction import Transaction
+
+    _freeze_today(monkeypatch, date(2026, 3, 25))
+    balance_date = date(2025, 12, 15)
+    first_payment = date(2026, 1, 10)
+
+    checking = (
+        await client.post(
+            "/api/accounts",
+            headers=auth_headers,
+            json={
+                "name": "Main Checking",
+                "type": "checking",
+                "balance": 5000,
+                "balance_date": balance_date.isoformat(),
+                "currency": "USD",
+            },
+        )
+    ).json()
+    unrelated = (
+        await client.post(
+            "/api/transactions",
+            headers=auth_headers,
+            json={
+                "account_id": checking["id"],
+                "description": "Groceries",
+                "amount": 90.00,
+                "currency": "USD",
+                "date": "2026-02-05",
+                "type": "debit",
+            },
+        )
+    ).json()
+    loan = await _loan(
+        client,
+        auth_headers,
+        name="Legacy Mortgage",
+        balance=10000,
+        balance_date=balance_date.isoformat(),
+        currency="USD",
+        loan_first_payment_date=first_payment.isoformat(),
+        generate_past_payments=True,
+        past_payments_account_id=checking["id"],
+    )
+
+    # Simulate rows written by earlier iterations (`source="manual"` instead of
+    # `source="loan_generated"`), plus a display_name rename on the loan.
+    await session.execute(
+        update(Transaction)
+        .where(Transaction.source == "loan_generated")
+        .values(source="manual")
+    )
+    await session.commit()
+    await client.patch(
+        f"/api/accounts/{loan['id']}",
+        headers=auth_headers,
+        json={"display_name": "Renamed Legacy Mortgage"},
+    )
+
+    # Count and delete-with-undo both recognize the legacy generated rows.
+    fetched = (await client.get(f"/api/accounts/{loan['id']}", headers=auth_headers)).json()
+    assert fetched["generated_past_payments_count"] == 3
+
+    refused = await client.delete(f"/api/accounts/{loan['id']}", headers=auth_headers)
+    assert refused.status_code == 400
+
+    deleted = await client.delete(
+        f"/api/accounts/{loan['id']}",
+        headers=auth_headers,
+        params={"undo_generated_payments": "true"},
+    )
+    assert deleted.status_code == 204, deleted.text
+
+    checking_txs = (
+        await client.get(
+            "/api/transactions",
+            headers=auth_headers,
+            params={"account_id": checking["id"], "limit": 50},
+        )
+    ).json()["items"]
+    assert [tx["id"] for tx in checking_txs] == [unrelated["id"]]
+    checking_after = (await client.get(f"/api/accounts/{checking['id']}", headers=auth_headers)).json()
+    assert checking_after["current_balance"] == pytest.approx(5000 - 90.00)
+
+
+@pytest.mark.asyncio
+async def test_delete_loan_cleans_up_orphaned_mortgage_allocations(
+    client: AsyncClient,
+    auth_headers,
+    session: AsyncSession,
+    test_workspace,
+):
+    from decimal import Decimal
+    import uuid
+
+    from sqlalchemy import select
+
+    from app.models.mortgage_payment_allocation import MortgagePaymentAllocation
+
+    loan = await _loan(
+        client,
+        auth_headers,
+        name="Orphaned Breakdown Loan",
+        balance=10000,
+        balance_date=app_today().isoformat(),
+        currency="USD",
+    )
+
+    # Simulate a stale breakdown whose payment transaction no longer exists.
+    orphan = MortgagePaymentAllocation(
+        workspace_id=test_workspace.id,
+        payment_transaction_id=uuid.uuid4(),
+        loan_account_id=uuid.UUID(loan["id"]),
+        principal_amount=Decimal("200.00"),
+        interest_amount=Decimal("50.00"),
+        loan_transaction_id=None,
+    )
+    session.add(orphan)
+    await session.commit()
+
+    # The loan can still be deleted even without undo_generated_payments, and
+    # the stale allocation row is removed cleanly.
+    deleted = await client.delete(f"/api/accounts/{loan['id']}", headers=auth_headers)
+    assert deleted.status_code == 204, deleted.text
+
+    remaining = (
+        await session.scalars(
+            select(MortgagePaymentAllocation).where(
+                MortgagePaymentAllocation.loan_account_id == uuid.UUID(loan["id"])
+            )
+        )
+    ).all()
+    assert remaining == []

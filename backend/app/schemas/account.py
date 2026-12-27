@@ -192,6 +192,9 @@ class AccountRead(AccountBase):
     loan_first_payment_date: Optional[date] = None
     loan_amortization: Optional[str] = None
     loan_readjustments: Optional[list[LoanReadjustmentRead]] = None
+    # Loan accounts only: count of auto-generated past payment breakdowns on
+    # paying accounts that can be undone together with deleting this loan.
+    generated_past_payments_count: int = 0
     shared_balance_group: Optional[str] = None
     # What a card pays on its next due date, in the account's currency: the
     # newest closed bill while it is still to pay, else the cycle due next

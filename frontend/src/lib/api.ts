@@ -740,8 +740,14 @@ export const accounts = {
     const { data } = await api.patch(`/accounts/${id}`, account)
     return data
   },
-  delete: async (id: string): Promise<void> => {
-    await api.delete(`/accounts/${id}`)
+  delete: async (
+    id: string,
+    { undoGeneratedPayments = false }: { undoGeneratedPayments?: boolean } = {},
+  ): Promise<void> => {
+    await api.delete(
+      `/accounts/${id}`,
+      undoGeneratedPayments ? { params: { undo_generated_payments: true } } : undefined,
+    )
   },
   summary: async (id: string, from?: string, to?: string, billId?: string, unbilledOnly?: boolean): Promise<AccountSummary> => {
     const { data } = await api.get(`/accounts/${id}/summary`, { params: { from, to, bill_id: billId, unbilled_only: unbilledOnly || undefined } })
