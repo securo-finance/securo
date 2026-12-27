@@ -126,6 +126,45 @@ export function refusalOf(code: string): { reason: string; fix: RefusalFix } {
   return found ? { reason: found[0], fix: found[1] } : { reason: 'other', fix: 'form' }
 }
 
+// --- Cancelling ----------------------------------------------------------------
+
+/** The reasons each issuer takes, for those that have a list. */
+export const CANCEL_REASON: Record<string, string[] | undefined> = { [NFSE]: ['1', '2', '9'] }
+
+/** In Portuguese for everyone: the tax authorities read it, and take no other alphabet. */
+const REASON_TEXT: Record<string, string> = {
+  '1': 'Nota emitida com erro nos dados.',
+  '2': 'O serviço não foi prestado.',
+}
+export const cancelReasonText = (code: string) => REASON_TEXT[code] ?? ''
+
+/** 15 to 255 characters in the Latin alphabet, for the national NFS-e. */
+export function isGoodCancelText(issuer: string, text: string): boolean {
+  const written = text.trim()
+  if (issuer !== NFSE) return written.length > 0
+  const foreign = [...written].some((each) => /\p{L}/u.test(each) && !/\p{Script=Latin}/u.test(each))
+  return written.length >= 15 && written.length <= 255 && !foreign
+}
+
+/** Annex II of the layout, 1.02. `city`: the city may still cancel it by itself. */
+const CANCEL_REFUSALS: [string, 'city' | 'setup' | null, string[]][] = [
+  ['deadline', 'city', ['E0822']],
+  ['value', 'city', ['E0823']],
+  ['noCustomer', 'city', ['E0824']],
+  ['taxesPaid', 'city', ['E0827']],
+  ['blocked', 'city', ['E0820', 'E0844']],
+  ['underReview', null, ['E0840']],
+  ['certificate', 'setup', ['invalid_credential', 'E0716', ...range(1200, 1209)]],
+  ['unavailable', null, ['unavailable']],
+  ['missing', null, ['missing_data']],
+]
+
+/** Why a cancellation didn't go through and who can still do it. */
+export function cancelRefusalOf(code: string): { reason: string; path: 'city' | 'setup' | null } {
+  const found = CANCEL_REFUSALS.find(([, , codes]) => codes.includes(code))
+  return found ? { reason: found[0], path: found[1] } : { reason: 'other', path: null }
+}
+
 // --- Documents of an invoice ---------------------------------------------------
 
 const UNSETTLED = ['pending', 'processing', 'unknown']
@@ -157,18 +196,35 @@ const A_WHILE = 2 * 60_000
 const since = (iso: string, now: number) => now - new Date(iso).getTime()
 
 /** Sent, and the government took longer than it ever does when it is up. */
-export const isHeldUp = (each: FiscalDocument, now = Date.now()) =>
+export const isHeldUp = (each: FiscalDocument, now: number) =>
   each.status === 'pending' && since(each.requested_at, now) > 60_000
+
+/** Asked to be cancelled, with the answer still to come. */
+export const isBeingCancelled = (each: FiscalDocument) =>
+  each.status === 'issued' && !!each.cancel_requested_at
+
+export const isCancelHeldUp = (each: FiscalDocument, now: number) =>
+  isBeingCancelled(each) && since(each.cancel_requested_at!, now) > 60_000
+
+export const mayCancel = (each: FiscalDocument) =>
+  each.status === 'issued' && each.can_cancel && !each.cancel_requested_at
+
+/** The one that stops the invoice from being voided and can be cancelled first. */
+export const standsInTheWay = (documents: FiscalDocument[]) =>
+  documents.find((each) => each.environment === 'production' && mayCancel(each))
 
 /** In how long to look again, or false when nothing is about to change. */
 export function nextCheck(documents: FiscalDocument[], now = Date.now()): number | false {
   const waits = documents.flatMap((each) => {
     if (isUnsettled(each)) return since(each.requested_at, now) < A_WHILE ? SOON : LATER
-    const waitsForFiles =
-      each.status === 'issued' &&
-      each.files.length === 0 &&
-      since(each.issued_at ?? each.requested_at, now) < 5 * A_WHILE
-    return waitsForFiles ? SOON : []
+    if (isBeingCancelled(each)) {
+      return since(each.cancel_requested_at!, now) < A_WHILE ? SOON : LATER
+    }
+    const [bare, settledAt] =
+      each.status === 'cancelled'
+        ? [each.files.every((file) => file.format !== 'cancellation'), each.cancelled_at]
+        : [each.status === 'issued' && each.files.length === 0, each.issued_at]
+    return bare && since(settledAt ?? each.requested_at, now) < 5 * A_WHILE ? SOON : []
   })
   return waits.length > 0 ? Math.min(...waits) : false
 }

@@ -323,6 +323,7 @@
       "not_open": "Solo una fattura aperta può essere saldata.",
       "draft_not_voidable": "Elimina la bozza invece di annullarla.",
       "void_with_allocations": "Scollega i pagamenti prima di annullare questa fattura.",
+      "void_with_fiscal_document": "Questa fattura ha un documento fiscale ancora valido. Annulla prima il documento, poi la fattura.",
       "only_drafts_deletable": "Una fattura emessa non si elimina mai — annullala.",
       "has_fiscal_documents": "Per questa fattura è stato richiesto un documento fiscale, quindi non può essere eliminata.",
       "issued_invoice_immutable": "Una fattura emessa non può cambiare. Annullala ed emettine un'altra.",
@@ -6168,6 +6169,40 @@
       "which": "Quali documenti vedere",
       "real": "Reali",
       "test": "Di prova"
+    },
+    "cancel": {
+      "action": "Annulla documento",
+      "title": "Annullare questo documento?",
+      "intro": "Una volta annullato non è più valido e non si può tornare indietro. La fattura resta com'è.",
+      "reason": "Perché annullarlo?",
+      "reason_1": "Contiene un errore",
+      "reason_1_hint": "Dopo l'annullamento, correggilo ed emettine un altro qui. Sostituirlo con un altro in un solo passaggio non è ancora disponibile.",
+      "reason_2": "Il servizio non è stato fornito",
+      "reason_9": "Un altro motivo",
+      "text": "Spiegalo in una frase",
+      "textHint": "Viene inviato alle autorità fiscali e resta registrato.",
+      "needsReason": "Scrivi tra 15 e 255 caratteri, in alfabeto latino.",
+      "keep": "Mantieni il documento",
+      "failed": "Non è stato possibile richiedere l'annullamento. Riprova.",
+      "sending": "Annullamento del documento…",
+      "sendingText": "Di solito bastano pochi secondi. Puoi lasciare questa pagina. Fino alla conferma il documento è ancora valido.",
+      "waiting": "In attesa della conferma dell'annullamento",
+      "waitingText": "Il sistema delle autorità fiscali non risponde. Continuiamo a provare da soli per 24 ore al massimo, non devi fare nulla. Fino ad allora il documento è ancora valido.",
+      "refused": "Il documento non è stato annullato ed è ancora valido.",
+      "why": {
+        "deadline": "Il termine per annullarlo da qui è scaduto.",
+        "value": "Il tuo comune non permette di annullare da qui un documento di questo importo.",
+        "noCustomer": "Il tuo comune non permette di annullare da qui un documento senza cliente identificato.",
+        "taxesPaid": "Le imposte di questo documento sono già state pagate, quindi non si può annullare da qui.",
+        "blocked": "Il tuo comune ha bloccato gli annullamenti per la tua azienda o per questo mese.",
+        "underReview": "C'è già un'altra richiesta su questo documento, per esempio una in attesa della risposta del comune.",
+        "certificate": "Il certificato digitale non è stato accettato. Controllalo o sostituiscilo nelle impostazioni e annulla di nuovo.",
+        "unavailable": "Il sistema delle autorità fiscali è rimasto fuori servizio troppo a lungo, quindi abbiamo smesso di provare. Riprova ora.",
+        "missing": "Il motivo non è stato accettato. Annulla di nuovo e scrivi almeno 15 caratteri.",
+        "other": "Il sistema delle autorità fiscali l'ha rifiutato per il motivo qui sotto. Se non è chiaro, mostra il messaggio al tuo commercialista."
+      },
+      "askCity": "Chiedi l'annullamento al tuo comune: sul portale nazionale NFS-e, con una richiesta di analisi fiscale, o all'ufficio tributi. Può farlo anche il tuo commercialista.",
+      "download": "Scarica ricevuta di annullamento"
     }
   }
 }

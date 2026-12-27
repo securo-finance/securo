@@ -16,7 +16,8 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 
-import { More } from '@/components/fiscal-parts'
+import { FiscalCancelDialog } from '@/components/fiscal-cancel-dialog'
+import { More, Problem } from '@/components/fiscal-parts'
 import { FiscalTestBadge } from '@/components/fiscal-status'
 import { SectionCard } from '@/components/invoice-ui'
 import { Button } from '@/components/ui/button'
@@ -24,7 +25,17 @@ import { useDateLocale, useDisplayLocale } from '@/hooks/use-display-locale'
 import { fiscalDocumentsKey } from '@/hooks/use-fiscal-invoice'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { fiscalDocuments, invoices } from '@/lib/api'
-import { isHeldUp, isUnsettled, mainDocument, mayIssueAgain, refusalOf } from '@/lib/fiscal-issue'
+import {
+  cancelRefusalOf,
+  isBeingCancelled,
+  isCancelHeldUp,
+  isHeldUp,
+  isUnsettled,
+  mainDocument,
+  mayCancel,
+  mayIssueAgain,
+  refusalOf,
+} from '@/lib/fiscal-issue'
 import { formatCurrency } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import type { FiscalDocument, FiscalEnvironment } from '@/types'
@@ -40,13 +51,15 @@ interface Look {
 }
 
 const SENDING: Look = { Icon: Loader2, tone: QUIET, spins: true }
+const WAITING: Look = { Icon: Clock, tone: QUIET }
 
-function lookOf(each: FiscalDocument): Look {
+function lookOf(each: FiscalDocument, now: number): Look {
+  if (isBeingCancelled(each)) return isCancelHeldUp(each, now) ? WAITING : SENDING
   if (each.status === 'issued') return { Icon: CircleCheck, tone: GOOD }
   if (each.status === 'refused') return { Icon: CircleX, tone: BAD }
   if (each.status === 'cancelled') return { Icon: CircleSlash, tone: QUIET }
   if (each.status === 'unknown') return { Icon: CircleHelp, tone: QUIET }
-  return isHeldUp(each) ? { Icon: Clock, tone: QUIET } : SENDING
+  return isHeldUp(each, now) ? WAITING : SENDING
 }
 
 /**
@@ -56,6 +69,7 @@ function lookOf(each: FiscalDocument): Look {
 export function FiscalDocumentCard({
   invoiceId,
   documents,
+  checkedAt,
   sending,
   canWrite,
   environment,
@@ -63,6 +77,8 @@ export function FiscalDocumentCard({
 }: {
   invoiceId: string
   documents: FiscalDocument[]
+  /** When they were last looked at, to tell the ones taking too long. */
+  checkedAt: number
   /** Asked for from here, with the answer still to come. */
   sending: boolean
   canWrite: boolean
@@ -93,6 +109,7 @@ export function FiscalDocumentCard({
             main
             invoiceId={invoiceId}
             document={main}
+            checkedAt={checkedAt}
             canWrite={canWrite}
             environment={environment}
             onIssue={onIssue}
@@ -103,7 +120,13 @@ export function FiscalDocumentCard({
             <ul className="divide-y divide-border border-t border-border">
               {others.map((each) => (
                 <li key={each.id} className="py-4 last:pb-0">
-                  <Document invoiceId={invoiceId} document={each} canWrite={canWrite} environment={environment} />
+                  <Document
+                    invoiceId={invoiceId}
+                    document={each}
+                    checkedAt={checkedAt}
+                    canWrite={canWrite}
+                    environment={environment}
+                  />
                 </li>
               ))}
             </ul>
@@ -154,6 +177,7 @@ function Document({
   main,
   invoiceId,
   document: each,
+  checkedAt,
   canWrite,
   environment,
   onIssue,
@@ -161,6 +185,7 @@ function Document({
   main?: boolean
   invoiceId: string
   document: FiscalDocument
+  checkedAt: number
   canWrite: boolean
   environment: FiscalEnvironment
   onIssue?: () => void
@@ -171,6 +196,7 @@ function Document({
   const locale = useDisplayLocale()
   const dateLocale = useDateLocale()
   const { mask } = usePrivacyMode()
+  const [cancelling, setCancelling] = useState(false)
   const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString(dateLocale) : '')
 
   const check = useMutation({
@@ -191,6 +217,13 @@ function Document({
 
   const say = (): { title: string; text?: string } => {
     const at = 'fiscalDocuments.document.'
+    if (isBeingCancelled(each)) {
+      const how = isCancelHeldUp(each, checkedAt) ? 'waiting' : 'sending'
+      return {
+        title: t(`fiscalDocuments.cancel.${how}`),
+        text: t(`fiscalDocuments.cancel.${how}Text`),
+      }
+    }
     if (each.status === 'issued') {
       const date = day(each.issued_at)
       return {
@@ -208,21 +241,27 @@ function Document({
       }
     }
     if (each.status === 'unknown') return { title: t(`${at}unknown`), text: t(`${at}unknownText`) }
-    return isHeldUp(each)
+    return isHeldUp(each, checkedAt)
       ? { title: t(`${at}waiting`), text: t(`${at}waitingText`) }
       : { title: t(`${at}pending`), text: t(`${at}pendingText`) }
   }
 
   const again = onIssue && canWrite && mayIssueAgain(each, environment)
-  const looksForIt = canWrite && isUnsettled(each) && (each.status === 'unknown' || isHeldUp(each))
+  const looksForIt =
+    canWrite &&
+    (isCancelHeldUp(each, checkedAt) || (isUnsettled(each) && (each.status === 'unknown' || isHeldUp(each, checkedAt))))
+  const cancels = canWrite && mayCancel(each)
   return (
     <div className="space-y-3">
-      <Heading main={main} look={lookOf(each)} {...say()} isTest={each.environment === 'test'} />
+      <Heading main={main} look={lookOf(each, checkedAt)} {...say()} isTest={each.environment === 'test'} />
       <div className="space-y-3 sm:ps-8">
+        {each.status === 'issued' && each.cancel_refusals.length > 0 && (
+          <NotCancelled invoiceId={invoiceId} refusals={each.cancel_refusals} canWrite={canWrite} />
+        )}
         {(each.status === 'issued' || each.status === 'cancelled') && (
           <Issued invoiceId={invoiceId} document={each} />
         )}
-        {(again || looksForIt) && (
+        {(again || looksForIt || cancels) && (
           <div className="flex flex-wrap gap-2">
             {looksForIt && (
               <Button
@@ -260,7 +299,26 @@ function Document({
                 )}
               </Button>
             )}
+            {cancels && (
+              <Button
+                id={main ? 'fiscal-cancel-action' : undefined}
+                variant="ghost"
+                size="sm"
+                className="-ms-3 text-destructive hover:text-destructive max-sm:h-11"
+                onClick={() => setCancelling(true)}
+              >
+                {t('fiscalDocuments.cancel.action')}
+              </Button>
+            )}
           </div>
+        )}
+        {each.status === 'issued' && each.can_cancel && canWrite && (
+          <FiscalCancelDialog
+            document={each}
+            invoiceId={invoiceId}
+            open={cancelling}
+            onOpenChange={setCancelling}
+          />
         )}
         {each.status === 'refused' &&
           each.refusals.length > 0 &&
@@ -273,6 +331,46 @@ function Document({
             </More>
           ))}
       </div>
+    </div>
+  )
+}
+
+/** It was asked to be cancelled and wasn't: why, and who can still do it. */
+function NotCancelled({
+  invoiceId,
+  refusals,
+  canWrite,
+}: {
+  invoiceId: string
+  refusals: FiscalDocument['cancel_refusals']
+  canWrite: boolean
+}) {
+  const { t } = useTranslation()
+  const navigate = useNavigate()
+  const { reason, path } = cancelRefusalOf(refusals[0].code)
+  return (
+    <div className="space-y-3" data-testid="fiscal-cancel-refused">
+      <Problem>
+        <p className="font-medium">{t('fiscalDocuments.cancel.refused')}</p>
+        <p className="mt-1">{t(`fiscalDocuments.cancel.why.${reason}`)}</p>
+        {path === 'city' && <p className="mt-1">{t('fiscalDocuments.cancel.askCity')}</p>}
+      </Problem>
+      {path === 'setup' && canWrite && (
+        <Button
+          size="sm"
+          className="max-sm:h-11"
+          onClick={() => navigate('/invoices/fiscal-setup', { state: { invoice: invoiceId } })}
+        >
+          {t('fiscalDocuments.issue.openSetup')}
+        </Button>
+      )}
+      {reason === 'other' ? (
+        <Original refusals={refusals} />
+      ) : (
+        <More label={t('fiscalDocuments.document.original')}>
+          <Original refusals={refusals} />
+        </More>
+      )}
     </div>
   )
 }
@@ -290,6 +388,14 @@ function Original({ refusals }: { refusals: FiscalDocument['refusals'] }) {
     </ul>
   )
 }
+
+/** In the order people need them. One we don't know goes last. */
+const FILES: Record<string, string> = {
+  pdf: 'invoices.action.downloadPdf',
+  xml: 'fiscalDocuments.document.downloadXml',
+  cancellation: 'fiscalDocuments.cancel.download',
+}
+const place = (format: string) => (Object.keys(FILES).indexOf(format) + 1 || 99) - 1
 
 /** What the person hands over: the files, the key, and where anyone checks it. */
 function Issued({ invoiceId, document: each }: { invoiceId: string; document: FiscalDocument }) {
@@ -322,7 +428,7 @@ function Issued({ invoiceId, document: each }: { invoiceId: string; document: Fi
       )}
       <div className="flex flex-wrap gap-2">
         {[...each.files]
-          .sort((a, b) => a.format.localeCompare(b.format))
+          .sort((a, b) => place(a.format) - place(b.format))
           .map((file) => (
             <Button
               key={file.id}
@@ -333,11 +439,7 @@ function Issued({ invoiceId, document: each }: { invoiceId: string; document: Fi
               onClick={() => download.mutate(file)}
             >
               <Download className="me-1.5 size-4" />
-              {t(
-                file.format === 'pdf'
-                  ? 'invoices.action.downloadPdf'
-                  : 'fiscalDocuments.document.downloadXml',
-              )}
+              {t(FILES[file.format] ?? FILES.xml)}
             </Button>
           ))}
         {each.verification_url && (

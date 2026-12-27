@@ -3784,6 +3784,14 @@ export const fiscalDocuments = {
     const { data } = await api.post('/fiscal-documents', payload)
     return data
   },
+  /** Asked for, not necessarily done: the document that comes back tells. */
+  cancel: async (
+    id: string,
+    payload: { reason: string; reason_code?: string },
+  ): Promise<FiscalDocument> => {
+    const { data } = await api.post(`/fiscal-documents/${id}/cancel`, payload)
+    return data
+  },
   /** Newest first. */
   ofInvoice: async (invoiceId: string): Promise<FiscalDocument[]> => {
     const { data } = await api.get('/fiscal-documents', { params: { invoice_id: invoiceId } })

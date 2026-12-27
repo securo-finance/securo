@@ -323,6 +323,7 @@
       "not_open": "Vyrovnať možno len otvorenú faktúru.",
       "draft_not_voidable": "Koncept zmažte, nestornujte ho.",
       "void_with_allocations": "Pred stornovaním zrušte priradenie platieb.",
+      "void_with_fiscal_document": "K tejto faktúre existuje daňový doklad, ktorý stále platí. Najprv zrušte doklad a potom faktúru.",
       "only_drafts_deletable": "Vystavená faktúra sa nikdy nemaže — stornujte ju.",
       "has_fiscal_documents": "K tejto faktúre bol vyžiadaný daňový doklad, preto ju nemožno vymazať.",
       "issued_invoice_immutable": "Vystavenú faktúru nemožno meniť. Stornujte ju a vystavte novú.",
@@ -6355,6 +6356,40 @@
       "which": "Ktoré doklady zobraziť",
       "real": "Skutočné",
       "test": "Testovacie"
+    },
+    "cancel": {
+      "action": "Zrušiť doklad",
+      "title": "Zrušiť tento doklad?",
+      "intro": "Po zrušení prestane platiť a nedá sa to vrátiť. Faktúra zostane, ako je.",
+      "reason": "Prečo ho zrušiť?",
+      "reason_1": "Je v ňom chyba",
+      "reason_1_hint": "Po zrušení ho opravte a hneď tu vystavte nový. Výmena za iný v jednom kroku zatiaľ nie je k dispozícii.",
+      "reason_2": "Služba nebola poskytnutá",
+      "reason_9": "Iný dôvod",
+      "text": "Vysvetlite to jednou vetou",
+      "textHint": "Odošle sa úradom a zostane v záznamoch.",
+      "needsReason": "Napíšte 15 až 255 znakov latinkou.",
+      "keep": "Ponechať doklad",
+      "failed": "O zrušenie sa nepodarilo požiadať. Skúste to znova.",
+      "sending": "Doklad sa ruší…",
+      "sendingText": "Zvyčajne to trvá niekoľko sekúnd. Stránku môžete opustiť. Do potvrdenia doklad stále platí.",
+      "waiting": "Čaká sa na potvrdenie zrušenia",
+      "waitingText": "Systém úradov teraz neodpovedá. Budeme to sami skúšať až 24 hodín, nemusíte nič robiť. Dovtedy doklad stále platí.",
+      "refused": "Doklad nebol zrušený a stále platí.",
+      "why": {
+        "deadline": "Lehota na zrušenie odtiaľto už uplynula.",
+        "value": "Vaše mesto neumožňuje odtiaľto zrušiť doklad na túto sumu.",
+        "noCustomer": "Vaše mesto neumožňuje odtiaľto zrušiť doklad bez uvedeného zákazníka.",
+        "taxesPaid": "Dane z tohto dokladu už boli zaplatené, preto ho odtiaľto nemožno zrušiť.",
+        "blocked": "Vaše mesto zablokovalo rušenie pre vašu firmu alebo pre tento mesiac.",
+        "underReview": "K tomuto dokladu už existuje iná žiadosť, napríklad taká, ktorá čaká na odpoveď mesta.",
+        "certificate": "Digitálny certifikát nebol prijatý. Skontrolujte ho alebo vymeňte v nastaveniach a zrušte doklad znova.",
+        "unavailable": "Systém úradov bol príliš dlho mimo prevádzky, preto sme to prestali skúšať. Skúste to teraz znova.",
+        "missing": "Dôvod nebol prijatý. Zrušte doklad znova a napíšte aspoň 15 znakov.",
+        "other": "Systém úradov to odmietol z dôvodu uvedeného nižšie. Ak nie je jasný, ukážte správu svojmu účtovníkovi."
+      },
+      "askCity": "Požiadajte o zrušenie mesto: na národnom portáli NFS-e žiadosťou o daňové posúdenie alebo na mestskom daňovom oddelení. Môže to urobiť aj váš účtovník.",
+      "download": "Stiahnuť potvrdenie o zrušení"
     }
   }
 }

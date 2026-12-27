@@ -34,6 +34,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { PageHeader } from '@/components/page-header'
+import { FiscalCancelDialog } from '@/components/fiscal-cancel-dialog'
 import { FiscalDocumentCard } from '@/components/fiscal-document-card'
 import { FiscalIssueDialog } from '@/components/fiscal-issue-dialog'
 import { InvoiceSuggestions } from '@/components/invoice-suggestions'
@@ -74,7 +75,7 @@ import {
   payees as payeesApi,
   transactions as transactionsApi,
 } from '@/lib/api'
-import { startsAnother } from '@/lib/fiscal-issue'
+import { standsInTheWay, startsAnother } from '@/lib/fiscal-issue'
 import {
   allocationOrigin,
   availableActions,
@@ -116,6 +117,7 @@ export default function InvoiceDetailPage() {
   // Back from the fiscal settings, it goes on from where it stopped.
   const { state: arrival } = useLocation() as { state: { issue?: boolean } | null }
   const [fiscalOpen, setFiscalOpen] = useState(!!arrival?.issue)
+  const [cancelFiscalOpen, setCancelFiscalOpen] = useState(false)
   const fiscal = useFiscalInvoice(id)
   const isIssuingFiscal = useIsMutating({ mutationKey: ['fiscal-issue', id] }) > 0
   const [tab, setTab] = useState<Tab>('details')
@@ -306,6 +308,8 @@ export default function InvoiceDetailPage() {
     invoice.document_type === 'invoice' &&
     invoice.status !== 'draft' &&
     invoice.status !== 'void'
+  // Voiding would hide a document that still counts: it is cancelled first.
+  const standingFiscal = standsInTheWay(fiscal.documents)
   // "Repeat this": an issued receivable that is not already a period of
   // an agreement. A draft has nothing agreed yet, and a bill received is
   // the supplier's to repeat.
@@ -523,7 +527,9 @@ export default function InvoiceDetailPage() {
                     )}
                     {actions.canVoid && (
                       <DropdownMenuItem
-                        onClick={() => voidMutation.mutate()}
+                        onClick={() =>
+                          standingFiscal ? setCancelFiscalOpen(true) : voidMutation.mutate()
+                        }
                         data-testid="invoice-void"
                         className="gap-2 text-sm text-destructive focus:text-destructive"
                       >
@@ -552,11 +558,21 @@ export default function InvoiceDetailPage() {
       <FiscalDocumentCard
         invoiceId={id}
         documents={fiscal.documents}
+        checkedAt={fiscal.checkedAt}
         sending={isIssuingFiscal && !fiscalOpen}
         canWrite={canWrite}
         environment={fiscal.environment}
         onIssue={canIssueFiscal ? () => setFiscalOpen(true) : undefined}
       />
+      {standingFiscal && (
+        <FiscalCancelDialog
+          document={standingFiscal}
+          invoiceId={id}
+          open={cancelFiscalOpen}
+          onOpenChange={setCancelFiscalOpen}
+          beforeVoid
+        />
+      )}
       {canIssueFiscal && fiscal.issuer && fiscal.setup && (
         <FiscalIssueDialog
           open={fiscalOpen}

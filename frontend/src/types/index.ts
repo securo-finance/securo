@@ -3263,6 +3263,13 @@ export interface FiscalDocument {
   requested_at: string
   issued_at: string | null
   cancelled_at: string | null
+  /** Its issuer cancels documents at all. */
+  can_cancel: boolean
+  /** Asked to be cancelled, with the answer still to come. Until then it stands. */
+  cancel_requested_at: string | null
+  cancel_reason: string | null
+  /** Why it wasn't cancelled, the last time it was asked for. */
+  cancel_refusals: { code: string; message: string }[]
 }
 
 /** How an invoice's fiscal document stands. `missing`: it could have one. */

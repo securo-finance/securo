@@ -323,6 +323,7 @@
       "not_open": "Only an open invoice can be settled.",
       "draft_not_voidable": "Delete the draft instead of voiding it.",
       "void_with_allocations": "Unlink the payments before voiding this invoice.",
+      "void_with_fiscal_document": "This invoice has a fiscal document that is still valid. Cancel the document first, then void the invoice.",
       "only_drafts_deletable": "An issued invoice is never deleted — void it instead.",
       "has_fiscal_documents": "A fiscal document was requested for this invoice, so it can't be deleted.",
       "issued_invoice_immutable": "An issued invoice cannot change. Void it and issue a new one.",
@@ -6139,6 +6140,40 @@
       "which": "Which documents to see",
       "real": "Real",
       "test": "Tests"
+    },
+    "cancel": {
+      "action": "Cancel document",
+      "title": "Cancel this document?",
+      "intro": "Once cancelled it is no longer valid, and that can't be undone. The invoice stays as it is.",
+      "reason": "Why cancel it?",
+      "reason_1": "It has a mistake",
+      "reason_1_hint": "After cancelling, correct it and issue another one right here. Swapping it for another in a single step isn't available.",
+      "reason_2": "The service wasn't provided",
+      "reason_9": "Another reason",
+      "text": "Explain it in a sentence",
+      "textHint": "It goes to the government and stays on record.",
+      "needsReason": "Write between 15 and 255 characters, in the Latin alphabet.",
+      "keep": "Keep document",
+      "failed": "The cancellation couldn't be requested. Try again.",
+      "sending": "Cancelling the document…",
+      "sendingText": "It usually takes a few seconds. You can leave this page. Until it is confirmed, the document is still valid.",
+      "waiting": "Waiting for the cancellation to be confirmed",
+      "waitingText": "The government's system isn't answering right now. We keep trying on our own for up to 24 hours, you don't need to do anything. Until then the document is still valid.",
+      "refused": "The document wasn't cancelled and is still valid.",
+      "why": {
+        "deadline": "The deadline to cancel it from here has passed.",
+        "value": "Your city doesn't let a document of this value be cancelled from here.",
+        "noCustomer": "Your city doesn't let a document without an identified client be cancelled from here.",
+        "taxesPaid": "The taxes on this document were already paid, so it can't be cancelled from here.",
+        "blocked": "Your city has blocked cancellations for your company or for this month.",
+        "underReview": "There is another request about this document, such as one waiting for the city's answer.",
+        "certificate": "The digital certificate wasn't accepted. Check or replace it in the settings, then cancel again.",
+        "unavailable": "The government's system was down for too long, so we stopped trying. Try again now.",
+        "missing": "The reason wasn't accepted. Cancel again and write it with at least 15 characters.",
+        "other": "The government's system refused it for the reason below. If it isn't clear, show the message to your accountant."
+      },
+      "askCity": "Ask your city to cancel it: on the national NFS-e portal, with a request for fiscal analysis, or at the city's tax office. Your accountant can do it too.",
+      "download": "Download cancellation receipt"
     }
   }
 }

@@ -49,6 +49,10 @@ const document = (patch: Partial<FiscalDocument> = {}): FiscalDocument => ({
   requested_at: '2026-12-01T12:00:00Z',
   issued_at: '2026-12-01T12:00:00Z',
   cancelled_at: null,
+  can_cancel: true,
+  cancel_requested_at: null,
+  cancel_reason: null,
+  cancel_refusals: [],
   ...patch,
 })
 

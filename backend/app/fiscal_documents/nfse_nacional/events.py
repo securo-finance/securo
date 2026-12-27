@@ -14,7 +14,6 @@ from lxml import etree
 from app.fiscal_documents.contract import Environment, MissingData, MissingField
 from app.fiscal_documents.nfse_nacional.dps import (
     BRASILIA,
-    MESSAGES,
     NAMESPACE,
     VERSION,
     add,
@@ -32,6 +31,7 @@ SAME_EVENT = "E0802"
 #: it still stands and the city has a request about it to answer (FAQ, 9.4).
 OTHER_EVENT = "E0840"
 
+NEEDS_REASON = "fiscalDocuments.cancel.needsReason"
 #: An error in the note, a service not provided, something else.
 _REASON_CODES = ("1", "2", "9")
 _SHORTEST, _LONGEST = 15, 255
@@ -54,9 +54,9 @@ def cancellation(
     code = reason_code or "9"
     missing = []
     if lost or not _SHORTEST <= len(text) <= _LONGEST:
-        missing.append(MissingField("reason", MESSAGES + "cancelReason"))
+        missing.append(MissingField("reason", NEEDS_REASON))
     if code not in _REASON_CODES:
-        missing.append(MissingField("reason_code", MESSAGES + "cancelReasonCode"))
+        missing.append(MissingField("reason_code", NEEDS_REASON))
     if missing:
         raise MissingData(tuple(missing))
 

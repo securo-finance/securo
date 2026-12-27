@@ -323,6 +323,7 @@
       "not_open": "Só uma cobrança em aberto pode ser quitada.",
       "draft_not_voidable": "Exclua o rascunho em vez de cancelar.",
       "void_with_allocations": "Desvincule os pagamentos antes de cancelar.",
+      "void_with_fiscal_document": "Esta fatura tem um documento fiscal que ainda é válido. Cancele primeiro o documento e depois a fatura.",
       "only_drafts_deletable": "Uma cobrança emitida nunca é excluída — cancele-a.",
       "has_fiscal_documents": "Já foi pedido um documento fiscal para esta cobrança, por isso não pode ser eliminada.",
       "issued_invoice_immutable": "Uma cobrança emitida não muda. Cancele e emita outra.",
@@ -6167,6 +6168,40 @@
       "which": "Que documentos ver",
       "real": "Reais",
       "test": "De teste"
+    },
+    "cancel": {
+      "action": "Cancelar documento",
+      "title": "Cancelar este documento?",
+      "intro": "Depois de cancelado deixa de ser válido, e isso não pode ser desfeito. A fatura fica como está.",
+      "reason": "Porquê cancelar?",
+      "reason_1": "Tem algum erro",
+      "reason_1_hint": "Depois de cancelar, corrija e emita outro aqui mesmo. Trocar um documento por outro num só passo ainda não está disponível.",
+      "reason_2": "O serviço não foi prestado",
+      "reason_9": "Outro motivo",
+      "text": "Explique numa frase",
+      "textHint": "Vai para as autoridades fiscais e fica registado.",
+      "needsReason": "Escreva entre 15 e 255 caracteres, no alfabeto latino.",
+      "keep": "Manter o documento",
+      "failed": "Não foi possível pedir o cancelamento. Tente novamente.",
+      "sending": "A cancelar o documento…",
+      "sendingText": "Costuma demorar alguns segundos. Pode sair desta página. Até à confirmação, o documento ainda é válido.",
+      "waiting": "À espera da confirmação do cancelamento",
+      "waitingText": "O sistema das autoridades fiscais não está a responder. Continuamos a tentar sozinhos até 24 horas, não precisa de fazer nada. Até lá, o documento ainda é válido.",
+      "refused": "O documento não foi cancelado e continua válido.",
+      "why": {
+        "deadline": "O prazo para cancelar por aqui já passou.",
+        "value": "O município não permite cancelar por aqui um documento deste valor.",
+        "noCustomer": "O município não permite cancelar por aqui um documento sem cliente identificado.",
+        "taxesPaid": "Os impostos deste documento já foram pagos, por isso não pode ser cancelado por aqui.",
+        "blocked": "O município bloqueou os cancelamentos para a sua empresa ou para este mês.",
+        "underReview": "Já existe outro pedido sobre este documento, por exemplo um à espera de resposta do município.",
+        "certificate": "O certificado digital não foi aceite. Verifique-o ou troque-o na configuração e cancele novamente.",
+        "unavailable": "O sistema das autoridades fiscais esteve em baixo demasiado tempo, por isso parámos de tentar. Tente novamente agora.",
+        "missing": "O motivo não foi aceite. Cancele novamente e escreva pelo menos 15 caracteres.",
+        "other": "O sistema das autoridades fiscais recusou pelo motivo abaixo. Se não for claro, mostre a mensagem ao seu contabilista."
+      },
+      "askCity": "Peça o cancelamento ao município: no portal nacional da NFS-e, com um pedido de análise fiscal, ou nos serviços de impostos municipais. O seu contabilista também o pode fazer.",
+      "download": "Transferir comprovativo do cancelamento"
     }
   }
 }

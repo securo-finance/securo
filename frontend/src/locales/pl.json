@@ -323,6 +323,7 @@
       "not_open": "Rozliczyć można tylko otwartą fakturę.",
       "draft_not_voidable": "Usuń szkic zamiast go anulować.",
       "void_with_allocations": "Odłącz płatności przed anulowaniem tej faktury.",
+      "void_with_fiscal_document": "Ta faktura ma dokument podatkowy, który jest nadal ważny. Najpierw anuluj dokument, a potem fakturę.",
       "only_drafts_deletable": "Wystawionej faktury nigdy się nie usuwa — anuluj ją.",
       "has_fiscal_documents": "Dla tej faktury zażądano dokumentu podatkowego, więc nie można jej usunąć.",
       "issued_invoice_immutable": "Wystawiona faktura nie może się zmienić. Anuluj ją i wystaw nową.",
@@ -6323,6 +6324,40 @@
       "which": "Które dokumenty pokazać",
       "real": "Prawdziwe",
       "test": "Testowe"
+    },
+    "cancel": {
+      "action": "Anuluj dokument",
+      "title": "Anulować ten dokument?",
+      "intro": "Po anulowaniu przestaje być ważny i nie można tego cofnąć. Faktura pozostaje bez zmian.",
+      "reason": "Dlaczego chcesz go anulować?",
+      "reason_1": "Zawiera błąd",
+      "reason_1_hint": "Po anulowaniu popraw dane i wystaw nowy od razu tutaj. Zamiana na inny w jednym kroku nie jest jeszcze dostępna.",
+      "reason_2": "Usługa nie została wykonana",
+      "reason_9": "Inny powód",
+      "text": "Wyjaśnij to jednym zdaniem",
+      "textHint": "Trafia do urzędu i pozostaje w rejestrze.",
+      "needsReason": "Wpisz od 15 do 255 znaków alfabetem łacińskim.",
+      "keep": "Zachowaj dokument",
+      "failed": "Nie udało się zgłosić anulowania. Spróbuj ponownie.",
+      "sending": "Anulowanie dokumentu…",
+      "sendingText": "Zwykle trwa to kilka sekund. Możesz opuścić tę stronę. Do czasu potwierdzenia dokument jest nadal ważny.",
+      "waiting": "Oczekiwanie na potwierdzenie anulowania",
+      "waitingText": "System urzędu teraz nie odpowiada. Będziemy próbować sami do 24 godzin, nie musisz nic robić. Do tego czasu dokument jest nadal ważny.",
+      "refused": "Dokument nie został anulowany i jest nadal ważny.",
+      "why": {
+        "deadline": "Termin anulowania go z tego miejsca minął.",
+        "value": "Twoje miasto nie pozwala anulować stąd dokumentu na taką kwotę.",
+        "noCustomer": "Twoje miasto nie pozwala anulować stąd dokumentu bez wskazanego klienta.",
+        "taxesPaid": "Podatki z tego dokumentu zostały już zapłacone, więc nie można go stąd anulować.",
+        "blocked": "Twoje miasto zablokowało anulowanie dla Twojej firmy lub dla tego miesiąca.",
+        "underReview": "Istnieje już inny wniosek dotyczący tego dokumentu, na przykład taki, który czeka na odpowiedź miasta.",
+        "certificate": "Certyfikat cyfrowy nie został przyjęty. Sprawdź go lub wymień w ustawieniach i anuluj ponownie.",
+        "unavailable": "System urzędu nie działał zbyt długo, więc przestaliśmy próbować. Spróbuj teraz ponownie.",
+        "missing": "Powód nie został przyjęty. Anuluj ponownie i wpisz co najmniej 15 znaków.",
+        "other": "System urzędu odmówił z powodu podanego poniżej. Jeśli jest niejasny, pokaż komunikat swojej księgowości."
+      },
+      "askCity": "Poproś miasto o anulowanie: w krajowym portalu NFS-e, składając wniosek o analizę podatkową, albo w miejskim wydziale podatków. Może to zrobić także Twoja księgowość.",
+      "download": "Pobierz potwierdzenie anulowania"
     }
   }
 }

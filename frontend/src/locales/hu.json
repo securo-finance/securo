@@ -323,6 +323,7 @@
       "not_open": "Csak nyitott számla egyenlíthető ki.",
       "draft_not_voidable": "A piszkozatot érvénytelenítés helyett töröld.",
       "void_with_allocations": "A számla érvénytelenítése előtt válaszd le a befizetéseket.",
+      "void_with_fiscal_document": "Ehhez a számlához még érvényes adóügyi bizonylat tartozik. Előbb a bizonylatot vonja vissza, utána érvénytelenítse a számlát.",
       "only_drafts_deletable": "Kiállított számla nem törölhető – érvénytelenítsd helyette.",
       "has_fiscal_documents": "Ehhez a számlához adóügyi bizonylatot kértek, ezért nem törölhető.",
       "issued_invoice_immutable": "Kiállított számla nem módosítható. Érvénytelenítsd, és állíts ki újat.",
@@ -6139,6 +6140,40 @@
       "which": "Melyik bizonylatok látszanak",
       "real": "Valódi",
       "test": "Teszt"
+    },
+    "cancel": {
+      "action": "Bizonylat visszavonása",
+      "title": "Visszavonja ezt a bizonylatot?",
+      "intro": "A visszavonás után nem lesz érvényes, és ez nem fordítható vissza. A számla változatlan marad.",
+      "reason": "Miért vonja vissza?",
+      "reason_1": "Hibás",
+      "reason_1_hint": "A visszavonás után javítsa ki, és állítson ki másikat itt helyben. Az egy lépésben történő csere még nem érhető el.",
+      "reason_2": "A szolgáltatás nem teljesült",
+      "reason_9": "Más ok",
+      "text": "Magyarázza el egy mondatban",
+      "textHint": "A hatósághoz kerül, és megmarad a nyilvántartásban.",
+      "needsReason": "Írjon 15 és 255 közötti számú karaktert, latin betűkkel.",
+      "keep": "Bizonylat megtartása",
+      "failed": "A visszavonást nem sikerült kérni. Próbálja újra.",
+      "sending": "A bizonylat visszavonása…",
+      "sendingText": "Általában néhány másodperc. Elhagyhatja ezt az oldalt. A megerősítésig a bizonylat még érvényes.",
+      "waiting": "Várakozás a visszavonás megerősítésére",
+      "waitingText": "A hatóság rendszere most nem válaszol. Legfeljebb 24 órán át magunktól próbálkozunk tovább, Önnek nincs teendője. Addig a bizonylat még érvényes.",
+      "refused": "A bizonylatot nem vonták vissza, továbbra is érvényes.",
+      "why": {
+        "deadline": "Az innen történő visszavonás határideje lejárt.",
+        "value": "A város nem engedi innen visszavonni az ilyen összegű bizonylatot.",
+        "noCustomer": "A város nem engedi innen visszavonni az ügyfél megjelölése nélküli bizonylatot.",
+        "taxesPaid": "A bizonylat adóit már befizették, ezért innen nem vonható vissza.",
+        "blocked": "A város letiltotta a visszavonást a cége számára vagy erre a hónapra.",
+        "underReview": "Már van egy másik kérelem erről a bizonylatról, például olyan, amely a város válaszára vár.",
+        "certificate": "A digitális tanúsítványt nem fogadták el. Ellenőrizze vagy cserélje ki a beállításokban, majd vonja vissza újra.",
+        "unavailable": "A hatóság rendszere túl sokáig nem működött, ezért abbahagytuk a próbálkozást. Próbálja újra most.",
+        "missing": "Az indokot nem fogadták el. Vonja vissza újra, és írjon legalább 15 karaktert.",
+        "other": "A hatóság rendszere az alábbi okból elutasította. Ha nem egyértelmű, mutassa meg az üzenetet a könyvelőjének."
+      },
+      "askCity": "Kérje a visszavonást a várostól: az országos NFS-e portálon adóügyi vizsgálat kérésével, vagy a város adóhivatalában. A könyvelője is megteheti.",
+      "download": "Visszavonási igazolás letöltése"
     }
   }
 }

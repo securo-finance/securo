@@ -46,6 +46,8 @@ export function useFiscalInvoice(invoiceId: string) {
   return {
     available,
     documents,
+    /** When they were last looked at, even in vain: it moves on when nothing changed. */
+    checkedAt: Math.max(query.dataUpdatedAt, query.errorUpdatedAt),
     /** Known, so an action over them can be offered. */
     ready: loaded && setups.every((each) => !each.isPending),
     issuer: issuers[active],

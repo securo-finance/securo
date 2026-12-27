@@ -2,12 +2,15 @@ import { AxiosError, type AxiosResponse } from 'axios'
 import { describe, expect, it } from 'vitest'
 
 import {
+  cancelRefusalOf,
   fieldOfMissing,
+  isGoodCancelText,
   issueError,
   mainDocument,
   nextCheck,
   refusalOf,
   splitTaxId,
+  standsInTheWay,
   startsAnother,
 } from '@/lib/fiscal-issue'
 import type { FiscalDocument, FiscalIssuer } from '@/types'
@@ -39,6 +42,10 @@ const document = (patch: Partial<FiscalDocument> = {}): FiscalDocument => ({
   requested_at: '2026-12-27T12:00:00Z',
   issued_at: null,
   cancelled_at: null,
+  can_cancel: true,
+  cancel_requested_at: null,
+  cancel_reason: null,
+  cancel_refusals: [],
   ...patch,
 })
 
@@ -118,6 +125,50 @@ describe('nextCheck', () => {
     const bare = document({ files: [], issued_at: '2026-12-27T12:00:00Z' })
     expect(nextCheck([bare], now)).toBe(4000)
     expect(nextCheck([bare], now + 60 * 60_000)).toBe(false)
+  })
+})
+
+describe('cancelling', () => {
+  const now = Date.parse('2026-12-27T12:00:30Z')
+  const asked = '2026-12-27T12:00:00Z'
+
+  it('keeps looking until the answer comes', () => {
+    const waiting = document({ cancel_requested_at: asked })
+    expect(nextCheck([waiting], now)).toBe(4000)
+    expect(nextCheck([waiting], now + 10 * 60_000)).toBe(20000)
+  })
+
+  it('waits for the receipt of one just cancelled, but not forever', () => {
+    const cancelled = document({ status: 'cancelled', cancelled_at: asked })
+    expect(nextCheck([cancelled], now)).toBe(4000)
+    expect(nextCheck([cancelled], now + 60 * 60_000)).toBe(false)
+    const receipt = { id: 'f-2', format: 'cancellation', filename: 'c.xml' }
+    expect(nextCheck([{ ...cancelled, files: [receipt] }], now)).toBe(false)
+  })
+
+  it.each([
+    ['E0822', 'deadline', 'city'],
+    ['E0844', 'blocked', 'city'],
+    ['E0840', 'underReview', null],
+    ['invalid_credential', 'certificate', 'setup'],
+    ['E9999', 'other', null],
+  ])('explains %s as %s', (code, reason, path) => {
+    expect(cancelRefusalOf(code)).toEqual({ reason, path })
+  })
+
+  it('takes only what the government takes as a reason', () => {
+    const good = (text: string) => isGoodCancelText('nfse-nacional', text)
+    expect(good('O serviço não foi prestado.')).toBe(true)
+    expect(good('   too short     ')).toBe(false)
+    expect(good('Услуга не была оказана клиенту')).toBe(false)
+    expect(isGoodCancelText('another', 'Wrong')).toBe(true)
+  })
+
+  it('finds only a real one standing in the way of voiding', () => {
+    const real = document({ id: 'real', environment: 'production' })
+    expect(standsInTheWay([document(), real])?.id).toBe('real')
+    expect(standsInTheWay([document()])).toBeUndefined()
+    expect(standsInTheWay([{ ...real, status: 'cancelled' }])).toBeUndefined()
   })
 })
 

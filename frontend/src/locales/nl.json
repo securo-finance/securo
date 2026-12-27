@@ -323,6 +323,7 @@
       "not_open": "Alleen een openstaande factuur kan worden voldaan.",
       "draft_not_voidable": "Verwijder het concept in plaats van het te annuleren.",
       "void_with_allocations": "Ontkoppel de betalingen voordat je deze factuur annuleert.",
+      "void_with_fiscal_document": "Deze factuur heeft een fiscaal document dat nog geldig is. Annuleer eerst het document en daarna de factuur.",
       "only_drafts_deletable": "Een uitgegeven factuur wordt nooit verwijderd — annuleer hem.",
       "has_fiscal_documents": "Voor deze factuur is een fiscaal document aangevraagd, dus hij kan niet worden verwijderd.",
       "issued_invoice_immutable": "Een uitgegeven factuur kan niet veranderen. Annuleer hem en geef een nieuwe uit.",
@@ -6141,6 +6142,40 @@
       "which": "Welke documenten je ziet",
       "real": "Echt",
       "test": "Tests"
+    },
+    "cancel": {
+      "action": "Document annuleren",
+      "title": "Dit document annuleren?",
+      "intro": "Na annulering is het niet meer geldig en dat kun je niet terugdraaien. De factuur blijft zoals hij is.",
+      "reason": "Waarom annuleren?",
+      "reason_1": "Er staat een fout in",
+      "reason_1_hint": "Corrigeer het na het annuleren en geef hier meteen een nieuw uit. In één stap vervangen kan nog niet.",
+      "reason_2": "De dienst is niet geleverd",
+      "reason_9": "Een andere reden",
+      "text": "Leg het uit in één zin",
+      "textHint": "Het gaat naar de overheid en blijft bewaard.",
+      "needsReason": "Schrijf 15 tot 255 tekens in het Latijnse alfabet.",
+      "keep": "Document behouden",
+      "failed": "De annulering kon niet worden aangevraagd. Probeer het opnieuw.",
+      "sending": "Document annuleren…",
+      "sendingText": "Dit duurt meestal een paar seconden. Je kunt deze pagina verlaten. Tot de bevestiging is het document nog geldig.",
+      "waiting": "Wachten op bevestiging van de annulering",
+      "waitingText": "Het systeem van de overheid antwoordt nu niet. We blijven het tot 24 uur zelf proberen, je hoeft niets te doen. Tot dan is het document nog geldig.",
+      "refused": "Het document is niet geannuleerd en is nog geldig.",
+      "why": {
+        "deadline": "De termijn om het hier te annuleren is verstreken.",
+        "value": "Je gemeente staat niet toe dat een document met dit bedrag hier wordt geannuleerd.",
+        "noCustomer": "Je gemeente staat niet toe dat een document zonder bekende klant hier wordt geannuleerd.",
+        "taxesPaid": "De belasting over dit document is al betaald, dus het kan hier niet worden geannuleerd.",
+        "blocked": "Je gemeente heeft annuleringen geblokkeerd voor je bedrijf of voor deze maand.",
+        "underReview": "Er is al een ander verzoek over dit document, bijvoorbeeld een dat op antwoord van de gemeente wacht.",
+        "certificate": "Het digitale certificaat is niet geaccepteerd. Controleer of vervang het in de instellingen en annuleer opnieuw.",
+        "unavailable": "Het systeem van de overheid was te lang onbereikbaar, dus we zijn gestopt. Probeer het nu opnieuw.",
+        "missing": "De reden is niet geaccepteerd. Annuleer opnieuw en schrijf minstens 15 tekens.",
+        "other": "Het systeem van de overheid weigerde het om de reden hieronder. Is die niet duidelijk, laat het bericht dan aan je accountant zien."
+      },
+      "askCity": "Vraag je gemeente om het te annuleren: op het nationale NFS-e-portaal met een verzoek om fiscale beoordeling, of bij de belastingafdeling van de gemeente. Je accountant kan dat ook doen.",
+      "download": "Bewijs van annulering downloaden"
     }
   }
 }

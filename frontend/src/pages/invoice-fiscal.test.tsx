@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import { AxiosError, type AxiosResponse } from 'axios'
 import { Route, Routes, useLocation } from 'react-router-dom'
 
@@ -20,6 +20,7 @@ const api = vi.hoisted(() => ({
   invoices: {
     get: vi.fn(),
     settings: vi.fn(),
+    void: vi.fn(),
     attachments: { list: vi.fn(), blobUrl: vi.fn() },
     suggestions: vi.fn(),
   },
@@ -31,6 +32,7 @@ const api = vi.hoisted(() => ({
     options: vi.fn(),
     preview: vi.fn(),
     issue: vi.fn(),
+    cancel: vi.fn(),
     ofInvoice: vi.fn(),
     refresh: vi.fn(),
   },
@@ -74,7 +76,7 @@ const NFSE: FiscalIssuer = {
   ],
   item_codes: ['service_code', 'municipal_service_code', 'nbs', 'tax_class', 'operation_code'],
   can_cancel: true,
-  can_replace: true,
+  can_replace: false,
   can_check: true,
 }
 
@@ -147,6 +149,10 @@ const made = (rest: Partial<FiscalDocument> = {}): FiscalDocument => ({
   requested_at: new Date().toISOString(),
   issued_at: new Date().toISOString(),
   cancelled_at: null,
+  can_cancel: true,
+  cancel_requested_at: null,
+  cancel_reason: null,
+  cancel_refusals: [],
   ...rest,
 })
 
@@ -458,7 +464,210 @@ describe('issuing from an invoice', () => {
   })
 })
 
+describe('cancelling the document', () => {
+  const cancelled = (rest: Partial<FiscalDocument> = {}) =>
+    made({
+      status: 'cancelled',
+      cancelled_at: new Date().toISOString(),
+      files: [
+        { id: 'f-event', format: 'cancellation', filename: 'cancel.xml' },
+        { id: 'f-xml', format: 'xml', filename: 'nfse.xml' },
+        { id: 'f-pdf', format: 'pdf', filename: 'nfse.pdf' },
+      ],
+      ...rest,
+    })
+  const button = () => screen.findByRole('button', { name: t('fiscalDocuments.cancel.action') })
+  const reason = (code: string) =>
+    screen.findByRole('radio', { name: new RegExp(t(`fiscalDocuments.cancel.reason_${code}`)) })
+  const answersWith = (now: FiscalDocument) =>
+    api.fiscalDocuments.cancel.mockImplementation(async () => {
+      documents = [now]
+      return now
+    })
+
+  beforeEach(() => {
+    documents = [made()]
+  })
+
+  it('shows what is cancelled, takes a ready reason, and offers another after', async () => {
+    answersWith(cancelled())
+    const { user } = show()
+    await user.click(await button())
+    const summary = await screen.findByTestId('fiscal-cancel-summary')
+    expect(summary).toHaveTextContent('NFS-e 12')
+    expect(summary).toHaveTextContent('Bistrô Central')
+    expect(summary).toHaveTextContent('R$1,500.00')
+
+    await user.click(await reason('2'))
+    await user.click(screen.getByTestId('fiscal-cancel-submit'))
+    expect(await screen.findByText(t('fiscalDocuments.document.cancelled', { number: '12' }))).toBeInTheDocument()
+    expect(api.fiscalDocuments.cancel).toHaveBeenCalledExactlyOnceWith('doc-1', {
+      reason: 'O serviço não foi prestado.',
+      reason_code: '2',
+    })
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    await waitFor(() => expect(document.getElementById('fiscal-document')).toHaveFocus())
+    const card = within(screen.getByTestId('fiscal-document-card'))
+    const files = card.getAllByRole('button').map((each) => each.textContent)
+    expect(files.slice(0, 3)).toEqual([
+      t('invoices.action.downloadPdf'),
+      t('fiscalDocuments.document.downloadXml'),
+      t('fiscalDocuments.cancel.download'),
+    ])
+    expect(card.getByRole('button', { name: t('fiscalDocuments.document.issueAnother') })).toBeInTheDocument()
+  })
+
+  it('asks for a reason and its words before sending', async () => {
+    answersWith(cancelled())
+    const { user } = show()
+    await user.click(await button())
+    await user.click(await screen.findByTestId('fiscal-cancel-submit'))
+    expect(await reason('1')).toHaveFocus()
+    await user.click(await reason('9'))
+    const text = await screen.findByLabelText(t('fiscalDocuments.cancel.text'))
+    expect(text).toHaveValue('')
+    await user.type(text, 'Mistake')
+    await user.click(screen.getByTestId('fiscal-cancel-submit'))
+    expect(await screen.findByText(t('fiscalDocuments.cancel.needsReason'))).toBeInTheDocument()
+    expect(text).toHaveFocus()
+    expect(api.fiscalDocuments.cancel).not.toHaveBeenCalled()
+
+    // What was written survives another choice; only our suggestions change.
+    await user.click(await reason('1'))
+    expect(text).toHaveValue('Mistake')
+    await user.clear(text)
+    await user.click(await reason('2'))
+    expect(text).toHaveValue('O serviço não foi prestado.')
+    await user.click(await reason('1'))
+    expect(text).toHaveValue('Nota emitida com erro nos dados.')
+  })
+
+  it('says why it was refused and that the city can still do it', async () => {
+    answersWith(made({ cancel_refusals: [{ code: 'E0822', message: 'Prazo expirado' }] }))
+    const { user } = show()
+    await user.click(await button())
+    await user.click(await reason('1'))
+    await user.click(screen.getByTestId('fiscal-cancel-submit'))
+    expect(await screen.findByText(t('fiscalDocuments.cancel.why.deadline'))).toBeInTheDocument()
+    expect(screen.getByText(t('fiscalDocuments.cancel.askCity'))).toBeInTheDocument()
+    expect(screen.getByText(t('fiscalDocuments.document.issued', { number: '12' }))).toBeInTheDocument()
+    expect(screen.queryByText('Prazo expirado')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: t('fiscalDocuments.document.original') }))
+    expect(screen.getByText('Prazo expirado')).toBeInTheDocument()
+  })
+
+  it('follows one on its way, without a way to ask twice', async () => {
+    documents = [made({ cancel_requested_at: new Date().toISOString() })]
+    show()
+    expect(await screen.findByText(t('fiscalDocuments.cancel.sending'))).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: t('fiscalDocuments.cancel.action') })).not.toBeInTheDocument()
+    expect(screen.queryByTestId('invoice-fiscal-issue')).not.toBeInTheDocument()
+  })
+
+  it('says it is waiting when the government is down, and looks again when asked', async () => {
+    documents = [made({ cancel_requested_at: new Date(Date.now() - 180_000).toISOString() })]
+    api.fiscalDocuments.refresh.mockImplementation(async () => {
+      documents = [cancelled()]
+      return documents[0]
+    })
+    const { user } = show()
+    expect(await screen.findByText(t('fiscalDocuments.cancel.waiting'))).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: t('fiscalDocuments.document.checkNow') }))
+    expect(await screen.findByText(t('fiscalDocuments.document.cancelled', { number: '12' }))).toBeInTheDocument()
+  })
+
+  it('tells a lost answer from a request that never left', async () => {
+    api.fiscalDocuments.cancel.mockRejectedValueOnce(new AxiosError('Network Error'))
+    const { user } = show()
+    await user.click(await button())
+    await user.click(await reason('1'))
+    await user.click(screen.getByTestId('fiscal-cancel-submit'))
+    expect(await screen.findByText(t('fiscalDocuments.cancel.failed'))).toBeInTheDocument()
+
+    api.fiscalDocuments.cancel.mockImplementationOnce(async () => {
+      documents = [made({ cancel_requested_at: new Date().toISOString() })]
+      throw new AxiosError('Network Error')
+    })
+    await user.click(screen.getByTestId('fiscal-cancel-submit'))
+    expect(await screen.findByText(t('fiscalDocuments.cancel.sending'))).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  })
+
+  it('sends a bad certificate to the settings', async () => {
+    api.fiscalDocuments.cancel.mockRejectedValue(
+      answer(400, { code: 'invalid_credential', reason: 'expired' }),
+    )
+    const { user } = show()
+    await user.click(await button())
+    await user.click(await reason('1'))
+    await user.click(screen.getByTestId('fiscal-cancel-submit'))
+    expect(await screen.findByText(t('fiscalDocuments.certificate.error.expired'))).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: t('fiscalDocuments.issue.openSetup') }))
+    expect(await screen.findByText('settings for inv-1')).toBeInTheDocument()
+  })
+
+  it('has no button when the issuer does not cancel', async () => {
+    documents = [made({ can_cancel: false })]
+    show()
+    await screen.findByText(t('fiscalDocuments.document.issued', { number: '12' }))
+    expect(screen.queryByRole('button', { name: t('fiscalDocuments.cancel.action') })).not.toBeInTheDocument()
+  })
+
+  it('offers to cancel a real one before voiding the invoice', async () => {
+    documents = [made({ environment: 'production' })]
+    api.invoices.get.mockResolvedValue({ ...INVOICE, status: 'open' })
+    api.invoices.void.mockResolvedValue(INVOICE)
+    answersWith(cancelled({ environment: 'production' }))
+    const { user } = show()
+    await button()
+    const voidIt = async () => {
+      await user.click(screen.getByTestId('invoice-more-actions'))
+      await user.click(await screen.findByTestId('invoice-void'))
+    }
+    await voidIt()
+    expect(await screen.findByText(t('invoices.errors.void_with_fiscal_document'))).toBeInTheDocument()
+    expect(api.invoices.void).not.toHaveBeenCalled()
+    await user.click(await reason('2'))
+    await user.click(screen.getByTestId('fiscal-cancel-submit'))
+    await screen.findByText(t('fiscalDocuments.document.cancelled', { number: '12' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+    await voidIt()
+    await waitFor(() => expect(api.invoices.void).toHaveBeenCalledOnce())
+  })
+
+  it('voids at once when the document is only a test', async () => {
+    api.invoices.get.mockResolvedValue({ ...INVOICE, status: 'open' })
+    api.invoices.void.mockResolvedValue(INVOICE)
+    const { user } = show()
+    await button()
+    await user.click(screen.getByTestId('invoice-more-actions'))
+    await user.click(await screen.findByTestId('invoice-void'))
+    await waitFor(() => expect(api.invoices.void).toHaveBeenCalledOnce())
+  })
+})
+
 describe('following the document', () => {
+  it.each([
+    ['cancellation', { status: 'issued' as const }, 'cancel.sending', 'cancel.waiting'],
+    ['document', { status: 'pending' as const }, 'document.pending', 'document.waiting'],
+  ])('stops spinning on a page left open while the %s gets no answer', async (_, on, before, after) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const asked = new Date().toISOString()
+      documents = [
+        made({ ...on, requested_at: asked, cancel_requested_at: on.status === 'issued' ? asked : null }),
+      ]
+      show()
+      expect(await screen.findByText(t(`fiscalDocuments.${before}`))).toBeInTheDocument()
+      await act(() => vi.advanceTimersByTimeAsync(70_000))
+      expect(screen.getByText(t(`fiscalDocuments.${after}`))).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: t('fiscalDocuments.document.checkNow') })).toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   const minutesAgo = (count: number) => new Date(Date.now() - count * 60_000).toISOString()
 
   it('tracks one on its way after a refresh, without a way to issue twice', async () => {
@@ -560,6 +769,9 @@ describe('following the document', () => {
       show()
       const card = await screen.findByTestId('fiscal-document-card')
       expect(screen.queryByTestId('invoice-fiscal-issue')).not.toBeInTheDocument()
+      expect(
+        within(card).queryByRole('button', { name: t('fiscalDocuments.cancel.action') }),
+      ).not.toBeInTheDocument()
       for (const name of ['checkNow', 'fixAndIssue', 'issueAnother']) {
         expect(
           within(card).queryByRole('button', { name: t(`fiscalDocuments.document.${name}`) }),

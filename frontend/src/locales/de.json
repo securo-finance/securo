@@ -323,6 +323,7 @@
       "not_open": "Nur eine offene Rechnung kann beglichen werden.",
       "draft_not_voidable": "Löschen Sie den Entwurf, statt ihn zu stornieren.",
       "void_with_allocations": "Lösen Sie die Zahlungen, bevor Sie diese Rechnung stornieren.",
+      "void_with_fiscal_document": "Zu dieser Rechnung gibt es ein Steuerdokument, das noch gültig ist. Stornieren Sie zuerst das Dokument, dann die Rechnung.",
       "only_drafts_deletable": "Eine ausgestellte Rechnung wird nie gelöscht — stornieren Sie sie.",
       "has_fiscal_documents": "Für diese Rechnung wurde ein Steuerbeleg angefordert, daher kann sie nicht gelöscht werden.",
       "issued_invoice_immutable": "Eine ausgestellte Rechnung kann sich nicht ändern. Stornieren und neu ausstellen.",
@@ -6140,6 +6141,40 @@
       "which": "Welche Dokumente angezeigt werden",
       "real": "Echte",
       "test": "Tests"
+    },
+    "cancel": {
+      "action": "Dokument stornieren",
+      "title": "Dieses Dokument stornieren?",
+      "intro": "Nach der Stornierung ist es nicht mehr gültig, und das lässt sich nicht rückgängig machen. Die Rechnung bleibt, wie sie ist.",
+      "reason": "Warum stornieren?",
+      "reason_1": "Es enthält einen Fehler",
+      "reason_1_hint": "Korrigieren Sie es nach der Stornierung und stellen Sie gleich hier ein neues aus. Der Austausch in einem einzigen Schritt ist noch nicht möglich.",
+      "reason_2": "Die Leistung wurde nicht erbracht",
+      "reason_9": "Ein anderer Grund",
+      "text": "Erklären Sie es in einem Satz",
+      "textHint": "Es geht an die Behörden und bleibt gespeichert.",
+      "needsReason": "Schreiben Sie 15 bis 255 Zeichen in lateinischer Schrift.",
+      "keep": "Dokument behalten",
+      "failed": "Die Stornierung konnte nicht angefordert werden. Versuchen Sie es noch einmal.",
+      "sending": "Dokument wird storniert…",
+      "sendingText": "Das dauert meist wenige Sekunden. Sie können diese Seite verlassen. Bis zur Bestätigung ist das Dokument noch gültig.",
+      "waiting": "Warten auf die Bestätigung der Stornierung",
+      "waitingText": "Das System der Behörden antwortet gerade nicht. Wir versuchen es bis zu 24 Stunden lang selbst weiter, Sie müssen nichts tun. Bis dahin ist das Dokument noch gültig.",
+      "refused": "Das Dokument wurde nicht storniert und ist weiterhin gültig.",
+      "why": {
+        "deadline": "Die Frist, es von hier aus zu stornieren, ist abgelaufen.",
+        "value": "Ihre Stadt erlaubt es nicht, ein Dokument mit diesem Betrag von hier aus zu stornieren.",
+        "noCustomer": "Ihre Stadt erlaubt es nicht, ein Dokument ohne bekannten Kunden von hier aus zu stornieren.",
+        "taxesPaid": "Die Steuern zu diesem Dokument wurden bereits bezahlt, daher lässt es sich nicht von hier aus stornieren.",
+        "blocked": "Ihre Stadt hat Stornierungen für Ihr Unternehmen oder für diesen Monat gesperrt.",
+        "underReview": "Zu diesem Dokument gibt es bereits einen anderen Antrag, zum Beispiel einen, der auf die Antwort der Stadt wartet.",
+        "certificate": "Das digitale Zertifikat wurde nicht akzeptiert. Prüfen oder ersetzen Sie es in den Einstellungen und stornieren Sie noch einmal.",
+        "unavailable": "Das System der Behörden war zu lange nicht erreichbar, daher haben wir aufgehört. Versuchen Sie es jetzt noch einmal.",
+        "missing": "Der Grund wurde nicht akzeptiert. Stornieren Sie noch einmal und schreiben Sie mindestens 15 Zeichen.",
+        "other": "Das System der Behörden hat es aus dem unten genannten Grund abgelehnt. Wenn er unklar ist, zeigen Sie die Meldung Ihrer Steuerberatung."
+      },
+      "askCity": "Bitten Sie Ihre Stadt um die Stornierung: im nationalen NFS-e-Portal mit einem Antrag auf steuerliche Prüfung oder beim Steueramt der Stadt. Ihre Steuerberatung kann das auch übernehmen.",
+      "download": "Stornobeleg herunterladen"
     }
   }
 }

@@ -31,6 +31,8 @@ An NFS-e is issued from a DPS, a signed XML declaration. Its layout, 1.02, has h
 
 **Signature**: enveloped, over `infDPS`, RSA with SHA-256 and inclusive canonicalization, with the certificate in `KeyInfo`. The official documents say where it goes and not which algorithm. This has to be confirmed in the government's test environment before anyone can choose production. Canonicalization reparses the element first, because `lxml` canonicalizes part of a tree wrongly.
 
+**Cancelling** is the event 101101, signed like the DPS. Each city sets its own deadline and limits, and the parameters service doesn't publish them, so they are not checked beforehand: a refusal over one of them (E0820, E0822, E0823, E0824, E0827, E0844) is explained and points to the city, which can still cancel through a fiscal review. Asking for that review (101103) and replacing a note in one step (105102) are left out: the person cancels and issues another.
+
 **Out of this version**: services that need a construction site or an event, federal withholding, deductions, immunity, municipal benefits, an intermediary, a recipient other than the customer, and companies that issue with a CPF. The ones a person can run into are turned down with a message, not sent incomplete.
 
 ## Consequences
@@ -47,6 +49,7 @@ An NFS-e is issued from a DPS, a signed XML declaration. Its layout, 1.02, has h
 
 - [Schemas 1.02](https://www.gov.br/nfse/pt-br/biblioteca/documentacao-tecnica/documentacao-atual/esquemas-xsd-v1.02-20261208.zip)
 - [Annex I, layout and rules](https://www.gov.br/nfse/pt-br/biblioteca/documentacao-tecnica/documentacao-atual/anexo-i-sefin-adn-dps-nfse-snnfse-v1-02-20261210.xlsx)
+- [Annex II, events](https://www.gov.br/nfse/pt-br/biblioteca/documentacao-tecnica/documentacao-atual/anexo-ii-sefin-adn-pedregevt-evt-snnfse-v1.02-20261208.xlsx), and the [official questions and answers](https://www.gov.br/nfse/pt-br/perguntas-frequentes) 9.2 and 9.4 on cancelling
 - [Annex C, operation codes](https://www.gov.br/nfse/pt-br/biblioteca/documentacao-tecnica/documentacao-atual/anexo-c-indop-ibscbs-snnfse-v1.01.xlsx)
 - [Tax situations and classes](https://dfe-portal.svrs.rs.gov.br/DFE/ClassificacaoTributaria)
 - [Banco Central currency table](https://www4.bcb.gov.br/Download/fechamento/M20261223.csv)

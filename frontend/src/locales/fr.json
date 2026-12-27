@@ -323,6 +323,7 @@
       "not_open": "Seule une facture ouverte peut être réglée.",
       "draft_not_voidable": "Supprimez le brouillon au lieu de l'annuler.",
       "void_with_allocations": "Détachez les paiements avant d'annuler cette facture.",
+      "void_with_fiscal_document": "Cette facture a un document fiscal encore valable. Annulez d'abord le document, puis la facture.",
       "only_drafts_deletable": "Une facture émise ne se supprime jamais — annulez-la.",
       "has_fiscal_documents": "Un document fiscal a été demandé pour cette facture, elle ne peut donc pas être supprimée.",
       "issued_invoice_immutable": "Une facture émise ne peut pas changer. Annulez-la et émettez-en une autre.",
@@ -6168,6 +6169,40 @@
       "which": "Quels documents voir",
       "real": "Réels",
       "test": "De test"
+    },
+    "cancel": {
+      "action": "Annuler le document",
+      "title": "Annuler ce document ?",
+      "intro": "Une fois annulé, il n'est plus valable et c'est irréversible. La facture reste telle quelle.",
+      "reason": "Pourquoi l'annuler ?",
+      "reason_1": "Il contient une erreur",
+      "reason_1_hint": "Après l'annulation, corrigez-le et émettez-en un autre ici même. Le remplacer par un autre en une seule étape n'est pas encore possible.",
+      "reason_2": "Le service n'a pas été fourni",
+      "reason_9": "Un autre motif",
+      "text": "Expliquez en une phrase",
+      "textHint": "Transmis à l'administration et conservé.",
+      "needsReason": "Écrivez entre 15 et 255 caractères, en alphabet latin.",
+      "keep": "Garder le document",
+      "failed": "L'annulation n'a pas pu être demandée. Réessayez.",
+      "sending": "Annulation du document…",
+      "sendingText": "Cela prend en général quelques secondes. Vous pouvez quitter cette page. Jusqu'à la confirmation, le document reste valable.",
+      "waiting": "En attente de confirmation de l'annulation",
+      "waitingText": "Le système de l'administration ne répond pas. Nous continuons d'essayer pendant 24 heures au plus, vous n'avez rien à faire. D'ici là, le document reste valable.",
+      "refused": "Le document n'a pas été annulé et reste valable.",
+      "why": {
+        "deadline": "Le délai pour l'annuler d'ici est dépassé.",
+        "value": "Votre ville ne permet pas d'annuler d'ici un document de ce montant.",
+        "noCustomer": "Votre ville ne permet pas d'annuler d'ici un document sans client identifié.",
+        "taxesPaid": "Les impôts de ce document ont déjà été payés, il ne peut donc pas être annulé d'ici.",
+        "blocked": "Votre ville a bloqué les annulations pour votre entreprise ou pour ce mois.",
+        "underReview": "Une autre demande existe sur ce document, par exemple une qui attend la réponse de la ville.",
+        "certificate": "Le certificat numérique n'a pas été accepté. Vérifiez-le ou remplacez-le dans les réglages, puis annulez à nouveau.",
+        "unavailable": "Le système de l'administration est resté hors service trop longtemps, nous avons donc arrêté d'essayer. Réessayez maintenant.",
+        "missing": "Le motif n'a pas été accepté. Annulez à nouveau et écrivez au moins 15 caractères.",
+        "other": "Le système de l'administration l'a refusé pour le motif ci-dessous. Si ce n'est pas clair, montrez le message à votre comptable."
+      },
+      "askCity": "Demandez l'annulation à votre ville : sur le portail national NFS-e, avec une demande d'analyse fiscale, ou au service des impôts de la ville. Votre comptable peut aussi le faire.",
+      "download": "Télécharger le justificatif d'annulation"
     }
   }
 }
