@@ -16,7 +16,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Skeleton } from '@/components/ui/skeleton'
-import { fiscalDocumentsKey } from '@/hooks/use-fiscal-invoice'
+import { fiscalDocumentsKey, fiscalNeedKey } from '@/hooks/use-fiscal-invoice'
 import { fiscalDocuments } from '@/lib/api'
 import { fieldOfMissing, issueError, type IssueError } from '@/lib/fiscal-issue'
 import { issuerSays } from '@/lib/fiscal-setup'
@@ -31,6 +31,9 @@ import type {
 
 /** What of an invoice's page changes once a document is asked for. */
 const TOUCHED = ['fiscal-setup', 'products', 'payees', 'invoices']
+
+/** What the invoice generates isn't what this page was told any more. */
+const CHANGED: IssueError['code'][] = ['turned_off', 'mixed_invoice', 'not_needed']
 
 /**
  * Check and issue, on one screen.
@@ -73,6 +76,7 @@ export function FiscalIssueDialog({
       ])
       for (const key of TOUCHED) void queryClient.invalidateQueries({ queryKey: [key] })
       void queryClient.invalidateQueries({ queryKey: ['invoice', invoiceId] })
+      void queryClient.invalidateQueries({ queryKey: fiscalNeedKey(invoiceId) })
       void queryClient.invalidateQueries({ queryKey: ['invoice-attachments', invoiceId] })
       asked.current = true
       onOpenChange(false)
@@ -82,6 +86,10 @@ export function FiscalIssueDialog({
       if (found.code === 'missing_data' || found.code === 'environment_changed') {
         await queryClient.invalidateQueries({ queryKey: ['fiscal-preview', invoiceId] })
         void queryClient.invalidateQueries({ queryKey: ['fiscal-setup'] })
+      }
+      if (CHANGED.includes(found.code)) {
+        void queryClient.invalidateQueries({ queryKey: ['fiscal-choices'] })
+        void queryClient.invalidateQueries({ queryKey: fiscalNeedKey(invoiceId) })
       }
       if (found.code === 'missing_data') setRefusals((count) => count + 1)
       else setFailure(found)

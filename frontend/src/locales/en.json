@@ -6072,7 +6072,10 @@
         "already_requested": "This invoice already has a document on its way.",
         "environment_changed": "Someone switched between test and real while this was open. Check it and issue again.",
         "rejected": "This invoice can't be issued as it is now. Close this, check the invoice and try again.",
-        "no_answer": "There was no answer. Close this and look at the invoice: if the document isn't there, issue it again."
+        "no_answer": "There was no answer. Close this and look at the invoice: if the document isn't there, issue it again.",
+        "turned_off": "Fiscal documents are turned off in this workspace. Turn them on in the settings to issue.",
+        "mixed_invoice": "This invoice mixes things that need different documents. Put services and products in separate invoices.",
+        "not_needed": "This invoice is marked as needing no document. Change that on the invoice to issue."
       }
     },
     "document": {
@@ -6183,6 +6186,49 @@
       },
       "askCity": "Ask your city to cancel it: on the national NFS-e portal, with a request for fiscal analysis, or at the city's tax office. Your accountant can do it too.",
       "download": "Download cancellation receipt"
+    },
+    "choices": {
+      "switch": "Issue fiscal documents from your invoices",
+      "offText": "Turn it on only if you need to issue. While it is off, nothing about fiscal documents shows in your invoices.",
+      "onText": "If you turn it off, what was already issued stays on each invoice, and nothing new is issued.",
+      "on": "On",
+      "off": "Off",
+      "configure": "Configure",
+      "mode": {
+        "title": "When to issue",
+        "manual": "Only when I click",
+        "manualHint": "You check each one and issue it from the invoice.",
+        "automatic": "By itself, when I issue the invoice",
+        "automaticHint": "Recurring invoices too. It counts from now on: earlier invoices stay as they are. If something is missing, the invoice still goes out and tells you what to fill in.",
+        "confirmTitle": "Issue for real without checking each one?",
+        "confirmText": "Every new invoice will generate a document with legal value, which goes to the tax authorities and counts towards your taxes. Nobody will check them one by one before that.",
+        "confirm": "Turn on automatic issuing"
+      },
+      "defaults": {
+        "title": "What each thing you sell generates",
+        "text": "Used when the product doesn't say otherwise. You can change it on each product and on each invoice.",
+        "service": "Services",
+        "product": "Products",
+        "none": "No document",
+        "unavailable": "Securo doesn't issue a document for this yet."
+      },
+      "pick": {
+        "workspace": "Workspace default ({{what}})",
+        "items": "According to what is sold",
+        "none": "No document needed"
+      },
+      "need": {
+        "queued": "The document is on its way",
+        "queuedText": "It is being issued by itself. You don't need to wait here.",
+        "blocked": "The document wasn't issued by itself",
+        "blockedMissing": "The invoice is fine. Fill in what is missing and issue the document from here.",
+        "blockedText": "The invoice is fine, but something went wrong with the document. You can issue it from here.",
+        "complete": "Complete and issue",
+        "mixed": "This invoice mixes things that need different documents",
+        "mixedText": "Put services and products in separate invoices, and each one gets its own document. If this one needs none, say so here.",
+        "notNeeded": "This invoice needs no document",
+        "needsOne": "Needs {{document}}"
+      }
     }
   }
 }

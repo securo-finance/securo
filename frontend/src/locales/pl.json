@@ -6256,7 +6256,10 @@
         "already_requested": "Ta faktura ma już dokument w drodze.",
         "environment_changed": "Ktoś przełączył tryb testowy lub prawdziwy, gdy to okno było otwarte. Sprawdź i wystaw ponownie.",
         "rejected": "Do tej faktury nie można teraz wystawić dokumentu. Zamknij to okno, sprawdź fakturę i spróbuj ponownie.",
-        "no_answer": "Nie było odpowiedzi. Zamknij to okno i zajrzyj do faktury: jeśli dokumentu tam nie ma, wystaw go ponownie."
+        "no_answer": "Nie było odpowiedzi. Zamknij to okno i zajrzyj do faktury: jeśli dokumentu tam nie ma, wystaw go ponownie.",
+        "turned_off": "Dokumenty fiskalne są wyłączone w tej przestrzeni. Włącz je w ustawieniach, aby wystawiać.",
+        "mixed_invoice": "Ta faktura łączy rzeczy, które wymagają różnych dokumentów. Umieść usługi i produkty na osobnych fakturach.",
+        "not_needed": "Ta faktura jest oznaczona jako niewymagająca dokumentu. Zmień to na fakturze, aby wystawić."
       }
     },
     "document": {
@@ -6367,6 +6370,49 @@
       },
       "askCity": "Poproś miasto o anulowanie: w krajowym portalu NFS-e, składając wniosek o analizę podatkową, albo w miejskim wydziale podatków. Może to zrobić także Twoja księgowość.",
       "download": "Pobierz potwierdzenie anulowania"
+    },
+    "choices": {
+      "switch": "Wystawiaj dokumenty fiskalne do swoich faktur",
+      "offText": "Włącz tylko wtedy, gdy musisz je wystawiać. Dopóki jest wyłączone, w fakturach nie widać niczego o dokumentach fiskalnych.",
+      "onText": "Po wyłączeniu to, co już wystawiono, zostaje przy każdej fakturze i nic nowego nie jest wystawiane.",
+      "on": "Włączone",
+      "off": "Wyłączone",
+      "configure": "Skonfiguruj",
+      "mode": {
+        "title": "Kiedy wystawiać",
+        "manual": "Tylko gdy kliknę",
+        "manualHint": "Sprawdzasz każdy dokument i wystawiasz go z faktury.",
+        "automatic": "Automatycznie, przy wystawianiu faktury",
+        "automaticHint": "Także przy fakturach cyklicznych. Działa od teraz: wcześniejsze faktury zostają bez zmian. Jeśli czegoś brakuje, faktura i tak zostanie wystawiona i pokaże, co uzupełnić.",
+        "confirmTitle": "Wystawiać naprawdę bez sprawdzania każdego?",
+        "confirmText": "Każda nowa faktura utworzy dokument z mocą prawną, który trafi do organów podatkowych i wliczy się do Twoich podatków. Nikt nie sprawdzi ich wcześniej po kolei.",
+        "confirm": "Włącz automatyczne wystawianie"
+      },
+      "defaults": {
+        "title": "Co powstaje przy każdej sprzedaży",
+        "text": "Obowiązuje, gdy produkt nie mówi inaczej. Możesz to zmienić w każdym produkcie i na każdej fakturze.",
+        "service": "Usługi",
+        "product": "Produkty",
+        "none": "Bez dokumentu",
+        "unavailable": "Securo jeszcze nie wystawia do tego dokumentu."
+      },
+      "pick": {
+        "workspace": "Domyślnie w przestrzeni ({{what}})",
+        "items": "Zależnie od tego, co sprzedano",
+        "none": "Dokument niepotrzebny"
+      },
+      "need": {
+        "queued": "Dokument jest w drodze",
+        "queuedText": "Wystawia się sam. Nie musisz tu czekać.",
+        "blocked": "Dokument nie wystawił się sam",
+        "blockedMissing": "Z fakturą wszystko w porządku. Uzupełnij, czego brakuje, i wystaw dokument tutaj.",
+        "blockedText": "Z fakturą wszystko w porządku, ale coś poszło nie tak z dokumentem. Możesz wystawić go tutaj.",
+        "complete": "Uzupełnij i wystaw",
+        "mixed": "Ta faktura łączy rzeczy, które wymagają różnych dokumentów",
+        "mixedText": "Umieść usługi i produkty na osobnych fakturach, a każda dostanie swój dokument. Jeśli ta go nie potrzebuje, zaznacz to tutaj.",
+        "notNeeded": "Ta faktura nie potrzebuje dokumentu",
+        "needsOne": "Potrzebuje {{document}}"
+      }
     }
   }
 }

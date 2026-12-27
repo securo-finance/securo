@@ -6,11 +6,11 @@ import InvoicesPage from '@/pages/invoices'
 import { renderWithProviders, t } from '@/test/utils'
 
 const api = vi.hoisted(() => ({
-  invoices: { settings: vi.fn(), summary: vi.fn(), facets: vi.fn(), list: vi.fn() },
+  invoices: { issuer: vi.fn(), settings: vi.fn(), summary: vi.fn(), facets: vi.fn(), list: vi.fn() },
   payees: { list: vi.fn() },
   fiscal: { taxIdKinds: vi.fn() },
   info: { get: vi.fn() },
-  fiscalDocuments: { issuers: vi.fn() },
+  fiscalDocuments: { issuers: vi.fn(), choices: vi.fn() },
 }))
 
 vi.mock('@/lib/api', () => api)
@@ -56,7 +56,12 @@ describe('fiscal documents in the invoice list', () => {
     ])
     api.payees.list.mockResolvedValue([])
     api.fiscal.taxIdKinds.mockResolvedValue([])
-    api.fiscalDocuments.issuers.mockResolvedValue([{ key: 'nfse-nacional' }])
+    api.fiscalDocuments.issuers.mockResolvedValue([
+      { key: 'nfse-nacional', document_type: 'nfse', document_name: 'NFS-e', kinds: ['service'] },
+    ])
+    api.fiscalDocuments.choices.mockResolvedValue({
+      enabled: true, service_document: 'nfse', product_document: 'none',
+    })
   })
 
   it('marks each invoice, naming the mark, and leaves the others alone', async () => {
@@ -91,7 +96,7 @@ describe('fiscal documents in the invoice list', () => {
   it('opens the documents once set up, and the settings before that', async () => {
     const { user, unmount } = show()
     await screen.findByRole('button', { name: new RegExp(t('fiscalDocuments.list.withoutOne')) })
-    await user.click(screen.getByTestId('invoice-fiscal-button'))
+    await user.click(await screen.findByTestId('invoice-fiscal-button'))
     expect(screen.getByTestId('where')).toHaveTextContent('/invoices/fiscal-documents')
     unmount()
 
@@ -100,6 +105,26 @@ describe('fiscal documents in the invoice list', () => {
     const button = await screen.findByTestId('invoice-fiscal-button')
     expect(screen.queryByText(t('fiscalDocuments.list.withoutOne'))).not.toBeInTheDocument()
     await user.click(button)
+    expect(screen.getByTestId('where')).toHaveTextContent('/invoices/fiscal-setup')
+  })
+
+  it('says nothing about them while the workspace has them off, but in the settings', async () => {
+    api.invoices.facets.mockResolvedValue({ years: [2026], counts: { all: 3, no_document: null } })
+    api.invoices.list.mockResolvedValue([invoice('a')])
+    api.invoices.issuer.mockResolvedValue({ tax_ids: [] })
+    api.fiscalDocuments.choices.mockResolvedValue({
+      enabled: false, service_document: 'nfse', product_document: 'none',
+    })
+    const { user, queryClient } = show()
+    await screen.findAllByText('Client a')
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0))
+    expect(screen.queryByTestId('invoice-fiscal-button')).not.toBeInTheDocument()
+    expect(document.body).not.toHaveTextContent(t('fiscalDocuments.title'))
+
+    await user.click(screen.getByTestId('invoice-settings-button'))
+    const configure = await screen.findByTestId('invoice-settings-fiscal')
+    expect(screen.getByText(t('fiscalDocuments.choices.off'))).toBeVisible()
+    await user.click(configure)
     expect(screen.getByTestId('where')).toHaveTextContent('/invoices/fiscal-setup')
   })
 })

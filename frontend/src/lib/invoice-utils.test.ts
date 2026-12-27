@@ -29,6 +29,7 @@ function makeInvoice(overrides: Partial<Invoice> = {}): Invoice {
     payee_id: null,
     payee: null,
     document_type: 'invoice',
+    fiscal_document_type: null,
     direction: 'receivable',
     origin: 'local',
     external_source: null,

@@ -8,6 +8,7 @@ import type { FiscalDocument, FiscalDocumentFacets } from '@/types'
 
 const api = vi.hoisted(() => ({
   issuers: vi.fn(),
+  choices: vi.fn(),
   list: vi.fn(),
   facets: vi.fn(),
   downloadArchive: vi.fn(),
@@ -83,6 +84,7 @@ describe('fiscal documents page', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     api.issuers.mockResolvedValue([{ key: 'nfse-nacional' }])
+    api.choices.mockResolvedValue({ enabled: true })
     api.facets.mockResolvedValue(facets())
     api.list.mockResolvedValue({ items: [document()], total: 1 })
     api.downloadArchive.mockResolvedValue({ missing: 0 })
@@ -190,6 +192,13 @@ describe('fiscal documents page', () => {
 
   it('goes back to the invoices where nothing issues documents', async () => {
     api.issuers.mockResolvedValue([])
+    show()
+    await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent(/^\/invoices$/))
+    expect(api.list).not.toHaveBeenCalled()
+  })
+
+  it('goes back to the invoices where the workspace has them off', async () => {
+    api.choices.mockResolvedValue({ enabled: false })
     show()
     await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent(/^\/invoices$/))
     expect(api.list).not.toHaveBeenCalled()

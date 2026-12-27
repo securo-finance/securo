@@ -6072,7 +6072,10 @@
         "already_requested": "Ehhez a számlához már úton van egy bizonylat.",
         "environment_changed": "Valaki teszt és éles között váltott, amíg ez nyitva volt. Ellenőrizze, és állítsa ki újra.",
         "rejected": "Ehhez a számlához így nem állítható ki bizonylat. Zárja be, ellenőrizze a számlát, és próbálja újra.",
-        "no_answer": "Nem érkezett válasz. Zárja be, és nézze meg a számlát: ha a bizonylat nincs ott, állítsa ki újra."
+        "no_answer": "Nem érkezett válasz. Zárja be, és nézze meg a számlát: ha a bizonylat nincs ott, állítsa ki újra.",
+        "turned_off": "Az adóügyi bizonylatok ki vannak kapcsolva ezen a munkaterületen. A kiállításhoz kapcsolja be őket a beállításokban.",
+        "mixed_invoice": "Ezen a számlán olyan tételek keverednek, amelyekhez más-más bizonylat kell. Tegye külön számlára a szolgáltatásokat és a termékeket.",
+        "not_needed": "Ez a számla úgy van megjelölve, hogy nem kell hozzá bizonylat. A kiállításhoz módosítsa ezt a számlán."
       }
     },
     "document": {
@@ -6183,6 +6186,49 @@
       },
       "askCity": "Kérje a visszavonást a várostól: az országos NFS-e portálon adóügyi vizsgálat kérésével, vagy a város adóhivatalában. A könyvelője is megteheti.",
       "download": "Visszavonási igazolás letöltése"
+    },
+    "choices": {
+      "switch": "Adóügyi bizonylatok kiállítása a számláiból",
+      "offText": "Csak akkor kapcsolja be, ha ki kell állítania ilyet. Amíg ki van kapcsolva, a számláiban semmi sem látszik az adóügyi bizonylatokról.",
+      "onText": "Ha kikapcsolja, a már kiállított bizonylatok ott maradnak a számláknál, és új nem készül.",
+      "on": "Bekapcsolva",
+      "off": "Kikapcsolva",
+      "configure": "Beállítás",
+      "mode": {
+        "title": "Mikor legyen kiállítva",
+        "manual": "Csak ha rákattintok",
+        "manualHint": "Mindegyiket ellenőrzi, és a számláról állítja ki.",
+        "automatic": "Automatikusan, a számla kiállításakor",
+        "automaticHint": "Az ismétlődő számlákra is vonatkozik. Mostantól érvényes: a korábbi számlák úgy maradnak, ahogy vannak. Ha hiányzik valami, a számla akkor is elkészül, és megmutatja, mit kell kitölteni.",
+        "confirmTitle": "Élesben állítsa ki, egyenkénti ellenőrzés nélkül?",
+        "confirmText": "Minden új számla jogilag érvényes bizonylatot hoz létre, amely eljut az adóhatósághoz, és beleszámít az adóiba. Előtte senki sem ellenőrzi őket egyenként.",
+        "confirm": "Automatikus kiállítás bekapcsolása"
+      },
+      "defaults": {
+        "title": "Mi készül az egyes eladásokhoz",
+        "text": "Akkor érvényes, ha a terméknél nincs más megadva. Termékenként és számlánként is módosíthatja.",
+        "service": "Szolgáltatások",
+        "product": "Termékek",
+        "none": "Nincs bizonylat",
+        "unavailable": "Ehhez a Securo még nem állít ki bizonylatot."
+      },
+      "pick": {
+        "workspace": "A munkaterület alapértelmezése ({{what}})",
+        "items": "Az eladott tételek szerint",
+        "none": "Nem kell bizonylat"
+      },
+      "need": {
+        "queued": "A bizonylat úton van",
+        "queuedText": "Magától készül. Nem kell itt várnia.",
+        "blocked": "A bizonylat nem készült el magától",
+        "blockedMissing": "A számla rendben van. Töltse ki, ami hiányzik, és állítsa ki innen a bizonylatot.",
+        "blockedText": "A számla rendben van, de a bizonylattal valami nem sikerült. Innen kiállíthatja.",
+        "complete": "Kitöltés és kiállítás",
+        "mixed": "Ezen a számlán olyan tételek keverednek, amelyekhez más-más bizonylat kell",
+        "mixedText": "Tegye külön számlára a szolgáltatásokat és a termékeket, és mindegyik megkapja a saját bizonylatát. Ha ehhez nem kell, itt jelezze.",
+        "notNeeded": "Ehhez a számlához nem kell bizonylat",
+        "needsOne": "Kell hozzá: {{document}}"
+      }
     }
   }
 }

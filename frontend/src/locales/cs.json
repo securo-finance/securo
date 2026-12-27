@@ -6304,7 +6304,10 @@
         "already_requested": "Tato faktura už má doklad na cestě.",
         "environment_changed": "Někdo mezitím přepnul mezi zkušebním a ostrým režimem. Zkontrolujte to a vystavte znovu.",
         "rejected": "K této faktuře teď nelze doklad vystavit. Zavřete okno, zkontrolujte fakturu a zkuste to znovu.",
-        "no_answer": "Nepřišla žádná odpověď. Zavřete okno a podívejte se na fakturu: pokud tam doklad není, vystavte jej znovu."
+        "no_answer": "Nepřišla žádná odpověď. Zavřete okno a podívejte se na fakturu: pokud tam doklad není, vystavte jej znovu.",
+        "turned_off": "Daňové doklady jsou v tomto prostoru vypnuté. Zapněte je v nastavení, abyste je mohli vystavovat.",
+        "mixed_invoice": "Tato faktura míchá věci, které potřebují různé doklady. Dejte služby a produkty na samostatné faktury.",
+        "not_needed": "Tato faktura je označená, že doklad nepotřebuje. Změňte to na faktuře, abyste ho mohli vystavit."
       }
     },
     "document": {
@@ -6415,6 +6418,49 @@
       },
       "askCity": "Požádejte o zrušení město: na národním portálu NFS-e žádostí o daňové posouzení nebo na městském daňovém odboru. Může to udělat i váš účetní.",
       "download": "Stáhnout potvrzení o zrušení"
+    },
+    "choices": {
+      "switch": "Vystavovat daňové doklady z vašich faktur",
+      "offText": "Zapněte to, jen pokud je potřebujete vystavovat. Dokud je to vypnuté, ve fakturách se o daňových dokladech nic nezobrazuje.",
+      "onText": "Když to vypnete, už vystavené doklady zůstanou u faktur a nic nového se nevystaví.",
+      "on": "Zapnuto",
+      "off": "Vypnuto",
+      "configure": "Nastavit",
+      "mode": {
+        "title": "Kdy vystavovat",
+        "manual": "Jen když kliknu",
+        "manualHint": "Každý doklad zkontrolujete a vystavíte z faktury.",
+        "automatic": "Automaticky, při vystavení faktury",
+        "automaticHint": "Platí i pro opakované faktury. Počítá se odteď: dřívější faktury zůstanou, jak jsou. Pokud něco chybí, faktura se přesto vystaví a ukáže, co doplnit.",
+        "confirmTitle": "Vystavovat naostro bez kontroly každého?",
+        "confirmText": "Každá nová faktura vytvoří doklad s právní platností, který jde na daňové úřady a započítá se do vašich daní. Nikdo je předtím nebude jeden po druhém kontrolovat.",
+        "confirm": "Zapnout automatické vystavování"
+      },
+      "defaults": {
+        "title": "Co vznikne z každého prodeje",
+        "text": "Použije se, když produkt neříká něco jiného. Můžete to změnit u každého produktu i na každé faktuře.",
+        "service": "Služby",
+        "product": "Produkty",
+        "none": "Žádný doklad",
+        "unavailable": "Na tohle Securo zatím doklad nevystavuje."
+      },
+      "pick": {
+        "workspace": "Výchozí v prostoru ({{what}})",
+        "items": "Podle toho, co se prodalo",
+        "none": "Doklad není potřeba"
+      },
+      "need": {
+        "queued": "Doklad je na cestě",
+        "queuedText": "Vystavuje se sám. Nemusíte tu čekat.",
+        "blocked": "Doklad se sám nevystavil",
+        "blockedMissing": "Faktura je v pořádku. Doplňte, co chybí, a vystavte doklad odtud.",
+        "blockedText": "Faktura je v pořádku, ale s dokladem se něco nepovedlo. Můžete ho vystavit odtud.",
+        "complete": "Doplnit a vystavit",
+        "mixed": "Tato faktura míchá věci, které potřebují různé doklady",
+        "mixedText": "Dejte služby a produkty na samostatné faktury a každá dostane svůj doklad. Pokud tato žádný nepotřebuje, řekněte to zde.",
+        "notNeeded": "Tato faktura nepotřebuje doklad",
+        "needsOne": "Potřebuje {{document}}"
+      }
     }
   }
 }

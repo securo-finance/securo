@@ -6074,7 +6074,10 @@
         "already_requested": "Voor deze factuur is al een document onderweg.",
         "environment_changed": "Iemand wisselde tussen test en echt terwijl dit open stond. Controleer het en geef opnieuw uit.",
         "rejected": "Voor deze factuur kan zo niets worden uitgegeven. Sluit dit, controleer de factuur en probeer het opnieuw.",
-        "no_answer": "Er kwam geen antwoord. Sluit dit en bekijk de factuur: staat het document er niet, geef het dan opnieuw uit."
+        "no_answer": "Er kwam geen antwoord. Sluit dit en bekijk de factuur: staat het document er niet, geef het dan opnieuw uit.",
+        "turned_off": "Fiscale documenten staan uit in deze werkruimte. Zet ze aan in de instellingen om uit te geven.",
+        "mixed_invoice": "Deze factuur combineert zaken die verschillende documenten nodig hebben. Zet diensten en producten op aparte facturen.",
+        "not_needed": "Deze factuur is gemarkeerd als zonder document. Wijzig dat op de factuur om uit te geven."
       }
     },
     "document": {
@@ -6185,6 +6188,49 @@
       },
       "askCity": "Vraag je gemeente om het te annuleren: op het nationale NFS-e-portaal met een verzoek om fiscale beoordeling, of bij de belastingafdeling van de gemeente. Je accountant kan dat ook doen.",
       "download": "Bewijs van annulering downloaden"
+    },
+    "choices": {
+      "switch": "Fiscale documenten uitgeven vanuit je facturen",
+      "offText": "Zet dit alleen aan als je ze moet uitgeven. Zolang het uit staat, zie je in je facturen niets over fiscale documenten.",
+      "onText": "Als je het uitzet, blijft wat al is uitgegeven bij elke factuur staan en wordt er niets nieuws uitgegeven.",
+      "on": "Aan",
+      "off": "Uit",
+      "configure": "Instellen",
+      "mode": {
+        "title": "Wanneer uitgeven",
+        "manual": "Alleen als ik klik",
+        "manualHint": "Je controleert elk document en geeft het uit vanuit de factuur.",
+        "automatic": "Automatisch, als ik de factuur uitgeef",
+        "automaticHint": "Ook bij terugkerende facturen. Het geldt vanaf nu: eerdere facturen blijven zoals ze zijn. Ontbreekt er iets, dan gaat de factuur toch de deur uit en zie je wat je moet aanvullen.",
+        "confirmTitle": "Echt uitgeven zonder elk document te controleren?",
+        "confirmText": "Elke nieuwe factuur levert een rechtsgeldig document op, dat naar de belastingdienst gaat en meetelt voor je belasting. Niemand controleert ze vooraf één voor één.",
+        "confirm": "Automatisch uitgeven aanzetten"
+      },
+      "defaults": {
+        "title": "Wat elke verkoop oplevert",
+        "text": "Geldt als het product niets anders zegt. Je kunt het per product en per factuur wijzigen.",
+        "service": "Diensten",
+        "product": "Producten",
+        "none": "Geen document",
+        "unavailable": "Securo geeft hier nog geen document voor uit."
+      },
+      "pick": {
+        "workspace": "Standaard van de werkruimte ({{what}})",
+        "items": "Afhankelijk van wat er is verkocht",
+        "none": "Geen document nodig"
+      },
+      "need": {
+        "queued": "Het document is onderweg",
+        "queuedText": "Het wordt vanzelf uitgegeven. Je hoeft hier niet te wachten.",
+        "blocked": "Het document is niet vanzelf uitgegeven",
+        "blockedMissing": "De factuur is in orde. Vul aan wat ontbreekt en geef het document hier uit.",
+        "blockedText": "De factuur is in orde, maar er ging iets mis met het document. Je kunt het hier uitgeven.",
+        "complete": "Aanvullen en uitgeven",
+        "mixed": "Deze factuur combineert zaken die verschillende documenten nodig hebben",
+        "mixedText": "Zet diensten en producten op aparte facturen, dan krijgt elke factuur een eigen document. Heeft deze er geen nodig, geef dat dan hier aan.",
+        "notNeeded": "Deze factuur heeft geen document nodig",
+        "needsOne": "Heeft {{document}} nodig"
+      }
     }
   }
 }

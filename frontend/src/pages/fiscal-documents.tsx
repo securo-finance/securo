@@ -26,7 +26,7 @@ import {
 } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useDateLocale, useDisplayLocale } from '@/hooks/use-display-locale'
-import { useFiscalIssuers } from '@/hooks/use-fiscal-issuers'
+import { useFiscalChoices } from '@/hooks/use-fiscal-choices'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { fiscalDocuments, type FiscalDocumentFilters } from '@/lib/api'
 import { isUnsettled } from '@/lib/fiscal-issue'
@@ -68,7 +68,7 @@ const pollWhileWaiting = (data: InfiniteData<Page> | undefined) =>
 export default function FiscalDocumentsPage() {
   const { t } = useTranslation()
   const navigate = useNavigate()
-  const { available, isLoading: checking, isError: unsure } = useFiscalIssuers()
+  const { enabled: available, isLoading: checking, isError: unsure } = useFiscalChoices()
   const [params, setParams] = useSearchParams()
 
   const set = (changes: Record<string, string | null>) =>

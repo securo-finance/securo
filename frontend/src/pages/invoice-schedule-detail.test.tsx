@@ -113,6 +113,7 @@ function invoice(overrides: Partial<Invoice> = {}): Invoice {
     payee_id: 'alpha',
     payee: { id: 'alpha', name: 'Cliente Alpha' },
     document_type: 'invoice',
+    fiscal_document_type: null,
     direction: 'receivable',
     origin: 'local',
     external_source: null,

@@ -15,7 +15,7 @@ const api = vi.hoisted(() => ({
   payees: { list: vi.fn() },
   fiscal: { taxIdKinds: vi.fn() },
   info: { get: vi.fn() },
-  fiscalDocuments: { issuers: vi.fn() },
+  fiscalDocuments: { issuers: vi.fn(), choices: vi.fn() },
 }))
 
 vi.mock('@/lib/api', () => ({
@@ -405,6 +405,7 @@ describe('fiscal document setup', () => {
   beforeEach(() => {
     api.info.get.mockResolvedValue({ features: { fiscal_documents: true } })
     api.fiscalDocuments.issuers.mockResolvedValue([{ key: 'nfse-nacional' }])
+    api.fiscalDocuments.choices.mockResolvedValue({ enabled: true })
   })
 
   it('is one click away where documents can be issued', async () => {

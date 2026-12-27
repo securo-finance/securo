@@ -189,7 +189,7 @@ export function startsAnother(documents: FiscalDocument[], environment: FiscalEn
 export const mayIssueAgain = (each: FiscalDocument, environment: FiscalEnvironment) =>
   isOver(each) && each.environment === environment
 
-const SOON = 4_000
+export const SOON = 4_000
 const LATER = 20_000
 const A_WHILE = 2 * 60_000
 
@@ -237,6 +237,9 @@ export interface IssueError {
     | 'missing_data'
     | 'already_requested'
     | 'environment_changed'
+    | 'turned_off'
+    | 'mixed_invoice'
+    | 'not_needed'
     /** Refused before anything was sent. */
     | 'rejected'
     /** It may have been issued: only the invoice's documents tell. */
@@ -244,14 +247,23 @@ export interface IssueError {
   message?: string
 }
 
+/** Refusals the server names and the page has words for. */
+const SAID = [
+  'missing_data',
+  'already_requested',
+  'environment_changed',
+  'turned_off',
+  'mixed_invoice',
+  'not_needed',
+] as const
+
 export function issueError(error: unknown): IssueError {
   const answer = isAxiosError(error) ? error.response : undefined
   if (!answer || answer.status >= 500) return { code: 'no_answer' }
   const code = (answer.data?.detail as { code?: string } | undefined)?.code
   if (code === 'invalid_credential') return { code: 'needs_setup', message: fiscalError(error).key }
   if (code === 'not_set_up') return { code: 'needs_setup' }
-  if (code === 'missing_data' || code === 'already_requested' || code === 'environment_changed') {
-    return { code }
-  }
+  const known = SAID.find((each) => each === code)
+  if (known) return { code: known }
   return { code: 'rejected' }
 }

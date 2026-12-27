@@ -4,7 +4,7 @@ import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 
 import FiscalSetupPage from '@/pages/fiscal-setup'
 import { renderWithProviders, t } from '@/test/utils'
-import type { FiscalConfigField, FiscalIssuer, FiscalIssuerSetup } from '@/types'
+import type { FiscalChoices, FiscalConfigField, FiscalIssuer, FiscalIssuerSetup } from '@/types'
 
 const api = vi.hoisted(() => ({
   info: { get: vi.fn() },
@@ -12,6 +12,9 @@ const api = vi.hoisted(() => ({
   invoices: { issuer: vi.fn(), updateIssuer: vi.fn() },
   fiscalDocuments: {
     issuers: vi.fn(),
+    choices: vi.fn(),
+    saveChoices: vi.fn(),
+    saveMode: vi.fn(),
     setup: vi.fn(),
     saveSetup: vi.fn(),
     saveSealed: vi.fn(),
@@ -47,6 +50,8 @@ const NFSE: FiscalIssuer = {
   name: 'NFS-e Nacional',
   jurisdiction: 'BR',
   document_type: 'nfse',
+  document_name: 'NFS-e',
+  kinds: ['service'],
   environments: ['test', 'production'],
   config_fields: [
     field('certificate', 'certificate', { required: true }),
@@ -81,6 +86,7 @@ const sealed = (days = 200) => [
 
 /** The server, as far as this page can tell. */
 let server: FiscalIssuerSetup
+let choices: FiscalChoices
 let taxIds: { kind: string; value: string }[]
 
 const COMPLETE = { municipality: '3550308', tax_regime: 'mei' }
@@ -93,10 +99,12 @@ beforeEach(() => {
     issuer: NFSE.key,
     is_active: false,
     environment: 'test',
+    automatic: false,
     config: {},
     credentials: [],
     missing: [],
   }
+  choices = { enabled: true, service_document: 'nfse', product_document: 'none' }
   taxIds = []
   api.info.get.mockResolvedValue({ features: { fiscal_documents: true } })
   api.fiscal.taxIdKinds.mockResolvedValue({
@@ -117,6 +125,15 @@ beforeEach(() => {
     return profile()
   })
   api.fiscalDocuments.issuers.mockResolvedValue([NFSE])
+  api.fiscalDocuments.choices.mockImplementation(async () => choices)
+  api.fiscalDocuments.saveChoices.mockImplementation(async (payload) => {
+    choices = { ...choices, ...payload }
+    return choices
+  })
+  api.fiscalDocuments.saveMode.mockImplementation(async (_issuer, { automatic }) => {
+    server = { ...server, automatic }
+    return server
+  })
   api.fiscalDocuments.setup.mockImplementation(async () => server)
   api.fiscalDocuments.saveSetup.mockImplementation(async (_issuer, payload) => {
     server = { ...server, ...payload, is_active: true }
@@ -625,6 +642,113 @@ describe('fiscal document setup', () => {
       const { user } = show()
       await user.click(await screen.findByRole('button', { name: t('fiscalDocuments.check.action') }))
       expect(await screen.findByText(t('fiscalDocuments.check.unavailable'))).toBeInTheDocument()
+    })
+  })
+
+  describe('what the workspace wants', () => {
+    const turn = () => screen.findByRole('switch', { name: t('fiscalDocuments.choices.switch') })
+    const mode = (name: string) =>
+      screen.findByRole('radio', { name: t(`fiscalDocuments.choices.mode.${name}`) })
+    const ready = () => {
+      taxIds = [{ kind: 'cnpj', value: '11222333000181' }]
+      server = { ...server, is_active: true, config: { ...COMPLETE }, credentials: sealed() }
+    }
+
+    it('starts with a switch and nothing else, and goes on from there', async () => {
+      choices.enabled = false
+      const { user } = show()
+      const off = await turn()
+      expect(off).not.toBeChecked()
+      expect(screen.queryByText(t('fiscalDocuments.step.company'))).not.toBeInTheDocument()
+      expect(screen.queryByText(t('fiscalDocuments.choices.defaults.title'))).not.toBeInTheDocument()
+      await user.click(off)
+      expect(api.fiscalDocuments.saveChoices.mock.calls[0][0]).toEqual({ enabled: true })
+      expect(await stepButton('company')).toBeInTheDocument()
+      expect(await turn()).toBeChecked()
+    })
+
+    it('asks when to issue only once everything is ready', async () => {
+      const { unmount } = show()
+      await stepButton('company')
+      expect(screen.queryByText(t('fiscalDocuments.choices.mode.title'))).not.toBeInTheDocument()
+      unmount()
+
+      ready()
+      const { user } = show()
+      expect(await mode('manual')).toBeChecked()
+      await user.click(await mode('automatic'))
+      await waitFor(() =>
+        expect(api.fiscalDocuments.saveMode).toHaveBeenCalledWith(NFSE.key, {
+          automatic: true,
+          environment: 'test',
+          confirmed: false,
+        }),
+      )
+      await waitFor(async () => expect(await mode('automatic')).toBeChecked())
+      // Tests have no legal value: nothing to confirm.
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
+
+    it('confirms on its own that nobody checks each real one', async () => {
+      ready()
+      server.environment = 'production'
+      const { user } = show()
+      await user.click(await mode('automatic'))
+      let dialog = await screen.findByRole('dialog')
+      expect(dialog).toHaveTextContent(t('fiscalDocuments.choices.mode.confirmText'))
+      await user.click(within(dialog).getByRole('button', { name: t('common.cancel') }))
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+      expect(api.fiscalDocuments.saveMode).not.toHaveBeenCalled()
+      expect(await mode('manual')).toBeChecked()
+
+      await user.click(await mode('automatic'))
+      dialog = await screen.findByRole('dialog')
+      await user.click(
+        within(dialog).getByRole('button', { name: t('fiscalDocuments.choices.mode.confirm') }),
+      )
+      await waitFor(() =>
+        expect(api.fiscalDocuments.saveMode).toHaveBeenCalledWith(NFSE.key, {
+          automatic: true,
+          environment: 'production',
+          confirmed: true,
+        }),
+      )
+    })
+
+    const pick = (kind: string) =>
+      screen.findByRole('combobox', { name: t(`fiscalDocuments.choices.defaults.${kind}`) })
+
+    it('says what a service generates, and that there is nothing for a product yet', async () => {
+      const { user } = show()
+      expect(await pick('service')).toHaveTextContent('NFS-e')
+      expect(screen.getByText(t('fiscalDocuments.choices.defaults.unavailable'))).toBeInTheDocument()
+      await user.click(await pick('service'))
+      await user.click(
+        await screen.findByRole('option', { name: t('fiscalDocuments.choices.defaults.none') }),
+      )
+      await waitFor(() =>
+        expect(api.fiscalDocuments.saveChoices.mock.calls[0][0]).toEqual({
+          enabled: true,
+          service_document: 'none',
+        }),
+      )
+    })
+
+    it('offers another kind of document as soon as someone issues it', async () => {
+      api.fiscalDocuments.issuers.mockResolvedValue([
+        NFSE,
+        { ...NFSE, key: 'goods', document_type: 'goods', document_name: 'Goods note', kinds: ['product'] },
+      ])
+      const { user } = show()
+      await user.click(await pick('product'))
+      expect(screen.queryByRole('option', { name: 'NFS-e' })).not.toBeInTheDocument()
+      await user.click(await screen.findByRole('option', { name: 'Goods note' }))
+      await waitFor(() =>
+        expect(api.fiscalDocuments.saveChoices.mock.calls[0][0]).toEqual({
+          enabled: true,
+          product_document: 'goods',
+        }),
+      )
     })
   })
 

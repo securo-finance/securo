@@ -67,6 +67,7 @@ import type {
   InvoiceLineInput,
   InvoiceShareLink,
   FiscalCheck,
+  FiscalChoices,
   FiscalConfig,
   FiscalDocument,
   FiscalDocumentFacets,
@@ -75,6 +76,7 @@ import type {
   FiscalIssuePayload,
   FiscalIssuer,
   FiscalIssuerSetup,
+  FiscalNeed,
   FiscalOption,
   FiscalPreview,
   IssuerProfile,
@@ -1235,6 +1237,7 @@ export interface ProductPayload {
   unit?: string | null
   active?: boolean
   fiscal_refs?: Record<string, string> | null
+  fiscal_document_type?: string | null
   prices?: PricePayload[]
 }
 
@@ -3731,6 +3734,38 @@ export interface FiscalDocumentFilters {
 export const fiscalDocuments = {
   issuers: async (): Promise<FiscalIssuer[]> => {
     const { data } = await api.get('/fiscal-documents/issuers')
+    return data
+  },
+  choices: async (): Promise<FiscalChoices> => {
+    const { data } = await api.get('/fiscal-documents/settings')
+    return data
+  },
+  /** What is left out stays as it is. */
+  saveChoices: async (
+    payload: Pick<FiscalChoices, 'enabled'> & Partial<FiscalChoices>,
+  ): Promise<FiscalChoices> => {
+    const { data } = await api.put('/fiscal-documents/settings', payload)
+    return data
+  },
+  /** `environment` is the one the person was shown, and `confirmed` that they
+   *  know real documents will go out with nobody checking them. */
+  saveMode: async (
+    issuer: string,
+    payload: { automatic: boolean; environment: FiscalEnvironment; confirmed: boolean },
+  ): Promise<FiscalIssuerSetup> => {
+    const { data } = await api.put(`/fiscal-documents/issuers/${issuer}/mode`, payload)
+    return data
+  },
+  /** What an invoice generates. */
+  need: async (invoiceId: string): Promise<FiscalNeed> => {
+    const { data } = await api.get(`/fiscal-documents/invoices/${invoiceId}`)
+    return data
+  },
+  /** A document type, "none", or null for as its lines say. */
+  saveNeed: async (invoiceId: string, documentType: string | null): Promise<FiscalNeed> => {
+    const { data } = await api.put(`/fiscal-documents/invoices/${invoiceId}`, {
+      document_type: documentType,
+    })
     return data
   },
   setup: async (issuer: string): Promise<FiscalIssuerSetup> => {

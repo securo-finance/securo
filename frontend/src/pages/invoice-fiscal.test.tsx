@@ -10,6 +10,7 @@ import type {
   FiscalIssuePayload,
   FiscalIssuer,
   FiscalIssuerSetup,
+  FiscalNeed,
   FiscalPreview,
   Invoice,
 } from '@/types'
@@ -28,6 +29,9 @@ const api = vi.hoisted(() => ({
   transactions: { list: vi.fn() },
   fiscalDocuments: {
     issuers: vi.fn(),
+    choices: vi.fn(),
+    need: vi.fn(),
+    saveNeed: vi.fn(),
     setup: vi.fn(),
     options: vi.fn(),
     preview: vi.fn(),
@@ -65,6 +69,8 @@ const NFSE: FiscalIssuer = {
   name: 'NFS-e Nacional',
   jurisdiction: 'BR',
   document_type: 'nfse',
+  document_name: 'NFS-e',
+  kinds: ['service'],
   environments: ['test', 'production'],
   config_fields: [
     field('tax_regime', 'select', ['mei', 'simples', 'normal']),
@@ -163,6 +169,7 @@ const answer = (status: number, detail: unknown) =>
   } as AxiosResponse)
 
 let documents: FiscalDocument[]
+let need: FiscalNeed
 let setup: FiscalIssuerSetup
 let preview: (payload: FiscalIssuePayload) => FiscalPreview
 
@@ -170,11 +177,13 @@ beforeEach(() => {
   vi.clearAllMocks()
   canWrite = true
   documents = []
+  need = { chosen: null, document_type: 'nfse', mixed: false, can_change: true, automatic: null }
   preview = () => PREVIEW
   setup = {
     issuer: NFSE.key,
     is_active: true,
     environment: 'test',
+    automatic: false,
     config: { tax_regime: 'mei' },
     credentials: [],
     missing: [],
@@ -192,6 +201,10 @@ beforeEach(() => {
   api.invoices.settings.mockResolvedValue({ number_prefix: '' })
   api.invoices.attachments.list.mockResolvedValue([])
   api.fiscalDocuments.issuers.mockResolvedValue([NFSE])
+  api.fiscalDocuments.choices.mockResolvedValue({
+    enabled: true, service_document: 'nfse', product_document: 'none',
+  })
+  api.fiscalDocuments.need.mockImplementation(async () => need)
   api.fiscalDocuments.setup.mockImplementation(async () => setup)
   api.fiscalDocuments.options.mockResolvedValue([])
   api.fiscalDocuments.ofInvoice.mockImplementation(async () => documents)
@@ -780,4 +793,113 @@ describe('following the document', () => {
       expect(api.fiscalDocuments.preview).not.toHaveBeenCalled()
     },
   )
+})
+
+describe('what the invoice needs', () => {
+  const says = (key: string) => t(`fiscalDocuments.choices.need.${key}`)
+  const stands = () => screen.findByTestId('fiscal-need')
+
+  it('shows nothing about documents while the workspace has them off', async () => {
+    api.fiscalDocuments.choices.mockResolvedValue({
+      enabled: false, service_document: 'nfse', product_document: 'none',
+    })
+    const { queryClient } = show()
+    await waitFor(() => expect(api.fiscalDocuments.ofInvoice).toHaveBeenCalled())
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0))
+    expect(screen.queryByTestId('invoice-fiscal-issue')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('fiscal-need')).not.toBeInTheDocument()
+    expect(api.fiscalDocuments.need).not.toHaveBeenCalled()
+  })
+
+  it('keeps what was issued before it was turned off, to download and cancel', async () => {
+    api.fiscalDocuments.choices.mockResolvedValue({
+      enabled: false, service_document: 'nfse', product_document: 'none',
+    })
+    documents = [made({ environment: 'production' })]
+    show()
+    const card = await screen.findByTestId('fiscal-document-card')
+    expect(await within(card).findByRole('button', { name: t('invoices.action.downloadPdf') })).toBeInTheDocument()
+    expect(within(card).getByRole('button', { name: t('fiscalDocuments.cancel.action') })).toBeInTheDocument()
+    expect(within(card).queryByRole('button', { name: t('fiscalDocuments.document.issueAnother') })).not.toBeInTheDocument()
+  })
+
+  it('shows one on its way by itself, without a button to issue it twice', async () => {
+    need.automatic = { status: 'queued', environment: 'test', code: null, missing: [] }
+    show()
+    expect(await stands()).toHaveTextContent(says('queued'))
+    expect(screen.queryByTestId('invoice-fiscal-issue')).not.toBeInTheDocument()
+  })
+
+  it('shows the document as soon as it left by itself', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      need.automatic = { status: 'queued', environment: 'test', code: null, missing: [] }
+      show()
+      expect(await stands()).toHaveTextContent(says('queued'))
+      need = { ...need, automatic: null }
+      documents = [made()]
+      await act(() => vi.advanceTimersByTimeAsync(5_000))
+      expect(await screen.findByText(t('fiscalDocuments.document.issued', { number: '12' }))).toBeInTheDocument()
+      expect(screen.queryByTestId('fiscal-need')).not.toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('says what stopped it and where to put it right', async () => {
+    need.automatic = {
+      status: 'blocked',
+      environment: 'test',
+      code: 'missing_data',
+      missing: [
+        { field: 'counterparty.details.postal_code', message: 'fiscalDocuments.nfse.missing.postalCode' },
+      ],
+    }
+    const { user } = show()
+    const card = await stands()
+    expect(card).toHaveTextContent(says('blocked'))
+    expect(card).toHaveTextContent(t('fiscalDocuments.nfse.missing.postalCode'))
+    await user.click(within(card).getByRole('button', { name: says('complete') }))
+    expect(await submit()).toBeInTheDocument()
+  })
+
+  it('never offers to issue one with different documents in it', async () => {
+    need = { ...need, document_type: null, mixed: true }
+    api.fiscalDocuments.saveNeed.mockImplementation(async () => {
+      need = { ...need, chosen: 'none', mixed: false }
+      return need
+    })
+    const { user } = show()
+    const card = await stands()
+    expect(card).toHaveTextContent(says('mixedText'))
+    expect(screen.queryByTestId('invoice-fiscal-issue')).not.toBeInTheDocument()
+    await user.click(within(card).getByRole('button', { name: t('fiscalDocuments.choices.pick.none') }))
+    expect(await screen.findByText(says('notNeeded'))).toBeInTheDocument()
+    expect(api.fiscalDocuments.saveNeed).toHaveBeenCalledWith('inv-1', 'none')
+  })
+
+  it('is said not to need one from the menu, and to need one after all', async () => {
+    api.fiscalDocuments.saveNeed.mockImplementation(async (_id, chosen) => {
+      need = { ...need, chosen, document_type: chosen === 'none' ? null : chosen }
+      return need
+    })
+    const { user } = show()
+    await action()
+    await user.click(screen.getByTestId('invoice-more-actions'))
+    await user.click(await screen.findByTestId('invoice-fiscal-not-needed'))
+    expect(await screen.findByText(says('notNeeded'))).toBeInTheDocument()
+    expect(screen.queryByTestId('invoice-fiscal-issue')).not.toBeInTheDocument()
+    await user.click(
+      screen.getByRole('button', { name: t('fiscalDocuments.choices.need.needsOne', { document: 'NFS-e' }) }),
+    )
+    expect(await action()).toBeInTheDocument()
+    expect(api.fiscalDocuments.saveNeed).toHaveBeenLastCalledWith('inv-1', 'nfse')
+  })
+
+  it('leaves a viewer looking', async () => {
+    canWrite = false
+    need = { ...need, document_type: null, mixed: true }
+    show()
+    expect(within(await stands()).queryByRole('button')).not.toBeInTheDocument()
+  })
 })

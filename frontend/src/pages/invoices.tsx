@@ -49,6 +49,7 @@ import { displayDue, installmentsPayload, installmentsTotal } from '@/lib/instal
 import { localToday } from '@/lib/invoice-schedule-utils'
 import { InvoiceLogoField } from '@/components/invoice-logo-field'
 import { CurrencySelect } from '@/components/currency-select'
+import { FiscalDocumentSelect } from '@/components/fiscal-document-select'
 import { cn } from '@/lib/utils'
 import { formatAmountInput, formatCurrency, readTypedAmount, toCents } from '@/lib/format'
 import {
@@ -58,7 +59,7 @@ import {
   useDateLocale,
 } from '@/hooks/use-display-locale'
 import type { AmountNotation } from '@/hooks/use-amount-reader'
-import { useFiscalIssuers } from '@/hooks/use-fiscal-issuers'
+import { useFiscalChoices } from '@/hooks/use-fiscal-choices'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { useAuth } from '@/contexts/auth-context'
@@ -127,7 +128,7 @@ export default function InvoicesPage() {
   const [picked, setFilter] = useState<Filter>('all')
   const [createOpen, setCreateOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
-  const { available: issuesFiscalDocuments } = useFiscalIssuers()
+  const { enabled: issuesFiscalDocuments } = useFiscalChoices()
 
   const { data: settings } = useQuery({
     queryKey: ['invoice-settings'],
@@ -701,6 +702,8 @@ function CreateInvoiceDialogForm({
   const [dueDate, setDueDate] = useState('')
   const [notes, setNotes] = useState('')
   const [custom, setCustom] = useState<Record<string, string>>({})
+  const [documentType, setDocumentType] = useState<string | null>(null)
+  const { enabled: issuesFiscalDocuments } = useFiscalChoices()
   const [lines, setLines] = useState<InvoiceLineInput[]>([])
   // Null is the ordinary invoice: one due date. A list is a schedule.
   const [installments, setInstallments] = useState<InstallmentInput[] | null>(null)
@@ -800,6 +803,9 @@ function CreateInvoiceDialogForm({
         currency: currencyCode,
         notes: notes || null,
         ...(Object.keys(custom).length ? { custom_fields: custom } : {}),
+        ...(issuesFiscalDocuments && direction === 'receivable' && documentType
+          ? { fiscal_document_type: documentType }
+          : {}),
       }),
     onSuccess: (invoice) => {
       toast.success(
@@ -819,6 +825,7 @@ function CreateInvoiceDialogForm({
       setNotes('')
       setCurrencyCode(user?.preferences?.currency_display ?? 'USD')
       setCustom({})
+      setDocumentType(null)
       setLines([])
       setLinesFormat(null)
       setInstallments(null)
@@ -964,6 +971,14 @@ function CreateInvoiceDialogForm({
             firstDueDate={dueDate || localToday()}
             notation={installmentNotation}
           />
+
+          {direction === 'receivable' && (
+            <FiscalDocumentSelect
+              id="invoice-fiscal-document"
+              value={documentType}
+              onChange={setDocumentType}
+            />
+          )}
 
           <div className="space-y-1.5">
             <Label htmlFor="invoice-notes">{t('invoices.field.notes')}</Label>
@@ -1176,6 +1191,8 @@ function InvoiceSettingsDialog({
 
           </div>
 
+          <FiscalSettingsRow />
+
           <div className="sm:col-span-2">
           <LabelSection
             template={(value('template') as InvoiceTemplate | null) ?? null}
@@ -1199,6 +1216,33 @@ function InvoiceSettingsDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  )
+}
+
+/** Where fiscal documents are turned on, for a workspace that can issue them. */
+function FiscalSettingsRow() {
+  const { t } = useTranslation()
+  const navigate = useNavigate()
+  const { available, choices } = useFiscalChoices()
+  if (!available || !choices) return null
+  return (
+    <div className="flex items-center justify-between gap-3 rounded-lg border border-border px-4 py-3 sm:col-span-2">
+      <div className="min-w-0">
+        <p className="text-sm font-medium">{t('fiscalDocuments.title')}</p>
+        <p className="text-xs text-muted-foreground">
+          {t(`fiscalDocuments.choices.${choices.enabled ? 'on' : 'off'}`)}
+        </p>
+      </div>
+      <Button
+        variant="outline"
+        size="sm"
+        className="max-sm:h-11"
+        onClick={() => navigate('/invoices/fiscal-setup')}
+        data-testid="invoice-settings-fiscal"
+      >
+        {t('fiscalDocuments.choices.configure')}
+      </Button>
+    </div>
   )
 }
 

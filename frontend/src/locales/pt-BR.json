@@ -6101,7 +6101,10 @@
         "already_requested": "Esta cobrança já tem uma nota a caminho.",
         "environment_changed": "Alguém trocou entre teste e de verdade enquanto esta tela estava aberta. Confira e emita de novo.",
         "rejected": "Esta cobrança não pode ser emitida do jeito que está. Feche, confira a cobrança e tente de novo.",
-        "no_answer": "Não houve resposta. Feche e olhe a cobrança: se a nota não estiver lá, emita de novo."
+        "no_answer": "Não houve resposta. Feche e olhe a cobrança: se a nota não estiver lá, emita de novo.",
+        "turned_off": "A nota fiscal está desligada neste espaço. Ligue na configuração para emitir.",
+        "mixed_invoice": "Esta cobrança mistura coisas que pedem notas diferentes. Coloque serviços e produtos em cobranças separadas.",
+        "not_needed": "Esta cobrança está marcada como sem necessidade de nota. Mude isso na cobrança para emitir."
       }
     },
     "document": {
@@ -6212,6 +6215,49 @@
       },
       "askCity": "Peça o cancelamento à prefeitura: no portal nacional da NFS-e, pela solicitação de análise fiscal, ou no setor de tributos da cidade. Seu contador também pode fazer isso.",
       "download": "Baixar comprovante do cancelamento"
+    },
+    "choices": {
+      "switch": "Emitir nota fiscal das suas cobranças",
+      "offText": "Ligue só se você precisa emitir. Enquanto está desligado, nada de nota fiscal aparece nas suas cobranças.",
+      "onText": "Se desligar, o que já foi emitido continua em cada cobrança e nada novo é emitido.",
+      "on": "Ligado",
+      "off": "Desligado",
+      "configure": "Configurar",
+      "mode": {
+        "title": "Quando emitir",
+        "manual": "Só quando eu clicar",
+        "manualHint": "Você confere cada nota e emite pela cobrança.",
+        "automatic": "Automaticamente, ao emitir a cobrança",
+        "automaticHint": "Vale também para as recorrentes. Conta a partir de agora: as cobranças anteriores ficam como estão. Se faltar algum dado, a cobrança sai mesmo assim e mostra o que completar.",
+        "confirmTitle": "Emitir de verdade sem conferir cada uma?",
+        "confirmText": "Cada cobrança nova vai gerar uma nota com valor legal, que vai para a Receita e a prefeitura e conta nos seus impostos. Ninguém vai conferir uma por uma antes disso.",
+        "confirm": "Ligar a emissão automática"
+      },
+      "defaults": {
+        "title": "O que cada venda gera",
+        "text": "Vale quando o produto não diz outra coisa. Dá para mudar em cada produto e em cada cobrança.",
+        "service": "Serviços",
+        "product": "Produtos",
+        "none": "Não gera nota",
+        "unavailable": "O Securo ainda não emite nota para isso."
+      },
+      "pick": {
+        "workspace": "Padrão do espaço ({{what}})",
+        "items": "Conforme o que foi vendido",
+        "none": "Não precisa de nota"
+      },
+      "need": {
+        "queued": "A nota está a caminho",
+        "queuedText": "Ela está sendo emitida sozinha. Você não precisa esperar aqui.",
+        "blocked": "A nota não saiu sozinha",
+        "blockedMissing": "A cobrança está certa. Preencha o que falta e emita a nota por aqui.",
+        "blockedText": "A cobrança está certa, mas algo deu errado com a nota. Você pode emitir por aqui.",
+        "complete": "Completar e emitir",
+        "mixed": "Esta cobrança mistura coisas que pedem notas diferentes",
+        "mixedText": "Coloque serviços e produtos em cobranças separadas, e cada uma terá a sua nota. Se esta não precisa de nota, diga aqui.",
+        "notNeeded": "Esta cobrança não precisa de nota",
+        "needsOne": "Precisa de {{document}}"
+      }
     }
   }
 }

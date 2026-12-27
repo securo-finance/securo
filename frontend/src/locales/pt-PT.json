@@ -6100,7 +6100,10 @@
         "already_requested": "Esta fatura já tem um documento a caminho.",
         "environment_changed": "Alguém mudou entre teste e real enquanto isto estava aberto. Verifique e emita de novo.",
         "rejected": "Esta fatura não pode ser emitida como está. Feche, verifique a fatura e tente de novo.",
-        "no_answer": "Não houve resposta. Feche e veja a fatura: se o documento não estiver lá, emita de novo."
+        "no_answer": "Não houve resposta. Feche e veja a fatura: se o documento não estiver lá, emita de novo.",
+        "turned_off": "Os documentos fiscais estão desligados neste espaço. Ligue-os na configuração para emitir.",
+        "mixed_invoice": "Esta fatura mistura coisas que pedem documentos diferentes. Coloque serviços e produtos em faturas separadas.",
+        "not_needed": "Esta fatura está marcada como sem necessidade de documento. Mude isso na fatura para emitir."
       }
     },
     "document": {
@@ -6211,6 +6214,49 @@
       },
       "askCity": "Peça o cancelamento ao município: no portal nacional da NFS-e, com um pedido de análise fiscal, ou nos serviços de impostos municipais. O seu contabilista também o pode fazer.",
       "download": "Transferir comprovativo do cancelamento"
+    },
+    "choices": {
+      "switch": "Emitir documentos fiscais das suas faturas",
+      "offText": "Ligue só se precisar de emitir. Enquanto estiver desligado, nada sobre documentos fiscais aparece nas suas faturas.",
+      "onText": "Se desligar, o que já foi emitido continua em cada fatura e nada de novo é emitido.",
+      "on": "Ligado",
+      "off": "Desligado",
+      "configure": "Configurar",
+      "mode": {
+        "title": "Quando emitir",
+        "manual": "Só quando eu clicar",
+        "manualHint": "Confere cada um e emite a partir da fatura.",
+        "automatic": "Automaticamente, ao emitir a fatura",
+        "automaticHint": "Vale também para as recorrentes. Conta a partir de agora: as faturas anteriores ficam como estão. Se faltar algum dado, a fatura sai na mesma e mostra o que completar.",
+        "confirmTitle": "Emitir a sério sem conferir cada um?",
+        "confirmText": "Cada nova fatura vai gerar um documento com valor legal, que segue para as autoridades fiscais e conta para os seus impostos. Ninguém os vai conferir um a um antes disso.",
+        "confirm": "Ligar a emissão automática"
+      },
+      "defaults": {
+        "title": "O que cada venda gera",
+        "text": "Aplica-se quando o produto não diz outra coisa. Pode mudar em cada produto e em cada fatura.",
+        "service": "Serviços",
+        "product": "Produtos",
+        "none": "Nenhum documento",
+        "unavailable": "O Securo ainda não emite um documento para isto."
+      },
+      "pick": {
+        "workspace": "Predefinição do espaço ({{what}})",
+        "items": "Conforme o que foi vendido",
+        "none": "Não precisa de documento"
+      },
+      "need": {
+        "queued": "O documento está a caminho",
+        "queuedText": "Está a ser emitido sozinho. Não precisa de esperar aqui.",
+        "blocked": "O documento não saiu sozinho",
+        "blockedMissing": "A fatura está certa. Preencha o que falta e emita o documento aqui.",
+        "blockedText": "A fatura está certa, mas algo correu mal com o documento. Pode emiti-lo aqui.",
+        "complete": "Completar e emitir",
+        "mixed": "Esta fatura mistura coisas que pedem documentos diferentes",
+        "mixedText": "Coloque serviços e produtos em faturas separadas, e cada uma terá o seu documento. Se esta não precisa de nenhum, indique-o aqui.",
+        "notNeeded": "Esta fatura não precisa de documento",
+        "needsOne": "Precisa de {{document}}"
+      }
     }
   }
 }

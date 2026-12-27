@@ -2678,6 +2678,8 @@ export interface InvoiceLine {
   product_id: string | null
   price_id: string | null
   fiscal_refs: Record<string, string> | null
+  /** The fiscal document it generates, "none", or null for as the product says. */
+  fiscal_document_type: string | null
   description: string
   quantity: string
   unit: string | null
@@ -2702,6 +2704,7 @@ export interface InvoiceLineInput {
   /** Fiscal references for the line. Filled from the product by the
    *  server when omitted. */
   fiscal_refs?: Record<string, string> | null
+  fiscal_document_type?: string | null
 }
 
 // ---------------------------------------------------------------------------
@@ -2750,6 +2753,8 @@ export interface Product {
   /** Fiscal references keyed as the jurisdiction suggests (`ncm`,
    *  `service_code`, `hs_code`...); any key is accepted. */
   fiscal_refs: Record<string, string> | null
+  /** The fiscal document it generates, "none", or null for the workspace's default. */
+  fiscal_document_type: string | null
   prices: ProductPrice[]
   created_at: string
   /** Derived by the server: how many invoices name this product. */
@@ -2867,6 +2872,8 @@ export interface Invoice {
   /** The next date money is late after; null once nothing is owed. */
   next_due_date: string | null
   notes: string | null
+  /** The fiscal document of the whole invoice, "none", or null for as its lines say. */
+  fiscal_document_type: string | null
   internal_notes: string | null
   custom_fields: Record<string, string> | null
   /** Frozen at issuance: issuer, counterparty and labels as they were.
@@ -3142,6 +3149,10 @@ export interface FiscalIssuer {
   name: string
   jurisdiction: string
   document_type: string
+  /** What people call that document. */
+  document_name: string
+  /** What it documents the sale of. */
+  kinds: ProductKind[]
   environments: FiscalEnvironment[]
   config_fields: FiscalConfigField[]
   can_cancel: boolean
@@ -3164,11 +3175,39 @@ export interface FiscalCredential {
 export interface FiscalIssuerSetup {
   issuer: string
   is_active: boolean
+  /** Each invoice asks for its document as it is issued. */
+  automatic: boolean
   environment: FiscalEnvironment
   config: FiscalConfig
   credentials: FiscalCredential[]
   /** Required fields with nothing saved. */
   missing: string[]
+}
+
+/** Whether this workspace issues fiscal documents, and what each sale generates
+ *  when the product doesn't say: a document type, or "none". */
+export interface FiscalChoices {
+  enabled: boolean
+  service_document: string
+  product_document: string
+}
+
+/** What an invoice generates. */
+export interface FiscalNeed {
+  /** Said for the whole invoice. Null is as its lines say. */
+  chosen: string | null
+  /** Null for nothing, or when it is mixed. */
+  document_type: string | null
+  /** Its lines go in different documents, so none is issued for the total. */
+  mixed: boolean
+  can_change: boolean
+  /** Being issued by itself, or what stopped it. */
+  automatic: {
+    status: 'queued' | 'blocked'
+    environment: FiscalEnvironment
+    code: string | null
+    missing: FiscalProblem[]
+  } | null
 }
 
 export interface FiscalOption {

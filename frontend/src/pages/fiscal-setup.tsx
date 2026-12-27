@@ -7,6 +7,7 @@ import { toast } from 'sonner'
 
 import { DeleteConfirmationDialog } from '@/components/delete-confirmation-dialog'
 import { CertificateCard, SealedFields, type SealedDraft } from '@/components/fiscal-certificate'
+import { FiscalDefaultsCard, FiscalModeCard, FiscalSwitchCard } from '@/components/fiscal-choices'
 import { FiscalEnvironmentCard } from '@/components/fiscal-environment'
 import { FieldShell, FiscalField } from '@/components/fiscal-field'
 import { More } from '@/components/fiscal-parts'
@@ -21,7 +22,7 @@ import { useWorkspace } from '@/contexts/workspace-context'
 import { useAmountNotation } from '@/hooks/use-amount-reader'
 import { useDateLocale } from '@/hooks/use-display-locale'
 import { useFiscalCheck } from '@/hooks/use-fiscal-check'
-import { useFiscalIssuers } from '@/hooks/use-fiscal-issuers'
+import { useFiscalChoices } from '@/hooks/use-fiscal-choices'
 import { fiscalOptionKey, useFiscalOptionLabel } from '@/hooks/use-fiscal-option-label'
 import { fiscal as fiscalApi, fiscalDocuments, invoices as invoicesApi } from '@/lib/api'
 import {
@@ -67,7 +68,9 @@ export default function FiscalSetupPage() {
   const from = (useLocation().state as { invoice?: string } | null)?.invoice
   const goBack = () =>
     from ? navigate(`/invoices/${from}`, { state: { issue: true } }) : navigate('/invoices')
-  const { issuers, available, isLoading, isError, refetch } = useFiscalIssuers()
+  const { issuers, available, choices, enabled, isLoading, isError, refetch, keep } =
+    useFiscalChoices()
+  const { canWrite } = useWorkspace()
   const [picked, setPicked] = useState<string | null>(null)
 
   const setups = useQueries({
@@ -125,9 +128,10 @@ export default function FiscalSetupPage() {
               {t('common.retry')}
             </Button>
           </SectionCard>
-        ) : issuer && setup && profile.data && kinds.data ? (
+        ) : choices && issuer && setup && profile.data && kinds.data ? (
           <>
-            {issuers.length > 1 && (
+            <FiscalSwitchCard choices={choices} canWrite={canWrite} onSaved={keep} />
+            {enabled && issuers.length > 1 && (
               <div className="space-y-1.5">
                 <Label htmlFor="fiscal-issuer">{t('fiscalDocuments.setup.issuer')}</Label>
                 <Select value={issuer.key} onValueChange={setPicked}>
@@ -144,14 +148,23 @@ export default function FiscalSetupPage() {
                 </Select>
               </div>
             )}
-            <Steps
-              key={issuer.key}
-              issuer={issuer}
-              setup={setup}
-              profile={profile.data}
-              kinds={kinds.data.kinds}
-              onContinue={from ? goBack : undefined}
-            />
+            {enabled && (
+              <Steps
+                key={issuer.key}
+                issuer={issuer}
+                setup={setup}
+                profile={profile.data}
+                kinds={kinds.data.kinds}
+                onContinue={from ? goBack : undefined}
+              >
+                <FiscalDefaultsCard
+                  issuers={issuers}
+                  choices={choices}
+                  canWrite={canWrite}
+                  onSaved={keep}
+                />
+              </Steps>
+            )}
           </>
         ) : (
           <div className="space-y-4" aria-busy="true">
@@ -171,6 +184,7 @@ function Steps({
   profile,
   kinds,
   onContinue,
+  children,
 }: {
   issuer: FiscalIssuer
   setup: FiscalIssuerSetup
@@ -178,6 +192,8 @@ function Steps({
   kinds: TaxIdKindOption[]
   /** Back to the invoice that was waiting for this. */
   onContinue?: () => void
+  /** What isn't about one issuer, after what is. */
+  children?: React.ReactNode
 }) {
   const { t } = useTranslation()
   const { canWrite } = useWorkspace()
@@ -693,6 +709,11 @@ function Steps({
           onOpenStep={goTo}
         />
       )}
+
+      {ready && setup.is_active && (
+        <FiscalModeCard issuer={issuer} setup={setup} canWrite={canWrite} onSaved={keep} />
+      )}
+      {children}
 
       {onContinue && ready && setup.is_active && (
         <Button className="max-sm:h-11 max-sm:w-full" onClick={onContinue}>

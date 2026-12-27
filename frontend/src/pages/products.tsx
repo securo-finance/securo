@@ -26,14 +26,17 @@ import {
 } from '@/components/ui/select'
 import { PageHeader } from '@/components/page-header'
 import { IconAction, SectionCard, Segmented, TH } from '@/components/invoice-ui'
+import { FiscalDocumentSelect } from '@/components/fiscal-document-select'
 import { CurrencySelect } from '@/components/currency-select'
 import { cn } from '@/lib/utils'
 import { formatAmountInput, formatCurrency, localeGroupSizes, localeSeparators } from '@/lib/format'
 import { useDisplayLocale, useDisplayLocaleFailed, useDisplayLocaleSettled } from '@/hooks/use-display-locale'
+import { useFiscalChoices } from '@/hooks/use-fiscal-choices'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { useAuth } from '@/contexts/auth-context'
 import { useWorkspace } from '@/contexts/workspace-context'
 import { fiscal as fiscalApi, invoices as invoicesApi, products as productsApi, type PricePayload } from '@/lib/api'
+import { documentTypes, NO_DOCUMENT } from '@/lib/fiscal-choices'
 import { invoiceErrorKey } from '@/lib/invoice-utils'
 import { FREQUENCIES } from '@/lib/invoice-schedule-utils'
 import { productActions } from '@/lib/product-utils'
@@ -424,6 +427,7 @@ function ProductDialogForm({ open, onOpenChange, product, onSaved }: ProductDial
     queryFn: invoicesApi.settings,
     enabled: open,
   })
+  const fiscal = useFiscalChoices()
   const showTax = (settings?.tax_fields ?? 'hidden') !== 'hidden'
   const defaultCurrency = user?.preferences?.currency_display ?? 'USD'
   // What this workspace's jurisdiction asks for on a catalog item. A
@@ -443,6 +447,7 @@ function ProductDialogForm({ open, onOpenChange, product, onSaved }: ProductDial
   const [refs, setRefs] = useState<{ key: string; value: string }[]>(() =>
     Object.entries(product?.fiscal_refs ?? {}).map(([key, value]) => ({ key, value })),
   )
+  const [documentType, setDocumentType] = useState(product?.fiscal_document_type ?? null)
   const [customKey, setCustomKey] = useState('')
   const [prices, setPrices] = useState<PriceRow[]>(
     product
@@ -459,6 +464,15 @@ function ProductDialogForm({ open, onOpenChange, product, onSaved }: ProductDial
         }))
       : [blankPrice(defaultCurrency)],
   )
+
+  const changeKind = (next: ProductKind) => {
+    setKind(next)
+    // A document for services says nothing about a product, and the other way round.
+    const kept =
+      documentType === NO_DOCUMENT ||
+      documentTypes(fiscal.issuers, next).some((each) => each.type === documentType)
+    if (!kept) setDocumentType(null)
+  }
 
   const updatePrice = (index: number, patch: Partial<PriceRow>) =>
     setPrices(prices.map((row, i) => (i === index ? { ...row, ...patch } : row)))
@@ -480,6 +494,7 @@ function ProductDialogForm({ open, onOpenChange, product, onSaved }: ProductDial
         unit: unit || null,
         description: description || null,
         fiscal_refs: Object.keys(fiscal_refs).length ? fiscal_refs : null,
+        ...(fiscal.enabled ? { fiscal_document_type: documentType } : {}),
       }
       if (!product) {
         return productsApi.create({ ...base, prices: filled.map((row) => toPayload(row, locale, guessed)) })
@@ -541,7 +556,7 @@ function ProductDialogForm({ open, onOpenChange, product, onSaved }: ProductDial
             </div>
             <div className="space-y-1.5">
               <Label>{t('invoices.products.field.kind')}</Label>
-              <Select value={kind} onValueChange={(v) => setKind(v as ProductKind)}>
+              <Select value={kind} onValueChange={(v) => changeKind(v as ProductKind)}>
                 <SelectTrigger data-testid="product-kind-select"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {(['service', 'product'] as const).map((value) => (
@@ -559,6 +574,13 @@ function ProductDialogForm({ open, onOpenChange, product, onSaved }: ProductDial
             <Label htmlFor="product-description">{t('invoices.products.field.description')}</Label>
             <Input id="product-description" data-testid="product-description-input" value={description} onChange={(e) => setDescription(e.target.value)} />
           </div>
+
+          <FiscalDocumentSelect
+            id="product-fiscal-document"
+            kind={kind}
+            value={documentType}
+            onChange={setDocumentType}
+          />
 
           {/* Fiscal references. The keys the jurisdiction suggests for
               this kind are offered as fields; anything else is added by

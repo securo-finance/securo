@@ -3,7 +3,8 @@ import { useTranslation } from 'react-i18next'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  ArrowLeft, Ban, Check, CheckCircle2, CircleSlash, Copy, Download, FileText, Link2,
+  ArrowLeft, Ban, Check, CheckCircle2, CircleSlash, Copy, Download, FileText, FileX2,
+  Link2,
   MinusCircle, MoreHorizontal, Pencil, Repeat, RotateCcw, Send, Share2, Stamp, Trash2, Unlink,
 } from 'lucide-react'
 import { toast } from 'sonner'
@@ -36,7 +37,9 @@ import {
 import { PageHeader } from '@/components/page-header'
 import { FiscalCancelDialog } from '@/components/fiscal-cancel-dialog'
 import { FiscalDocumentCard } from '@/components/fiscal-document-card'
+import { FiscalDocumentSelect } from '@/components/fiscal-document-select'
 import { FiscalIssueDialog } from '@/components/fiscal-issue-dialog'
+import { FiscalNeedCard } from '@/components/fiscal-need-card'
 import { InvoiceSuggestions } from '@/components/invoice-suggestions'
 import {
   IconAction,
@@ -65,16 +68,19 @@ import type {
 import { cn } from '@/lib/utils'
 import { formatAmountInput, formatCurrency, toCents } from '@/lib/format'
 import { useDisplayLocale, useDateLocale } from '@/hooks/use-display-locale'
-import { useFiscalInvoice } from '@/hooks/use-fiscal-invoice'
+import { useFiscalChoices } from '@/hooks/use-fiscal-choices'
+import { fiscalNeedKey, useFiscalInvoice } from '@/hooks/use-fiscal-invoice'
 import { useAmountNotation } from '@/hooks/use-amount-reader'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { useAuth } from '@/contexts/auth-context'
 import { useWorkspace } from '@/contexts/workspace-context'
 import {
+  fiscalDocuments,
   invoices as invoicesApi,
   payees as payeesApi,
   transactions as transactionsApi,
 } from '@/lib/api'
+import { documentTypes, NO_DOCUMENT } from '@/lib/fiscal-choices'
 import { standsInTheWay, startsAnother } from '@/lib/fiscal-issue'
 import {
   allocationOrigin,
@@ -154,6 +160,7 @@ export default function InvoiceDetailPage() {
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: ['invoice', id] })
     void queryClient.invalidateQueries({ queryKey: ['invoice-document', id] })
+    void queryClient.invalidateQueries({ queryKey: fiscalNeedKey(id) })
     void queryClient.invalidateQueries({ queryKey: ['invoices'] })
     void queryClient.invalidateQueries({ queryKey: ['invoice-summary'] })
     void queryClient.invalidateQueries({ queryKey: ['invoice-facets'] })
@@ -279,6 +286,20 @@ export default function InvoiceDetailPage() {
     onError,
   })
 
+  const needMutation = useMutation({
+    mutationFn: (documentType: string) => fiscalDocuments.saveNeed(id, documentType),
+    onSuccess: (saved) => {
+      queryClient.setQueryData(fiscalNeedKey(id), saved)
+      void queryClient.invalidateQueries({ queryKey: ['invoice', id] })
+      void queryClient.invalidateQueries({ queryKey: ['invoices'] })
+      void queryClient.invalidateQueries({ queryKey: ['invoice-facets'] })
+    },
+    onError: () => {
+      toast.error(t('fiscalDocuments.setup.saveFailed'))
+      void queryClient.invalidateQueries({ queryKey: fiscalNeedKey(id) })
+    },
+  })
+
   if (isLoading || !invoice) {
     return (
       <div>
@@ -301,13 +322,24 @@ export default function InvoiceDetailPage() {
     ? `${window.location.origin}/i/${invoice.share_token}`
     : null
   // The document says what was charged, so only an issued charge of ours has one.
-  const canIssueFiscal =
-    canWrite &&
+  const need = fiscal.need
+  const mayHaveFiscal =
     fiscal.ready &&
     invoice.direction === 'receivable' &&
     invoice.document_type === 'invoice' &&
     invoice.status !== 'draft' &&
     invoice.status !== 'void'
+  const canIssueFiscal = canWrite && mayHaveFiscal && !!need?.document_type
+  const canChangeNeed = canWrite && mayHaveFiscal && !!need?.can_change
+  const fiscalTypes = documentTypes(fiscal.issuers)
+  // With a document there, that is what the page tells about.
+  const showsNeed =
+    mayHaveFiscal &&
+    !isIssuingFiscal &&
+    (need?.automatic
+      ? startsAnother(fiscal.documents, need.automatic.environment)
+      : fiscal.documents.length === 0)
+  const automatic = showsNeed ? need?.automatic?.status : undefined
   // Voiding would hide a document that still counts: it is cancelled first.
   const standingFiscal = standsInTheWay(fiscal.documents)
   // "Repeat this": an issued receivable that is not already a period of
@@ -366,7 +398,7 @@ export default function InvoiceDetailPage() {
                   {t('invoices.action.issue')}
                 </Button>
               )}
-              {canIssueFiscal && startsAnother(fiscal.documents, fiscal.environment) && (
+              {canIssueFiscal && !automatic && startsAnother(fiscal.documents, fiscal.environment) && (
                 <Button
                   id="fiscal-issue-action"
                   size="sm"
@@ -465,6 +497,7 @@ export default function InvoiceDetailPage() {
                   weight as "mark as paid" is how someone voids by
                   reflex. */}
               {(canRecur ||
+                canChangeNeed ||
                 invoice.schedule_id ||
                 actions.canWriteOff ||
                 actions.canReopen ||
@@ -495,6 +528,28 @@ export default function InvoiceDetailPage() {
                         {t('invoices.schedules.action.makeRecurring')}
                       </DropdownMenuItem>
                     )}
+                    {canChangeNeed && need?.document_type && need.automatic?.status !== 'queued' && (
+                      <DropdownMenuItem
+                        onClick={() => needMutation.mutate(NO_DOCUMENT)}
+                        data-testid="invoice-fiscal-not-needed"
+                        className="gap-2 text-sm"
+                      >
+                        <FileX2 className="h-4 w-4 shrink-0 text-muted-foreground" />
+                        {t('fiscalDocuments.choices.pick.none')}
+                      </DropdownMenuItem>
+                    )}
+                    {canChangeNeed && !need?.document_type && !need?.mixed && need?.chosen !== NO_DOCUMENT &&
+                      fiscalTypes.map((each) => (
+                        <DropdownMenuItem
+                          key={each.type}
+                          onClick={() => needMutation.mutate(each.type)}
+                          data-testid={`invoice-fiscal-needs-${each.type}`}
+                          className="gap-2 text-sm"
+                        >
+                          <Stamp className="h-4 w-4 shrink-0 text-muted-foreground" />
+                          {t('fiscalDocuments.choices.need.needsOne', { document: each.name })}
+                        </DropdownMenuItem>
+                      ))}
                     {invoice.schedule_id && (
                       <DropdownMenuItem
                         onClick={() => unlinkScheduleMutation.mutate()}
@@ -564,6 +619,15 @@ export default function InvoiceDetailPage() {
         environment={fiscal.environment}
         onIssue={canIssueFiscal ? () => setFiscalOpen(true) : undefined}
       />
+      {showsNeed && need && (
+        <FiscalNeedCard
+          need={need}
+          types={fiscalTypes}
+          saving={needMutation.isPending}
+          onIssue={canIssueFiscal ? () => setFiscalOpen(true) : undefined}
+          onChange={canChangeNeed ? (type) => needMutation.mutate(type) : undefined}
+        />
+      )}
       {standingFiscal && (
         <FiscalCancelDialog
           document={standingFiscal}
@@ -1399,6 +1463,8 @@ export function EditDraftDialog({
   const [total, setTotal] = useState(() => amountText(invoice.total, locale, 2, 2))
   const [dueDate, setDueDate] = useState(invoice.due_date)
   const [notes, setNotes] = useState(invoice.notes ?? '')
+  const [documentType, setDocumentType] = useState(invoice.fiscal_document_type)
+  const issuesFiscal = useFiscalChoices().enabled && invoice.direction === 'receivable'
   const [installments, setInstallments] = useState<InstallmentInput[] | null>(() =>
     invoice.installments.length
       ? invoice.installments.map((row) => ({ due_date: row.due_date, amount: amountText(row.amount, locale, 2, 2), label: row.label }))
@@ -1417,6 +1483,7 @@ export function EditDraftDialog({
           product_id: line.product_id,
           price_id: line.price_id,
           fiscal_refs: line.fiscal_refs,
+          fiscal_document_type: line.fiscal_document_type,
         },
         locale,
         guessed,
@@ -1438,6 +1505,7 @@ export function EditDraftDialog({
         payee_id: payeeId || null,
         due_date: dueDate,
         notes: notes || null,
+        ...(issuesFiscal ? { fiscal_document_type: documentType } : {}),
         // Always sent: the server takes an omitted key as "leave the
         // schedule alone" and an empty list as "clear it".
         installments: sentInstallments ?? [],
@@ -1540,6 +1608,14 @@ export function EditDraftDialog({
             minDate={invoice.issue_date}
             notation={notation}
           />
+
+          {issuesFiscal && (
+            <FiscalDocumentSelect
+              id="edit-fiscal-document"
+              value={documentType}
+              onChange={setDocumentType}
+            />
+          )}
 
           <div className="space-y-1.5">
             <Label htmlFor="edit-notes">{t('invoices.field.notes')}</Label>

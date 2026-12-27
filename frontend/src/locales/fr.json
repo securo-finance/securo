@@ -6101,7 +6101,10 @@
         "already_requested": "Un document est déjà en cours pour cette facture.",
         "environment_changed": "Quelqu'un a basculé entre test et réel pendant que cette fenêtre était ouverte. Vérifiez et émettez de nouveau.",
         "rejected": "Cette facture ne peut pas être émise en l'état. Fermez, vérifiez la facture et réessayez.",
-        "no_answer": "Aucune réponse. Fermez et regardez la facture : si le document n'y est pas, émettez-le de nouveau."
+        "no_answer": "Aucune réponse. Fermez et regardez la facture : si le document n'y est pas, émettez-le de nouveau.",
+        "turned_off": "Les documents fiscaux sont désactivés dans cet espace. Activez-les dans la configuration pour émettre.",
+        "mixed_invoice": "Cette facture mélange des ventes qui demandent des documents différents. Mettez les services et les produits dans des factures séparées.",
+        "not_needed": "Cette facture est marquée comme n'ayant pas besoin de document. Changez-le sur la facture pour émettre."
       }
     },
     "document": {
@@ -6212,6 +6215,49 @@
       },
       "askCity": "Demandez l'annulation à votre ville : sur le portail national NFS-e, avec une demande d'analyse fiscale, ou au service des impôts de la ville. Votre comptable peut aussi le faire.",
       "download": "Télécharger le justificatif d'annulation"
+    },
+    "choices": {
+      "switch": "Émettre des documents fiscaux depuis vos factures",
+      "offText": "Activez-le seulement si vous devez en émettre. Tant que c'est désactivé, rien sur les documents fiscaux n'apparaît dans vos factures.",
+      "onText": "Si vous le désactivez, ce qui a déjà été émis reste sur chaque facture et rien de nouveau n'est émis.",
+      "on": "Activé",
+      "off": "Désactivé",
+      "configure": "Configurer",
+      "mode": {
+        "title": "Quand émettre",
+        "manual": "Seulement quand je clique",
+        "manualHint": "Vous vérifiez chaque document et l'émettez depuis la facture.",
+        "automatic": "Automatiquement, à l'émission de la facture",
+        "automaticHint": "Les factures récurrentes aussi. Cela compte à partir de maintenant : les factures précédentes restent telles quelles. S'il manque une information, la facture part quand même et indique ce qu'il faut compléter.",
+        "confirmTitle": "Émettre pour de vrai sans vérifier chacun ?",
+        "confirmText": "Chaque nouvelle facture produira un document à valeur légale, qui part à l'administration fiscale et compte dans vos impôts. Personne ne les vérifiera un par un avant.",
+        "confirm": "Activer l'émission automatique"
+      },
+      "defaults": {
+        "title": "Ce que produit chaque vente",
+        "text": "S'applique quand le produit n'indique rien d'autre. Vous pouvez le changer sur chaque produit et sur chaque facture.",
+        "service": "Services",
+        "product": "Produits",
+        "none": "Aucun document",
+        "unavailable": "Securo n'émet pas encore de document pour cela."
+      },
+      "pick": {
+        "workspace": "Par défaut de l'espace ({{what}})",
+        "items": "Selon ce qui est vendu",
+        "none": "Aucun document nécessaire"
+      },
+      "need": {
+        "queued": "Le document est en route",
+        "queuedText": "Il s'émet tout seul. Vous n'avez pas besoin d'attendre ici.",
+        "blocked": "Le document n'a pas été émis tout seul",
+        "blockedMissing": "La facture est bonne. Complétez ce qui manque et émettez le document d'ici.",
+        "blockedText": "La facture est bonne, mais un problème est survenu avec le document. Vous pouvez l'émettre d'ici.",
+        "complete": "Compléter et émettre",
+        "mixed": "Cette facture mélange des ventes qui demandent des documents différents",
+        "mixedText": "Mettez les services et les produits dans des factures séparées : chacune aura son document. Si celle-ci n'en a pas besoin, indiquez-le ici.",
+        "notNeeded": "Cette facture n'a pas besoin de document",
+        "needsOne": "Nécessite {{document}}"
+      }
     }
   }
 }

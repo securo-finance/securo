@@ -6101,7 +6101,10 @@
         "already_requested": "Esta factura ya tiene un documento en camino.",
         "environment_changed": "Alguien cambió entre prueba y real mientras esto estaba abierto. Revisa y emite de nuevo.",
         "rejected": "Esta factura no se puede emitir tal como está. Cierra esto, revisa la factura e inténtalo de nuevo.",
-        "no_answer": "No hubo respuesta. Cierra esto y mira la factura: si el documento no está, emítelo de nuevo."
+        "no_answer": "No hubo respuesta. Cierra esto y mira la factura: si el documento no está, emítelo de nuevo.",
+        "turned_off": "Los documentos fiscales están desactivados en este espacio. Actívalos en la configuración para emitir.",
+        "mixed_invoice": "Esta factura mezcla cosas que piden documentos distintos. Pon los servicios y los productos en facturas separadas.",
+        "not_needed": "Esta factura está marcada como que no necesita documento. Cámbialo en la factura para emitir."
       }
     },
     "document": {
@@ -6212,6 +6215,49 @@
       },
       "askCity": "Pide la cancelación a tu ciudad: en el portal nacional de la NFS-e, con una solicitud de análisis fiscal, o en la oficina municipal de impuestos. Tu contador también puede hacerlo.",
       "download": "Descargar comprobante de cancelación"
+    },
+    "choices": {
+      "switch": "Emitir documentos fiscales de tus facturas",
+      "offText": "Actívalo solo si necesitas emitir. Mientras esté desactivado, nada sobre documentos fiscales aparece en tus facturas.",
+      "onText": "Si lo desactivas, lo ya emitido sigue en cada factura y no se emite nada nuevo.",
+      "on": "Activado",
+      "off": "Desactivado",
+      "configure": "Configurar",
+      "mode": {
+        "title": "Cuándo emitir",
+        "manual": "Solo cuando yo haga clic",
+        "manualHint": "Revisas cada uno y lo emites desde la factura.",
+        "automatic": "Automáticamente, al emitir la factura",
+        "automaticHint": "También en las recurrentes. Cuenta a partir de ahora: las facturas anteriores quedan como están. Si falta algún dato, la factura sale igual y te dice qué completar.",
+        "confirmTitle": "¿Emitir de verdad sin revisar cada uno?",
+        "confirmText": "Cada factura nueva generará un documento con valor legal, que llega a las autoridades fiscales y cuenta para tus impuestos. Nadie los revisará uno por uno antes.",
+        "confirm": "Activar la emisión automática"
+      },
+      "defaults": {
+        "title": "Qué genera cada venta",
+        "text": "Se usa cuando el producto no dice otra cosa. Puedes cambiarlo en cada producto y en cada factura.",
+        "service": "Servicios",
+        "product": "Productos",
+        "none": "Ningún documento",
+        "unavailable": "Securo todavía no emite un documento para esto."
+      },
+      "pick": {
+        "workspace": "Predeterminado del espacio ({{what}})",
+        "items": "Según lo que se vendió",
+        "none": "No necesita documento"
+      },
+      "need": {
+        "queued": "El documento está en camino",
+        "queuedText": "Se está emitiendo solo. No hace falta que esperes aquí.",
+        "blocked": "El documento no se emitió solo",
+        "blockedMissing": "La factura está bien. Completa lo que falta y emite el documento desde aquí.",
+        "blockedText": "La factura está bien, pero algo salió mal con el documento. Puedes emitirlo desde aquí.",
+        "complete": "Completar y emitir",
+        "mixed": "Esta factura mezcla cosas que piden documentos distintos",
+        "mixedText": "Pon los servicios y los productos en facturas separadas, y cada una tendrá su documento. Si esta no necesita ninguno, indícalo aquí.",
+        "notNeeded": "Esta factura no necesita documento",
+        "needsOne": "Necesita {{document}}"
+      }
     }
   }
 }

@@ -6073,7 +6073,10 @@
         "already_requested": "Für diese Rechnung ist schon ein Dokument unterwegs.",
         "environment_changed": "Jemand hat zwischen Test und echt gewechselt, während dies geöffnet war. Prüfen Sie es und stellen Sie erneut aus.",
         "rejected": "Für diese Rechnung kann so nichts ausgestellt werden. Schließen Sie dies, prüfen Sie die Rechnung und versuchen Sie es erneut.",
-        "no_answer": "Es kam keine Antwort. Schließen Sie dies und sehen Sie in der Rechnung nach: Ist das Dokument nicht da, stellen Sie es erneut aus."
+        "no_answer": "Es kam keine Antwort. Schließen Sie dies und sehen Sie in der Rechnung nach: Ist das Dokument nicht da, stellen Sie es erneut aus.",
+        "turned_off": "Steuerdokumente sind in diesem Arbeitsbereich ausgeschaltet. Schalten Sie sie in den Einstellungen ein, um auszustellen.",
+        "mixed_invoice": "Diese Rechnung mischt Dinge, die verschiedene Dokumente brauchen. Trennen Sie Dienstleistungen und Produkte in eigene Rechnungen.",
+        "not_needed": "Diese Rechnung ist so markiert, dass sie kein Dokument braucht. Ändern Sie das in der Rechnung, um auszustellen."
       }
     },
     "document": {
@@ -6184,6 +6187,49 @@
       },
       "askCity": "Bitten Sie Ihre Stadt um die Stornierung: im nationalen NFS-e-Portal mit einem Antrag auf steuerliche Prüfung oder beim Steueramt der Stadt. Ihre Steuerberatung kann das auch übernehmen.",
       "download": "Stornobeleg herunterladen"
+    },
+    "choices": {
+      "switch": "Steuerdokumente aus Ihren Rechnungen ausstellen",
+      "offText": "Schalten Sie es nur ein, wenn Sie welche ausstellen müssen. Solange es aus ist, erscheint in Ihren Rechnungen nichts zu Steuerdokumenten.",
+      "onText": "Wenn Sie es ausschalten, bleibt bereits Ausgestelltes bei jeder Rechnung und es wird nichts Neues ausgestellt.",
+      "on": "Ein",
+      "off": "Aus",
+      "configure": "Einrichten",
+      "mode": {
+        "title": "Wann ausgestellt wird",
+        "manual": "Nur wenn ich klicke",
+        "manualHint": "Sie prüfen jedes Dokument und stellen es in der Rechnung aus.",
+        "automatic": "Automatisch, wenn ich die Rechnung ausstelle",
+        "automaticHint": "Auch bei wiederkehrenden Rechnungen. Es gilt ab jetzt: Frühere Rechnungen bleiben, wie sie sind. Fehlt etwas, geht die Rechnung trotzdem raus und zeigt, was zu ergänzen ist.",
+        "confirmTitle": "Echt ausstellen, ohne jedes zu prüfen?",
+        "confirmText": "Jede neue Rechnung erzeugt ein rechtsgültiges Dokument, das an die Steuerbehörden geht und für Ihre Steuern zählt. Niemand prüft sie vorher einzeln.",
+        "confirm": "Automatisches Ausstellen einschalten"
+      },
+      "defaults": {
+        "title": "Was jeder Verkauf erzeugt",
+        "text": "Gilt, wenn beim Produkt nichts anderes steht. Sie können es bei jedem Produkt und jeder Rechnung ändern.",
+        "service": "Dienstleistungen",
+        "product": "Produkte",
+        "none": "Kein Dokument",
+        "unavailable": "Securo stellt dafür noch kein Dokument aus."
+      },
+      "pick": {
+        "workspace": "Standard des Arbeitsbereichs ({{what}})",
+        "items": "Je nachdem, was verkauft wird",
+        "none": "Kein Dokument nötig"
+      },
+      "need": {
+        "queued": "Das Dokument ist unterwegs",
+        "queuedText": "Es wird von selbst ausgestellt. Sie müssen hier nicht warten.",
+        "blocked": "Das Dokument wurde nicht von selbst ausgestellt",
+        "blockedMissing": "Mit der Rechnung ist alles in Ordnung. Ergänzen Sie, was fehlt, und stellen Sie das Dokument hier aus.",
+        "blockedText": "Mit der Rechnung ist alles in Ordnung, aber beim Dokument ging etwas schief. Sie können es hier ausstellen.",
+        "complete": "Ergänzen und ausstellen",
+        "mixed": "Diese Rechnung mischt Dinge, die verschiedene Dokumente brauchen",
+        "mixedText": "Trennen Sie Dienstleistungen und Produkte in eigene Rechnungen, dann bekommt jede ihr Dokument. Wenn diese keines braucht, geben Sie es hier an.",
+        "notNeeded": "Diese Rechnung braucht kein Dokument",
+        "needsOne": "Braucht {{document}}"
+      }
     }
   }
 }
