@@ -27,7 +27,7 @@ An NFS-e is issued from a DPS, a signed XML declaration. Its layout, 1.02, has h
 
 **What is assumed, and what never is.** The service happens in the company's city and across the border, between companies with no tie, with no support program and no goods crossing it, unless the person says otherwise. Whether work for abroad is an export, the tax classes, the percentages and the exchange rate are always the person's answer.
 
-**IBS and CBS** go from the service period of January 2026 and are required from October 2026, for every regime. One technical note postpones them for Simples, but the published rule that refuses the document (E0855) makes no exception.
+**IBS and CBS** go from the service period of January 2026 and are required from October 2026, for every regime. One technical note postpones them for Simples, but the published rule that refuses the document (E0855) makes no exception. For a customer abroad the export classes (410004 and 410027, articles 8 and 80 of LC 214) are offered first, although Annex VIII leaves them out of its links. They stay with that document and are never saved on the product or as the usual class.
 
 **Signature**: enveloped, over `infDPS`, RSA with SHA-256 and inclusive canonicalization, with the certificate in `KeyInfo`. The official documents say where it goes and not which algorithm. This has to be confirmed in the government's test environment before anyone can choose production. Canonicalization reparses the element first, because `lxml` canonicalizes part of a tree wrongly.
 

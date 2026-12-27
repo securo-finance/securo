@@ -85,6 +85,13 @@ How Securo's screens behave, for anyone changing the frontend. This is a living 
 
 - **A credit card's figure is what it asks for on its next due date.** The card's open bill (`open_bill_total`, the figure the card's page shows for that bill) leads, and the widget's total and what is left after paying add up those bills. The card's balance is a second line in `text-muted-foreground` (4.76:1 light, 5.53:1 dark on `--card`), shown only when it differs from the bill. It is labelled as the balance, not as the used limit: a connected card's balance is its used limit, installments due on later bills included, but a manual card's leaves out charges dated after today. A card with no known bill shows its balance. A shared credit line is one row: it owes what is left of its cards' open bills once the line's payments are counted (`line_open_bill_total`), and its balance while that is unknown. `CreditCardsWidget` in `frontend/src/components/dashboard-widgets.tsx` does this, covered by `frontend/src/components/dashboard-widgets.test.tsx`.
 
+## Fiscal documents
+
+- **One place says how a document is.** The card on the invoice shows a single state (on its way, waiting, being checked, issued, refused, cancelled) with one main action. Earlier documents stay folded under it.
+- **A test never looks real.** The button that issues a test says so, and the card of a test document carries the test badge in every state.
+- **What is missing is asked where it is missing.** The issue dialog opens with the missing fields in sight and the rest folded under what is already known. A failed submit moves the focus to the first field to fix, and nothing typed is lost.
+- **A refusal is a sentence and a next step.** The issuer's own message stays available, folded.
+
 ## Keeping this current
 
 Add a section when a pull request settles a new convention: a component's sizes, an icon button's hover, a switch's colours. Remove a line when the code stops doing it. A convention that a test or lint rule enforces names that test or rule here.

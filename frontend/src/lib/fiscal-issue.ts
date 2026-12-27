@@ -1,0 +1,195 @@
+import { isAxiosError } from 'axios'
+
+import { fiscalError } from '@/lib/fiscal-setup'
+import type {
+  FiscalConfigField,
+  FiscalDocument,
+  FiscalEnvironment,
+  FiscalIssuer,
+  FiscalTaxId,
+} from '@/types'
+
+/**
+ * Issuing a fiscal document from an invoice: what to ask, where to fix what is
+ * missing or was refused, and how long to keep an eye on it.
+ *
+ * As in `fiscal-setup.ts`, the fields of an issuer are described here; one that
+ * isn't described still gets a plain text field for whatever it says is missing.
+ */
+
+const NFSE = 'nfse-nacional'
+const LABELS = 'fiscalDocuments.nfse.'
+
+const field = (
+  key: string,
+  kind: FiscalConfigField['kind'],
+  rest: Partial<FiscalConfigField> = {},
+): FiscalConfigField => {
+  const [group, name] = key.startsWith('counterparty.details.')
+    ? ['customer', key.slice('counterparty.details.'.length)]
+    : ['details', key.replace('details.', '')]
+  return { key, kind, label: `${LABELS}${group}.${name}`, required: false, choices: [], ...rest }
+}
+
+const NFSE_FIELDS = [
+  field('counterparty.name', 'text', { label: 'payees.name' }),
+  field('counterparty.details.postal_code', 'text'),
+  field('counterparty.details.street', 'text'),
+  field('counterparty.details.number', 'text'),
+  field('counterparty.details.complement', 'text'),
+  field('counterparty.details.district', 'text'),
+  field('counterparty.details.municipality', 'lookup', { label: `${LABELS}config.municipality` }),
+  field('counterparty.details.city', 'text', { label: `${LABELS}config.municipality` }),
+  field('counterparty.details.region', 'text'),
+  field('counterparty.details.no_tax_id_reason', 'select', { choices: ['1', '2'] }),
+  field('details.exchange_rate', 'percentage'),
+  field('details.iss_withheld', 'boolean'),
+  field('details.iss_rate', 'percentage'),
+  field('details.service_municipality', 'lookup'),
+  field('details.iss_treatment', 'select', { required: true, choices: ['taxed', 'export'] }),
+  field('details.service_mode', 'select', { choices: ['1', '2', '3', '4', '5'] }),
+  field('details.relationship', 'select', { choices: ['0', '1', '2', '3', '4', '5', '6'] }),
+]
+
+export const isNfse = (issuer: FiscalIssuer) => issuer.key === NFSE
+
+/** How to ask for one field, by the name the server gives it. */
+export function issueField(issuer: FiscalIssuer, key: string): FiscalConfigField {
+  const known = isNfse(issuer) && NFSE_FIELDS.find((each) => each.key === key)
+  if (known) return known
+  const code = issuer.config_fields.find((each) => `details.${each.key}` === key)
+  return code ? { ...code, key } : { key, kind: 'text', label: key, required: false, choices: [] }
+}
+
+/**
+ * Where something missing is filled in: a field of the form, by its key, or
+ * "setup" for what belongs to the company. Null is for what only the invoice
+ * itself changes.
+ */
+export function fieldOfMissing(issuer: FiscalIssuer, at: string): string | null {
+  const code = /^(?:config|items\.\d+\.fiscal_refs)\.(.+)$/.exec(at)?.[1]
+  // Any document may say another code than the usual one.
+  if (code && issuer.item_codes.includes(code)) return `details.${code}`
+  if (at.startsWith('config.') || at.startsWith('issuer.')) return 'setup'
+  return /^(details|counterparty)\./.test(at) ? at : null
+}
+
+/** A CPF or a CNPJ, by its length, as changes to what the client has. */
+export function splitTaxId(typed: string, saved: string[]): FiscalTaxId[] {
+  const value = typed.trim()
+  const kind = value.replace(/\W/g, '').length > 11 ? 'cnpj' : 'cpf'
+  return ['cpf', 'cnpj']
+    .filter((each) => (value && each === kind) || saved.includes(each))
+    .map((each) => ({ kind: each, value: each === kind ? value : '' }))
+    .sort((a, b) => Number(!a.value) - Number(!b.value))
+}
+
+// --- Refusals ----------------------------------------------------------------
+
+export type RefusalFix = 'form' | 'setup' | null
+
+const range = (from: number, to: number) =>
+  Array.from({ length: to - from + 1 }, (_, step) => `E${String(from + step).padStart(4, '0')}`)
+
+/** The government's codes a person can act on (annex I of the DPS layout, 1.02). */
+const NFSE_REFUSALS: [string, RefusalFix, string[]][] = [
+  ['customerTaxId', 'form', ['E0188', 'E0190', 'E0206', 'E0207']],
+  ['customerAddress', 'form', ['E0235', ...range(237, 239), 'E0241', ...range(243, 245), 'E0653']],
+  ['companyCity', 'setup', ['E0041', 'E0082', 'E0084']],
+  ['cityNotOpen', null, ['E0037', 'E0038', 'E0039']],
+  ['registrationNeeded', 'setup', ['E0116']],
+  ['registrationNotWanted', 'setup', ['E0120']],
+  ['registrationBlocked', null, ['E0119', 'E0125']],
+  ['simples', 'setup', ['E0160']],
+  ['specialRegime', 'setup', ['E0176', 'E0177', 'E0178']],
+  ['service', 'form', ['E0310', 'E0312', 'E0313', 'E0314', 'E0316']],
+  ['withholding', 'form', ['E0580', 'E0583', 'E0588', 'E0655']],
+  ['rateNotWanted', 'form', ['E0600', 'E0602', 'E0604', 'E0617', 'E0625', 'E0631', 'E0635']],
+  ['rateNeeded', 'form', ['E0595', 'E0619', 'E0621', 'E0628', 'E0640']],
+  ['date', null, ['E0015', 'E0016', 'E0018', 'E0023', 'E0025']],
+  ['taxed', 'form', ['E0529']],
+  ['export', 'form', ['E0530']],
+  ['certificate', 'setup', ['invalid_credential', 'E0716', ...range(1200, 1209)]],
+  ['unavailable', 'form', ['unavailable']],
+  ['missing', 'form', ['missing_data']],
+]
+
+/** What a refusal means and where it is fixed. "other" is said in the original words. */
+export function refusalOf(code: string): { reason: string; fix: RefusalFix } {
+  const found = NFSE_REFUSALS.find(([, , codes]) => codes.includes(code))
+  return found ? { reason: found[0], fix: found[1] } : { reason: 'other', fix: 'form' }
+}
+
+// --- Documents of an invoice ---------------------------------------------------
+
+const UNSETTLED = ['pending', 'processing', 'unknown']
+export const isUnsettled = (each: FiscalDocument) => UNSETTLED.includes(each.status)
+const isOver = (each: FiscalDocument) => each.status === 'refused' || each.status === 'cancelled'
+
+/** The one the invoice's page is about: the real one first, then the newest. */
+export const mainDocument = (documents: FiscalDocument[]): FiscalDocument | undefined =>
+  documents.find((each) => each.environment === 'production' && !isOver(each)) ??
+  documents.find((each) => each.environment === 'production') ??
+  documents[0]
+
+/** Whether the page offers to issue. One that was refused offers it by itself. */
+export function startsAnother(documents: FiscalDocument[], environment: FiscalEnvironment): boolean {
+  return !documents.some(
+    (each) =>
+      each.environment === environment || (each.environment === 'production' && !isOver(each)),
+  )
+}
+
+/** Whether it can be asked for again from this document. */
+export const mayIssueAgain = (each: FiscalDocument, environment: FiscalEnvironment) =>
+  isOver(each) && each.environment === environment
+
+const SOON = 4_000
+const LATER = 20_000
+const A_WHILE = 2 * 60_000
+
+const since = (iso: string, now: number) => now - new Date(iso).getTime()
+
+/** Sent, and the government took longer than it ever does when it is up. */
+export const isHeldUp = (each: FiscalDocument, now = Date.now()) =>
+  each.status === 'pending' && since(each.requested_at, now) > 60_000
+
+/** In how long to look again, or false when nothing is about to change. */
+export function nextCheck(documents: FiscalDocument[], now = Date.now()): number | false {
+  const waits = documents.flatMap((each) => {
+    if (isUnsettled(each)) return since(each.requested_at, now) < A_WHILE ? SOON : LATER
+    const waitsForFiles =
+      each.status === 'issued' &&
+      each.files.length === 0 &&
+      since(each.issued_at ?? each.requested_at, now) < 5 * A_WHILE
+    return waitsForFiles ? SOON : []
+  })
+  return waits.length > 0 ? Math.min(...waits) : false
+}
+
+// --- What went wrong -------------------------------------------------------------
+
+export interface IssueError {
+  code:
+    | 'needs_setup'
+    | 'missing_data'
+    | 'already_requested'
+    | 'environment_changed'
+    /** Refused before anything was sent. */
+    | 'rejected'
+    /** It may have been issued: only the invoice's documents tell. */
+    | 'no_answer'
+  message?: string
+}
+
+export function issueError(error: unknown): IssueError {
+  const answer = isAxiosError(error) ? error.response : undefined
+  if (!answer || answer.status >= 500) return { code: 'no_answer' }
+  const code = (answer.data?.detail as { code?: string } | undefined)?.code
+  if (code === 'invalid_credential') return { code: 'needs_setup', message: fiscalError(error).key }
+  if (code === 'not_set_up') return { code: 'needs_setup' }
+  if (code === 'missing_data' || code === 'already_requested' || code === 'environment_changed') {
+    return { code }
+  }
+  return { code: 'rejected' }
+}

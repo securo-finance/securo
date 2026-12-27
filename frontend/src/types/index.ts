@@ -3145,6 +3145,8 @@ export interface FiscalIssuer {
   can_cancel: boolean
   can_replace: boolean
   can_check: boolean
+  /** Settings that say what was sold, kept on each product too. */
+  item_codes: string[]
 }
 
 export type FiscalConfig = Record<string, string | boolean>
@@ -3184,6 +3186,79 @@ export interface FiscalProblem {
 export interface FiscalCheck {
   environment: FiscalEnvironment
   problems: FiscalProblem[]
+}
+
+export interface FiscalTaxId {
+  kind: string
+  value: string
+}
+
+/** What to issue from an invoice. Answers left out are as they were last time;
+ *  given, they replace all of them. */
+export interface FiscalIssuePayload {
+  invoice_id: string
+  details?: FiscalConfig
+  customer?: FiscalConfig
+  customer_name?: string
+  /** An empty value removes that one. */
+  customer_tax_ids?: FiscalTaxId[]
+}
+
+export interface FiscalPreview {
+  issuer: string
+  environment: FiscalEnvironment
+  customer_name: string | null
+  customer_tax_ids: FiscalTaxId[]
+  /** As the client has it, in one text. */
+  customer_address: string | null
+  /** There is a client for the corrections to be saved on. */
+  customer_saved: boolean
+  currency: string
+  subtotal: string
+  discount: string
+  total: string
+  details: FiscalConfig
+  customer: FiscalConfig
+  /** What goes in the document where `details` says nothing. */
+  applied: Record<string, string>
+  /** Where a code given now stays, or null for in this document alone. */
+  codes_kept_in: 'product' | 'settings' | null
+  /** Empty when it can be issued. */
+  missing: FiscalProblem[]
+}
+
+export type FiscalDocumentStatus =
+  | 'pending'
+  | 'processing'
+  | 'unknown'
+  | 'issued'
+  | 'refused'
+  | 'cancelled'
+
+export interface FiscalDocument {
+  id: string
+  invoice_id: string | null
+  issuer: string
+  document_type: string
+  environment: FiscalEnvironment
+  status: FiscalDocumentStatus
+  series: string
+  number: number
+  /** What the tax authorities know it by: the access key. */
+  external_id: string | null
+  document_number: string | null
+  verification_url: string | null
+  /** In the issuer's own codes and words. */
+  refusals: { code: string; message: string }[]
+  /** Attachments of the invoice, downloaded as any other. */
+  files: { id: string; format: string; filename: string }[]
+  customer_name: string | null
+  currency: string | null
+  total: string | null
+  created_at: string
+  requested_at: string
+  issued_at: string | null
+  cancelled_at: string | null
 }
 
 export interface InvoiceShareLink {

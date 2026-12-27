@@ -56,8 +56,10 @@ export function FiscalField({
   field,
   value,
   config,
+  hint: ownHint,
   error,
   disabled,
+  lookup = field.key,
   onChange,
   onPick,
 }: {
@@ -65,8 +67,12 @@ export function FiscalField({
   field: FiscalConfigField
   value: string | boolean | undefined
   config: FiscalConfig
+  /** Instead of the usual one, where it would mislead. */
+  hint?: string
   error?: string
   disabled?: boolean
+  /** The setting whose choices are searched, when the field is another one. */
+  lookup?: string
   onChange: (value: string | boolean) => void
   /** A choice found by search, which may settle other settings too. */
   onPick: (option: FiscalOption) => void
@@ -75,7 +81,7 @@ export function FiscalField({
   const id = fieldId(field.key)
   // An issuer of its own may bring plain text instead of a key.
   const label = t(field.label, field.label)
-  const hint = t(`${field.label}_hint`, '')
+  const hint = ownHint ?? t(`${field.label}_hint`, '')
   const nameOf = (choice: string) => t(`${field.label}_${choice}`, choice)
   const written = typeof value === 'string' ? value : ''
 
@@ -150,7 +156,7 @@ export function FiscalField({
               {...aria}
               id={id}
               issuer={issuer}
-              field={field.key}
+              field={lookup}
               name={label}
               value={written}
               config={config}

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
-import { Route, Routes } from 'react-router-dom'
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 
 import FiscalSetupPage from '@/pages/fiscal-setup'
 import { renderWithProviders, t } from '@/test/utils'
@@ -66,6 +66,7 @@ const NFSE: FiscalIssuer = {
     field('tax_class', 'lookup'),
     field('operation_code', 'lookup'),
   ],
+  item_codes: ['service_code', 'municipal_service_code', 'nbs', 'tax_class', 'operation_code'],
   can_cancel: true,
   can_replace: true,
   can_check: true,
@@ -225,6 +226,33 @@ describe('fiscal document setup', () => {
     expect(await screen.findByRole('combobox', { name: label('municipality') })).toHaveTextContent('São Paulo, SP')
     // Nothing talks to the government just because the page was opened.
     expect(api.fiscalDocuments.check).not.toHaveBeenCalled()
+  })
+
+  it('goes back to the invoice that was waiting, ready to issue', async () => {
+    const Invoice = () => <p>invoice, {JSON.stringify(useLocation().state)}</p>
+    const fromInvoice = () =>
+      renderWithProviders(
+        <Routes>
+          <Route path="/" element={<Navigate to="/invoices/fiscal-setup" state={{ invoice: 'inv-1' }} />} />
+          <Route path="/invoices/inv-1" element={<Invoice />} />
+          <Route path="/invoices/fiscal-setup" element={<FiscalSetupPage />} />
+        </Routes>,
+      )
+    const carryOn = () => screen.queryByRole('button', { name: t('fiscalDocuments.issue.continue') })
+
+    const { unmount } = fromInvoice()
+    await stepButton('company')
+    // Nothing to carry on with until everything is there.
+    expect(carryOn()).not.toBeInTheDocument()
+    expect(screen.getByText(t('fiscalDocuments.issue.backToInvoice'))).toBeInTheDocument()
+    unmount()
+
+    taxIds = [{ kind: 'cnpj', value: '11222333000181' }]
+    server = { ...server, is_active: true, config: { ...COMPLETE }, credentials: sealed() }
+    const { user } = fromInvoice()
+    await waitFor(() => expect(carryOn()).toBeInTheDocument())
+    await user.click(carryOn()!)
+    expect(await screen.findByText('invoice, {"issue":true}')).toBeInTheDocument()
   })
 
   it('keeps the other documents of the company', async () => {

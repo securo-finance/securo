@@ -1,10 +1,10 @@
 import { useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useNavigate, useParams } from 'react-router-dom'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useLocation, useNavigate, useParams } from 'react-router-dom'
+import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   ArrowLeft, Ban, Check, CheckCircle2, CircleSlash, Copy, Download, FileText, Link2,
-  MinusCircle, MoreHorizontal, Pencil, Repeat, RotateCcw, Send, Share2, Trash2, Unlink,
+  MinusCircle, MoreHorizontal, Pencil, Repeat, RotateCcw, Send, Share2, Stamp, Trash2, Unlink,
 } from 'lucide-react'
 import { toast } from 'sonner'
 
@@ -34,6 +34,8 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { PageHeader } from '@/components/page-header'
+import { FiscalDocumentCard } from '@/components/fiscal-document-card'
+import { FiscalIssueDialog } from '@/components/fiscal-issue-dialog'
 import { InvoiceSuggestions } from '@/components/invoice-suggestions'
 import {
   IconAction,
@@ -62,6 +64,7 @@ import type {
 import { cn } from '@/lib/utils'
 import { formatAmountInput, formatCurrency, toCents } from '@/lib/format'
 import { useDisplayLocale, useDateLocale } from '@/hooks/use-display-locale'
+import { useFiscalInvoice } from '@/hooks/use-fiscal-invoice'
 import { useAmountNotation } from '@/hooks/use-amount-reader'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { useAuth } from '@/contexts/auth-context'
@@ -71,6 +74,7 @@ import {
   payees as payeesApi,
   transactions as transactionsApi,
 } from '@/lib/api'
+import { startsAnother } from '@/lib/fiscal-issue'
 import {
   allocationOrigin,
   availableActions,
@@ -109,6 +113,11 @@ export default function InvoiceDetailPage() {
   const [editOpen, setEditOpen] = useState(false)
   const [recurringOpen, setRecurringOpen] = useState(false)
   const [deductionOpen, setDeductionOpen] = useState(false)
+  // Back from the fiscal settings, it goes on from where it stopped.
+  const { state: arrival } = useLocation() as { state: { issue?: boolean } | null }
+  const [fiscalOpen, setFiscalOpen] = useState(!!arrival?.issue)
+  const fiscal = useFiscalInvoice(id)
+  const isIssuingFiscal = useIsMutating({ mutationKey: ['fiscal-issue', id] }) > 0
   const [tab, setTab] = useState<Tab>('details')
   const [copied, setCopied] = useState(false)
 
@@ -289,6 +298,14 @@ export default function InvoiceDetailPage() {
   const shareUrl = invoice.share_token
     ? `${window.location.origin}/i/${invoice.share_token}`
     : null
+  // The document says what was charged, so only an issued charge of ours has one.
+  const canIssueFiscal =
+    canWrite &&
+    fiscal.ready &&
+    invoice.direction === 'receivable' &&
+    invoice.document_type === 'invoice' &&
+    invoice.status !== 'draft' &&
+    invoice.status !== 'void'
   // "Repeat this": an issued receivable that is not already a period of
   // an agreement. A draft has nothing agreed yet, and a bill received is
   // the supplier's to repeat.
@@ -343,6 +360,18 @@ export default function InvoiceDetailPage() {
                 <Button size="sm" onClick={() => issueMutation.mutate()} data-testid="invoice-issue">
                   <Send className="h-4 w-4 me-1.5" />
                   {t('invoices.action.issue')}
+                </Button>
+              )}
+              {canIssueFiscal && startsAnother(fiscal.documents, fiscal.environment) && (
+                <Button
+                  id="fiscal-issue-action"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setFiscalOpen(true)}
+                  data-testid="invoice-fiscal-issue"
+                >
+                  <Stamp className="h-4 w-4 me-1.5" />
+                  {t('fiscalDocuments.issue.action')}
                 </Button>
               )}
               {actions.canAllocate && (
@@ -519,6 +548,27 @@ export default function InvoiceDetailPage() {
           ) : undefined
         }
       />
+
+      <FiscalDocumentCard
+        invoiceId={id}
+        documents={fiscal.documents}
+        sending={isIssuingFiscal && !fiscalOpen}
+        canWrite={canWrite}
+        environment={fiscal.environment}
+        onIssue={canIssueFiscal ? () => setFiscalOpen(true) : undefined}
+      />
+      {canIssueFiscal && fiscal.issuer && fiscal.setup && (
+        <FiscalIssueDialog
+          open={fiscalOpen}
+          onOpenChange={(open) => {
+            setFiscalOpen(open)
+            if (!open && arrival?.issue) navigate('.', { replace: true, state: null })
+          }}
+          invoiceId={id}
+          issuer={fiscal.issuer}
+          setup={fiscal.setup}
+        />
+      )}
 
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 mb-5">
         <Segmented<Tab>

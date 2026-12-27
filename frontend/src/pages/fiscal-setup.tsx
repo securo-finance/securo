@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Navigate, useNavigate } from 'react-router-dom'
+import { Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, Check, ChevronDown, TriangleAlert } from 'lucide-react'
 import { toast } from 'sonner'
@@ -9,6 +9,7 @@ import { DeleteConfirmationDialog } from '@/components/delete-confirmation-dialo
 import { CertificateCard, SealedFields, type SealedDraft } from '@/components/fiscal-certificate'
 import { FiscalEnvironmentCard } from '@/components/fiscal-environment'
 import { FieldShell, FiscalField } from '@/components/fiscal-field'
+import { More } from '@/components/fiscal-parts'
 import { SectionCard } from '@/components/invoice-ui'
 import { PageHeader } from '@/components/page-header'
 import { Button } from '@/components/ui/button'
@@ -62,6 +63,10 @@ const setupKey = (issuer: string) => ['fiscal-setup', issuer]
 export default function FiscalSetupPage() {
   const { t } = useTranslation()
   const navigate = useNavigate()
+  // The invoice that was being issued, to go back to it and carry on.
+  const from = (useLocation().state as { invoice?: string } | null)?.invoice
+  const goBack = () =>
+    from ? navigate(`/invoices/${from}`, { state: { issue: true } }) : navigate('/invoices')
   const { issuers, available, isLoading, isError, refetch } = useFiscalIssuers()
   const [picked, setPicked] = useState<string | null>(null)
 
@@ -102,11 +107,11 @@ export default function FiscalSetupPage() {
     <div>
       <button
         type="button"
-        onClick={() => navigate('/invoices')}
+        onClick={goBack}
         className="mb-3 inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground max-sm:min-h-11"
       >
         <ArrowLeft className="h-3.5 w-3.5 rtl:rotate-180" aria-hidden="true" />
-        {t('invoices.backToList')}
+        {t(from ? 'fiscalDocuments.issue.backToInvoice' : 'invoices.backToList')}
       </button>
       <PageHeader section={t('invoices.title')} title={t('fiscalDocuments.title')} />
 
@@ -145,6 +150,7 @@ export default function FiscalSetupPage() {
               setup={setup}
               profile={profile.data}
               kinds={kinds.data.kinds}
+              onContinue={from ? goBack : undefined}
             />
           </>
         ) : (
@@ -164,11 +170,14 @@ function Steps({
   setup,
   profile,
   kinds,
+  onContinue,
 }: {
   issuer: FiscalIssuer
   setup: FiscalIssuerSetup
   profile: IssuerProfile
   kinds: TaxIdKindOption[]
+  /** Back to the invoice that was waiting for this. */
+  onContinue?: () => void
 }) {
   const { t } = useTranslation()
   const { canWrite } = useWorkspace()
@@ -632,6 +641,12 @@ function Steps({
         onOpenStep={goTo}
       />
 
+      {onContinue && ready && (
+        <Button className="max-sm:h-11 max-sm:w-full" onClick={onContinue}>
+          {t('fiscalDocuments.issue.continue')}
+        </Button>
+      )}
+
       <DeleteConfirmationDialog
         open={removing}
         title={t('fiscalDocuments.certificate.removeTitle')}
@@ -653,28 +668,4 @@ function inOrder(step: FiscalStep, found: Record<string, string>): Record<string
       ? [...step.fields, ...step.more, ...documents]
       : [...documents, ...step.fields, ...step.more]
   return Object.fromEntries(order.filter((key) => found[key]).map((key) => [key, found[key]]))
-}
-
-/** What most people never need, one click away. */
-function More({ forced, children }: { forced: boolean; children: React.ReactNode }) {
-  const { t } = useTranslation()
-  const [open, setOpen] = useState(false)
-  const shown = open || forced
-  return (
-    <div className="space-y-4">
-      <button
-        type="button"
-        aria-expanded={shown}
-        onClick={() => setOpen(!shown)}
-        className="inline-flex items-center gap-1 rounded-sm text-sm font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-sm:min-h-11"
-      >
-        <ChevronDown
-          className={cn('size-4 transition-transform', shown && 'rotate-180')}
-          aria-hidden="true"
-        />
-        {t('fiscalDocuments.setup.more')}
-      </button>
-      {shown && children}
-    </div>
-  )
 }

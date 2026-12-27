@@ -1,9 +1,10 @@
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useMutation } from '@tanstack/react-query'
-import { CircleCheck, FlaskConical, Stamp, TriangleAlert } from 'lucide-react'
+import { CircleCheck, FlaskConical, Stamp } from 'lucide-react'
 import { toast } from 'sonner'
 
+import { Problem } from '@/components/fiscal-parts'
 import { SectionCard } from '@/components/invoice-ui'
 import { Button } from '@/components/ui/button'
 import {
@@ -245,15 +246,6 @@ function CheckResult({
   return (
     <div role="status" className="space-y-2 empty:hidden">
       {content}
-    </div>
-  )
-}
-
-function Problem({ children }: { children: React.ReactNode }) {
-  return (
-    <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-700 dark:text-amber-300">
-      <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-      <p className="min-w-0">{children}</p>
     </div>
   )
 }

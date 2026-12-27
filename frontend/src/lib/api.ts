@@ -68,10 +68,13 @@ import type {
   InvoiceShareLink,
   FiscalCheck,
   FiscalConfig,
+  FiscalDocument,
   FiscalEnvironment,
+  FiscalIssuePayload,
   FiscalIssuer,
   FiscalIssuerSetup,
   FiscalOption,
+  FiscalPreview,
   IssuerProfile,
   IssuerTaxId,
   InvoiceSettings,
@@ -3754,6 +3757,29 @@ export const fiscalDocuments = {
       { environment },
       readOnly,
     )
+    return data
+  },
+  /** What would be issued and what it still needs. Issues nothing. */
+  preview: async (payload: FiscalIssuePayload): Promise<FiscalPreview> => {
+    const { data } = await api.post('/fiscal-documents/preview', payload, readOnly)
+    return data
+  },
+  /** `environment` is the one the person was shown. The answer may still be
+   *  waiting or refused: its `status` says. */
+  issue: async (
+    payload: FiscalIssuePayload & { environment: FiscalEnvironment },
+  ): Promise<FiscalDocument> => {
+    const { data } = await api.post('/fiscal-documents', payload)
+    return data
+  },
+  /** Newest first. */
+  ofInvoice: async (invoiceId: string): Promise<FiscalDocument[]> => {
+    const { data } = await api.get('/fiscal-documents', { params: { invoice_id: invoiceId } })
+    return data.items
+  },
+  /** Asks the issuer how it stands. */
+  refresh: async (id: string): Promise<FiscalDocument> => {
+    const { data } = await api.post(`/fiscal-documents/${id}/refresh`)
     return data
   },
 }
