@@ -33,6 +33,8 @@ class FieldKind(StrEnum):
     TEXT = "text"
     SELECT = "select"
     BOOLEAN = "boolean"
+    #: 0 to 100, with up to two decimals.
+    PERCENTAGE = "percentage"
     #: A code nobody knows by heart, found by its name with `options`. Text
     #: that isn't among them is still taken: the issuer's list may be behind.
     LOOKUP = "lookup"

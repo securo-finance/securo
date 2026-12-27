@@ -6,6 +6,7 @@ own `check_credentials`.
 """
 from __future__ import annotations
 
+import re
 import uuid
 from collections.abc import Iterable, Mapping
 from typing import Any
@@ -32,6 +33,7 @@ from app.models.workspace import Workspace, WorkspaceTaxId
 from app.services import invoice_attachment_service
 
 MAX_TEXT = 255
+_PERCENTAGE = re.compile(r"(100(\.0{1,2})?|[0-9]{1,2}(\.[0-9]{1,2})?)")
 
 
 class InvalidConfig(ValueError):
@@ -89,6 +91,8 @@ def _checked(field: ConfigField, value: Any) -> Any:
     value = value.strip()
     if value and field.kind is FieldKind.SELECT and value not in field.choices:
         raise InvalidConfig(field.key, "This is not one of the choices")
+    if value and field.kind is FieldKind.PERCENTAGE and not _PERCENTAGE.fullmatch(value):
+        raise InvalidConfig(field.key, "This is a percentage from 0 to 100")
     return value
 
 

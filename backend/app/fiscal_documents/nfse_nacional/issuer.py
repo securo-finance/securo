@@ -83,11 +83,14 @@ def _label(key: str) -> str:
 
 
 def _fields() -> tuple[ConfigField, ...]:
-    def text(key: str, required: bool = False) -> ConfigField:
-        return ConfigField(key, _label(key), required=required)
+    def text(key: str) -> ConfigField:
+        return ConfigField(key, _label(key), required=False)
 
     def lookup(key: str, required: bool = False) -> ConfigField:
         return ConfigField(key, _label(key), FieldKind.LOOKUP, required)
+
+    def percentage(key: str) -> ConfigField:
+        return ConfigField(key, _label(key), FieldKind.PERCENTAGE, required=False)
 
     def choice(key: str, *choices: str, required: bool = False) -> ConfigField:
         return ConfigField(key, _label(key), FieldKind.SELECT, required, choices)
@@ -98,10 +101,10 @@ def _fields() -> tuple[ConfigField, ...]:
         lookup("municipality", required=True),
         choice("tax_regime", "mei", "simples", "normal", required=True),
         choice("simples_regime", "1", "2", "3"),
-        text("simples_rate"),
-        text("federal_tax_share"),
-        text("state_tax_share"),
-        text("municipal_tax_share"),
+        percentage("simples_rate"),
+        percentage("federal_tax_share"),
+        percentage("state_tax_share"),
+        percentage("municipal_tax_share"),
         choice("special_regime", "0", "1", "2", "3", "4", "5", "6", "9"),
         ConfigField(
             "send_municipal_registration",

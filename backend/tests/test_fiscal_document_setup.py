@@ -69,6 +69,7 @@ class SigningIssuer(InstantIssuer):
             ConfigField("regime", "Regime", FieldKind.SELECT, choices=("a", "b")),
             ConfigField("city", "City", FieldKind.LOOKUP, required=False),
             ConfigField("retained", "Retained", FieldKind.BOOLEAN, required=False),
+            ConfigField("share", "Share", FieldKind.PERCENTAGE, required=False),
             ConfigField("certificate", "Certificate", FieldKind.CERTIFICATE),
             ConfigField("password", "Password", FieldKind.SECRET),
         ),
@@ -330,6 +331,9 @@ async def test_the_setup_is_saved_in_steps(client, auth_headers, business):
         ({"config": {"regime": "z"}}, "regime"),
         ({"config": {"retained": "yes"}}, "retained"),
         ({"config": {"regime": True}}, "regime"),
+        ({"config": {"share": "100.01"}}, "share"),
+        ({"config": {"share": "6,00"}}, "share"),
+        ({"config": {"share": "1.234"}}, "share"),
         ({"config": {"nothing": "x"}}, "nothing"),
         # In clear, where it would be sent back and backed up.
         ({"config": {"password": PASSWORD}}, "password"),
@@ -341,6 +345,12 @@ async def test_a_setting_that_does_not_fit_is_refused(client, auth_headers, busi
     assert response.json()["detail"]["field"] == field
     assert PASSWORD not in response.text
     assert (await client.get(SETUP, headers=auth_headers)).json()["is_active"] is False
+
+
+@pytest.mark.parametrize("share", ["0", "6.5", "13.45", "100", "100.00", ""])
+async def test_a_percentage_is_saved_as_written(client, auth_headers, business, share):
+    saved = await client.put(SETUP, headers=auth_headers, json={"config": {"share": share}})
+    assert saved.json()["config"] == {"share": share}
 
 
 async def test_an_environment_the_issuer_lacks_is_refused(client, auth_headers, business):
