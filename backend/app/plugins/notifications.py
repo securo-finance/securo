@@ -25,7 +25,8 @@
 
 `null`, or no `notifications` at all, means the call didn't look: what it
 raised before stays as it is. A list, even empty, is all that holds now: a
-condition the same call raised before and left out is over.
+condition the same call raised before and left out is over. One whose entry
+was dropped (below) was returned all the same, so it stays as it was.
 
 Only a call that succeeded raises anything. Nothing here fails the call: an
 entry that isn't well formed, names a kind the manifest doesn't declare,
@@ -36,7 +37,7 @@ from __future__ import annotations
 
 import logging
 import re
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, NamedTuple
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError, model_validator
 from sqlalchemy import select
@@ -115,8 +116,23 @@ class Raised(_Model):
     link: Link | None = None
 
 
-def parse(reply: Any, manifest: Manifest, *, where: str) -> list[tuple[Raised, bool]] | None:
-    """The notifications in a call's reply, each with whether it is an event; None when it didn't look.
+class Reported(NamedTuple):
+    #: Each notification that can be raised, with whether it is an event.
+    found: list[tuple[Raised, bool]]
+    #: The kind and key of each entry dropped, None for one that can't be read.
+    dropped: set[tuple[str | None, str | None]]
+
+
+def _names(item: Any) -> tuple[str | None, str | None]:
+    """The kind and key an entry gives, however wrong the rest of it is."""
+    if not isinstance(item, dict):
+        return None, None
+    kind, key = item.get("kind"), item.get("key")
+    return kind if isinstance(kind, str) else None, key if isinstance(key, str) else None
+
+
+def parse(reply: Any, manifest: Manifest, *, where: str) -> Reported | None:
+    """The notifications in a call's reply; None when it didn't look.
 
     `where` names the call in log lines (plugin, connection and method)."""
     items = reply.get("notifications") if isinstance(reply, dict) else None
@@ -125,29 +141,31 @@ def parse(reply: Any, manifest: Manifest, *, where: str) -> list[tuple[Raised, b
     if not isinstance(items, list):
         logger.warning("%s: notifications must be a list; nothing was raised or ended", where)
         return None
+    dropped = {_names(item) for item in items[MAX_PER_CALL:]}
     if len(items) > MAX_PER_CALL:
         logger.warning("%s: %d notifications past the first %d were dropped", where, len(items) - MAX_PER_CALL, MAX_PER_CALL)
-        items = items[:MAX_PER_CALL]
     declared = {item.key: item for item in manifest.contributes.notifications}
     found: list[tuple[Raised, bool]] = []
     seen: set[tuple[str, str]] = set()
-    for position, item in enumerate(items):
+    for position, item in enumerate(items[:MAX_PER_CALL]):
         try:
             raised = Raised.model_validate(item)
         except ValidationError as exc:
             problems = "; ".join(f"{'.'.join(map(str, e['loc'])) or 'entry'}: {e['msg']}" for e in exc.errors())
             logger.warning("%s: notification %d was dropped (%s)", where, position, problems)
+            dropped.add(_names(item))
             continue
         spec = declared.get(raised.kind)
         if spec is None:
             logger.warning("%s: notification %d was dropped: the manifest declares no %s", where, position, raised.kind)
+            dropped.add(_names(item))
             continue
         if (raised.kind, raised.key) in seen:
             logger.warning("%s: notification %d was dropped: %s %s came already", where, position, raised.kind, raised.key)
             continue
         seen.add((raised.kind, raised.key))
         found.append((raised, spec.mode == "event"))
-    return found
+    return Reported(found, dropped)
 
 
 async def _target(session: AsyncSession, connection: PluginConnection, link: Link | None, where: str) -> dict[str, Any]:
@@ -197,8 +215,8 @@ async def raise_from(
 
     `source` names the call: `sync`, or `routine:<key>`."""
     where = f"{connection.plugin_id} connection {connection.id} {source}"
-    found = parse(reply, manifest, where=where)
-    if found is None:
+    reported = parse(reply, manifest, where=where)
+    if reported is None:
         return
     # What the caller wrote fails here, as its own error, not swallowed below.
     await session.flush()
@@ -211,7 +229,7 @@ async def raise_from(
                     event=event,
                     data={"text": dict(raised.text), **await _target(session, connection, raised.link, where)},
                 )
-                for raised, event in found
+                for raised, event in reported.found
             ]
     except Exception:
         logger.exception("%s: couldn't read where its notifications lead; nothing was raised", where)
@@ -224,4 +242,5 @@ async def raise_from(
         plugin={locale: _line(name)[:100] for locale, name in manifest.name.items()},
         notices=notices,
         conditions=[item.key for item in manifest.contributes.notifications if item.mode == "condition"],
+        dropped=reported.dropped,
     )

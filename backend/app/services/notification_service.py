@@ -17,10 +17,11 @@ from __future__ import annotations
 
 import logging
 import uuid
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
+from functools import partial
 from typing import TYPE_CHECKING, Any, NamedTuple, Optional
 
 from sqlalchemy import ColumnElement, delete, func, or_, select, update
@@ -1318,6 +1319,7 @@ async def plugin_reported(
     plugin: dict[str, str],
     notices: list[PluginNotice],
     conditions: Iterable[str],
+    dropped: Collection[tuple[Optional[str], Optional[str]]] = (),
 ) -> None:
     """Raise what a call made for `connection` returned, in the caller's transaction.
 
@@ -1326,13 +1328,23 @@ async def plugin_reported(
     to the call that last returned it and holds while that call keeps
     returning it: of the `conditions` kinds (those the manifest declares
     as conditions), what `source` raised before and left out now is over.
+    `dropped` names the entries it returned that can't be raised, by kind and
+    key (None for one that can't be read): what they may name isn't over.
     Does not commit, and never fails the caller."""
     await session.flush()
     try:
-        if await is_suspended(session, connection.workspace_id):
-            return
         async with session.begin_nested():
-            await _tell_plugin(session, connection, source, plugin, notices, set(conditions))
+            # Held to the caller's commit, so a suspension waits for it (ADR 0052).
+            if connection.workspace_id not in await hold_active(session, [connection.workspace_id]):
+                return
+            # Until that commit `_check_plugins` leaves this connection alone; one
+            # that got here first has ended what it ends before it is read below.
+            await session.execute(
+                select(PluginConnection.id)
+                .where(PluginConnection.id == connection.id)
+                .with_for_update(key_share=True)
+            )
+            await _tell_plugin(session, connection, source, plugin, notices, set(conditions), set(dropped))
     except Exception:
         logger.exception("Could not raise the notifications of a plugin")
 
@@ -1348,6 +1360,7 @@ async def _tell_plugin(
     plugin: dict[str, str],
     notices: list[PluginNotice],
     conditions: set[str],
+    dropped: set[tuple[Optional[str], Optional[str]]],
 ) -> None:
     workspace_id = connection.workspace_id
     people = await _people(session, workspace_id, writers=_PLUGIN.writers)
@@ -1396,7 +1409,14 @@ async def _tell_plugin(
     for notice in notices:
         if not notice.event:
             held.setdefault(notice.kind, []).append(notice)
+
+    def over(row: Notification, kind: str, prefix: str) -> bool:
+        key = row.dedup_key.removeprefix(prefix)
+        named = {(kind, key), (kind, None), (None, key), (None, None)}
+        return row.data.get("source") == source and dropped.isdisjoint(named)
+
     for kind in sorted(conditions | set(held)):
+        prefix = f"{_plugin_prefix(connection.id, event=False)}{kind}:"
         wanted = [
             _Wanted(user_id, _plugin_key(connection.id, notice), {**shown, **notice.data})
             for notice in held.get(kind, [])
@@ -1407,8 +1427,8 @@ async def _tell_plugin(
             workspace_id,
             plugin_kind(connection.plugin_id, kind),
             wanted,
-            key_prefix=f"{_plugin_prefix(connection.id, event=False)}{kind}:",
-            owned=lambda row: row.data.get("source") == source,
+            key_prefix=prefix,
+            owned=partial(over, kind=kind, prefix=prefix),
         )
 
 
@@ -1453,7 +1473,19 @@ async def _check_plugins(session: AsyncSession, workspace: Workspace) -> None:
     or a condition), its connection gone, the call that holds a condition no
     longer made (a routine dropped), or the person no longer one who can act on
     it. The rest is the plugin's to say. An event already read has nothing left
-    to end, so it isn't read."""
+    to end, so it isn't read. A connection a call is reporting for right now
+    waits for the next run: that call may be taking over what looks unheld."""
+    # Locked before the notifications are read, and never waited for.
+    connections = (
+        await session.execute(
+            select(PluginConnection)
+            .where(PluginConnection.workspace_id == workspace.id)
+            .with_for_update(key_share=True, skip_locked=True)
+        )
+    ).scalars().all()
+    # Read after: one removed in between is gone here, not busy.
+    present = await session.scalars(select(PluginConnection.id).where(PluginConnection.workspace_id == workspace.id))
+    busy = {str(id_) for id_ in present} - {str(connection.id) for connection in connections}
     rows = (
         await session.execute(
             select(Notification).where(
@@ -1474,9 +1506,7 @@ async def _check_plugins(session: AsyncSession, workspace: Workspace) -> None:
     }
     # The calls each connection makes now, as its integration is installed.
     calls: dict[str, set[str]] = {}
-    for connection in (
-        await session.execute(select(PluginConnection).where(PluginConnection.workspace_id == workspace.id))
-    ).scalars():
+    for connection in connections:
         manifest = manifests.get(connection.plugin_id)
         integration = next(
             (i for i in (manifest.contributes.integrations if manifest else []) if i.key == connection.integration),
@@ -1489,6 +1519,8 @@ async def _check_plugins(session: AsyncSession, workspace: Workspace) -> None:
     people = set(await _people(session, workspace.id, writers=_PLUGIN.writers))
     now = _now()
     for row in rows:
+        if row.data.get("connection_id") in busy:
+            continue
         event = row.dedup_key.startswith(_PLUGIN_EVENT)
         made = calls.get(str(row.data.get("connection_id")))
         if (

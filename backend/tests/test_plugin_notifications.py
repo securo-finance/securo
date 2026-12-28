@@ -177,8 +177,8 @@ def test_a_manifest_that_declares_them_badly_is_refused(change, message):
 
 
 def _parse(items: Any) -> list[tuple[str, str, bool]] | None:
-    found = notifications.parse({"notifications": items}, parse_manifest(_manifest()), where="test")
-    return None if found is None else [(raised.kind, raised.key, event) for raised, event in found]
+    reported = notifications.parse({"notifications": items}, parse_manifest(_manifest()), where="test")
+    return None if reported is None else [(raised.kind, raised.key, event) for raised, event in reported.found]
 
 
 def test_a_reply_that_does_not_look_raises_and_ends_nothing(caplog):
@@ -234,8 +234,9 @@ def test_text_is_one_short_line_in_each_language():
             _review(key="nul-link", link={"transaction": "a\x00b"}),
         ]
     }
-    found = notifications.parse(reply, manifest, where="test")
-    assert found is not None and len(found) == 3
+    reported = notifications.parse(reply, manifest, where="test")
+    assert reported is not None and len(reported.found) == 3
+    found = reported.found
     (plain, _), (long, _), (joined, _) = found
     assert plain.text == {"en": "Line one line two evil end"}
     assert joined.text == {"en": "Dev 👩\u200d💻", "hi": "क्\u200dष"}
@@ -316,6 +317,33 @@ async def test_a_condition_holds_while_the_call_keeps_returning_it(session: Asyn
     await _sync(session, connection, [_token()])
     (row,) = await _rows(session, ids[0])
     assert row.read_at is None and row.notified_at > told_at
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "items",
+    [
+        pytest.param([_token(text="  ")], id="blank text"),
+        pytest.param([_token(link={"account": ""})], id="bad link"),
+        pytest.param([_review(key=f"payment-{i}") for i in range(notifications.MAX_PER_CALL)] + [_token()], id="past the cap"),
+        pytest.param([{"kind": "token-expiring", "text": "No key"}], id="no key"),
+        pytest.param([{"key": "main-token", "text": "No kind"}], id="no kind"),
+        pytest.param(["not an entry"], id="unreadable"),
+    ],
+)
+async def test_a_condition_returned_badly_is_not_over(session: AsyncSession, ids, installed, items):
+    connection = await _connected(session, ids)
+    await _sync(session, connection, [_token()])
+    await _sync(session, connection, items)
+    assert (TOKEN, "main-token") in _open(await _rows(session, ids[0]))
+
+
+@pytest.mark.asyncio
+async def test_a_condition_left_out_is_over_beside_an_entry_that_names_another(session: AsyncSession, ids, installed):
+    connection = await _connected(session, ids)
+    await _sync(session, connection, [_token()])
+    await _sync(session, connection, [_token(text="  ") | {"key": "other-token"}, _review(text="  ")])
+    assert _open(await _rows(session, ids[0])) == []
 
 
 @pytest.mark.asyncio
@@ -553,10 +581,10 @@ async def test_the_bell_keeps_a_connections_newest_unread_events(session: AsyncS
 async def test_a_suspended_workspace_is_told_nothing(session: AsyncSession, ids, installed, monkeypatch):
     connection = await _connected(session, ids)
 
-    async def suspended(_session, _workspace_id):
-        return True
+    async def none_active(_session, _workspace_ids):
+        return set()
 
-    monkeypatch.setattr(notification_service, "is_suspended", suspended)
+    monkeypatch.setattr(notification_service, "hold_active", none_active)
     await _sync(session, connection, [_review()])
     assert await _rows(session, ids[0]) == []
 
