@@ -445,8 +445,9 @@ function CreateScheduleDialog({
             />
           </FormField>
 
+          {/* A label that takes two lines leaves its field level with the others. */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div className="min-w-0 space-y-1.5">
+            <div className="flex min-w-0 flex-col justify-between gap-1.5">
               <Label htmlFor="schedule-frequency">{t('invoices.schedules.field.frequency')}</Label>
               <Select value={frequency} onValueChange={(v) => setFrequency(v as InvoiceScheduleFrequency)}>
                 <SelectTrigger id="schedule-frequency" className="w-full min-w-0" data-testid="schedule-frequency-select">
@@ -461,7 +462,7 @@ function CreateScheduleDialog({
                 </SelectContent>
               </Select>
             </div>
-            <div className="min-w-0 space-y-1.5">
+            <div className="flex min-w-0 flex-col justify-between gap-1.5">
               <Label htmlFor="schedule-start">{t('invoices.schedules.field.startDate')}</Label>
               <Input
                 id="schedule-start"
@@ -471,7 +472,7 @@ function CreateScheduleDialog({
                 onChange={(e) => setStartDate(e.target.value)}
               />
             </div>
-            <div className="min-w-0 space-y-1.5">
+            <div className="flex min-w-0 flex-col justify-between gap-1.5">
               <Label htmlFor="schedule-terms">{t('invoices.schedules.field.paymentTerms')}</Label>
               <Input
                 id="schedule-terms"
@@ -483,7 +484,7 @@ function CreateScheduleDialog({
                 placeholder={String(settings?.default_payment_terms_days ?? 30)}
               />
             </div>
-            <div className="min-w-0 space-y-1.5">
+            <div className="flex min-w-0 flex-col justify-between gap-1.5">
               <Label htmlFor="schedule-currency">{t('invoices.schedules.field.currency')}</Label>
               <CurrencySelect id="schedule-currency" value={currencyCode} onChange={setCurrencyCode} compact />
             </div>
