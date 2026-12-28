@@ -64,7 +64,9 @@ async def test_payment_described_in_the_payers_language(
         ),
     )
 
+    assert settlement is not None
     tx = await session.get(Transaction, settlement.transaction_id)
+    assert tx is not None
     assert tx.description == f"{label} · Haus · Friend"
 
 
@@ -84,7 +86,9 @@ async def test_receiver_credit_described_in_the_receivers_language(
         ),
     )
 
+    assert settlement is not None
     tx = await session.get(Transaction, settlement.receiver_transaction_id)
+    assert tx is not None
     assert tx.description == "Ausgleich · Haus · Friend"
 
 
@@ -103,5 +107,7 @@ async def test_a_given_description_is_kept(session: AsyncSession, test_user, tes
         ),
     )
 
+    assert settlement is not None
     tx = await session.get(Transaction, settlement.transaction_id)
+    assert tx is not None
     assert tx.description == "Nebenkosten Dezember"
