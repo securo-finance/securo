@@ -95,7 +95,7 @@ _SPLIT_PRICE_RATIO = 0.6
 _PRICE_NOISE = 1e-4
 # How far below its highest a unit price must fall to say the holding is
 # marked to market: a CDB's can dip by a few hundredths of a percent.
-_MARKET_FALL = 0.005
+_MARKET_FALL = Decimal("0.005")
 # Amounts are money: anything this small left after a sale is float residue.
 _HELD_DUST = 1e-6
 # A portfolio worth less than half a cent holds nothing.
@@ -210,7 +210,7 @@ def snapshot_balance_flows(
     return flows
 
 
-def _unit_price_falls(prices: list[float]) -> bool:
+def _unit_price_falls(prices: list[Decimal]) -> bool:
     """Whether a unit price, ascending by date, fell as a market price does.
 
     The fall is measured from the highest price so far, so a slow decline
@@ -250,10 +250,10 @@ async def _marked_to_market(session: AsyncSession, assets: list[Asset]) -> set[u
             .order_by(AssetValue.asset_id, AssetValue.date, AssetValue.id)
         )
     ).all()
-    prices: dict[uuid.UUID, dict[date, float]] = {asset.id: {} for asset in assets}
+    prices: dict[uuid.UUID, dict[date, Decimal]] = {asset.id: {} for asset in assets}
     for asset_id, point_date, amount, price in rows:
         if price is not None and price > 0 and amount > 0:
-            prices[asset_id][point_date] = float(price)
+            prices[asset_id][point_date] = price
         else:
             # Last write wins, as in ``_snapshot_quantities``.
             prices[asset_id].pop(point_date, None)
@@ -1936,9 +1936,22 @@ class BalanceDrop:
         return self.since < left <= self.on or abs(self.on - left) <= _SHOWN_WITHIN
 
 
+@dataclass
+class LastBalance:
+    """The last valuation of a holding whose next one may bring another drop."""
+
+    on: date
+    # The most the next balance can fall by and still be read as a price move.
+    price_move: float
+
+    def awaits(self, left: date) -> bool:
+        """Whether a payout of that day may still lower the next balance."""
+        return app_today() - left <= _SHOWN_WITHIN or left > self.on
+
+
 async def _balance_drops(
     session: AsyncSession, assets: list[Asset]
-) -> tuple[dict[uuid.UUID, list[BalanceDrop]], dict[uuid.UUID, date]]:
+) -> tuple[dict[uuid.UUID, list[BalanceDrop]], dict[uuid.UUID, LastBalance]]:
     """What ``snapshot_balance_flows`` read as taken out from a lower balance
     alone, with no share count behind it, over the whole history, so a payout
     meets the same drops whatever the period. Also the last valuation of each
@@ -1952,7 +1965,7 @@ async def _balance_drops(
     quantities = await _snapshot_quantities(session, assets, today)
     marked_to_market = await _marked_to_market(session, assets)
     drops: dict[uuid.UUID, list[BalanceDrop]] = {}
-    last_balance: dict[uuid.UUID, date] = {}
+    last_balance: dict[uuid.UUID, LastBalance] = {}
     for asset in assets:
         counted = quantities[asset.id]
         points = [
@@ -1971,7 +1984,10 @@ async def _balance_drops(
             continue
         last_date, last_value, _ = points[-1]
         if asset.sell_date is None:
-            last_balance[asset.id] = last_date
+            last_balance[asset.id] = LastBalance(
+                last_date,
+                last_value * (1 - _SPLIT_PRICE_RATIO) if asset.id in marked_to_market else 0.0,
+            )
         elif asset.sell_price is None and last_date <= asset.sell_date:
             # Withdrawn by its provider: all of its last balance leaves.
             exit_day = asset.sell_date + timedelta(days=1)
@@ -2162,6 +2178,16 @@ async def _add_payouts(
     # Stored rates only, as the trades use.
     book = DatedRateBook(session, allow_fetch=False)
     unconverted: set[str] = set()
+    # What the next balance may be lower by, all of a holding's payouts together.
+    awaited: dict[uuid.UUID, float] = {}
+    for income, asset, left, _ in placed:
+        if asset.id in last_balance and last_balance[asset.id].awaits(left):
+            paid_out = await book.convert_or_none(
+                income.amount, income.currency, asset.currency, left
+            )
+            awaited[asset.id] = awaited.get(asset.id, 0.0) + (
+                math.inf if paid_out is None else float(paid_out)
+            )
     for income, asset, left, shown in placed:
         asset_key = str(asset.id)
         day = shown
@@ -2190,9 +2216,8 @@ async def _add_payouts(
                 uncovered = rest / float(paid_out)
         if uncovered < 1e-9:
             continue
-        if asset.id in last_balance and (
-            today - left <= _SHOWN_WITHIN or left > last_balance[asset.id]
-        ):
+        balance = last_balance.get(asset.id)
+        if balance and balance.awaits(left) and awaited[asset.id] > balance.price_move:
             continue  # The next balance may be lower by it.
         if day is None or not start_date < day <= end_date:
             continue

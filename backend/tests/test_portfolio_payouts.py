@@ -715,3 +715,39 @@ async def test_a_payout_meets_an_old_fall_read_as_the_flows_read_it(book, snapsh
     await book.pay(bond, "50", on=5)
     result = await book.performance(end=7)
     assert result.portfolio_return == pytest.approx(returned)
+
+
+async def marked_bond(book, latest: dict[int, str]) -> Asset:
+    """A bond whose unit price was seen falling, then values with no share count."""
+    return await bond_with_unit_prices(book, [
+        (0, "1000", "100", None), (2, "990", "99", None), (4, "1000", "100", None),
+        *((offset, amount, None, None) for offset, amount in latest.items()),
+    ])
+
+
+@pytest.mark.parametrize("ago", [0, 3, 7, 8])
+async def test_a_fall_read_as_the_price_counts_its_payout_at_once(book, ago):
+    """No drop will be read from the next balance, so there is none to wait for."""
+    today = (END - D0).days
+    bond = await marked_bond(book, {today - ago - 1: "1000", today - ago: "950"})
+    await book.pay(bond, "50", on=today - ago, income_type="interest")
+    assert (await book.performance()).portfolio_return == pytest.approx(0.0, abs=1e-6)
+
+
+async def test_a_payout_after_the_last_balance_of_a_marked_bond_waits_only_its_week(book):
+    today = (END - D0).days
+    bond = await marked_bond(book, {today - 20: "1000"})
+    await book.pay(bond, "50", on=today - 8, income_type="interest")
+    assert (await book.performance()).portfolio_return == pytest.approx(5.0)
+    await book.pay(bond, "30", on=today - 7, income_type="interest")
+    assert (await book.performance()).portfolio_return == pytest.approx(5.0)
+
+
+@pytest.mark.parametrize("payouts", [["500"], ["450", "50"]])
+async def test_payouts_too_large_for_a_price_move_still_wait_for_the_balance(book, payouts):
+    """Together they would leave a balance read as a redemption."""
+    today = (END - D0).days
+    bond = await marked_bond(book, {today - 1: "1000", today: "1000"})
+    for amount in payouts:
+        await book.pay(bond, amount, on=today, income_type="interest")
+    assert (await book.performance()).portfolio_return == pytest.approx(0.0, abs=1e-6)

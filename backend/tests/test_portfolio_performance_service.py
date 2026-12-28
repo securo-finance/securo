@@ -1562,7 +1562,7 @@ def test_snapshot_flows_ignore_splits():
 
 def balance_flows(points):
     """The flows of a holding classified by its own snapshots' unit prices."""
-    prices = [value / qty for _, value, qty in points if qty]
+    prices = [Decimal(str(value / qty)) for _, value, qty in points if qty]
     return snapshot_balance_flows(points, marked_to_market=_unit_price_falls(prices))
 
 
@@ -1576,6 +1576,8 @@ def balance_flows(points):
         ([102.5, 102.469, 104.75], False),
         ([100.0, 99.6], False),
         ([100.0, 99.4], True),
+        # Exactly 0.5%.
+        ([100.002, 99.50199], True),
         # No step reaches 0.5%, the decline does.
         ([100.0, 99.8, 99.6, 99.4], True),
         # Measured from the highest price, not from the first.
@@ -1587,7 +1589,7 @@ def balance_flows(points):
     ],
 )
 def test_unit_price_falls_only_as_far_as_a_market_price_does(prices, falls):
-    assert _unit_price_falls(prices) is falls
+    assert _unit_price_falls([Decimal(str(price)) for price in prices]) is falls
 
 
 def test_balance_flows_take_a_decrease_as_a_redemption_without_any_share_count():
