@@ -335,6 +335,17 @@ async def create_account(
         account = await account_service.create_account(
             session, ctx.workspace.id, ctx.user_id, data, language=language
         )
+    except account_service.DuplicateLoanTermsError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": "duplicate_loan_terms",
+                "message": str(exc),
+                "existing_account_id": str(exc.existing_loan_id),
+                "existing_account_name": exc.existing_loan_name,
+                "name": exc.existing_loan_name,
+            },
+        ) from exc
     except MoneyOutOfRange as e:
         raise HTTPException(status_code=422, detail=str(e))
     except ValueError as e:
@@ -350,7 +361,21 @@ async def update_account(
     session: AsyncSession = Depends(get_async_session),
 ):
     try:
-        account = await account_service.update_account(session, account_id, ctx.workspace.id, data)
+        language = (ctx.user.preferences or {}).get("language")
+        account = await account_service.update_account(
+            session, account_id, ctx.workspace.id, data, language=language
+        )
+    except account_service.DuplicateLoanTermsError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": "duplicate_loan_terms",
+                "message": str(exc),
+                "existing_account_id": str(exc.existing_loan_id),
+                "existing_account_name": exc.existing_loan_name,
+                "name": exc.existing_loan_name,
+            },
+        ) from exc
     except MoneyOutOfRange as e:
         raise HTTPException(status_code=422, detail=str(e))
     except ValueError as e:
@@ -406,11 +431,31 @@ async def close_account(
 @router.post("/{account_id}/reopen", response_model=AccountRead)
 async def reopen_account(
     account_id: uuid.UUID,
+    confirm_duplicate_loan: bool = Query(
+        False,
+        description="For loan accounts: confirm reopening even when another active loan has the exact same contract terms.",
+    ),
     ctx: WorkspaceContext = Depends(current_writable_workspace),
     session: AsyncSession = Depends(get_async_session),
 ):
     try:
-        account = await account_service.reopen_account(session, account_id, ctx.workspace.id)
+        account = await account_service.reopen_account(
+            session,
+            account_id,
+            ctx.workspace.id,
+            confirm_duplicate_loan=confirm_duplicate_loan,
+        )
+    except account_service.DuplicateLoanTermsError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": "duplicate_loan_terms",
+                "message": str(exc),
+                "existing_account_id": str(exc.existing_loan_id),
+                "existing_account_name": exc.existing_loan_name,
+                "name": exc.existing_loan_name,
+            },
+        ) from exc
     except account_service.AccountConnectionBusyError as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,

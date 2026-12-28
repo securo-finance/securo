@@ -526,6 +526,7 @@ export interface LoanPastPaymentsMatchedPayment {
 export interface LoanPastPaymentsPreviewRequest {
   balance: number
   balance_date: string
+  currency?: string
   loan_original_amount: number
   loan_interest_rate: number
   loan_rate_period: LoanRatePeriod
@@ -547,6 +548,8 @@ export interface LoanPastPaymentsPreview {
   matched_total: number
   unmatched_expense_total?: number
   matched_payments: LoanPastPaymentsMatchedPayment[]
+  duplicate_loan_detected?: boolean
+  duplicate_loan_name?: string | null
   stop_reason: 'payment_below_interest' | 'no_due_dates' | null
 }
 

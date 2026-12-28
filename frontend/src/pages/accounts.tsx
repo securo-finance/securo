@@ -145,6 +145,8 @@ export default function AccountsPage() {
   const queryClient = useQueryClient()
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editingAccount, setEditingAccount] = useState<Account | null>(null)
+  const [serverDuplicateLoanName, setServerDuplicateLoanName] = useState<string | null>(null)
+  const [reopeningDuplicate, setReopeningDuplicate] = useState<{ id: string; existingName: string } | null>(null)
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const [undoGeneratedOnDelete, setUndoGeneratedOnDelete] = useState(true)
   const [selectedProvider, setSelectedProvider] = useState<Provider | null>(null)
@@ -428,33 +430,65 @@ export default function AccountsPage() {
   const deletingOnDisconnect = alreadyDisconnected || deleteOnDisconnect
   const disconnectingName = disconnectingConnection ? getConnectionName(disconnectingConnection, t) : ''
 
+  const duplicateLoanNameFromError = (err: unknown): string | null => {
+    const response = axios.isAxiosError(err) ? err.response : (err as { response?: { status?: number; data?: { detail?: unknown } } } | null)?.response
+    if (response?.status !== 409) return null
+    const detail = response.data?.detail
+    if (!detail || typeof detail !== 'object' || Array.isArray(detail)) return null
+    const record = detail as Record<string, unknown>
+    if (record.code !== 'duplicate_loan_terms') return null
+    return String(record.existing_account_name ?? record.name ?? '')
+  }
+
   const createMutation = useMutation({
-    mutationFn: (data: { name: string; type: string; balance?: number; currency?: string }) =>
+    mutationFn: (data: { name: string; type: string; balance?: number; balance_date?: string; currency?: string; confirm_duplicate_loan?: boolean }) =>
       accounts.create(data),
     onSuccess: () => {
       invalidateFinancialQueries(queryClient)
+      setServerDuplicateLoanName(null)
       setDialogOpen(false)
       toast.success(t('accounts.created'))
     },
     // The backend's own sentence ("unsupported currency code: 'X'") says what
     // to fix; the generic text left the person guessing (issue #296).
-    onError: (error) => toast.error(extractApiError(error, t('common.error'))),
+    onError: (error) => {
+      const dupName = duplicateLoanNameFromError(error)
+      if (dupName !== null) {
+        setServerDuplicateLoanName(dupName)
+        queryClient.invalidateQueries({ queryKey: ['accounts'] })
+      }
+      toast.error(extractApiError(error, t('common.error')))
+    },
   })
 
   const updateMutation = useMutation({
-    mutationFn: ({ id, ...data }: Partial<Account> & { id: string }) =>
-      accounts.update(id, data),
+    mutationFn: ({
+      id,
+      ...data
+    }: Partial<Account> & {
+      id: string
+      confirm_duplicate_loan?: boolean
+      regenerate_past_payments?: boolean
+    }) => accounts.update(id, data),
     onSuccess: () => {
       invalidateFinancialQueries(queryClient)
+      setServerDuplicateLoanName(null)
       setDialogOpen(false)
       setEditingAccount(null)
       toast.success(t('accounts.updated'))
     },
-    onError: (_err, variables) => {
+    onError: (err, variables) => {
+      const dupName = duplicateLoanNameFromError(err)
+      if (dupName !== null) {
+        setServerDuplicateLoanName(dupName)
+        queryClient.invalidateQueries({ queryKey: ['accounts'] })
+        toast.error(extractApiError(err, t('common.error')))
+        return
+      }
       const original = editingAccount?.type
       const crossesLoan = !!original && !!variables.type && variables.type !== original
         && (variables.type === 'loan' || original === 'loan')
-      toast.error(crossesLoan ? t('accounts.loanRetypeBlocked') : t('common.error'))
+      toast.error(crossesLoan ? t('accounts.loanRetypeBlocked') : extractApiError(err, t('common.error')))
     },
   })
 
@@ -481,16 +515,23 @@ export default function AccountsPage() {
   })
 
   const reopenMutation = useMutation({
-    mutationFn: (id: string) => accounts.reopen(id),
+    mutationFn: ({ id, confirmDuplicateLoan = false }: { id: string; confirmDuplicateLoan?: boolean }) =>
+      confirmDuplicateLoan ? accounts.reopen(id, { confirmDuplicateLoan: true }) : accounts.reopen(id),
     onSuccess: () => {
       invalidateFinancialQueries(queryClient)
+      setReopeningDuplicate(null)
       toast.success(t('accounts.accountReopened'))
     },
-    onError: (err) => {
+    onError: (err, variables) => {
+      const dupName = duplicateLoanNameFromError(err)
+      if (dupName !== null) {
+        setReopeningDuplicate({ id: variables.id, existingName: dupName })
+        return
+      }
       if (isConnectionBusy(err)) {
         toast.warning(t('accounts.connectionBusy'))
       } else {
-        toast.error(t('common.error'))
+        toast.error(extractApiError(err, t('common.error')))
       }
     },
   })
@@ -893,7 +934,7 @@ export default function AccountsPage() {
                           variant="ghost"
                           size="sm"
                           className="text-xs text-muted-foreground hover:text-foreground h-7 px-2 me-3"
-                          onClick={() => reopenMutation.mutate(acc.id)}
+                          onClick={() => reopenMutation.mutate({ id: acc.id })}
                           disabled={reopenMutation.isPending}
                         >
                           {t('accounts.reopen')}
@@ -1120,16 +1161,44 @@ export default function AccountsPage() {
         }
       />
 
+      {/* Reopen duplicate loan confirmation */}
+      <Dialog open={!!reopeningDuplicate} onOpenChange={() => setReopeningDuplicate(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t('accounts.reopenDuplicateTitle')}</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-muted-foreground">
+            {t('accounts.duplicateLoanTermsWarning', { name: reopeningDuplicate?.existingName ?? '' })}
+          </p>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setReopeningDuplicate(null)}>
+              {t('common.cancel')}
+            </Button>
+            <Button
+              disabled={reopenMutation.isPending}
+              onClick={() => {
+                if (!reopeningDuplicate) return
+                reopenMutation.mutate({ id: reopeningDuplicate.id, confirmDuplicateLoan: true })
+              }}
+            >
+              {reopenMutation.isPending ? t('common.loading') : t('accounts.reopen')}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       {/* Account Dialog */}
       <AccountDialog
         open={dialogOpen}
-        onClose={() => { setDialogOpen(false); setEditingAccount(null) }}
+        onClose={() => { setDialogOpen(false); setEditingAccount(null); setServerDuplicateLoanName(null) }}
         account={editingAccount}
+        serverDuplicateLoanName={serverDuplicateLoanName}
+        onClearServerDuplicate={() => setServerDuplicateLoanName(null)}
         onSave={(data) => {
           if (editingAccount) {
             updateMutation.mutate({ id: editingAccount.id, ...data })
           } else {
-            createMutation.mutate(data as { name: string; type: string; balance?: number; balance_date?: string; currency?: string })
+            createMutation.mutate(data as { name: string; type: string; balance?: number; balance_date?: string; currency?: string; confirm_duplicate_loan?: boolean })
           }
         }}
         loading={createMutation.isPending || updateMutation.isPending}
@@ -1273,6 +1342,8 @@ export function AccountDialog({
   account,
   onSave,
   loading,
+  serverDuplicateLoanName = null,
+  onClearServerDuplicate,
 }: {
   open: boolean
   onClose: () => void
@@ -1294,8 +1365,12 @@ export function AccountDialog({
     past_payments_account_name?: string | null
     past_payments_category_id?: string | null
     skip_existing_past_payments?: boolean
+    confirm_duplicate_loan?: boolean
+    regenerate_past_payments?: boolean
   }) => void
   loading: boolean
+  serverDuplicateLoanName?: string | null
+  onClearServerDuplicate?: () => void
 }) {
   const { t } = useTranslation()
   const formId = useId()
@@ -1341,6 +1416,8 @@ export function AccountDialog({
   const [pastPaymentsCategoryId, setPastPaymentsCategoryId] = useState('')
   const [pastPaymentsCategoryPicked, setPastPaymentsCategoryPicked] = useState(false)
   const [skipExistingPastPayments, setSkipExistingPastPayments] = useState(true)
+  const [confirmDuplicateLoan, setConfirmDuplicateLoan] = useState(false)
+  const [regeneratePastPayments, setRegeneratePastPayments] = useState(false)
   const [readjustmentError, setReadjustmentError] = useState<ReadjustmentProblem | null>(null)
   // Amounts that did not read before a format change and would read after
   // it, by field: each stays refused until edited (see relocaleDraft).
@@ -1349,6 +1426,8 @@ export function AccountDialog({
   const staleReadjustment = (index: number, percent: string) => isStale(`readjustment:${index}`, percent)
   const setLoanTerm = <K extends keyof LoanTermsForm>(key: K, value: LoanTermsForm[K]) => {
     setLoanTerms((prev) => ({ ...prev, [key]: value }))
+    setConfirmDuplicateLoan(false)
+    onClearServerDuplicate?.()
     if (key === 'readjustments') setReadjustmentError(null)
   }
 
@@ -1385,6 +1464,8 @@ export function AccountDialog({
     setPastPaymentsCategoryId('')
     setPastPaymentsCategoryPicked(false)
     setSkipExistingPastPayments(true)
+    setConfirmDuplicateLoan(false)
+    setRegeneratePastPayments(false)
   } else if (formSource.locale !== locale) {
     // The number format can land after the dialog opened: write every amount
     // again in it, keeping the number it meant, or "5.25" written under the
@@ -1441,7 +1522,7 @@ export function AccountDialog({
   const { data: existingAccounts } = useQuery({
     queryKey: ['accounts'],
     queryFn: () => accounts.list(),
-    enabled: pastPaymentOptionsEnabled,
+    enabled: open && (type === 'loan' || pastPaymentOptionsEnabled),
   })
   const { data: categoryList } = useQuery({
     queryKey: ['categories'],
@@ -1501,6 +1582,7 @@ export function AccountDialog({
     return {
       balance: typedBalance,
       balance_date: effectiveBalanceDate,
+      currency: effectiveCurrency,
       loan_original_amount: payload.loan_original_amount,
       loan_interest_rate: payload.loan_interest_rate,
       loan_rate_period: payload.loan_rate_period,
@@ -1522,6 +1604,108 @@ export function AccountDialog({
     queryFn: () => accounts.previewLoanPastPayments(pastPaymentsPreviewInput!),
     enabled: pastPaymentsPreviewInput !== null,
   })
+  const duplicateLoanName = (() => {
+    if (type !== 'loan') return null
+    if (serverDuplicateLoanName !== null) return serverDuplicateLoanName
+    if (!loanTermsComplete) return null
+    if (readjustmentProblem(loanTerms, locale, staleReadjustment)) return null
+    const payload = loanTermsPayload(loanTerms, locale)
+    if (
+      payload.loan_original_amount == null
+      || payload.loan_interest_rate == null
+      || payload.loan_rate_period == null
+      || payload.loan_term_months == null
+      || !payload.loan_first_payment_date
+      || payload.loan_amortization == null
+    ) {
+      return null
+    }
+    const normalizeAdj = (rows: { date: string; percent: number }[] | null | undefined) =>
+      [...(rows ?? [])]
+        .sort((a, b) => a.date.localeCompare(b.date))
+        .map((r) => `${r.date}:${Number(r.percent)}`)
+        .join('|')
+    const targetAdj = normalizeAdj(payload.loan_readjustments)
+    // When editing an existing loan, only flag a duplicate if this edit newly
+    // introduces matching terms (or retypes a non-loan into a loan) so renaming
+    // or updating the balance of an already-confirmed duplicate loan works cleanly.
+    if (account) {
+      if (account.is_closed) return null
+      const sameAsSaved =
+        account.type === 'loan'
+        && account.loan_original_amount != null
+        && Math.round(Number(account.loan_original_amount) * 100)
+          === Math.round(payload.loan_original_amount * 100)
+        && account.loan_interest_rate != null
+        && Number(account.loan_interest_rate) === Number(payload.loan_interest_rate)
+        && account.loan_rate_period === payload.loan_rate_period
+        && account.loan_term_months === payload.loan_term_months
+        && account.loan_first_payment_date === payload.loan_first_payment_date
+        && account.loan_amortization === payload.loan_amortization
+        && normalizeAdj(account.loan_readjustments) === targetAdj
+      if (sameAsSaved) return null
+    }
+    const matchedLoan = (existingAccounts ?? []).find(
+      (acc) =>
+        acc.id !== account?.id
+        && !acc.is_closed
+        && acc.type === 'loan'
+        && acc.currency.toUpperCase() === effectiveCurrency.toUpperCase()
+        && acc.loan_original_amount != null
+        && Math.round(Number(acc.loan_original_amount) * 100)
+          === Math.round(payload.loan_original_amount! * 100)
+        && acc.loan_interest_rate != null
+        && Number(acc.loan_interest_rate) === Number(payload.loan_interest_rate)
+        && acc.loan_rate_period === payload.loan_rate_period
+        && acc.loan_term_months === payload.loan_term_months
+        && acc.loan_first_payment_date === payload.loan_first_payment_date
+        && acc.loan_amortization === payload.loan_amortization
+        && normalizeAdj(acc.loan_readjustments) === targetAdj,
+    )
+    if (matchedLoan) return getAccountName(matchedLoan)
+    if (!account && pastPaymentsPreview?.duplicate_loan_detected) {
+      return pastPaymentsPreview.duplicate_loan_name ?? ''
+    }
+    return null
+  })()
+  const isDuplicateLoan = duplicateLoanName !== null
+  const canRegeneratePastPaymentsOnEdit = (() => {
+    if (
+      !account
+      || account.connection_id
+      || account.is_closed
+      || account.type !== 'loan'
+      || type !== 'loan'
+      || !account.can_undo_generated_past_payments
+      || (account.generated_past_payments_count ?? 0) <= 0
+    ) {
+      return false
+    }
+    const balanceChanged = typedBalance != null && typedBalance !== Number(account.balance)
+    const dateChanged = effectiveBalanceDate !== formSource?.balanceDate
+    const payload = loanTermsPayload(loanTerms, locale)
+    const normalizeAdj = (rows: { date: string; percent: number }[] | null | undefined) =>
+      [...(rows ?? [])]
+        .sort((a, b) => a.date.localeCompare(b.date))
+        .map((r) => `${r.date}:${Number(r.percent)}`)
+        .join('|')
+    const termsChanged =
+      (account.loan_original_amount == null
+        ? payload.loan_original_amount != null
+        : payload.loan_original_amount == null
+          || Math.round(Number(account.loan_original_amount) * 100)
+            !== Math.round(payload.loan_original_amount * 100))
+      || (account.loan_interest_rate == null
+        ? payload.loan_interest_rate != null
+        : payload.loan_interest_rate == null
+          || Number(account.loan_interest_rate) !== Number(payload.loan_interest_rate))
+      || (account.loan_rate_period ?? null) !== (payload.loan_rate_period ?? null)
+      || (account.loan_term_months ?? null) !== (payload.loan_term_months ?? null)
+      || (account.loan_first_payment_date ?? null) !== (payload.loan_first_payment_date ?? null)
+      || (account.loan_amortization ?? null) !== (payload.loan_amortization ?? null)
+      || normalizeAdj(account.loan_readjustments) !== normalizeAdj(payload.loan_readjustments)
+    return balanceChanged || dateChanged || termsChanged
+  })()
   const expenseCategories = (categoryList ?? []).filter((cat) => !cat.is_ignored)
   const defaultHousingCategory =
     expenseCategories
@@ -1574,6 +1758,9 @@ export function AccountDialog({
               setReadjustmentError(readjustmentCheck)
               return
             }
+            if (isDuplicateLoan && !confirmDuplicateLoan) {
+              return
+            }
             const isCC = type === 'credit_card'
             const parseDay = (v: string) => {
               const n = parseInt(v, 10)
@@ -1593,6 +1780,12 @@ export function AccountDialog({
               ...(type === 'loan' && {
                 secured_asset_id: securedAssetIsListed ? securedAssetId : null,
                 ...loanTermsPayload(loanTerms, locale),
+                ...(isDuplicateLoan && confirmDuplicateLoan && {
+                  confirm_duplicate_loan: true,
+                }),
+                ...(canRegeneratePastPaymentsOnEdit && regeneratePastPayments && {
+                  regenerate_past_payments: true,
+                }),
                 ...(canGeneratePastPayments && generatePastPayments && {
                   generate_past_payments: true,
                   ...(createPastPaymentsAccount && {
@@ -1642,7 +1835,11 @@ export function AccountDialog({
                 id={`${formId}-type`}
                 className="w-full border border-border rounded-lg px-3 py-2 text-sm bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
                 value={type}
-                onChange={(e) => setType(e.target.value)}
+                onChange={(e) => {
+                  setType(e.target.value)
+                  setConfirmDuplicateLoan(false)
+                  onClearServerDuplicate?.()
+                }}
               >
                 {ACCOUNT_TYPE_OPTIONS.map((o) => (
                   <option key={o.value} value={o.value}>{t(o.labelKey)}</option>
@@ -1660,7 +1857,11 @@ export function AccountDialog({
                     id={`${formId}-type`}
                     className="w-full border border-border rounded-lg px-3 py-2 text-sm bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
                     value={type}
-                    onChange={(e) => setType(e.target.value)}
+                    onChange={(e) => {
+                      setType(e.target.value)
+                      setConfirmDuplicateLoan(false)
+                      onClearServerDuplicate?.()
+                    }}
                   >
                     {ACCOUNT_TYPE_OPTIONS.map((o) => (
                       <option key={o.value} value={o.value}>{t(o.labelKey)}</option>
@@ -1676,7 +1877,11 @@ export function AccountDialog({
                     id={`${formId}-currency`}
                     className="w-full border border-border rounded-lg px-3 py-2 text-sm bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
                     value={effectiveCurrency}
-                    onChange={(e) => setCurrency(e.target.value)}
+                    onChange={(e) => {
+                      setCurrency(e.target.value)
+                      setConfirmDuplicateLoan(false)
+                      onClearServerDuplicate?.()
+                    }}
                   >
                     {(supportedCurrencies ?? [{ code: userCurrency, symbol: userCurrency, name: userCurrency, flag: '' }]).map((c) => (
                       <option key={c.code} value={c.code}>{c.flag} {c.name}</option>
@@ -2188,11 +2393,63 @@ export function AccountDialog({
               </div>
             </div>
           )}
+          {canRegeneratePastPaymentsOnEdit && (
+            <div
+              data-testid="regenerate-past-payments-prompt"
+              className="rounded-md border border-border bg-muted/40 px-3 py-2.5 text-xs text-foreground space-y-1.5"
+            >
+              <p className="font-medium">
+                {t('accounts.regeneratePastPaymentsPromptTitle')}
+              </p>
+              <label className="flex cursor-pointer items-start gap-2">
+                <input
+                  type="checkbox"
+                  className="mt-0.5 accent-primary"
+                  checked={regeneratePastPayments}
+                  onChange={(e) => setRegeneratePastPayments(e.target.checked)}
+                />
+                <span>
+                  {t('accounts.regeneratePastPaymentsLabel', {
+                    count: account?.generated_past_payments_count ?? 0,
+                  })}
+                </span>
+              </label>
+              <p className="text-muted-foreground">
+                {t('accounts.regeneratePastPaymentsHint')}
+              </p>
+            </div>
+          )}
+          {isDuplicateLoan && (
+            <div
+              role="alert"
+              data-testid="duplicate-loan-warning"
+              className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2.5 text-xs text-amber-900 dark:text-amber-200 space-y-2"
+            >
+              <p className="font-medium">
+                {t('accounts.duplicateLoanTermsWarning', { name: duplicateLoanName })}
+              </p>
+              {!account && canGeneratePastPayments && generatePastPayments && (
+                <p>{t('accounts.duplicateLoanTermsPastPaymentsNote')}</p>
+              )}
+              <label className="flex cursor-pointer items-start gap-2 text-foreground">
+                <input
+                  type="checkbox"
+                  className="mt-0.5 accent-primary"
+                  checked={confirmDuplicateLoan}
+                  onChange={(e) => setConfirmDuplicateLoan(e.target.checked)}
+                />
+                <span>{t('accounts.duplicateLoanTermsConfirm')}</span>
+              </label>
+            </div>
+          )}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>
               {t('common.cancel')}
             </Button>
-            <Button type="submit" disabled={loading || !localeSettled}>
+            <Button
+              type="submit"
+              disabled={loading || !localeSettled || (isDuplicateLoan && !confirmDuplicateLoan)}
+            >
               {loading ? t('common.loading') : t('common.save')}
             </Button>
           </DialogFooter>

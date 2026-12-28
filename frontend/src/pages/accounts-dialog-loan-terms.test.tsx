@@ -699,3 +699,209 @@ it('shows an error message with a retry button when the payment preview fails', 
   await screen.findByText(/Will create 12 principal repayments/)
   expect(screen.queryByTestId('past-payments-preview-error')).not.toBeInTheDocument()
 })
+
+it('flags duplicate loan terms and requires confirmation before saving', async () => {
+  const { accounts: accountsApi } = await import('@/lib/api')
+  vi.mocked(accountsApi.list).mockResolvedValue([
+    {
+      id: 'existing-loan',
+      name: 'Existing Home Mortgage',
+      display_name: null,
+      type: 'loan',
+      currency: 'USD',
+      is_closed: false,
+      connection_id: null,
+      loan_original_amount: 200000,
+      loan_interest_rate: 6,
+      loan_rate_period: 'yearly_nominal',
+      loan_term_months: 360,
+      loan_first_payment_date: '2020-02-01',
+      loan_amortization: 'price',
+      loan_readjustments: null,
+    } as never,
+  ])
+
+  const onSave = vi.fn()
+  renderWithProviders(<AccountDialog open onClose={vi.fn()} account={null} onSave={onSave} loading={false} />)
+
+  fireEvent.change(screen.getByLabelText(t('accounts.accountName')), { target: { value: 'Second copy' } })
+  fireEvent.change(screen.getByLabelText(t('accounts.accountType')), { target: { value: 'loan' } })
+  fireEvent.change(screen.getByLabelText(t('accounts.balanceLoan')), { target: { value: '200000' } })
+  fireEvent.change(screen.getByLabelText(t('accounts.balanceDate')), { target: { value: '2020-01-01' } })
+  fireEvent.change(within(termsSection()).getByLabelText(t('accounts.loanOriginalAmount')), { target: { value: '200000' } })
+  fireEvent.change(within(termsSection()).getByLabelText(t('accounts.loanInterestRate')), { target: { value: '6' } })
+  fireEvent.change(within(termsSection()).getByLabelText(t('accounts.loanTermMonths')), { target: { value: '360' } })
+  fireEvent.change(within(termsSection()).getByLabelText(t('accounts.loanFirstPayment')), { target: { value: '2020-02-01' } })
+
+  // Duplicate warning appears and blocks saving until confirmed.
+  const warning = await screen.findByTestId('duplicate-loan-warning')
+  expect(warning).toHaveTextContent('Existing Home Mortgage')
+  expect(warning).not.toHaveTextContent(t('accounts.duplicateLoanTermsPastPaymentsNote'))
+  const saveButton = screen.getByRole('button', { name: t('common.save') })
+  expect(saveButton).toBeDisabled()
+
+  // Turning on past-payment generation adds the extra duplicate-installments note.
+  fireEvent.click(screen.getByRole('switch', { name: t('accounts.loanGeneratePastPayments') }))
+  expect(screen.getByTestId('duplicate-loan-warning')).toHaveTextContent(
+    t('accounts.duplicateLoanTermsPastPaymentsNote'),
+  )
+
+  // Checking confirmation enables Save and includes confirm_duplicate_loan: true.
+  const confirmBox = within(screen.getByTestId('duplicate-loan-warning')).getByRole('checkbox')
+  fireEvent.click(confirmBox)
+  expect(saveButton).not.toBeDisabled()
+  fireEvent.click(saveButton)
+  expect(onSave).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      confirm_duplicate_loan: true,
+    }),
+  )
+
+  // Changing a term clears the duplicate flag and saves without confirm_duplicate_loan.
+  fireEvent.change(within(termsSection()).getByLabelText(t('accounts.loanOriginalAmount')), { target: { value: '250000' } })
+  expect(screen.queryByTestId('duplicate-loan-warning')).not.toBeInTheDocument()
+  fireEvent.click(saveButton)
+  expect(onSave.mock.calls.at(-1)?.[0]).not.toHaveProperty('confirm_duplicate_loan')
+})
+
+it('flags duplicate terms when editing a loan to match another active loan, and supports 409 server fallback', async () => {
+  const { accounts: accountsApi } = await import('@/lib/api')
+  vi.mocked(accountsApi.list).mockResolvedValue([
+    {
+      id: 'loan-other',
+      name: 'Primary Mortgage',
+      display_name: null,
+      type: 'loan',
+      currency: 'USD',
+      is_closed: false,
+      connection_id: null,
+      loan_original_amount: 200000,
+      loan_interest_rate: 6,
+      loan_rate_period: 'yearly_nominal',
+      loan_term_months: 360,
+      loan_first_payment_date: '2020-02-01',
+      loan_amortization: 'price',
+      loan_readjustments: null,
+    } as never,
+  ])
+
+  const editingLoan = {
+    ...loan,
+    id: 'loan-editing',
+    name: 'Editable Loan',
+    balance: 150000,
+    currency: 'USD',
+    is_closed: false,
+    loan_original_amount: 150000,
+    loan_interest_rate: 6,
+    loan_rate_period: 'yearly_nominal',
+    loan_term_months: 360,
+    loan_first_payment_date: '2020-02-01',
+    loan_amortization: 'price',
+    loan_readjustments: null,
+  } as Account
+
+  const onSave = vi.fn()
+  const { unmount } = renderWithProviders(
+    <AccountDialog open onClose={vi.fn()} account={editingLoan} onSave={onSave} loading={false} />,
+  )
+
+  // Editing to match Primary Mortgage triggers the warning and disables Save until confirmed.
+  fireEvent.change(within(termsSection()).getByLabelText(t('accounts.loanOriginalAmount')), { target: { value: '200000' } })
+  const warning = await screen.findByTestId('duplicate-loan-warning')
+  expect(warning).toHaveTextContent('Primary Mortgage')
+  const saveButton = screen.getByRole('button', { name: t('common.save') })
+  expect(saveButton).toBeDisabled()
+
+  fireEvent.click(within(warning).getByRole('checkbox'))
+  fireEvent.click(saveButton)
+  expect(onSave).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      confirm_duplicate_loan: true,
+    }),
+  )
+  unmount()
+
+  // Server 409 fallback surfaces the warning and confirmation checkbox even with an empty local list.
+  vi.mocked(accountsApi.list).mockResolvedValue([])
+  const onSaveFallback = vi.fn()
+  renderWithProviders(
+    <AccountDialog
+      open
+      onClose={vi.fn()}
+      account={null}
+      onSave={onSaveFallback}
+      loading={false}
+      serverDuplicateLoanName="Stale Cache Mortgage"
+    />,
+  )
+  fireEvent.change(screen.getByLabelText(t('accounts.accountName')), { target: { value: 'New Mortgage' } })
+  fireEvent.change(screen.getByLabelText(t('accounts.accountType')), { target: { value: 'loan' } })
+  const fallbackWarning = await screen.findByTestId('duplicate-loan-warning')
+  expect(fallbackWarning).toHaveTextContent('Stale Cache Mortgage')
+  const fallbackSave = screen.getByRole('button', { name: t('common.save') })
+  expect(fallbackSave).toBeDisabled()
+  fireEvent.click(within(fallbackWarning).getByRole('checkbox'))
+  fireEvent.click(fallbackSave)
+  expect(onSaveFallback).toHaveBeenCalledWith(
+    expect.objectContaining({
+      confirm_duplicate_loan: true,
+    }),
+  )
+})
+
+it('prompts to regenerate generated past payments only when editing schedule-affecting fields', () => {
+  const editableLoan = {
+    ...loan,
+    id: 'loan-regen',
+    name: 'My Mortgage',
+    balance: 10000,
+    currency: 'USD',
+    is_closed: false,
+    generated_past_payments_count: 3,
+    can_undo_generated_past_payments: true,
+  } as Account
+
+  const onSave = vi.fn()
+  const { unmount } = renderWithProviders(
+    <AccountDialog open onClose={vi.fn()} account={editableLoan} onSave={onSave} loading={false} />,
+  )
+
+  // Unchanged or renaming only does not show the regeneration prompt.
+  expect(screen.queryByTestId('regenerate-past-payments-prompt')).not.toBeInTheDocument()
+  fireEvent.change(screen.getByLabelText(t('accounts.accountName')), { target: { value: 'Renamed Mortgage' } })
+  expect(screen.queryByTestId('regenerate-past-payments-prompt')).not.toBeInTheDocument()
+
+  // Changing a contract term reveals the opt-in prompt (unchecked by default).
+  fireEvent.change(within(termsSection()).getByLabelText(t('accounts.loanInterestRate')), { target: { value: '0.8' } })
+  const prompt = screen.getByTestId('regenerate-past-payments-prompt')
+  const checkbox = within(prompt).getByRole('checkbox')
+  expect(checkbox).not.toBeChecked()
+
+  // Saving unchecked does not include regenerate_past_payments.
+  fireEvent.click(screen.getByRole('button', { name: t('common.save') }))
+  expect(onSave.mock.calls.at(-1)?.[0]).not.toHaveProperty('regenerate_past_payments')
+
+  // Checking the box sends regenerate_past_payments: true.
+  fireEvent.click(checkbox)
+  fireEvent.click(screen.getByRole('button', { name: t('common.save') }))
+  expect(onSave).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      regenerate_past_payments: true,
+    }),
+  )
+  unmount()
+
+  // Hidden when hand-entered breakdowns block undo/regeneration.
+  renderWithProviders(
+    <AccountDialog
+      open
+      onClose={vi.fn()}
+      account={{ ...editableLoan, can_undo_generated_past_payments: false }}
+      onSave={vi.fn()}
+      loading={false}
+    />,
+  )
+  fireEvent.change(within(termsSection()).getByLabelText(t('accounts.loanInterestRate')), { target: { value: '0.8' } })
+  expect(screen.queryByTestId('regenerate-past-payments-prompt')).not.toBeInTheDocument()
+})

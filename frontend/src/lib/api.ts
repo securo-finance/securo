@@ -737,11 +737,18 @@ export const accounts = {
     past_payments_account_name?: string | null
     past_payments_category_id?: string | null
     skip_existing_past_payments?: boolean
+    confirm_duplicate_loan?: boolean
   }): Promise<Account> => {
     const { data } = await api.post('/accounts', account)
     return data
   },
-  update: async (id: string, account: Partial<Account>): Promise<Account> => {
+  update: async (
+    id: string,
+    account: Partial<Account> & {
+      confirm_duplicate_loan?: boolean
+      regenerate_past_payments?: boolean
+    },
+  ): Promise<Account> => {
     const { data } = await api.patch(`/accounts/${id}`, account)
     return data
   },
@@ -803,8 +810,15 @@ export const accounts = {
     const { data } = await api.post(`/accounts/${id}/close`)
     return data
   },
-  reopen: async (id: string): Promise<Account> => {
-    const { data } = await api.post(`/accounts/${id}/reopen`)
+  reopen: async (
+    id: string,
+    { confirmDuplicateLoan = false }: { confirmDuplicateLoan?: boolean } = {},
+  ): Promise<Account> => {
+    const { data } = await api.post(
+      `/accounts/${id}/reopen`,
+      undefined,
+      confirmDuplicateLoan ? { params: { confirm_duplicate_loan: true } } : undefined,
+    )
     return data
   },
 }

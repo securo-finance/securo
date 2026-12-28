@@ -101,6 +101,7 @@ class AccountCreate(BaseModel):
     past_payments_account_name: Optional[str] = Field(default=None, max_length=255)
     past_payments_category_id: Optional[uuid.UUID] = None
     skip_existing_past_payments: bool = True
+    confirm_duplicate_loan: bool = False
 
     _readjustments = field_validator("loan_readjustments")(_check_readjustments)
 
@@ -154,6 +155,8 @@ class AccountUpdate(BaseModel):
     loan_first_payment_date: Optional[date] = None
     loan_amortization: Optional[LoanAmortization] = None
     loan_readjustments: Optional[list[LoanReadjustment]] = Field(default=None, max_length=600)
+    confirm_duplicate_loan: bool = False
+    regenerate_past_payments: bool = False
 
     _readjustments = field_validator("loan_readjustments")(_check_readjustments)
 
@@ -363,6 +366,7 @@ class LoanPastPaymentsMatchedPayment(BaseModel):
 class LoanPastPaymentsPreviewRequest(BaseModel):
     balance: Decimal = Field(gt=0, le=MAX_MONEY_AMOUNT, allow_inf_nan=False)
     balance_date: date
+    currency: Optional[str] = None
     loan_original_amount: Decimal = Field(gt=0, le=MAX_MONEY_AMOUNT, allow_inf_nan=False)
     loan_interest_rate: Decimal = Field(ge=0, le=100)
     loan_rate_period: LoanRatePeriod
@@ -375,6 +379,11 @@ class LoanPastPaymentsPreviewRequest(BaseModel):
 
     _readjustments = field_validator("loan_readjustments")(_check_readjustments)
 
+    @field_validator("currency", mode="before")
+    @classmethod
+    def check_currency(cls, value: object) -> object:
+        return parse_supported_currency(value) if isinstance(value, str) else value
+
 
 class LoanPastPaymentsPreviewRead(BaseModel):
     total_count: int
@@ -386,6 +395,8 @@ class LoanPastPaymentsPreviewRead(BaseModel):
     matched_total: float = 0.0
     unmatched_expense_total: float = 0.0
     matched_payments: list[LoanPastPaymentsMatchedPayment] = []
+    duplicate_loan_detected: bool = False
+    duplicate_loan_name: Optional[str] = None
     stop_reason: Optional[Literal["payment_below_interest", "no_due_dates"]] = None
 
 
