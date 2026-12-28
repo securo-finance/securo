@@ -34,6 +34,8 @@ import type {
   Account,
   AccountCard,
   AccountSummary,
+  AccountBalanceAdjustment,
+  AccountBalanceUpdate,
   AccountRunningBalancePoint,
   Collection,
   CreditCardBill,
@@ -140,6 +142,7 @@ import type {
   OnboardingState,
   SpendingByCategory,
   MonthlyTrend,
+  MonthSheet,
   BalanceHistory,
   PaginatedTransactions,
   ReportResponse,
@@ -757,6 +760,10 @@ export const accounts = {
     const { data } = await api.post(`/accounts/${id}/loan-balance`, body)
     return data
   },
+  adjustBalance: async (id: string, body: AccountBalanceUpdate): Promise<AccountBalanceAdjustment> => {
+    const { data } = await api.post(`/accounts/${id}/balance-adjustment`, body)
+    return data
+  },
   bills: async (id: string, limit = 24): Promise<CreditCardBill[]> => {
     const { data } = await api.get(`/accounts/${id}/bills`, { params: { limit } })
     return data
@@ -865,6 +872,7 @@ export const transactions = {
     max_amount?: number
     sort_by?: string
     sort_dir?: 'asc' | 'desc'
+    accounting_mode?: 'cash' | 'accrual'
   }): Promise<PaginatedTransactions> => {
     const { data } = await api.get('/transactions', {
       params,
@@ -1840,15 +1848,19 @@ export const onboarding = {
 }
 
 export const dashboard = {
+  monthSheet: async (month: string, accountIds?: string[]): Promise<MonthSheet> => {
+    const { data } = await api.get('/dashboard/month-sheet', { params: { month, account_ids: accountIds }, paramsSerializer: { indexes: null } })
+    return data
+  },
   gettingStarted: async (): Promise<GettingStartedProgress> => {
     const { data } = await api.get('/dashboard/getting-started')
     return data
   },
-  summary: async (month?: string, balanceDate?: string, accountIds?: string[], assetGroupIds?: string[]): Promise<DashboardSummary> => {
+  summary: async (month?: string, balanceDate?: string, accountIds?: string[], assetGroupIds?: string[], accountingMode?: 'cash' | 'accrual'): Promise<DashboardSummary> => {
     const hasFilter = (accountIds && accountIds.length > 0) || (assetGroupIds && assetGroupIds.length > 0)
     const { data } = await api.get('/dashboard/summary', {
       params: {
-        month, balance_date: balanceDate,
+        month, balance_date: balanceDate, accounting_mode: accountingMode,
         ...(accountIds && accountIds.length > 0 ? { account_ids: accountIds } : {}),
         ...(assetGroupIds && assetGroupIds.length > 0 ? { asset_group_ids: assetGroupIds } : {}),
       },
@@ -1866,7 +1878,7 @@ export const dashboard = {
     const { data } = await api.get('/dashboard/monthly-trend', { params: { months, ...(extra.params ?? {}) }, ...(extra.paramsSerializer ? { paramsSerializer: extra.paramsSerializer } : {}) })
     return data
   },
-  projectedTransactions: async (params?: { month?: string; account_id?: string; from?: string; to?: string }): Promise<ProjectedTransaction[]> => {
+  projectedTransactions: async (params?: { month?: string; account_id?: string; from?: string; to?: string; accounting_mode?: 'cash' | 'accrual' }): Promise<ProjectedTransaction[]> => {
     const { data } = await api.get('/dashboard/projected-transactions', { params })
     return data
   },

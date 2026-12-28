@@ -48,14 +48,16 @@ describe('invalidateFinancialQueries', () => {
       ['card-recurring', 'ws-1'],
       ['asset-incomes', 'asset-1'],
       ['asset-income-links', 'tx-1'],
+      // A holding's return counts its payouts, and a linked one follows its credit.
+      ['assets'],
+      ['assets', 'holdings-performance', 'ws-1'],
+      ['asset-performance', 'ws-1'],
     ] as const
     // The recurring list is not derived from transaction evidence: an ordinary
     // financial mutation must not refetch it. Only the two history consumers
     // above depend on linked transaction rows.
-    // Nor are the holdings: their list reads no transaction (#2457).
     const unrelated = [
       ['recurring'],
-      ['assets'],
       ['categories'],
       ['payees'],
       ['recurring-settings'],

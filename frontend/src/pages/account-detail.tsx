@@ -18,7 +18,7 @@ import type { AccountCard, BillSettlement, CreditCardBill, ProjectedTransaction,
 import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Button } from '@/components/ui/button'
-import { ArrowLeft, ArrowLeftRight, CalendarClock, ChevronLeft, ChevronRight, Clock, CreditCard, EyeClosed, HelpCircle, Paperclip, Pencil, Plus, Users, X } from 'lucide-react'
+import { ArrowLeft, ArrowLeftRight, CalendarClock, ChevronLeft, ChevronRight, Clock, CreditCard, EyeClosed, HelpCircle, Paperclip, Pencil, Plus, Scale, Users, X } from 'lucide-react'
 import { MobileTransactionRow } from '@/components/mobile-transaction-row'
 import { transactionDescription } from '@/lib/transaction-description'
 import { ReportingDateBadge } from '@/components/reporting-date-badge'
@@ -43,6 +43,7 @@ import { useCreateTransaction } from '@/hooks/use-create-transaction'
 import { resolveDateFnsLocale } from '@/lib/date-fns-locale'
 import { formatAmountInput, formatCompactCurrency, formatCurrency, formatPercent } from '@/lib/format'
 import { AmountField } from '@/components/amount-field'
+import { BalanceAdjustmentDialog } from '@/components/balance-adjustment-dialog'
 import { amountText, readAmount, relocaleDraft, unreadableAmount } from '@/lib/amount-bounds'
 import { LoanScheduleCard } from '@/components/loan-schedule-card'
 import {
@@ -343,6 +344,7 @@ export default function AccountDetailPage() {
   const editorReturnFocus = useRef<HTMLButtonElement | null>(null)
   const [editingTx, setEditingTx] = useState<Transaction | null>(null)
   const [transferDialogOpen, setTransferDialogOpen] = useState(false)
+  const [adjustBalanceOpen, setAdjustBalanceOpen] = useState(false)
   const {
     mutation: createMutation,
     create: createTransaction,
@@ -1113,7 +1115,13 @@ export default function AccountDetailPage() {
             </div>
           </div>
           {!account.is_closed && canWrite && (
-            <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 sm:shrink-0 sm:justify-end">
+              {!account.connection_id && account.type !== 'loan' && (
+                <Button variant="outline" size="sm" onClick={() => setAdjustBalanceOpen(true)}>
+                  <Scale className="h-4 w-4 me-1" />
+                  {t('accounts.adjustBalance')}
+                </Button>
+              )}
               <Button
                 variant="outline"
                 size="sm"
@@ -2111,6 +2119,11 @@ export default function AccountDetailPage() {
         loading={transferMutation.isPending}
         defaultFromAccountId={id}
       />
+
+      {/* Mounted only while open, so every opening starts empty. */}
+      {adjustBalanceOpen && (
+        <BalanceAdjustmentDialog open onClose={() => setAdjustBalanceOpen(false)} account={account} />
+      )}
 
       {account && (
         <CreditCardSettingsDialog
