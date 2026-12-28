@@ -479,14 +479,15 @@ async def _pending_in_balance(
     unconfirmed = {pair_id: side for pair_id, side in sides.items() if side.status == "pending"}
     listed = await _listed(session, unconfirmed.values())
     rates: dict[str, Optional[Decimal]] = {}
-    return [
-        (side.account_id, await _settles(
-            session, side, await _cash_worth(session, tx, accounts[tx.account_id], currency, rates),
-            currency, rates,
-        ), pays_in(side.account_id, side.currency))
-        for tx in debits
-        if (side := unconfirmed.get(tx.transfer_pair_id)) is not None and side.id not in listed
-    ]
+    paid = []
+    for tx in debits:
+        side = unconfirmed.get(tx.transfer_pair_id)
+        if side is None or side.id in listed:
+            continue
+        code = pays_in(side.account_id, side.currency)
+        charged = await _cash_worth(session, tx, accounts[tx.account_id], currency, rates)
+        paid.append((side.account_id, await _settles(session, side, charged, code, currency, rates), code))
+    return paid
 
 
 async def _ledger_rows(
@@ -645,8 +646,15 @@ async def _cash_worth(
     account's own charge, at the rate the balance is read with. The row's
     reporting stamp can be one the person typed."""
     charge = tx_amount_in_account_currency(tx, account.currency)
+    return await _worth_today(session, charge, account.currency, currency, rates)
+
+
+async def _worth_today(
+    session: AsyncSession, amount: Decimal, code: str, currency: str, rates: dict[str, Optional[Decimal]]
+) -> Decimal:
+    """``amount`` of ``code`` in ``currency``, at the rate the balance is read with."""
     worth, _ = await dashboard_service._sum_to_primary(
-        session, {account.currency: float(charge)}, currency, app_today(), rates
+        session, {code: float(amount)}, currency, app_today(), rates
     )
     return Decimal(str(worth)).quantize(_CENT, rounding=ROUND_HALF_UP)
 
@@ -655,13 +663,20 @@ async def _settles(
     session: AsyncSession,
     side: Transaction,
     charged: Decimal,
+    code: str,
     currency: str,
     rates: dict[str, Optional[Decimal]],
 ) -> Decimal:
-    """What a payment takes off its card's bills: what reached the card, on its
-    ``side``. A card in another currency is charged at the bank's own rate, so
-    what left the account, ``charged``, is not what the bill counts."""
-    return await _cash_worth(session, side, side.account, currency, rates) or charged
+    """What a payment takes off its card's bills in ``code``: what reached the
+    card, on its ``side``. A card in another currency is charged at the bank's
+    own rate, so what left the account, ``charged``, is not what the bill
+    counts. Nor is what the card made of a payment in the bill's own currency:
+    20 dollars pay a bill of 20 dollars at any rate."""
+    if side.currency.upper() == code:
+        worth = await _worth_today(session, abs(Decimal(str(side.amount))), code, currency, rates)
+    else:
+        worth = await _cash_worth(session, side, side.account, currency, rates)
+    return worth or charged
 
 
 def _share(whole: Decimal, share: Decimal) -> Decimal:
@@ -747,9 +762,9 @@ async def _outside_ahead(
             # The bill on the sheet holds what it owes; the rest leaves too. A
             # payment the card already counts has settled its bill: it leaves whole.
             if not _counted_by_card(side, tx, today) and side.id not in listed:
+                code = pays_in(side.account_id, side.currency)
                 amount += owed.pay(
-                    await _settles(session, side, -amount, currency, rates), side.account_id,
-                    pays_in(side.account_id, side.currency),
+                    await _settles(session, side, -amount, code, currency, rates), side.account_id, code
                 )
         elif tx.transfer_pair_id and legs[tx.transfer_pair_id] > 1:
             amount = nets[tx.transfer_pair_id] if tx.type == "debit" else ZERO
