@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta, timezone
 from decimal import ROUND_HALF_UP, Decimal
 from itertools import groupby
-from typing import Literal, Optional
+from typing import Literal, NamedTuple, Optional
 
 from sqlalchemy import case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -57,8 +57,10 @@ from app.services.card_bill_status_service import (
     RECENT_BILL_DAYS,
     CardHistory,
     Settlement,
+    get_bill_currencies,
     get_bill_settlements,
     get_credit_for_month,
+    get_listed_credits,
 )
 from app.services.card_credits import _CARD_PAYMENT_WORDS, is_card_payment_credit, tx_amount_in_account_currency
 from app.services.fx_rate_service import convert_or_none
@@ -118,6 +120,7 @@ async def get_month_sheet(
         near = start <= this_month + _FURTHEST_BALANCE
         # A month ahead opens with what the months before it should leave. The
         # bills they left unpaid are out of it, and a later payment is theirs.
+        # What they pay beyond their bills comes off the bills that follow.
         opening = await cash(today) if near else ZERO
         unpaid: Optional[_Owed] = None
         step = this_month
@@ -179,7 +182,7 @@ def _net(
 def _moved(row: MonthSheetRow) -> Decimal:
     """The part of a row that is already in the account balance."""
     if row.kind == "card":
-        return row.amount - row.remaining - row.paid_outside_month
+        return row.settled_amount - row.paid_outside_month
     # What is left is at the balance's rate, which can differ from the row's.
     return ZERO if row.remaining else row.amount
 
@@ -290,7 +293,8 @@ async def _movements(
 ) -> tuple[MonthSheet, "_Owed", "_Owed"]:
     """The month's four sections, without the balances around them, what of
     each credit line's bills was paid in the month, and what of them no payment
-    covers yet. ``unpaid`` is that last part of the month before."""
+    covers yet, with what is paid ahead of later ones. ``unpaid`` is that last
+    part of the month before."""
     end = _next_month(start)
     everyone = list(await session.scalars(select(Account).where(Account.workspace_id == workspace_id)))
     accounts = [account for account in everyone if account_ids is None or account.id in account_ids]
@@ -325,11 +329,12 @@ async def _movements(
     this_month = today.replace(day=1)
     # A past month's balance ends with it, so later payments have not left it.
     states = await read_cards(end - timedelta(days=1) if end <= today else None)
-    bills = [
-        await _bill_row(session, state.card, bill, currency)
+    billed = [
+        (await _bill_row(session, state.card, bill, currency), bill.currency)
         for state in states if state.card.id in card_ids
         for bill in state.bills if bill.total > 0
     ]
+    bills = [row for row, _ in billed]
     # What had been paid of each bill before the month began. A month ahead
     # has nothing of its own paid yet.
     if start > this_month:
@@ -347,15 +352,19 @@ async def _movements(
             row.paid_outside_month = min(
                 row.settled_amount, earlier.get((row.account_id, row.date), ZERO)
             )
-    carried_of: list[tuple[uuid.UUID, Decimal]] = []
+    carried_of: list[tuple[uuid.UUID, Decimal, str]] = []
     # A payment both sides still hold as pending does not pay the bill yet, but
     # the bank's balance already let it go: the sheet must not take it again.
+    pays_in = _PaysIn(
+        {card.id: card.currency.upper() for line in lines for card in line},
+        await get_bill_currencies(session, line_of) if cards else {},
+    )
     pending = _Owed(line_of)
     if start == this_month and cards:
-        for card_id, amount in await _pending_in_balance(
-            session, workspace_id, ledger, set(line_of), start, currency
+        for card_id, amount, code in await _pending_in_balance(
+            session, workspace_id, ledger, set(line_of), pays_in, start, currency
         ):
-            pending.add(card_id, amount)
+            pending.add(card_id, amount, code)
     # A bill left unpaid is still to leave the accounts: the current month
     # carries it, and the months ahead open without it.
     carried = []
@@ -370,30 +379,36 @@ async def _movements(
                 ) if code != currency.upper() else (left, None)
                 if amount is None or not (amount := amount.quantize(_CENT)):
                     continue
-                if amount := amount - pending.take(amount, state.card.id):
+                if amount := amount - pending.take(amount, state.card.id, code):
                     carried.append(MonthSheetOutside(
                         name=state.card.display_name or state.card.name, date=due, amount=-amount,
                     ))
-                    carried_of.append((state.card.id, amount))
-    for row in bills:
-        if taken := pending.take(row.remaining, row.account_id):
-            row.remaining -= taken
-            row.settled_amount += taken
-            row.status = "partial" if row.remaining else "settled"
+                    carried_of.append((state.card.id, amount, code))
+    for row, code in billed:
+        if taken := pending.take(row.remaining, row.account_id, code):
+            _settle_more(row, taken)
     paid = _Owed(line_of)
     # What each card's bill on the sheet still owes: a payment to the card
     # counts there, and only what it pays beyond that moves the forecast.
     owed = unpaid or _Owed(line_of)
-    for row in bills:
+    # A payment the balance let go beyond the month's bills is ahead of the next.
+    owed.keep_ahead(pending)
+    if start > this_month:
+        # What the months before pay ahead left the forecast there already.
+        for row, code in billed:
+            if taken := owed.take_ahead(row.remaining, row.account_id, code):
+                _settle_more(row, taken)
+                row.paid_outside_month += taken
+    for row, code in billed:
         # A bill no rate converts is out of the totals, so it takes no payment.
         if not row.unconverted_currency:
-            paid.add(row.account_id, row.settled_amount - row.paid_outside_month)
+            paid.add(row.account_id, row.settled_amount - row.paid_outside_month, code)
         if row.remaining > 0:
-            owed.add(row.account_id, row.remaining)
-    for card_id, amount in carried_of:
-        owed.add(card_id, amount)
+            owed.add(row.account_id, row.remaining, code)
+    for card_id, amount, code in carried_of:
+        owed.add(card_id, amount, code)
     rows, reimbursed, outside = await _ledger_rows(
-        session, workspace_id, ledger, card_ids, card_words, owed, start, end, currency
+        session, workspace_id, ledger, card_ids, card_words, owed, pays_in, start, end, currency
     )
     outside += carried
     if start == this_month:
@@ -401,12 +416,12 @@ async def _movements(
         # yet: it leaves in this month's forecast, outside its spending, and
         # the months ahead start from there.
         outside += await _outside_ahead(
-            session, workspace_id, ledger, card_ids, card_words, owed, start, end, currency, {}, {},
+            session, workspace_id, ledger, card_ids, card_words, owed, pays_in, start, end, currency, {}, {},
             carried=True,
         )
     planned, outside_planned = await _projected_rows(
         session, workspace_id, user_id, {account_id: ledger[account_id] for account_id in still_open},
-        card_words, owed, start, account_ids is None, currency,
+        card_words, owed, pays_in, start, account_ids is None, currency,
     )
     rows += planned
     sheet = MonthSheet(
@@ -423,16 +438,25 @@ async def _movements(
     return sheet, paid, owed
 
 
+def _settle_more(row: MonthSheetRow, amount: Decimal) -> None:
+    # What is left is at today's rate, and the bill at its own.
+    row.settled_amount += _share(row.amount - row.settled_amount, amount / row.remaining)
+    row.remaining -= amount
+    row.status = "partial" if row.remaining else "settled"
+
+
 async def _pending_in_balance(
     session: AsyncSession,
     workspace_id: uuid.UUID,
     accounts: dict[uuid.UUID, Account],
     card_ids: set[uuid.UUID],
+    pays_in: "_PaysIn",
     start: date,
     currency: str,
-) -> list[tuple[uuid.UUID, Decimal]]:
+) -> list[tuple[uuid.UUID, Decimal, str]]:
     """The card payments of the month the bank's balance already holds while
-    both their sides are pending: the card paid, and the amount."""
+    both their sides are pending: the card paid, what it settles there, and the
+    currency of the bills it is for."""
     today = app_today()
     debits = [
         tx for tx in await session.scalars(
@@ -450,22 +474,20 @@ async def _pending_in_balance(
     ]
     if not debits:
         return []
-    # A posted card side has already paid its bill.
-    card_side = await session.execute(
-        select(Transaction.transfer_pair_id, Transaction.account_id).where(
-            Transaction.workspace_id == workspace_id,
-            Transaction.transfer_pair_id.in_([tx.transfer_pair_id for tx in debits]),
-            Transaction.account_id.in_(card_ids),
-            Transaction.status == "pending",
-        )
-    )
-    unconfirmed = {pair_id: card_id for pair_id, card_id in card_side}
+    # A posted card side has already paid its bill, and so has one the bank lists on it.
+    sides = await _card_sides(session, workspace_id, debits, card_ids)
+    unconfirmed = {pair_id: side for pair_id, side in sides.items() if side.status == "pending"}
+    listed = await _listed(session, unconfirmed.values())
     rates: dict[str, Optional[Decimal]] = {}
-    return [
-        (unconfirmed[tx.transfer_pair_id],
-         await _cash_worth(session, tx, accounts[tx.account_id], currency, rates))
-        for tx in debits if tx.transfer_pair_id in unconfirmed
-    ]
+    paid = []
+    for tx in debits:
+        side = unconfirmed.get(tx.transfer_pair_id)
+        if side is None or side.id in listed:
+            continue
+        code = pays_in(side.account_id, side.currency)
+        charged = await _cash_worth(session, tx, accounts[tx.account_id], currency, rates)
+        paid.append((side.account_id, await _settles(session, side, charged, code, currency, rates), code))
+    return paid
 
 
 async def _ledger_rows(
@@ -475,6 +497,7 @@ async def _ledger_rows(
     card_ids: set[uuid.UUID],
     card_words: dict[uuid.UUID, tuple[frozenset[str], ...]],
     owed: "_Owed",
+    pays_in: "_PaysIn",
     start: date,
     end: date,
     currency: str,
@@ -587,7 +610,7 @@ async def _ledger_rows(
                 unconverted_currency=tx.currency.upper() if unconverted else None,
             ))
     return rows, reimbursed, reimbursing + await _outside_ahead(
-        session, workspace_id, accounts, card_ids, card_words, owed, start, end, currency, counted, rates
+        session, workspace_id, accounts, card_ids, card_words, owed, pays_in, start, end, currency, counted, rates
     )
 
 
@@ -623,10 +646,37 @@ async def _cash_worth(
     account's own charge, at the rate the balance is read with. The row's
     reporting stamp can be one the person typed."""
     charge = tx_amount_in_account_currency(tx, account.currency)
+    return await _worth_today(session, charge, account.currency, currency, rates)
+
+
+async def _worth_today(
+    session: AsyncSession, amount: Decimal, code: str, currency: str, rates: dict[str, Optional[Decimal]]
+) -> Decimal:
+    """``amount`` of ``code`` in ``currency``, at the rate the balance is read with."""
     worth, _ = await dashboard_service._sum_to_primary(
-        session, {account.currency: float(charge)}, currency, app_today(), rates
+        session, {code: float(amount)}, currency, app_today(), rates
     )
     return Decimal(str(worth)).quantize(_CENT, rounding=ROUND_HALF_UP)
+
+
+async def _settles(
+    session: AsyncSession,
+    side: Transaction,
+    charged: Decimal,
+    code: str,
+    currency: str,
+    rates: dict[str, Optional[Decimal]],
+) -> Decimal:
+    """What a payment takes off its card's bills in ``code``: what reached the
+    card, on its ``side``. A card in another currency is charged at the bank's
+    own rate, so what left the account, ``charged``, is not what the bill
+    counts. Nor is what the card made of a payment in the bill's own currency:
+    20 dollars pay a bill of 20 dollars at any rate."""
+    if side.currency.upper() == code:
+        worth = await _worth_today(session, abs(Decimal(str(side.amount))), code, currency, rates)
+    else:
+        worth = await _cash_worth(session, side, side.account, currency, rates)
+    return worth or charged
 
 
 def _share(whole: Decimal, share: Decimal) -> Decimal:
@@ -641,6 +691,7 @@ async def _outside_ahead(
     card_ids: set[uuid.UUID],
     card_words: dict[uuid.UUID, tuple[frozenset[str], ...]],
     owed: "_Owed",
+    pays_in: "_PaysIn",
     start: date,
     end: date,
     currency: str,
@@ -685,7 +736,12 @@ async def _outside_ahead(
         )
         and counted.get(tx.id, ZERO) < 1
     ]
-    card_pairs = await _card_pairs(session, workspace_id, [tx for tx, _, _ in waiting], card_ids | owed.cards)
+    card_sides = await _card_sides(session, workspace_id, [tx for tx, _, _ in waiting], card_ids | owed.cards)
+    listed = await _listed(session, (
+        side for tx, _, _ in waiting
+        if tx.type == "debit" and (side := card_sides.get(tx.transfer_pair_id)) is not None
+        and not _counted_by_card(side, tx, today)
+    ))
     amounts: dict[uuid.UUID, Decimal] = {}
     for tx, _, _ in waiting:
         whole = await _cash_worth(session, tx, accounts[tx.account_id], currency, rates)
@@ -701,18 +757,23 @@ async def _outside_ahead(
     items = []
     for tx, category, payee_name in sorted(waiting, key=lambda row: (row[0].date, str(row[0].id))):
         amount = amounts[tx.id]
-        card = card_pairs.get(tx.transfer_pair_id)
-        if card is not None and card in owed and tx.type == "debit":
-            # The bill on the sheet holds what it owes; the rest leaves too.
-            amount += owed.take(-amount, card)
+        side = card_sides.get(tx.transfer_pair_id)
+        if side is not None and tx.type == "debit":
+            # The bill on the sheet holds what it owes; the rest leaves too. A
+            # payment the card already counts has settled its bill: it leaves whole.
+            if not _counted_by_card(side, tx, today) and side.id not in listed:
+                code = pays_in(side.account_id, side.currency)
+                amount += owed.pay(
+                    await _settles(session, side, -amount, code, currency, rates), side.account_id, code
+                )
         elif tx.transfer_pair_id and legs[tx.transfer_pair_id] > 1:
             amount = nets[tx.transfer_pair_id] if tx.type == "debit" else ZERO
         elif tx.transfer_pair_id is None and tx.type == "debit" and _pays_a_card(
             category.name if category else None, tx.description, tx.original_description
-        ) and (named := _named_card(card_words, tx.description, tx.original_description)) in owed:
+        ) and (named := _named_card(card_words, tx.description, tx.original_description)) is not None:
             # Its words name a card whose bill is on the sheet: that bill holds
             # what it owes. A payment whose card is unknown leaves whole.
-            amount += owed.take(-amount, named)
+            amount += owed.pay(-amount, named, pays_in(named))
         if amount:
             items.append(MonthSheetOutside(
                 name=_short_name(tx, payee_name), category=category.name if category else None,
@@ -721,13 +782,31 @@ async def _outside_ahead(
     return items
 
 
+class _PaysIn(NamedTuple):
+    """The currency of the bills a payment to a card is for, as
+    `card_bill_status_service` settles them: the payment's own when the card
+    has bills in it, else the card's."""
+
+    card_currency: Mapping[uuid.UUID, str]
+    bill_currencies: Mapping[uuid.UUID, set[str]]
+
+    def __call__(self, card: uuid.UUID, paid_in: Optional[str] = None) -> str:
+        code = (paid_in or "").upper()
+        return code if code in self.bill_currencies.get(card, ()) else self.card_currency[card]
+
+
 class _Owed:
     """What the card bills on the sheet still owe. The cards of a shared line
-    owe together: a payment to any of them settles them all."""
+    owe together: a payment to any of them settles them all. What is paid
+    beyond that is kept for the bills of the months that follow, in the same
+    currency: dollars paid ahead are not for a bill in reais. Every amount is
+    in the sheet's currency; the bill's only tells them apart."""
 
     def __init__(self, line_of: Mapping[uuid.UUID, uuid.UUID]) -> None:
         self._line_of = line_of
-        self._amounts: dict[Optional[uuid.UUID], Decimal] = defaultdict(lambda: ZERO)
+        #: By credit line, then by the bills' currency.
+        self._amounts: dict[Optional[uuid.UUID], dict[str, Decimal]] = defaultdict(dict)
+        self._ahead: dict[tuple[Optional[uuid.UUID], str], Decimal] = defaultdict(lambda: ZERO)
 
     @property
     def cards(self) -> set[uuid.UUID]:
@@ -737,18 +816,44 @@ class _Owed:
     def _key(self, card: Optional[uuid.UUID]) -> Optional[uuid.UUID]:
         return self._line_of.get(card, card) if card is not None else None
 
-    def add(self, card: Optional[uuid.UUID], amount: Decimal) -> None:
-        self._amounts[self._key(card)] += amount
+    def add(self, card: Optional[uuid.UUID], amount: Decimal, code: str) -> None:
+        amounts = self._amounts[self._key(card)]
+        amounts[code] = amounts.get(code, ZERO) + amount
 
     def __contains__(self, card: Optional[uuid.UUID]) -> bool:
         return self._key(card) in self._amounts
 
-    def take(self, paid: Decimal, card: Optional[uuid.UUID]) -> Decimal:
-        """Take up to ``paid`` off what is owed, and say how much was taken."""
-        taken = max(ZERO, min(self._amounts.get(self._key(card), ZERO), paid))
-        if taken:
-            self._amounts[self._key(card)] -= taken
+    def take(self, paid: Decimal, card: Optional[uuid.UUID], code: Optional[str] = None) -> Decimal:
+        """Take up to ``paid`` off what is owed, what is in ``code`` first, and
+        say how much was taken."""
+        amounts = self._amounts.get(self._key(card), {})
+        taken = ZERO
+        for own in sorted(amounts, key=lambda own: own != code):
+            part = max(ZERO, min(amounts[own], paid - taken))
+            amounts[own] -= part
+            taken += part
         return taken
+
+    def pay(self, paid: Decimal, card: uuid.UUID, code: str) -> Decimal:
+        """As `take`, for a payment still to be made: what it pays beyond what
+        is owed is ahead of the next bills in ``code``."""
+        taken = self.take(paid, card, code)
+        self._ahead[self._key(card), code] += paid - taken
+        return taken
+
+    def take_ahead(self, wanted: Decimal, card: Optional[uuid.UUID], code: str) -> Decimal:
+        """Take up to ``wanted`` of what was paid ahead in ``code``, and say how much."""
+        key = self._key(card), code
+        taken = max(ZERO, min(self._ahead.get(key, ZERO), wanted))
+        if taken:
+            self._ahead[key] -= taken
+        return taken
+
+    def keep_ahead(self, rest: "_Owed") -> None:
+        """Count as paid ahead what no bill took of ``rest``."""
+        for line, amounts in rest._amounts.items():
+            for code, amount in amounts.items():
+                self._ahead[line, code] += amount
 
 
 def _card_name_words(card: Account) -> tuple[frozenset[str], ...]:
@@ -781,24 +886,40 @@ def _pays_a_card(category: Optional[str], *descriptions: Optional[str]) -> bool:
     )
 
 
-async def _card_pairs(
+async def _card_sides(
     session: AsyncSession,
     workspace_id: uuid.UUID,
     rows: Sequence[Transaction],
     card_ids: set[uuid.UUID],
-) -> dict[uuid.UUID, uuid.UUID]:
-    """The card each pair of ``rows`` pays, by pair id."""
+) -> dict[Optional[uuid.UUID], Transaction]:
+    """The row on a card of each pair among ``rows``, by pair id."""
     pair_ids = {tx.transfer_pair_id for tx in rows if tx.transfer_pair_id}
     if not pair_ids or not card_ids:
         return {}
-    result = await session.execute(
-        select(Transaction.transfer_pair_id, Transaction.account_id).where(
+    sides = await session.scalars(
+        select(Transaction)
+        .options(selectinload(Transaction.account), selectinload(Transaction.category))
+        .where(
             Transaction.workspace_id == workspace_id,
             Transaction.transfer_pair_id.in_(pair_ids),
             Transaction.account_id.in_(card_ids),
         )
     )
-    return {pair_id: card_id for pair_id, card_id in result}
+    return {side.transfer_pair_id: side for side in sides.unique()}
+
+
+def _counted_by_card(side: Transaction, debit: Transaction, today: date) -> bool:
+    """Whether the card's bills already count its ``side`` of a payment whose
+    ``debit`` is still to leave, as `card_bill_status_service` reads it."""
+    if side.date > today or side.is_ignored or (side.category is not None and side.category.is_ignored):
+        return False
+    return side.status == "posted" or (debit.status == "posted" and side.source != "recurring")
+
+
+async def _listed(session: AsyncSession, sides: Iterable[Transaction]) -> set[uuid.UUID]:
+    """Those of ``sides`` the bank already lists as a payment on the card's bill."""
+    cards = {side.account_id: side.account for side in sides}
+    return await get_listed_credits(session, cards.values()) if cards else set()
 
 
 async def _outside_items(
@@ -849,7 +970,7 @@ async def _outside_items(
         select(Account).where(Account.workspace_id == workspace_id, Account.type == "credit_card")
     ))
     card_words = {card.id: _card_name_words(card) for card in cards if card.id in paid}
-    card_pairs = await _card_pairs(
+    card_sides = await _card_sides(
         session, workspace_id, [row[0] for row in moved.values()], {card.id for card in cards}
     )
     # Between two of these accounts, what leaves one reaches the other.
@@ -860,7 +981,8 @@ async def _outside_items(
             nets[tx.transfer_pair_id] += amount
     items = []
     for tx, category, payee_name, amount in moved.values():
-        card = card_pairs.get(tx.transfer_pair_id)
+        side = card_sides.get(tx.transfer_pair_id)
+        card = side.account_id if side is not None else None
         if card is None and tx.transfer_pair_id and legs[tx.transfer_pair_id] > 1:
             amount = nets[tx.transfer_pair_id] if tx.type == "debit" else ZERO
         elif tx.type == "debit":
@@ -892,6 +1014,7 @@ async def _projected_rows(
     accounts: dict[uuid.UUID, Account],
     card_words: dict[uuid.UUID, tuple[frozenset[str], ...]],
     owed: "_Owed",
+    pays_in: "_PaysIn",
     start: date,
     include_without_account: bool,
     currency: str,
@@ -963,8 +1086,8 @@ async def _projected_rows(
             item.category_name, item.description
         ):
             named = _named_card(card_words, item.description)
-            if named in owed and cash:
-                rest -= owed.take(in_cash(rest), named) * whole / cash
+            if named is not None and cash:
+                rest -= owed.pay(in_cash(rest), named, pays_in(named)) * whole / cash
         if rest:
             outside.append(MonthSheetOutside(
                 name=item.description, category=item.category_name, date=on,
@@ -1297,15 +1420,21 @@ async def _bill_row(session: AsyncSession, card: Account, bill: _Bill, currency:
     # account's page does not call it late either.
     paid = bill.paid if bill.paid is not None else total if due < app_today() else ZERO
     paid = min(paid, total)
+    remaining = total - paid
     unconverted = None
     if bill.currency != currency.upper():
+        # What is still to pay leaves at the balance's rate, today's.
+        left, _ = await convert_or_none(
+            session, remaining, bill.currency, currency, app_today(), allow_fetch=False
+        )
         _, rate = await convert_or_none(
             session, Decimal("1"), bill.currency, currency, min(due, app_today()), allow_fetch=False
         )
-        if rate is None:
+        if rate is None or left is None:
             unconverted = bill.currency
         else:
             total, paid = (total * rate).quantize(_CENT), (paid * rate).quantize(_CENT)
+            remaining = left if due < app_today() else total - paid
     return MonthSheetRow(
         kind="card",
         account_id=card.id,
@@ -1313,7 +1442,7 @@ async def _bill_row(session: AsyncSession, card: Account, bill: _Bill, currency:
         date=due,
         amount=total,
         settled_amount=paid,
-        remaining=ZERO if unconverted else total - paid,
+        remaining=ZERO if unconverted else remaining,
         unconverted_currency=unconverted,
         status="settled" if paid >= total else "partial" if paid > 0 else "open" if bill.is_open else "waiting",
     )

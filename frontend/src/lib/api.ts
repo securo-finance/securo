@@ -36,6 +36,8 @@ import type {
   LoanPastPaymentsPreviewRequest,
   AccountCard,
   AccountSummary,
+  AccountBalanceAdjustment,
+  AccountBalanceUpdate,
   AccountRunningBalancePoint,
   Collection,
   CreditCardBill,
@@ -776,6 +778,10 @@ export const accounts = {
   },
   adjustLoanBalance: async (id: string, body: LoanBalanceUpdate): Promise<LoanBalanceAdjustment> => {
     const { data } = await api.post(`/accounts/${id}/loan-balance`, body)
+    return data
+  },
+  adjustBalance: async (id: string, body: AccountBalanceUpdate): Promise<AccountBalanceAdjustment> => {
+    const { data } = await api.post(`/accounts/${id}/balance-adjustment`, body)
     return data
   },
   bills: async (id: string, limit = 24): Promise<CreditCardBill[]> => {
@@ -1691,6 +1697,26 @@ export const recurring = {
   },
   generate: async (): Promise<{ generated: number }> => {
     const { data } = await api.post('/recurring-transactions/generate')
+    return data
+  },
+  /**
+   * Generate one bill's next occurrence now, whether or not its date has come.
+   * `nextOccurrence` is the one the row showed: the API refuses (409) when the
+   * bill has moved on since, instead of generating the one after it.
+   */
+  generateNow: async (
+    id: string,
+    nextOccurrence: string,
+  ): Promise<{
+    generated: number
+    linked: number
+    /** The day the settled occurrence was due, by the bill's rules as the API read them. */
+    due_date: string
+    recurring: RecurringTransaction
+  }> => {
+    const { data } = await api.post(`/recurring-transactions/${id}/generate`, {
+      next_occurrence: nextOccurrence,
+    })
     return data
   },
   holidayCalendars: async (): Promise<HolidayCalendarCountry[]> => {

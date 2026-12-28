@@ -127,3 +127,70 @@ async def test_generation_reads_the_account_the_bill_has_once_locked(
     assert moved_once
     assert row is not None
     assert (row.account_id, row.status) == (by_hand.id, "posted")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("change", ["linked", "amount", "ignored", "deleted"])
+async def test_generation_leaves_a_charge_changed_before_it_was_locked(
+    session, postgres_sessions, test_user, test_workspace, test_account, monkeypatch, change,
+):
+    """The charge was read before another request linked it to a second bill,
+    edited it or deleted it: it is not taken, and the bill waits for the next run."""
+    from app.services import recurring_transaction_service
+
+    day = date(2026, 9, 5)
+
+    def a_bill(name: str) -> RecurringTransaction:
+        return RecurringTransaction(
+            id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+            account_id=test_account.id, description=name, amount=Decimal("100.00"),
+            currency=test_account.currency, type="debit", frequency="monthly", start_date=day,
+            next_occurrence=day, auto_generate=True, is_active=name == "Synthetic utility",
+        )
+
+    bill, other_bill = a_bill("Synthetic utility"), a_bill("Another bill")
+    charge = Transaction(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        account_id=test_account.id, description="Synthetic utility", amount=Decimal("100.00"),
+        currency=test_account.currency, type="debit", date=day, source="manual", status="posted",
+    )
+    session.add_all([bill, other_bill, charge])
+    await session.commit()
+
+    original = recurring_transaction_service._charge_is_held
+    changed: list[bool] = []
+
+    async def changed_meanwhile(generating, found):
+        async with postgres_sessions() as other:
+            row = await other.get(Transaction, charge.id)
+            if change == "linked":
+                row.recurring_transaction_id = other_bill.id
+            elif change == "amount":
+                row.amount = Decimal("250.00")
+            elif change == "ignored":
+                row.is_ignored = True
+            else:
+                await other.delete(row)
+            await other.commit()
+        changed.append(True)
+        return await original(generating, found)
+
+    monkeypatch.setattr(recurring_transaction_service, "_charge_is_held", changed_meanwhile)
+    async with postgres_sessions() as generating:
+        await generate_pending(generating, test_user.id, up_to=day, workspace_id=test_workspace.id)
+    monkeypatch.undo()
+
+    async def linked_to(bill_id):
+        async with postgres_sessions() as check:
+            rows = await check.execute(select(Transaction.id, Transaction.source).where(
+                Transaction.recurring_transaction_id == bill_id))
+            return [tuple(row) for row in rows]
+
+    assert changed == [True]
+    assert await linked_to(bill.id) == []
+    assert await linked_to(other_bill.id) == ([(charge.id, "manual")] if change == "linked" else [])
+
+    # The next run reads the charge as it is now and writes the bill's own row.
+    async with postgres_sessions() as generating:
+        await generate_pending(generating, test_user.id, up_to=day, workspace_id=test_workspace.id)
+    assert [source for _, source in await linked_to(bill.id)] == ["recurring"]
