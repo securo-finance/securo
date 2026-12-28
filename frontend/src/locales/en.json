@@ -6105,6 +6105,15 @@
       "original": "Original message",
       "others": "Other documents of this invoice"
     },
+    "files": {
+      "view": "View document",
+      "note": "Fiscal document No. {{number}}",
+      "xml": "XML of document No. {{number}}",
+      "cancellation": "Cancellation of document No. {{number}}",
+      "accountant": "File for your accountant",
+      "accountantHint": "This file is for your accountant. Download it and send it to them.",
+      "official": "This invoice's fiscal document"
+    },
     "refusal": {
       "customerTaxId": "The client's CPF or CNPJ wasn't found or isn't active. Check the number with the client and issue again.",
       "customerAddress": "The client's address doesn't match: usually the postal code isn't from that city. Correct it and issue again.",

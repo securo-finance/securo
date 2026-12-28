@@ -6105,6 +6105,15 @@
       "original": "原始訊息",
       "others": "此發票的其他單據"
     },
+    "files": {
+      "view": "查看憑證",
+      "note": "稅務憑證 {{number}} 號",
+      "xml": "憑證 {{number}} 號的 XML",
+      "cancellation": "憑證 {{number}} 號的取消",
+      "accountant": "給會計師的檔案",
+      "accountantHint": "此檔案是給您的會計師的。請下載並傳送給會計師。",
+      "official": "此發票的稅務憑證"
+    },
     "refusal": {
       "customerTaxId": "找不到客戶的 CPF 或 CNPJ，或其狀態無效。請與客戶核對號碼，然後重新開立。",
       "customerAddress": "客戶地址不相符：通常是郵政編碼不屬於該城市。請更正後重新開立。",

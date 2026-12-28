@@ -6133,6 +6133,15 @@
       "original": "Mensagem original",
       "others": "Outros documentos desta fatura"
     },
+    "files": {
+      "view": "Ver documento",
+      "note": "Documento fiscal n.º {{number}}",
+      "xml": "XML do documento n.º {{number}}",
+      "cancellation": "Cancelamento do documento n.º {{number}}",
+      "accountant": "Ficheiro para o contabilista",
+      "accountantHint": "Este ficheiro é para o seu contabilista. Transfira-o e envie-lho.",
+      "official": "O documento fiscal desta fatura"
+    },
     "refusal": {
       "customerTaxId": "O CPF ou CNPJ do cliente não foi encontrado ou não está ativo. Confirme o número com o cliente e emita de novo.",
       "customerAddress": "A morada do cliente não bate certo: em geral o código postal não é daquela cidade. Corrija e emita de novo.",

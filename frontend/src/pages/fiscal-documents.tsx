@@ -8,7 +8,7 @@ import {
   useQuery,
   type InfiniteData,
 } from '@tanstack/react-query'
-import { ArrowLeft, Download, FileCheck2, Loader2, Search, Settings2 } from 'lucide-react'
+import { ArrowLeft, Download, Eye, FileCheck2, Loader2, Search, Settings2 } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { FiscalStatusBadge, FiscalTestBadge } from '@/components/fiscal-status'
@@ -29,6 +29,7 @@ import { useDateLocale, useDisplayLocale } from '@/hooks/use-display-locale'
 import { useFiscalChoices } from '@/hooks/use-fiscal-choices'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { fiscalDocuments, type FiscalDocumentFilters } from '@/lib/api'
+import { pageOf } from '@/lib/fiscal-files'
 import { isUnsettled } from '@/lib/fiscal-issue'
 import { PERIODS, periodRange, type FiscalPeriod } from '@/lib/fiscal-list'
 import { formatCurrency } from '@/lib/format'
@@ -377,6 +378,7 @@ function Documents({ documents, fading }: { documents: FiscalDocument[]; fading:
         <tbody>
           {documents.map((each) => {
             const to = each.invoice_id && `/invoices/${each.invoice_id}`
+            const page = to && pageOf(each)
             const name = each.customer_name || t('invoices.noClient')
             return (
               <tr
@@ -422,7 +424,21 @@ function Documents({ documents, fading }: { documents: FiscalDocument[]; fading:
                     : '—'}
                 </td>
                 <td className="py-3 pe-4 ps-2 text-end sm:pe-5">
-                  <FiscalStatusBadge status={each.status} />
+                  <div className="flex flex-col-reverse items-end gap-1 sm:flex-row sm:items-center sm:justify-end sm:gap-2">
+                    {page && (
+                      <Button asChild variant="ghost" size="sm" className="max-sm:-me-3 max-sm:h-11 max-sm:min-w-11 sm:h-7">
+                        <Link
+                          to={`${to}?document=${page.id}`}
+                          onClick={(event) => event.stopPropagation()}
+                        >
+                          <Eye className="me-1.5 size-4" aria-hidden="true" />
+                          {t('fiscalDocuments.files.view')}
+                          <span className="sr-only">{each.document_number}</span>
+                        </Link>
+                      </Button>
+                    )}
+                    <FiscalStatusBadge status={each.status} />
+                  </div>
                 </td>
               </tr>
             )

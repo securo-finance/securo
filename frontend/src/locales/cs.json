@@ -6337,6 +6337,15 @@
       "original": "Původní zpráva",
       "others": "Další doklady této faktury"
     },
+    "files": {
+      "view": "Zobrazit doklad",
+      "note": "Daňový doklad č. {{number}}",
+      "xml": "XML dokladu č. {{number}}",
+      "cancellation": "Zrušení dokladu č. {{number}}",
+      "accountant": "Soubor pro účetní",
+      "accountantHint": "Tento soubor je pro vaši účetní. Stáhněte ho a pošlete jí ho.",
+      "official": "Daňový doklad této faktury"
+    },
     "refusal": {
       "customerTaxId": "CPF nebo CNPJ klienta nebylo nalezeno nebo není aktivní. Ověřte číslo s klientem a vystavte znovu.",
       "customerAddress": "Adresa klienta nesouhlasí: obvykle PSČ nepatří k danému městu. Opravte ji a vystavte znovu.",

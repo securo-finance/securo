@@ -6289,6 +6289,15 @@
       "original": "Oryginalny komunikat",
       "others": "Inne dokumenty tej faktury"
     },
+    "files": {
+      "view": "Zobacz dokument",
+      "note": "Dokument fiskalny nr {{number}}",
+      "xml": "XML dokumentu nr {{number}}",
+      "cancellation": "Anulowanie dokumentu nr {{number}}",
+      "accountant": "Plik dla księgowości",
+      "accountantHint": "Ten plik jest dla księgowości. Pobierz go i przekaż dalej.",
+      "official": "Dokument fiskalny tej faktury"
+    },
     "refusal": {
       "customerTaxId": "CPF lub CNPJ klienta nie został znaleziony albo jest nieaktywny. Sprawdź numer z klientem i wystaw ponownie.",
       "customerAddress": "Adres klienta się nie zgadza: zwykle kod pocztowy nie należy do tego miasta. Popraw go i wystaw ponownie.",

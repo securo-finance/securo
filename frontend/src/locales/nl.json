@@ -6107,6 +6107,15 @@
       "original": "Oorspronkelijk bericht",
       "others": "Andere documenten van deze factuur"
     },
+    "files": {
+      "view": "Document bekijken",
+      "note": "Fiscaal document nr. {{number}}",
+      "xml": "XML van document nr. {{number}}",
+      "cancellation": "Annulering van document nr. {{number}}",
+      "accountant": "Bestand voor je boekhouder",
+      "accountantHint": "Dit bestand is voor je boekhouder. Download het en stuur het door.",
+      "official": "Het fiscale document van deze factuur"
+    },
     "refusal": {
       "customerTaxId": "De CPF of CNPJ van de klant is niet gevonden of niet actief. Controleer het nummer bij de klant en geef opnieuw uit.",
       "customerAddress": "Het adres van de klant klopt niet: meestal hoort de postcode niet bij die stad. Corrigeer het en geef opnieuw uit.",

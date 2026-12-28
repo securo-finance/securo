@@ -6134,6 +6134,15 @@
       "original": "Messaggio originale",
       "others": "Altri documenti di questa fattura"
     },
+    "files": {
+      "view": "Vedi documento",
+      "note": "Documento fiscale n. {{number}}",
+      "xml": "XML del documento n. {{number}}",
+      "cancellation": "Annullamento del documento n. {{number}}",
+      "accountant": "File per il commercialista",
+      "accountantHint": "Questo file è per il tuo commercialista. Scaricalo e inviaglielo.",
+      "official": "Il documento fiscale di questa fattura"
+    },
     "refusal": {
       "customerTaxId": "Il CPF o CNPJ del cliente non è stato trovato o non è attivo. Verifica il numero con il cliente ed emetti di nuovo.",
       "customerAddress": "L'indirizzo del cliente non corrisponde: di solito il codice postale non è di quella città. Correggilo ed emetti di nuovo.",

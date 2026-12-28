@@ -528,7 +528,8 @@ describe('cancelling the document', () => {
     await waitFor(() => expect(document.getElementById('fiscal-document')).toHaveFocus())
     const card = within(screen.getByTestId('fiscal-document-card'))
     const files = card.getAllByRole('button').map((each) => each.textContent)
-    expect(files.slice(0, 3)).toEqual([
+    expect(files.slice(0, 4)).toEqual([
+      t('fiscalDocuments.files.view'),
       t('invoices.action.downloadPdf'),
       t('fiscalDocuments.document.downloadXml'),
       t('fiscalDocuments.cancel.download'),

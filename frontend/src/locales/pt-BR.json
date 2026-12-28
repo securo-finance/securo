@@ -6134,6 +6134,15 @@
       "original": "Mensagem original",
       "others": "Outras notas desta cobrança"
     },
+    "files": {
+      "view": "Ver nota",
+      "note": "Nota fiscal nº {{number}}",
+      "xml": "XML da nota nº {{number}}",
+      "cancellation": "Cancelamento da nota nº {{number}}",
+      "accountant": "Arquivo para o contador",
+      "accountantHint": "Este arquivo é para o seu contador. Baixe e envie para ele.",
+      "official": "O documento fiscal desta cobrança"
+    },
     "refusal": {
       "customerTaxId": "O CPF ou CNPJ do cliente não foi encontrado ou não está ativo. Confira o número com o cliente e emita de novo.",
       "customerAddress": "O endereço do cliente não bate: em geral o CEP não é daquela cidade. Corrija e emita de novo.",

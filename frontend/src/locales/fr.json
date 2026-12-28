@@ -6134,6 +6134,15 @@
       "original": "Message d'origine",
       "others": "Autres documents de cette facture"
     },
+    "files": {
+      "view": "Voir le document",
+      "note": "Document fiscal n° {{number}}",
+      "xml": "XML du document n° {{number}}",
+      "cancellation": "Annulation du document n° {{number}}",
+      "accountant": "Fichier pour votre comptable",
+      "accountantHint": "Ce fichier est destiné à votre comptable. Téléchargez-le et envoyez-le-lui.",
+      "official": "Le document fiscal de cette facture"
+    },
     "refusal": {
       "customerTaxId": "Le CPF ou CNPJ du client est introuvable ou inactif. Vérifiez le numéro avec le client et émettez de nouveau.",
       "customerAddress": "L'adresse du client ne correspond pas : en général, le code postal n'est pas celui de cette ville. Corrigez-la et émettez de nouveau.",

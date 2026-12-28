@@ -6105,6 +6105,15 @@
       "original": "原始消息",
       "others": "此发票的其他单据"
     },
+    "files": {
+      "view": "查看凭证",
+      "note": "税务凭证 {{number}} 号",
+      "xml": "凭证 {{number}} 号的 XML",
+      "cancellation": "凭证 {{number}} 号的取消",
+      "accountant": "给会计的文件",
+      "accountantHint": "此文件是给您的会计的。请下载并发送给会计。",
+      "official": "此发票的税务凭证"
+    },
     "refusal": {
       "customerTaxId": "未找到客户的 CPF 或 CNPJ，或其状态无效。请与客户核对号码，然后重新开具。",
       "customerAddress": "客户地址不匹配：通常是邮政编码不属于该城市。请更正后重新开具。",

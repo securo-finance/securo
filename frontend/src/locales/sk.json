@@ -6321,6 +6321,15 @@
       "original": "Pôvodná správa",
       "others": "Ďalšie doklady tejto faktúry"
     },
+    "files": {
+      "view": "Zobraziť doklad",
+      "note": "Daňový doklad č. {{number}}",
+      "xml": "XML dokladu č. {{number}}",
+      "cancellation": "Zrušenie dokladu č. {{number}}",
+      "accountant": "Súbor pre účtovníka",
+      "accountantHint": "Tento súbor je pre vášho účtovníka. Stiahnite ho a pošlite mu ho.",
+      "official": "Daňový doklad tejto faktúry"
+    },
     "refusal": {
       "customerTaxId": "CPF alebo CNPJ klienta sa nenašlo alebo nie je aktívne. Overte číslo s klientom a vystavte znova.",
       "customerAddress": "Adresa klienta nesedí: zvyčajne PSČ nepatrí k danému mestu. Opravte ju a vystavte znova.",

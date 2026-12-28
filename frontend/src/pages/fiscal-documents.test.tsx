@@ -101,6 +101,23 @@ describe('fiscal documents page', () => {
     expect(screen.getByTestId('where')).toHaveTextContent('/invoices/inv-1')
   })
 
+  it('leads straight to reading each issued one', async () => {
+    const files = [
+      { id: 'f-xml', format: 'xml', filename: 'x.xml' },
+      { id: 'f-pdf', format: 'pdf', filename: 'x.pdf' },
+    ]
+    api.list.mockResolvedValue({
+      items: [document({ files }), document({ id: 'doc-2', status: 'refused', document_number: null })],
+      total: 2,
+    })
+    const { user } = show()
+    const [issued, refused] = await screen.findAllByTestId('fiscal-document-row')
+    const name = new RegExp(t('fiscalDocuments.files.view'))
+    expect(within(refused).queryByRole('link', { name })).not.toBeInTheDocument()
+    await user.click(within(issued).getByRole('link', { name }))
+    expect(screen.getByTestId('where')).toHaveTextContent('/invoices/inv-1?document=f-pdf')
+  })
+
   it('searches once the typing stops, keeping the focus and the address', async () => {
     const { user } = show()
     await screen.findByTestId('fiscal-document-row')

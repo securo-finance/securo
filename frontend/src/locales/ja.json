@@ -6105,6 +6105,15 @@
       "original": "元のメッセージ",
       "others": "この請求書の他の書類"
     },
+    "files": {
+      "view": "書類を見る",
+      "note": "会計書類 番号 {{number}}",
+      "xml": "書類 番号 {{number}} の XML",
+      "cancellation": "書類 番号 {{number}} の取り消し",
+      "accountant": "会計士用のファイル",
+      "accountantHint": "このファイルは会計士用です。ダウンロードして送ってください。",
+      "official": "この請求書の会計書類"
+    },
     "refusal": {
       "customerTaxId": "顧客の CPF または CNPJ が見つからないか、有効ではありません。番号を顧客に確認し、もう一度発行してください。",
       "customerAddress": "顧客の住所が一致しません。多くの場合、郵便番号がその市のものではありません。修正してもう一度発行してください。",

@@ -11,6 +11,7 @@ import {
   Copy,
   Download,
   ExternalLink,
+  Eye,
   Loader2,
   type LucideIcon,
 } from 'lucide-react'
@@ -23,8 +24,10 @@ import { SectionCard } from '@/components/invoice-ui'
 import { Button } from '@/components/ui/button'
 import { useDateLocale, useDisplayLocale } from '@/hooks/use-display-locale'
 import { fiscalDocumentsKey } from '@/hooks/use-fiscal-invoice'
+import { useFiscalFileDownload } from '@/hooks/use-fiscal-file-download'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
-import { fiscalDocuments, invoices } from '@/lib/api'
+import { fiscalDocuments } from '@/lib/api'
+import { downloadKey, filesOf, pageOf } from '@/lib/fiscal-files'
 import {
   cancelRefusalOf,
   isBeingCancelled,
@@ -74,6 +77,7 @@ export function FiscalDocumentCard({
   canWrite,
   environment,
   onIssue,
+  onView,
 }: {
   invoiceId: string
   documents: FiscalDocument[]
@@ -85,6 +89,8 @@ export function FiscalDocumentCard({
   environment: FiscalEnvironment
   /** Opens the check to issue; absent where this invoice can't have one. */
   onIssue?: () => void
+  /** Shows one of the files on the page. */
+  onView?: (fileId: string) => void
 }) {
   const { t } = useTranslation()
   const main = mainDocument(documents)
@@ -113,6 +119,7 @@ export function FiscalDocumentCard({
             canWrite={canWrite}
             environment={environment}
             onIssue={onIssue}
+            onView={onView}
           />
         )}
         {others.length > 0 && (
@@ -126,6 +133,7 @@ export function FiscalDocumentCard({
                     checkedAt={checkedAt}
                     canWrite={canWrite}
                     environment={environment}
+                    onView={onView}
                   />
                 </li>
               ))}
@@ -181,6 +189,7 @@ function Document({
   canWrite,
   environment,
   onIssue,
+  onView,
 }: {
   main?: boolean
   invoiceId: string
@@ -189,6 +198,7 @@ function Document({
   canWrite: boolean
   environment: FiscalEnvironment
   onIssue?: () => void
+  onView?: (fileId: string) => void
 }) {
   const { t } = useTranslation()
   const navigate = useNavigate()
@@ -260,7 +270,7 @@ function Document({
           <NotCancelled invoiceId={invoiceId} refusals={each.cancel_refusals} canWrite={canWrite} />
         )}
         {(each.status === 'issued' || each.status === 'cancelled') && (
-          <Issued invoiceId={invoiceId} document={each} />
+          <Issued main={main} invoiceId={invoiceId} document={each} onView={onView} />
         )}
         {(again || looksForIt || cancels) && (
           <div className="flex flex-wrap gap-2">
@@ -390,29 +400,22 @@ function Original({ refusals }: { refusals: FiscalDocument['refusals'] }) {
   )
 }
 
-/** In the order people need them. One we don't know goes last. */
-const FILES: Record<string, string> = {
-  pdf: 'invoices.action.downloadPdf',
-  xml: 'fiscalDocuments.document.downloadXml',
-  cancellation: 'fiscalDocuments.cancel.download',
-}
-const place = (format: string) => (Object.keys(FILES).indexOf(format) + 1 || 99) - 1
-
-/** What the person hands over: the files, the key, and where anyone checks it. */
-function Issued({ invoiceId, document: each }: { invoiceId: string; document: FiscalDocument }) {
+/** What the person reads and hands over: the files, the key, and where anyone checks it. */
+function Issued({
+  main,
+  invoiceId,
+  document: each,
+  onView,
+}: {
+  main?: boolean
+  invoiceId: string
+  document: FiscalDocument
+  onView?: (fileId: string) => void
+}) {
   const { t } = useTranslation()
   const [copied, setCopied] = useState(false)
-  const download = useMutation({
-    mutationFn: async (file: FiscalDocument['files'][number]) => {
-      const url = await invoices.attachments.blobUrl(invoiceId, file.id)
-      const anchor = window.document.createElement('a')
-      anchor.href = url
-      anchor.download = file.filename
-      anchor.click()
-      URL.revokeObjectURL(url)
-    },
-    onError: () => toast.error(t('fiscalDocuments.document.downloadFailed')),
-  })
+  const download = useFiscalFileDownload(invoiceId)
+  const page = pageOf(each)
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(each.external_id ?? '')
@@ -428,21 +431,30 @@ function Issued({ invoiceId, document: each }: { invoiceId: string; document: Fi
         <p className="text-sm text-muted-foreground">{t('fiscalDocuments.document.filing')}</p>
       )}
       <div className="flex flex-wrap gap-2">
-        {[...each.files]
-          .sort((a, b) => place(a.format) - place(b.format))
-          .map((file) => (
-            <Button
-              key={file.id}
-              variant="outline"
-              size="sm"
-              className="max-sm:h-11"
-              disabled={download.isPending}
-              onClick={() => download.mutate(file)}
-            >
-              <Download className="me-1.5 size-4" />
-              {t(FILES[file.format] ?? FILES.xml)}
-            </Button>
-          ))}
+        {page && onView && (
+          <Button
+            variant={main && each.status === 'issued' ? 'default' : 'outline'}
+            size="sm"
+            className="max-sm:h-11"
+            onClick={() => onView(page.id)}
+          >
+            <Eye className="me-1.5 size-4" />
+            {t('fiscalDocuments.files.view')}
+          </Button>
+        )}
+        {filesOf(each).map((file) => (
+          <Button
+            key={file.id}
+            variant="outline"
+            size="sm"
+            className="max-sm:h-11"
+            disabled={download.isPending}
+            onClick={() => download.mutate(file)}
+          >
+            <Download className="me-1.5 size-4" />
+            {t(downloadKey(file.format))}
+          </Button>
+        ))}
         {each.verification_url && (
           <Button asChild variant="outline" size="sm" className="max-sm:h-11">
             <a href={each.verification_url} target="_blank" rel="noopener noreferrer">

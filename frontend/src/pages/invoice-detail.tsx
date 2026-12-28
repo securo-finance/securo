@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useLocation, useNavigate, useParams } from 'react-router-dom'
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   ArrowLeft, Ban, Check, CheckCircle2, CircleSlash, Copy, Download, FileText, FileX2,
@@ -72,6 +72,7 @@ import { formatAmountInput, formatCurrency, toCents } from '@/lib/format'
 import { useDisplayLocale, useDateLocale } from '@/hooks/use-display-locale'
 import { useFiscalChoices } from '@/hooks/use-fiscal-choices'
 import { fiscalNeedKey, useFiscalInvoice } from '@/hooks/use-fiscal-invoice'
+import { useFiscalFileDownload } from '@/hooks/use-fiscal-file-download'
 import { useAmountNotation } from '@/hooks/use-amount-reader'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { useAuth } from '@/contexts/auth-context'
@@ -82,7 +83,8 @@ import {
   transactions as transactionsApi,
 } from '@/lib/api'
 import { documentTypes, NO_DOCUMENT } from '@/lib/fiscal-choices'
-import { standsInTheWay, startsAnother } from '@/lib/fiscal-issue'
+import { pageOf } from '@/lib/fiscal-files'
+import { mainDocument, standsInTheWay, startsAnother } from '@/lib/fiscal-issue'
 import {
   allocationOrigin,
   availableActions,
@@ -127,7 +129,11 @@ export default function InvoiceDetailPage() {
   const [cancelFiscalOpen, setCancelFiscalOpen] = useState(false)
   const fiscal = useFiscalInvoice(id)
   const isIssuingFiscal = useIsMutating({ mutationKey: ['fiscal-issue', id] }) > 0
-  const [tab, setTab] = useState<Tab>('details')
+  // The list of fiscal documents leads straight to reading one of them.
+  const [params] = useSearchParams()
+  const [reading, setReading] = useState({ file: params.get('document') ?? undefined, turn: 0 })
+  const [tab, setTab] = useState<Tab>(reading.file ? 'document' : 'details')
+  const downloadFiscal = useFiscalFileDownload(id)
   const [copied, setCopied] = useState(false)
 
   const { data: invoice, isLoading } = useQuery({
@@ -358,6 +364,9 @@ export default function InvoiceDetailPage() {
     invoice.status !== 'draft' &&
     invoice.origin !== 'imported'
   const hasDeductions = Number(invoice.amount_deducted) > 0
+  const fiscalMain = mainDocument(fiscal.documents)
+  const fiscalPage = fiscalMain?.status === 'issued' ? pageOf(fiscalMain) : undefined
+  const canDownload = invoice.origin !== 'imported' || hasFiledDocument
   // Once money has moved, the invoice PDF (frozen at issue) no longer says
   // everything: what was paid and deducted since is on the statement, and
   // the page offers both instead of letting the first pass for the whole.
@@ -424,7 +433,7 @@ export default function InvoiceDetailPage() {
                       somebody else issued — the same invention the
                       Document tab refuses to make. Nothing to download
                       until the real file arrives. */}
-                  {offerStatement ? (
+                  {offerStatement || fiscalPage ? (
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
                         <Button size="sm" variant="outline" data-testid="invoice-download-pdf">
@@ -436,27 +445,52 @@ export default function InvoiceDetailPage() {
                         align="end"
                         className="w-[260px] p-1 bg-card border border-border rounded-xl shadow-md"
                       >
-                        <DropdownMenuItem
-                          onClick={() => downloadMutation.mutate()}
-                          disabled={downloadMutation.isPending}
-                          data-testid="invoice-download-issued"
-                          className="flex-col items-start gap-0.5 text-sm"
-                        >
-                          <span>{t('invoices.statement.asIssued')}</span>
-                          <span className="text-[11px] text-muted-foreground">{t('invoices.statement.asIssuedHint')}</span>
-                        </DropdownMenuItem>
-                        <DropdownMenuItem
-                          onClick={() => statementMutation.mutate()}
-                          disabled={statementMutation.isPending}
-                          data-testid="invoice-download-statement"
-                          className="flex-col items-start gap-0.5 text-sm"
-                        >
-                          <span>{t('invoices.statement.title')}</span>
-                          <span className="text-[11px] text-muted-foreground">{t('invoices.statement.hint')}</span>
-                        </DropdownMenuItem>
+                        {canDownload && (
+                          <DropdownMenuItem
+                            onClick={() => downloadMutation.mutate()}
+                            disabled={downloadMutation.isPending}
+                            data-testid="invoice-download-issued"
+                            className="flex-col items-start gap-0.5 text-sm"
+                          >
+                            <span>{t('invoices.statement.asIssued')}</span>
+                            <span className="text-[11px] text-muted-foreground">{t('invoices.statement.asIssuedHint')}</span>
+                          </DropdownMenuItem>
+                        )}
+                        {fiscalMain && fiscalPage && (
+                          <DropdownMenuItem
+                            onClick={() => downloadFiscal.mutate(fiscalPage)}
+                            disabled={downloadFiscal.isPending}
+                            data-testid="invoice-download-fiscal"
+                            className="flex-col items-start gap-0.5 text-sm"
+                          >
+                            <span>
+                              {fiscalMain.document_number
+                                ? t('fiscalDocuments.files.note', { number: fiscalMain.document_number })
+                                : t('invoices.documents.kind.fiscal')}
+                            </span>
+                            <span className="text-[11px] text-muted-foreground">
+                              {t(
+                                fiscalMain.environment === 'test'
+                                  ? 'fiscalDocuments.document.testBadge'
+                                  : 'fiscalDocuments.files.official',
+                              )}
+                            </span>
+                          </DropdownMenuItem>
+                        )}
+                        {offerStatement && (
+                          <DropdownMenuItem
+                            onClick={() => statementMutation.mutate()}
+                            disabled={statementMutation.isPending}
+                            data-testid="invoice-download-statement"
+                            className="flex-col items-start gap-0.5 text-sm"
+                          >
+                            <span>{t('invoices.statement.title')}</span>
+                            <span className="text-[11px] text-muted-foreground">{t('invoices.statement.hint')}</span>
+                          </DropdownMenuItem>
+                        )}
                       </DropdownMenuContent>
                     </DropdownMenu>
-                  ) : (invoice.origin !== 'imported' || hasFiledDocument) && (
+                  ) : canDownload && (
                     <Button
                       size="sm"
                       variant="outline"
@@ -619,6 +653,10 @@ export default function InvoiceDetailPage() {
         canWrite={canWrite}
         environment={fiscal.environment}
         onIssue={canIssueFiscal ? () => setFiscalOpen(true) : undefined}
+        onView={(file) => {
+          setReading(({ turn }) => ({ file, turn: turn + 1 }))
+          setTab('document')
+        }}
       />
       {showsNeed && need && (
         <FiscalNeedCard
@@ -655,7 +693,11 @@ export default function InvoiceDetailPage() {
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 mb-5">
         <Segmented<Tab>
           value={tab}
-          onChange={setTab}
+          onChange={(next) => {
+            // From here on the tab opens on the invoice, as it always did.
+            if (next !== tab) setReading(({ turn }) => ({ file: undefined, turn }))
+            setTab(next)
+          }}
           testIdPrefix="invoice-tab"
           options={[
             { value: 'details', label: t('invoices.tab.details') },
@@ -728,12 +770,15 @@ export default function InvoiceDetailPage() {
             // an import, where drawing it would invent a document
             // somebody else issued.
             <InvoiceDocumentBrowser
+              key={reading.turn}
               invoiceId={invoice.id}
               origin={invoice.origin}
               canWrite={canWrite}
               ourPageLabel={number}
               ourPageDate={invoice.issue_date}
               ourPage={<InvoiceDocumentView document={documentPayload} />}
+              documents={fiscal.documents}
+              reading={reading.file}
               onChanged={refresh}
             />
           ) : (

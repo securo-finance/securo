@@ -6105,6 +6105,15 @@
       "original": "Eredeti üzenet",
       "others": "A számla többi bizonylata"
     },
+    "files": {
+      "view": "Bizonylat megnyitása",
+      "note": "Adóügyi bizonylat, sorszám: {{number}}",
+      "xml": "A bizonylat XML-fájlja, sorszám: {{number}}",
+      "cancellation": "A bizonylat visszavonása, sorszám: {{number}}",
+      "accountant": "Fájl a könyvelőnek",
+      "accountantHint": "Ez a fájl a könyvelőjének szól. Töltse le, és küldje el neki.",
+      "official": "A számla adóügyi bizonylata"
+    },
     "refusal": {
       "customerTaxId": "Az ügyfél CPF vagy CNPJ száma nem található vagy nem aktív. Egyeztesse a számot az ügyféllel, és állítsa ki újra.",
       "customerAddress": "Az ügyfél címe nem egyezik: általában az irányítószám nem ahhoz a városhoz tartozik. Javítsa ki, és állítsa ki újra.",

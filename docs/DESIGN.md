@@ -92,6 +92,7 @@ How Securo's screens behave, for anyone changing the frontend. This is a living 
 - **A test never looks real.** The button that issues a test says so, and the card of a test document carries the test badge in every state.
 - **What is missing is asked where it is missing.** The issue dialog opens with the missing fields in sight and the rest folded under what is already known. A failed submit moves the focus to the first field to fix, and nothing typed is lost.
 - **A refusal is a sentence and a next step.** The issuer's own message stays available, folded.
+- **A fiscal document is read on the page and goes by its number.** "View document" opens it among the invoice's files, without a download. Each of its files is titled with the document's number, never with the file's name, and carries the test and cancelled marks there too. A file made for the accountant (the XML) says so and offers its download, and none of them offers remove. `frontend/src/pages/invoice-fiscal-files.test.tsx` covers this.
 
 ## Keeping this current
 

@@ -6106,6 +6106,15 @@
       "original": "Originalmeldung",
       "others": "Weitere Dokumente dieser Rechnung"
     },
+    "files": {
+      "view": "Dokument ansehen",
+      "note": "Steuerdokument Nr. {{number}}",
+      "xml": "XML zum Dokument Nr. {{number}}",
+      "cancellation": "Stornierung des Dokuments Nr. {{number}}",
+      "accountant": "Datei für Ihre Steuerberatung",
+      "accountantHint": "Diese Datei ist für Ihre Steuerberatung. Laden Sie sie herunter und leiten Sie sie weiter.",
+      "official": "Das Steuerdokument zu dieser Rechnung"
+    },
     "refusal": {
       "customerTaxId": "Die CPF oder CNPJ des Kunden wurde nicht gefunden oder ist nicht aktiv. Klären Sie die Nummer mit dem Kunden und stellen Sie erneut aus.",
       "customerAddress": "Die Adresse des Kunden passt nicht: Meist gehört die Postleitzahl nicht zu dieser Stadt. Korrigieren Sie sie und stellen Sie erneut aus.",
