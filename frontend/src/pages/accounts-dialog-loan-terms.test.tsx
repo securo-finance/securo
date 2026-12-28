@@ -556,3 +556,48 @@ it('shows matching existing payments and lets the user choose skip or include', 
   fireEvent.change(within(termsSection()).getByLabelText(t('accounts.loanInterestRate')), { target: { value: '12' } })
   await screen.findByText(t('accounts.loanPastPaymentsPreviewZeroBelowInterest'))
 })
+
+it('sends skip_existing_past_payments: true even when saving before the preview finishes loading', async () => {
+  const { accounts: accountsApi } = await import('@/lib/api')
+  vi.mocked(accountsApi.list).mockResolvedValue([
+    {
+      id: 'chk-1',
+      name: 'Main Checking',
+      display_name: null,
+      type: 'checking',
+      currency: 'USD',
+      is_closed: false,
+      connection_id: null,
+      balance_date: '2020-01-01',
+    } as never,
+  ])
+  vi.mocked(accountsApi.previewLoanPastPayments).mockImplementation(() => new Promise(() => {}))
+
+  const onSave = vi.fn()
+  renderWithProviders(<AccountDialog open onClose={vi.fn()} account={null} onSave={onSave} loading={false} />)
+
+  fireEvent.change(screen.getByLabelText(t('accounts.accountName')), { target: { value: 'Home mortgage' } })
+  fireEvent.change(screen.getByLabelText(t('accounts.accountType')), { target: { value: 'loan' } })
+  fireEvent.change(screen.getByLabelText(t('accounts.balanceLoan')), { target: { value: '1200' } })
+  fireEvent.change(screen.getByLabelText(t('accounts.balanceDate')), { target: { value: '2020-01-01' } })
+  fireEvent.change(within(termsSection()).getByLabelText(t('accounts.loanOriginalAmount')), { target: { value: '1200' } })
+  fireEvent.change(within(termsSection()).getByLabelText(t('accounts.loanInterestRate')), { target: { value: '0' } })
+  fireEvent.change(within(termsSection()).getByLabelText(t('accounts.loanTermMonths')), { target: { value: '12' } })
+  fireEvent.change(within(termsSection()).getByLabelText(t('accounts.loanFirstPayment')), { target: { value: '2020-02-01' } })
+
+  fireEvent.click(screen.getByRole('switch', { name: t('accounts.loanGeneratePastPayments') }))
+  const payerTrigger = await screen.findByRole('combobox', { name: t('accounts.loanPastPaymentsAccount') })
+  fireEvent.click(payerTrigger)
+  fireEvent.click(await screen.findByRole('option', { name: 'Main Checking' }))
+
+  expect(screen.queryByTestId('past-payments-preview')).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: t('common.save') }))
+
+  expect(onSave).toHaveBeenCalledWith(
+    expect.objectContaining({
+      generate_past_payments: true,
+      past_payments_account_id: 'chk-1',
+      skip_existing_past_payments: true,
+    }),
+  )
+})

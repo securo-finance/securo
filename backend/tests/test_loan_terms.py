@@ -1497,8 +1497,17 @@ def test_undo_payment_lock_query_uses_for_update_in_deterministic_order():
 
 @pytest.mark.asyncio
 async def test_delete_loan_with_undo_keeps_generated_payment_shared_with_another_loan(
-    client: AsyncClient, auth_headers, monkeypatch: pytest.MonkeyPatch
+    client: AsyncClient,
+    auth_headers,
+    session: AsyncSession,
+    test_workspace,
+    monkeypatch: pytest.MonkeyPatch,
 ):
+    from decimal import Decimal
+    import uuid
+
+    from app.models.mortgage_payment_allocation import MortgagePaymentAllocation
+
     _freeze_today(monkeypatch, date(2026, 3, 25))
     balance_date = date(2025, 12, 15)
     first_payment = date(2026, 1, 10)
@@ -1547,26 +1556,21 @@ async def test_delete_loan_with_undo_keeps_generated_payment_shared_with_another
         key=lambda tx: tx["date"],
     )
     shared_tx = checking_txs[0]
-    # Split the first generated payment across both Loan A and Loan B.
-    split_resp = await client.put(
-        f"/api/mortgage-payments/{shared_tx['id']}",
-        headers=auth_headers,
-        json={
-            "allocations": [
-                {
-                    "loan_account_id": loan_a["id"],
-                    "principal_amount": "500.00",
-                    "interest_amount": "88.49",
-                },
-                {
-                    "loan_account_id": loan_b["id"],
-                    "principal_amount": "250.00",
-                    "interest_amount": "50.00",
-                },
-            ]
-        },
+    # Attach a second loan's allocation to shared_tx while Loan A's generated
+    # allocation stays is_generated=True, verifying that undo keeps shared_tx
+    # and Loan B's breakdown intact.
+    session.add(
+        MortgagePaymentAllocation(
+            workspace_id=test_workspace.id,
+            payment_transaction_id=uuid.UUID(shared_tx["id"]),
+            loan_account_id=uuid.UUID(loan_b["id"]),
+            principal_amount=Decimal("250.00"),
+            interest_amount=Decimal("50.00"),
+            loan_transaction_id=None,
+            is_generated=False,
+        )
     )
-    assert split_resp.status_code == 200, split_resp.text
+    await session.commit()
 
     # Deleting Loan A with undo=true removes the 2 solo generated payments,
     # detaches Loan A from shared_tx, and preserves shared_tx + Loan B's breakdown.
@@ -1787,7 +1791,8 @@ async def test_preview_and_skip_matching_existing_payments_on_paying_account(
             },
         )
     ).json()
-    # A paired transfer on Mar 10 of 100.00 must NOT match as a mortgage payment.
+    # A paired transfer on Mar 10 of 100.00 IS counted as already recorded
+    # (and skipped without linking) so it is never duplicated on the payer.
     savings = (
         await client.post(
             "/api/accounts",
@@ -1839,18 +1844,18 @@ async def test_preview_and_skip_matching_existing_payments_on_paying_account(
     assert pdata["total_count"] == 3
     assert pdata["expense_count"] == 3
     assert pdata["expense_total"] == 300.0
-    assert pdata["matched_count"] == 2
-    assert pdata["matched_total"] == 200.0
-    assert [m["existing_transaction_id"] for m in pdata["matched_payments"]] == [tx1["id"], tx2["id"]]
-    assert [m["existing_description"] for m in pdata["matched_payments"]] == [
-        "Bank Mortgage Jan",
-        "Bank Mortgage Feb",
+    assert pdata["matched_count"] == 3
+    assert pdata["matched_total"] == 300.0
+    assert [m["number"] for m in pdata["matched_payments"]] == [1, 2, 3]
+    assert [m["existing_transaction_id"] for m in pdata["matched_payments"][:2]] == [
+        tx1["id"],
+        tx2["id"],
     ]
-    assert [m["number"] for m in pdata["matched_payments"]] == [1, 2]
 
-    # Saving with skip_existing_past_payments=true posts only the unmatched Mar 10
-    # debit on the checking account and links Jan & Feb existing debits via
-    # MortgagePaymentAllocation (so principal can never be double-counted).
+    # Saving WITHOUT passing skip_existing_past_payments defaults to skipping
+    # all matched payments: checking is untouched, Jan & Feb link via generated
+    # MortgagePaymentAllocation, and Mar (paired transfer) gets a standalone
+    # principal credit on the loan.
     loan = await _loan(
         client,
         auth_headers,
@@ -1866,12 +1871,11 @@ async def test_preview_and_skip_matching_existing_payments_on_paying_account(
         loan_first_payment_date=first_payment.isoformat(),
         generate_past_payments=True,
         past_payments_account_id=checking["id"],
-        skip_existing_past_payments=True,
     )
     checking_after = (
         await client.get(f"/api/accounts/{checking['id']}", headers=auth_headers)
     ).json()
-    assert checking_after["current_balance"] == 4600.0
+    assert checking_after["current_balance"] == 4700.0
 
     checking_txs = (
         await client.get(
@@ -1880,27 +1884,27 @@ async def test_preview_and_skip_matching_existing_payments_on_paying_account(
             params={"account_id": checking["id"], "limit": 50},
         )
     ).json()["items"]
-    assert len(checking_txs) == 4  # tx1, tx2, transfer, and generated Mar 10
-    assert len([tx for tx in checking_txs if tx["source"] == "loan_generated"]) == 1
+    assert len(checking_txs) == 3  # tx1, tx2, transfer — zero duplicates
+    assert len([tx for tx in checking_txs if tx["source"] == "loan_generated"]) == 0
 
-    # Existing matched payments now carry linked mortgage breakdowns.
+    # Existing linkable payments now carry linked generated mortgage breakdowns.
     for existing_id in (tx1["id"], tx2["id"]):
         bd = (await client.get(f"/api/mortgage-payments/{existing_id}", headers=auth_headers)).json()
         assert bd["principal_total"] == 100.0
         assert bd["interest_total"] == 0.0
         assert bd["allocations"][0]["loan_account_id"] == loan["id"]
 
-    # Loan debt drops by all 3 installments (1,200 - 300 = 900), and all 3 principal
-    # entries on the loan are allocation-backed `mortgage_principal` rows.
+    # Loan debt drops by all 3 installments (1,200 - 300 = 900).
     loan_after = (
         await client.get(f"/api/accounts/{loan['id']}", headers=auth_headers)
     ).json()
     assert loan_after["current_balance"] == -900.0
-    assert loan_after["generated_past_payments_count"] == 1
+    assert loan_after["generated_past_payments_count"] == 0
     assert loan_after["can_undo_generated_past_payments"] is False
 
     # Re-saving the breakdown on tx1 replaces the existing allocation without
-    # double-counting principal on the loan.
+    # double-counting principal on the loan, and turns it into a hand-entered
+    # breakdown that blocks deleting the loan.
     resave = await client.put(
         f"/api/mortgage-payments/{tx1['id']}",
         headers=auth_headers,
@@ -1919,6 +1923,546 @@ async def test_preview_and_skip_matching_existing_payments_on_paying_account(
         await client.get(f"/api/accounts/{loan['id']}", headers=auth_headers)
     ).json()
     assert loan_after_resave["current_balance"] == -900.0
+    blocked_delete = await client.delete(
+        f"/api/accounts/{loan['id']}",
+        headers=auth_headers,
+        params={"undo_generated_payments": "true"},
+    )
+    assert blocked_delete.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_delete_loan_with_skipped_existing_payments_removes_generated_breakdowns_and_keeps_user_payments(
+    client: AsyncClient, auth_headers, monkeypatch: pytest.MonkeyPatch
+):
+    _freeze_today(monkeypatch, date(2026, 3, 25))
+    balance_date = date(2025, 12, 15)
+    first_payment = date(2026, 1, 10)
+
+    checking = (
+        await client.post(
+            "/api/accounts",
+            headers=auth_headers,
+            json={
+                "name": "Checking Mixed Delete",
+                "type": "checking",
+                "balance": 5000,
+                "balance_date": balance_date.isoformat(),
+                "currency": "USD",
+            },
+        )
+    ).json()
+    user_jan = (
+        await client.post(
+            "/api/transactions",
+            headers=auth_headers,
+            json={
+                "account_id": checking["id"],
+                "description": "User Jan Payment",
+                "amount": 100.00,
+                "currency": "USD",
+                "date": "2026-01-10",
+                "type": "debit",
+            },
+        )
+    ).json()
+    user_feb = (
+        await client.post(
+            "/api/transactions",
+            headers=auth_headers,
+            json={
+                "account_id": checking["id"],
+                "description": "User Feb Payment",
+                "amount": 100.00,
+                "currency": "USD",
+                "date": "2026-02-10",
+                "type": "debit",
+            },
+        )
+    ).json()
+
+    # Case 1: Mixed loan (2 skipped/linked user payments + 1 generated payment) deleted with undo=true.
+    loan_undo_on = await _loan(
+        client,
+        auth_headers,
+        name="Mixed Undo On",
+        balance=1200,
+        balance_date=balance_date.isoformat(),
+        currency="USD",
+        loan_original_amount=1200,
+        loan_interest_rate=0,
+        loan_rate_period="monthly",
+        loan_term_months=12,
+        loan_amortization="sac",
+        loan_first_payment_date=first_payment.isoformat(),
+        generate_past_payments=True,
+        past_payments_account_id=checking["id"],
+    )
+    info = (await client.get(f"/api/accounts/{loan_undo_on['id']}", headers=auth_headers)).json()
+    assert info["generated_past_payments_count"] == 1
+    assert info["can_undo_generated_past_payments"] is True
+
+    deleted_on = await client.delete(
+        f"/api/accounts/{loan_undo_on['id']}",
+        headers=auth_headers,
+        params={"undo_generated_payments": "true"},
+    )
+    assert deleted_on.status_code == 204, deleted_on.text
+
+    # Only the 1 generated Mar 10 payment was deleted; the 2 user payments remain with no breakdowns.
+    txs_after_on = (
+        await client.get(
+            "/api/transactions",
+            headers=auth_headers,
+            params={"account_id": checking["id"], "limit": 50},
+        )
+    ).json()["items"]
+    assert {tx["id"] for tx in txs_after_on} == {user_jan["id"], user_feb["id"]}
+    for uid in (user_jan["id"], user_feb["id"]):
+        bd = (await client.get(f"/api/mortgage-payments/{uid}", headers=auth_headers)).json()
+        assert bd["allocations"] == []
+
+    # Case 2: Mixed loan deleted with undo=false removes every generated breakdown and keeps ALL payments.
+    loan_undo_off = await _loan(
+        client,
+        auth_headers,
+        name="Mixed Undo Off",
+        balance=1200,
+        balance_date=balance_date.isoformat(),
+        currency="USD",
+        loan_original_amount=1200,
+        loan_interest_rate=0,
+        loan_rate_period="monthly",
+        loan_term_months=12,
+        loan_amortization="sac",
+        loan_first_payment_date=first_payment.isoformat(),
+        generate_past_payments=True,
+        past_payments_account_id=checking["id"],
+    )
+    deleted_off = await client.delete(
+        f"/api/accounts/{loan_undo_off['id']}",
+        headers=auth_headers,
+        params={"undo_generated_payments": "false"},
+    )
+    assert deleted_off.status_code == 204, deleted_off.text
+
+    txs_after_off = (
+        await client.get(
+            "/api/transactions",
+            headers=auth_headers,
+            params={"account_id": checking["id"], "limit": 50},
+        )
+    ).json()["items"]
+    assert len(txs_after_off) == 3  # user_jan, user_feb, and kept Mar 10 generated payment
+    for tx in txs_after_off:
+        bd = (await client.get(f"/api/mortgage-payments/{tx['id']}", headers=auth_headers)).json()
+        assert bd["allocations"] == []
+
+    # Case 3: Loan where ALL 3 installments matched existing user payments (0 new loan_generated rows)
+    # can also be deleted cleanly, keeping every payment intact.
+    loan_all_skipped = await _loan(
+        client,
+        auth_headers,
+        name="All Skipped Loan",
+        balance=1200,
+        balance_date=balance_date.isoformat(),
+        currency="USD",
+        loan_original_amount=1200,
+        loan_interest_rate=0,
+        loan_rate_period="monthly",
+        loan_term_months=12,
+        loan_amortization="sac",
+        loan_first_payment_date=first_payment.isoformat(),
+        generate_past_payments=True,
+        past_payments_account_id=checking["id"],
+    )
+    info_skipped = (
+        await client.get(f"/api/accounts/{loan_all_skipped['id']}", headers=auth_headers)
+    ).json()
+    assert info_skipped["generated_past_payments_count"] == 0
+    assert info_skipped["can_undo_generated_past_payments"] is False
+
+    deleted_skipped = await client.delete(
+        f"/api/accounts/{loan_all_skipped['id']}",
+        headers=auth_headers,
+    )
+    assert deleted_skipped.status_code == 204, deleted_skipped.text
+    txs_final = (
+        await client.get(
+            "/api/transactions",
+            headers=auth_headers,
+            params={"account_id": checking["id"], "limit": 50},
+        )
+    ).json()["items"]
+    assert len(txs_final) == 3
+
+
+@pytest.mark.asyncio
+async def test_preview_and_default_skip_matches_non_linkable_and_fuzzy_existing_payments(
+    client: AsyncClient,
+    auth_headers,
+    session: AsyncSession,
+    test_user,
+    test_workspace,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    from decimal import Decimal
+    import uuid
+
+    from app.models.category import Category
+
+    _freeze_today(monkeypatch, date(2026, 6, 25))
+    balance_date = date(2025, 12, 15)
+    first_payment = date(2026, 1, 10)
+
+    # Zero-interest SAC loan of 1,200 over 12 months => 100.00/mo on Jan..Jun 10 (6 installments).
+    checking = (
+        await client.post(
+            "/api/accounts",
+            headers=auth_headers,
+            json={
+                "name": "Checking All Types",
+                "type": "checking",
+                "balance": 5000,
+                "balance_date": balance_date.isoformat(),
+                "currency": "USD",
+            },
+        )
+    ).json()
+    savings = (
+        await client.post(
+            "/api/accounts",
+            headers=auth_headers,
+            json={
+                "name": "Savings Target",
+                "type": "savings",
+                "balance": 1000,
+                "balance_date": balance_date.isoformat(),
+                "currency": "USD",
+            },
+        )
+    ).json()
+    other_loan = await _loan(
+        client,
+        auth_headers,
+        name="Other Loan",
+        balance=5000,
+        balance_date=balance_date.isoformat(),
+        currency="USD",
+    )
+
+    cat_a = (
+        await client.post(
+            "/api/categories",
+            headers=auth_headers,
+            json={"name": "Split Principal", "icon": "home", "color": "#111111"},
+        )
+    ).json()
+    cat_b = (
+        await client.post(
+            "/api/categories",
+            headers=auth_headers,
+            json={"name": "Split Interest", "icon": "home", "color": "#222222"},
+        )
+    ).json()
+    ignored_cat = Category(
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Ignored Transfer Cat",
+        icon="ban",
+        color="#999999",
+        is_ignored=True,
+    )
+    session.add(ignored_cat)
+    await session.commit()
+
+    # 1. Jan 10: split by category (has_category_lines=True)
+    split_tx_resp = await client.post(
+        "/api/transactions",
+        headers=auth_headers,
+        json={
+            "account_id": checking["id"],
+            "description": "Jan Split Mortgage",
+            "amount": 100.00,
+            "currency": "USD",
+            "date": "2026-01-10",
+            "type": "debit",
+            "category_lines": {
+                "share_type": "exact",
+                "lines": [
+                    {"category_id": cat_a["id"], "amount": 60},
+                    {"category_id": cat_b["id"], "amount": 40},
+                ],
+            },
+        },
+    )
+    assert split_tx_resp.status_code in (200, 201), split_tx_resp.text
+    assert split_tx_resp.json()["has_category_lines"] is True
+
+    # 2. Feb 10: paired transfer
+    transfer_resp = await client.post(
+        "/api/transactions/transfer",
+        headers=auth_headers,
+        json={
+            "from_account_id": checking["id"],
+            "to_account_id": savings["id"],
+            "amount": 100.00,
+            "date": "2026-02-10",
+            "description": "Feb Transfer Payment",
+        },
+    )
+    assert transfer_resp.status_code in (200, 201), transfer_resp.text
+
+    # 3. Mar 10: pending transaction
+    pending_resp = await client.post(
+        "/api/transactions",
+        headers=auth_headers,
+        json={
+            "account_id": checking["id"],
+            "description": "Mar Pending Mortgage",
+            "amount": 100.00,
+            "currency": "USD",
+            "date": "2026-03-10",
+            "type": "debit",
+            "status": "pending",
+        },
+    )
+    assert pending_resp.status_code in (200, 201), pending_resp.text
+
+    # 4. Apr 10: ignored category
+    ignored_cat_resp = await client.post(
+        "/api/transactions",
+        headers=auth_headers,
+        json={
+            "account_id": checking["id"],
+            "description": "Apr Ignored Cat Mortgage",
+            "amount": 100.00,
+            "currency": "USD",
+            "date": "2026-04-10",
+            "type": "debit",
+            "category_id": str(ignored_cat.id),
+        },
+    )
+    assert ignored_cat_resp.status_code in (200, 201), ignored_cat_resp.text
+
+    # 5. May 10: already allocated to another loan
+    other_alloc_tx = (
+        await client.post(
+            "/api/transactions",
+            headers=auth_headers,
+            json={
+                "account_id": checking["id"],
+                "description": "May Other Loan Payment",
+                "amount": 100.00,
+                "currency": "USD",
+                "date": "2026-05-10",
+                "type": "debit",
+            },
+        )
+    ).json()
+    other_alloc_resp = await client.put(
+        f"/api/mortgage-payments/{other_alloc_tx['id']}",
+        headers=auth_headers,
+        json={
+            "allocations": [
+                {
+                    "loan_account_id": other_loan["id"],
+                    "principal_amount": "80.00",
+                    "interest_amount": "20.00",
+                }
+            ]
+        },
+    )
+    assert other_alloc_resp.status_code == 200, other_alloc_resp.text
+
+    # 6. Jun 10: normal posted payment, 2 days late & 2 cents higher (Jun 12, 100.02)
+    fuzzy_tx = (
+        await client.post(
+            "/api/transactions",
+            headers=auth_headers,
+            json={
+                "account_id": checking["id"],
+                "description": "Jun Fuzzy Posted Mortgage",
+                "amount": 100.02,
+                "currency": "USD",
+                "date": "2026-06-12",
+                "type": "debit",
+            },
+        )
+    ).json()
+
+    balance_before = (
+        await client.get(f"/api/accounts/{checking['id']}", headers=auth_headers)
+    ).json()["current_balance"]
+
+    preview = await client.post(
+        "/api/accounts/loan-past-payments-preview",
+        headers=auth_headers,
+        json={
+            "balance": "1200.00",
+            "balance_date": balance_date.isoformat(),
+            "loan_original_amount": "1200.00",
+            "loan_interest_rate": "0",
+            "loan_rate_period": "monthly",
+            "loan_term_months": 12,
+            "loan_first_payment_date": first_payment.isoformat(),
+            "loan_amortization": "sac",
+            "past_payments_account_id": checking["id"],
+        },
+    )
+    assert preview.status_code == 200, preview.text
+    pdata = preview.json()
+    assert pdata["expense_count"] == 6
+    assert pdata["matched_count"] == 6
+
+    # Creating the loan WITHOUT skip_existing_past_payments defaults to skipping
+    # all 6 matched payments, leaving the checking balance completely untouched.
+    loan = await _loan(
+        client,
+        auth_headers,
+        name="Default Skip All Types",
+        balance=1200,
+        balance_date=balance_date.isoformat(),
+        currency="USD",
+        loan_original_amount=1200,
+        loan_interest_rate=0,
+        loan_rate_period="monthly",
+        loan_term_months=12,
+        loan_amortization="sac",
+        loan_first_payment_date=first_payment.isoformat(),
+        generate_past_payments=True,
+        past_payments_account_id=checking["id"],
+    )
+    balance_after = (
+        await client.get(f"/api/accounts/{checking['id']}", headers=auth_headers)
+    ).json()["current_balance"]
+    assert balance_after == balance_before
+
+    checking_txs = (
+        await client.get(
+            "/api/transactions",
+            headers=auth_headers,
+            params={"account_id": checking["id"], "limit": 50},
+        )
+    ).json()["items"]
+    assert len(checking_txs) == 6
+    assert [tx for tx in checking_txs if tx["source"] == "loan_generated"] == []
+
+    # Jun fuzzy payment was linked with principal=100.00 and interest=0.02 (summing to 100.02).
+    fuzzy_bd = (
+        await client.get(f"/api/mortgage-payments/{fuzzy_tx['id']}", headers=auth_headers)
+    ).json()
+    assert fuzzy_bd["principal_total"] == 100.0
+    assert fuzzy_bd["interest_total"] == 0.02
+    assert fuzzy_bd["allocations"][0]["loan_account_id"] == loan["id"]
+
+    # Loan debt drops by all 6 installments (1,200 - 600 = 600).
+    loan_after = (await client.get(f"/api/accounts/{loan['id']}", headers=auth_headers)).json()
+    assert loan_after["current_balance"] == -600.0
+
+    # Deleting the loan removes its generated breakdown on fuzzy_tx and keeps checking intact.
+    deleted = await client.delete(f"/api/accounts/{loan['id']}", headers=auth_headers)
+    assert deleted.status_code == 204, deleted.text
+    assert (
+        await client.get(f"/api/accounts/{checking['id']}", headers=auth_headers)
+    ).json()["current_balance"] == balance_before
+
+    # Fuzzy payment 2 days early and 2 cents under on an interest-bearing loan also matches & links.
+    # 10,000 over 12m at 0.5%/mo Price => ~860.66/mo (principal ~810.66, interest ~50.00).
+    checking_fuzzy = (
+        await client.post(
+            "/api/accounts",
+            headers=auth_headers,
+            json={
+                "name": "Checking Fuzzy Under",
+                "type": "checking",
+                "balance": 5000,
+                "balance_date": balance_date.isoformat(),
+                "currency": "USD",
+            },
+        )
+    ).json()
+    first_preview = (
+        await client.post(
+            "/api/accounts/loan-past-payments-preview",
+            headers=auth_headers,
+            json={
+                "balance": "10000.00",
+                "balance_date": balance_date.isoformat(),
+                "loan_original_amount": "10000.00",
+                "loan_interest_rate": "0.5",
+                "loan_rate_period": "monthly",
+                "loan_term_months": 12,
+                "loan_first_payment_date": first_payment.isoformat(),
+                "loan_amortization": "price",
+                "past_payments_account_id": checking_fuzzy["id"],
+            },
+        )
+    ).json()
+    scheduled_one = (Decimal(str(first_preview["expense_total"])) / Decimal(first_preview["expense_count"])).quantize(
+        Decimal("0.01")
+    )
+    early_under_tx = (
+        await client.post(
+            "/api/transactions",
+            headers=auth_headers,
+            json={
+                "account_id": checking_fuzzy["id"],
+                "description": "Early by 2 days, 2 cents under",
+                "amount": float(scheduled_one - Decimal("0.02")),
+                "currency": "USD",
+                "date": "2026-01-08",
+                "type": "debit",
+            },
+        )
+    ).json()
+    preview_fuzzy = (
+        await client.post(
+            "/api/accounts/loan-past-payments-preview",
+            headers=auth_headers,
+            json={
+                "balance": "10000.00",
+                "balance_date": balance_date.isoformat(),
+                "loan_original_amount": "10000.00",
+                "loan_interest_rate": "0.5",
+                "loan_rate_period": "monthly",
+                "loan_term_months": 12,
+                "loan_first_payment_date": first_payment.isoformat(),
+                "loan_amortization": "price",
+                "past_payments_account_id": checking_fuzzy["id"],
+            },
+        )
+    ).json()
+    assert preview_fuzzy["matched_count"] == 1
+    assert preview_fuzzy["matched_payments"][0]["existing_transaction_id"] == early_under_tx["id"]
+
+    # Explicit skip_existing_past_payments=False still posts all installments when opted in.
+    loan_include = await _loan(
+        client,
+        auth_headers,
+        name="Explicit Include Loan",
+        balance=10000,
+        balance_date=balance_date.isoformat(),
+        currency="USD",
+        loan_original_amount=10000,
+        loan_interest_rate=0.5,
+        loan_rate_period="monthly",
+        loan_term_months=12,
+        loan_amortization="price",
+        loan_first_payment_date=first_payment.isoformat(),
+        generate_past_payments=True,
+        past_payments_account_id=checking_fuzzy["id"],
+        skip_existing_past_payments=False,
+    )
+    fuzzy_checking_txs = (
+        await client.get(
+            "/api/transactions",
+            headers=auth_headers,
+            params={"account_id": checking_fuzzy["id"], "limit": 50},
+        )
+    ).json()["items"]
+    assert len([tx for tx in fuzzy_checking_txs if tx["source"] == "loan_generated"]) == 6
+    assert uuid.UUID(loan_include["id"]) is not None
 
 
 @pytest.mark.asyncio

@@ -79,7 +79,7 @@ class AccountCreate(BaseModel):
     create_past_payments_account: bool = False
     past_payments_account_name: Optional[str] = Field(default=None, max_length=255)
     past_payments_category_id: Optional[uuid.UUID] = None
-    skip_existing_past_payments: bool = False
+    skip_existing_past_payments: bool = True
 
     _readjustments = field_validator("loan_readjustments")(_check_readjustments)
 

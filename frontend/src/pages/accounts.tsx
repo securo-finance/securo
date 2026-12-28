@@ -1600,9 +1600,7 @@ export function AccountDialog({
                   ...(selectedPayingAccountValid && {
                     past_payments_account_id: pastPaymentsAccountMode,
                     ...pastPaymentsCategoryPayload,
-                    ...(pastPaymentsPreview && pastPaymentsPreview.matched_count > 0 && {
-                      skip_existing_past_payments: skipExistingPastPayments,
-                    }),
+                    skip_existing_past_payments: skipExistingPastPayments,
                   }),
                 }),
               }),

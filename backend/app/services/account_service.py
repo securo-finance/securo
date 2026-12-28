@@ -652,6 +652,7 @@ def _live_loan_allocations_query(workspace_id: uuid.UUID, loan_ids: list[uuid.UU
             MortgagePaymentAllocation.loan_account_id,
             MortgagePaymentAllocation.id,
             MortgagePaymentAllocation.payment_transaction_id,
+            MortgagePaymentAllocation.is_generated,
             Transaction.source,
         )
         .join(Transaction, Transaction.id == MortgagePaymentAllocation.payment_transaction_id)
@@ -678,14 +679,14 @@ async def _generated_past_payment_status(
         )
     ).all()
     generated: dict[uuid.UUID, int] = {}
-    has_non_generated: set[uuid.UUID] = set()
-    for loan_id, _alloc_id, _payment_id, source in rows:
-        if source == LOAN_GENERATED_PAYMENT_SOURCE:
+    has_hand_entered: set[uuid.UUID] = set()
+    for loan_id, _alloc_id, _payment_id, is_generated, source in rows:
+        if not is_generated:
+            has_hand_entered.add(loan_id)
+        elif source == LOAN_GENERATED_PAYMENT_SOURCE:
             generated[loan_id] = generated.get(loan_id, 0) + 1
-        else:
-            has_non_generated.add(loan_id)
     return {
-        loan_id: (count, loan_id not in has_non_generated)
+        loan_id: (count, loan_id not in has_hand_entered)
         for loan_id, count in generated.items()
     }
 
@@ -1075,72 +1076,131 @@ async def _validate_past_payment_targets(
     return paying_account, category_id
 
 
+_MATCH_DATE_TOLERANCE_DAYS = 3
+_MATCH_AMOUNT_TOLERANCE = Decimal("0.05")
+
+
 async def _find_matching_payer_transactions(
     session: AsyncSession,
     workspace_id: uuid.UUID,
     paying_account: Account,
     installments: list[loan_schedule.Installment],
-) -> dict[int, Transaction]:
-    """Match projected installments to existing debits on `paying_account` by exact date and amount.
+    *,
+    loan_opening_date: Optional[_Date] = None,
+    today: Optional[_Date] = None,
+) -> dict[int, tuple[Transaction, bool]]:
+    """Match projected installments to existing debits on `paying_account`.
 
-    Each existing transaction can match at most one installment.
+    Matches non-opening, non-ignored debits within ±3 days and ±0.05 of the
+    scheduled due date and payment amount — including rows that are split by
+    category, paired as a transfer, pending, in an ignored category, or already
+    allocated to another loan — so they are reported in the preview and skipped
+    by default rather than duplicated.
+
+    Returns `{installment.number: (tx, can_link)}` where `can_link` is True only
+    when `tx` can legally hold a `MortgagePaymentAllocation` for this loan. Each
+    existing transaction matches at most one installment, preferring the closest
+    date and amount.
     """
     candidates = [row for row in installments if row.payment > 0]
     if not candidates:
         return {}
-    min_date = min(row.due_date for row in candidates)
-    max_date = max(row.due_date for row in candidates)
-    amounts = list({row.payment for row in candidates})
-    existing = (
-        await session.scalars(
-            select(Transaction)
-            .where(
-                Transaction.workspace_id == workspace_id,
-                Transaction.account_id == paying_account.id,
-                Transaction.type == "debit",
-                Transaction.status == "posted",
-                Transaction.currency == paying_account.currency,
-                Transaction.source != "opening_balance",
-                Transaction.is_ignored.is_(False),
-                Transaction.transfer_pair_id.is_(None),
-                Transaction.has_category_lines.is_(False),
-                or_(
-                    Transaction.category_id.is_(None),
-                    ~exists(
-                        select(1).where(
-                            Category.id == Transaction.category_id,
-                            Category.is_ignored.is_(True),
-                        )
-                    ),
-                ),
-                ~exists(
-                    select(1).where(
-                        MortgagePaymentAllocation.payment_transaction_id == Transaction.id,
-                        MortgagePaymentAllocation.workspace_id == workspace_id,
-                    )
-                ),
-                Transaction.date >= min_date,
-                Transaction.date <= max_date,
-                Transaction.amount.in_(amounts),
+    min_date = min(row.due_date for row in candidates) - timedelta(days=_MATCH_DATE_TOLERANCE_DAYS)
+    max_date = max(row.due_date for row in candidates) + timedelta(days=_MATCH_DATE_TOLERANCE_DAYS)
+    min_amount = max(
+        Decimal("0.00"),
+        min(row.payment for row in candidates) - _MATCH_AMOUNT_TOLERANCE,
+    )
+    max_amount = max(row.payment for row in candidates) + _MATCH_AMOUNT_TOLERANCE
+    existing = list(
+        (
+            await session.scalars(
+                select(Transaction)
+                .where(
+                    Transaction.workspace_id == workspace_id,
+                    Transaction.account_id == paying_account.id,
+                    Transaction.type == "debit",
+                    Transaction.currency == paying_account.currency,
+                    Transaction.source != "opening_balance",
+                    Transaction.is_ignored.is_(False),
+                    Transaction.date >= min_date,
+                    Transaction.date <= max_date,
+                    Transaction.amount >= min_amount,
+                    Transaction.amount <= max_amount,
+                )
+                .order_by(Transaction.date, Transaction.created_at, Transaction.id)
             )
-            .order_by(Transaction.date, Transaction.created_at, Transaction.id)
-        )
-    ).all()
+        ).all()
+    )
     if not existing:
         return {}
 
-    by_key: dict[tuple[_Date, Decimal], list[Transaction]] = {}
-    for tx in existing:
-        key = (tx.date, Decimal(str(tx.amount)).quantize(Decimal("0.01")))
-        by_key.setdefault(key, []).append(tx)
+    existing_ids = [tx.id for tx in existing]
+    allocated_tx_ids = set(
+        (
+            await session.scalars(
+                select(MortgagePaymentAllocation.payment_transaction_id).where(
+                    MortgagePaymentAllocation.workspace_id == workspace_id,
+                    MortgagePaymentAllocation.payment_transaction_id.in_(existing_ids),
+                )
+            )
+        ).all()
+    )
+    category_ids = {tx.category_id for tx in existing if tx.category_id is not None}
+    ignored_category_ids: set[uuid.UUID] = set()
+    if category_ids:
+        ignored_category_ids = set(
+            (
+                await session.scalars(
+                    select(Category.id).where(
+                        Category.id.in_(category_ids),
+                        Category.is_ignored.is_(True),
+                    )
+                )
+            ).all()
+        )
 
-    matched: dict[int, Transaction] = {}
+    effective_today = today or app_today()
+    tx_amounts = [
+        Decimal(str(tx.amount)).quantize(Decimal("0.01")) for tx in existing
+    ]
+    pairs: list[tuple[int, Decimal, int, int, int, loan_schedule.Installment, Transaction, bool]] = []
     for row in candidates:
-        key = (row.due_date, Decimal(str(row.payment)).quantize(Decimal("0.01")))
-        bucket = by_key.get(key)
-        if bucket:
-            matched[row.number] = bucket.pop(0)
-    return matched
+        row_amount = Decimal(str(row.payment)).quantize(Decimal("0.01"))
+        for tx_idx, tx in enumerate(existing):
+            days_diff = abs((tx.date - row.due_date).days)
+            if days_diff > _MATCH_DATE_TOLERANCE_DAYS:
+                continue
+            tx_amount = tx_amounts[tx_idx]
+            amount_diff = abs(tx_amount - row_amount)
+            if amount_diff > _MATCH_AMOUNT_TOLERANCE:
+                continue
+            can_link = (
+                tx.status == "posted"
+                and tx.transfer_pair_id is None
+                and not tx.has_category_lines
+                and (tx.category_id is None or tx.category_id not in ignored_category_ids)
+                and tx.id not in allocated_tx_ids
+                and tx_amount >= row.principal
+                and (loan_opening_date is None or tx.date > loan_opening_date)
+                and tx.date <= effective_today
+            )
+            pairs.append(
+                (days_diff, amount_diff, 0 if can_link else 1, row.number, tx_idx, row, tx, can_link)
+            )
+
+    if not pairs:
+        return {}
+    pairs.sort(key=lambda item: (item[0], item[1], item[2], item[3], item[4]))
+
+    result: dict[int, tuple[Transaction, bool]] = {}
+    used_tx_ids: set[uuid.UUID] = set()
+    for _days, _amt, _link_rank, _num, _idx, row, tx, can_link in pairs:
+        if row.number in result or tx.id in used_tx_ids:
+            continue
+        result[row.number] = (tx, can_link)
+        used_tx_ids.add(tx.id)
+    return result
 
 
 async def preview_past_loan_payments(
@@ -1150,8 +1210,8 @@ async def preview_past_loan_payments(
 ) -> LoanPastPaymentsPreviewRead:
     """Preview past installments that `_generate_past_loan_payments` would post.
 
-    Also lists installments that already have a matching debit (same date and
-    exact amount) on the selected existing paying account so the user can choose
+    Also lists installments that already have a matching debit (within ±3 days
+    and ±0.05) on the selected existing paying account so the user can choose
     whether to skip or include them.
     """
     if data.create_past_payments_account and data.past_payments_account_id is not None:
@@ -1219,12 +1279,17 @@ async def preview_past_loan_payments(
     matched_total = Decimal("0.00")
     if paying_account is not None and payer_candidates:
         matches = await _find_matching_payer_transactions(
-            session, workspace_id, paying_account, payer_candidates
+            session,
+            workspace_id,
+            paying_account,
+            payer_candidates,
+            loan_opening_date=data.balance_date,
         )
         for installment in payer_candidates:
-            existing_tx = matches.get(installment.number)
-            if existing_tx is None:
+            match = matches.get(installment.number)
+            if match is None:
                 continue
+            existing_tx, _can_link = match
             matched_total += installment.payment
             matched_payments.append(
                 LoanPastPaymentsMatchedPayment(
@@ -1338,7 +1403,7 @@ async def _generate_past_loan_payments(
     create_paying_account: bool = False,
     paying_account_name: Optional[str] = None,
     category_id: Optional[uuid.UUID] = None,
-    skip_existing_payments: bool = False,
+    skip_existing_payments: bool = True,
     language: Optional[str] = None,
 ) -> None:
     """Post scheduled past installments in (opening_date, today].
@@ -1449,7 +1514,7 @@ async def _generate_past_loan_payments(
     elif paying_account is not None:
         payer_opening_date = await mortgage_service.opening_balance_date(session, paying_account)
 
-    matched_existing: dict[int, Transaction] = {}
+    matched_existing: dict[int, tuple[Transaction, bool]] = {}
     if skip_existing_payments and paying_account is not None and not create_paying_account:
         payer_candidates = [
             row
@@ -1459,7 +1524,12 @@ async def _generate_past_loan_payments(
         ]
         if payer_candidates:
             matched_existing = await _find_matching_payer_transactions(
-                session, account.workspace_id, paying_account, payer_candidates
+                session,
+                account.workspace_id,
+                paying_account,
+                payer_candidates,
+                loan_opening_date=opening_date,
+                today=today,
             )
 
     for installment in projected:
@@ -1472,14 +1542,17 @@ async def _generate_past_loan_payments(
                 loan_payment_text.readjustment_description(installment.number, language),
             )
 
-        matched_tx = matched_existing.get(installment.number)
+        match = matched_existing.get(installment.number)
+        matched_tx, can_link_matched = match if match is not None else (None, False)
         posts_to_payer = (
             paying_account is not None
             and (payer_opening_date is None or installment.due_date > payer_opening_date)
         )
-        if matched_tx is not None:
+        if matched_tx is not None and can_link_matched:
             if installment.payment <= 0:
                 continue
+            tx_amount = Decimal(str(matched_tx.amount)).quantize(Decimal("0.01"))
+            interest_amount = tx_amount - installment.principal
             loan_tx_id = None
             if installment.principal > 0:
                 principal_tx = await mortgage_service.create_principal_entry(
@@ -1497,11 +1570,12 @@ async def _generate_past_loan_payments(
                     payment_transaction_id=matched_tx.id,
                     loan_account_id=account.id,
                     principal_amount=installment.principal,
-                    interest_amount=installment.interest,
+                    interest_amount=interest_amount,
                     loan_transaction_id=loan_tx_id,
+                    is_generated=True,
                 )
             )
-        elif posts_to_payer:
+        elif matched_tx is None and posts_to_payer:
             assert paying_account is not None
             if installment.payment <= 0:
                 continue
@@ -1546,6 +1620,7 @@ async def _generate_past_loan_payments(
                     principal_amount=installment.principal,
                     interest_amount=installment.interest,
                     loan_transaction_id=loan_tx_id,
+                    is_generated=True,
                 )
             )
         else:
@@ -2116,18 +2191,18 @@ async def keep_balance_as_manual(session: AsyncSession, account: Account, balanc
 def _lock_payment_transactions_query(
     workspace_id: uuid.UUID, payment_tx_ids: list[uuid.UUID]
 ):
-    """Lock candidate generated payer transactions in deterministic order (`FOR UPDATE`).
+    """Lock candidate payer transactions in deterministic order (`FOR UPDATE`).
 
     Matches `PUT /api/mortgage-payments/{payment_id}`, which locks `Transaction`
-    `FOR UPDATE`, so a concurrent breakdown saved for another loan cannot land
-    between the shared-payment check and deleting solo payer rows.
+    `FOR UPDATE`, so a concurrent breakdown edit or second-loan allocation on a
+    payment cannot land between checking `is_generated` / shared allocations
+    and removing rows.
     """
     return (
         select(Transaction.id)
         .where(
             Transaction.workspace_id == workspace_id,
             Transaction.id.in_(payment_tx_ids),
-            Transaction.source == LOAN_GENERATED_PAYMENT_SOURCE,
         )
         .order_by(Transaction.id)
         .with_for_update()
@@ -2141,14 +2216,15 @@ async def _cleanup_generated_loan_allocations(
     *,
     delete_payments: bool,
 ) -> None:
-    """Detach auto-generated past payment breakdowns (and optionally delete their payer rows).
+    """Detach auto-generated past payment breakdowns (and optionally delete generated payer rows).
 
-    Refuses to remove anything if the loan also has non-generated (manual/bank)
-    mortgage payment breakdowns, so hand-entered allocations stay protected.
-    When `delete_payments` is False, detaches the generated breakdowns while
-    retaining all payer transactions intact. When `delete_payments` is True,
-    locks the candidate payer transactions `FOR UPDATE` before checking for
-    breakdowns on other loans and deletes only solo `loan_generated` payer rows.
+    Refuses to remove anything if the loan also has hand-entered
+    (`is_generated=False`) mortgage payment breakdowns, so hand-entered
+    allocations stay protected. Removes all generated (`is_generated=True`)
+    breakdowns — including those linked to the person's own existing payments —
+    with undo on or off, while never deleting the person's own payments. When
+    `delete_payments` is True, deletes only solo `loan_generated` payer rows
+    after locking candidate transactions `FOR UPDATE`.
     """
     from app.services.attachment_service import cleanup_attachment_files
 
@@ -2159,36 +2235,28 @@ async def _cleanup_generated_loan_allocations(
     ).all()
     if not alloc_rows:
         return
-    if any(source != LOAN_GENERATED_PAYMENT_SOURCE for _lid, _aid, _pid, source in alloc_rows):
+    if any(not is_generated for _lid, _aid, _pid, is_generated, _source in alloc_rows):
         raise ValueError("Remove this loan's mortgage payment breakdowns before deleting it")
 
-    payment_tx_ids = sorted({pid for _lid, _aid, pid, _source in alloc_rows})
-    locked_payment_ids: list[uuid.UUID] = []
-    if delete_payments:
-        locked_payment_ids = list(
-            (
-                await session.scalars(
-                    _lock_payment_transactions_query(workspace_id, payment_tx_ids)
-                )
-            ).all()
-        )
-        # Re-read under the row locks so any breakdown replaced concurrently for
-        # this loan or added for another loan is observed before deleting rows.
-        alloc_rows = (
-            await session.execute(
-                _live_loan_allocations_query(workspace_id, [account.id])
+    payment_tx_ids = sorted({pid for _lid, _aid, pid, _gen, _source in alloc_rows})
+    locked_ids = set(
+        (
+            await session.scalars(
+                _lock_payment_transactions_query(workspace_id, payment_tx_ids)
             )
         ).all()
-        if any(source != LOAN_GENERATED_PAYMENT_SOURCE for _lid, _aid, _pid, source in alloc_rows):
-            raise ValueError("Remove this loan's mortgage payment breakdowns before deleting it")
-        locked_set = set(locked_payment_ids)
-        locked_payment_ids = [
-            pid
-            for pid in sorted({pid for _lid, _aid, pid, _source in alloc_rows})
-            if pid in locked_set
-        ]
+    )
+    # Re-read under the row locks so any breakdown replaced concurrently for
+    # this loan or added for another loan is observed before removing rows.
+    alloc_rows = (
+        await session.execute(
+            _live_loan_allocations_query(workspace_id, [account.id])
+        )
+    ).all()
+    if any(not is_generated for _lid, _aid, _pid, is_generated, _source in alloc_rows):
+        raise ValueError("Remove this loan's mortgage payment breakdowns before deleting it")
 
-    alloc_ids = [aid for _lid, aid, _pid, _source in alloc_rows]
+    alloc_ids = [aid for _lid, aid, _pid, _gen, _source in alloc_rows]
     if alloc_ids:
         await session.execute(
             delete(MortgagePaymentAllocation).where(
@@ -2196,29 +2264,55 @@ async def _cleanup_generated_loan_allocations(
                 MortgagePaymentAllocation.workspace_id == workspace_id,
             )
         )
-    if delete_payments and locked_payment_ids:
+    generated_payment_ids = sorted(
+        {
+            pid
+            for _lid, _aid, pid, _gen, source in alloc_rows
+            if source == LOAN_GENERATED_PAYMENT_SOURCE and pid in locked_ids
+        }
+    )
+    if generated_payment_ids:
         # Keep any payment transaction that is also linked to a different loan.
         shared_payment_ids = set(
             (
                 await session.scalars(
                     select(MortgagePaymentAllocation.payment_transaction_id).where(
                         MortgagePaymentAllocation.workspace_id == workspace_id,
-                        MortgagePaymentAllocation.payment_transaction_id.in_(locked_payment_ids),
+                        MortgagePaymentAllocation.payment_transaction_id.in_(
+                            generated_payment_ids
+                        ),
                         MortgagePaymentAllocation.loan_account_id != account.id,
                     )
                 )
             ).all()
         )
-        solo_payment_ids = [pid for pid in locked_payment_ids if pid not in shared_payment_ids]
+        solo_payment_ids = [
+            pid for pid in generated_payment_ids if pid not in shared_payment_ids
+        ]
         if solo_payment_ids:
-            await cleanup_attachment_files(session, solo_payment_ids)
-            await session.execute(
-                delete(Transaction).where(
-                    Transaction.id.in_(solo_payment_ids),
-                    Transaction.workspace_id == workspace_id,
-                    Transaction.source == LOAN_GENERATED_PAYMENT_SOURCE,
+            if delete_payments:
+                await cleanup_attachment_files(session, solo_payment_ids)
+                await session.execute(
+                    delete(Transaction).where(
+                        Transaction.id.in_(solo_payment_ids),
+                        Transaction.workspace_id == workspace_id,
+                        Transaction.source == LOAN_GENERATED_PAYMENT_SOURCE,
+                    )
                 )
-            )
+            else:
+                # The user chose to keep these payments after deleting the loan
+                # that generated them. Mark them as regular manual rows so a
+                # future loan that skips/links them cannot treat them as its own
+                # generated rows and delete them on undo.
+                await session.execute(
+                    update(Transaction)
+                    .where(
+                        Transaction.id.in_(solo_payment_ids),
+                        Transaction.workspace_id == workspace_id,
+                        Transaction.source == LOAN_GENERATED_PAYMENT_SOURCE,
+                    )
+                    .values(source="manual")
+                )
     await session.flush()
 
 

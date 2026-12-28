@@ -2,7 +2,7 @@ import uuid
 from decimal import Decimal
 from typing import Optional
 
-from sqlalchemy import CheckConstraint, ForeignKey, Numeric, UniqueConstraint, event
+from sqlalchemy import Boolean, CheckConstraint, ForeignKey, Numeric, UniqueConstraint, event
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -48,6 +48,13 @@ class MortgagePaymentAllocation(Base):
         ForeignKey("transactions.id", ondelete="CASCADE"),
         unique=True,
         nullable=True,
+    )
+    # True when created automatically by past loan payment generation (either on
+    # a generated payment or when linking an existing user payment), so deleting
+    # the loan can remove generated breakdowns cleanly while protecting
+    # hand-entered breakdowns (where this stays False).
+    is_generated: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false"
     )
 
 
