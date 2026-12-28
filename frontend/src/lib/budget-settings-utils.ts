@@ -102,8 +102,17 @@ export function planBudgetChange({
   }
 
   if (recurring) {
-    if (current?.is_recurring) {
-      return [{ type: 'update', id: current.id, data: { amount, effective_month: month } }]
+    // A month-only override can hide a recurring row starting in this same
+    // month. Update that row before removing the override to expose it.
+    const existing = current?.is_recurring
+      ? current
+      : series.find((budget) => budget.is_recurring && budget.month === month)
+    if (existing) {
+      const operations: BudgetOperation[] = [
+        { type: 'update', id: existing.id, data: { amount, effective_month: month } },
+      ]
+      if (current && !current.is_recurring) operations.push({ type: 'delete', id: current.id })
+      return operations
     }
     return [
       ...(current ? [{ type: 'delete', id: current.id } as const] : []),
@@ -114,18 +123,13 @@ export function planBudgetChange({
   if (current && !current.is_recurring) {
     return [{ type: 'update', id: current.id, data: { amount } }]
   }
-  if (current?.is_recurring && currentAmount === amount) {
-    // Keep this month's amount as a one-off, then stop the recurring series.
-    return [
-      { type: 'create', data: { category_id: categoryId, amount, month, is_recurring: false } },
-      { type: 'update', id: current.id, data: { amount: 0, effective_month: nextMonth(month) } },
-    ]
+  const operations: BudgetOperation[] = [
+    { type: 'create', data: { category_id: categoryId, amount, month, is_recurring: false } },
+  ]
+  // A scheduled change next month already ends the current segment.
+  const followingMonth = nextMonth(month)
+  if (current?.is_recurring && !series.some((budget) => budget.is_recurring && budget.month === followingMonth)) {
+    operations.push({ type: 'update', id: current.id, data: { amount: 0, effective_month: followingMonth } })
   }
-  if (current?.is_recurring) {
-    return [
-      { type: 'create', data: { category_id: categoryId, amount, month, is_recurring: false } },
-      { type: 'update', id: current.id, data: { amount: 0, effective_month: nextMonth(month) } },
-    ]
-  }
-  return [{ type: 'create', data: { category_id: categoryId, amount, month, is_recurring: false } }]
+  return operations
 }

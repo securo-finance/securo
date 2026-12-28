@@ -1930,7 +1930,80 @@ export interface Budget {
   is_recurring: boolean
 }
 
+export interface BudgetCategoryTrendPoint {
+  month: string
+  month_label: string
+  actual_amount: number
+  projected_amount: number
+  budget_amount: number | null
+  difference: number | null
+  percentage_used: number | null
+  is_current_month: boolean
+  is_exceeded: boolean
+}
+
+export interface BudgetCategoryTrendSummary {
+  average_actual: number
+  total_actual: number
+  total_budget: number | null
+  highest_month: {
+    month: string
+    amount: number
+  } | null
+  months_exceeded: number
+  total_months: number
+}
+
+export interface BudgetCategoryTrendResponse {
+  category_id: string
+  category_name: string
+  category_color: string
+  category_icon: string
+  group_id?: string | null
+  group_name?: string | null
+  points: BudgetCategoryTrendPoint[]
+  summary: BudgetCategoryTrendSummary
+}
+
+export type TrendPeriodMonths = 3 | 6 | 12
+
+export interface BudgetHeaderDailyPoint {
+  day: number
+  date: string
+  budget_limit: number
+  cumulative_budgeted_actual?: number | null
+  cumulative_unbudgeted_actual?: number | null
+  projected_actual?: number | null
+  is_future: boolean
+}
+
+export interface BudgetHeaderHistoricalMonth {
+  month: string
+  month_label: string
+  total_budgeted: number
+  total_actual: number
+  total_unbudgeted: number
+  is_current_month: boolean
+}
+
+export interface BudgetHeaderCategoryShare {
+  category_id: string | null
+  category_name: string
+  category_color: string
+  category_icon: string
+  amount: number
+  percentage: number
+  is_unbudgeted: boolean
+}
+
+export interface BudgetHeaderAnalyticsResponse {
+  daily_burnup: BudgetHeaderDailyPoint[]
+  historical_trend: BudgetHeaderHistoricalMonth[]
+  category_composition: BudgetHeaderCategoryShare[]
+}
+
 export interface BudgetVsActual {
+  daily_actual?: Record<number, number>
   category_id: string
   category_name: string
   category_icon: string

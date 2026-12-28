@@ -96,6 +96,7 @@ class BudgetVsActual(BaseModel):
     budget_amount: Optional[Decimal] = None
     # A positive limit can also round to zero in the viewer's currency.
     budget_cleared: bool = Field(default=False, exclude=True)
+    daily_actual: dict[int, Decimal] = Field(default_factory=dict)
     actual_amount: Decimal
     projected_amount: Decimal = Decimal("0")
     prev_month_amount: Decimal = Decimal("0")

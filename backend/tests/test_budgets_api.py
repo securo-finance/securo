@@ -204,7 +204,13 @@ async def test_budget_comparison_resolves_recurring(client, auth_headers, test_c
         headers=auth_headers,
     )
     assert comp_resp.status_code == 200
+    from decimal import Decimal
+
     comparisons = comp_resp.json()
+    for row in comparisons:
+        daily = row["daily_actual"]
+        assert all(1 <= int(day) <= 31 for day in daily)
+        assert max(0, sum(Decimal(str(v)) for v in daily.values())) == Decimal(str(row["actual_amount"]))
     cat_comp = [c for c in comparisons if c["category_id"] == str(cat.id)]
     assert len(cat_comp) == 1
     assert float(cat_comp[0]["budget_amount"]) == 200.0
