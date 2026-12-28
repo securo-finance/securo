@@ -224,7 +224,7 @@ jobs:
 
       - name: Download coverage data
         if: needs.backend-changes.outputs.run_backend != 'false'
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           pattern: coverage-shard-*
           path: backend
