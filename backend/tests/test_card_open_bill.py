@@ -268,6 +268,33 @@ async def test_shared_line_without_upcoming_bill_uses_cycle_only_for_one_card(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("payment, expected", [(None, 1000.00), ("400.00", 600.00)])
+async def test_single_card_line_keeps_overdue_bill_before_next_cycle(
+    client, auth_headers, session, card, payment, expected
+):
+    card.shared_balance_group = "consolidated-test"
+    card.statement_close_day, card.payment_due_day = 1, 8
+    session.add(CreditCardBill(
+        user_id=card.user_id, workspace_id=card.workspace_id, account_id=card.id,
+        external_id="overdue-bill", due_date=date(2026, 12, 8),
+        total_amount=Decimal("1000.00"), currency="BRL",
+    ))
+    await session.commit()
+    await _row(session, card, "1000.00", date(2026, 11, 20),
+               effective_date=date(2026, 12, 8))
+    if payment is not None:
+        await _row(session, card, payment, date(2026, 12, 4), type="credit",
+                   card_credit_kind=CARD_PAYMENT, effective_date=date(2027, 1, 8))
+    await _row(session, card, "300.00", date(2026, 12, 5),
+               effective_date=date(2027, 1, 8))
+
+    row = await _listed(client, auth_headers, card)
+
+    assert row["open_bill_total"] == pytest.approx(expected)
+    assert row["line_open_bill_total"] == pytest.approx(expected)
+
+
+@pytest.mark.asyncio
 async def test_single_card_line_with_published_bill_preserves_line_settlement(
     client, auth_headers, session, card
 ):

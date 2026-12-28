@@ -460,6 +460,37 @@ async def _single_card_lines_without_open_bill(
     return single_ids - published
 
 
+async def _latest_overdue_settlement(
+    session: AsyncSession, card: Account, today: _Date,
+) -> Optional[Settlement]:
+    """Recover a singleton line's newest overdue statement.
+
+    get_current_settlements intentionally hides unpaid overdue statements on
+    shared lines, since payment may land on another card. A singleton has no
+    other card, so consult the published bill before forecasting a new cycle.
+    """
+    latest_due = (
+        select(func.max(CreditCardBill.due_date))
+        .where(CreditCardBill.account_id == card.id, CreditCardBill.due_date < today)
+        .correlate(None)
+        .scalar_subquery()
+    )
+    bills = (await session.scalars(
+        select(CreditCardBill).where(
+            CreditCardBill.account_id == card.id,
+            CreditCardBill.due_date == latest_due,
+        )
+    )).all()
+    settlements = await get_bill_settlements(session, card, bills)
+    return max(
+        settlements.values(),
+        key=lambda settlement: (
+            settlement.due_date, settlement.currency.upper() == card.currency.upper(),
+        ),
+        default=None,
+    )
+
+
 async def _open_bill_totals(
     session: AsyncSession,
     workspace_id: uuid.UUID,
@@ -487,6 +518,10 @@ async def _open_bill_totals(
         if card.shared_balance_group and card.id not in single_cards:
             continue
         bill = current_bills.get(card.id)
+        if bill is None and card.id in single_cards:
+            overdue = await _latest_overdue_settlement(session, card, today)
+            if overdue is not None and not _settlement_covered(overdue):
+                bill = overdue
         if bill is not None and not _settlement_covered(bill):
             # A bill in another currency than the card's, in the card's: the
             # API converts this figure from the card's currency. With no
