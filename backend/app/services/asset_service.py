@@ -3004,6 +3004,7 @@ async def refresh_all_market_prices(
     # locked: a slow fallback would otherwise keep FOR UPDATE on every
     # selected holding, other workspaces included during the scheduled sweep.
     fallback_quotes: dict[str, Decimal] = {}
+    fallback_currencies: dict[str, str] = {}
     fallback_logos: dict[str, Optional[str]] = {}
     attempted: set[str] = set()
     rate_limited = False
@@ -3029,14 +3030,18 @@ async def refresh_all_market_prices(
         if quote is None or quote.price is None:
             continue
         fallback_quotes[ticker] = Decimal(str(quote.price))
+        fallback_currencies[ticker] = quote.currency
         fallback_logos[ticker] = quote.logo_url
 
     # A price that jumps may be a split (ADR 0103): the symbol's history is
-    # asked for now, before anything is locked.
+    # asked for now, before anything is locked. A quote in another currency
+    # than the holding's says nothing about its units.
     new_prices: dict[uuid.UUID, Decimal] = {}
     for asset in assets:
         close = closes.get(asset.ticker.upper()) if closes and asset.ticker else None
         quoted = close.price if close is not None else fallback_quotes.get(asset.ticker or "")
+        if close is None and fallback_currencies.get(asset.ticker or "") != asset.currency:
+            continue
         if quoted is not None:
             new_prices[asset.id] = quoted
     histories: dict[str, DailyCloses] = (
@@ -3128,13 +3133,14 @@ async def refresh_all_market_prices(
                 skipped += 1
                 continue
 
-        await asset_split_detection.record_jump(
-            session,
-            current,
-            price,
-            close.on if close is not None else None,
-            histories.get(current.ticker.upper()) if current.ticker else None,
-        )
+        if close is not None or fallback_currencies.get(current.ticker or "") == current.currency:
+            await asset_split_detection.record_jump(
+                session,
+                current,
+                price,
+                close.on if close is not None else None,
+                histories.get(current.ticker.upper()) if current.ticker else None,
+            )
         await _apply_price_to_asset(session, current, price)
         if logo_url and not current.logo_url:
             current.logo_url = logo_url

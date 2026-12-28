@@ -394,6 +394,28 @@ async def test_a_change_of_quote_currency_is_not_a_split(session, test_user, tes
     assert await _suggestions(session, asset) == []
 
 
+@pytest.mark.parametrize("currency, suggested", [("USD", 0), ("BRL", 1)])
+async def test_a_fallback_quote_in_another_currency_is_not_a_split_when_the_lookup_fails(
+    session, test_user, test_workspace, currency, suggested
+):
+    """The batch has no close for it, so it is quoted alone: 100 -> 20 is a
+    1-for-5 in the holding's own reais, and nothing at all in dollars."""
+    asset = await _holding(
+        session, test_user, test_workspace, name="Moved", ticker="MOV", currency="BRL",
+        units="10", cost="90", quoted="100",
+    )
+    provider = SplitProvider(
+        {"MOV": _quote("MOV", 20.0, currency)}, history_error=MarketPriceRateLimitedError("simulated")
+    )
+    provider._batch_prices = {"MOV": None}
+
+    result = await _refresh(session, provider)
+
+    assert result["refreshed"] == 1
+    assert len(await _suggestions(session, asset)) == suggested
+    assert len(provider.history_calls) == suggested
+
+
 async def test_a_hundredfold_move_on_a_pence_listing_is_not_trusted_unless_listed(
     session, test_user, test_workspace
 ):
