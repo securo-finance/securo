@@ -94,6 +94,7 @@ import { isTransferTransaction } from '@/lib/transaction-transfer'
 import { readCalendarDateBasis } from '@/lib/transaction-calendar'
 import { ReportingDateBadge } from '@/components/reporting-date-badge'
 import { listDate } from '@/lib/list-date'
+import { Hint } from '@/components/ui/tooltip'
 
 type TransactionUpdatePayload = TransactionEditPayload & {
   apply_to_transfer_pair?: boolean
@@ -1670,12 +1671,28 @@ export default function TransactionsPage() {
             {renderAmountCell(tx)}
           </TableCell>
         )
-      case 'payee':
+      case 'payee': {
+        // A long name truncates so it cannot run over the amount; the hint
+        // shows it in full, also to a viewer who cannot open the row.
+        const payee = tx.payee_name ?? tx.payee
         return (
-          <TableCell key={col.id} style={widthStyle} className={`${baseClass} text-sm text-muted-foreground max-w-0 truncate`}>
-            {tx.payee_name ?? tx.payee ?? <span className="text-muted-foreground">—</span>}
+          <TableCell key={col.id} style={widthStyle} className={`${baseClass} text-sm text-muted-foreground max-w-0`}>
+            {payee ? (
+              <Hint label={payee}>
+                <span
+                  tabIndex={0}
+                  data-testid="transaction-payee"
+                  className="block truncate rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {payee}
+                </span>
+              </Hint>
+            ) : (
+              <span className="text-muted-foreground">—</span>
+            )}
           </TableCell>
         )
+      }
       case 'notes': {
         const text = tx.notes ? stripHashtags(tx.notes) : ''
         return (
