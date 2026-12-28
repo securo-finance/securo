@@ -3582,3 +3582,88 @@ async def test_editing_loan_can_opt_in_to_regenerate_past_payments_on_existing_a
         await client.get(f"/api/accounts/{dedicated_loan['id']}", headers=auth_headers)
     ).json()
     assert dedicated_loan_after["current_balance"] == pytest.approx(-1350.00)
+
+
+@pytest.mark.asyncio
+async def test_coverage_halt_preserves_positive_and_negative_in_force_readjustments(
+    client: AsyncClient, auth_headers, monkeypatch: pytest.MonkeyPatch
+):
+    _freeze_today(monkeypatch, date(2026, 3, 15))
+    balance_date = date(2026, 1, 1)
+    first_payment = date(2026, 1, 10)
+
+    # Contract: 10,000 over 12m @ 1%/mo Price (~888.49/mo).
+    # Entered debt 100,000 accrues 1,000/mo interest > 888.49 => coverage halt on installment #1.
+    # Positive readjustments (+10% on Jan 5, +5% on Feb 5) are in force by Mar 15;
+    # Apr 5 (+3%) is still in the future and must not be posted.
+    pos_loan = await _loan(
+        client,
+        auth_headers,
+        name="Coverage Halt Positive",
+        balance=100000,
+        balance_date=balance_date.isoformat(),
+        currency="USD",
+        loan_original_amount=10000,
+        loan_interest_rate=1,
+        loan_rate_period="monthly",
+        loan_term_months=12,
+        loan_amortization="price",
+        loan_first_payment_date=first_payment.isoformat(),
+        loan_readjustments=[
+            {"date": "2026-01-05", "percent": 10},
+            {"date": "2026-02-05", "percent": 5},
+            {"date": "2026-04-05", "percent": 3},
+        ],
+        generate_past_payments=True,
+    )
+    pos_txs = sorted(
+        (
+            await client.get(
+                "/api/transactions",
+                headers=auth_headers,
+                params={"account_id": pos_loan["id"], "limit": 50},
+            )
+        ).json()["items"],
+        key=lambda tx: tx["date"],
+    )
+    pos_gen = [tx for tx in pos_txs if tx["source"] == "loan_generated"]
+    assert [(tx["date"], tx["type"], tx["amount"], tx["exclude_from_pnl"]) for tx in pos_gen] == [
+        ("2026-01-05", "debit", "10000.00", True),
+        ("2026-02-05", "debit", "5500.00", True),
+    ]
+    pos_after = (await client.get(f"/api/accounts/{pos_loan['id']}", headers=auth_headers)).json()
+    assert pos_after["current_balance"] == pytest.approx(-115500.00)
+
+    # Negative readjustment (-10% on Jan 5) under the same coverage halt must also
+    # be posted so ledger debt drops from 100,000 to 90,000 instead of staying too high.
+    neg_loan = await _loan(
+        client,
+        auth_headers,
+        name="Coverage Halt Negative",
+        balance=100000,
+        balance_date=balance_date.isoformat(),
+        currency="USD",
+        loan_original_amount=10000,
+        loan_interest_rate=1,
+        loan_rate_period="monthly",
+        loan_term_months=12,
+        loan_amortization="price",
+        loan_first_payment_date=first_payment.isoformat(),
+        loan_readjustments=[
+            {"date": "2026-01-05", "percent": -10},
+        ],
+        generate_past_payments=True,
+    )
+    neg_txs = (
+        await client.get(
+            "/api/transactions",
+            headers=auth_headers,
+            params={"account_id": neg_loan["id"], "limit": 50},
+        )
+    ).json()["items"]
+    neg_gen = [tx for tx in neg_txs if tx["source"] == "loan_generated"]
+    assert [(tx["date"], tx["type"], tx["amount"], tx["exclude_from_pnl"]) for tx in neg_gen] == [
+        ("2026-01-05", "credit", "10000.00", True),
+    ]
+    neg_after = (await client.get(f"/api/accounts/{neg_loan['id']}", headers=auth_headers)).json()
+    assert neg_after["current_balance"] == pytest.approx(-90000.00)

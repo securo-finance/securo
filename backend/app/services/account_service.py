@@ -1596,7 +1596,7 @@ async def _generate_past_loan_payments(
         method=account.loan_amortization,
         readjustments=_loan_readjustments(account.loan_readjustments),
     )
-    projected = loan_schedule.project_payments_between(
+    projected, stop_reason = loan_schedule.project_payments_between_with_reason(
         schedule,
         starting_balance=starting_balance,
         balance_date=opening_date,
@@ -1804,22 +1804,24 @@ async def _generate_past_loan_payments(
             await stamp_primary_amount(session, user_id, tx, allow_fetch=False)
             session.add(tx)
 
-    # Apply any readjustment already in force by `today` for the next upcoming installment.
+    # Apply any readjustment already in force by `today` that was not already
+    # posted with a projected installment. A payment-below-interest coverage
+    # halt leaves debt outstanding, so preserve every effective readjustment
+    # after the last projected installment; early payoff (remaining_balance == 0)
+    # and hitting the projection cap do not.
     remaining_balance = projected[-1].balance if projected else starting_balance
-    stopped_before_today = (
-        remaining_balance > 0
-        and any(
-            row.due_date > (projected[-1].due_date if projected else opening_date)
-            and row.due_date <= today
-            for row in schedule
+    if remaining_balance > 0 and stop_reason != "projection_limit":
+        after_due_date = (
+            (projected[-1].due_date if projected else opening_date)
+            if stop_reason == "payment_below_interest"
+            else None
         )
-    )
-    if remaining_balance > 0 and not stopped_before_today:
         for adj_date, adj_delta in loan_schedule.in_force_readjustments(
             schedule,
             balance=remaining_balance,
             balance_date=opening_date,
             today=today,
+            after_due_date=after_due_date,
         ):
             await _post_readjustment(
                 adj_delta,

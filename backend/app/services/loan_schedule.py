@@ -388,6 +388,12 @@ def project_payments_between_with_reason(
             break
     if stopped_below_interest:
         return rows, "payment_below_interest"
+    if (
+        balance > 0
+        and len(rows) == _MAX_PROJECTION_MONTHS
+        and add_months(schedule[0].due_date, start + _MAX_PROJECTION_MONTHS) <= today
+    ):
+        return rows, "projection_limit"
     if not rows:
         return rows, "no_due_dates"
     return rows, None
@@ -458,14 +464,30 @@ def in_force_readjustments(
     balance: Decimal,
     balance_date: date,
     today: date,
+    after_due_date: Optional[date] = None,
 ) -> list[tuple[date, Decimal]]:
-    """Per-date debt deltas from readjustments in (`balance_date`, `today`] on the next upcoming installment."""
+    """Per-date debt deltas from unapplied readjustments in (`balance_date`, `today`].
+
+    Normally (`after_due_date` omitted), every installment due on or before
+    `today` has already been projected, so only readjustments attached to the
+    next upcoming installment (`due_date > today`) remain unapplied.
+
+    When projection halted early on a payment-below-interest coverage check,
+    pass `after_due_date` (the last projected installment's due date, or
+    `balance_date` if none were projected) so every effective readjustment on
+    unprojected installments (`due_date > after_due_date`) with
+    `balance_date < r.date <= today` is preserved on its effective date.
+    """
     if not schedule or balance <= 0 or balance_date >= today:
         return []
-    upcoming = next((row for row in schedule if row.due_date > today), None)
-    if upcoming is None:
-        return []
-    in_force = [r for r in upcoming.readjustments if balance_date < r.date <= today]
+    cutoff = today if after_due_date is None else after_due_date
+    in_force = [
+        r
+        for row in schedule
+        if row.due_date > cutoff
+        for r in row.readjustments
+        if balance_date < r.date <= today
+    ]
     return readjustment_deltas(balance, in_force)
 
 
