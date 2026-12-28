@@ -158,6 +158,10 @@ async def accept(
 async def dismiss(session: AsyncSession, workspace_id: uuid.UUID, suggestion_id: uuid.UUID) -> None:
     """Dismiss it for good: the same jump is not suggested again. Dismissing
     twice is fine; an accepted one raises ``AlreadyAnswered``."""
+    suggestion = await _get(session, workspace_id, suggestion_id)
+    # The holding first, as in `accept`: a refresh holds it from reading the
+    # suggestion to withdrawing it, and would delete one dismissed meanwhile.
+    await asset_transaction_service._lock_asset(session, suggestion.asset_id, workspace_id)
     suggestion = await _get(session, workspace_id, suggestion_id, lock=True)
     if suggestion.status == "dismissed":
         return
