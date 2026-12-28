@@ -6414,6 +6414,11 @@
         "notNeeded": "Ta faktura nie potrzebuje dokumentu",
         "needsOne": "Potrzebuje {{document}}"
       }
+    },
+    "client": {
+      "title": "Dane do dokumentów fiskalnych",
+      "incomplete": "Brakuje danych do dokumentu",
+      "complete": "Uzupełnij dane klienta"
     }
   }
 }

@@ -17,7 +17,15 @@ import { fiscalOptionKey, useFiscalOptionLabel } from '@/hooks/use-fiscal-option
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { fiscal as fiscalApi, fiscalDocuments } from '@/lib/api'
 import { countryName } from '@/lib/country-name'
-import { fieldOfMissing, isNfse, issueField, splitTaxId } from '@/lib/fiscal-issue'
+import {
+  ADDRESS_ABROAD,
+  BRAZILIAN_ADDRESS,
+  CLIENT_DETAILS,
+  fieldOfMissing,
+  isNfse,
+  issueField,
+  splitTaxId,
+} from '@/lib/fiscal-issue'
 import { fieldId, issuerSays } from '@/lib/fiscal-setup'
 import { formatAmountInput, formatCurrency } from '@/lib/format'
 import { formatTaxId } from '@/lib/tax-id'
@@ -30,7 +38,7 @@ import type {
 } from '@/types'
 
 const CUSTOMER = 'counterparty.'
-const ADDRESS = 'counterparty.details.'
+const ADDRESS = CLIENT_DETAILS
 const DETAILS = 'details.'
 const NAME = 'counterparty.name'
 const TAX_ID = 'counterparty.tax_ids'
@@ -38,8 +46,6 @@ const COUNTRY = 'counterparty.details.country'
 /** The tax class of a sale here is wrong for one abroad, and the reverse. */
 const OTHER_SIDE: FiscalConfig = { tax_class: '' }
 
-const BRAZILIAN_ADDRESS = ['postal_code', 'street', 'number', 'complement', 'district', 'municipality']
-const ADDRESS_ABROAD = ['city', 'region', 'postal_code', 'street', 'number', 'complement', 'district']
 /** What says the service by code, after the service itself. */
 const CODES_OF_THE_SERVICE = ['nbs', 'tax_class', 'operation_code']
 const NUMBERS = ['iss_rate', 'exchange_rate']

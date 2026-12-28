@@ -6230,6 +6230,11 @@
         "notNeeded": "This invoice needs no document",
         "needsOne": "Needs {{document}}"
       }
+    },
+    "client": {
+      "title": "Details for fiscal documents",
+      "incomplete": "Missing details for the document",
+      "complete": "Complete the client's record"
     }
   }
 }

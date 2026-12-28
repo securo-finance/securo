@@ -6259,6 +6259,11 @@
         "notNeeded": "Esta cobrança não precisa de nota",
         "needsOne": "Precisa de {{document}}"
       }
+    },
+    "client": {
+      "title": "Dados para nota fiscal",
+      "incomplete": "Faltam dados para a nota",
+      "complete": "Completar cadastro do cliente"
     }
   }
 }

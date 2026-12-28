@@ -293,7 +293,7 @@ async def _filled_before(session: AsyncSession, invoice: Invoice) -> tuple[dict[
     mine = await _newest(session, invoice.workspace_id, Invoice.id == invoice.id)
     details = dict(mine.get("details") or {})
     if invoice.payee:
-        return details, Party(None, details=await _details_of(session, invoice.payee))
+        return details, Party(None, details=await client_details(session, invoice.payee))
     client: dict[str, Any] = mine.get("counterparty") or {"name": None}
     return details, Party(**client)
 
@@ -311,7 +311,7 @@ async def _newest(
     return (payload or {}).get("document") or {}
 
 
-async def _details_of(session: AsyncSession, payee: Payee) -> dict[str, Any]:
+async def client_details(session: AsyncSession, payee: Payee) -> dict[str, Any]:
     """What the client's record says, or its last document while it says nothing."""
     if payee.fiscal_details is not None:
         return dict(payee.fiscal_details)
@@ -531,7 +531,7 @@ async def client_missing(
     one = Decimal("1.00")
     data = DocumentData(
         issuer=await _issuer_party(session, workspace),
-        counterparty=_payee_party(payee, await _details_of(session, payee)),
+        counterparty=_payee_party(payee, await client_details(session, payee)),
         items=(Item(description="-", quantity=one, unit_price=one, total=one),),
         currency=workspace.default_currency,
         subtotal=one,

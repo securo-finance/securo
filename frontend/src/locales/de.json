@@ -6231,6 +6231,11 @@
         "notNeeded": "Diese Rechnung braucht kein Dokument",
         "needsOne": "Braucht {{document}}"
       }
+    },
+    "client": {
+      "title": "Angaben für Steuerbelege",
+      "incomplete": "Angaben für den Beleg fehlen",
+      "complete": "Kundendaten vervollständigen"
     }
   }
 }

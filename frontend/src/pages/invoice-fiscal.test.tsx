@@ -25,7 +25,7 @@ const api = vi.hoisted(() => ({
     attachments: { list: vi.fn(), blobUrl: vi.fn() },
     suggestions: vi.fn(),
   },
-  payees: { list: vi.fn() },
+  payees: { list: vi.fn(), get: vi.fn(), update: vi.fn() },
   transactions: { list: vi.fn() },
   fiscalDocuments: {
     issuers: vi.fn(),
@@ -33,6 +33,7 @@ const api = vi.hoisted(() => ({
     need: vi.fn(),
     saveNeed: vi.fn(),
     setup: vi.fn(),
+    client: vi.fn(),
     options: vi.fn(),
     preview: vi.fn(),
     issue: vi.fn(),
@@ -52,7 +53,10 @@ vi.mock('@/hooks/use-display-locale', () => ({
   useDisplayLocaleFailed: () => false,
 }))
 let canWrite = true
-vi.mock('@/contexts/workspace-context', () => ({ useWorkspace: () => ({ canWrite }) }))
+vi.mock('@/contexts/workspace-context', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/contexts/workspace-context')>()),
+  useWorkspace: () => ({ canWrite }),
+}))
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
 vi.mock('sonner', () => ({ toast }))
 
@@ -88,6 +92,7 @@ const NFSE: FiscalIssuer = {
 
 const INVOICE = {
   id: 'inv-1',
+  payee_id: 'p-1',
   payee: { id: 'p-1', name: 'Bistrô Central' },
   document_type: 'invoice',
   direction: 'receivable',
@@ -854,6 +859,7 @@ describe('what the invoice needs', () => {
       code: 'missing_data',
       missing: [
         { field: 'counterparty.details.postal_code', message: 'fiscalDocuments.nfse.missing.postalCode' },
+        { field: 'items.0.fiscal_refs.service_code', message: 'fiscalDocuments.nfse.missing.serviceCode' },
       ],
     }
     const { user } = show()
@@ -862,6 +868,23 @@ describe('what the invoice needs', () => {
     expect(card).toHaveTextContent(t('fiscalDocuments.nfse.missing.postalCode'))
     await user.click(within(card).getByRole('button', { name: says('complete') }))
     expect(await submit()).toBeInTheDocument()
+  })
+
+  it('completes the client first when nothing else is missing, then issues', async () => {
+    const problem = { field: 'counterparty.details.street', message: 'fiscalDocuments.nfse.missing.street' }
+    need.automatic = { status: 'blocked', environment: 'test', code: 'missing_data', missing: [problem] }
+    const record = { id: 'p-1', name: 'Bistrô Central', type: 'company', address: null, tax_ids: [], fiscal_details: null }
+    api.payees.get.mockResolvedValue(record)
+    api.payees.update.mockResolvedValue(record)
+    api.fiscalDocuments.client.mockResolvedValue({ missing: [problem], details: {} })
+    const { user } = show()
+    await user.click(
+      within(await stands()).getByRole('button', { name: t('fiscalDocuments.client.complete') }),
+    )
+    await user.type(await screen.findByLabelText(t('fiscalDocuments.nfse.customer.street')), 'Rua Um')
+    await user.click(screen.getByRole('button', { name: t('common.save') }))
+    expect(await submit()).toBeInTheDocument()
+    expect(api.payees.update.mock.calls[0][1].fiscal_details).toEqual({ street: 'Rua Um' })
   })
 
   it('never offers to issue one with different documents in it', async () => {

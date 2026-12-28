@@ -41,7 +41,7 @@ import { FiscalDocumentCard } from '@/components/fiscal-document-card'
 import { FiscalDocumentSelect } from '@/components/fiscal-document-select'
 import { FiscalIssueDialog } from '@/components/fiscal-issue-dialog'
 import { FiscalNeedCard } from '@/components/fiscal-need-card'
-import { PayeeSelect } from '@/components/payee-select'
+import { ClientField } from '@/components/client-field'
 import { InvoiceSuggestions } from '@/components/invoice-suggestions'
 import {
   IconAction,
@@ -79,7 +79,6 @@ import { useWorkspace } from '@/contexts/workspace-context'
 import {
   fiscalDocuments,
   invoices as invoicesApi,
-  payees as payeesApi,
   transactions as transactionsApi,
 } from '@/lib/api'
 import { documentTypes, NO_DOCUMENT } from '@/lib/fiscal-choices'
@@ -627,6 +626,7 @@ export default function InvoiceDetailPage() {
           types={fiscalTypes}
           saving={needMutation.isPending}
           onIssue={canIssueFiscal ? () => setFiscalOpen(true) : undefined}
+          payeeId={invoice.payee_id}
           onChange={canChangeNeed ? (type) => needMutation.mutate(type) : undefined}
         />
       )}
@@ -1447,11 +1447,6 @@ export function EditDraftDialog({
   onSaved: () => void
 }) {
   const { t } = useTranslation()
-  const { data: clients = [] } = useQuery({
-    queryKey: ['payees', 'for-invoice'],
-    queryFn: () => payeesApi.list({}),
-    enabled: open,
-  })
 
   // Amounts are text in the reader's notation ("12,50" in pt-BR): seeded
   // from the stored decimals in it and read back before sending, under the
@@ -1548,21 +1543,19 @@ export function EditDraftDialog({
         {/* The body scrolls and the footer stays: installments and line items
             outgrow the window, and the buttons have to stay reachable. */}
         <FormDialogBody data-testid="edit-draft-dialog-body">
-          <FormField id="edit-client" label={t(invoice.direction === 'payable' ? 'invoices.field.supplier' : 'invoices.field.client')}>
-            <PayeeSelect
-              id="edit-client"
-              labelledBy="edit-client-label"
-              testId="edit-client-select"
-              value={payeeId}
-              onChange={setPayeeId}
-              payees={clients}
-              placeholder={t(
-                invoice.direction === 'payable'
-                  ? 'invoices.field.supplierPlaceholder'
-                  : 'invoices.field.clientPlaceholder',
-              )}
-            />
-          </FormField>
+          <ClientField
+            id="edit-client"
+            label={t(invoice.direction === 'payable' ? 'invoices.field.supplier' : 'invoices.field.client')}
+            testId="edit-client-select"
+            value={payeeId}
+            onChange={setPayeeId}
+            documentType={invoice.direction === 'receivable' ? documentType : undefined}
+            placeholder={t(
+              invoice.direction === 'payable'
+                ? 'invoices.field.supplierPlaceholder'
+                : 'invoices.field.clientPlaceholder',
+            )}
+          />
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <FormField

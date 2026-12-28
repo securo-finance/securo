@@ -6230,6 +6230,11 @@
         "notNeeded": "Ehhez a számlához nem kell bizonylat",
         "needsOne": "Kell hozzá: {{document}}"
       }
+    },
+    "client": {
+      "title": "Adatok az adóügyi bizonylatokhoz",
+      "incomplete": "Hiányoznak adatok a bizonylathoz",
+      "complete": "Ügyfél adatainak kiegészítése"
     }
   }
 }

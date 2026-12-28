@@ -7,20 +7,30 @@ import { Plus, Trash2, X } from 'lucide-react'
 import { fiscal as fiscalApi, payees as payeesApi, type PayeeWritePayload } from '@/lib/api'
 import { applyMask, formatTaxId } from '@/lib/tax-id'
 import { payeeErrorMessage } from '@/lib/payee-error-message'
+import { FiscalClientFields } from '@/components/fiscal-client-fields'
+import { FormDialogBody, FormDialogContent } from '@/components/form-dialog'
+import { More } from '@/components/fiscal-parts'
 import { TaxIdKindPicker } from '@/components/tax-id-kind-picker'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
   Dialog,
-  DialogContent,
   DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import type { Payee } from '@/types'
+import { useFiscalChoices } from '@/hooks/use-fiscal-choices'
+import { useFiscalClient } from '@/hooks/use-fiscal-client'
+import { CLIENT_DETAILS, isNfse } from '@/lib/fiscal-issue'
+import { issuerSays } from '@/lib/fiscal-setup'
+import type { FiscalConfig, Payee } from '@/types'
 
 type FormType = '' | 'person' | 'company'
+
+/** The tax ids a client here has; any other kind is of a client abroad. */
+const LOCAL_TAX_IDS = ['cpf', 'cnpj', 'im', 'ie']
+const NOTHING: FiscalConfig = {}
 
 export type PayeeFormDialogProps = {
   open: boolean
@@ -37,6 +47,11 @@ export type PayeeFormDialogProps = {
    * a form opened mid-transaction must not remove a payee.
    */
   onDelete?: (payee: Payee) => void
+  /**
+   * The fiscal document the record is opened for, null for the usual one: what
+   * it needs is shown at once, with what is missing pointed at.
+   */
+  documentType?: string | null
 }
 
 /**
@@ -52,6 +67,7 @@ export function PayeeFormDialog({
   initialName = '',
   onSaved,
   onDelete,
+  documentType,
 }: PayeeFormDialogProps) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
@@ -71,12 +87,28 @@ export function PayeeFormDialog({
   // form to fill rather than a fact to record.
   const [taxIdRows, setTaxIdRows] = useState<{ kind: string; value: string }[]>([])
 
+  // Only what was changed: the rest is the record's, which may still be on its
+  // way when the form opens.
+  const [fiscalChanges, setFiscalChanges] = useState<FiscalConfig>(NOTHING)
+  const [abroadChoice, setAbroadChoice] = useState<boolean | null>(null)
+  const [wantsCountry, setWantsCountry] = useState(false)
+  const { enabled: issuesDocuments, issuers } = useFiscalChoices()
+  const issuer = issuesDocuments ? (issuers.find(isNfse) ?? issuers[0]) : undefined
+  const check = useFiscalClient(payee?.id ?? '', documentType ?? null, open && !!issuer)
+  // A client from before the record kept it starts from its last document.
+  const savedFiscal = payee ? (payee.fiscal_details ?? check.data?.details ?? NOTHING) : NOTHING
+  const fiscalDetails = { ...savedFiscal, ...fiscalChanges }
+  const country = fiscalDetails.country
+  const isAbroad = abroadChoice ?? (!!country && country !== 'BR')
+  const fiscalChanged = Object.keys(fiscalChanges).length > 0
+  const forDocument = !!issuer && documentType !== undefined
+
   // Labels, masks and ordering come from the server: the jurisdiction that
   // decides them lives on the workspace, and a second copy of the rule here
   // would drift from it.
   const { data: taxIdMeta } = useQuery({
     queryKey: ['tax-id-kinds'],
-    queryFn: fiscalApi.taxIdKinds,
+    queryFn: () => fiscalApi.taxIdKinds(),
     staleTime: 1000 * 60 * 60,
     // Mounted from the transaction dialog too, where it waits closed on most
     // renders: a workspace's document kinds are only worth asking for once
@@ -132,6 +164,9 @@ export function PayeeFormDialog({
       // workspace is a normal state, and hiding it would be worse than
       // showing it.
       setTaxIdRows(seedTaxIdRows(payee))
+      setFiscalChanges(NOTHING)
+      setAbroadChoice(null)
+      setWantsCountry(false)
     }
   }
 
@@ -169,7 +204,38 @@ export function PayeeFormDialog({
     onError: (e: unknown) => toast.error(payeeErrorMessage(e, t) ?? t('common.error')),
   })
 
+  const typedTaxIds = taxIdRows.filter((row) => row.value.trim() !== '')
+  const hasTheSavedTaxIds =
+    typedTaxIds.length === (payee?.tax_ids.length ?? 0) &&
+    typedTaxIds.every((row) =>
+      payee?.tax_ids.some(
+        (each) =>
+          each.kind === row.kind &&
+          each.value.replace(/\W/g, '') === row.value.replace(/\W/g, ''),
+      ),
+    )
+  /** What a document still lacks, until the person changes it here. */
+  const errorOf = (key: string) => {
+    if (key === `${CLIENT_DETAILS}country` && wantsCountry && !country) {
+      return t('fiscalDocuments.nfse.missing.country')
+    }
+    const problem = check.data?.missing.find((each) => each.field === key)
+    if (!problem) return undefined
+    const untouched = key.startsWith(CLIENT_DETAILS)
+      ? !(key.slice(CLIENT_DETAILS.length) in fiscalChanges)
+      : key === 'counterparty.name'
+        ? formName === payee?.name
+        : hasTheSavedTaxIds && !fiscalChanges.foreign_tax_id && !fiscalChanges.no_tax_id_reason
+    return untouched ? issuerSays(t, problem.message) : undefined
+  }
+  const nameError = errorOf('counterparty.name')
+  const taxIdsError = isAbroad ? undefined : errorOf('counterparty.tax_ids')
+
   const handleSave = () => {
+    if (isAbroad && !country && (fiscalChanged || abroadChoice)) {
+      setWantsCountry(true)
+      return
+    }
     const payload: PayeeWritePayload & { name: string } = {
       name: formName,
       // Empty means the legal nature was not stated, which is a value, not a
@@ -182,9 +248,8 @@ export function PayeeFormDialog({
       website: formWebsite.trim() || null,
       // An emptied field means "drop this document", so blanks are sent and
       // the server treats them as removals.
-      tax_ids: taxIdRows
-        .filter((row) => row.value.trim() !== '')
-        .map((row) => ({ kind: row.kind, value: row.value })),
+      tax_ids: typedTaxIds.map((row) => ({ kind: row.kind, value: row.value })),
+      ...(fiscalChanged && { fiscal_details: fiscalDetails }),
     }
     savedSession.current = seeded.session
     if (payee) {
@@ -200,11 +265,11 @@ export function PayeeFormDialog({
           jurisdiction's worth of document fields this form is taller than a
           laptop viewport, and a Save button below the fold is a Save button
           nobody can reach. Mirrors transaction-dialog. */}
-      <DialogContent className="sm:max-w-md flex flex-col max-h-[calc(100dvh-2rem)]">
+      <FormDialogContent steady={!!issuer} className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{payee ? t('payees.edit') : t('payees.add')}</DialogTitle>
         </DialogHeader>
-        <div className="space-y-4 overflow-y-auto flex-1 -mx-1 px-1">
+        <FormDialogBody>
           <div className="space-y-2">
             <Label htmlFor="payee-form-name">{t('payees.name')}</Label>
             <Input
@@ -212,7 +277,10 @@ export function PayeeFormDialog({
               value={formName}
               onChange={(e) => setFormName(e.target.value)}
               required
+              aria-invalid={nameError ? true : undefined}
+              aria-describedby={nameError ? 'payee-form-name-error' : undefined}
             />
+            {nameError && <FieldError id="payee-form-name-error">{nameError}</FieldError>}
           </div>
           <div className="space-y-2">
             <Label htmlFor="payee-form-type">{t('payees.type')}</Label>
@@ -263,14 +331,16 @@ export function PayeeFormDialog({
               />
             </div>
           </div>
-          <div className="space-y-2">
+          {/* Opened for a document, its own address is right below: one
+              address to fill in, not two. What is already here stays. */}
+          {(!forDocument || !!payee?.address) && <div className="space-y-2">
             <Label htmlFor="payee-form-address">{t('payees.address', 'Address')}</Label>
             <Input
               id="payee-form-address"
               value={formAddress}
               onChange={(e) => setFormAddress(e.target.value)}
             />
-          </div>
+          </div>}
           <div className="space-y-2">
             <Label htmlFor="payee-form-website">{t('payees.website', 'Website')}</Label>
             <Input
@@ -358,9 +428,30 @@ export function PayeeFormDialog({
                   {t('payees.addTaxId', 'Add')}
                 </Button>
               )}
+              {taxIdsError && <FieldError>{taxIdsError}</FieldError>}
             </div>
           )}
-        </div>
+          {issuer && (
+            <More
+              key={seeded.session}
+              forced={forDocument || Object.values(savedFiscal).some(Boolean)}
+              label={t('fiscalDocuments.client.title')}
+            >
+              <FiscalClientFields
+                issuer={issuer}
+                details={fiscalDetails}
+                abroad={isAbroad}
+                hasOtherTaxId={typedTaxIds.some((row) => !LOCAL_TAX_IDS.includes(row.kind))}
+                missing={(check.data?.missing ?? [])
+                  .filter((each) => each.field.startsWith(CLIENT_DETAILS))
+                  .map((each) => each.field.slice(CLIENT_DETAILS.length))}
+                errorOf={errorOf}
+                onAbroad={setAbroadChoice}
+                onChange={(values) => setFiscalChanges((before) => ({ ...before, ...values }))}
+              />
+            </More>
+          )}
+        </FormDialogBody>
         <DialogFooter className={payee && onDelete ? 'flex justify-between sm:justify-between' : ''}>
           {payee && onDelete && (
             <Button variant="destructive" onClick={() => onDelete(payee)}>
@@ -374,13 +465,27 @@ export function PayeeFormDialog({
             </Button>
             <Button
               onClick={handleSave}
-              disabled={!formName.trim() || createMutation.isPending || updateMutation.isPending}
+              disabled={
+                !formName.trim() ||
+                createMutation.isPending ||
+                updateMutation.isPending ||
+                // Saved now, it would take away what the record had.
+                (fiscalChanged && !!payee && !payee.fiscal_details && check.isPending)
+              }
             >
               {t('common.save')}
             </Button>
           </div>
         </DialogFooter>
-      </DialogContent>
+      </FormDialogContent>
     </Dialog>
+  )
+}
+
+function FieldError({ id, children }: { id?: string; children: React.ReactNode }) {
+  return (
+    <p id={id} role="alert" className="text-xs text-rose-700 dark:text-rose-400">
+      {children}
+    </p>
   )
 }

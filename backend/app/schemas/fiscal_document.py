@@ -164,6 +164,9 @@ class CustomerTaxId(BaseModel):
 class ClientCheckRead(BaseModel):
     #: What a client's record still needs, by the issuer's field names.
     missing: list[MissingFieldRead]
+    #: What a document would say of it: its record, or its last document
+    #: while the record says nothing.
+    details: Answers
 
 
 class PreviewRequest(BaseModel):

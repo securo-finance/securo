@@ -911,6 +911,8 @@ export interface Payee {
   address: string | null
   website: string | null
   tax_ids: PayeeTaxId[]
+  /** What a fiscal document says of it besides its name and tax ids. Null until filled in. */
+  fiscal_details?: FiscalConfig | null
   created_at: string
   transaction_count: number
 }
@@ -3193,6 +3195,12 @@ export interface FiscalChoices {
 }
 
 /** What an invoice generates. */
+/** What is known of a client for a document, and what is still missing. */
+export interface FiscalClientCheck {
+  missing: FiscalProblem[]
+  details: FiscalConfig
+}
+
 export interface FiscalNeed {
   /** Said for the whole invoice. Null is as its lines say. */
   chosen: string | null

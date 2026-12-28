@@ -28,7 +28,7 @@ import { PageHeader } from '@/components/page-header'
 import { SectionCard, Segmented, TH } from '@/components/invoice-ui'
 import { InvoiceLineEditor } from '@/components/invoice-line-editor'
 import { EndConditionFields, ScheduleBadge } from '@/components/invoice-schedule-ui'
-import { PayeeSelect } from '@/components/payee-select'
+import { ClientField } from '@/components/client-field'
 import { CurrencySelect } from '@/components/currency-select'
 import { cn } from '@/lib/utils'
 import { formatCurrency } from '@/lib/format'
@@ -38,7 +38,7 @@ import { useAmountNotation } from '@/hooks/use-amount-reader'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { useAuth } from '@/contexts/auth-context'
 import { useWorkspace } from '@/contexts/workspace-context'
-import { invoiceSchedules as schedulesApi, invoices as invoicesApi, payees as payeesApi } from '@/lib/api'
+import { invoiceSchedules as schedulesApi, invoices as invoicesApi } from '@/lib/api'
 import { invoiceErrorKey, linesPayload, linesTotal } from '@/lib/invoice-utils'
 import { FREQUENCIES, endPayload, localToday, monthlyEquivalent } from '@/lib/invoice-schedule-utils'
 import type {
@@ -358,11 +358,6 @@ function CreateScheduleDialog({
     queryFn: invoicesApi.settings,
     enabled: open,
   })
-  const { data: clients = [] } = useQuery({
-    queryKey: ['payees', 'for-invoice'],
-    queryFn: () => payeesApi.list({}),
-    enabled: open,
-  })
 
   const [name, setName] = useState('')
   const [payeeId, setPayeeId] = useState('')
@@ -431,17 +426,15 @@ function CreateScheduleDialog({
         {/* The body scrolls and the footer stays: on a phone the fields
             are taller than the screen, and Create has to stay reachable. */}
         <FormDialogBody data-testid="schedule-dialog-body">
-          <FormField id="schedule-client" label={t('invoices.field.client')}>
-            <PayeeSelect
-              id="schedule-client"
-              labelledBy="schedule-client-label"
-              testId="schedule-client-select"
-              value={payeeId}
-              onChange={setPayeeId}
-              payees={clients}
-              placeholder={t('invoices.field.clientPlaceholder')}
-            />
-          </FormField>
+          <ClientField
+            id="schedule-client"
+            label={t('invoices.field.client')}
+            testId="schedule-client-select"
+            value={payeeId}
+            onChange={setPayeeId}
+            documentType={null}
+            placeholder={t('invoices.field.clientPlaceholder')}
+          />
           <FormField id="schedule-name" label={t('invoices.schedules.field.name')}>
             <Input
               id="schedule-name"

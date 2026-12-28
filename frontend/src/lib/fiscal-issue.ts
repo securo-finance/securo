@@ -20,6 +20,11 @@ import type {
 const NFSE = 'nfse-nacional'
 const LABELS = 'fiscalDocuments.nfse.'
 
+/** Where a document keeps what it says of the client, besides the name and the tax ids. */
+export const CLIENT_DETAILS = 'counterparty.details.'
+export const BRAZILIAN_ADDRESS = ['postal_code', 'street', 'number', 'complement', 'district', 'municipality']
+export const ADDRESS_ABROAD = ['city', 'region', 'postal_code', 'street', 'number', 'complement', 'district']
+
 const field = (
   key: string,
   kind: FiscalConfigField['kind'],

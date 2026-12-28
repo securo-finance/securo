@@ -6230,6 +6230,11 @@
         "notNeeded": "この請求書に書類は不要です",
         "needsOne": "{{document}}が必要"
       }
+    },
+    "client": {
+      "title": "税務書類用の情報",
+      "incomplete": "書類に必要な情報が不足しています",
+      "complete": "顧客情報を補完する"
     }
   }
 }

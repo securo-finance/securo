@@ -6230,6 +6230,11 @@
         "notNeeded": "這張發票不需要單據",
         "needsOne": "需要 {{document}}"
       }
+    },
+    "client": {
+      "title": "稅務單據所需資料",
+      "incomplete": "缺少開立單據所需的資料",
+      "complete": "完善客戶資料"
     }
   }
 }

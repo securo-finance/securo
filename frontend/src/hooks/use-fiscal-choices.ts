@@ -17,7 +17,7 @@ export function useFiscalChoices() {
   const queryClient = useQueryClient()
   const query = useQuery({
     queryKey: KEY,
-    queryFn: fiscalDocuments.choices,
+    queryFn: () => fiscalDocuments.choices(),
     enabled: issuers.available,
   })
   return {

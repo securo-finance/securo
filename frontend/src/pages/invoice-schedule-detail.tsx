@@ -38,14 +38,14 @@ import { PageHeader } from '@/components/page-header'
 import { IconAction, SectionCard, SectionHeader, StateBadge, TH } from '@/components/invoice-ui'
 import { EndConditionFields, ScheduleBadge } from '@/components/invoice-schedule-ui'
 import { InvoiceLineEditor } from '@/components/invoice-line-editor'
-import { PayeeSelect } from '@/components/payee-select'
+import { ClientField } from '@/components/client-field'
 import { cn } from '@/lib/utils'
 import { formatAmountInput, formatCurrency, toCents } from '@/lib/format'
 import { useDisplayLocale, useDateLocale } from '@/hooks/use-display-locale'
 import { useAmountNotation } from '@/hooks/use-amount-reader'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { useWorkspace } from '@/contexts/workspace-context'
-import { invoiceSchedules as schedulesApi, invoices as invoicesApi, payees as payeesApi } from '@/lib/api'
+import { invoiceSchedules as schedulesApi, invoices as invoicesApi } from '@/lib/api'
 import { amountText, displayNumber, invoiceErrorKey, lineDraft, linesPayload, linesTotal } from '@/lib/invoice-utils'
 import {
   FREQUENCIES,
@@ -512,11 +512,6 @@ function EditScheduleDialog({
 }) {
   const { t } = useTranslation()
   const onError = useScheduleError()
-  const { data: clients = [] } = useQuery({
-    queryKey: ['payees', 'for-invoice'],
-    queryFn: () => payeesApi.list({}),
-    enabled: open,
-  })
   const [name, setName] = useState(schedule.name)
   const [payeeId, setPayeeId] = useState(schedule.payee_id ?? '')
   const [frequency, setFrequency] = useState<InvoiceScheduleFrequency>(schedule.frequency)
@@ -566,17 +561,15 @@ function EditScheduleDialog({
             <Label htmlFor="edit-schedule-name">{t('invoices.schedules.field.name')}</Label>
             <Input id="edit-schedule-name" data-testid="edit-schedule-name" value={name} onChange={(e) => setName(e.target.value)} />
           </div>
-          <FormField id="edit-schedule-client" label={t('invoices.field.client')}>
-            <PayeeSelect
-              id="edit-schedule-client"
-              labelledBy="edit-schedule-client-label"
-              testId="edit-schedule-client"
-              value={payeeId}
-              onChange={setPayeeId}
-              payees={clients}
-              placeholder={t('invoices.field.clientPlaceholder')}
-            />
-          </FormField>
+          <ClientField
+            id="edit-schedule-client"
+            label={t('invoices.field.client')}
+            testId="edit-schedule-client"
+            value={payeeId}
+            onChange={setPayeeId}
+            documentType={null}
+            placeholder={t('invoices.field.clientPlaceholder')}
+          />
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
             <div className="min-w-0 space-y-1.5">
               <Label htmlFor="edit-schedule-frequency">{t('invoices.schedules.field.frequency')}</Label>

@@ -1,9 +1,13 @@
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useQuery } from '@tanstack/react-query'
 import { CircleSlash, Loader2, Split, TriangleAlert, type LucideIcon } from 'lucide-react'
 
 import { Problem } from '@/components/fiscal-parts'
+import { PayeeFormDialog } from '@/components/payee-form-dialog'
 import { SectionCard } from '@/components/invoice-ui'
 import { Button } from '@/components/ui/button'
+import { payees as payeesApi } from '@/lib/api'
 import { NO_DOCUMENT, type FiscalDocumentType } from '@/lib/fiscal-choices'
 import { issuerSays } from '@/lib/fiscal-setup'
 import { cn } from '@/lib/utils'
@@ -22,6 +26,7 @@ export function FiscalNeedCard({
   types,
   saving,
   onIssue,
+  payeeId,
   onChange,
 }: {
   need: FiscalNeed
@@ -29,10 +34,18 @@ export function FiscalNeedCard({
   saving: boolean
   /** Left out for who can't issue. */
   onIssue?: () => void
+  /** The client, whose record is completed first when that is all it needs. */
+  payeeId: string | null
   /** Left out for who can't change it. */
   onChange?: (documentType: string) => void
 }) {
   const { t } = useTranslation()
+  const [clientOpen, setClientOpen] = useState(false)
+  const { data: client } = useQuery({
+    queryKey: ['payees', payeeId],
+    queryFn: () => payeesApi.get(payeeId ?? ''),
+    enabled: clientOpen && !!payeeId,
+  })
 
   if (need.automatic?.status === 'queued') {
     return (
@@ -42,6 +55,8 @@ export function FiscalNeedCard({
   if (need.automatic) {
     const { code, missing } = need.automatic
     const reasons = [...new Set(missing.map((each) => issuerSays(t, each.message)))]
+    const isTheClient =
+      !!payeeId && missing.length > 0 && missing.every((each) => each.field.startsWith('counterparty.'))
     return (
       <Shell
         Icon={TriangleAlert}
@@ -57,9 +72,18 @@ export function FiscalNeedCard({
           </Problem>
         )}
         {onIssue && (
-          <Button id="fiscal-issue-action" size="sm" className="max-sm:h-11" onClick={onIssue}>
-            {t(`${AT}complete`)}
+          <Button id="fiscal-issue-action" size="sm" className="max-sm:h-11" onClick={isTheClient ? () => setClientOpen(true) : onIssue}>
+            {t(isTheClient ? 'fiscalDocuments.client.complete' : `${AT}complete`)}
           </Button>
+        )}
+        {onIssue && isTheClient && client && (
+          <PayeeFormDialog
+            open={clientOpen}
+            onOpenChange={setClientOpen}
+            payee={client}
+            documentType={need.document_type}
+            onSaved={onIssue}
+          />
         )}
       </Shell>
     )

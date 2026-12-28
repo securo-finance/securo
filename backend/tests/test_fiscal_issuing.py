@@ -1360,9 +1360,27 @@ async def test_a_client_is_checked_through_the_api(
         assert "counterparty.details.street" in {each["field"] for each in found.json()["missing"]}
     # Nobody issues that one here, and nothing when it is all turned off.
     other = await client.get(url, headers=auth_headers, params={"document_type": "other"})
-    assert other.json() == {"missing": []}
+    assert other.json()["missing"] == []
     await fiscal_document_service.save_choices(session, brazilian, enabled=False)
-    assert (await client.get(url, headers=auth_headers)).json() == {"missing": []}
+    assert (await client.get(url, headers=auth_headers)).json() == {"missing": [], "details": {}}
+
+
+async def test_a_check_tells_what_is_known_of_a_client(
+    client, auth_headers, session, brazilian, invoice, client_payee, simulator
+):
+    """From its last document while the record says nothing, so opening the record loses nothing."""
+    url = f"{URL}/clients/{client_payee.id}"
+    await issue(session, brazilian, invoice, Environment.TEST, customer=ADDRESS)
+    client_payee.fiscal_details = None
+    await session.commit()
+    assert (await client.get(url, headers=auth_headers)).json() == {
+        "missing": [],
+        "details": ADDRESS,
+    }
+    client_payee.fiscal_details = {"street": "Rua Nova"}
+    await session.commit()
+    found = (await client.get(url, headers=auth_headers)).json()
+    assert found["details"] == {"street": "Rua Nova"} and found["missing"]
 
 
 async def test_a_cancelled_note_is_marked_in_its_pdf(session, brazilian, invoice, simulator):

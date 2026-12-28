@@ -6259,6 +6259,11 @@
         "notNeeded": "Esta factura no necesita documento",
         "needsOne": "Necesita {{document}}"
       }
+    },
+    "client": {
+      "title": "Datos para documentos fiscales",
+      "incomplete": "Faltan datos para el documento",
+      "complete": "Completar la ficha del cliente"
     }
   }
 }

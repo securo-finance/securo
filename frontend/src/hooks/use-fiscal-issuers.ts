@@ -12,7 +12,7 @@ export function useFiscalIssuers() {
   const flags = useFeatureFlags()
   const query = useQuery({
     queryKey: ['fiscal-issuers'],
-    queryFn: fiscalDocuments.issuers,
+    queryFn: () => fiscalDocuments.issuers(),
     enabled: flags.fiscalDocumentsEnabled,
     staleTime: 5 * 60 * 1000,
   })

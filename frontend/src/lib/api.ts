@@ -68,6 +68,7 @@ import type {
   InvoiceShareLink,
   FiscalCheck,
   FiscalChoices,
+  FiscalClientCheck,
   FiscalConfig,
   FiscalDocument,
   FiscalDocumentFacets,
@@ -1218,6 +1219,8 @@ export interface PayeeWritePayload {
   is_favorite?: boolean
   /** Replaces the whole set. Omit to leave documents untouched. */
   tax_ids?: PayeeTaxId[]
+  /** Replaces all of it. Omit to leave it untouched. */
+  fiscal_details?: FiscalConfig
 }
 
 export interface PricePayload {
@@ -3754,6 +3757,13 @@ export const fiscalDocuments = {
     payload: { automatic: boolean; environment: FiscalEnvironment; confirmed: boolean },
   ): Promise<FiscalIssuerSetup> => {
     const { data } = await api.put(`/fiscal-documents/issuers/${issuer}/mode`, payload)
+    return data
+  },
+  /** Null for the usual document. */
+  client: async (payeeId: string, documentType: string | null): Promise<FiscalClientCheck> => {
+    const { data } = await api.get(`/fiscal-documents/clients/${payeeId}`, {
+      params: documentType ? { document_type: documentType } : {},
+    })
     return data
   },
   /** What an invoice generates. */

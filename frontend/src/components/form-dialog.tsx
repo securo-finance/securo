@@ -60,6 +60,7 @@ export function FormField({
   label,
   hint,
   error,
+  action,
   className,
   children,
 }: {
@@ -69,14 +70,26 @@ export function FormField({
   /** An empty one keeps its line, so an error showing up later moves nothing. */
   hint?: string
   error?: string
+  /** At the end of the label's line. */
+  action?: React.ReactNode
   className?: string
   children: React.ReactNode
 }) {
+  const name = (
+    <Label id={`${id}-label`} htmlFor={id}>
+      {label}
+    </Label>
+  )
   return (
     <div className={cn('min-w-0 space-y-1.5', className)}>
-      <Label id={`${id}-label`} htmlFor={id}>
-        {label}
-      </Label>
+      {action ? (
+        <div className="flex min-h-7 items-center justify-between gap-2">
+          {name}
+          {action}
+        </div>
+      ) : (
+        name
+      )}
       {children}
       {(error ?? hint) !== undefined && (
         <p

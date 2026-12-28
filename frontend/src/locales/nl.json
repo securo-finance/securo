@@ -6232,6 +6232,11 @@
         "notNeeded": "Deze factuur heeft geen document nodig",
         "needsOne": "Heeft {{document}} nodig"
       }
+    },
+    "client": {
+      "title": "Gegevens voor fiscale documenten",
+      "incomplete": "Er ontbreken gegevens voor het document",
+      "complete": "Klantgegevens aanvullen"
     }
   }
 }

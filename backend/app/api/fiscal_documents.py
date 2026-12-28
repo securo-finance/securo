@@ -531,14 +531,19 @@ async def check_client(
     ctx: WorkspaceContext = Depends(read_ctx),
     session: AsyncSession = Depends(get_async_session),
 ):
-    """What a client's record still needs for a document. Contacts nothing."""
+    """What a client's record says and still needs for a document. Contacts nothing."""
     payee = await payee_service.get_payee(session, payee_id, ctx.workspace.id)
     if payee is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Payee not found")
     missing = await fiscal_issue_service.client_missing(
         session, ctx.workspace, payee, document_type
     )
-    return ClientCheckRead(missing=[MissingFieldRead.model_validate(each) for each in missing])
+    settings = await invoice_service.get_settings(session, ctx.workspace.id)
+    known = settings.fiscal_documents_enabled
+    return ClientCheckRead(
+        missing=[MissingFieldRead.model_validate(each) for each in missing],
+        details=await fiscal_issue_service.client_details(session, payee) if known else {},
+    )
 
 
 def _identity(body: PreviewRequest) -> Identity:

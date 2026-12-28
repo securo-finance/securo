@@ -6446,6 +6446,11 @@
         "notNeeded": "Táto faktúra nepotrebuje doklad",
         "needsOne": "Potrebuje {{document}}"
       }
+    },
+    "client": {
+      "title": "Údaje pre daňové doklady",
+      "incomplete": "Pre doklad chýbajú údaje",
+      "complete": "Doplniť údaje klienta"
     }
   }
 }

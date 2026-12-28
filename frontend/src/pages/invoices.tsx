@@ -49,7 +49,7 @@ import { InvoiceInstallmentsEditor } from '@/components/invoice-installments-edi
 import { displayDue, installmentsPayload, installmentsTotal } from '@/lib/installment-utils'
 import { localToday } from '@/lib/invoice-schedule-utils'
 import { InvoiceLogoField } from '@/components/invoice-logo-field'
-import { PayeeSelect } from '@/components/payee-select'
+import { ClientField } from '@/components/client-field'
 import { CurrencySelect } from '@/components/currency-select'
 import { FiscalDocumentSelect } from '@/components/fiscal-document-select'
 import { cn } from '@/lib/utils'
@@ -66,7 +66,7 @@ import { useMediaQuery } from '@/hooks/use-media-query'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { useAuth } from '@/contexts/auth-context'
 import { useWorkspace } from '@/contexts/workspace-context'
-import { fiscal as fiscalApi, invoices as invoicesApi, payees as payeesApi } from '@/lib/api'
+import { fiscal as fiscalApi, invoices as invoicesApi } from '@/lib/api'
 import {
   customFieldDefs,
   displayNumber,
@@ -696,11 +696,6 @@ function CreateInvoiceDialogForm({
     queryFn: invoicesApi.settings,
     enabled: open,
   })
-  const { data: clients = [] } = useQuery({
-    queryKey: ['payees', 'for-invoice'],
-    queryFn: () => payeesApi.list({}),
-    enabled: open,
-  })
 
   const [payeeId, setPayeeId] = useState<string>('')
   const [total, setTotal] = useState('')
@@ -863,21 +858,19 @@ function CreateInvoiceDialogForm({
         {/* The body scrolls and the footer stays: installments and line items
             outgrow the window, and the buttons have to stay reachable. */}
         <FormDialogBody data-testid="invoice-dialog-body">
-          <FormField id="invoice-client" label={t(direction === 'payable' ? 'invoices.field.supplier' : 'invoices.field.client')}>
-            <PayeeSelect
-              id="invoice-client"
-              labelledBy="invoice-client-label"
-              testId="invoice-client-select"
-              value={payeeId}
-              onChange={setPayeeId}
-              payees={clients}
-              placeholder={t(
-                direction === 'payable'
-                  ? 'invoices.field.supplierPlaceholder'
-                  : 'invoices.field.clientPlaceholder',
-              )}
-            />
-          </FormField>
+          <ClientField
+            id="invoice-client"
+            label={t(direction === 'payable' ? 'invoices.field.supplier' : 'invoices.field.client')}
+            testId="invoice-client-select"
+            value={payeeId}
+            onChange={setPayeeId}
+            documentType={direction === 'receivable' ? documentType : undefined}
+            placeholder={t(
+              direction === 'payable'
+                ? 'invoices.field.supplierPlaceholder'
+                : 'invoices.field.clientPlaceholder',
+            )}
+          />
 
           {/* One column on a phone: beside the due date, the currency
               select left the amount a few pixels wide at 390px. */}
