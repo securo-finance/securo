@@ -158,7 +158,8 @@ describe('credit card bill total', () => {
     renderCard([previous, { ...current, currency: 'USD' }])
 
     expect(await screen.findByRole('button', { name: /^Apr 2026 .+/ })).toHaveTextContent(brl(900))
-    expect(await screen.findByRole('button', { name: /^May 2026 .+/ })).toHaveTextContent(formatCurrency(1000, 'USD', 'en-US'))
+    const may = await screen.findByRole('button', { name: /^May 2026 .+/ })
+    expect(within(may).getByText(formatCurrency(1000, 'USD', 'en-US'), { exact: true })).toBeInTheDocument()
   })
 
   it('never cuts the cycle spending off on a narrow card', async () => {
