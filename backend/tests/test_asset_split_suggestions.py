@@ -1077,6 +1077,8 @@ async def test_a_trade_by_hand_on_a_synced_holding_settles_the_split_its_ledger_
     the ledger's, or the provider's when the trades cover other units."""
     asset, suggestion = await _suggested(session, test_user, test_workspace)
     asset.units = D("163")
+    # A quote from before the open of the split's day, still per old unit.
+    asset.last_price = D("497.92")
     split = AssetTransaction(
         asset_id=asset.id,
         workspace_id=test_workspace.id,
@@ -1105,6 +1107,11 @@ async def test_a_trade_by_hand_on_a_synced_holding_settles_the_split_its_ledger_
     assert asset.units == D("163")
     # The ledger holds 263 units, bought for 1.63 x 462 + 470 = 1223.06.
     assert asset.purchase_price == D(cost or "1223.06")
+    # The quote is corrected before today's value takes it: 163 x 4.9792.
+    value = await session.scalar(
+        select(AssetValue).where(AssetValue.asset_id == asset.id, AssetValue.date == today())
+    )
+    assert value is not None and round(value.amount, 2) == D("811.61")
 
 
 async def test_deleting_a_split_of_a_holding_connected_since_reopens_the_suggestion(

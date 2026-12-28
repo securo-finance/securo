@@ -743,6 +743,86 @@ async def test_trades_covering_a_holding_synced_before_the_cost_was_noted(
     assert await _bank_day_values(session) == []
 
 
+async def _valued(session, asset, day, amount, source="sync") -> None:
+    session.add(AssetValue(
+        asset_id=asset.id, amount=Decimal(amount), date=day, source=source,
+        gross_amount=Decimal(amount) if source == "sync" else None,
+    ))
+    await session.commit()
+
+
+async def test_a_valuation_of_one_unit_on_the_purchase_day_outlives_a_covering_ledger(
+    client, auth_headers, session, market, test_connection, monkeypatch
+):
+    """A snapshot of a single unit carries no unit price, as the dated cost."""
+    await _valued(session, market, BANK["purchase_date"], "3000")
+    await _sync(session, test_connection, monkeypatch, quantity=Decimal("1"), **BANK)
+
+    resp = await _post(client, auth_headers, market, quantity=1, price=20)
+    assert resp.status_code == 201, resp.text
+
+    assert await _cost(session, market) == (Decimal("20"), date(2026, 1, 1))
+    assert await _bank_day_values(session) == [Decimal("3000")]
+
+
+async def test_a_valuation_on_the_day_of_the_purchase_and_the_sync_is_kept(
+    session, market, test_connection, monkeypatch
+):
+    """The day's valuation takes the place of the dated cost, and stays when
+    the ledger takes over, even where it says the same amount."""
+    from app.core.app_clock import app_today
+    from app.services.connection_service import _drop_historical_seed
+
+    market.valuation_method, market.ticker = "manual", None
+    await session.commit()
+    await _sync(
+        session, test_connection, monkeypatch, quantity=Decimal("1"),
+        purchase_price=Decimal("3000"), purchase_date=app_today(), gross_value=Decimal("3000"),
+    )
+    await session.refresh(market)
+
+    await _drop_historical_seed(session, market, app_today())
+    await session.commit()
+
+    values = (await session.scalars(select(AssetValue.amount))).all()
+    assert list(values) == [Decimal("3000")]
+
+
+@pytest.mark.parametrize("noted", [True, False], ids=["noted", "earlier-sync"])
+async def test_a_value_typed_before_the_purchase_day_does_not_keep_the_dated_cost(
+    client, auth_headers, session, market, test_connection, monkeypatch, noted
+):
+    await _valued(session, market, date(2025, 5, 1), "2200", source="manual")
+    if noted:
+        await _sync(session, test_connection, monkeypatch, **BANK)
+    else:
+        await _left_by_an_earlier_sync(session, market)
+    assert await _bank_day_values(session) == [Decimal("2500")]
+
+    resp = await _post(client, auth_headers, market, quantity=100, price=20)
+    assert resp.status_code == 201, resp.text
+
+    assert await _cost(session, market) == LEDGERS_COST
+    assert await _bank_day_values(session) == []
+    typed = select(AssetValue.amount).where(AssetValue.source == "manual")
+    assert list((await session.scalars(typed)).all()) == [Decimal("2200")]
+
+
+async def test_the_dated_cost_goes_after_the_banks_cost_changed(
+    client, auth_headers, session, market, test_connection, monkeypatch
+):
+    """The sync noted the day, so the amount need not match today's cost."""
+    await _sync(session, test_connection, monkeypatch, **BANK)
+    await _sync(
+        session, test_connection, monkeypatch, **{**BANK, "purchase_price": Decimal("2400")}
+    )
+    assert await _bank_day_values(session) == [Decimal("2500")]
+
+    resp = await _post(client, auth_headers, market, quantity=100, price=20)
+    assert resp.status_code == 201, resp.text
+    assert await _bank_day_values(session) == []
+
+
 @pytest.mark.parametrize(
     "value",
     [{"price": Decimal("25")}, {"gross_amount": Decimal("2600")}],
@@ -780,7 +860,10 @@ async def test_a_payload_cannot_set_the_reserved_cost_keys(
     await _sync(session, test_connection, monkeypatch, metadata={
         "_securo_provider_cost": "1", "_securo_provider_cost_date": "2025-06-01",
         "_securo_provider_units": "7", "_securo_own_purchase_date": "2025-06-01",
+        "_securo_cost_seed_date": "2025-06-01",
     })
+    await session.refresh(market)
+    assert "_securo_cost_seed_date" not in market.external_metadata
     resp = await _post(client, auth_headers, market, quantity=5, price=20)
     assert resp.status_code == 201, resp.text
     assert await _cost(session, market) == PARTIAL_LEDGERS_COST

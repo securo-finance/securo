@@ -47,6 +47,10 @@ PROVIDER_COST_METADATA_KEY = "_securo_provider_cost"
 PROVIDER_COST_DATE_METADATA_KEY = "_securo_provider_cost_date"
 PROVIDER_UNITS_METADATA_KEY = "_securo_provider_units"
 OWN_PURCHASE_DATE_METADATA_KEY = "_securo_own_purchase_date"
+# external_metadata key for the day the sync dated the provider's cost as a
+# start for the chart. It tells that value from a valuation the provider
+# reported on the same day, which nothing on the row itself does (ADR 0101).
+COST_SEED_DATE_METADATA_KEY = "_securo_cost_seed_date"
 # Asset.external_id prefix of a reserve synced as an asset (ADR 0093).
 RESERVE_ASSET_EXTERNAL_ID_PREFIX = "reserved:"
 # external_metadata key set on a reserve asset the sync archived (the reserve

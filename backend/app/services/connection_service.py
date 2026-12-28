@@ -29,6 +29,7 @@ from app.core.money import (
     quantize_bounded_conversion,
 )
 from app.models.asset import (
+    COST_SEED_DATE_METADATA_KEY,
     PROVIDER_COST_DATE_METADATA_KEY,
     PROVIDER_COST_METADATA_KEY,
     PROVIDER_SELL_DATE_METADATA_KEY,
@@ -2804,6 +2805,7 @@ def _provider_metadata(holding: HoldingData) -> Optional[dict]:
             PROVIDER_COST_DATE_METADATA_KEY,
             PROVIDER_UNITS_METADATA_KEY,
             OWN_PURCHASE_DATE_METADATA_KEY,
+            COST_SEED_DATE_METADATA_KEY,
         )
     } or None
 
@@ -2847,6 +2849,7 @@ def _carry_own_cost(previous: Optional[dict], metadata: dict) -> None:
         PROVIDER_COST_DATE_METADATA_KEY,
         PROVIDER_UNITS_METADATA_KEY,
         OWN_PURCHASE_DATE_METADATA_KEY,
+        COST_SEED_DATE_METADATA_KEY,
     ):
         if key in (previous or {}):
             metadata.setdefault(key, (previous or {})[key])
@@ -3080,6 +3083,32 @@ async def _ensure_historical_seed(
             source="sync",
         )
     )
+    asset.external_metadata = {
+        **(asset.external_metadata or {}),
+        COST_SEED_DATE_METADATA_KEY: purchase_date.isoformat(),
+    }
+
+
+def _noted_seed(asset: Asset, day: date) -> Optional[bool]:
+    """Whether the sync noted that day's value as the cost it dated there.
+
+    None when it noted nothing about this holding, as before the note existed.
+    """
+    metadata = asset.external_metadata or {}
+    if COST_SEED_DATE_METADATA_KEY not in metadata:
+        return None
+    return metadata[COST_SEED_DATE_METADATA_KEY] == day.isoformat()
+
+
+def _forget_seed(asset: Asset, day: date) -> None:
+    """The value of that day is no longer the cost the sync dated on it.
+
+    The key stays, empty, so what is there later is not judged by its shape.
+    """
+    if _noted_seed(asset, day):
+        asset.external_metadata = {
+            **(asset.external_metadata or {}), COST_SEED_DATE_METADATA_KEY: None
+        }
 
 
 async def _historical_seed(
@@ -3087,19 +3116,23 @@ async def _historical_seed(
 ) -> Optional[AssetValue]:
     """The value `_ensure_historical_seed` stored on that day, if it is there.
 
-    The seed is the first value stored and, unlike a snapshot of a holding
-    with units, has no unit price. Its amount may differ from today's cost.
+    One stored before the sync noted the day is known by its shape: the first
+    value the sync stored and, unlike a snapshot of a holding with units, with
+    no unit price. A snapshot of a holding of one unit looks the same. Its
+    amount may differ from today's cost.
     """
-    first = await session.scalar(
-        select(AssetValue)
-        .where(AssetValue.asset_id == asset.id, reported_values())
-        .order_by(AssetValue.date, AssetValue.id)
-        .limit(1)
+    noted = _noted_seed(asset, purchase_date)
+    if noted is False:
+        return None
+    query = select(AssetValue).where(
+        AssetValue.asset_id == asset.id, AssetValue.source == "sync"
     )
+    if noted:
+        query = query.where(AssetValue.date == purchase_date)
+    first = await session.scalar(query.order_by(AssetValue.date, AssetValue.id).limit(1))
     if (
         first is not None
         and first.date == purchase_date
-        and first.source == "sync"
         and first.price is None
         and first.amount == first.gross_amount
     ):
@@ -3114,10 +3147,16 @@ async def _drop_historical_seed(
 
     `is_historical_seed` knows it by the holding's purchase date, which is now
     the ledger's, so left on the provider's it would read as a real valuation.
+    One the sync never noted goes only while it still says the provider's cost,
+    or nothing: another amount may be a valuation, and no sync brings that back.
     """
     seed = await _historical_seed(session, asset, purchase_date)
-    if seed is not None:
+    if seed is None:
+        return
+    cost = Decimal((asset.external_metadata or {}).get(PROVIDER_COST_METADATA_KEY) or 0)
+    if _noted_seed(asset, purchase_date) or seed.amount in (0, cost):
         await session.delete(seed)
+        _forget_seed(asset, purchase_date)
 
 
 async def _upsert_asset_value_for_today(
@@ -3161,6 +3200,8 @@ async def _upsert_asset_value_for_today(
         )
     )
     row = existing.scalar_one_or_none()
+    # Bought today: from here on the day holds the provider's valuation.
+    _forget_seed(asset, today)
     if row is not None:
         row.amount = stored_amount
         row.price = price
