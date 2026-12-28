@@ -33,7 +33,11 @@ An NFS-e is issued from a DPS, a signed XML declaration. Its layout, 1.02, has h
 
 **Cancelling** is the event 101101, signed like the DPS. Each city sets its own deadline and limits, and the parameters service doesn't publish them, so they are not checked beforehand: a refusal over one of them (E0820, E0822, E0823, E0824, E0827, E0844) is explained and points to the city, which can still cancel through a fiscal review. Asking for that review (101103) and replacing a note in one step (105102) are left out: the person cancels and issues another.
 
-**Out of this version**: services that need a construction site or an event, federal withholding, deductions, immunity, municipal benefits, an intermediary, a recipient other than the customer, and companies that issue with a CPF. The ones a person can run into are turned down with a message, not sent incomplete.
+**Federal taxes the customer withholds** (income tax, PIS, COFINS, CSLL and social security) are declared only when the person says the customer withholds them: whether they are due depends on the service and on the contract. The usual rates are suggested and the answer is remembered with the client. PIS, COFINS and CSLL are declared together, at 4.65%, until 2027-02-28, and CSLL alone, at 1%, after it. The law goes by the day of the payment, which isn't known when the note is issued, so the competence date stands for it. Nothing is withheld from a MEI, or by an individual or a customer abroad, and a company that pays everything inside the Simples may only have social security withheld. Social security is taken on the whole service: a base reduced by materials is left out.
+
+Once a production note is issued, each amount it says was withheld, ISS included, becomes a deduction of the invoice that points to the document. Receiving the rest settles the invoice, cancelling the note takes the deductions back, and no report counts them as money received. An invoice in installments has them taken off the first ones.
+
+**Out of this version**: services that need a construction site or an event, deductions, immunity, municipal benefits, an intermediary, a recipient other than the customer, and companies that issue with a CPF. The ones a person can run into are turned down with a message, not sent incomplete.
 
 ## Consequences
 
@@ -53,4 +57,5 @@ An NFS-e is issued from a DPS, a signed XML declaration. Its layout, 1.02, has h
 - [Joint notice of Receita Federal and CGIBS](https://cgibs.gov.br/comite-gestor-do-ibs-e-receita-federal-emitem-comunicado-conjunto-sobre-adiamento-da-reforma-tributaria), 2026-12-23
 - [Annex C, operation codes](https://www.gov.br/nfse/pt-br/biblioteca/documentacao-tecnica/documentacao-atual/anexo-c-indop-ibscbs-snnfse-v1.01.xlsx)
 - [Tax situations and classes](https://dfe-portal.svrs.rs.gov.br/DFE/ClassificacaoTributaria)
+- Withholding: [Normative Instruction RFB 2356](https://normasinternet2.receita.fazenda.gov.br/#/consulta/externa/155214), 2026-12-15, [Law 10833, article 31](https://www.planalto.gov.br/ccivil_03/leis/2003/l10.833.htm), and [Law 8212, article 31](https://www.planalto.gov.br/ccivil_03/leis/l8212cons.htm)
 - [Banco Central currency table](https://www4.bcb.gov.br/Download/fechamento/M20261223.csv)
