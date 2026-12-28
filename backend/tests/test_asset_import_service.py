@@ -1255,6 +1255,36 @@ async def test_undo_keeps_a_holding_that_has_other_orders_and_recomputes_it(
 
 
 @pytest.mark.asyncio
+async def test_undo_keeps_a_holding_that_has_payouts_and_recomputes_it(
+    session: AsyncSession, test_user: User, test_workspace: Workspace, provider
+):
+    """Deleting the holding would take its payouts along (#2457): it stays,
+    with no units, and its payouts stay on it."""
+    from app.models.asset_income import AssetIncome
+    from app.models.import_log import ImportLog
+
+    await _import(session, test_workspace, test_user, _csv(
+        "ticker,date,quantity,price",
+        "AAPL,2026-01-15,10,100.00",
+    ), provider)
+    asset = await _only_asset(session, test_workspace)
+    session.add(AssetIncome(
+        workspace_id=test_workspace.id, asset_id=asset.id, income_type="dividend",
+        amount=Decimal("12.00"), tax_withheld=Decimal("0"), currency="USD",
+        date=date(2026, 2, 1),
+    ))
+    await session.commit()
+
+    log = (await session.execute(select(ImportLog))).scalars().one()
+    await asset_import_service.undo_import(session, test_workspace.id, log)
+
+    survivor = await _only_asset(session, test_workspace)
+    assert survivor.units == Decimal("0")
+    [payout] = (await session.execute(select(AssetIncome))).scalars().all()
+    assert payout.asset_id == survivor.id
+
+
+@pytest.mark.asyncio
 async def test_undo_leaves_a_pre_existing_holding_alone(
     session: AsyncSession, test_user: User, test_workspace: Workspace, provider
 ):

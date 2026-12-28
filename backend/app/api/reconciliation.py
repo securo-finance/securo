@@ -59,10 +59,12 @@ from app.schemas.reconciliation import (
     SuggestionRead,
 )
 from app.services import (
+    asset_income_service,
     invoice_service,
     reconciliation_history_service as history,
     reconciliation_portability as portability,
     reconciliation_rule_service as rules,
+    reconciliation_service,
     reconciliation_suggestion_service as suggestions,
     reimbursement_service,
 )
@@ -561,8 +563,10 @@ async def _settle(
                 "These transactions changed since we asked. Check them again.",
             )
         for leg in legs:
-            if await reimbursement_service.is_linked(session, leg.id):
-                # Linked as a reimbursement since we asked.
+            if await reimbursement_service.is_linked(
+                session, leg.id
+            ) or await asset_income_service.is_linked(session, leg.id):
+                # Linked as a reimbursement, or to a holding, since we asked.
                 raise invoice_service.InvoiceError(
                     "suggestion_stale",
                     "These transactions changed since we asked. Check them again.",
@@ -589,16 +593,14 @@ async def _settle(
         )
         return
 
-    bill = await session.get(RecurringTransaction, row.expectation_id)
-    if bill is None or bill.workspace_id != ctx.workspace.id:
-        raise invoice_service.InvoiceError(
-            "bill_missing", "The recurring bill is no longer there"
-        )
-    from app.services import recurring_match_service
-
-    transaction = row.transaction
-    transaction.recurring_transaction_id = bill.id
-    recurring_match_service.advance_past(bill, transaction.date)
+    scores = row.scores or {}
+    asked = scores.get("amount_moved")
+    await reconciliation_service.accept_recurring(
+        session, ctx.workspace.id, row.expectation_id, row.transaction_id,
+        asked_amount=Decimal(str(asked)) if asked is not None else None,
+        # Questions raised before the currency was kept are checked by amount.
+        asked_currency=scores.get("currency_moved"),
+    )
 
 
 @router.post("/suggestions/{suggestion_id}/decline", response_model=SuggestionRead)

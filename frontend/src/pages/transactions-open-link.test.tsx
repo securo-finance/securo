@@ -3,6 +3,7 @@
  * notification, ADR 0098) opens it in its dialog, even when the list in view
  * doesn't hold its row.
  */
+import { useSyncExternalStore } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useNavigate } from 'react-router-dom'
 import { act, screen, waitFor, within } from '@testing-library/react'
@@ -51,6 +52,7 @@ vi.mock('@/hooks/use-mobile', () => ({ useIsMobile: () => false }))
 vi.mock('@/hooks/use-display-locale', () => ({
   useDisplayLocale: () => 'en-US',
   useDisplayLocaleSettled: () => true,
+  useDisplayLocaleFailed: () => false,
   useDateLocale: () => 'en-US',
 }))
 vi.mock('@/hooks/use-privacy-mode', () => ({
@@ -59,9 +61,31 @@ vi.mock('@/hooks/use-privacy-mode', () => ({
 vi.mock('@/contexts/auth-context', () => ({
   useAuth: () => ({ user: { id: 'user-1', preferences: { currency_display: 'BRL' } } }),
 }))
+// The active workspace, which a test can switch while the page is open.
+const workspace = vi.hoisted(() => {
+  const listeners = new Set<() => void>()
+  return {
+    id: 'ws-1',
+    subscribe(listener: () => void) {
+      listeners.add(listener)
+      return () => { listeners.delete(listener) }
+    },
+    switchTo(id: string) {
+      this.id = id
+      listeners.forEach((listener) => listener())
+    },
+  }
+})
 vi.mock('@/contexts/workspace-context', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/contexts/workspace-context')>()
-  return { ...actual, useWorkspace: () => ({ canWrite: true, hasModule: () => true }) }
+  return {
+    ...actual,
+    useWorkspace: () => ({
+      current: { id: useSyncExternalStore(workspace.subscribe, () => workspace.id) },
+      canWrite: true,
+      hasModule: () => true,
+    }),
+  }
 })
 vi.mock('@/contexts/collection-filter-context', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/contexts/collection-filter-context')>(),
@@ -89,6 +113,7 @@ function row(id: string, description: string, isFlagged: boolean): Transaction {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  workspace.id = 'ws-1'
   vi.setSystemTime(new Date('2026-10-20T12:00:00'))
   // This month's list: the linked transaction is from months ago.
   api.transactions.list.mockResolvedValue({ items: [row('tx-plain', 'Bakery', false)], total: 1, page: 1, limit: 50 })
@@ -205,6 +230,50 @@ describe('a link to one transaction', () => {
     await act(async () => answerLinked(row('tx-linked', 'Transfer to Bruno', false)))
     expect(within(screen.getByRole('dialog')).getByDisplayValue('Bakery')).toBeInTheDocument()
     expect(screen.queryByDisplayValue('Transfer to Bruno')).not.toBeInTheDocument()
+  })
+
+  // Closing the dialog again leaves the page as it was when the link was
+  // followed, but the person has moved on all the same.
+  it.each(['answers', 'fails'])('stays dropped when it %s after another dialog was opened and closed', async (outcome) => {
+    let settle: () => void = () => {}
+    api.transactions.get.mockImplementation(
+      () => new Promise<Transaction>((resolve, reject) => {
+        settle = () => outcome === 'answers'
+          ? resolve(row('tx-linked', 'Transfer to Bruno', false))
+          : reject(new Error('Not found'))
+      }),
+    )
+    const { user } = open()
+    await waitFor(() => expect(api.transactions.get).toHaveBeenCalledWith('tx-linked'))
+
+    await user.click(await screen.findByText('Bakery'))
+    await screen.findByRole('dialog')
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+    await act(async () => settle())
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(toast.error).not.toHaveBeenCalled()
+  })
+
+  it.each(['answers', 'fails'])('stays dropped when it %s after a workspace switch', async (outcome) => {
+    let settle: () => void = () => {}
+    api.transactions.get.mockImplementation(
+      () => new Promise<Transaction>((resolve, reject) => {
+        settle = () => outcome === 'answers'
+          ? resolve(row('tx-linked', 'Transfer to Bruno', false))
+          : reject(new Error('Not found'))
+      }),
+    )
+    open()
+    await waitFor(() => expect(api.transactions.get).toHaveBeenCalledWith('tx-linked'))
+
+    act(() => workspace.switchTo('ws-2'))
+    await act(async () => settle())
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(toast.error).not.toHaveBeenCalled()
+    // The link belonged to the other workspace: it is not asked for again.
+    expect(api.transactions.get).toHaveBeenCalledTimes(1)
   })
 
   it('says so when the transaction is gone', async () => {

@@ -1115,6 +1115,7 @@ async def test_delete_installment_all(
 async def test_api_create_installments(
     client: AsyncClient, auth_headers, test_account: Account
 ):
+    raw_payee = "LOJA CADEIRAS 03"
     response = await client.post(
         "/api/transactions/installments",
         headers=auth_headers,
@@ -1122,6 +1123,7 @@ async def test_api_create_installments(
             "base": {
                 "account_id": str(test_account.id),
                 "description": "Cadeira gamer",
+                "payee_raw": raw_payee,
                 "amount": "150.00",
                 "date": "2026-03-05",
                 "type": "debit",
@@ -1143,6 +1145,7 @@ async def test_api_create_installments(
         assert item["installment_total_amount"] == 450.00
         assert item["installment_purchase_date"] == "2026-03-05"
         assert item["source"] == "manual"
+        assert item["payee_raw"] == raw_payee
     assert items[0]["status"] == "posted"
     assert items[1]["status"] == "pending"
     assert [it["date"] for it in items] == ["2026-03-05", "2026-04-05", "2026-05-05"]

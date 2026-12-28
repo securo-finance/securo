@@ -43,11 +43,13 @@ banks do not post charges of zero, but it is a difference rather than an
 identity.
 """
 import copy
+from contextlib import contextmanager
 import unicodedata
 import uuid
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
+from collections.abc import Generator
 from typing import Any, Callable, Optional
 
 from sqlalchemy import select
@@ -79,6 +81,37 @@ def _at_the_charge(
     and the direction.
     """
     return replace(promise, amount=amount, currency=currency)
+
+
+async def _promise_at_the_charge(
+    session: AsyncSession,
+    promise: Expectation,
+    payee_id: Optional[uuid.UUID],
+    amount: Decimal,
+    currency: str,
+    on: date,
+) -> Optional[Expectation]:
+    """`_at_the_charge`, except for a bill with an expected payee.
+
+    Its payee can stand in for the description check, so the amount is all
+    that is left to tell its charge from any other the same payee sends: the
+    promise is converted at a stored rate and compared under the bill's
+    tolerance. With no rate there is nothing to compare, so None, and the
+    charge is left for a person to answer.
+    """
+    if payee_id is None:
+        return _at_the_charge(promise, amount, currency)
+    from app.services.fx_rate_service import convert_or_none
+
+    try:
+        expected, _ = await convert_or_none(
+            session, promise.amount, promise.currency, currency, on, allow_fetch=False,
+        )
+    except InvalidOperation:
+        return None
+    if expected is None:
+        return None
+    return replace(promise, amount=expected, currency=currency)
 
 
 def _only_fit(fits: list) -> Optional[Any]:
@@ -153,7 +186,7 @@ def _bill_policy(
     grace = grace_days_for(recurring)
     tolerance = Decimal(recurring.amount_tolerance_percent or 0)
     hit = keyword_hit(recurring, description)
-    if not grace and not hit and not tolerance:
+    if not grace and not hit and not tolerance and not recurring.payee_id:
         return policy
     policy = copy.deepcopy(policy)
     for strategy in policy.get("strategies", []):
@@ -176,6 +209,8 @@ def _bill_policy(
                 **amount, "match": "tolerance", "percent": str(max(current, tolerance)),
             }
             when["unique_candidate"] = True
+    if recurring.payee_id:
+        policy = reconciliation_rule_service.with_expected_payee(policy, recurring.payee_id)
     return policy
 
 
@@ -228,6 +263,7 @@ def _as_movement(transaction: Transaction) -> Movement:
         when=transaction.date,
         description=transaction.description,
         counterparty=transaction.payee,
+        payee_id=transaction.payee_id,
         account_id=transaction.account_id,
         source=transaction.source,
     )
@@ -250,6 +286,7 @@ def _as_occurrence(
         direction=recurring.type,
         when=when,
         description=recurring.description,
+        payee_id=recurring.payee_id,
         account_id=recurring.account_id,
     )
 
@@ -411,17 +448,13 @@ async def find_real_tx_for_occurrence(
     for charge in result.scalars():
         if charge.is_ignored:
             continue
-        decision = evaluate(
-            _as_movement(charge),
-            [
-                _at_the_charge(
-                    occurrence,
-                    Decimal(charge.amount or 0),
-                    charge.currency or "",
-                )
-            ],
-            policy_for(charge),
+        promise = await _promise_at_the_charge(
+            session, occurrence, recurring.payee_id,
+            Decimal(charge.amount or 0), charge.currency or "", charge.date,
         )
+        if promise is None:
+            continue
+        decision = evaluate(_as_movement(charge), [promise], policy_for(charge))
         if decision.port == "linked":
             fits.append(charge)
     return _only_fit(fits)
@@ -540,6 +573,7 @@ async def find_placeholder_for_incoming(
     description: Optional[str],
     *,
     pool: Optional[IncomingMatchPool] = None,
+    payee_id: Optional[uuid.UUID] = None,
 ) -> Optional[Transaction]:
     """Find an unmatched generated placeholder this incoming charge fulfills.
 
@@ -618,6 +652,7 @@ async def find_placeholder_for_incoming(
         direction=tx_type,
         when=tx_date,
         description=description,
+        payee_id=payee_id,
         account_id=account_id,
     )
     charge = Movement(
@@ -626,13 +661,14 @@ async def find_placeholder_for_incoming(
         direction=tx_type,
         when=tx_date,
         description=description,
+        payee_id=payee_id,
         account_id=account_id,
     )
     bills = {row[0].id: row[1] for row in rows}
     # Here the placeholder is the movement and the charge the expectation, so
     # a charge that arrives late leaves the placeholder *before* it.
     found, refused = _best_movement(
-        [row[0] for row in rows],
+        [row[0] for row in rows if not row[1].payee_id],
         incoming,
         policy,
         {row[0].id: row[0].original_description for row in rows},
@@ -671,7 +707,12 @@ async def find_placeholder_for_incoming(
     for placeholder, bill in foreign_rows:
         if placeholder.is_ignored:
             continue
-        promise = _at_the_charge(_as_placeholder(placeholder), amount, currency)
+        promise = await _promise_at_the_charge(
+            session, replace(_as_placeholder(placeholder), payee_id=bill.payee_id),
+            bill.payee_id, amount, currency, tx_date,
+        )
+        if promise is None:
+            continue
         narrowed = _bill_policy(
             reconciliation_rule_service.narrow_for_frequency(composed, bill.frequency),
             bill,
@@ -716,7 +757,7 @@ def _placeholder_under_workspace_rule(
     for placeholder, bill in rows:
         if placeholder.is_ignored:
             continue
-        occurrence = _as_placeholder(placeholder)
+        occurrence = replace(_as_placeholder(placeholder), payee_id=bill.payee_id)
         policy = _bill_policy(
             reconciliation_rule_service.narrow_for_frequency(composed, bill.frequency),
             bill,
@@ -749,6 +790,7 @@ async def find_bill_for_incoming(
     description: Optional[str],
     *,
     pool: Optional[IncomingMatchPool] = None,
+    payee_id: Optional[uuid.UUID] = None,
 ) -> Optional[RecurringTransaction]:
     """Find an active bill whose expected occurrence this charge fulfills.
 
@@ -790,6 +832,7 @@ async def find_bill_for_incoming(
         direction=tx_type,
         when=tx_date,
         description=description,
+        payee_id=payee_id,
         account_id=account_id,
     )
 
@@ -828,7 +871,7 @@ async def find_bill_for_incoming(
     return _pick_across_bills(linked, composed)
 
 
-def advance_past(recurring: RecurringTransaction, fulfilled_date: date) -> None:
+def advance_past(recurring: RecurringTransaction, fulfilled_date: date, *, target: date | None = None) -> None:
     """Advance a bill's next_occurrence past the occurrence a charge fulfilled.
 
     The fulfilled occurrence is the one nearest the charge, the same one
@@ -846,14 +889,164 @@ def advance_past(recurring: RecurringTransaction, fulfilled_date: date) -> None:
     )
 
     intended_day = recurring.day_of_month or recurring.start_date.day
-    target, _ = nearest_occurrence(recurring, fulfilled_date)
-    guard = 0
-    # The same bound as nearest_occurrence, so every occurrence it can find
-    # is one the pointer can be moved past.
-    while recurring.next_occurrence <= target and guard < 600:
+    if target is None:
+        target, _ = nearest_occurrence(recurring, fulfilled_date)
+    # The target is one of the schedule's own nominal dates, so the pointer
+    # moves straight to the one after it, however far behind it was, and a
+    # pointer already past it stays where it is.
+    if recurring.next_occurrence <= target:
         recurring.next_occurrence = _advance_date(
-            recurring.next_occurrence, recurring.frequency, intended_day=intended_day
+            target, recurring.frequency, intended_day=intended_day
         )
-        guard += 1
     if recurring.end_date and recurring.next_occurrence > recurring.end_date:
         recurring.is_active = False
+
+
+#: Where a sync keeps the charges it would follow until it has set aside the
+#: card purchases its accounts mirror (`deferred_following`).
+_DEFERRED_FOLLOWS = "recurring_deferred_follows"
+
+
+@contextmanager
+def deferred_following(session: AsyncSession) -> Generator[None]:
+    """Hold the follows of a sync's card charges until its mirrors are known.
+
+    A card purchase the connection also reports on its account is linked and
+    posted like any other until the end of the run, when it is set aside as a
+    mirror: only a card's own charge can be one. Its follow, and the questions
+    it would retire, wait for `run_deferred_following`; every other charge is
+    followed at once, so the run's later charges match the amount it set. What
+    is still held when the block ends (an early return, an error) is dropped.
+    """
+    if _DEFERRED_FOLLOWS in session.info:
+        yield
+        return
+    session.info[_DEFERRED_FOLLOWS] = []
+    try:
+        yield
+    finally:
+        session.info.pop(_DEFERRED_FOLLOWS, None)
+
+
+async def run_deferred_following(session: AsyncSession) -> None:
+    """Follow the card charges `deferred_following` held, by the day each was
+    paid, leaving out those set aside as mirrors."""
+    held = session.info.get(_DEFERRED_FOLLOWS)
+    if not held:
+        return
+    session.info[_DEFERRED_FOLLOWS] = None
+    try:
+        await session.flush()
+        for _, transaction, _, _ in held:
+            await session.refresh(transaction, ["is_ignored", "status"])
+        for recurring, transaction, matched_payee_id, paid_on in sorted(
+            held, key=lambda call: call[3] or call[1].date
+        ):
+            if not transaction.is_ignored:
+                await follow_last_amount(
+                    session, recurring, transaction, matched_payee_id=matched_payee_id, paid_on=paid_on,
+                )
+    finally:
+        session.info[_DEFERRED_FOLLOWS] = []
+
+
+async def _on_a_card(session: AsyncSession, transaction: Transaction) -> bool:
+    account = await session.get(Account, transaction.account_id)
+    return account is not None and account.type == "credit_card"
+
+
+async def follow_last_amount(
+    session: AsyncSession, recurring: RecurringTransaction, transaction: Transaction,
+    *, matched_payee_id: uuid.UUID | None = None,
+    paid_on: date | None = None,
+) -> None:
+    """Project the most recent confirmed charge, in the bill's own currency.
+
+    Import batches may arrive newest first; an older matched charge must never
+    undo the current projection. No FX rate means no conversion, rather than
+    silently copying an account-currency number into a foreign-currency bill.
+    """
+    held = session.info.get(_DEFERRED_FOLLOWS)
+    if held is not None and await _on_a_card(session, transaction):
+        held.append((recurring, transaction, matched_payee_id, paid_on))
+        return
+    from app.services.reconciliation_service import retire_paid_questions
+
+    # Every path that links a real charge comes through here, whether or not the
+    # bill follows amounts, and a pending charge pays its occurrence too.
+    await retire_paid_questions(session, recurring, transaction)
+    await _follow(session, recurring, transaction, matched_payee_id, paid_on)
+
+
+async def _follow(
+    session: AsyncSession, recurring: RecurringTransaction, transaction: Transaction,
+    matched_payee_id: uuid.UUID | None, paid_on: date | None,
+) -> None:
+    """`follow_last_amount` without the questions it retires."""
+    payee_id = matched_payee_id if matched_payee_id is not None else transaction.payee_id
+    if (
+        not recurring.follow_last_amount
+        or transaction.source not in _REAL_SOURCES
+        or transaction.status != "posted"
+        or transaction.is_ignored
+        or transaction.account_id != recurring.account_id
+        or transaction.type != recurring.type
+        or (recurring.payee_id is not None and payee_id != recurring.payee_id)
+        or transaction.workspace_id != recurring.workspace_id
+        or transaction.recurring_transaction_id != recurring.id
+    ):
+        return
+    from app.core.money import MAX_MONEY_AMOUNT, as_stored_amount
+    from app.services import category_line_service
+    from app.services.fx_rate_service import convert_or_none
+
+    # Serialize writers following different charges of the same bill. Avoid
+    # refreshing pending attributes: the same transaction also advances it.
+    await session.execute(select(RecurringTransaction.id).where(
+        RecurringTransaction.id == recurring.id,
+        RecurringTransaction.workspace_id == recurring.workspace_id,
+    ).with_for_update())
+    await session.refresh(recurring, ["amount", "currency", "account_id", "type", "follow_last_amount", "payee_id", "has_category_lines", "last_followed_on"])
+    if (
+        not recurring.follow_last_amount
+        or transaction.account_id != recurring.account_id
+        or transaction.type != recurring.type
+        or (recurring.payee_id is not None and payee_id != recurring.payee_id)
+    ):
+        return
+    await session.flush()
+    # A filled placeholder keeps its occurrence's date, so the order of
+    # payments is the one recorded when each was followed: the first follow
+    # sets it, and an earlier payment never takes its place.
+    paid = paid_on or transaction.date
+    if recurring.last_followed_on is not None and paid < recurring.last_followed_on:
+        return
+    # The latest payment is the one the bill follows even when its amount
+    # cannot be read in the bill's currency: an older one does not take over.
+    recurring.last_followed_on = paid
+    amount = Decimal(transaction.amount)
+    if transaction.currency != recurring.currency:
+        try:
+            amount, _ = await convert_or_none(
+                session, amount, transaction.currency, recurring.currency,
+                paid_on or transaction.date, allow_fetch=False,
+            )
+        except InvalidOperation:
+            # Too large to round: same as unrepresentable below.
+            return
+        if amount is None:
+            return
+    # Following a projection is optional: unrepresentable conversions must
+    # not reject an otherwise valid imported or synced charge.
+    if not amount.is_finite() or amount <= 0 or amount > MAX_MONEY_AMOUNT:
+        return
+    amount = as_stored_amount(amount)
+    if amount <= 0:
+        return
+    if amount == recurring.amount:
+        return
+    old_amount = recurring.amount
+    recurring.amount = amount
+    recurring.amount_primary = None
+    recurring.fx_rate_used = None
+    await category_line_service.rescale_template_lines(session, recurring, old_amount)

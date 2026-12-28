@@ -299,6 +299,3 @@ async def test_delete_group_refused_while_referenced_by_rule_condition(
     assert (await client.delete(f"/api/rules/{r1_id}", headers=auth_headers)).status_code == 204
     assert (await client.delete(f"/api/category-groups/{g1_id}", headers=auth_headers)).status_code == 204
 
-
-
-

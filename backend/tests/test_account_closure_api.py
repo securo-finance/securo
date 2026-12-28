@@ -1,11 +1,13 @@
 """Tests for account closure and reopen endpoints (Phase 2)."""
 import time
 from datetime import date, datetime
+from unittest.mock import AsyncMock
 
 import pytest
 from httpx import AsyncClient
 
 from app.models.account import Account
+from app.services import account_service
 from app.services.dashboard_service import _open_on
 
 
@@ -87,6 +89,22 @@ async def test_reopen_closed_account(client: AsyncClient, auth_headers):
     data = reopen_resp.json()
     assert data["is_closed"] is False
     assert data["closed_at"] is None
+
+
+@pytest.mark.asyncio
+async def test_reopen_busy_connection_returns_conflict(
+    client: AsyncClient, auth_headers, test_account: Account, monkeypatch,
+):
+    await client.post(f"/api/accounts/{test_account.id}/close", headers=auth_headers)
+    monkeypatch.setattr(
+        account_service, "reopen_account",
+        AsyncMock(side_effect=account_service.AccountConnectionBusyError(
+            "The connection is busy; try again in a moment"
+        )),
+    )
+    response = await client.post(f"/api/accounts/{test_account.id}/reopen", headers=auth_headers)
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "connection_busy"
 
 
 @pytest.mark.asyncio

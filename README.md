@@ -23,7 +23,9 @@ Securo is an open-source finance manager for your personal life and your small b
 </p>
 
 <p align="center">
-📱 <strong>Android app (beta):</strong> a native client for your Securo server. Build it from <a href="https://github.com/securo-finance/securo-android-app">securo-android-app</a>. iOS is in the works.
+  <a href="https://play.google.com/store/apps/details?id=com.usesecuro.securoapp"><img src="docs/badges/google-play.png" height="48" alt="Get it on Google Play" /></a>
+  &nbsp;
+  <img src="docs/badges/app-store-coming-soon.svg" height="48" alt="Coming soon on the App Store" />
 </p>
 
 ## Quick Start

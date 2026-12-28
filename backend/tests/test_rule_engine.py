@@ -263,6 +263,22 @@ def test_ignore_action_sets_flag():
 
 
 @pytest.mark.parametrize("paired", [False, True])
+def test_hide_from_dashboard_applies_to_transfer_legs_too(paired):
+    """Display only (#2056): unlike ignore, it moves no money, so a leg takes it."""
+    tx = make_tx(transfer_pair_id=uuid.uuid4() if paired else None, is_ignored=False)
+    apply_rule_actions([{"op": "hide_from_dashboard", "value": ""}], tx, category_already_set=False)
+    assert tx.hide_from_dashboard is True
+    assert tx.is_ignored is False
+
+
+def test_ignore_does_not_hide_from_dashboard():
+    tx = make_tx(is_ignored=False, hide_from_dashboard=False)
+    apply_rule_actions([{"op": "ignore"}], tx, category_already_set=False)
+    assert tx.is_ignored is True
+    assert tx.hide_from_dashboard is False
+
+
+@pytest.mark.parametrize("paired", [False, True])
 def test_ignore_skips_only_transfer_legs_and_keeps_other_actions(paired):
     category_id = uuid.uuid4()
     payee_id = uuid.uuid4()

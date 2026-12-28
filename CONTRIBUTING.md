@@ -59,7 +59,7 @@ The same applies to issues. An issue produced by pointing a model at the reposit
 
 1. Create a branch from `main`: `git checkout -b feature/your-feature`
 2. Make your changes
-3. Run backend tests: `cd backend && uv sync --all-extras && uv run pytest` (Python 3.11+)
+3. Run backend tests: `cd backend && uv sync --all-extras && uv run pytest` (Python 3.11.5+)
 4. Run frontend checks: `cd frontend && npm run lint && npm test`
 5. Commit with a clear message (see below)
 6. Push your branch and open a Pull Request
@@ -126,7 +126,7 @@ Use clear, descriptive commit messages:
 ## Running Tests
 
 ```bash
-# Backend tests (run from backend/, needs Python 3.11+; same as CI)
+# Backend tests (run from backend/, needs Python 3.11.5+; same as CI)
 cd backend
 uv sync --all-extras   # first time only — builds .venv from uv.lock, same versions as CI
 source .venv/bin/activate

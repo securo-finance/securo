@@ -100,6 +100,9 @@ ALLOWLIST: dict[tuple[str, str], str] = {
     # And for a rule being written: the draft has to be a body, and the answer
     # is which existing transactions it would match. Reads rules' own scope.
     ("POST", "/api/rules/preview"): "evaluates an unsaved rule against transactions; writes nothing",
+    # A read that is a POST so a payment's amount and dates stay out of the
+    # query string. Same read permission as GET /api/reports/cash-flow.
+    ("POST", "/api/reports/cash-flow/scenario"): "projects the cash flow with one payment moved; writes nothing",
     ("POST", "/api/backups/preview-upload"): "parses an uploaded archive and returns a preview; writes nothing",
     # A read that has to be a POST: the backup password belongs in a body,
     # not in a query string. Same read permission as GET /api/export/backup.
@@ -185,6 +188,7 @@ WORKSPACE_READ_ROUTES = {
     ("POST", path) for path in (
         "/api/transactions/import/preview", "/api/assets/import/preview",
         "/api/rules/preview", "/api/export/backup",
+        "/api/reports/cash-flow/scenario",
     )
 }
 

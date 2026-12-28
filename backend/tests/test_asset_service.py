@@ -245,6 +245,45 @@ async def test_create_asset(session: AsyncSession, test_user: User, test_workspa
 
 
 @pytest.mark.asyncio
+async def test_display_name_is_user_owned_and_can_be_cleared(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    created = await asset_service.create_asset(
+        session,
+        test_workspace.id,
+        test_user.id,
+        AssetCreate(
+            name="CDB - BANCO BTG PACTUAL S.A.",
+            display_name="  Reserve until 2028  ",
+            type="investment",
+            currency="BRL",
+        ),
+    )
+    assert created.name == "CDB - BANCO BTG PACTUAL S.A."
+    assert created.display_name == "Reserve until 2028"
+
+    updated = await asset_service.update_asset(
+        session,
+        created.id,
+        test_workspace.id,
+        test_user.id,
+        AssetUpdate(display_name="Emergency reserve"),
+    )
+    assert updated is not None
+    assert updated.display_name == "Emergency reserve"
+
+    cleared = await asset_service.update_asset(
+        session,
+        created.id,
+        test_workspace.id,
+        test_user.id,
+        AssetUpdate(display_name="   "),
+    )
+    assert cleared is not None
+    assert cleared.display_name is None
+
+
+@pytest.mark.asyncio
 async def test_create_asset_with_initial_value(session: AsyncSession, test_user: User, test_workspace):
     data = AssetCreate(
         name="Watch", type="valuable", currency="BRL",

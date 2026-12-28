@@ -29,13 +29,14 @@ describe('previewableActions', () => {
     ])).toEqual([])
   })
 
-  it('keeps completed actions, and `ignore`, which has no value', () => {
+  it('keeps completed actions, and the ones that take no value', () => {
     const actions: RuleAction[] = [
       { op: 'set_category', value: 'cat-1' },
       { op: 'ignore', value: '' },
+      { op: 'hide_from_dashboard', value: '' },
       { op: 'set_category', value: '' },
     ]
-    expect(previewableActions(actions)).toEqual([actions[0], actions[1]])
+    expect(previewableActions(actions)).toEqual([actions[0], actions[1], actions[2]])
   })
 })
 

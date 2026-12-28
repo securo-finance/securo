@@ -1,8 +1,8 @@
 [project]
 name = "securo-backend"
-version = "0.27.0"
+version = "0.28.0"
 description = "Securo API - Personal Finance Manager"
-requires-python = ">=3.11"
+requires-python = ">=3.11.5"
 # These ranges express intent; the resolved versions live in uv.lock, which is
 # what CI and the Docker image actually install (uv sync --locked, which
 # checks the hashes recorded in the lock). After changing anything here, run

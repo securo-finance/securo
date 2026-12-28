@@ -86,7 +86,7 @@ class _FlushingUserDatabase(_AccountLookupUserDatabase):
         return user
 
 
-def _stored_language(preferences: object) -> str:
+def stored_language(preferences: object) -> str:
     """The account's language tag, or English when it is not a string.
 
     ``preferences`` is free-form JSON, so a number, a list or a null can be
@@ -385,7 +385,7 @@ class UserManager(UUIDIDMixin, BaseUserManager[User, uuid.UUID]):
         # A stored null, number or list is not a language; keep the default
         # instead of crashing while composing (which only a known address
         # would hit).
-        language = _stored_language(user.preferences)
+        language = stored_language(user.preferences)
         templates = await admin_service.get_email_templates(self.db_session)
         message = email_service.password_reset_email(
             to=user.email,
@@ -429,7 +429,7 @@ class UserManager(UUIDIDMixin, BaseUserManager[User, uuid.UUID]):
 
         session = self.db_session
         currency = user.primary_currency
-        lang = _stored_language(user.preferences)
+        lang = stored_language(user.preferences)
 
         # Every new user gets a Personal workspace + owner membership.
         # All their seeded data (wallet, categories, rules) reparent to it.

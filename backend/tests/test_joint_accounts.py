@@ -16,6 +16,7 @@ from app.models.account import Account
 from app.models.account_connection_link import AccountConnectionLink
 from app.models.bank_connection import BankConnection
 from app.models.institution import Institution
+from app.models.notification import Notification
 from app.models.transaction import Transaction
 from app.models.user import User
 from app.models.workspace import WorkspaceMember
@@ -2420,6 +2421,135 @@ async def test_first_import_truncated_keeps_checkpoint_and_failover_ids(
     ).scalar_one()
     assert new_link.last_synced_at is None
 
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("truncated", "partial", "cleared"),
+    [
+        (False, False, True),
+        (False, True, True),
+        (True, False, False),
+        (True, True, False),
+    ],
+    ids=["complete", "complete-partial", "truncated", "truncated-partial"],
+)
+async def test_first_import_clears_failover_ids_only_when_complete(
+    session: AsyncSession, test_user: User, test_workspace, truncated, partial, cleared
+):
+    """The joint account's failover marker is cleared when the first import
+    lands in full, and only then: a provider's partial-sync warning neither
+    clears it early nor keeps it after a complete import."""
+    from types import SimpleNamespace
+
+    fp = hash_account_identifier("pluggy", "55667788", institution="connector:201")
+    assert fp is not None
+    conn_expired = BankConnection(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        provider="pluggy",
+        external_id="item-exp-fo",
+        institution_name="Itaú",
+        credentials={"item_id": "item-exp-fo", "connector_id": "201"},
+        status="expired",
+        created_at=datetime.now(timezone.utc),
+    )
+    session.add(conn_expired)
+    await session.flush()
+    joint_acc = Account(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        connection_id=conn_expired.id,
+        external_id="p-old-fo",
+        account_fingerprint=fp,
+        masked_number="7788",
+        name="Joint Checking",
+        type="checking",
+        balance=Decimal("100.00"),
+        currency="BRL",
+    )
+    session.add(joint_acc)
+    await session.flush()
+    session.add(
+        AccountConnectionLink(
+            workspace_id=test_workspace.id,
+            account_id=joint_acc.id,
+            connection_id=conn_expired.id,
+            external_id="p-old-fo",
+            account_fingerprint=fp,
+            is_primary_feed=True,
+            status="active",
+        )
+    )
+    await session.commit()
+
+    mock_provider = AsyncMock()
+    mock_provider.truncated_account_ids = {"p-new-fo"} if truncated else set()
+    mock_provider.incomplete_account_ids = set()
+    mock_provider.partial_products = (
+        SimpleNamespace(warning_codes=("004",)) if partial else None
+    )
+    mock_provider.handle_oauth_callback = AsyncMock(
+        return_value=ConnectionData(
+            external_id="item-new-fo",
+            institution_name="Itaú",
+            credentials={"item_id": "item-new-fo", "connector_id": "201"},
+            accounts=[
+                AccountData(
+                    external_id="p-new-fo",
+                    account_fingerprint=fp,
+                    masked_number="7788",
+                    name="Joint Checking",
+                    type="checking",
+                    balance=Decimal("100.00"),
+                    currency="BRL",
+                )
+            ],
+        )
+    )
+    mock_provider.get_transactions = AsyncMock(
+        return_value=[
+            TransactionData(
+                external_id="p-new-fo-tx-1",
+                description="Padaria",
+                amount=Decimal("15.00"),
+                date=date(2026, 10, 10),
+                type="debit",
+                currency="BRL",
+                status="posted",
+            )
+        ]
+    )
+    mock_provider.get_bills = AsyncMock(return_value=[])
+
+    p1, p2, p3 = _patch_sync_helpers()
+    with patch("app.services.connection_service.get_provider", return_value=mock_provider), p1, p2, p3:
+        conn_new = await connection_service.handle_oauth_callback(
+            session,
+            test_workspace.id,
+            test_user.id,
+            "code-fo",
+            provider_name="pluggy",
+        )
+
+    marked = connection_service._failover_dedup_account_ids(conn_new.settings)
+    assert (str(joint_acc.id) not in marked) is cleared
+    assert (conn_new.last_sync_at is not None) is cleared
+    failure = conn_new.last_sync_failure
+    assert (failure is not None and failure["code"] == "partial_sync") is partial
+    # A partial first import is told at once, not at the next hourly pass.
+    told = [
+        n
+        for n in (
+            await session.execute(
+                select(Notification).where(Notification.kind == "connection_error")
+            )
+        ).scalars()
+        if (n.data or {}).get("connection_id") == str(conn_new.id)
+    ]
+    assert [n.data["code"] for n in told] == (["partial_sync"] if partial else [])
 
 @pytest.mark.asyncio
 async def test_promoted_secondary_feed_requests_full_history_after_balance_refreshes(
