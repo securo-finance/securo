@@ -51,6 +51,7 @@ class AssetCreate(BaseModel):
     is_archived: bool = False
     position: ListPosition = 0
     group_id: Optional[uuid.UUID] = None
+    asset_class_id: Optional[uuid.UUID] = None
     external_id: Optional[str] = None
     # Market-priced assets: ticker is enough to create one. The service
     # fetches the live quote on create and seeds the first AssetValue.
@@ -125,6 +126,7 @@ class AssetUpdate(BaseModel):
     # from "remove from group" (explicit null). Pydantic's exclude_unset
     # already handles this via model_dump.
     group_id: Optional[uuid.UUID] = None
+    asset_class_id: Optional[uuid.UUID] = None
     ticker: Optional[str] = None
     ticker_exchange: Optional[str] = None
 
@@ -189,6 +191,8 @@ class AssetRead(BaseModel):
     isin: Optional[str] = None
     maturity_date: Optional[_date] = None
     group_id: Optional[uuid.UUID] = None
+    asset_class_id: Optional[uuid.UUID] = None
+    asset_class_source: Optional[str] = None
     ticker: Optional[str] = None
     ticker_exchange: Optional[str] = None
     last_price: Optional[float] = None
