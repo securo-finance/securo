@@ -5950,7 +5950,8 @@
         "nbs_hint": "NBS は国が定めるサービス一覧です。",
         "tax_class": "税区分 (IBS と CBS)",
         "tax_class_hint": "通常は全額課税です。ほかの区分には、会計士が確認できる適用資格が必要です。",
-        "operation_code": "取引の種類 (IBS と CBS)"
+        "operation_code": "このサービスはどこで行いますか?",
+        "operation_code_hint": "IBS と CBS の取引コードはこれで決まります。"
       },
       "missing": {
         "municipality": "都市を選んでください。",

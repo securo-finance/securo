@@ -5979,7 +5979,8 @@
         "nbs_hint": "Es la NBS, la lista nacional de servicios.",
         "tax_class": "Clasificación tributaria (IBS y CBS)",
         "tax_class_hint": "La tributación íntegra es la habitual. Las demás dependen de un derecho que tu contador puede confirmar.",
-        "operation_code": "Tipo de operación (IBS y CBS)"
+        "operation_code": "¿Dónde se presta este servicio?",
+        "operation_code_hint": "De eso sale el código de operación del IBS y la CBS."
       },
       "missing": {
         "municipality": "Elige la ciudad.",

@@ -6166,7 +6166,8 @@
         "nbs_hint": "Je to NBS, národný zoznam služieb.",
         "tax_class": "Daňová trieda (IBS a CBS)",
         "tax_class_hint": "Obvyklé je plné zdanenie. Ostatné vyžadujú nárok, ktorý môže potvrdiť váš účtovník.",
-        "operation_code": "Druh operácie (IBS a CBS)"
+        "operation_code": "Kde sa táto služba vykonáva?",
+        "operation_code_hint": "Podľa toho sa určí kód operácie IBS a CBS."
       },
       "missing": {
         "municipality": "Vyberte mesto.",

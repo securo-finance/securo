@@ -315,6 +315,14 @@ describe('issuing from an invoice', () => {
       nbs: '115022000',
       tax_class: '000001',
     })
+    // What a service settles depends on how the company pays its taxes.
+    expect(api.fiscalDocuments.options).toHaveBeenCalledWith(
+      NFSE.key,
+      expect.objectContaining({
+        field: 'service_code',
+        config: expect.objectContaining({ tax_regime: 'mei' }),
+      }),
+    )
   })
 
   it('asks for the service before the codes that depend on it, and for each once', async () => {

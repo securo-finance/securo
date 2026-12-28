@@ -6004,7 +6004,8 @@
         "nbs_hint": "זו ה-NBS, רשימת השירותים הלאומית.",
         "tax_class": "סיווג מס (IBS ו-CBS)",
         "tax_class_hint": "מיסוי מלא הוא הנפוץ. האחרים דורשים זכאות שרואה החשבון יכול לאשר.",
-        "operation_code": "סוג הפעולה (IBS ו-CBS)"
+        "operation_code": "היכן ניתן השירות הזה?",
+        "operation_code_hint": "לפי זה נקבע קוד הפעולה עבור IBS ו-CBS."
       },
       "missing": {
         "municipality": "יש לבחור את העיר.",

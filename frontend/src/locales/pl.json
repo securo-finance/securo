@@ -6134,7 +6134,8 @@
         "nbs_hint": "To NBS, krajowa lista usług.",
         "tax_class": "Klasa podatkowa (IBS i CBS)",
         "tax_class_hint": "Zwykle stosuje się pełne opodatkowanie. Pozostałe wymagają prawa, które może potwierdzić księgowy.",
-        "operation_code": "Rodzaj operacji (IBS i CBS)"
+        "operation_code": "Gdzie wykonywana jest ta usługa?",
+        "operation_code_hint": "Od tego zależy kod operacji dla IBS i CBS."
       },
       "missing": {
         "municipality": "Wybierz miasto.",

@@ -250,7 +250,13 @@ export function FiscalIssueForm({
     return formatTaxId(value, kinds.data?.kinds.find((each) => each.kind === kind)?.mask ?? null)
   }
 
-  const answers: FiscalConfig = { ...preview.applied, ...details, ...across }
+  const answers: FiscalConfig = {
+    ...preview.applied,
+    ...details,
+    ...across,
+    tax_regime: regime,
+    simples_regime: simplesRegime,
+  }
   const valueOf = (key: string): string | boolean | undefined => {
     if (key === NAME) return changes.name ?? start.customer_name ?? ''
     if (key.startsWith(ADDRESS)) return customer[key.slice(ADDRESS.length)]

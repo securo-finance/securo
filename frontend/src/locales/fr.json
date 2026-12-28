@@ -5979,7 +5979,8 @@
         "nbs_hint": "C'est la NBS, la liste nationale des services.",
         "tax_class": "Classification fiscale (IBS et CBS)",
         "tax_class_hint": "L'imposition intégrale est la plus courante. Les autres dépendent d'un droit que votre comptable peut confirmer.",
-        "operation_code": "Type d'opération (IBS et CBS)"
+        "operation_code": "Où ce service est-il réalisé ?",
+        "operation_code_hint": "Cela détermine le code d'opération pour l'IBS et la CBS."
       },
       "missing": {
         "municipality": "Choisissez la ville.",

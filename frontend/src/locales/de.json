@@ -5951,7 +5951,8 @@
         "nbs_hint": "Das ist die NBS, die nationale Liste der Dienstleistungen.",
         "tax_class": "Steuerklasse (IBS und CBS)",
         "tax_class_hint": "Volle Besteuerung ist die übliche. Die anderen setzen einen Anspruch voraus, den Ihre Steuerberatung bestätigen kann.",
-        "operation_code": "Art des Vorgangs (IBS und CBS)"
+        "operation_code": "Wo wird diese Dienstleistung erbracht?",
+        "operation_code_hint": "Daraus ergibt sich der Vorgangscode für IBS und CBS."
       },
       "missing": {
         "municipality": "Wählen Sie die Stadt.",

@@ -5979,7 +5979,8 @@
         "nbs_hint": "È la NBS, l'elenco nazionale dei servizi.",
         "tax_class": "Classificazione fiscale (IBS e CBS)",
         "tax_class_hint": "La tassazione piena è la più comune. Le altre dipendono da un diritto che il tuo commercialista può confermare.",
-        "operation_code": "Tipo di operazione (IBS e CBS)"
+        "operation_code": "Dove si svolge questo servizio?",
+        "operation_code_hint": "Determina il codice operazione per IBS e CBS."
       },
       "missing": {
         "municipality": "Scegli la città.",

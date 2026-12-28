@@ -517,6 +517,34 @@ describe('fiscal document setup', () => {
     await waitFor(() => expect(server.config).toMatchObject({ service_code: '010801', tax_class: '000001' }))
   })
 
+  it.each([
+    { from: 'mei', to: 'normal', asks: true },
+    { from: 'mei', to: 'simples', asks: false },
+  ])('asks for the tax class again only when IBS and CBS leave the Simples payment: $to', async ({ from, to, asks }) => {
+    taxIds = [{ kind: 'cnpj', value: '11222333000181' }]
+    server.config = {
+      ...COMPLETE,
+      tax_regime: from,
+      service_code: '171401',
+      nbs: '1',
+      tax_class: '000001',
+      operation_code: '1',
+    }
+    const { user } = show()
+    await user.click(await stepButton('taxes'))
+    await user.click(
+      screen.getByRole('radio', { name: new RegExp(`^${t(`fiscalDocuments.nfse.config.tax_regime_${to}`)}`) }),
+    )
+    for (const box of screen.getAllByRole('textbox')) await user.type(box, '1')
+    await user.click(saveNext())
+    await waitFor(() => expect(server.config.tax_regime).toBe(to))
+    expect(server.config.tax_class).toBe(asks ? '' : '000001')
+    if (asks) {
+      await waitFor(async () => expect(await stepButton('service')).toHaveAttribute('aria-expanded', 'true'))
+      expect(screen.getByRole('combobox', { name: label('tax_class') })).toBeInTheDocument()
+    }
+  })
+
   it('asks for the city registration only when the city wants it', async () => {
     taxIds = [{ kind: 'cnpj', value: '11222333000181' }]
     server.config = { ...COMPLETE }

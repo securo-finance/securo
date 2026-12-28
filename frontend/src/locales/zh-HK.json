@@ -5950,7 +5950,8 @@
         "nbs_hint": "這是 NBS，即國家服務目錄。",
         "tax_class": "稅務類別（IBS 和 CBS）",
         "tax_class_hint": "通常為全額課稅。其他類別需要具備相應資格，您的會計師可以確認。",
-        "operation_code": "業務類型（IBS 和 CBS）"
+        "operation_code": "這項服務在哪裡進行？",
+        "operation_code_hint": "由此確定 IBS 和 CBS 的業務代碼。"
       },
       "missing": {
         "municipality": "請選擇城市。",

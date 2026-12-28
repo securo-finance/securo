@@ -5950,7 +5950,8 @@
         "nbs_hint": "It is the NBS, the national list of services.",
         "tax_class": "Tax class (IBS and CBS)",
         "tax_class_hint": "Full taxation is the usual one. The others need a right your accountant can confirm.",
-        "operation_code": "Kind of operation (IBS and CBS)"
+        "operation_code": "Where is this service done?",
+        "operation_code_hint": "It decides the operation code for IBS and CBS."
       },
       "missing": {
         "municipality": "Choose the city.",

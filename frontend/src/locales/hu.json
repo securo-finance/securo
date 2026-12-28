@@ -5950,7 +5950,8 @@
         "nbs_hint": "Ez az NBS, a szolgáltatások országos listája.",
         "tax_class": "Adóosztály (IBS és CBS)",
         "tax_class_hint": "A teljes adózás a szokásos. A többihez olyan jogosultság kell, amelyet a könyvelője tud megerősíteni.",
-        "operation_code": "Művelet típusa (IBS és CBS)"
+        "operation_code": "Hol végzik ezt a szolgáltatást?",
+        "operation_code_hint": "Ez határozza meg az IBS és a CBS műveleti kódját."
       },
       "missing": {
         "municipality": "Válassza ki a várost.",

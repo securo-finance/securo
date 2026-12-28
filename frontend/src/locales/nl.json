@@ -5952,7 +5952,8 @@
         "nbs_hint": "Dit is de NBS, de nationale lijst van diensten.",
         "tax_class": "Belastingklasse (IBS en CBS)",
         "tax_class_hint": "Volledige belasting is het gebruikelijkst. De andere vragen een recht dat je boekhouder kan bevestigen.",
-        "operation_code": "Soort transactie (IBS en CBS)"
+        "operation_code": "Waar wordt deze dienst uitgevoerd?",
+        "operation_code_hint": "Dit bepaalt de transactiecode voor IBS en CBS."
       },
       "missing": {
         "municipality": "Kies de stad.",

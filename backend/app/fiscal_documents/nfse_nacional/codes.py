@@ -234,8 +234,31 @@ def _service_texts() -> dict[str, str]:
     }
 
 
+def _pays_in_simples(config: Mapping[str, Any]) -> bool:
+    """Whether IBS and CBS are part of the monthly Simples or MEI payment.
+
+    Their rates come from that regime then (technical note 009, section 2.4), so
+    a reduced class takes nothing off them and full tax gives no right away:
+    https://www.gov.br/nfse/pt-br/biblioteca/documentacao-tecnica
+    """
+    regime = config.get("tax_regime")
+    return regime == "mei" or (
+        regime == "simples" and config.get("simples_regime") in (None, "", "1")
+    )
+
+
 def _service_code(query: str, config: Mapping[str, Any]) -> list[Option]:
     names = _plain_table("services")
+    abroad = _is_abroad(config)
+    in_simples = _pays_in_simples(config) and not abroad
+
+    def follow(code: str) -> dict[str, str]:
+        if abroad:  # Whether an export pays is never a guess.
+            return _follow(code) | {"tax_class": ""}
+        if in_simples and _full_tax_fits(_classes(code)):
+            return _follow(code) | {"tax_class": _FULL_TAX}
+        return _follow(code)
+
     found = _search(_table("services").items(), query, _service_texts())
     words = _words(query)
     if words and not words[0].isdigit():
@@ -246,9 +269,8 @@ def _service_code(query: str, config: Mapping[str, Any]) -> list[Option]:
         Option(
             code,
             f"{code[:2]}.{code[2:4]}.{code[4:]} {label}",
-            # Whether an export pays is never a guess.
-            _follow(code) | ({"tax_class": ""} if _is_abroad(config) else {}),
-            _to_review(code),
+            follow(code),
+            () if in_simples else _to_review(code),
         )
         for code, label in found
     ]
@@ -259,9 +281,21 @@ def _follow(service: str) -> dict[str, str]:
     return dict.fromkeys(_LINKED, "") | _settled(_linked({"service_code": service}), *_LINKED)
 
 
+def _classes(service: str) -> set[str]:
+    return {link["tax_class"] for link in _linked({"service_code": service})}
+
+
+def _full_tax_fits(classes: Iterable[str]) -> bool:
+    """Not where the service has a class of its own, as banks and health plans do."""
+    classes = set(classes)
+    return _FULL_TAX in classes or (
+        bool(classes) and all(code.startswith(_REDUCED) for code in classes)
+    )
+
+
 def _to_review(service: str) -> tuple[str, ...]:
     """Filled in with full tax while some companies have a right to pay less."""
-    classes = {link["tax_class"] for link in _linked({"service_code": service})}
+    classes = _classes(service)
     return ("tax_class",) if _FULL_TAX in classes and len(classes) > 1 else ()
 
 
@@ -275,8 +309,8 @@ def _of_the_service(
     def options(query: str, config: Mapping[str, Any]) -> list[Option]:
         links = _linked(config, *narrowed_by)
         fitting = dict.fromkeys(link[key] for link in links)
-        if key == "tax_class" and all(code.startswith(_REDUCED) for code in fitting):
-            fitting[_FULL_TAX] = None
+        if key == "tax_class" and _full_tax_fits(fitting):
+            fitting.setdefault(_FULL_TAX)
         if key == "tax_class" and _is_abroad(config):
             fitting = dict.fromkeys(EXPORT_CLASSES) | fitting
         rows, texts = _table(table), _plain_table(table)

@@ -5979,7 +5979,8 @@
         "nbs_hint": "É a NBS, a lista nacional de serviços.",
         "tax_class": "Classificação tributária (IBS e CBS)",
         "tax_class_hint": "A tributação integral é a mais comum. As outras dependem de um direito que seu contador confirma.",
-        "operation_code": "Tipo de operação (IBS e CBS)"
+        "operation_code": "Onde este serviço é feito?",
+        "operation_code_hint": "É daí que sai o código da operação do IBS e da CBS."
       },
       "missing": {
         "municipality": "Escolha a cidade.",

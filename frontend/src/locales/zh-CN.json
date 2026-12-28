@@ -5950,7 +5950,8 @@
         "nbs_hint": "这是 NBS，即国家服务目录。",
         "tax_class": "税务类别（IBS 和 CBS）",
         "tax_class_hint": "通常为全额征税。其他类别需要具备相应资格，您的会计可以确认。",
-        "operation_code": "业务类型（IBS 和 CBS）"
+        "operation_code": "这项服务在哪里进行？",
+        "operation_code_hint": "由此确定 IBS 和 CBS 的业务代码。"
       },
       "missing": {
         "municipality": "请选择城市。",

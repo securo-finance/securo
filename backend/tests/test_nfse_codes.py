@@ -163,6 +163,48 @@ def test_what_leaves_no_choice_needs_no_second_look():
     assert chosen("service_code", "171401").review == ()
 
 
+@pytest.mark.parametrize(
+    "regime",
+    [
+        {"tax_regime": "mei"},
+        {"tax_regime": "simples"},
+        {"tax_regime": "simples", "simples_regime": "1"},
+    ],
+)
+def test_who_pays_inside_the_simples_is_never_asked_for_a_tax_class(regime):
+    from app.fiscal_documents.nfse_nacional import codes
+
+    asked = set()
+    for code in codes._table("services"):
+        service = chosen("service_code", code, **regime)
+        assert service.review == ()
+        if not service.sets["tax_class"]:
+            asked.add(code[:4])
+    # Health, pet and funeral plans, toll roads, banks and what isn't a service:
+    # full tax is not one of their classes.
+    assert {item for item in asked if item[:2] != "15"} == {
+        "0422", "0423", "0509", "2201", "2503", "9901",
+    }  # fmt: skip
+    # 17.14 has only a reduced class, 01.08 has one beside full tax.
+    for code in ("171401", "010801"):
+        assert chosen("service_code", code, **regime).sets["tax_class"] == "000001"
+    # Still there for who wants another one.
+    assert values("tax_class", "", service_code="171401", **regime) == ["200052", "000001"]
+
+
+@pytest.mark.parametrize(
+    "regime",
+    [
+        {"tax_regime": "normal"},
+        {"tax_regime": "simples", "simples_regime": "2"},
+        {"tax_regime": "simples", "simples_regime": "3"},
+        {"tax_regime": "mei", "customer_country": "PT"},
+    ],
+)
+def test_a_tax_class_that_changes_what_is_paid_is_still_asked(regime):
+    assert chosen("service_code", "171401", **regime).sets["tax_class"] == ""
+
+
 def test_without_a_service_every_code_can_be_searched():
     assert len(options("nbs", "", {})) == LIMIT
     assert values("tax_class", "200052") == ["200052"]

@@ -35,6 +35,7 @@ import {
   isStepDone,
   leftOpen,
   nextStep,
+  outdatedBy,
   percentageText,
   percentageValue,
   settledConfig,
@@ -340,6 +341,9 @@ function Steps({
       }
     }
     if (Object.keys(found).length > 0) return fail(inOrder(step, found))
+    const outdated = outdatedBy(issuer, setup.config, values)
+    for (const key of outdated) values[key] = ''
+    if (outdated.length > 0) setAsked((before) => [...new Set([...before, ...outdated])])
     saveStep.mutate({ step, values: settledConfig(issuer, values) })
   }
 

@@ -140,6 +140,22 @@ export const usualAnswer = (issuer: FiscalIssuer, key: string): string =>
     ? ''
     : ({ simples_regime: NFSE_ALL_IN_SIMPLES, special_regime: '0' }[key] ?? '')
 
+/** IBS and CBS paid with the rest, where the tax class takes nothing off them. */
+function paysInSimples(config: FiscalConfig): boolean {
+  const { regime, simplesRegime } = nfseRegime(config)
+  return regime === 'mei' || (regime === 'simples' && simplesRegime === NFSE_ALL_IN_SIMPLES)
+}
+
+/** Settings filled in for a regime the company left, to be asked for this time. */
+export function outdatedBy(
+  issuer: FiscalIssuer,
+  before: FiscalConfig,
+  after: FiscalConfig,
+): string[] {
+  if (issuer.key !== NFSE || !text(after.tax_class)) return []
+  return paysInSimples(before) && !paysInSimples(after) ? ['tax_class'] : []
+}
+
 /** What to save: with the usual answer where it matters, without what no longer applies. */
 export function settledConfig(issuer: FiscalIssuer, config: FiscalConfig): FiscalConfig {
   if (issuer.key !== NFSE) return config
