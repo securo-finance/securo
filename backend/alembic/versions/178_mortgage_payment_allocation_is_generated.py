@@ -2,16 +2,16 @@
 past loan payment generation so loan deletion can detach generated breakdowns
 while keeping hand-entered breakdowns protected
 
-Revision ID: 177
-Revises: 176
+Revision ID: 178
+Revises: 177
 """
 
 import sqlalchemy as sa
 
 from alembic import op
 
-revision = "177"
-down_revision = "176"
+revision = "178"
+down_revision = "177"
 branch_labels = None
 depends_on = None
 

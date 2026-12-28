@@ -88,6 +88,7 @@ STEPS: list[Step] = [
         "apply_to_existing": False,
     }),
     Step("asset_group_id", "POST", "/api/asset-groups", lambda w: {"name": "Brokerage"}),
+    Step("asset_class_id", "POST", "/api/asset-classes", lambda w: {"name": "Long term"}),
     Step("asset_id", "POST", "/api/assets",
          lambda w: {"name": "House", "type": "real_estate", "currency": "USD"}),
     Step("benchmark_id", "POST", "/api/assets/benchmarks/custom", lambda w: {
