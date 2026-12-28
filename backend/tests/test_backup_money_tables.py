@@ -9,7 +9,7 @@ import io
 import json
 import uuid
 import zipfile
-from datetime import date
+from datetime import date, datetime, timezone
 from decimal import Decimal
 
 import pytest
@@ -22,6 +22,7 @@ from app.models.account_card import AccountCard
 from app.models.account_reserved_balance import AccountReservedBalance
 from app.models.asset import Asset
 from app.models.asset_income import AssetIncome
+from app.models.asset_split_suggestion import AssetSplitSuggestion
 from app.services.asset_income_service import paid_on_value
 from app.models.asset_transaction import AssetTransaction
 from app.models.asset_value import AssetValue
@@ -431,6 +432,80 @@ async def test_round_trip_into_a_new_workspace_keeps_every_amount(
     assert after == before
 
 
+async def test_round_trip_keeps_split_suggestions_and_how_they_were_answered(
+    client: AsyncClient,
+    auth_headers,
+    session: AsyncSession,
+    test_user: User,
+    test_workspace: Workspace,
+):
+    """A dismissed suggestion must stay dismissed, or the same jump comes back."""
+    asset = Asset(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id, name="Lyxor",
+        type="stock", currency="EUR", valuation_method="market_price", ticker="LYP5.DE",
+        units=Decimal("1.63"), position=0,
+    )
+    session.add(asset)
+    await session.flush()
+    asset_id = asset.id
+    answered_at = datetime(2026, 11, 3, 9, 30, tzinfo=timezone.utc)
+    split = AssetTransaction(
+        asset_id=asset.id, workspace_id=test_workspace.id, kind="split", quantity=Decimal("0"),
+        price=Decimal("0"), fee=Decimal("0"), date=date(2026, 8, 1), old_units=2, new_units=3, source="manual",
+    )
+    session.add(split)
+    await session.flush()
+    split_id = split.id
+    undo = {
+        "status": "pending", "resolved_at": None, "split": ["2026-08-01", "1.5"], "last_price": None,
+        "prices": [["2026-08-01", "497.92", "331.946667"]],
+    }
+    for day, old, new, source, status, resolved in [
+        (date(2026, 10, 27), 1, 100, "estimated", "pending", None),
+        (date(2026, 9, 1), 1, 10, "listed", "dismissed", answered_at),
+        (date(2026, 8, 1), 2, 3, "listed", "accepted", answered_at),
+    ]:
+        session.add(
+            AssetSplitSuggestion(
+                workspace_id=test_workspace.id, asset_id=asset.id, ticker="LYP5.DE", date=day,
+                old_units=old, new_units=new, source=source, status=status,
+                price_before=Decimal("497.92"), price_after=Decimal("5.000000"), resolved_at=resolved,
+                split_id=split_id if status == "accepted" else None, undo=undo if status == "accepted" else None,
+            )
+        )
+    await session.commit()
+
+    archive = await client.get("/api/export/backup", headers=auth_headers)
+    assert archive.status_code == 200
+    restored_id = await _restore_into_a_new_workspace(client, auth_headers, archive.content)
+
+    session.expire_all()
+    rows = (
+        await session.execute(
+            select(AssetSplitSuggestion, Asset)
+            .join(Asset, Asset.id == AssetSplitSuggestion.asset_id)
+            .where(AssetSplitSuggestion.workspace_id == restored_id)
+            .order_by(AssetSplitSuggestion.date)
+        )
+    ).all()
+    assert [
+        (a.name, s.date, s.old_units, s.new_units, s.source, s.status, s.price_before, s.price_after, s.ticker,
+         s.resolved_at is not None)
+        for s, a in rows
+    ] == [
+        ("Lyxor", date(2026, 8, 1), 2, 3, "listed", "accepted", Decimal("497.92"), Decimal("5"), "LYP5.DE", True),
+        ("Lyxor", date(2026, 9, 1), 1, 10, "listed", "dismissed", Decimal("497.92"), Decimal("5"), "LYP5.DE", True),
+        ("Lyxor", date(2026, 10, 27), 1, 100, "estimated", "pending", Decimal("497.92"), Decimal("5"), "LYP5.DE", False),
+    ]
+    assert all(a.workspace_id == restored_id and a.id != asset_id for _, a in rows)
+    # The answered one points at the restored split, and can still be taken back.
+    restored_split = await session.scalar(
+        select(AssetTransaction.id).where(AssetTransaction.workspace_id == restored_id)
+    )
+    assert restored_split not in (None, split_id)
+    assert [(s.split_id, s.undo) for s, _ in rows] == [(restored_split, undo), (None, None), (None, None)]
+
+
 async def test_round_trip_into_the_current_workspace_keeps_every_amount(
     client: AsyncClient,
     auth_headers,
@@ -700,7 +775,7 @@ async def test_round_trip_keeps_the_currency_a_budget_was_typed_in(
 
     archive = await client.get("/api/export/backup", headers=auth_headers)
     assert archive.status_code == 200
-    assert backup_service.FORMAT_VERSION == "1.3"
+    assert backup_service.FORMAT_VERSION == "1.4"
 
     restored_workspace_id = await _restore_into_a_new_workspace(
         client, auth_headers, archive.content

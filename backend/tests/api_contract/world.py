@@ -174,3 +174,42 @@ async def build_world(client: AsyncClient, headers: dict, fixtures: dict) -> dic
             continue
         world[step.key] = resp.json().get(step.id_field)
     return world
+
+
+async def seed_split_suggestion(session, workspace_id, user_id) -> str:
+    """A market-priced holding with a pending split suggestion, and its id.
+
+    A suggestion comes from a price refresh, which the sweep can't run (no
+    network), so it is written straight to the database.
+    """
+    import uuid
+    from datetime import date, datetime, timezone
+    from decimal import Decimal
+
+    from app.models.asset import Asset
+    from app.models.asset_split_suggestion import AssetSplitSuggestion
+    from app.models.asset_transaction import AssetTransaction
+    from app.services import asset_transaction_service
+
+    asset = Asset(
+        id=uuid.uuid4(), user_id=user_id, workspace_id=workspace_id, name="Split Corp", type="stock",
+        currency="USD", valuation_method="market_price", ticker="SPLT", last_price=Decimal("5"),
+        last_price_at=datetime(2026, 4, 28, 12, tzinfo=timezone.utc), position=0,
+    )
+    session.add(asset)
+    await session.flush()
+    session.add(AssetTransaction(
+        asset_id=asset.id, workspace_id=workspace_id, kind="buy", quantity=Decimal("10"),
+        price=Decimal("50"), fee=Decimal("0"), date=date(2026, 1, 5), source="manual",
+        created_at=datetime(2026, 1, 5, tzinfo=timezone.utc),
+    ))
+    await session.flush()
+    await asset_transaction_service.recompute_and_cache(session, asset)
+    suggestion = AssetSplitSuggestion(
+        id=uuid.uuid4(), workspace_id=workspace_id, asset_id=asset.id, ticker="SPLT",
+        date=date(2026, 4, 27), old_units=1, new_units=10, source="estimated",
+        price_before=Decimal("50"), price_after=Decimal("5"),
+    )
+    session.add(suggestion)
+    await session.commit()
+    return str(suggestion.id)
