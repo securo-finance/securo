@@ -327,11 +327,12 @@ def _access_key(city: str, cnpj: str, number: int, series: str) -> str:
     return f"{city}22{cnpj}{number:013d}{month}{series.zfill(5)}{number % 10000:04d}0"
 
 
-def _consumption_taxes(info: etree._Element, net: Decimal, competence: str) -> None:
+def _consumption_taxes(info: etree._Element, base: Decimal, net: Decimal, competence: str) -> None:
     """IBS and CBS as Sefin works them out, for a sale taxed in full.
 
     The rates are the ones of the joint notice of 2026-12-23. From 2027 they are
-    added to vTotNF (E1555), even while nothing is due.
+    added to vTotNF (E1555), even while nothing is due. What the customer
+    withholds lowers what is left to pay, not the base.
     """
     from_2027 = competence >= "2027"
     state, city, federal = (
@@ -339,12 +340,12 @@ def _consumption_taxes(info: etree._Element, net: Decimal, competence: str) -> N
         if from_2027
         else (Decimal("0.10"), Decimal("0.00"), Decimal("0.90"))
     )
-    due = [(net * rate / 100).quantize(Decimal("0.01")) for rate in (state, city, federal)]
+    due = [(base * rate / 100).quantize(Decimal("0.01")) for rate in (state, city, federal)]
     group = add(info, "IBSCBS")
     add(group, "cLocalidadeIncid", "3550308")
     add(group, "xLocalidadeIncid", "São Paulo")
     values = add(group, "valores")
-    add(values, "vBC", f"{net:.2f}")
+    add(values, "vBC", f"{base:.2f}")
     for level, of, rate in (
         ("uf", "IBSUF", state),
         ("mun", "IBSMun", city),
@@ -400,10 +401,10 @@ def _note(key: str, number: int, dps: etree._Element) -> bytes:
         withheld.append((net * rate / 100).quantize(Decimal("0.01")))
     if kept := sum(withheld):
         add(values, "vTotalRet", f"{kept:.2f}")
-    net -= kept
+    base, net = net, net - kept
     add(values, "vLiq", f"{net:.2f}")
     if declared.find("n:IBSCBS", _NS) is not None:
-        _consumption_taxes(info, net, _text(declared, "dCompet"))
+        _consumption_taxes(info, base, net, _text(declared, "dCompet"))
     info.append(dps)
     note = sign(root, _seal())
     check_schema(note, "NFSe")
