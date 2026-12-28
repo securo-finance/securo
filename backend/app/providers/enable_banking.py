@@ -784,6 +784,13 @@ class EnableBankingProvider(BankProvider):
         # are not imported, but the bank still lists them: a hold stored under
         # one of them has not left the feed, so no booking may claim it.
         self.cancelled_transaction_ids: dict[str, set[str]] = {}
+        # Coverage lower bound for each account's transaction fetch: the
+        # `date_from` that succeeded for ordinary and 90/30-day fallback
+        # fetches, or the earliest booking/entry date actually returned by the
+        # bank for `strategy="longest"` (where `date_from` is only a hint).
+        # Complete-fetch reconciliation uses this so rows predating what the
+        # bank served are never treated as dropped from the feed.
+        self.fetched_since_by_account: dict[str, date] = {}
 
     def _use_credentials(self, credentials: dict) -> None:
         aspsp = credentials.get("aspsp") if isinstance(credentials, dict) else None
@@ -1583,9 +1590,10 @@ class EnableBankingProvider(BankProvider):
         """The history the bank serves, bounded by INITIAL_HISTORY_DAYS.
 
         Enable Banking's `longest` strategy asks the ASPSP for the longest
-        period it can serve and takes `date_from` as the lower bound, so the
-        fetch reaches back as far as the bank allows without the application
-        picking that date (issue #792). Full history is only there shortly
+        period it can serve and passes `date_from` only as a hint for how far
+        back to start (not a guaranteed coverage start), so the fetch reaches
+        back as far as the bank allows without the application picking that
+        date (issue #792). Full history is only there shortly
         after the authorization, and a background call would be cut at the
         PSD2 window or refused for lack of the user, so it is asked only when
         the user's own request drives the fetch.
@@ -1719,6 +1727,7 @@ class EnableBankingProvider(BankProvider):
         # entries could be counted again.
         occurrences: dict[tuple[str, str], int] = {}
         page_signatures: set[str] = set()
+        earliest_returned_bound: Optional[date] = None
         self.cancelled_transaction_ids.pop(account_external_id, None)
         for _ in range(cap):
             params: dict[str, Any] = {"date_from": date_from}
@@ -1758,6 +1767,9 @@ class EnableBankingProvider(BankProvider):
                     # for one the bank stopped listing.
                     self.truncated_account_ids.add(account_external_id)
                     continue
+                entry_bound = booking_date(raw_txn) or parsed.date
+                if earliest_returned_bound is None or entry_bound < earliest_returned_bound:
+                    earliest_returned_bound = entry_bound
                 # Identical entries are distinct transactions, listed with
                 # nothing to tell them apart. A pending entry and the booked
                 # entry it settles keep the same fingerprint, and both can be
@@ -1817,6 +1829,20 @@ class EnableBankingProvider(BankProvider):
         # dropped here and the sync re-keys the row it already holds. Only an
         # unambiguous pair counts: a reference shared by several entries on
         # either side is #753's case, where each entry is its own transaction.
+        if strategy == LONGEST_HISTORY_STRATEGY:
+            # Under `longest`, `date_from` is only a hint and the bank returns
+            # from its own earliest available entry onward. Record the earliest
+            # date actually served (clamped to `start`) rather than the
+            # requested 730-day floor so older stored rows are not treated as
+            # inside the fetched window.
+            if earliest_returned_bound is not None:
+                self.fetched_since_by_account[account_external_id] = max(
+                    start, earliest_returned_bound
+                )
+            else:
+                self.fetched_since_by_account.pop(account_external_id, None)
+        else:
+            self.fetched_since_by_account[account_external_id] = start
         return [
             parsed
             for parsed, key in collected
