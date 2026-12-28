@@ -34,6 +34,8 @@ import type {
   Account,
   AccountCard,
   AccountSummary,
+  AccountBalanceAdjustment,
+  AccountBalanceUpdate,
   AccountRunningBalancePoint,
   Collection,
   CreditCardBill,
@@ -756,6 +758,10 @@ export const accounts = {
   },
   adjustLoanBalance: async (id: string, body: LoanBalanceUpdate): Promise<LoanBalanceAdjustment> => {
     const { data } = await api.post(`/accounts/${id}/loan-balance`, body)
+    return data
+  },
+  adjustBalance: async (id: string, body: AccountBalanceUpdate): Promise<AccountBalanceAdjustment> => {
+    const { data } = await api.post(`/accounts/${id}/balance-adjustment`, body)
     return data
   },
   bills: async (id: string, limit = 24): Promise<CreditCardBill[]> => {
