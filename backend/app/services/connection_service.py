@@ -6993,6 +6993,16 @@ async def _fold_stored_eb_twins(
             _record_version(keep, dropped_id, dropped_text)
 
 
+def _on_previous_day(candidate: Transaction, txn_data) -> bool:
+    """Whether ``candidate`` holds the day an older parser read from the very
+    timestamp ``txn_data`` carries (Pluggy's UTC day, #2717)."""
+    return (
+        txn_data.previous_date is not None
+        and candidate.date == txn_data.previous_date
+        and _raw_of(candidate).get("date") == (txn_data.raw_data or {}).get("date")
+    )
+
+
 def _booked_rekey_matches_candidate(
     candidate: Transaction,
     txn_data,
@@ -7039,7 +7049,7 @@ def _booked_rekey_matches_candidate(
         elif candidate.date != txn_data.date:
             return False
     else:
-        if candidate.date != txn_data.date:
+        if candidate.date != txn_data.date and not _on_previous_day(candidate, txn_data):
             return False
         if (
             txn_data.payee
@@ -7215,6 +7225,8 @@ def _booked_rekey_expansion_key(
         resolved_currency,
         txn_data.payee,
         txn_data.description,
+        # A row stored on the older day matches by its timestamp.
+        (txn_data.raw_data or {}).get("date") if txn_data.previous_date else None,
     )
 
 
@@ -7539,7 +7551,11 @@ async def _find_booked_rekey_candidates(
         if is_eb
         else txn_data.date
     )
-    date_upper = txn_data.date + timedelta(days=1) if is_eb else txn_data.date
+    date_upper = (
+        txn_data.date + timedelta(days=1)
+        if is_eb
+        else txn_data.previous_date or txn_data.date
+    )
     stmt = select(Transaction).where(
         Transaction.account_id == account_id,
         Transaction.source == "sync",
@@ -7829,6 +7845,8 @@ async def _find_synced_duplicate(
         same_date = Transaction.date.between(
             txn_data.date - MAX_VALUE_DATE_LEAD, txn_data.date + MAX_VALUE_DATE_LEAD,
         )
+    elif txn_data.previous_date is not None:
+        same_date = Transaction.date.in_((txn_data.date, txn_data.previous_date))
     path2_stmt = select(Transaction).where(
         Transaction.account_id == account_id,
         Transaction.source == "sync",
@@ -7855,7 +7873,9 @@ async def _find_synced_duplicate(
         # by its payload dates. A fetch cut short can't tell, so it is
         # matched. A posted row stays posted, so a pending copy can still
         # fold into it while the bank lists both.
-        if candidate.date != txn_data.date and not (
+        if candidate.date != txn_data.date and not _on_previous_day(
+            candidate, txn_data
+        ) and not (
             (
                 candidate.status != "pending"
                 or live_external_ids is None

@@ -532,6 +532,9 @@ class TransactionData:
     # The type an older parser gave this same payload, when it differs: a row
     # synced back then still holds the provider's value, not the user's.
     previous_type: Optional[str] = None
+    # The day an older parser gave this same payload, when it differs: a row
+    # synced back then is still stored on it.
+    previous_date: Optional[date] = None
     # Text a provider keeps beside the description: searched and matched by rules, not shown in the list.
     notes: Optional[str] = None
     raw_data: Optional[dict] = None

@@ -7,10 +7,11 @@ import logging
 import re
 import time
 import unicodedata
-from datetime import date
+from datetime import date, datetime
 from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Literal, NamedTuple, Optional
 from urllib.parse import parse_qs, urlparse
+from zoneinfo import ZoneInfo
 
 import httpx
 
@@ -350,6 +351,24 @@ def _date_or_none(value) -> Optional[date]:
         return date.fromisoformat(str(value)[:10])
     except ValueError:
         return None
+
+
+_BRAZIL = ZoneInfo("America/Sao_Paulo")
+
+
+def _transaction_day(value: str) -> date:
+    """The day a transaction happened in Brazil, from Pluggy's UTC timestamp.
+
+    A purchase at 22:00 in Brasília arrives as 01:00Z of the next day (#2717).
+    Midnight UTC stands for a day without a time, so it stays that day.
+    """
+    day = date.fromisoformat(value[:10])
+    if len(value) <= 10:
+        return day
+    moment = datetime.fromisoformat(value)
+    if moment.tzinfo is None or moment.time().replace(microsecond=0) == datetime.min.time():
+        return day
+    return moment.astimezone(_BRAZIL).date()
 
 
 # Fields from Pluggy /investments we promote to HoldingData top-level.
@@ -2073,7 +2092,8 @@ class PluggyProvider(BankProvider):
         txn_type = _direction(txn, account_type)
         legacy_type = _direction(txn, None)
 
-        txn_date = date.fromisoformat(txn["date"][:10])
+        utc_date = date.fromisoformat(txn["date"][:10])
+        txn_date = _transaction_day(txn["date"])
 
         # Pending vs booked status
         status = "pending" if txn.get("status") == "PENDING" else "posted"
@@ -2118,7 +2138,8 @@ class PluggyProvider(BankProvider):
             and inst_purchase_date is not None
             and txn.get("date") == inst_purchase_date_raw
         ):
-            txn_date = _add_months(inst_purchase_date, inst_number - 1)
+            utc_date = _add_months(utc_date, inst_number - 1)
+            txn_date = _add_months(txn_date, inst_number - 1)
         inst_total_amount_dec = (
             Decimal(str(abs(inst_total_amount)))
             if inst_total_amount is not None
@@ -2161,6 +2182,7 @@ class PluggyProvider(BankProvider):
                 if legacy_type != txn_type and not txn.get(ACCOUNT_READ_KEY)
                 else None
             ),
+            previous_date=utc_date if utc_date != txn_date else None,
             raw_data=txn,
             installment_number=inst_number if isinstance(inst_number, int) else None,
             total_installments=inst_total if isinstance(inst_total, int) else None,
