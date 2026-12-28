@@ -343,6 +343,7 @@ class LoanPastPaymentsPreviewRead(BaseModel):
     principal_only_total: float
     matched_count: int = 0
     matched_total: float = 0.0
+    unmatched_expense_total: float = 0.0
     matched_payments: list[LoanPastPaymentsMatchedPayment] = []
     stop_reason: Optional[Literal["payment_below_interest", "no_due_dates"]] = None
 

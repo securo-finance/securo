@@ -2591,3 +2591,230 @@ async def test_moving_opening_snapshot_reconciles_generated_loan_rows_and_keeps_
         )
     ).json()["items"]
     assert len([tx for tx in checking_txs if tx["source"] == "loan_generated"]) == 3
+
+
+@pytest.mark.asyncio
+async def test_installment_paid_with_insurance_matches_with_real_amount_and_skips_without_linking(
+    client: AsyncClient, auth_headers, monkeypatch: pytest.MonkeyPatch
+):
+    _freeze_today(monkeypatch, date(2026, 2, 25))
+    balance_date = date(2025, 12, 15)
+    first_payment = date(2026, 1, 10)
+
+    # 239,298 over 360m at 6%/yr nominal Price => exact scheduled P&I of 1,434.71/mo.
+    checking = (
+        await client.post(
+            "/api/accounts",
+            headers=auth_headers,
+            json={
+                "name": "Insurance Checking",
+                "type": "checking",
+                "balance": 10000,
+                "balance_date": balance_date.isoformat(),
+                "currency": "USD",
+            },
+        )
+    ).json()
+    insurance_tx = (
+        await client.post(
+            "/api/transactions",
+            headers=auth_headers,
+            json={
+                "account_id": checking["id"],
+                "description": "Mortgage + Insurance Jan",
+                "amount": 1500.00,
+                "currency": "USD",
+                "date": "2026-01-12",
+                "type": "debit",
+            },
+        )
+    ).json()
+
+    preview = await client.post(
+        "/api/accounts/loan-past-payments-preview",
+        headers=auth_headers,
+        json={
+            "balance": "239298.00",
+            "balance_date": balance_date.isoformat(),
+            "loan_original_amount": "239298.00",
+            "loan_interest_rate": "6",
+            "loan_rate_period": "yearly_nominal",
+            "loan_term_months": 360,
+            "loan_first_payment_date": first_payment.isoformat(),
+            "loan_amortization": "price",
+            "past_payments_account_id": checking["id"],
+        },
+    )
+    assert preview.status_code == 200, preview.text
+    pdata = preview.json()
+    assert pdata["expense_count"] == 2
+    assert pdata["expense_total"] == pytest.approx(2869.42)
+    assert pdata["matched_count"] == 1
+    # Preview reports the matched transaction's real amount (1,500.00), while
+    # unmatched_expense_total keeps the exact scheduled total of the remaining
+    # Feb installment (1,434.71).
+    assert pdata["matched_total"] == pytest.approx(1500.00)
+    assert pdata["unmatched_expense_total"] == pytest.approx(1434.71)
+    assert pdata["matched_payments"][0]["existing_transaction_id"] == insurance_tx["id"]
+    assert pdata["matched_payments"][0]["amount"] == pytest.approx(1500.00)
+
+    # Creating the loan skips the Jan installment by default (no double charge)
+    # and posts only the unmatched Feb installment on checking.
+    loan = await _loan(
+        client,
+        auth_headers,
+        name="Bundled Insurance Loan",
+        balance=239298,
+        balance_date=balance_date.isoformat(),
+        currency="USD",
+        loan_original_amount=239298,
+        loan_interest_rate=6,
+        loan_rate_period="yearly_nominal",
+        loan_term_months=360,
+        loan_amortization="price",
+        loan_first_payment_date=first_payment.isoformat(),
+        generate_past_payments=True,
+        past_payments_account_id=checking["id"],
+    )
+
+    checking_after = (
+        await client.get(f"/api/accounts/{checking['id']}", headers=auth_headers)
+    ).json()
+    assert checking_after["current_balance"] == pytest.approx(10000.00 - 1500.00 - 1434.71)
+
+    checking_txs = (
+        await client.get(
+            "/api/transactions",
+            headers=auth_headers,
+            params={"account_id": checking["id"], "limit": 50},
+        )
+    ).json()["items"]
+    generated = [tx for tx in checking_txs if tx["source"] == "loan_generated"]
+    assert len(generated) == 1
+    assert generated[0]["date"] == "2026-02-10"
+    assert generated[0]["amount"] == "1434.71"
+
+    # The 1,500.00 payment is NOT auto-linked as a mortgage breakdown so the
+    # bundled insurance (65.29) is never misclassified as mortgage interest.
+    bd = (
+        await client.get(f"/api/mortgage-payments/{insurance_tx['id']}", headers=auth_headers)
+    ).json()
+    assert bd["allocations"] == []
+
+    # The loan ledger still reflects BOTH installments' scheduled principal
+    # (Jan via standalone loan_generated credit, Feb via mortgage_principal).
+    loan_txs = (
+        await client.get(
+            "/api/transactions",
+            headers=auth_headers,
+            params={"account_id": loan["id"], "limit": 50},
+        )
+    ).json()["items"]
+    assert [tx["date"] for tx in loan_txs if tx["source"] == "loan_generated"] == ["2026-01-10"]
+    assert [tx["date"] for tx in loan_txs if tx["source"] == "mortgage_principal"] == ["2026-02-10"]
+
+    # Deleting with undo removes Feb's generated debit and preserves Jan's 1,500.00 debit.
+    deleted = await client.delete(
+        f"/api/accounts/{loan['id']}",
+        headers=auth_headers,
+        params={"undo_generated_payments": "true"},
+    )
+    assert deleted.status_code == 204, deleted.text
+    final_txs = (
+        await client.get(
+            "/api/transactions",
+            headers=auth_headers,
+            params={"account_id": checking["id"], "limit": 50},
+        )
+    ).json()["items"]
+    assert [tx["id"] for tx in final_txs] == [insurance_tx["id"]]
+
+
+@pytest.mark.asyncio
+async def test_clearly_unrelated_larger_payment_is_not_matched(
+    client: AsyncClient, auth_headers, monkeypatch: pytest.MonkeyPatch
+):
+    _freeze_today(monkeypatch, date(2026, 1, 25))
+    balance_date = date(2025, 12, 15)
+    first_payment = date(2026, 1, 10)
+
+    # Scheduled installment is 1,434.71; an unrelated 2,500.00 debit (+74%) on
+    # the exact due date must NOT match.
+    checking = (
+        await client.post(
+            "/api/accounts",
+            headers=auth_headers,
+            json={
+                "name": "Unrelated Checking",
+                "type": "checking",
+                "balance": 10000,
+                "balance_date": balance_date.isoformat(),
+                "currency": "USD",
+            },
+        )
+    ).json()
+    unrelated_tx = (
+        await client.post(
+            "/api/transactions",
+            headers=auth_headers,
+            json={
+                "account_id": checking["id"],
+                "description": "Unrelated Large Bill",
+                "amount": 2500.00,
+                "currency": "USD",
+                "date": "2026-01-10",
+                "type": "debit",
+            },
+        )
+    ).json()
+
+    preview = await client.post(
+        "/api/accounts/loan-past-payments-preview",
+        headers=auth_headers,
+        json={
+            "balance": "239298.00",
+            "balance_date": balance_date.isoformat(),
+            "loan_original_amount": "239298.00",
+            "loan_interest_rate": "6",
+            "loan_rate_period": "yearly_nominal",
+            "loan_term_months": 360,
+            "loan_first_payment_date": first_payment.isoformat(),
+            "loan_amortization": "price",
+            "past_payments_account_id": checking["id"],
+        },
+    )
+    assert preview.status_code == 200, preview.text
+    pdata = preview.json()
+    assert pdata["expense_count"] == 1
+    assert pdata["matched_count"] == 0
+    assert pdata["matched_payments"] == []
+    assert pdata["unmatched_expense_total"] == pytest.approx(1434.71)
+
+    await _loan(
+        client,
+        auth_headers,
+        name="Unrelated Large Debit Loan",
+        balance=239298,
+        balance_date=balance_date.isoformat(),
+        currency="USD",
+        loan_original_amount=239298,
+        loan_interest_rate=6,
+        loan_rate_period="yearly_nominal",
+        loan_term_months=360,
+        loan_amortization="price",
+        loan_first_payment_date=first_payment.isoformat(),
+        generate_past_payments=True,
+        past_payments_account_id=checking["id"],
+    )
+    checking_txs = (
+        await client.get(
+            "/api/transactions",
+            headers=auth_headers,
+            params={"account_id": checking["id"], "limit": 50},
+        )
+    ).json()["items"]
+    assert len(checking_txs) == 2
+    generated = [tx for tx in checking_txs if tx["source"] == "loan_generated"]
+    assert len(generated) == 1
+    assert generated[0]["amount"] == "1434.71"
+    assert unrelated_tx["id"] in {tx["id"] for tx in checking_txs}

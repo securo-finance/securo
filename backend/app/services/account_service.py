@@ -1083,7 +1083,23 @@ async def _validate_past_payment_targets(
 
 
 _MATCH_DATE_TOLERANCE_DAYS = 3
+# Exact/rounding tolerance for matching slightly below scheduled P&I and for
+# auto-linking a matched payment into a MortgagePaymentAllocation.
 _MATCH_AMOUNT_TOLERANCE = Decimal("0.05")
+# Higher bank debits (e.g. installment bundled with mandatory insurance, admin
+# fees, or escrow) are treated as already recorded up to +20% above scheduled
+# P&I, and skipped without linking so the extra fee is never misclassified as
+# mortgage interest.
+_MATCH_MAX_OVERPAYMENT_RATIO = Decimal("0.20")
+
+
+def _match_upper_amount(scheduled_payment: Decimal) -> Decimal:
+    return max(
+        scheduled_payment + _MATCH_AMOUNT_TOLERANCE,
+        (scheduled_payment * (Decimal("1") + _MATCH_MAX_OVERPAYMENT_RATIO)).quantize(
+            Decimal("0.01")
+        ),
+    )
 
 
 async def _find_matching_payer_transactions(
@@ -1097,16 +1113,20 @@ async def _find_matching_payer_transactions(
 ) -> dict[int, tuple[Transaction, bool]]:
     """Match projected installments to existing debits on `paying_account`.
 
-    Matches non-opening, non-ignored debits within ±3 days and ±0.05 of the
-    scheduled due date and payment amount — including rows that are split by
-    category, paired as a transfer, pending, in an ignored category, or already
-    allocated to another loan — so they are reported in the preview and skipped
-    by default rather than duplicated.
+    Matches non-opening, non-ignored debits within ±3 days and within
+    `[payment - 0.05, max(payment + 0.05, payment * 1.20)]` of the scheduled
+    due date and amount — including rows that are split by category, paired as
+    a transfer, pending, in an ignored category, already allocated to another
+    loan, or bundled with insurance/fees — so they are reported in the preview
+    and skipped by default rather than duplicated.
 
     Returns `{installment.number: (tx, can_link)}` where `can_link` is True only
-    when `tx` can legally hold a `MortgagePaymentAllocation` for this loan. Each
-    existing transaction matches at most one installment, preferring the closest
-    date and amount.
+    when `tx` is within ±0.05 of the scheduled payment and satisfies every
+    invariant required for a `MortgagePaymentAllocation` for this loan. Higher
+    overpayment matches are skipped without linking so bundled insurance or fees
+    are not recorded as mortgage interest. Each existing transaction matches at
+    most one installment, preferring exact/rounding matches, then closest date
+    and amount.
     """
     candidates = [row for row in installments if row.payment > 0]
     if not candidates:
@@ -1117,7 +1137,7 @@ async def _find_matching_payer_transactions(
         Decimal("0.00"),
         min(row.payment for row in candidates) - _MATCH_AMOUNT_TOLERANCE,
     )
-    max_amount = max(row.payment for row in candidates) + _MATCH_AMOUNT_TOLERANCE
+    max_amount = _match_upper_amount(max(row.payment for row in candidates))
     existing = list(
         (
             await session.scalars(
@@ -1170,19 +1190,23 @@ async def _find_matching_payer_transactions(
     tx_amounts = [
         Decimal(str(tx.amount)).quantize(Decimal("0.01")) for tx in existing
     ]
-    pairs: list[tuple[int, Decimal, int, int, int, loan_schedule.Installment, Transaction, bool]] = []
+    pairs: list[tuple[int, int, Decimal, int, int, int, loan_schedule.Installment, Transaction, bool]] = []
     for row in candidates:
         row_amount = Decimal(str(row.payment)).quantize(Decimal("0.01"))
+        lower_amount = row_amount - _MATCH_AMOUNT_TOLERANCE
+        upper_amount = _match_upper_amount(row_amount)
         for tx_idx, tx in enumerate(existing):
             days_diff = abs((tx.date - row.due_date).days)
             if days_diff > _MATCH_DATE_TOLERANCE_DAYS:
                 continue
             tx_amount = tx_amounts[tx_idx]
-            amount_diff = abs(tx_amount - row_amount)
-            if amount_diff > _MATCH_AMOUNT_TOLERANCE:
+            if tx_amount < lower_amount or tx_amount > upper_amount:
                 continue
+            amount_diff = abs(tx_amount - row_amount)
+            within_link_tolerance = amount_diff <= _MATCH_AMOUNT_TOLERANCE
             can_link = (
-                tx.status == "posted"
+                within_link_tolerance
+                and tx.status == "posted"
                 and tx.transfer_pair_id is None
                 and not tx.has_category_lines
                 and (tx.category_id is None or tx.category_id not in ignored_category_ids)
@@ -1192,16 +1216,26 @@ async def _find_matching_payer_transactions(
                 and tx.date <= effective_today
             )
             pairs.append(
-                (days_diff, amount_diff, 0 if can_link else 1, row.number, tx_idx, row, tx, can_link)
+                (
+                    0 if within_link_tolerance else 1,
+                    days_diff,
+                    amount_diff,
+                    0 if can_link else 1,
+                    row.number,
+                    tx_idx,
+                    row,
+                    tx,
+                    can_link,
+                )
             )
 
     if not pairs:
         return {}
-    pairs.sort(key=lambda item: (item[0], item[1], item[2], item[3], item[4]))
+    pairs.sort(key=lambda item: (item[0], item[1], item[2], item[3], item[4], item[5]))
 
     result: dict[int, tuple[Transaction, bool]] = {}
     used_tx_ids: set[uuid.UUID] = set()
-    for _days, _amt, _link_rank, _num, _idx, row, tx, can_link in pairs:
+    for _tier, _days, _amt, _link_rank, _num, _idx, row, tx, can_link in pairs:
         if row.number in result or tx.id in used_tx_ids:
             continue
         result[row.number] = (tx, can_link)
@@ -1217,8 +1251,9 @@ async def preview_past_loan_payments(
     """Preview past installments that `_generate_past_loan_payments` would post.
 
     Also lists installments that already have a matching debit (within ±3 days
-    and ±0.05) on the selected existing paying account so the user can choose
-    whether to skip or include them.
+    and from -0.05 to +20%) on the selected existing paying account, showing
+    each matched transaction's real amount so the user can choose whether to
+    skip or include them.
     """
     if data.create_past_payments_account and data.past_payments_account_id is not None:
         raise ValueError("Cannot both select an existing paying account and create a new one")
@@ -1283,6 +1318,7 @@ async def preview_past_loan_payments(
 
     matched_payments: list[LoanPastPaymentsMatchedPayment] = []
     matched_total = Decimal("0.00")
+    matched_scheduled_total = Decimal("0.00")
     if paying_account is not None and payer_candidates:
         matches = await _find_matching_payer_transactions(
             session,
@@ -1296,12 +1332,14 @@ async def preview_past_loan_payments(
             if match is None:
                 continue
             existing_tx, _can_link = match
-            matched_total += installment.payment
+            real_amount = Decimal(str(existing_tx.amount)).quantize(Decimal("0.01"))
+            matched_total += real_amount
+            matched_scheduled_total += installment.payment
             matched_payments.append(
                 LoanPastPaymentsMatchedPayment(
                     number=installment.number,
                     due_date=installment.due_date,
-                    amount=float(installment.payment),
+                    amount=float(real_amount),
                     existing_transaction_id=existing_tx.id,
                     existing_description=existing_tx.description or "",
                 )
@@ -1321,6 +1359,7 @@ async def preview_past_loan_payments(
         principal_only_total=float(principal_only_total),
         matched_count=len(matched_payments),
         matched_total=float(matched_total),
+        unmatched_expense_total=float(max(Decimal("0.00"), expense_total - matched_scheduled_total)),
         matched_payments=matched_payments,
         stop_reason=effective_reason,
     )

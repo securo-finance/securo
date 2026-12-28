@@ -1829,7 +1829,10 @@ export function AccountDialog({
                           ? Math.max(0, pastPaymentsPreview.expense_count - matchedCount)
                           : pastPaymentsPreview.expense_count
                         const newExpenseTotal = skipMatched
-                          ? Math.max(0, Math.round((pastPaymentsPreview.expense_total - pastPaymentsPreview.matched_total) * 100) / 100)
+                          ? (
+                            pastPaymentsPreview.unmatched_expense_total
+                            ?? Math.max(0, Math.round((pastPaymentsPreview.expense_total - pastPaymentsPreview.matched_total) * 100) / 100)
+                          )
                           : pastPaymentsPreview.expense_total
                         return (
                           <div

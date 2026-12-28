@@ -601,3 +601,60 @@ it('sends skip_existing_past_payments: true even when saving before the preview 
     }),
   )
 })
+
+it('shows real matched amount while keeping remaining new expense total scheduled', async () => {
+  const { accounts: accountsApi } = await import('@/lib/api')
+  vi.mocked(accountsApi.list).mockResolvedValue([
+    {
+      id: 'chk-1',
+      name: 'Main Checking',
+      display_name: null,
+      type: 'checking',
+      currency: 'USD',
+      is_closed: false,
+      connection_id: null,
+      balance_date: '2020-01-01',
+    } as never,
+  ])
+  vi.mocked(accountsApi.previewLoanPastPayments).mockResolvedValue({
+    total_count: 2,
+    expense_count: 2,
+    expense_total: 2869.42,
+    principal_only_count: 0,
+    principal_only_total: 0,
+    matched_count: 1,
+    matched_total: 1500,
+    unmatched_expense_total: 1434.71,
+    matched_payments: [
+      {
+        number: 1,
+        due_date: '2020-02-01',
+        amount: 1500,
+        existing_transaction_id: 'tx-ins',
+        existing_description: 'Mortgage + Insurance',
+      },
+    ],
+    stop_reason: null,
+  })
+
+  renderWithProviders(<AccountDialog open onClose={vi.fn()} account={null} onSave={vi.fn()} loading={false} />)
+
+  fireEvent.change(screen.getByLabelText(t('accounts.accountName')), { target: { value: 'Home mortgage' } })
+  fireEvent.change(screen.getByLabelText(t('accounts.accountType')), { target: { value: 'loan' } })
+  fireEvent.change(screen.getByLabelText(t('accounts.balanceLoan')), { target: { value: '239298' } })
+  fireEvent.change(screen.getByLabelText(t('accounts.balanceDate')), { target: { value: '2020-01-01' } })
+  fireEvent.change(within(termsSection()).getByLabelText(t('accounts.loanOriginalAmount')), { target: { value: '239298' } })
+  fireEvent.change(within(termsSection()).getByLabelText(t('accounts.loanInterestRate')), { target: { value: '6' } })
+  fireEvent.change(within(termsSection()).getByLabelText(t('accounts.loanTermMonths')), { target: { value: '360' } })
+  fireEvent.change(within(termsSection()).getByLabelText(t('accounts.loanFirstPayment')), { target: { value: '2020-02-01' } })
+
+  fireEvent.click(screen.getByRole('switch', { name: t('accounts.loanGeneratePastPayments') }))
+  const payerTrigger = await screen.findByRole('combobox', { name: t('accounts.loanPastPaymentsAccount') })
+  fireEvent.click(payerTrigger)
+  fireEvent.click(await screen.findByRole('option', { name: 'Main Checking' }))
+
+  const preview = await screen.findByTestId('past-payments-preview')
+  expect(preview).toHaveTextContent('$1,500.00')
+  expect(preview).toHaveTextContent('$1,434.71')
+  expect(preview).not.toHaveTextContent('$1,369.42')
+})

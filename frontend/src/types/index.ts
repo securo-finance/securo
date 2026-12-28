@@ -545,6 +545,7 @@ export interface LoanPastPaymentsPreview {
   principal_only_total: number
   matched_count: number
   matched_total: number
+  unmatched_expense_total?: number
   matched_payments: LoanPastPaymentsMatchedPayment[]
   stop_reason: 'payment_below_interest' | 'no_due_dates' | null
 }
