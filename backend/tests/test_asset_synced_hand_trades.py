@@ -291,10 +291,13 @@ async def _closed_by_the_bank(session, asset, closed_on=date(2026, 3, 1)) -> dat
     return closed_on
 
 
-async def _buy_by_ticker(client, auth_headers):
+async def _buy_by_ticker(client, auth_headers, group_id=None):
     return await client.post(
         "/api/assets/buy", headers=auth_headers,
-        json={"ticker": "PETR4.SA", "quantity": 1, "price": 20, "date": "2026-04-01"},
+        json={
+            "ticker": "PETR4.SA", "quantity": 1, "price": 20, "date": "2026-04-01",
+            "group_id": str(group_id) if group_id else None,
+        },
     )
 
 
@@ -1142,3 +1145,154 @@ async def test_undoing_an_import_keeps_the_holding(
     kept = await session.get(Asset, synced.id)
     assert kept is not None
     assert kept.units == 100
+
+
+async def _import(session, asset, *orders, dry_run=False):
+    """Import (kind, quantity, price, day) rows of a file into the wallet of `asset`."""
+    from app.schemas.asset_import import AssetOrderImport
+
+    return await asset_import_service.import_orders(
+        session, asset.workspace_id, asset.user_id,
+        [
+            AssetOrderImport(
+                row=row, ticker="PETR4.SA", kind=kind, date=day,
+                quantity=Decimal(quantity), price=Decimal(price),
+            )
+            for row, (kind, quantity, price, day) in enumerate(orders, start=2)
+        ],
+        group_id=asset.group_id, dry_run=dry_run,
+    )
+
+
+@pytest.mark.parametrize("units", [None, Decimal("0")], ids=["none", "zero"])
+async def test_an_import_does_not_make_up_the_units_a_hand_trade_needs(
+    client, auth_headers, session, market, test_connection, monkeypatch, units
+):
+    """The units an import left on the holding are the ledger's, not the bank's."""
+    market.units = units
+    await session.commit()
+    await _sync(session, test_connection, monkeypatch, quantity=units)
+    summary = await _import(session, market, ("buy", "5", "20", date(2026, 1, 1)))
+    assert summary["imported"] == 1, summary
+
+    for synced_again in (False, True):
+        if synced_again:
+            await _sync(session, test_connection, monkeypatch, quantity=units)
+        [row] = await _ledger(session)
+        for refused in (
+            await _post(client, auth_headers, market),
+            await client.patch(
+                f"/api/assets/transactions/{row.id}", headers=auth_headers, json={"quantity": 6}
+            ),
+            await _buy_by_ticker(client, auth_headers, market.group_id),
+        ):
+            assert refused.status_code == 422, refused.text
+            assert "reports no units" in refused.json()["detail"]
+        shown = (await client.get(f"/api/assets/{market.id}", headers=auth_headers)).json()
+        assert shown["has_provider_units"] is False
+
+    # Once the bank reports a position there is one to keep.
+    await _sync(session, test_connection, monkeypatch, quantity=Decimal("5"))
+    resp = await _post(client, auth_headers, market)
+    assert resp.status_code == 201, resp.text
+    assert (resp.json()["units"], resp.json()["has_provider_units"]) == (5, True)
+
+
+OLD_BUY = ("buy", "100", "20", date(2026, 1, 1))
+
+
+async def _opened_after_the_closure(client, auth_headers, session, market, monkeypatch) -> Asset:
+    """The holding a buy by ticker opens once the bank closed the synced one."""
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from app.schemas.asset import MarketSymbolQuote
+    from app.services import asset_transaction_service
+
+    await _closed_by_the_bank(session, market)
+    quote = MarketSymbolQuote(
+        symbol="PETR4.SA", name="Petrobras", price=30.0, currency="BRL", quote_type="EQUITY",
+    )
+    monkeypatch.setattr(
+        asset_transaction_service, "get_market_price_provider",
+        lambda: SimpleNamespace(get_quote=AsyncMock(return_value=quote)),
+    )
+    resp = await _buy_by_ticker(client, auth_headers)
+    assert resp.status_code == 201, resp.text
+    opened = await session.get(Asset, uuid.UUID(resp.json()["id"]))
+    assert opened is not None and opened.id != market.id
+    return opened
+
+
+async def test_a_file_imported_before_the_closure_adds_nothing_to_the_new_holding(
+    client, auth_headers, session, market, monkeypatch
+):
+    assert (await _import(session, market, OLD_BUY))["imported"] == 1
+    opened = await _opened_after_the_closure(client, auth_headers, session, market, monkeypatch)
+
+    for preview in (True, False):
+        again = await _import(session, market, OLD_BUY, dry_run=preview)
+        assert (again["imported"], again["skipped_rows"]) == (0, [2]), again
+    await session.refresh(opened)
+    assert opened.units == 1
+
+    # The same file with a later order: only that one is new.
+    longer = await _import(session, market, OLD_BUY, ("buy", "2", "25", date(2026, 5, 1)))
+    assert (longer["imported"], longer["skipped_rows"]) == (1, [2]), longer
+    await session.refresh(opened)
+    await session.refresh(market)
+    assert (opened.units, market.units) == (3, 100)
+
+
+async def test_an_order_typed_on_the_closed_holding_is_not_imported_into_the_new_one(
+    client, auth_headers, session, market, monkeypatch
+):
+    resp = await _post(client, auth_headers, market, quantity=100)
+    assert resp.status_code == 201, resp.text
+    opened = await _opened_after_the_closure(client, auth_headers, session, market, monkeypatch)
+    again = await _import(session, market, OLD_BUY)
+    assert (again["imported"], again["skipped"]) == (0, 1), again
+    await session.refresh(opened)
+    assert opened.units == 1
+
+
+async def test_a_closure_does_not_take_the_ledgers_cost_away(
+    client, auth_headers, session, market, test_connection, monkeypatch
+):
+    """The zero a closing payload brings is what is left, not what was held: the
+    row keeps its 100 units, and the ledger still covers them."""
+    resp = await _post(client, auth_headers, market, quantity=100)
+    assert resp.status_code == 201, resp.text
+    await _sync(session, test_connection, monkeypatch, **BANK)
+    assert await _cost(session, market) == LEDGERS_COST
+
+    await _sync(
+        session, test_connection, monkeypatch, quantity=Decimal("0"),
+        current_value=Decimal("0"), is_withdrawn=True, purchase_price=Decimal("2400"),
+    )
+    assert await _cost(session, market) == LEDGERS_COST
+    assert (market.units, market.average_price) == (100, Decimal("20"))
+    # A correction on the closed holding is still taken.
+    [row] = await _ledger(session)
+    resp = await client.patch(
+        f"/api/assets/transactions/{row.id}", headers=auth_headers, json={"price": 21}
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["average_price"] == 21
+
+
+async def test_an_order_typed_on_the_closed_holding_during_the_import_is_not_added_twice(
+    client, auth_headers, session, market, monkeypatch
+):
+    opened = await _opened_after_the_closure(client, auth_headers, session, market, monkeypatch)
+    recheck = asset_import_service._recheck_before_write
+
+    async def typed_meanwhile(*args, **kwargs):
+        await _row(session, market, quantity="100")
+        return await recheck(*args, **kwargs)
+
+    monkeypatch.setattr(asset_import_service, "_recheck_before_write", typed_meanwhile)
+    summary = await _import(session, market, OLD_BUY)
+    assert (summary["imported"], summary["skipped"]) == (0, 1), summary
+    await session.refresh(opened)
+    assert opened.units == 1

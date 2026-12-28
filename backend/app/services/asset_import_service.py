@@ -553,9 +553,10 @@ async def _existing_holdings(
     workspace_id: uuid.UUID,
     group_id: Optional[uuid.UUID],
     tickers: list[str],
-) -> tuple[dict[str, Asset], set[str]]:
-    """The holding each ticker's rows land on in this wallet, and the tickers
-    no row can land on.
+) -> tuple[dict[str, Asset], set[str], dict[uuid.UUID, Asset]]:
+    """The holding each ticker's rows land on in this wallet, the tickers no
+    row can land on, and the closed synced holdings passed over, each with the
+    one that takes its ticker's rows instead.
 
     The same rules as a buy by ticker (`_holding_to_buy_into`): an archived
     holding is put away and never matched; next to a synced twin the hand-kept
@@ -564,10 +565,11 @@ async def _existing_holdings(
     third. As for the buy, a synced holding alone takes the rows, which keeps
     its units (#1874, #2683). Unlike the buy, one the bank closed takes them
     too: a file brings past orders, and importing it again has to find the
-    ones it already put there.
+    ones it already put there. Where another holding takes the rows, those
+    orders are still on the closed one, so it is returned to be checked.
     """
     if not tickers:
-        return {}, set()
+        return {}, set(), {}
     result = await session.execute(
         select(Asset)
         .where(
@@ -585,13 +587,19 @@ async def _existing_holdings(
             matches.setdefault(asset.ticker.upper(), []).append(asset)
     holdings: dict[str, Asset] = {}
     ambiguous: set[str] = set()
+    passed_over: dict[uuid.UUID, Asset] = {}
     for ticker, assets in matches.items():
         manual = [a for a in assets if a.connection_id is None]
         if len(manual) > 1:
             ambiguous.add(ticker)
         else:
-            holdings[ticker] = manual[0] if manual else assets[0]
-    return holdings, ambiguous
+            chosen = manual[0] if manual else assets[0]
+            holdings[ticker] = chosen
+            passed_over.update({
+                a.id: chosen for a in assets
+                if a.id != chosen.id and a.connection_id is not None and asset_service.is_sold(a)
+            })
+    return holdings, ambiguous, passed_over
 
 
 async def _holdings_in_other_wallets(
@@ -658,9 +666,16 @@ def _row_key(asset_id: uuid.UUID, entry: AssetTransaction | AssetOrderImport) ->
     return ('row', *_order_key(asset_id, entry), entry.price)
 
 
-def _fingerprints(rows: list[AssetTransaction]) -> dict[tuple, set[Optional[str]]]:
+def _fingerprints(
+    rows: list[AssetTransaction],
+    counted_on: Optional[dict[uuid.UUID, Asset]] = None,
+) -> dict[tuple, set[Optional[str]]]:
     """Fingerprints of the ledger rows these holdings already carry, each with
     the broker ids of the rows behind it (None for a row without one).
+
+    ``counted_on`` maps a holding to the one that takes the file's rows in its
+    place, so an order recorded on the first is found when it is looked up on
+    the second.
 
     Re-uploading the same file is the normal way people fix a mapping mistake,
     so a repeat run should add nothing rather than double the position.
@@ -677,10 +692,12 @@ def _fingerprints(rows: list[AssetTransaction]) -> dict[tuple, set[Optional[str]
 
     for tx in rows:
         ext = tx.external_id or None
-        base = _order_key(tx.asset_id, tx)
+        target = (counted_on or {}).get(tx.asset_id)
+        asset_id = target.id if target is not None else tx.asset_id
+        base = _order_key(asset_id, tx)
         if ext:
-            add(('external', tx.asset_id, ext), ext)
-        row_key = _row_key(tx.asset_id, tx)
+            add(('external', asset_id, ext), ext)
+        row_key = _row_key(asset_id, tx)
         add(row_key, ext)
         if tx.source_currency and tx.source_price is not None:
             source_key = ('source', *base, tx.source_currency, tx.source_price)
@@ -972,6 +989,7 @@ async def _recheck_before_write(
     *,
     raw_orders: dict[int, AssetOrderImport],
     seen_before_lock: dict[tuple, set[Optional[str]]],
+    passed_over: dict[uuid.UUID, Asset],
     origin: dict[int, tuple[str, Decimal]],
 ) -> tuple[list[tuple[AssetOrderImport, AssetTransaction]], list[AssetImportRowError], list[int]]:
     """Measure every accepted row again against the ledger as it is now.
@@ -1030,10 +1048,11 @@ async def _recheck_before_write(
         for row in await _ledger_rows(session, asset_ids, refresh=True):
             ledgers[by_id[row.asset_id]].append(row)
             stored.append(row)
+        stored.extend(await _ledger_rows(session, list(passed_over), refresh=True))
         # What the ledger gained since the replay read it, each key with the
         # broker ids behind it now: only the ids that were not there before are
         # new, and an order with another id is another order, not this one.
-        for key, ids in _fingerprints(stored).items():
+        for key, ids in _fingerprints(stored, passed_over).items():
             new_ids = ids - seen_before_lock.get(key, set())
             if new_ids:
                 appeared[key] = new_ids
@@ -1121,9 +1140,13 @@ async def import_orders(
         # see what this one writes, not the holdings as they were.
         await _lock_imported_tickers(session, workspace_id, sorted({t.upper() for t in tickers}))
 
-    holdings, ambiguous = await _existing_holdings(session, workspace_id, group_id, tickers)
+    holdings, ambiguous, passed_over = await _existing_holdings(session, workspace_id, group_id, tickers)
     existing_rows = await _ledger_rows(session, [a.id for a in holdings.values()])
-    seen = _fingerprints(existing_rows)
+    # Only to recognise an order: the units of a closed holding are no part of
+    # the ledger the new rows are measured against.
+    seen = _fingerprints(
+        [*existing_rows, *await _ledger_rows(session, list(passed_over))], passed_over,
+    )
 
     elsewhere = await _holdings_in_other_wallets(session, workspace_id, group_id, tickers)
     warnings: list[AssetImportWarning] = []
@@ -1361,7 +1384,8 @@ async def import_orders(
 
     accepted, errors, settled_rows = await _recheck_before_write(
         session, accepted, holdings, quotes, errors, group_id,
-        raw_orders={raw.row: raw for raw in orders}, seen_before_lock=seen, origin=origin,
+        raw_orders={raw.row: raw for raw in orders}, seen_before_lock=seen,
+        passed_over=passed_over, origin=origin,
     )
     skipped_rows.extend(settled_rows)
     to_create = sorted({o.ticker for o, _ in accepted if o.ticker not in holdings})

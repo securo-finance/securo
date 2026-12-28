@@ -2017,6 +2017,8 @@ export interface Asset {
   transaction_count: number
   /** Whether the ledger holds a trade a bank connection reported (#2683). */
   has_provider_trades?: boolean
+  /** Whether the bank connection reports units; the ones shown may come from an import (#2683). */
+  has_provider_units?: boolean
   /** Sold holdings only: average buy and sell price, cost of what was sold and what it brought in. */
   average_buy_price?: number | null
   average_sell_price?: number | null

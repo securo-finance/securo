@@ -334,7 +334,8 @@ def _raise_if_synced_takes_no_hand_trades(
     - A holding the connection values keeps taking the provider's trades on
       every sync, so typed ones would be added to them.
     - With no units reported there is nothing to keep, and the typed trades
-      would make up a position the bank does not hold.
+      would make up a position the bank does not hold. Units an import left
+      on the holding are the ledger's own, not reported ones.
     - Next to trades the provider reported, typed ones would count the same
       purchase twice, and the sync would stop mirroring the provider's
       trades, as for a holding the user took over.
@@ -344,7 +345,7 @@ def _raise_if_synced_takes_no_hand_trades(
     reason = None
     if asset.valuation_method != "market_price":
         reason = "values it"
-    elif not asset.units:
+    elif asset_service.provider_units(asset) <= 0:
         reason = "reports no units for it"
     elif any(tx.source not in _USER_SOURCES for tx in ledger):
         reason = "reports its trades"
@@ -516,7 +517,7 @@ async def _cache_synced_cost(
     cost = metadata.get(PROVIDER_COST_METADATA_KEY)
     day = metadata.get(PROVIDER_COST_DATE_METADATA_KEY)
     bank_day = date.fromisoformat(day) if day else None
-    held = _d(metadata.get(PROVIDER_UNITS_METADATA_KEY, asset.units))
+    held = asset_service.provider_units(asset)
     largest = max([held, *(_d(tx.quantity) for tx in txs)])
     # No units, nothing to cover: a flat ledger is not a match.
     if cost is None or (held > 0 and asset_service._same_units(pos["units"], held, largest)):

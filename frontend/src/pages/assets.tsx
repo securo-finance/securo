@@ -336,7 +336,7 @@ const SHOW_SOLD_KEY = 'securo:assets:showSold'
 // A synced holding takes trades typed by hand only while the connection
 // reports its units and none of its trades (#2683).
 function takesHandTrades(asset: Asset): boolean {
-  return asset.connection_id == null || (!!asset.units && !asset.has_provider_trades)
+  return asset.connection_id == null || (!!asset.has_provider_units && !asset.has_provider_trades)
 }
 
 // Whether saving an edit of this entry can succeed: on a synced holding, a

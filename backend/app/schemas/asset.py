@@ -208,6 +208,9 @@ class AssetRead(BaseModel):
     # Whether the ledger holds a trade a bank connection reported: such a
     # holding takes no trade typed by hand (#2683).
     has_provider_trades: bool = False
+    # Whether the bank connection reports units for the holding: with none, the
+    # ones shown come from an import and it takes no trade typed by hand.
+    has_provider_units: bool = False
     # Holdings with recorded sells, on list and single reads: what the sold
     # units cost (`sold_cost`) and brought in after sell fees
     # (`sale_proceeds`), and the average buy and sell price per unit, in the

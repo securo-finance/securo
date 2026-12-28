@@ -426,11 +426,11 @@ describe('Transactions tab', () => {
 
   it.each([
     ['a trade of a synced holding that takes hand trades', makeTransaction(), {}, true],
-    ['a trade of a synced holding with no units', makeTransaction(), { units: 0 }, false],
+    ['a trade of a synced holding with no reported units', makeTransaction(), { has_provider_units: false }, false],
     ['a trade next to the bank trades', makeTransaction(), { has_provider_trades: true }, false],
     ['a split of a synced holding', splitEntry, {}, false],
   ])('offers to edit %s only when it can be saved', async (_label, tx, overrides, editable) => {
-    await openTransactionsTab([tx], makeHolding({ connection_id: 'conn-1', ...overrides }))
+    await openTransactionsTab([tx], makeHolding({ connection_id: 'conn-1', has_provider_units: true, ...overrides }))
 
     expect(await screen.findByTitle(t('common.delete'))).toBeInTheDocument()
     expect(screen.queryByTitle(t('common.edit')) !== null).toBe(editable)

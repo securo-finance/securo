@@ -21,6 +21,7 @@ from app.models.asset import (
     ASSET_QUANTITY_DECIMALS,
     LOAN_COLLATERAL_TYPES,
     PROVIDER_SELL_DATE_METADATA_KEY,
+    PROVIDER_UNITS_METADATA_KEY,
     PROVIDER_VALUE_DATE_METADATA_KEY,
     PROVIDER_VALUE_METADATA_KEY,
     RESERVE_ARCHIVED_BY_SYNC_METADATA_KEY,
@@ -221,6 +222,18 @@ def _provider_value_date(
         return None
 
 
+def provider_units(asset: Asset) -> Decimal:
+    """The units a synced holding's provider reports, zero for none.
+
+    Not always the ones on the holding: where the provider reports none, the
+    ledger of an import fills those. One no sync or import wrote since the
+    reported units are kept has only its row to go by.
+    """
+    return Decimal(str(
+        (asset.external_metadata or {}).get(PROVIDER_UNITS_METADATA_KEY, asset.units) or 0
+    ))
+
+
 #: Ledger sources whose rows the user owns; any other is a bank connection's.
 USER_TRADE_SOURCES = frozenset({"manual", "import"})
 
@@ -305,6 +318,7 @@ def _asset_to_read(
         realized_gain=float(asset.realized_gain) if asset.realized_gain is not None else None,
         transaction_count=transaction_count,
         has_provider_trades=has_provider_trades,
+        has_provider_units=asset.connection_id is not None and provider_units(asset) > 0,
     )
 
 
