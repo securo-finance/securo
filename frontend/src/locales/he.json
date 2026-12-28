@@ -1834,18 +1834,7 @@
     "unbudgetedSubtitle": "קטגוריות עם הוצאות רשומות ללא תקרה מוגדרת.",
     "statusUnbudgeted": "ללא תקציב",
     "createBudgetAction": "יצירת תקציב",
-    "monthlyBudget": "תקציב חודשי",
-    "deleteRecurringTitle": "מחיקת תקציב חוזר",
-    "deleteRecurringDesc": "התקציב הזה חוזר מדי חודש. איך להחיל את המחיקה?",
-    "deleteScopeFuture": "החודש הזה והחודשים הבאים",
-    "deleteScopeFutureDesc": "שומר על ההיסטוריה ומפסיק את התקציב החל מהחודש הזה.",
-    "deleteScopeMonth": "החודש הזה בלבד",
-    "deleteScopeMonthDesc": "מאפס את התקציב בחודש הזה בלבד. הוא יתחדש כרגיל בחודש הבא.",
-    "deleteScopeAll": "כל החודשים",
-    "deleteScopeAllDesc": "מסיר את התקציב לחלוטין מכל החודשים הקודמים והעתידיים.",
-    "deleteSuccessFuture": "התקציב החוזר הופסק החל מהחודש הזה.",
-    "deleteSuccessMonth": "התקציב הוסר עבור החודש הזה בלבד.",
-    "deleteSuccessAll": "התקציב החוזר נמחק מכל החודשים."
+    "monthlyBudget": "תקציב חודשי"
   },
   "goals": {
     "title": "יעדים",

@@ -1817,18 +1817,7 @@
     "unbudgetedSubtitle": "有实际支出但未设定限额的分类。",
     "statusUnbudgeted": "无预算",
     "createBudgetAction": "创建预算",
-    "monthlyBudget": "月度预算",
-    "deleteRecurringTitle": "删除周期预算",
-    "deleteRecurringDesc": "此预算每月重复。请选择删除的生效范围。",
-    "deleteScopeFuture": "本月及之后月份",
-    "deleteScopeFutureDesc": "保留历史记录，并从本月起停止预算。",
-    "deleteScopeMonth": "仅本月",
-    "deleteScopeMonthDesc": "仅将本月预算设为零，下月照常继续。",
-    "deleteScopeAll": "所有月份",
-    "deleteScopeAllDesc": "从所有过去和未来月份中彻底删除此预算。",
-    "deleteSuccessFuture": "周期预算已从本月起停止。",
-    "deleteSuccessMonth": "仅删除了本月预算。",
-    "deleteSuccessAll": "已从所有月份删除周期预算。"
+    "monthlyBudget": "月度预算"
   },
   "goals": {
     "title": "目标",

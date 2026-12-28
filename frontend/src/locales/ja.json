@@ -1817,18 +1817,7 @@
     "unbudgetedSubtitle": "支出が記録されているが、予算制限が設定されていないカテゴリ。",
     "statusUnbudgeted": "予算未設定",
     "createBudgetAction": "予算を作成",
-    "monthlyBudget": "月次予算",
-    "deleteRecurringTitle": "定期予算の削除",
-    "deleteRecurringDesc": "この予算は毎月繰り返されます。どのように削除を適用しますか？",
-    "deleteScopeFuture": "今月以降の月",
-    "deleteScopeFutureDesc": "過去の履歴を保持し、今月から予算を停止します。",
-    "deleteScopeMonth": "今月のみ",
-    "deleteScopeMonthDesc": "今月のみ予算をゼロにします。来月は通常どおり再開します。",
-    "deleteScopeAll": "すべての月",
-    "deleteScopeAllDesc": "過去および将来のすべての月から予算を完全に削除します。",
-    "deleteSuccessFuture": "今月以降の定期予算を停止しました。",
-    "deleteSuccessMonth": "今月の予算のみを削除しました。",
-    "deleteSuccessAll": "すべての月から定期予算を削除しました。"
+    "monthlyBudget": "月次予算"
   },
   "goals": {
     "title": "目標",

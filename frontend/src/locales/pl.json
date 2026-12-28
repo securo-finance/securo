@@ -1870,18 +1870,7 @@
     "unbudgetedSubtitle": "Kategorie z zarejestrowanymi wydatkami bez ustalonego limitu.",
     "statusUnbudgeted": "poza budżetem",
     "createBudgetAction": "Utwórz budżet",
-    "monthlyBudget": "Budżet miesięczny",
-    "deleteRecurringTitle": "Usuń budżet cykliczny",
-    "deleteRecurringDesc": "Ten budżet powtarza się co miesiąc. Jak chcesz zastosować usunięcie?",
-    "deleteScopeFuture": "Ten i kolejne miesiące",
-    "deleteScopeFutureDesc": "Zachowuje historię i zatrzymuje budżet począwszy od tego miesiąca.",
-    "deleteScopeMonth": "Tylko ten miesiąc",
-    "deleteScopeMonthDesc": "Zeruje budżet tylko w tym miesiącu. Wznawia normalnie w kolejnym miesiącu.",
-    "deleteScopeAll": "Wszystkie miesiące",
-    "deleteScopeAllDesc": "Całkowicie usuwa budżet ze wszystkich przeszłych i przyszłych miesięcy.",
-    "deleteSuccessFuture": "Budżet cykliczny zatrzymany od tego miesiąca.",
-    "deleteSuccessMonth": "Budżet usunięty tylko na ten miesiąc.",
-    "deleteSuccessAll": "Budżet cykliczny usunięty ze wszystkich miesięcy."
+    "monthlyBudget": "Budżet miesięczny"
   },
   "goals": {
     "title": "Cele",

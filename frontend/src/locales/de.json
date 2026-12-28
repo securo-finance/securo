@@ -1818,18 +1818,7 @@
     "unbudgetedSubtitle": "Kategorien mit Ausgaben ohne definiertes Limit.",
     "statusUnbudgeted": "ohne Budget",
     "createBudgetAction": "Budget erstellen",
-    "monthlyBudget": "Monatsbudget",
-    "deleteRecurringTitle": "Wiederkehrendes Budget löschen",
-    "deleteRecurringDesc": "Dieses Budget wiederholt sich jeden Monat. Wie möchten Sie die Löschung anwenden?",
-    "deleteScopeFuture": "Diesen und folgende Monate",
-    "deleteScopeFutureDesc": "Behält den Verlauf bei und stoppt das Budget ab diesem Monat.",
-    "deleteScopeMonth": "Nur diesen Monat",
-    "deleteScopeMonthDesc": "Setzt das Budget nur in diesem Monat auf null. Wird nächsten Monat normal fortgesetzt.",
-    "deleteScopeAll": "Alle Monate",
-    "deleteScopeAllDesc": "Entfernt das Budget vollständig aus allen vergangenen und zukünftigen Monaten.",
-    "deleteSuccessFuture": "Wiederkehrendes Budget ab diesem Monat beendet.",
-    "deleteSuccessMonth": "Budget nur für diesen Monat entfernt.",
-    "deleteSuccessAll": "Wiederkehrendes Budget aus allen Monaten gelöscht."
+    "monthlyBudget": "Monatsbudget"
   },
   "goals": {
     "title": "Ziele",

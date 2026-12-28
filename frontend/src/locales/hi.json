@@ -1817,18 +1817,7 @@
     "unbudgetedSubtitle": "दर्ज किए गए खर्च वाली श्रेणियाँ जिनका कोई निर्धारित बजट नहीं है।",
     "statusUnbudgeted": "बिना बजट",
     "createBudgetAction": "बजट बनाएँ",
-    "monthlyBudget": "मासिक बजट",
-    "deleteRecurringTitle": "आवर्ती बजट हटाएँ",
-    "deleteRecurringDesc": "यह बजट हर महीने दोहराया जाता है। आप इसे कैसे हटाना चाहते हैं?",
-    "deleteScopeFuture": "यह और आगामी महीने",
-    "deleteScopeFutureDesc": "पिछला इतिहास रखता है और इस महीने से बजट रोक देता है।",
-    "deleteScopeMonth": "केवल यह महीना",
-    "deleteScopeMonthDesc": "केवल इस महीने के लिए बजट शून्य करता है। अगले महीने सामान्य रूप से जारी रहेगा।",
-    "deleteScopeAll": "सभी महीने",
-    "deleteScopeAllDesc": "पिछले और भविष्य के सभी महीनों से बजट को पूरी तरह हटा देता है।",
-    "deleteSuccessFuture": "इस महीने से आवर्ती बजट बंद कर दिया गया।",
-    "deleteSuccessMonth": "बजट केवल इस महीने के लिए हटाया गया।",
-    "deleteSuccessAll": "सभी महीनों से आवर्ती बजट हटा दिया गया।"
+    "monthlyBudget": "मासिक बजट"
   },
   "goals": {
     "title": "लक्ष्य",

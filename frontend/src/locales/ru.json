@@ -1844,18 +1844,7 @@
     "unbudgetedSubtitle": "Категории с расходами, для которых не установлен лимит.",
     "statusUnbudgeted": "вне бюджета",
     "createBudgetAction": "Создать бюджет",
-    "monthlyBudget": "Бюджет на месяц",
-    "deleteRecurringTitle": "Удалить регулярный бюджет",
-    "deleteRecurringDesc": "Этот бюджет повторяется каждый месяц. Как применить удаление?",
-    "deleteScopeFuture": "Этот и последующие месяцы",
-    "deleteScopeFutureDesc": "Сохраняет историю и останавливает бюджет начиная с этого месяца.",
-    "deleteScopeMonth": "Только этот месяц",
-    "deleteScopeMonthDesc": "Обнуляет бюджет только в этом месяце. Возобновляется в следующем.",
-    "deleteScopeAll": "Все месяцы",
-    "deleteScopeAllDesc": "Полностью удаляет бюджет из всех прошлых и будущих месяцев.",
-    "deleteSuccessFuture": "Регулярный бюджет остановлен с этого месяца.",
-    "deleteSuccessMonth": "Бюджет удален только для этого месяца.",
-    "deleteSuccessAll": "Регулярный бюджет удален из всех месяцев."
+    "monthlyBudget": "Бюджет на месяц"
   },
   "goals": {
     "title": "Цели",

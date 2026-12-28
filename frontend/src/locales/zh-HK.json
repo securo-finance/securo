@@ -1817,18 +1817,7 @@
     "unbudgetedSubtitle": "有實際支出但未設定上限的分類。",
     "statusUnbudgeted": "無預算",
     "createBudgetAction": "建立預算",
-    "monthlyBudget": "每月預算",
-    "deleteRecurringTitle": "刪除定期預算",
-    "deleteRecurringDesc": "此預算每月重複。請選擇刪除的生效範圍。",
-    "deleteScopeFuture": "本月及之後月份",
-    "deleteScopeFutureDesc": "保留歷史記錄，並由本月起停止預算。",
-    "deleteScopeMonth": "僅限本月",
-    "deleteScopeMonthDesc": "只將本月預算設為零，下月照常繼續。",
-    "deleteScopeAll": "所有月份",
-    "deleteScopeAllDesc": "從所有過去及未來月份中徹底刪除此預算。",
-    "deleteSuccessFuture": "定期預算已由本月起停止。",
-    "deleteSuccessMonth": "只移除了本月預算。",
-    "deleteSuccessAll": "已從所有月份刪除定期預算。"
+    "monthlyBudget": "每月預算"
   },
   "goals": {
     "title": "目標",

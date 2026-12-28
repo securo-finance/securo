@@ -1825,18 +1825,7 @@
     "unbudgetedSubtitle": "Categorie con spese registrate ma senza limite definito.",
     "statusUnbudgeted": "senza budget",
     "createBudgetAction": "Crea Budget",
-    "monthlyBudget": "Budget del Mese",
-    "deleteRecurringTitle": "Elimina budget ricorrente",
-    "deleteRecurringDesc": "Questo budget si ripete ogni mese. Come desideri applicare l'eliminazione?",
-    "deleteScopeFuture": "Questo e i mesi successivi",
-    "deleteScopeFutureDesc": "Mantiene la cronologia passata e interrompe il budget a partire da questo mese.",
-    "deleteScopeMonth": "Solo questo mese",
-    "deleteScopeMonthDesc": "Azzera il budget solo in questo mese. Riprende normalmente il mese prossimo.",
-    "deleteScopeAll": "Tutti i mesi",
-    "deleteScopeAllDesc": "Rimuove completamente il budget da tutti i mesi passati e futuri.",
-    "deleteSuccessFuture": "Budget ricorrente interrotto a partire da questo mese.",
-    "deleteSuccessMonth": "Budget rimosso solo per questo mese.",
-    "deleteSuccessAll": "Budget ricorrente eliminato da tutti i mesi."
+    "monthlyBudget": "Budget del Mese"
   },
   "goals": {
     "title": "Obiettivi",

@@ -1883,18 +1883,7 @@
     "unbudgetedSubtitle": "Kategórie so zaznamenanými výdavkami, ale bez stanoveného limitu.",
     "statusUnbudgeted": "bez rozpočtu",
     "createBudgetAction": "Vytvoriť rozpočet",
-    "monthlyBudget": "Mesačný rozpočet",
-    "deleteRecurringTitle": "Vymazať opakovaný rozpočet",
-    "deleteRecurringDesc": "Tento rozpočet sa opakuje každý mesiac. Ako si prajete vymazať rozpočet?",
-    "deleteScopeFuture": "Tento a nasledujúce mesiace",
-    "deleteScopeFutureDesc": "Ponechá predchádzajúcu históriu a zastaví rozpočet od tohto mesiaca.",
-    "deleteScopeMonth": "Iba tento mesiac",
-    "deleteScopeMonthDesc": "Vynuluje rozpočet iba v tomto mesiaci. V nasledujúcom mesiaci pokračuje normálne.",
-    "deleteScopeAll": "Všetky mesiace",
-    "deleteScopeAllDesc": "Úplne odstráni rozpočet zo všetkých minulých aj budúcich mesiacov.",
-    "deleteSuccessFuture": "Opakovaný rozpočet bol zastavený od tohto mesiaca.",
-    "deleteSuccessMonth": "Rozpočet bol odstránený iba pre tento mesiac.",
-    "deleteSuccessAll": "Opakovaný rozpočet bol vymazaný zo všetkých mesiacov."
+    "monthlyBudget": "Mesačný rozpočet"
   },
   "goals": {
     "title": "Ciele",

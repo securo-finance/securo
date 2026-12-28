@@ -1819,18 +1819,7 @@
     "unbudgetedSubtitle": "Categorieën met geregistreerde uitgaven maar zonder vastgestelde limiet.",
     "statusUnbudgeted": "zonder budget",
     "createBudgetAction": "Budget instellen",
-    "monthlyBudget": "Maandelijks budget",
-    "deleteRecurringTitle": "Terugkerend budget verwijderen",
-    "deleteRecurringDesc": "Dit budget wordt elke maand herhaald. Hoe wil je de verwijdering toepassen?",
-    "deleteScopeFuture": "Deze en volgende maanden",
-    "deleteScopeFutureDesc": "Behoudt de geschiedenis en stopt het budget vanaf deze maand.",
-    "deleteScopeMonth": "Alleen deze maand",
-    "deleteScopeMonthDesc": "Zet het budget alleen voor deze maand op nul. Gaat volgende maand weer normaal verder.",
-    "deleteScopeAll": "Alle maanden",
-    "deleteScopeAllDesc": "Verwijdert het budget volledig uit alle voorgaande en toekomstige maanden.",
-    "deleteSuccessFuture": "Terugkerend budget stopgezet vanaf deze maand.",
-    "deleteSuccessMonth": "Budget alleen voor deze maand verwijderd.",
-    "deleteSuccessAll": "Terugkerend budget verwijderd uit alle maanden."
+    "monthlyBudget": "Maandelijks budget"
   },
   "goals": {
     "title": "Doelen",

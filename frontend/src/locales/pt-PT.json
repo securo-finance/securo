@@ -1824,18 +1824,7 @@
     "unbudgetedSubtitle": "Categorias com gastos registados, mas sem limite definido.",
     "statusUnbudgeted": "sem orçamento",
     "createBudgetAction": "Criar Orçamento",
-    "monthlyBudget": "Orçamento do Mês",
-    "deleteRecurringTitle": "Eliminar Orçamento Recorrente",
-    "deleteRecurringDesc": "Este orçamento repete-se todos os meses. Como gostaria de aplicar a eliminação?",
-    "deleteScopeFuture": "Deste mês em diante",
-    "deleteScopeFutureDesc": "Preserva o histórico dos meses anteriores e encerra o orçamento a partir deste mês.",
-    "deleteScopeMonth": "Apenas este mês",
-    "deleteScopeMonthDesc": "Define o orçamento como zero apenas neste mês. Retoma normalmente no mês seguinte.",
-    "deleteScopeAll": "Todos os meses",
-    "deleteScopeAllDesc": "Remove o orçamento por completo de todo o histórico passado e futuro.",
-    "deleteSuccessFuture": "Orçamento recorrente encerrado a partir deste mês.",
-    "deleteSuccessMonth": "Orçamento removido apenas para este mês.",
-    "deleteSuccessAll": "Orçamento recorrente eliminado de todos os meses."
+    "monthlyBudget": "Orçamento do Mês"
   },
   "goals": {
     "title": "Objetivos",
