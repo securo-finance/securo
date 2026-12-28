@@ -304,10 +304,14 @@ async def record_jump(
         return
     observed = before / after
 
+    # Only this ticker's: a holding linked to another one since keeps the old
+    # one's suggestions, which say nothing about this price.
     existing = list(
         (
             await session.execute(
-                select(AssetSplitSuggestion).where(AssetSplitSuggestion.asset_id == asset.id)
+                select(AssetSplitSuggestion).where(
+                    AssetSplitSuggestion.asset_id == asset.id, AssetSplitSuggestion.ticker == asset.ticker
+                )
             )
         ).scalars()
     )
@@ -399,12 +403,17 @@ async def rescale_old_prices(
     if seen_at.tzinfo is None:
         seen_at = seen_at.replace(tzinfo=timezone.utc)
     first, last = max(split_on, suggestion.date), seen_at.astimezone(app_timezone()).date()
+    same_ticker = suggestion.ticker == asset.ticker
+    if not same_ticker:
+        # The holding changed ticker since: only the days before the jump was
+        # seen are surely at the old one's prices.
+        last -= timedelta(days=1)
 
     def at_the_old_price(price: Decimal) -> bool:
         return _apart(price, before) < _apart(price, after)
 
     price_on = quoted_on(asset)
-    if asset.last_price and price_on is not None and first <= price_on <= last:
+    if same_ticker and asset.last_price and price_on is not None and first <= price_on <= last:
         current = Decimal(str(asset.last_price))
         if at_the_old_price(current):
             # `last_price_at` stays: the refresh still waits for a close from
@@ -429,7 +438,9 @@ async def settle_recorded(session: AsyncSession, asset: Asset, ledger: Sequence[
     """Mark suggestions the ledger now has a split for as accepted.
 
     A split recorded by hand, edited or imported answers the suggestion the
-    same as its Confirm button, one dismissed before included.
+    same as its Confirm button, one dismissed before included. One seen on a
+    ticker the holding no longer has is answered too, since the ledger has
+    that split whatever the ticker.
     """
     splits = [
         (tx.date, _ratio(tx.old_units, tx.new_units))

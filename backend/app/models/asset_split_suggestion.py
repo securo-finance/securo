@@ -38,7 +38,7 @@ class AssetSplitSuggestion(Base):
     __tablename__ = "asset_split_suggestions"
     __table_args__ = (
         # Also serves every lookup by holding.
-        UniqueConstraint("asset_id", "date", name="uq_asset_split_suggestions_asset_date"),
+        UniqueConstraint("asset_id", "ticker", "date", name="uq_asset_split_suggestions_asset_ticker_date"),
         CheckConstraint(f"status IN ({_in(SPLIT_STATUSES)})", name="ck_asset_split_suggestions_status"),
         CheckConstraint(f"source IN ({_in(SPLIT_SOURCES)})", name="ck_asset_split_suggestions_source"),
         CheckConstraint(

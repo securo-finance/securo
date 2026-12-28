@@ -925,6 +925,82 @@ async def test_a_holding_linked_to_another_ticker_loses_its_suggestion_from_the_
     assert response.status_code == 404
 
 
+async def test_a_suggestion_of_the_ticker_it_had_does_not_correct_the_new_ones_prices(
+    client: AsyncClient, session, auth_headers, test_user, test_workspace
+):
+    """Suggested on LYP5, 497.92 -> 5.00. The holding then becomes NEW, quoted
+    at 400 after its own 2-for-1 of the same day."""
+    asset, suggestion = await _suggested(session, test_user, test_workspace)
+    asset.ticker = "NEW"
+    asset.last_price = D("400")
+    [stored] = (await session.execute(select(AssetValue).where(AssetValue.asset_id == asset.id))).scalars()
+    stored.price = D("400")
+    await session.commit()
+
+    response = await client.post(
+        f"/api/assets/{asset.id}/transactions",
+        headers=auth_headers,
+        json={"kind": "split", "date": today().isoformat(), "old_units": 1, "new_units": 2},
+    )
+
+    assert response.status_code == 201, response.text
+    await session.refresh(asset)
+    await session.refresh(stored)
+    # 400 is nearer 497.92 than 5, but it was never LYP5's price: not 200.
+    assert asset.last_price == D("400")
+    assert stored.price == D("400")
+    # The ledger has a split of those days, so going back to LYP5 must not
+    # offer it a second time.
+    await session.refresh(suggestion)
+    assert suggestion.status == "accepted"
+
+
+async def test_a_day_stored_under_the_ticker_it_had_is_still_corrected(
+    client: AsyncClient, session, auth_headers, test_user, test_workspace
+):
+    """Yesterday's split, seen today, with yesterday stored before the open.
+    The ticker is renamed before the split is recorded by hand."""
+    asset = await _holding(session, test_user, test_workspace)
+    await _store(session, asset, (-1, "497.92", "811.6096"))
+    history = {"LYP5.DE": _closes("EUR", [(-2, "497.92"), (-1, "5.00")])}
+    await _refresh(session, DatedProvider({"LYP5.DE": LatestClose(D("5.00"), _day(-1))}, history=history))
+    asset.ticker = "RENAMED.DE"
+    await session.commit()
+
+    response = await client.post(
+        f"/api/assets/{asset.id}/transactions",
+        headers=auth_headers,
+        json={"kind": "split", "date": _day(-1).isoformat(), "old_units": 1, "new_units": 100},
+    )
+
+    assert response.status_code == 201, response.text
+    trend = await _trend(session, asset, test_workspace)
+    # 163 x 4.9792 and 163 x 5.00, not 163 x 497.92 = 81160.96.
+    assert trend[_day(-1)] == 811.61
+    assert trend[today()] == 815.00
+
+
+async def test_a_suggestion_of_the_ticker_it_had_does_not_hold_back_the_new_ones(
+    client: AsyncClient, session, auth_headers, test_user, test_workspace
+):
+    asset, old = await _suggested(session, test_user, test_workspace)
+    asset.ticker = "NVDA"
+    asset.last_price = D("1200")
+    asset.last_price_at = datetime.combine(_day(-1), time(12), tzinfo=app_timezone())
+    await session.commit()
+
+    # 1200 / 120 = 10, on the day LYP5's suggestion has.
+    await _refresh(session, SplitProvider({"NVDA": _quote("NVDA", 120.0, "EUR")}))
+
+    by_ticker = {s.ticker: s for s in await _suggestions(session, asset)}
+    assert set(by_ticker) == {"LYP5.DE", "NVDA"}
+    new = by_ticker["NVDA"]
+    assert new.date == by_ticker["LYP5.DE"].date == today()
+    assert (new.old_units, new.new_units, new.status) == (1, 10, "pending")
+    listed = (await client.get("/api/assets/split-suggestions", headers=auth_headers)).json()
+    assert [s["id"] for s in listed] == [str(new.id)]
+
+
 async def test_recording_the_split_by_hand_answers_the_suggestion(
     client: AsyncClient, session, auth_headers, test_user, test_workspace
 ):
