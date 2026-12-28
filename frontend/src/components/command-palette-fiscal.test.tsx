@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { screen } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { useLocation } from 'react-router-dom'
 
@@ -45,7 +45,8 @@ it('finds a fiscal document, says how it stands and opens its invoice', async ()
   expect(refused).toHaveTextContent(t('fiscalDocuments.list.status.refused'))
   expect(refused).toHaveTextContent(t('fiscalDocuments.document.testBadge'))
   await user.click(issued)
-  expect(screen.getByTestId('where')).toHaveTextContent('/invoices/inv-1')
+  // The palette closes first and leaves for the page on the next tick.
+  await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('/invoices/inv-1'))
 })
 
 it('shows the day of a result as it is, west of Greenwich too', async () => {
