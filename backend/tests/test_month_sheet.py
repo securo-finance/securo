@@ -2192,6 +2192,92 @@ async def test_a_payment_in_an_ignored_category_of_the_card_still_pays_its_bill(
     assert await _forecasts(sheet, monkeypatch, NOVEMBER, DECEMBER, JANUARY) == [Decimal("430.00")] * 3
 
 
+async def _late_bill(add, card, *listed):
+    """November 3's 70, with the payments the bank lists on it."""
+    await add(CreditCardBill, account_id=card.id, external_id="nov", due_date=date(2026, 11, 3),
+              total_amount=Decimal("70.00"), currency="BRL", payments=[
+                  {"external_id": day, "amount": "70.00", "date": day, "currency": "BRL"} for day in listed])
+
+
+@pytest.mark.parametrize("ignored", ["row", "category"])
+@pytest.mark.parametrize("listed", ["2026-11-20", "2026-11-22"])
+async def test_an_ignored_payment_the_bank_lists_is_not_ahead_of_the_next_bill(
+    add, checking, tx, sheet, monkeypatch, ignored, listed
+):
+    """The bank's bill says the 70 were paid: January's 50 are still to pay."""
+    card = await _cycle_card(add)
+    hidden = await add(Category, name="Hidden", icon="circle", color="#000000", is_ignored=True)
+    await _late_bill(add, card, listed)
+    await tx(card, date(2026, 11, 14), "50.00", effective_date=date(2027, 1, 3))
+    pair = {"transfer_pair_id": uuid.uuid4()}
+    await tx(card, date(2026, 11, 20), "70.00", "credit", description="Payment", card_credit_kind="payment",
+             **({"is_ignored": True} if ignored == "row" else {"category_id": hidden.id}), **pair)
+    await tx(checking, date(2026, 12, 1), "70.00", description="Card payment", **pair)
+
+    assert await _forecasts(sheet, monkeypatch, NOVEMBER, DECEMBER, JANUARY) == [
+        Decimal("500.00"), Decimal("430.00"), Decimal("380.00"),
+    ]
+
+
+async def test_a_pending_payment_the_bank_lists_is_not_ahead_of_the_next_bill(add, tx, sheet, monkeypatch):
+    bank = await add(Account, name="Bank", type="checking", balance=Decimal("430.00"), currency="BRL",
+                     connection_id=await _connection(add))
+    card = await _cycle_card(add, synced=True)
+    await _late_bill(add, card, "2026-11-25")
+    await tx(card, date(2026, 11, 14), "50.00", effective_date=date(2027, 1, 3))
+    pair = {"transfer_pair_id": uuid.uuid4(), "status": "pending", "source": "sync"}
+    await tx(bank, date(2026, 11, 25), "70.00", **pair)
+    await tx(card, date(2026, 11, 25), "70.00", "credit", card_credit_kind="payment", **pair)
+
+    assert await _forecasts(sheet, monkeypatch, NOVEMBER, DECEMBER, JANUARY) == [
+        Decimal("430.00"), Decimal("430.00"), Decimal("380.00"),
+    ]
+
+
+async def test_a_listed_payment_stands_for_one_payment_only(add, checking, tx, sheet, monkeypatch):
+    """The one the bank lists is already on the card. The other 70, of the same
+    week, is ahead of January's bill."""
+    card = await _cycle_card(add)
+    await _late_bill(add, card, "2026-11-24")
+    await tx(card, date(2026, 11, 14), "70.00", effective_date=date(2027, 1, 3))
+    await _pay_card(tx, checking, card, date(2026, 11, 24), "70.00")
+    await _pay_card(tx, checking, card, date(2026, 11, 28), "70.00")
+
+    assert await _forecasts(sheet, monkeypatch, NOVEMBER, DECEMBER, JANUARY) == [Decimal("360.00")] * 3
+
+
+@pytest.mark.parametrize("dollars_due", [None, date(2027, 1, 3), date(2027, 2, 3)])
+@pytest.mark.parametrize("pending", [False, True])
+async def test_dollars_paid_ahead_do_not_pay_a_bill_in_reais(
+    add, session, tx, sheet, monkeypatch, dollars_due, pending
+):
+    """A card with bills in both: 20 dollars, 100 here, are for a dollar bill,
+    whenever it falls due. January's 70 reais are still to pay."""
+    session.add(FxRate(base_currency="USD", quote_currency="BRL", date=TODAY, rate=Decimal("5"), source="test"))
+    await session.commit()
+    connection_id = await _connection(add) if pending else None
+    bank = await add(Account, name="Bank", type="checking", currency="BRL", connection_id=connection_id,
+                     balance=Decimal("400.00") if pending else Decimal("0"))
+    if not pending:
+        await tx(bank, date(2026, 9, 1), "500.00", "credit", source="opening_balance")
+    card = await _cycle_card(add, synced=pending)
+    for code, due, total in (
+        ("USD", date(2026, 9, 3), "0.00"), ("BRL", date(2027, 1, 3), "70.00"), ("USD", dollars_due, "20.00"),
+    ):
+        if due:
+            await add(CreditCardBill, account_id=card.id, external_id=f"{code}-{due}", due_date=due,
+                      total_amount=Decimal(total), currency=code)
+    on = date(2026, 11, 25) if pending else date(2026, 12, 20)
+    pair = {"transfer_pair_id": uuid.uuid4(), **({"status": "pending", "source": "sync"} if pending else {})}
+    await tx(bank, on, "100.00", description="Card payment", **pair)
+    await tx(card, on, "20.00", "credit", currency="USD", amount_account=Decimal("100.00"),
+             card_credit_kind="payment", **pair)
+
+    assert await _forecasts(sheet, monkeypatch, NOVEMBER, DECEMBER, JANUARY, date(2027, 2, 1)) == [
+        Decimal("400.00") if pending else Decimal("500.00"), Decimal("400.00"), Decimal("330.00"), Decimal("330.00"),
+    ]
+
+
 async def test_a_pending_payment_the_balance_let_go_covers_a_later_bill(add, tx, sheet, monkeypatch):
     bank = await add(Account, name="Bank", type="checking", balance=Decimal("430.00"), currency="BRL",
                      connection_id=await _connection(add))

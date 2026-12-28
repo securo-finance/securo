@@ -390,7 +390,7 @@ async def _payment_credits(
     return payments
 
 
-async def _bill_currencies(
+async def get_bill_currencies(
     session: AsyncSession, account_ids: Iterable[uuid.UUID]
 ) -> dict[uuid.UUID, set[str]]:
     """The currencies each card has ever had a bill in; cards without bills are left out."""
@@ -416,7 +416,7 @@ async def get_bill_settlements(
     since = min(bill.due_date for bill in bills) - timedelta(days=RECENT_BILL_DAYS)
     today = app_today()
     credits = await _payment_credits(session, {account.id: account}, since, date.max)
-    currencies = await _bill_currencies(session, [account.id])
+    currencies = await get_bill_currencies(session, [account.id])
     # The bill before the oldest one may be where the bank lists its payment.
     sources = await session.scalars(
         select(CreditCardBill).where(
@@ -428,6 +428,58 @@ async def get_bill_settlements(
         currencies=currencies[account.id], paid_by=paid_by,
     )
     return {bill.id: settlements[bill.id] for bill in bills if bill.id in settlements}
+
+
+async def get_listed_credits(session: AsyncSession, accounts: Iterable[Account]) -> set[uuid.UUID]:
+    """The paired credits on ``accounts`` that settle no bill by themselves,
+    ignored or not made yet, but that the bank lists on one: the listed payment
+    has settled it. One that a confirmed credit already is stands for no other."""
+    by_id = {account.id: account for account in accounts}
+    bills: dict[uuid.UUID, list[CreditCardBill]] = defaultdict(list)
+    for bill in await session.scalars(select(CreditCardBill).where(CreditCardBill.account_id.in_(by_id))):
+        bills[bill.account_id].append(bill)
+    today, found = app_today(), set()
+    for account_id, own_bills in bills.items():
+        account = by_id[account_id]
+        currencies = {bill.currency.upper() for bill in own_bills}
+        listed = {code: rows for code, rows in _listed_payments(own_bills).items() if code in currencies}
+        if not listed:
+            continue
+        since = min(p.date for rows in listed.values() for p in rows) - timedelta(days=_SAME_PAYMENT_DAYS)
+        confirmed: dict[str, list[Payment]] = defaultdict(list)
+        counted: set[uuid.UUID] = set()
+        for credit in (await _payment_credits(session, {account_id: account}, since, date.max))[account_id]:
+            if credit.pending or not _made_by(credit, today):
+                continue
+            counted.add(credit.transaction_id)
+            own = credit.currency in currencies
+            confirmed[credit.currency if own else account.currency.upper()].append(
+                Payment(credit.amount if own else credit.account_amount, credit.date)
+            )
+        # By identity: two equal payments are two.
+        waiting: dict[str, list[Payment]] = defaultdict(list)
+        ids: dict[int, uuid.UUID] = {}
+        for tx in await session.scalars(
+            select(Transaction).where(
+                Transaction.account_id == account_id,
+                Transaction.type == "credit",
+                Transaction.transfer_pair_id.is_not(None),
+                Transaction.date >= since,
+                Transaction.id.not_in(counted),
+            )
+        ):
+            own = tx.currency.upper() in currencies
+            payment = Payment(
+                abs(Decimal(str(tx.amount))) if own else tx_amount_in_account_currency(tx, account.currency), tx.date
+            )
+            waiting[tx.currency.upper() if own else account.currency.upper()].append(payment)
+            ids[id(payment)] = tx.id
+        for code, payments in listed.items():
+            _, taken = _merge_with_twins(payments, confirmed[code])
+            used = {id(payment) for payment, _ in taken}
+            _, twins = _merge_with_twins([p for p in payments if id(p) not in used], waiting[code])
+            found |= {ids[id(credit)] for _, credit in twins}
+    return found
 
 
 @dataclass(frozen=True)
@@ -823,7 +875,7 @@ async def get_current_settlements(
     today = app_today()
     since = today - timedelta(days=RECENT_BILL_DAYS)
     bills: dict[uuid.UUID, list[CreditCardBill]] = defaultdict(list)
-    currencies = await _bill_currencies(session, cards)
+    currencies = await get_bill_currencies(session, cards)
     if currencies:
         for bill in await session.scalars(
             select(CreditCardBill).where(
@@ -909,7 +961,7 @@ async def get_shared_line_bills(
         recent[bill.account_id].append(bill)
         if bill.due_date >= today:
             open_bills.setdefault(bill.account_id, bill)
-    currencies = await _bill_currencies(session, cards)
+    currencies = await get_bill_currencies(session, cards)
     closes = {
         account_id: _closed_on(bill, cards[account_id].statement_close_day)
         for account_id, bill in open_bills.items()
