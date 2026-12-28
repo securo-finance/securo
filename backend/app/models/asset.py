@@ -13,6 +13,7 @@ if TYPE_CHECKING:
     from app.models.asset_class import AssetClass
     from app.models.asset_group import AssetGroup
     from app.models.asset_income import AssetIncome
+    from app.models.asset_split_suggestion import AssetSplitSuggestion
     from app.models.asset_transaction import AssetTransaction
     from app.models.asset_value import AssetValue
 
@@ -160,6 +161,7 @@ class Asset(Base):
         back_populates="asset", cascade="all, delete-orphan"
     )
     incomes: Mapped[list["AssetIncome"]] = relationship(cascade="all, delete-orphan")
+    split_suggestions: Mapped[list["AssetSplitSuggestion"]] = relationship(cascade="all, delete-orphan")
     group: Mapped[Optional["AssetGroup"]] = relationship(back_populates="assets")
     asset_class: Mapped[Optional["AssetClass"]] = relationship(back_populates="assets")
 

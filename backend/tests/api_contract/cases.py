@@ -46,6 +46,8 @@ PARAM_WORLD_KEYS_BY_PREFIX = {
     "/api/category-groups/": {"group_id": "category_group_id"},
     # A payout is linked from a credit; the world's first transaction is a debit.
     "/api/assets/income-links/": {"transaction_id": "savings_transaction_id"},
+    # Seeded straight into the database: no price refresh runs in the sweep.
+    "/api/assets/split-suggestions/": {"suggestion_id": "split_suggestion_id"},
 }
 
 # Path parameters that are not ids.

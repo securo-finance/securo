@@ -408,7 +408,7 @@ async def test_current_workspace_restore_replaces_an_assigned_class(
 async def test_a_release_without_asset_classes_refuses_their_backup(
     session: AsyncSession, test_user: User, test_workspace, monkeypatch
 ):
-    """Format 1.3 does not know `asset_classes`: a 1.3 release restoring this
+    """Format 1.4 does not know `asset_classes`: a 1.4 release restoring this
     backup would drop the classes and every assignment and report success."""
     await asset_class_service.create_class(
         session,
@@ -419,7 +419,7 @@ async def test_a_release_without_asset_classes_refuses_their_backup(
     data = await backup_service.build_backup_zip(
         session, test_workspace, content=backup_service.BackupContent.data
     )
-    monkeypatch.setattr(backup_service, "FORMAT_VERSION", "1.3")
+    monkeypatch.setattr(backup_service, "FORMAT_VERSION", "1.4")
 
     with pytest.raises(HTTPException) as refused:
         await backup_service.restore_backup_bytes(

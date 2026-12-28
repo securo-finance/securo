@@ -34,6 +34,7 @@ from app.api.assets import router as assets_router
 from app.api.asset_groups import router as asset_groups_router
 from app.api.asset_classes import router as asset_classes_router
 from app.api.asset_incomes import router as asset_incomes_router
+from app.api.asset_split_suggestions import router as asset_split_suggestions_router
 from app.api.price_history import router as price_history_router
 from app.api.collections import router as collections_router
 from app.api.reports import router as reports_router
@@ -405,6 +406,8 @@ app.include_router(budgets_router)
 
 app.include_router(goals_router)
 app.include_router(groups_router)
+# Before assets_router: its GET /{asset_id} would take /split-suggestions.
+app.include_router(asset_split_suggestions_router)
 app.include_router(assets_router)
 app.include_router(asset_groups_router)
 app.include_router(asset_classes_router)
