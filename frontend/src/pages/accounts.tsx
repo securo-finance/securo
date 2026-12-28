@@ -1512,7 +1512,12 @@ export function AccountDialog({
       create_past_payments_account: createPastPaymentsAccount,
     }
   })()
-  const { data: pastPaymentsPreview } = useQuery({
+  const {
+    data: pastPaymentsPreview,
+    isError: pastPaymentsPreviewError,
+    isFetching: pastPaymentsPreviewFetching,
+    refetch: refetchPastPaymentsPreview,
+  } = useQuery({
     queryKey: ['loan-past-payments-preview', pastPaymentsPreviewInput],
     queryFn: () => accounts.previewLoanPastPayments(pastPaymentsPreviewInput!),
     enabled: pastPaymentsPreviewInput !== null,
@@ -1821,7 +1826,25 @@ export function AccountDialog({
                           />
                         </div>
                       )}
-                      {pastPaymentsPreview && (() => {
+                      {pastPaymentsPreviewError ? (
+                        <div
+                          role="alert"
+                          data-testid="past-payments-preview-error"
+                          className="flex items-center justify-between gap-2 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+                        >
+                          <span>{t('accounts.loanPastPaymentsPreviewFailed')}</span>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="h-7 shrink-0 px-2 text-xs"
+                            disabled={pastPaymentsPreviewFetching}
+                            onClick={() => void refetchPastPaymentsPreview()}
+                          >
+                            {t('common.retry')}
+                          </Button>
+                        </div>
+                      ) : pastPaymentsPreview && (() => {
                         const matchedCount = pastPaymentsPreview.matched_count
                         const hasMatches = matchedCount > 0
                         const skipMatched = hasMatches && skipExistingPastPayments

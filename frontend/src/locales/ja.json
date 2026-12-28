@@ -1435,6 +1435,7 @@
     "loanPastPaymentsIncludeExisting": "それでも含める（この口座に重複した支払いを作成します）",
     "loanPastPaymentsPreviewAfterSkip": "支払い口座に {{expenseCount}} 件の新規支払い（{{expenseTotal}}）を作成し、既存の {{skippedCount}} 件をローンに紐づけます。",
     "loanPastPaymentsPreviewAllSkipped": "一致する {{skippedCount}} 件はすべてこの口座にすでに存在します。重複を作成せず、既存の支払いをローンに紐づけます。",
+    "loanPastPaymentsPreviewFailed": "支払いプレビューを読み込めませんでした。",
     "loanPastPaymentsIncludeWarning": "この口座にすでに存在する {{count}} 件の支払いを含んでいます。",
     "creditLimit": "利用枠",
     "statementCloseDay": "締め日",

@@ -1458,6 +1458,7 @@
     "loanPastPaymentsIncludeExisting": "Усе одно включити (створить дублікати платежів на цьому рахунку)",
     "loanPastPaymentsPreviewAfterSkip": "Буде створено {{expenseCount}} нових платежів ({{expenseTotal}}) на рахунку оплати, а {{skippedCount}} наявних платежів буде пов'язано з кредитом.",
     "loanPastPaymentsPreviewAllSkipped": "Усі {{skippedCount}} відповідних платежів уже є на цьому рахунку — їх буде пов'язано з кредитом без створення дублікатів.",
+    "loanPastPaymentsPreviewFailed": "Не вдалося завантажити попередній перегляд платежів.",
     "loanPastPaymentsIncludeWarning": "Включає {{count}} платежів, які вже є на цьому рахунку.",
     "creditLimit": "Кредитний ліміт",
     "statementCloseDay": "Дата закриття виписки",

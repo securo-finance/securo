@@ -1440,6 +1440,7 @@
     "loanPastPaymentsIncludeExisting": "Incluir mesmo assim (cria pagamentos duplicados nesta conta)",
     "loanPastPaymentsPreviewAfterSkip": "Criará {{expenseCount}} novos pagamentos ({{expenseTotal}}) na conta pagadora e associará {{skippedCount}} pagamentos existentes ao empréstimo.",
     "loanPastPaymentsPreviewAllSkipped": "Todos os {{skippedCount}} pagamentos correspondentes já existem nesta conta — serão associados ao empréstimo sem criar duplicados.",
+    "loanPastPaymentsPreviewFailed": "Não foi possível carregar a pré-visualização dos pagamentos.",
     "loanPastPaymentsIncludeWarning": "Inclui {{count}} pagamentos que já existem nesta conta.",
     "creditLimit": "Limite do cartão",
     "statementCloseDay": "Dia de fecho",

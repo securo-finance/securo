@@ -658,3 +658,44 @@ it('shows real matched amount while keeping remaining new expense total schedule
   expect(preview).toHaveTextContent('$1,434.71')
   expect(preview).not.toHaveTextContent('$1,369.42')
 })
+
+it('shows an error message with a retry button when the payment preview fails', async () => {
+  const { accounts: accountsApi } = await import('@/lib/api')
+  vi.mocked(accountsApi.previewLoanPastPayments)
+    .mockRejectedValueOnce(new Error('Network error'))
+    .mockResolvedValueOnce({
+      total_count: 12,
+      expense_count: 0,
+      expense_total: 0,
+      principal_only_count: 12,
+      principal_only_total: 1200,
+      matched_count: 0,
+      matched_total: 0,
+      unmatched_expense_total: 0,
+      matched_payments: [],
+      stop_reason: null,
+    })
+
+  const onSave = vi.fn()
+  renderWithProviders(<AccountDialog open onClose={vi.fn()} account={null} onSave={onSave} loading={false} />)
+
+  fireEvent.change(screen.getByLabelText(t('accounts.accountName')), { target: { value: 'Home mortgage' } })
+  fireEvent.change(screen.getByLabelText(t('accounts.accountType')), { target: { value: 'loan' } })
+  fireEvent.change(screen.getByLabelText(t('accounts.balanceLoan')), { target: { value: '1200' } })
+  fireEvent.change(screen.getByLabelText(t('accounts.balanceDate')), { target: { value: '2020-01-01' } })
+  fireEvent.change(within(termsSection()).getByLabelText(t('accounts.loanOriginalAmount')), { target: { value: '1200' } })
+  fireEvent.change(within(termsSection()).getByLabelText(t('accounts.loanInterestRate')), { target: { value: '0' } })
+  fireEvent.change(within(termsSection()).getByLabelText(t('accounts.loanTermMonths')), { target: { value: '12' } })
+  fireEvent.change(within(termsSection()).getByLabelText(t('accounts.loanFirstPayment')), { target: { value: '2020-02-01' } })
+
+  fireEvent.click(screen.getByRole('switch', { name: t('accounts.loanGeneratePastPayments') }))
+
+  const errorBanner = await screen.findByTestId('past-payments-preview-error')
+  expect(errorBanner).toHaveTextContent(t('accounts.loanPastPaymentsPreviewFailed'))
+  const retryButton = within(errorBanner).getByRole('button', { name: t('common.retry') })
+  fireEvent.click(retryButton)
+
+  expect(onSave).not.toHaveBeenCalled()
+  await screen.findByText(/Will create 12 principal repayments/)
+  expect(screen.queryByTestId('past-payments-preview-error')).not.toBeInTheDocument()
+})

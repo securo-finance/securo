@@ -1441,6 +1441,7 @@
     "loanPastPaymentsIncludeExisting": "Les inclure quand même (crée des paiements en double sur ce compte)",
     "loanPastPaymentsPreviewAfterSkip": "{{expenseCount}} nouveaux paiements ({{expenseTotal}}) seront créés sur le compte payeur et {{skippedCount}} paiements existants seront liés au prêt.",
     "loanPastPaymentsPreviewAllSkipped": "Les {{skippedCount}} paiements correspondants existent déjà sur ce compte — ils seront liés au prêt sans créer de doublons.",
+    "loanPastPaymentsPreviewFailed": "Impossible de charger l’aperçu des paiements.",
     "loanPastPaymentsIncludeWarning": "Inclut {{count}} paiements déjà présents sur ce compte.",
     "creditLimit": "Limite de crédit",
     "statementCloseDay": "Jour de clôture du relevé",

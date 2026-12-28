@@ -1070,6 +1070,7 @@
     "loanPastPaymentsIncludeExisting": "Συμπερίληψη ούτως ή άλλως (δημιουργεί διπλές πληρωμές σε αυτόν τον λογαριασμό)",
     "loanPastPaymentsPreviewAfterSkip": "Θα δημιουργηθούν {{expenseCount}} νέες πληρωμές ({{expenseTotal}}) στον λογαριασμό πληρωμής και θα συνδεθούν {{skippedCount}} υπάρχουσες πληρωμές με το δάνειο.",
     "loanPastPaymentsPreviewAllSkipped": "Και οι {{skippedCount}} αντίστοιχες πληρωμές υπάρχουν ήδη σε αυτόν τον λογαριασμό — θα συνδεθούν με το δάνειο χωρίς να δημιουργηθούν διπλότυπα.",
+    "loanPastPaymentsPreviewFailed": "Δεν ήταν δυνατή η φόρτωση της προεπισκόπησης πληρωμών.",
     "loanPastPaymentsIncludeWarning": "Περιλαμβάνει {{count}} πληρωμές που υπάρχουν ήδη σε αυτόν τον λογαριασμό.",
     "creditLimit": "Πιστωτικό όριο",
     "statementCloseDay": "Ημέρα κλεισίματος λογαριασμού",

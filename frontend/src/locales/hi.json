@@ -1435,6 +1435,7 @@
     "loanPastPaymentsIncludeExisting": "फिर भी शामिल करें (इस खाते में डुप्लिकेट भुगतान बनाएगा)",
     "loanPastPaymentsPreviewAfterSkip": "भुगतान खाते पर {{expenseCount}} नए भुगतान ({{expenseTotal}}) बनाए जाएंगे और {{skippedCount}} मौजूदा भुगतान ऋण से लिंक किए जाएंगे।",
     "loanPastPaymentsPreviewAllSkipped": "सभी {{skippedCount}} मिलते-जुलते भुगतान इस खाते में पहले से मौजूद हैं — डुप्लिकेट बनाए बिना उन्हें ऋण से लिंक कर दिया जाएगा।",
+    "loanPastPaymentsPreviewFailed": "भुगतान पूर्वावलोकन लोड नहीं किया जा सका।",
     "loanPastPaymentsIncludeWarning": "इसमें {{count}} ऐसे भुगतान शामिल हैं जो इस खाते में पहले से मौजूद हैं।",
     "creditLimit": "क्रेडिट सीमा",
     "statementCloseDay": "स्टेटमेंट बंद होने का दिन",

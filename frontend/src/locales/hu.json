@@ -1441,6 +1441,7 @@
     "loanPastPaymentsIncludeExisting": "Mégis vegye fel őket (duplikált befizetéseket hoz létre ezen a számlán)",
     "loanPastPaymentsPreviewAfterSkip": "{{expenseCount}} új befizetést ({{expenseTotal}}) hoz létre a fizető számlán, és {{skippedCount}} meglévő befizetést kapcsol össze a hitellel.",
     "loanPastPaymentsPreviewAllSkipped": "Mind a(z) {{skippedCount}} egyező befizetés már létezik ezen a számlán — duplikátumok létrehozása nélkül összekapcsolja őket a hitellel.",
+    "loanPastPaymentsPreviewFailed": "Nem sikerült betölteni a fizetési előnézetet.",
     "loanPastPaymentsIncludeWarning": "{{count}} olyan befizetést tartalmaz, amely már létezik ezen a számlán.",
     "creditLimit": "Hitelkeret",
     "statementCloseDay": "Kivonat zárónapja",

@@ -1493,6 +1493,7 @@
     "loanPastPaymentsIncludeExisting": "Napriek tomu zahrnúť (vytvorí duplicitné platby na tomto účte)",
     "loanPastPaymentsPreviewAfterSkip": "Vytvorí {{expenseCount}} nových platieb ({{expenseTotal}}) na platobnom účte a prepojí {{skippedCount}} existujúcich platieb s pôžičkou.",
     "loanPastPaymentsPreviewAllSkipped": "Všetkých {{skippedCount}} zodpovedajúcich platieb už na tomto účte existuje — budú prepojené s pôžičkou bez vytvárania duplicít.",
+    "loanPastPaymentsPreviewFailed": "Náhľad platieb sa nepodarilo načítať.",
     "loanPastPaymentsIncludeWarning": "Zahŕňa {{count}} platieb, ktoré už na tomto účte existujú.",
     "creditLimit": "Kreditný limit",
     "statementCloseDay": "Deň uzávierky výpisu",

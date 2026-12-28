@@ -1436,6 +1436,7 @@
     "loanPastPaymentsIncludeExisting": "Toch opnemen (maakt dubbele betalingen aan op deze rekening)",
     "loanPastPaymentsPreviewAfterSkip": "Maakt {{expenseCount}} nieuwe betalingen ({{expenseTotal}}) aan op de betaalrekening en koppelt {{skippedCount}} bestaande betalingen aan de lening.",
     "loanPastPaymentsPreviewAllSkipped": "Alle {{skippedCount}} overeenkomende betalingen staan al op deze rekening — ze worden zonder duplicaten aan de lening gekoppeld.",
+    "loanPastPaymentsPreviewFailed": "Kan het betalingsoverzicht niet laden.",
     "loanPastPaymentsIncludeWarning": "Bevat {{count}} betalingen die al op deze rekening staan.",
     "creditLimit": "Kredietlimiet",
     "statementCloseDay": "Verklaring sluitingsdag",

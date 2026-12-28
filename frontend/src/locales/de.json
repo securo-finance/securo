@@ -1436,6 +1436,7 @@
     "loanPastPaymentsIncludeExisting": "Trotzdem einbeziehen (erstellt doppelte Zahlungen auf diesem Konto)",
     "loanPastPaymentsPreviewAfterSkip": "Erstellt {{expenseCount}} neue Zahlungen ({{expenseTotal}}) auf dem Zahlungskonto und verknüpft {{skippedCount}} vorhandene Zahlungen mit dem Kredit.",
     "loanPastPaymentsPreviewAllSkipped": "Alle {{skippedCount}} passenden Zahlungen sind auf diesem Konto bereits vorhanden — sie werden ohne Duplikate mit dem Kredit verknüpft.",
+    "loanPastPaymentsPreviewFailed": "Die Zahlungsvorschau konnte nicht geladen werden.",
     "loanPastPaymentsIncludeWarning": "Enthält {{count}} Zahlungen, die auf diesem Konto bereits existieren.",
     "creditLimit": "Kreditlimit",
     "statementCloseDay": "Abrechnungsstichtag",

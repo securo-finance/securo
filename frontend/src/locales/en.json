@@ -1435,6 +1435,7 @@
     "loanPastPaymentsIncludeExisting": "Include them anyway (creates duplicate payments on this account)",
     "loanPastPaymentsPreviewAfterSkip": "Will create {{expenseCount}} new payments ({{expenseTotal}}) on the paying account and link {{skippedCount}} existing payments to the loan.",
     "loanPastPaymentsPreviewAllSkipped": "All {{skippedCount}} matching payments already exist on this account — will link them to the loan without creating duplicates.",
+    "loanPastPaymentsPreviewFailed": "Could not load the payment preview.",
     "loanPastPaymentsIncludeWarning": "Includes {{count}} payments that already exist on this account.",
     "creditLimit": "Credit limit",
     "statementCloseDay": "Statement close day",

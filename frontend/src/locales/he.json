@@ -1450,6 +1450,7 @@
     "loanPastPaymentsIncludeExisting": "לכלול אותם בכל זאת (יוצר תשלומים כפולים בחשבון זה)",
     "loanPastPaymentsPreviewAfterSkip": "ייווצרו {{expenseCount}} תשלומים חדשים ({{expenseTotal}}) בחשבון המשלם ו-{{skippedCount}} תשלומים קיימים יקושרו להלוואה.",
     "loanPastPaymentsPreviewAllSkipped": "כל {{skippedCount}} התשלומים התואמים כבר קיימים בחשבון זה — הם יקושרו להלוואה בלי ליצור כפילויות.",
+    "loanPastPaymentsPreviewFailed": "לא ניתן היה לטעון את התצוגה המקדימה של התשלומים.",
     "loanPastPaymentsIncludeWarning": "כולל {{count}} תשלומים שכבר קיימים בחשבון זה.",
     "creditLimit": "מסגרת אשראי",
     "statementCloseDay": "יום סגירת חשבון",
