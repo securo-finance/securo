@@ -72,6 +72,6 @@ class AssetSplitSuggestion(Base):
     split_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         UUID(as_uuid=True), ForeignKey("asset_transactions.id", ondelete="SET NULL"), nullable=True
     )
-    # {"status": the one before, "last_price": [old, new] or null, "prices": {day: [old, new]}},
-    # the prices as decimal strings.
+    # {"status" and "resolved_at": the ones before, "split": [day, ratio] the prices were corrected by,
+    # "last_price": [old, new, its time] or null, "prices": [[day, old, new]]}, numbers as decimal strings.
     undo: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)

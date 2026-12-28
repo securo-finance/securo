@@ -1333,6 +1333,8 @@ async def test_taking_the_split_back_leaves_a_dismissed_suggestion_dismissed(
 ):
     asset, suggestion = await _suggested(session, test_user, test_workspace)
     await client.post(f"/api/assets/split-suggestions/{suggestion.id}/dismiss", headers=auth_headers)
+    await session.refresh(suggestion)
+    dismissed_at = suggestion.resolved_at
     await client.post(
         f"/api/assets/{asset.id}/transactions",
         headers=auth_headers,
@@ -1347,6 +1349,8 @@ async def test_taking_the_split_back_leaves_a_dismissed_suggestion_dismissed(
     assert response.status_code == 200, response.text
     [suggestion] = await _suggestions(session, asset)
     assert suggestion.status == "dismissed"
+    assert dismissed_at is not None and suggestion.resolved_at is not None
+    assert suggestion.resolved_at.replace(tzinfo=None) == dismissed_at.replace(tzinfo=None)
 
 
 async def test_editing_the_split_far_from_the_suggestion_keeps_it_answered(
@@ -1388,3 +1392,98 @@ async def test_a_price_written_again_since_the_split_is_kept_when_it_is_taken_ba
     assert response.status_code == 200, response.text
     # 1.63 x 5.10.
     assert round(response.json()["current_value"], 2) == 8.31
+
+
+async def _before_the_open(client, session, auth_headers, user, workspace) -> tuple[Asset, uuid.UUID]:
+    """The split is yesterday's, confirmed, and yesterday's row held 497.92."""
+    asset = await _holding(session, user, workspace)
+    await _store(session, asset, (-2, "497.92", "811.6096"), (-1, "497.92", "811.6096"))
+    history = {"LYP5.DE": _closes("EUR", [(-2, "497.92"), (-1, "5.00")])}
+    await _refresh(session, DatedProvider({"LYP5.DE": LatestClose(D("5.00"), _day(-1))}, history=history))
+    [suggestion] = await _suggestions(session, asset)
+    response = await client.post(f"/api/assets/split-suggestions/{suggestion.id}/accept", headers=auth_headers)
+    assert response.status_code == 201, response.text
+    return asset, await _split_id(session, asset)
+
+
+async def _split_id(session: AsyncSession, asset: Asset) -> uuid.UUID:
+    [split_id] = await session.scalars(
+        select(AssetTransaction.id).where(AssetTransaction.asset_id == asset.id, AssetTransaction.kind == "split")
+    )
+    return split_id
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        {"old_units": 1, "new_units": 50},
+        # Recorded backwards: nothing to correct, the day is its 0.0163 units.
+        {"old_units": 100, "new_units": 1},
+        {"date": today().isoformat()},
+    ],
+    ids=["ratio", "reversed", "date"],
+)
+async def test_editing_the_split_corrects_the_day_again(
+    client: AsyncClient, session, auth_headers, test_user, test_workspace, edit
+):
+    asset, split_id = await _before_the_open(client, session, auth_headers, test_user, test_workspace)
+
+    response = await client.patch(f"/api/assets/transactions/{split_id}", headers=auth_headers, json=edit)
+
+    assert response.status_code == 200, response.text
+    trend = await _trend(session, asset, test_workspace)
+    # 81.5 x 9.9584 and 1.63 x 497.92 are both 811.61; 0.0163 x 497.92 is 8.12.
+    assert trend[_day(-1)] == (8.12 if edit.get("old_units") == 100 else 811.61)
+
+    # And back: the first correction again, not one on top of the other.
+    back = {"date": _day(-1).isoformat(), "old_units": 1, "new_units": 100}
+    response = await client.patch(f"/api/assets/transactions/{split_id}", headers=auth_headers, json=back)
+    assert response.status_code == 200, response.text
+    assert (await _trend(session, asset, test_workspace))[_day(-1)] == 811.61
+    response = await client.delete(f"/api/assets/transactions/{split_id}", headers=auth_headers)
+    assert response.status_code == 200, response.text
+    assert (await _trend(session, asset, test_workspace))[_day(-1)] == 811.61
+
+
+async def test_two_prices_stored_on_one_day_both_come_back(session, test_user, test_workspace):
+    asset = await _holding(session, test_user, test_workspace)
+    # Next to the day's own row, as a value typed by hand that a refresh took over.
+    await _store(session, asset, (0, "510.00", "831.3"))
+    await _refresh(session, _lyp5_provider())
+    rows = list(
+        await session.scalars(select(AssetValue).where(AssetValue.asset_id == asset.id, AssetValue.date == today()))
+    )
+    for row, price in zip(rows, ("497.92", "510.00"), strict=True):
+        row.price = D(price)
+    await session.commit()
+    [suggestion] = await _suggestions(session, asset)
+
+    await asset_split_detection.rescale_old_prices(session, asset, suggestion, today(), D(100))
+    assert sorted(D(str(r.price)) for r in rows) == [D("4.9792"), D("5.1")]
+    await asset_split_detection._reopen(session, asset, suggestion)
+
+    assert sorted(D(str(r.price)) for r in rows) == [D("497.92"), D("510.00")]
+
+
+async def test_the_same_price_quoted_again_since_the_split_is_kept_when_it_is_taken_back(
+    client: AsyncClient, session, auth_headers, test_user, test_workspace
+):
+    asset, suggestion = await _suggested(session, test_user, test_workspace)
+    await _refresh(
+        session,
+        DatedProvider(
+            {"LYP5.DE": LatestClose(D("500"), _day(-1))}, history={"LYP5.DE": _closes("EUR", [(-1, "500")])}
+        ),
+    )
+    await client.post(f"/api/assets/split-suggestions/{suggestion.id}/accept", headers=auth_headers)
+    await session.refresh(asset)
+    assert D(str(asset.last_price)) == D("5")
+    await _refresh(session, _lyp5_provider(5.0))
+
+    response = await client.delete(
+        f"/api/assets/transactions/{await _split_id(session, asset)}", headers=auth_headers
+    )
+
+    assert response.status_code == 200, response.text
+    # 1.63 x 5.00.
+    assert round(response.json()["current_value"], 2) == 8.15

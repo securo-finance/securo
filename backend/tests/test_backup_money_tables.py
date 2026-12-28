@@ -456,7 +456,10 @@ async def test_round_trip_keeps_split_suggestions_and_how_they_were_answered(
     session.add(split)
     await session.flush()
     split_id = split.id
-    undo = {"status": "pending", "last_price": None, "prices": {"2026-08-01": ["497.92", "331.946667"]}}
+    undo = {
+        "status": "pending", "resolved_at": None, "split": ["2026-08-01", "1.5"], "last_price": None,
+        "prices": [["2026-08-01", "497.92", "331.946667"]],
+    }
     for day, old, new, source, status, resolved in [
         (date(2026, 10, 27), 1, 100, "estimated", "pending", None),
         (date(2026, 9, 1), 1, 10, "listed", "dismissed", answered_at),
