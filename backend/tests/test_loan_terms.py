@@ -981,7 +981,9 @@ async def test_generated_loan_payment_text_uses_user_language(
             params={"account_id": loan["id"], "limit": 50},
         )
     ).json()["items"]
-    assert any("Reajuste" in tx["description"] or "Réajustement" in tx["description"] for tx in loan_txs)
+    assert any(
+        tx["description"] == "Réajustement du prêt (échéance #1)" for tx in loan_txs
+    )
 
 
 @pytest.mark.asyncio
