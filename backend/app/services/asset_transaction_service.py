@@ -33,6 +33,7 @@ from app.models.asset import (
     PROVIDER_UNITS_METADATA_KEY,
     Asset,
 )
+from app.models.asset_split_suggestion import AssetSplitSuggestion
 from app.models.asset_transaction import AssetTransaction
 from app.providers.market_price import MarketPriceProvider, get_market_price_provider
 from app.schemas.asset import (
@@ -42,7 +43,7 @@ from app.schemas.asset import (
     AssetTransactionRead,
     AssetTransactionUpdate,
 )
-from app.services import asset_service
+from app.services import asset_service, asset_split_detection
 from app.services.asset_group_service import ensure_group_in_workspace
 
 logger = logging.getLogger(__name__)
@@ -602,6 +603,9 @@ async def recompute_and_cache(
         _cache_cost(asset, pos)
     else:
         await _cache_synced_cost(session, asset, txs, pos)
+    # A split recorded here, by whatever route, answers a pending suggestion,
+    # and one deleted reopens it.
+    await asset_split_detection.settle_recorded(session, asset, txs)
 
     if keeps_units:
         # Whether the position is open is the provider's to say, like its units:
@@ -799,7 +803,10 @@ async def add_transaction(
     asset_id: uuid.UUID,
     workspace_id: uuid.UUID,
     data: AssetTransactionCreate,
+    *,
+    answers: Optional[AssetSplitSuggestion] = None,
 ) -> Optional[AssetRead]:
+    """Record an entry. `answers` is the split suggestion this one confirms."""
     asset = await _lock_asset(session, asset_id, workspace_id)
     if asset is None:
         return None
@@ -844,6 +851,9 @@ async def add_transaction(
     _raise_if_too_large_to_store(ledger + [new_tx], asset)
     session.add(new_tx)
     await session.flush()
+    if answers is not None:
+        # Before the recompute, which reopens a suggestion whose split is gone.
+        answers.split_id = new_tx.id
     await recompute_and_cache(session, asset)
     await session.commit()
     return await asset_service.get_asset(session, asset.id, workspace_id)

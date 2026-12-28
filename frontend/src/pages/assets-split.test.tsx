@@ -8,11 +8,11 @@
  * Transactions tab is reached through the whole page, since it isn't exported.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { screen, waitFor } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 
 import AssetsPage, { AddHoldingTransactionDialog, HoldingLedger } from '@/pages/assets'
 import { renderWithProviders, t } from '@/test/utils'
-import type { Asset, AssetTransaction } from '@/types'
+import type { Asset, AssetSplitSuggestion, AssetTransaction } from '@/types'
 
 const api = vi.hoisted(() => ({
   assets: {
@@ -26,6 +26,7 @@ const api = vi.hoisted(() => ({
     deleteTransaction: vi.fn(),
     values: vi.fn(),
     valueTrend: vi.fn(),
+    splitSuggestions: vi.fn(),
   },
   assetGroups: { list: vi.fn() },
   accounts: { list: vi.fn() },
@@ -149,6 +150,7 @@ beforeEach(() => {
   vi.setSystemTime(new Date('2026-10-27T12:00:00'))
   api.assets.archivedCount.mockResolvedValue({ count: 0, by_wallet: {}, ungrouped: 0 })
   api.assets.addTransaction.mockResolvedValue(makeHolding())
+  api.assets.splitSuggestions.mockResolvedValue([])
   api.fxRates.status.mockResolvedValue({ configured: true })
 })
 
@@ -471,5 +473,58 @@ describe('Expanded holding', () => {
 
     // The chart is where the user looks to check that the split took.
     await waitFor(() => expect(api.assets.valueTrend).toHaveBeenCalledTimes(2))
+  })
+})
+
+describe('Possible split badge', () => {
+  const suggestion: AssetSplitSuggestion = {
+    id: 'sug-1',
+    asset_id: 'asset-1',
+    date: '2026-10-27',
+    old_units: 1,
+    new_units: 100,
+    source: 'estimated',
+    price_before: 497.92,
+    price_after: 5,
+    units_before: 1.628024,
+    units_after: 162.8024,
+    average_price_before: 462,
+    average_price_after: 4.62,
+  }
+
+  beforeEach(() => {
+    // jsdom has no layout: the row's drag surface asks where its text is.
+    Range.prototype.getClientRects = () => [] as unknown as DOMRectList
+    api.assets.list.mockResolvedValue([
+      makeHolding(),
+      makeHolding({ id: 'asset-2', name: 'Microsoft', ticker: 'MSFT' }),
+    ])
+    api.assets.portfolioTrend.mockResolvedValue({ assets: [], trend: [], total: 0 })
+    api.assets.transactions.mockResolvedValue([makeTransaction()])
+    api.assets.values.mockResolvedValue([])
+    api.assets.valueTrend.mockResolvedValue([{ date: '2026-10-01', amount: 489 }])
+    api.assetGroups.list.mockResolvedValue([])
+    api.accounts.list.mockResolvedValue([])
+    api.currencies.list.mockResolvedValue([])
+  })
+
+  it('marks only the holding with a suggestion, and shows the notice once it is open', async () => {
+    api.assets.splitSuggestions.mockResolvedValue([suggestion])
+    const { user } = renderWithProviders(<AssetsPage />, { route: '/assets' })
+
+    const apple = (await screen.findByText('Apple Inc.')).closest('div.grid') as HTMLElement
+    const microsoft = screen.getByText('Microsoft').closest('div.grid') as HTMLElement
+    expect(await within(apple).findByText(t('assets.splitSuggestion.badge'))).toBeInTheDocument()
+    expect(within(microsoft).queryByText(t('assets.splitSuggestion.badge'))).not.toBeInTheDocument()
+
+    await user.click(screen.getByText('Apple Inc.'))
+    expect(await screen.findByTestId('split-suggestion')).toHaveTextContent('1 → 100')
+  })
+
+  it('shows no badge when nothing is suggested', async () => {
+    renderWithProviders(<AssetsPage />, { route: '/assets' })
+    await screen.findByText('Apple Inc.')
+    await waitFor(() => expect(api.assets.splitSuggestions).toHaveBeenCalled())
+    expect(screen.queryByText(t('assets.splitSuggestion.badge'))).not.toBeInTheDocument()
   })
 })
