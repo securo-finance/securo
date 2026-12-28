@@ -33,6 +33,7 @@ from reportlab.pdfgen.canvas import Canvas
 
 from app.fiscal_documents.nfse_nacional.dps import NAMESPACE
 from app.fiscal_documents.nfse_nacional.municipalities import municipalities, state_of
+from app.fiscal_documents.nfse_nacional.reform import shows_pis_cofins
 from app.fiscal_documents.nfse_nacional.schemas import parser
 
 #: Where the QR code takes whoever reads it (item 2.4.3).
@@ -551,8 +552,8 @@ def _federal(info: _Group) -> _Block:
             )
         )
     ]
-    # PIS and COFINS end with 2026, and so does this line (note 7).
-    if (dps.text("dCompet") or "") < "2027":
+    competence = date.fromisoformat(dps.text("dCompet") or "")
+    if shows_pis_cofins(competence, declared=bool(social)):
         block.append(
             _Row(
                 (

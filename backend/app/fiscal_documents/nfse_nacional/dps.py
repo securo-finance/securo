@@ -15,7 +15,7 @@ from __future__ import annotations
 import hashlib
 import re
 from collections.abc import Mapping
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
@@ -33,6 +33,10 @@ from app.fiscal_documents.contract import (
 )
 from app.fiscal_documents.nfse_nacional.codes import EXPORT_CLASSES
 from app.fiscal_documents.nfse_nacional.currencies import CURRENCY_CODES
+from app.fiscal_documents.nfse_nacional.reform import (
+    consumption_tax_allowed,
+    consumption_tax_required,
+)
 from app.fiscal_documents.nfse_nacional.text import to_latin
 
 NAMESPACE = "http://www.sped.fazenda.gov.br/nfse"
@@ -52,9 +56,6 @@ _SERIES = re.compile(r"[0-9]{1,5}")
 _LAST_SERIES = 49999  # E0010
 _LAST_NUMBER = 10**15 - 1
 
-#: IBS and CBS: allowed from the first (E0850), required from the second (E0855).
-_CONSUMPTION_TAX_ALLOWED = date(2026, 1, 1)
-_CONSUMPTION_TAX_REQUIRED = date(2026, 10, 1)
 #: Tax situations with no tax to work out, so with no operation code (E0859, E0860).
 #: https://dfe-portal.svrs.rs.gov.br/DFE/ClassificacaoTributaria
 _UNTAXED = ("400", "410", "820")
@@ -265,9 +266,9 @@ class _Draft:
 
     def _consumption_tax(self) -> tuple[str | None, str | None]:
         """The class and the operation code for IBS and CBS, where they apply."""
-        if self.competence < _CONSUMPTION_TAX_ALLOWED:
+        if not consumption_tax_allowed(self.competence):
             return None, None
-        required = self.competence >= _CONSUMPTION_TAX_REQUIRED
+        required = consumption_tax_required(self.competence)
         tax_class = self._code("tax_class", 6, "taxClass", required)
         said = bool(_digits(self.details.get("tax_class")))
         if tax_class and not said and (tax_class in EXPORT_CLASSES) is not self.is_abroad:
@@ -478,7 +479,7 @@ class _Draft:
             add(codes, "cTribMun", municipal)
         # E0316, E0318, E0322
         needs_nbs = self.tax_class is not None or self.treatment == _EXPORT
-        required = needs_nbs or self.competence >= _CONSUMPTION_TAX_REQUIRED
+        required = needs_nbs or consumption_tax_required(self.competence)
         nbs = self._code("nbs", 9, "nbs", required)
         if nbs:
             add(codes, "cNBS", nbs)

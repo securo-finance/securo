@@ -22,6 +22,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -185,7 +186,7 @@ class Simulator:
         identifier = info.get("Id") or ""
         if _text(info, "tpAmb") != "2":
             raise _Failure(400, "E0006", "Ambiente informado diverge do ambiente de recebimento.")
-        if datetime.fromisoformat(_text(info, "dhEmi")) > datetime.now(timezone.utc):
+        if datetime.fromisoformat(_text(info, "dhEmi")) > datetime.fromisoformat(_now()):
             raise _Failure(
                 400, "E0008", "A data e hora de emissão não pode ser posterior ao processamento."
             )
@@ -326,6 +327,41 @@ def _access_key(city: str, cnpj: str, number: int, series: str) -> str:
     return f"{city}22{cnpj}{number:013d}{month}{series.zfill(5)}{number % 10000:04d}0"
 
 
+def _consumption_taxes(info: etree._Element, net: Decimal, competence: str) -> None:
+    """IBS and CBS as Sefin works them out, for a sale taxed in full.
+
+    The rates are the ones of the joint notice of 2026-12-23. From 2027 they are
+    added to vTotNF (E1555), even while nothing is due.
+    """
+    from_2027 = competence >= "2027"
+    state, city, federal = (
+        (Decimal("0.05"), Decimal("0.05"), Decimal("10.40"))
+        if from_2027
+        else (Decimal("0.10"), Decimal("0.00"), Decimal("0.90"))
+    )
+    due = [(net * rate / 100).quantize(Decimal("0.01")) for rate in (state, city, federal)]
+    group = add(info, "IBSCBS")
+    add(group, "cLocalidadeIncid", "3550308")
+    add(group, "xLocalidadeIncid", "São Paulo")
+    values = add(group, "valores")
+    add(values, "vBC", f"{net:.2f}")
+    for level, of, rate in (
+        ("uf", "IBSUF", state),
+        ("mun", "IBSMun", city),
+        ("fed", "CBS", federal),
+    ):
+        rates = add(values, level)
+        add(rates, f"p{of}", f"{rate:.2f}")
+        add(rates, f"pAliqEfet{of.removeprefix('IBS')}", f"{rate:.2f}")
+    totals = add(group, "totCIBS")
+    add(totals, "vTotNF", f"{net + sum(due) if from_2027 else net:.2f}")
+    ibs = add(totals, "gIBS")
+    add(ibs, "vIBSTot", f"{due[0] + due[1]:.2f}")
+    add(add(ibs, "gIBSUFTot"), "vIBSUF", f"{due[0]:.2f}")
+    add(add(ibs, "gIBSMunTot"), "vIBSMun", f"{due[1]:.2f}")
+    add(add(totals, "gCBS"), "vCBS", f"{due[2]:.2f}")
+
+
 def _note(key: str, number: int, dps: etree._Element) -> bytes:
     declared = dps[0]
     price = _text(declared, "valores/n:vServPrest/n:vServ")
@@ -350,6 +386,8 @@ def _note(key: str, number: int, dps: etree._Element) -> bytes:
         add(address, name, value)
     values = add(info, "valores")
     add(values, "vLiq", price)
+    if declared.find("n:IBSCBS", _NS) is not None:
+        _consumption_taxes(info, Decimal(price), _text(declared, "dCompet"))
     info.append(dps)
     note = sign(root, _seal())
     check_schema(note, "NFSe")

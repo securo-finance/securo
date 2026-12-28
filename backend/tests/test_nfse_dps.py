@@ -419,6 +419,24 @@ def test_consumption_taxes_are_optional_until_october_2026():
     }
 
 
+@pytest.mark.parametrize("regime", ["normal", "simples", "mei"])
+@pytest.mark.parametrize(
+    "competence",
+    [date(2026, 12, 31), date(2027, 1, 1), date(2027, 2, 28), date(2027, 3, 1)],
+    ids=str,
+)
+def test_every_regime_declares_consumption_taxes_while_the_validator_asks(regime, competence):
+    """The act spares Simples until March 2027; rule E0855 refuses the note anyway."""
+    request = make_request(issue_date=competence, competence_date=competence)
+    later = datetime(2027, 3, 2, 15, tzinfo=timezone.utc)
+    dps = build_dps(make_account(regime), request, later)
+    check_schema(sign(dps, certificate()))
+    assert text(dps, "IBSCBS/valores/trib/cClassTrib") == "000001"
+    without = make_account(regime, tax_class="")
+    missing = {each.field for each in missing_data(without, request, later)}
+    assert missing == {"config.tax_class"}
+
+
 @pytest.mark.parametrize("code", ["070201", "120101", "171001", "990101", "990401"])
 def test_services_that_need_more_than_an_invoice_has_are_turned_down(code):
     account = make_account(service_code=code)

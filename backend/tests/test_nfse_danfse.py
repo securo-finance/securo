@@ -269,11 +269,27 @@ def test_a_note_to_nobody_says_so():
     assert "TOMADOR/ADQUIRENTE DA OPERAÇÃO NÃO IDENTIFICADO NA NFS-e" in page.text
 
 
-def test_the_pis_and_cofins_line_ends_with_2026(full):
+@pytest.mark.parametrize(
+    ("competence", "declared", "shown"),
+    [
+        ("2026-12-31", True, True),
+        ("2026-12-31", False, True),
+        ("2027-01-01", True, True),
+        ("2027-01-01", False, False),
+        ("2027-02-28", True, True),
+        ("2027-02-28", False, False),
+        ("2027-03-01", True, False),
+    ],
+)
+def test_the_pis_and_cofins_line_lasts_while_they_are_due(competence, declared, shown):
+    """The note ends it with 2026. The taxes go on until February, so what was
+    declared in those two months isn't hidden."""
     tree = note()
-    tree["DPS"]["infDPS"]["dCompet"] = "2027-01-01"
-    assert "PIS - Débito" in full.text
-    assert "PIS - Débito" not in printed(tree).text
+    dps = tree["DPS"]["infDPS"]
+    dps["dCompet"] = competence
+    if not declared:
+        del dps["valores"]["trib"]["tribFed"]["piscofins"]
+    assert ("PIS - Débito" in printed(tree).text) is shown
 
 
 # --- long texts -----------------------------------------------------------------------------------

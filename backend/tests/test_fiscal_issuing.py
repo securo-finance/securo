@@ -49,6 +49,7 @@ from app.services import fiscal_issue_service as service
 from app.services.fiscal_issue_service import CannotCancel, CannotIssue, Identity
 from app.services.invoice_service import InvoiceError
 from app.tasks import fiscal_document_tasks
+from tests import nfse_simulator
 from tests.conftest import TestSessionLocal
 from tests.fiscal_certificates import CNPJ, PASSWORD, make_pfx
 from tests.fiscal_fakes import InstantIssuer, QueuedIssuer, turn_on
@@ -1327,6 +1328,40 @@ async def test_a_note_from_an_invoice(session, brazilian, invoice, simulator):
     names = {f"{document.external_id}.{kind}" for kind in ("xml", "pdf")}
     assert {file.filename for file in files} == names
     assert list(simulator.notes) == [document.external_id]
+
+
+@pytest.mark.parametrize(
+    ("competence", "with_taxes"),
+    [
+        (date(2026, 12, 31), "R$ 150,00"),
+        (date(2027, 1, 1), "R$ 165,76"),
+        (date(2027, 2, 28), "R$ 165,76"),
+    ],
+    ids=str,
+)
+async def test_consumption_taxes_on_the_note_never_change_what_is_charged(
+    session, brazilian, invoice, simulator, monkeypatch, competence, with_taxes
+):
+    """In January and February 2027 the note adds them to its total and nobody owes them."""
+    now = datetime(2027, 3, 1, 15, tzinfo=timezone.utc)
+    monkeypatch.setattr(NfseNacional, "_now", lambda self: now)
+    monkeypatch.setattr(nfse_simulator, "_now", now.isoformat)
+    before = await load(session, invoice)
+    before.issue_date = before.competence_date = competence
+    await session.commit()
+    charged = (before.subtotal, before.tax_total, before.total)
+    document = await issue(session, brazilian, invoice, Environment.TEST, customer=ADDRESS)
+    assert document.status == "issued", document.refusals
+    file = await session.scalar(
+        select(InvoiceAttachment).where(InvoiceAttachment.filename.endswith(".pdf"))
+    )
+    content = await get_storage_provider().download(file.storage_key)
+    text = PdfReader(io.BytesIO(content)).pages[0].extract_text()
+    net = text[text.index("VALOR LÍQUIDO DA NFS-e") :]
+    assert "R$ 150,00" in net and with_taxes in net
+    await session.refresh(before)
+    assert (before.subtotal, before.tax_total, before.total) == charged
+    assert document.total == charged[2]
 
 
 async def test_a_complete_client_needs_nothing_typed(
