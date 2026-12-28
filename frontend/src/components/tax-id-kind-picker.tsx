@@ -126,7 +126,7 @@ export function TaxIdKindPicker({
           variant="outline"
           role="combobox"
           aria-expanded={open}
-          className="w-48 shrink-0 justify-between font-normal"
+          className="w-48 shrink-0 justify-between font-normal max-sm:flex-1"
           // The longest labels ("Número de IVA") still truncate once the flag
           // takes its share of the width, so the full one stays reachable.
           title={label(value)}

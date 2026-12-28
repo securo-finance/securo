@@ -170,6 +170,8 @@ describe('fiscal data on the client record', () => {
     expect(screen.queryByLabelText(nfse('config.municipality'))).toHaveAttribute('id', 'fiscal-counterparty-details-city')
     await user.click(save())
     expect(await screen.findByText(nfse('missing.country'))).toBeVisible()
+    // The form is long: what holds the save is brought to the person.
+    expect(screen.getByLabelText(nfse('customer.country'))).toHaveFocus()
     expect(api.payees.create).not.toHaveBeenCalled()
     await user.type(screen.getByLabelText(nfse('customer.foreign_tax_id')), 'US-123')
     await user.click(screen.getByLabelText(nfse('customer.country')))
