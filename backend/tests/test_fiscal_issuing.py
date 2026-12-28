@@ -913,6 +913,70 @@ async def test_what_was_filled_in_for_the_client_is_the_newest(
     assert again.counterparty.details == {"street": "New"}
 
 
+async def details_of(session, payee) -> dict | None:
+    return await session.scalar(select(Payee.fiscal_details).where(Payee.id == payee.id))
+
+
+async def test_the_client_record_is_what_goes_in_the_document(
+    session, business, client_payee, invoice, issuer
+):
+    client_payee.fiscal_details = {"street": "Main"}
+    await session.commit()
+    await issue(session, business, invoice)
+    assert issuer.sent[0].document.counterparty.details == {"street": "Main"}
+
+
+async def test_what_is_filled_in_while_issuing_stays_on_the_client(
+    session, business, client_payee, invoice, issuer
+):
+    client_payee.address = "Rua A, 1 - as typed"
+    client_payee.fiscal_details = {"street": "Old", "complement": "2"}
+    await session.commit()
+    typed = {"street": " New ", "complement": "", "country": ""}
+    loaded = await load(session, invoice)
+    await service.preview(session, business, loaded, customer=typed)
+    assert await details_of(session, client_payee) == {"street": "Old", "complement": "2"}
+    await issue(session, business, invoice, customer=typed)
+    assert await details_of(session, client_payee) == {"street": "New"}
+    assert await session.scalar(select(Payee.address)) == "Rua A, 1 - as typed"
+
+
+async def test_a_correction_on_the_record_beats_the_last_document(
+    session, business, test_user, client_payee, invoice, issuer
+):
+    await issue(session, business, invoice, customer={"street": "Old"})
+    client_payee.fiscal_details = {"street": "New"}
+    await session.commit()
+    other = await make_invoice(session, business, test_user, client_payee)
+    seen = await service.preview(session, business, await load(session, other))
+    assert seen.document.counterparty.details == {"street": "New"}
+
+
+async def test_a_client_from_before_the_record_had_them_loses_nothing(
+    session, business, test_user, client_payee, invoice, issuer
+):
+    """Filled in when only the document kept it: read from there, then kept."""
+    await issue(session, business, invoice, customer={"street": "Main"})
+    client_payee.fiscal_details = None
+    await session.commit()
+    other = await make_invoice(session, business, test_user, client_payee)
+    seen = await service.preview(session, business, await load(session, other))
+    assert seen.document.counterparty.details == {"street": "Main"}
+    await issue(session, business, other)
+    assert await details_of(session, client_payee) == {"street": "Main"}
+
+
+async def test_details_cleared_on_the_record_do_not_come_back(
+    session, business, test_user, client_payee, invoice, issuer
+):
+    await issue(session, business, invoice, customer={"street": "Main"})
+    client_payee.fiscal_details = {}
+    await session.commit()
+    other = await make_invoice(session, business, test_user, client_payee)
+    seen = await service.preview(session, business, await load(session, other))
+    assert seen.document.counterparty.details == {}
+
+
 # --- Corrected on the way ----------------------------------------------------------------
 
 
@@ -1200,6 +1264,9 @@ async def test_another_workspace_knows_nothing_of_it(
     assert (await client.get(URL, headers=headers)).json() == {"items": [], "total": 0}
     assert (await client.get(one, headers=headers)).status_code == 404
     assert (await client.post(f"{one}/refresh", headers=headers)).status_code == 404
+    assert (
+        await client.get(f"{URL}/clients/{invoice.payee_id}", headers=headers)
+    ).status_code == 404
     gone = await client.post(f"{one}/cancel", headers=headers, json={"reason": WHY})
     assert gone.status_code == 404 and issuer.cancelled == []
     for url, body in (
@@ -1216,10 +1283,11 @@ async def test_another_workspace_knows_nothing_of_it(
         ("POST", URL),
         ("POST", f"{URL}/preview"),
         ("GET", f"{URL}/{uuid.UUID(int=1)}"),
+        ("GET", f"{URL}/clients/{uuid.UUID(int=1)}"),
         ("POST", f"{URL}/{uuid.UUID(int=1)}/refresh"),
         ("POST", f"{URL}/{uuid.UUID(int=1)}/cancel"),
     ],
-    ids=["list", "issue", "preview", "read", "refresh", "cancel"],
+    ids=["list", "issue", "preview", "read", "client", "refresh", "cancel"],
 )
 def test_no_access_token_reaches_them(method, path):
     assert required_scope(method, path) is None
@@ -1259,6 +1327,42 @@ async def test_a_note_from_an_invoice(session, brazilian, invoice, simulator):
     names = {f"{document.external_id}.{kind}" for kind in ("xml", "pdf")}
     assert {file.filename for file in files} == names
     assert list(simulator.notes) == [document.external_id]
+
+
+async def test_a_complete_client_needs_nothing_typed(
+    session, brazilian, client_payee, invoice, simulator
+):
+    assert {each.field for each in await service.client_missing(
+        session, brazilian, client_payee, "nfse"
+    )} >= {"counterparty.details.street", "counterparty.details.municipality"}
+    client_payee.fiscal_details = ADDRESS
+    await session.commit()
+    assert await service.client_missing(session, brazilian, client_payee, "nfse") == ()
+    document = await issue(session, brazilian, invoice, Environment.TEST)
+    assert document.status == "issued", document.refusals
+
+
+async def test_only_what_is_about_the_client_is_said(session, brazilian, client_payee, simulator):
+    """The service, and what a sale abroad declares, are of the invoice."""
+    client_payee.fiscal_details = {"country": "PT", "city": "Lisboa", "street": "Rua X"}
+    await session.commit()
+    missing = await service.client_missing(session, brazilian, client_payee, "nfse")
+    assert [each.field for each in missing] == ["counterparty.tax_ids"]
+
+
+async def test_a_client_is_checked_through_the_api(
+    client, auth_headers, viewer_auth_headers, session, brazilian, client_payee, simulator
+):
+    url = f"{URL}/clients/{client_payee.id}"
+    for headers in (auth_headers, viewer_auth_headers):
+        found = await client.get(url, headers=headers, params={"document_type": "nfse"})
+        assert found.status_code == 200
+        assert "counterparty.details.street" in {each["field"] for each in found.json()["missing"]}
+    # Nobody issues that one here, and nothing when it is all turned off.
+    other = await client.get(url, headers=auth_headers, params={"document_type": "other"})
+    assert other.json() == {"missing": []}
+    await fiscal_document_service.save_choices(session, brazilian, enabled=False)
+    assert (await client.get(url, headers=auth_headers)).json() == {"missing": []}
 
 
 async def test_a_cancelled_note_is_marked_in_its_pdf(session, brazilian, invoice, simulator):

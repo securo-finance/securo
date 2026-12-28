@@ -96,7 +96,7 @@ async def test_round_trip_with_api_payee_and_shared_group_split(
 ):
     payee_resp = await client.post(
         "/api/payees",
-        json={"name": "Padaria"},
+        json={"name": "Padaria", "fiscal_details": {"street": "Rua A", "number": "1"}},
         headers={**auth_headers, "X-Workspace-Id": str(test_workspace.id)},
     )
     assert payee_resp.status_code in (200, 201), payee_resp.text
@@ -158,6 +158,7 @@ async def test_round_trip_with_api_payee_and_shared_group_split(
         )
     ).scalar_one()
     assert restored_payee.id != payee_id
+    assert restored_payee.fiscal_details == {"street": "Rua A", "number": "1"}
     mapping = (
         await session.execute(select(PayeeMapping).where(PayeeMapping.workspace_id == restored_id))
     ).scalar_one()

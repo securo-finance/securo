@@ -25,6 +25,7 @@ from sqlalchemy import ColumnElement, delete, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.app_clock import app_today
 from app.fiscal.registry import TaxIdKind, normalise_and_validate
 from app.fiscal_documents.contract import (
     Account,
@@ -54,6 +55,7 @@ from app.models.fiscal_document import (
     FiscalNumberSeries,
 )
 from app.models.invoice import Invoice
+from app.models.payee import Payee
 from app.models.product import Product
 from app.models.workspace import Workspace, WorkspaceTaxId
 from app.schemas.payee import PayeeUpdate
@@ -142,6 +144,30 @@ def check_invoice(invoice: Invoice) -> None:
         raise CannotIssue("void_invoice", "A voided invoice doesn't issue a document")
 
 
+async def _issuer_party(session: AsyncSession, workspace: Workspace) -> Party:
+    kinds = await session.execute(
+        select(WorkspaceTaxId.kind, WorkspaceTaxId.value).where(
+            WorkspaceTaxId.workspace_id == workspace.id
+        )
+    )
+    return Party(
+        name=workspace.name,
+        legal_name=workspace.legal_name,
+        tax_ids={kind: value for kind, value in kinds},
+        address=workspace.address,
+    )
+
+
+def _payee_party(payee: Payee, details: Mapping[str, Any]) -> Party:
+    return Party(
+        name=payee.name,
+        tax_ids={row.kind: row.value for row in payee.tax_ids},
+        email=payee.email,
+        address=payee.address,
+        details=dict(details),
+    )
+
+
 async def document_data(
     session: AsyncSession,
     workspace: Workspace,
@@ -154,31 +180,20 @@ async def document_data(
     The invoice keeps the names it was sent with. A fiscal document is written
     today, and correcting the client is how a refusal over it is solved.
     """
-    kinds = await session.execute(
-        select(WorkspaceTaxId.kind, WorkspaceTaxId.value).where(
-            WorkspaceTaxId.workspace_id == workspace.id
-        )
-    )
-    payee = invoice.payee
-    frozen = {} if payee else ((invoice.snapshot or {}).get("counterparty") or {})
-    return DocumentData(
-        issuer=Party(
-            name=workspace.name,
-            legal_name=workspace.legal_name,
-            tax_ids={kind: value for kind, value in kinds},
-            address=workspace.address,
-        ),
-        counterparty=Party(
-            name=payee.name if payee else frozen.get("name"),
-            tax_ids=(
-                {row.kind: row.value for row in payee.tax_ids}
-                if payee
-                else {row["kind"]: row["value"] for row in frozen.get("tax_ids") or ()}
-            ),
-            email=payee.email if payee else frozen.get("email"),
-            address=payee.address if payee else frozen.get("address"),
+    if invoice.payee:
+        client = _payee_party(invoice.payee, customer)
+    else:
+        frozen = (invoice.snapshot or {}).get("counterparty") or {}
+        client = Party(
+            name=frozen.get("name"),
+            tax_ids={row["kind"]: row["value"] for row in frozen.get("tax_ids") or ()},
+            email=frozen.get("email"),
+            address=frozen.get("address"),
             details=dict(customer),
-        ),
+        )
+    return DocumentData(
+        issuer=await _issuer_party(session, workspace),
+        counterparty=client,
         items=tuple(
             Item(
                 description=line.description,
@@ -275,20 +290,33 @@ async def _filled_before(session: AsyncSession, invoice: Invoice) -> tuple[dict[
     """What the person filled in last time, so nobody types it twice: for this
     invoice, and about this client in any invoice."""
 
-    async def newest(where: ColumnElement[bool]) -> dict[str, Any]:
-        payload = await session.scalar(
-            select(FiscalDocument.payload)
-            .join(Invoice, Invoice.id == FiscalDocument.invoice_id)
-            .where(FiscalDocument.workspace_id == invoice.workspace_id, where)
-            .order_by(FiscalDocument.requested_at.desc())
-            .limit(1)
-        )
-        return (payload or {}).get("document") or {}
+    mine = await _newest(session, invoice.workspace_id, Invoice.id == invoice.id)
+    details = dict(mine.get("details") or {})
+    if invoice.payee:
+        return details, Party(None, details=await _details_of(session, invoice.payee))
+    client: dict[str, Any] = mine.get("counterparty") or {"name": None}
+    return details, Party(**client)
 
-    mine = await newest(Invoice.id == invoice.id)
-    about = mine if invoice.payee_id is None else await newest(Invoice.payee_id == invoice.payee_id)
-    client: dict[str, Any] = about.get("counterparty") or {"name": None}
-    return dict(mine.get("details") or {}), Party(**client)
+
+async def _newest(
+    session: AsyncSession, workspace_id: uuid.UUID, where: ColumnElement[bool]
+) -> dict[str, Any]:
+    payload = await session.scalar(
+        select(FiscalDocument.payload)
+        .join(Invoice, Invoice.id == FiscalDocument.invoice_id)
+        .where(FiscalDocument.workspace_id == workspace_id, where)
+        .order_by(FiscalDocument.requested_at.desc())
+        .limit(1)
+    )
+    return (payload or {}).get("document") or {}
+
+
+async def _details_of(session: AsyncSession, payee: Payee) -> dict[str, Any]:
+    """What the client's record says, or its last document while it says nothing."""
+    if payee.fiscal_details is not None:
+        return dict(payee.fiscal_details)
+    last = await _newest(session, payee.workspace_id, Invoice.payee_id == payee.id)
+    return dict((last.get("counterparty") or {}).get("details") or {})
 
 
 async def _corrected(
@@ -325,6 +353,8 @@ async def _save_corrected(
     session: AsyncSession, invoice: Invoice, party: Party, identity: Identity
 ) -> None:
     changes: dict[str, Any] = {}
+    if party.details:
+        changes["fiscal_details"] = dict(party.details)
     if identity.name is not None and party.name:
         changes["name"] = party.name
     if identity.tax_ids:
@@ -480,6 +510,39 @@ async def preview(
             "settings" if isinstance(place, FiscalIssuerSettings) else "product" if place else None
         ),
     )
+
+
+async def client_missing(
+    session: AsyncSession, workspace: Workspace, payee: Payee, document_type: str | None
+) -> tuple[MissingField, ...]:
+    """What a client's record still needs for a document of this type.
+
+    Asked before there is an invoice, so it is about who is charged and nothing
+    else. Empty as well when nobody issues that document here.
+    """
+    settings = await invoice_service.get_settings(session, workspace.id)
+    if not settings.fiscal_documents_enabled:
+        return ()
+    found = await setup_service.active_settings(session, workspace, document_type)
+    if found is None:
+        return ()
+    issuer = found[0]
+    # Any sale does: only what is said of the client is looked at.
+    one = Decimal("1.00")
+    data = DocumentData(
+        issuer=await _issuer_party(session, workspace),
+        counterparty=_payee_party(payee, await _details_of(session, payee)),
+        items=(Item(description="-", quantity=one, unit_price=one, total=one),),
+        currency=workspace.default_currency,
+        subtotal=one,
+        discount=Decimal("0.00"),
+        tax_total=Decimal("0.00"),
+        total=one,
+        issue_date=app_today(),
+    )
+    account = await setup_service.account_for(session, workspace.id, issuer)
+    missing = issuer.validate(account, _draft_request(issuer, data))
+    return tuple(each for each in missing if each.field.startswith("counterparty."))
 
 
 # --- Issue ---------------------------------------------------------------------------

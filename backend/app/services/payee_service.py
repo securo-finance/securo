@@ -1,4 +1,5 @@
 import uuid
+from collections.abc import Mapping
 from datetime import date
 from decimal import Decimal
 from typing import Optional, cast
@@ -402,6 +403,15 @@ async def _apply_tax_ids(
     await session.flush()
 
 
+def written_details(details: Optional[Mapping[str, str | bool]]) -> Optional[dict[str, str | bool]]:
+    """Without the blanks. An empty one is a client whose details were cleared,
+    and `None` one nobody ever filled in."""
+    if details is None:
+        return None
+    said = {k: v.strip() if isinstance(v, str) else v for k, v in details.items()}
+    return {key: value for key, value in said.items() if value}
+
+
 async def create_payee(
     session: AsyncSession,
     workspace_id: uuid.UUID,
@@ -425,6 +435,7 @@ async def create_payee(
 
     fields = data.model_dump(exclude={"tax_ids"})
     fields["name"] = name
+    fields["fiscal_details"] = written_details(data.fiscal_details)
     # Stamped here rather than taken from the request: this is the path a
     # person went through a form to reach.
     payee = Payee(user_id=user_id, workspace_id=workspace_id, source="manual", **fields)
@@ -471,6 +482,9 @@ async def apply_update(session: AsyncSession, payee: Payee, data: PayeeUpdate) -
         update_data["name"] = name
         if await name_is_taken(session, payee, name):
             raise ValueError("duplicate_payee_name")
+
+    if "fiscal_details" in update_data:
+        update_data["fiscal_details"] = written_details(update_data["fiscal_details"])
 
     for key, value in update_data.items():
         setattr(payee, key, value)
@@ -704,6 +718,9 @@ async def merge_payees(
                 if document.kind not in held_kinds:
                     held_kinds.add(document.kind)
                     target.tax_ids.append(document)
+            # Whole or not at all: half an address of each is nobody's.
+            if source.fiscal_details and not target.fiscal_details:
+                target.fiscal_details = source.fiscal_details
             await session.delete(source)
 
     await session.commit()

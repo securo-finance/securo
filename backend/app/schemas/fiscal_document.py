@@ -8,6 +8,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from app.fiscal_documents.contract import Environment, FieldKind
+from app.schemas.payee import Answers
 from app.schemas.product import FiscalDocumentType
 
 
@@ -140,9 +141,6 @@ class OptionRead(BaseModel):
 
 
 _Key = Annotated[str, StringConstraints(max_length=60)]
-_Text = Annotated[str, StringConstraints(max_length=2000)]
-#: What a person fills in for one document, by the issuer's own keys.
-Answers = Annotated[dict[_Key, bool | _Text], Field(max_length=50)]
 
 
 class OptionsRequest(BaseModel):
@@ -161,6 +159,11 @@ class CustomerTaxId(BaseModel):
     kind: _Key
     #: Empty removes it.
     value: Annotated[str, StringConstraints(max_length=60)]
+
+
+class ClientCheckRead(BaseModel):
+    #: What a client's record still needs, by the issuer's field names.
+    missing: list[MissingFieldRead]
 
 
 class PreviewRequest(BaseModel):

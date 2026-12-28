@@ -8,7 +8,7 @@ import uuid
 from collections.abc import Sequence
 from dataclasses import replace
 from datetime import date
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import StreamingResponse
@@ -37,6 +37,7 @@ from app.schemas.fiscal_document import (
     CancelDocumentRequest,
     CheckRead,
     CheckRequest,
+    ClientCheckRead,
     CredentialRead,
     CustomerTaxId,
     FiscalDocumentCounts,
@@ -67,6 +68,7 @@ from app.services import (
     fiscal_listing_service,
     fiscal_need_service,
     invoice_service,
+    payee_service,
 )
 from app.services.fiscal_document_service import CannotAutomate, InvalidConfig
 from app.services.fiscal_issue_service import CannotCancel, CannotDo, CannotIssue, Identity
@@ -520,6 +522,23 @@ async def save_invoice_need(
     except CannotIssue as exc:
         raise _cannot(exc) from None
     return await _need(session, ctx, invoice_id)
+
+
+@router.get("/clients/{payee_id}", response_model=ClientCheckRead)
+async def check_client(
+    payee_id: uuid.UUID,
+    document_type: Annotated[str | None, Query(max_length=40)] = None,
+    ctx: WorkspaceContext = Depends(read_ctx),
+    session: AsyncSession = Depends(get_async_session),
+):
+    """What a client's record still needs for a document. Contacts nothing."""
+    payee = await payee_service.get_payee(session, payee_id, ctx.workspace.id)
+    if payee is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Payee not found")
+    missing = await fiscal_issue_service.client_missing(
+        session, ctx.workspace, payee, document_type
+    )
+    return ClientCheckRead(missing=[MissingFieldRead.model_validate(each) for each in missing])
 
 
 def _identity(body: PreviewRequest) -> Identity:
