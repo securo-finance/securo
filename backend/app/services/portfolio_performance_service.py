@@ -1936,6 +1936,23 @@ class BalanceDrop:
         return self.since < left <= self.on or abs(self.on - left) <= _SHOWN_WITHIN
 
 
+def _drops_near(drops: Iterable[BalanceDrop], left: date) -> list[BalanceDrop]:
+    """The drops a payout of that day may explain, the likeliest first."""
+    return sorted(
+        (drop for drop in drops if drop.left > 0 and drop.explains(left)),
+        key=lambda drop: (not drop.since < left <= drop.on, abs(drop.on - left), drop.on),
+    )
+
+
+def _explain(drops: list[BalanceDrop], paid_out: float) -> float:
+    """Take a payout out of the drops, and return what they do not hold of it."""
+    for drop in drops:
+        covered = min(paid_out, drop.left)
+        drop.left -= covered
+        paid_out -= covered
+    return paid_out
+
+
 @dataclass
 class LastBalance:
     """The last valuation of a holding whose next one may bring another drop."""
@@ -1943,6 +1960,8 @@ class LastBalance:
     on: date
     # The most the next balance can fall by and still be read as a price move.
     price_move: float
+    # The falls already read as price moves: a payout they show is not awaited.
+    falls: list[BalanceDrop]
 
     def awaits(self, left: date) -> bool:
         """Whether a payout of that day may still lower the next balance."""
@@ -1987,6 +2006,13 @@ async def _balance_drops(
             last_balance[asset.id] = LastBalance(
                 last_date,
                 last_value * (1 - _SPLIT_PRICE_RATIO) if asset.id in marked_to_market else 0.0,
+                [
+                    BalanceDrop(previous[0], current[0], previous[1] - current[1])
+                    for previous, current in zip(points, points[1:])
+                    if not (previous[2] and current[2])
+                    and previous[1] > current[1]
+                    and current[0] not in taken_out
+                ],
             )
         elif asset.sell_price is None and last_date <= asset.sell_date:
             # Withdrawn by its provider: all of its last balance leaves.
@@ -2180,16 +2206,10 @@ async def _add_payouts(
     unconverted: set[str] = set()
     # What the next balance may be lower by, all of a holding's payouts together.
     awaited: dict[uuid.UUID, float] = {}
-    for income, asset, left, _ in placed:
-        if asset.id in last_balance and last_balance[asset.id].awaits(left):
-            paid_out = await book.convert_or_none(
-                income.amount, income.currency, asset.currency, left
-            )
-            awaited[asset.id] = awaited.get(asset.id, 0.0) + (
-                math.inf if paid_out is None else float(paid_out)
-            )
+    # Each payout with its day, the part no drop explains and, within it, the
+    # part the next balance may still show.
+    unexplained: list[tuple[AssetIncome, Asset, Optional[date], float, float]] = []
     for income, asset, left, shown in placed:
-        asset_key = str(asset.id)
         day = shown
         if income.id in unheld:
             day = day_while_unheld(asset, left, shown or left)
@@ -2197,28 +2217,32 @@ async def _add_payouts(
                 continue
         # A balance with no share count already had its drops taken as money
         # out: the payout explains them, it does not come on top of them.
-        uncovered = 1.0
-        near = sorted(
-            (drop for drop in drops.get(asset.id, ()) if drop.left > 0 and drop.explains(left)),
-            key=lambda drop: (not drop.since < left <= drop.on, abs(drop.on - left), drop.on),
-        )
+        near = _drops_near(drops.get(asset.id, ()), left)
         if near:
             day = near[0].on
-            paid_out = await book.convert_or_none(
-                income.amount, income.currency, asset.currency, day
-            )
-            if paid_out:
-                rest = float(paid_out)
-                for drop in near:
-                    covered = min(rest, drop.left)
-                    drop.left -= covered
-                    rest -= covered
-                uncovered = rest / float(paid_out)
-        if uncovered < 1e-9:
-            continue
         balance = last_balance.get(asset.id)
-        if balance and balance.awaits(left) and awaited[asset.id] > balance.price_move:
-            continue  # The next balance may be lower by it.
+        uncovered, to_show = 1.0, 0.0
+        if near or balance:
+            converted = await book.convert_or_none(
+                income.amount, income.currency, asset.currency, near[0].on if near else left
+            )
+            paid_out = None if converted is None else float(converted)
+            rest = math.inf if paid_out is None else _explain(near, paid_out)
+            if paid_out:
+                uncovered = rest / paid_out
+            if balance:
+                if paid_out is not None:
+                    falls = _drops_near(balance.falls, left)
+                    rest = _explain(falls, rest)
+                    if day is None and falls and rest < _HELD_DUST:
+                        day = falls[0].on  # Paid after the balance that shows it.
+                if balance.awaits(left):
+                    awaited[asset.id] = awaited.get(asset.id, 0.0) + rest
+                    to_show = rest / paid_out if paid_out else 1.0
+        if uncovered >= 1e-9:
+            unexplained.append((income, asset, day, uncovered, to_show))
+    for income, asset, day, uncovered, to_show in unexplained:
+        asset_key = str(asset.id)
         if day is None or not start_date < day <= end_date:
             continue
         converted = await book.convert_or_none(
@@ -2227,6 +2251,11 @@ async def _add_payouts(
         if converted is None:
             unconverted.add(income.currency)
             continue
+        balance = last_balance.get(asset.id)
+        if balance and awaited.get(asset.id, 0.0) > balance.price_move + _HELD_DUST:
+            uncovered -= to_show  # The next balance may be lower by it.
+            if uncovered < 1e-9:
+                continue
         amount = float(converted) * uncovered
         for target in (flows, flows.for_asset(asset_key)):
             if day in flows.for_asset(asset_key).trades:

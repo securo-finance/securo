@@ -751,3 +751,55 @@ async def test_payouts_too_large_for_a_price_move_still_wait_for_the_balance(boo
     for amount in payouts:
         await book.pay(bond, amount, on=today, income_type="interest")
     assert (await book.performance()).portfolio_return == pytest.approx(0.0, abs=1e-6)
+
+
+@pytest.mark.parametrize("latest, payouts, returned", [
+    # The 600 is the redemption, so only the 50 is left to compare.
+    ({3: "1000", 1: "400", 0: "350"}, [("600", 1), ("50", 0)], 0.0),
+    # Large, but the last balance already shows it: 1000 -> 1400 is the gain.
+    ({1: "1400", 0: "1000"}, [("400", 0)], 40.0),
+    ({1: "1450", 0: "1000"}, [("450", 0)], 45.0),
+    # Together above what a price can move, each already shown.
+    ({6: "1000", 4: "900", 2: "800", 0: "700"}, [("100", 4), ("100", 2), ("100", 0)], 0.0),
+    # The 500 still waits, the 50 does not wait with it.
+    ({2: "1000", 1: "950", 0: "950"}, [("50", 1), ("500", 0)], 0.0),
+    # Of the 900, the 450 already shown counts and the rest waits.
+    ({1: "1450", 0: "1000"}, [("900", 0)], 45.0),
+])
+async def test_only_what_no_balance_shows_yet_waits_for_the_next(book, latest, payouts, returned):
+    today = (END - D0).days
+    bond = await marked_bond(book, {today - ago: amount for ago, amount in latest.items()})
+    for amount, ago in payouts:
+        await book.pay(bond, amount, on=today - ago, income_type="interest")
+    assert (await book.performance()).portfolio_return == pytest.approx(returned, abs=1e-6)
+
+
+@pytest.mark.parametrize("amounts", [
+    ["321.98", "67.47", "10.55"], ["10.55", "67.47", "321.98"],
+])
+async def test_payouts_of_exactly_what_a_price_can_move_count_in_any_order(book, amounts):
+    """In floats the first order adds up to 400.00000000000006."""
+    today = (END - D0).days
+    bond = await marked_bond(book, {today - 1: "1000", today: "1000"})
+    for number, amount in enumerate(amounts):
+        # Payouts of a day are read by id.
+        await book.pay(bond, amount, on=today, income_type="interest", id=uuid.UUID(int=number + 1))
+    assert (await book.performance()).portfolio_return == pytest.approx(40.0)
+
+
+async def test_a_payout_with_no_rate_is_named_while_it_waits(book):
+    """It holds back neither its warning nor a payout already shown."""
+    today = (END - D0).days
+    bond = await marked_bond(book, {today - 1: "1000", today: "950"})
+    await book.pay(bond, "50", on=today, income_type="interest")
+    await book.pay(bond, "10", on=today, income_type="interest", currency="XYZ")
+    result = await book.performance()
+    assert result.portfolio_return == pytest.approx(0.0, abs=1e-6)
+    assert result.unconverted_payout_currencies == ["XYZ"]
+
+
+async def test_a_payout_recorded_after_the_balance_that_shows_it_does_not_wait(book):
+    today = (END - D0).days
+    bond = await marked_bond(book, {today - 2: "1000", today - 1: "950"})
+    await book.pay(bond, "50", on=today, income_type="interest")
+    assert (await book.performance()).portfolio_return == pytest.approx(0.0, abs=1e-6)
