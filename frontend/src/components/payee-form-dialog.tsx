@@ -24,6 +24,7 @@ import { useFiscalChoices } from '@/hooks/use-fiscal-choices'
 import { useFiscalClient } from '@/hooks/use-fiscal-client'
 import { CLIENT_DETAILS, isNfse } from '@/lib/fiscal-issue'
 import { fieldId, issuerSays } from '@/lib/fiscal-setup'
+import { cn } from '@/lib/utils'
 import type { FiscalConfig, Payee } from '@/types'
 
 type FormType = '' | 'person' | 'company'
@@ -354,7 +355,15 @@ export function PayeeFormDialog({
           {taxIdRows.map((row, index) => {
             const option = kindOption(row.kind)
             return (
-              <div key={index} className="flex items-center gap-2 max-sm:flex-wrap">
+              <div
+                key={index}
+                className={cn(
+                  'flex items-center gap-2',
+                  // A whole number doesn't fit beside its kind on a phone.
+                  issuer &&
+                    'max-sm:flex-wrap max-sm:[&>[role=combobox]]:flex-1 max-sm:[&>input]:order-last max-sm:[&>input]:basis-full',
+                )}
+              >
                 <TaxIdKindPicker
                   kinds={allKinds}
                   jurisdictions={taxIdMeta?.jurisdictions ?? []}
@@ -387,8 +396,6 @@ export function PayeeFormDialog({
                   }
                   placeholder={option?.mask ?? ''}
                   aria-label={t('payees.taxIds')}
-                  // A whole number doesn't fit beside its kind on a phone.
-                  className="max-sm:order-last max-sm:basis-full"
                 />
                 <Button
                   variant="ghost"
@@ -451,11 +458,15 @@ export function PayeeFormDialog({
           jurisdiction's worth of document fields this form is taller than a
           laptop viewport, and a Save button below the fold is a Save button
           nobody can reach. Mirrors transaction-dialog. */}
-      <FormDialogContent steady={!!issuer} className={issuer ? 'sm:max-w-xl' : 'sm:max-w-md'}>
+      <FormDialogContent
+        plain={!issuer}
+        steady={!!issuer}
+        className={issuer ? 'sm:max-w-xl' : 'sm:max-w-md'}
+      >
         <DialogHeader>
           <DialogTitle>{payee ? t('payees.edit') : t('payees.add')}</DialogTitle>
         </DialogHeader>
-        <FormDialogBody>
+        <FormDialogBody plain={!issuer}>
           <div className="space-y-2">
             <Label htmlFor="payee-form-name">{t('payees.name')}</Label>
             <Input

@@ -80,6 +80,8 @@ describe('fiscal data on the client record', () => {
     await waitFor(() => expect(api.fiscalDocuments.choices).toHaveBeenCalled())
     await waitFor(() => expect(queryClient.isFetching()).toBe(0))
     expect(screen.queryByText(heading())).not.toBeInTheDocument()
+    // Nor does it look any different, on a phone either.
+    expect(screen.getByRole('dialog').innerHTML).not.toContain('max-sm:')
     await user.click(save())
     await waitFor(() => expect(api.payees.update).toHaveBeenCalled())
     expect(api.payees.update.mock.calls[0][1]).not.toHaveProperty('fiscal_details')

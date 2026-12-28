@@ -21,17 +21,20 @@ const TOUCH = [
  */
 export function FormDialogContent({
   steady = false,
+  plain = false,
   className,
   ...props
 }: React.ComponentProps<typeof DialogContent> & {
   /** For a form that grows (items, installments): its full height from the start. */
   steady?: boolean
+  /** The dialog as it was, for a form that only takes this shape when it has more to ask. */
+  plain?: boolean
 }) {
   return (
     <DialogContent
       className={cn(
-        'flex flex-col overflow-hidden max-h-[calc(100dvh-2rem)] max-sm:p-4',
-        'max-sm:[&_[data-slot=dialog-footer]_button]:min-h-11',
+        'flex flex-col max-h-[calc(100dvh-2rem)]',
+        !plain && 'overflow-hidden max-sm:p-4 max-sm:[&_[data-slot=dialog-footer]_button]:min-h-11',
         steady && 'h-[calc(100dvh-2rem)] sm:h-[min(46rem,calc(100dvh-2rem))]',
         className,
       )}
@@ -41,12 +44,19 @@ export function FormDialogContent({
 }
 
 /** The only part that scrolls. The room of its scrollbar is kept, so one showing up narrows no field. */
-export function FormDialogBody({ className, ...props }: React.ComponentProps<'div'>) {
+export function FormDialogBody({
+  plain = false,
+  className,
+  ...props
+}: React.ComponentProps<'div'> & {
+  /** As in `FormDialogContent`. */
+  plain?: boolean
+}) {
   return (
     <div
       className={cn(
-        'min-h-0 min-w-0 flex-1 overflow-y-auto [scrollbar-gutter:stable] -mx-1 px-1 pb-1 space-y-4',
-        TOUCH,
+        'flex-1 overflow-y-auto -mx-1 px-1 space-y-4',
+        !plain && ['min-h-0 min-w-0 [scrollbar-gutter:stable] pb-1', TOUCH],
         className,
       )}
       {...props}
