@@ -3,14 +3,26 @@ import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
 import { useAmountNotation } from '@/hooks/use-amount-reader'
+import { useDisplayLocaleSettled } from '@/hooks/use-display-locale'
 import { unreadableAmount } from '@/lib/amount-bounds'
 import { formatAmountInput } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
-/** The filter keeps its bounds as plain dot numbers, the way they sit in the URL. */
+type AmountRangeProps = {
+  min: string
+  max: string
+  onApply: (min: string, max: string) => void
+  onReset: () => void
+}
+
+/**
+ * The filter keeps its bounds as plain dot numbers, the way they sit in the
+ * URL. One with more than two decimals is written whole, so it is refused
+ * instead of rounded into another filter.
+ */
 function boundText(bound: string, locale: string): string {
   const value = Number(bound)
-  return bound.trim() === '' || !Number.isFinite(value) ? '' : formatAmountInput(value, locale)
+  return bound.trim() === '' || !Number.isFinite(value) ? '' : formatAmountInput(value, locale, 8)
 }
 
 /**
@@ -18,17 +30,12 @@ function boundText(bound: string, locale: string): string {
  * number format: "12,50" in pt-BR is twelve and a half. Mount it when the range
  * opens, so it starts from the applied bounds.
  */
-export function TransactionsAmountRange({
-  min,
-  max,
-  onApply,
-  onReset,
-}: {
-  min: string
-  max: string
-  onApply: (min: string, max: string) => void
-  onReset: () => void
-}) {
+export function TransactionsAmountRange(props: AmountRangeProps) {
+  // The fields keep the notation they mount with, so they wait for the setting.
+  return useDisplayLocaleSettled() ? <AmountRangeFields {...props} /> : null
+}
+
+function AmountRangeFields({ min, max, onApply, onReset }: AmountRangeProps) {
   const { t } = useTranslation()
   const id = useId()
   const notation = useAmountNotation()
@@ -74,7 +81,7 @@ export function TransactionsAmountRange({
               value={field.text}
               onChange={(e) => field.setText(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === 'Enter') {
+                if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
                   e.preventDefault()
                   apply()
                 }

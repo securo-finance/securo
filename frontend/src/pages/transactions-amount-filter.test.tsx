@@ -3,8 +3,9 @@
  * format (#2518). The URL and the list request keep plain dot numbers.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 
+import { TransactionsAmountRange } from '@/components/transactions-amount-range'
 import TransactionsPage from '@/pages/transactions'
 import { renderWithProviders, t } from '@/test/utils'
 
@@ -41,10 +42,10 @@ vi.mock('@/lib/api', () => ({
   settings: api.settings,
 }))
 vi.mock('@/hooks/use-mobile', () => ({ useIsMobile: () => false }))
-const display = vi.hoisted(() => ({ locale: 'pt-BR', failed: false }))
+const display = vi.hoisted(() => ({ locale: 'pt-BR', settled: true, failed: false }))
 vi.mock('@/hooks/use-display-locale', () => ({
   useDisplayLocale: () => display.locale,
-  useDisplayLocaleSettled: () => true,
+  useDisplayLocaleSettled: () => display.settled,
   useDisplayLocaleFailed: () => display.failed,
   useDateLocale: () => 'en-US',
 }))
@@ -68,6 +69,7 @@ vi.mock('@/contexts/collection-filter-context', () => ({
 beforeEach(() => {
   vi.clearAllMocks()
   display.locale = 'pt-BR'
+  display.settled = true
   display.failed = false
   api.transactions.list.mockResolvedValue({ items: [], total: 0, page: 1, limit: 50 })
   api.categories.list.mockResolvedValue([])
@@ -153,6 +155,40 @@ describe('transactions amount filter', () => {
 
     expect(range.min).toHaveValue('1234,56')
     expect(range.max).toHaveValue('')
+  })
+
+  it('does not round an applied bound with more decimals', async () => {
+    const user = await renderPage('?min_amount=12.505')
+    const range = await openRange(user)
+
+    expect(range.min).toHaveValue('12,505')
+    expect(range.apply).toBeDisabled()
+  })
+
+  it('leaves the Enter that confirms an IME composition alone', async () => {
+    const user = await renderPage()
+    const range = await openRange(user)
+    await type(user, range.min, '12')
+    const calls = api.transactions.list.mock.calls.length
+
+    fireEvent.keyDown(range.min, { key: 'Enter', isComposing: true })
+    expect(api.transactions.list).toHaveBeenCalledTimes(calls)
+
+    fireEvent.keyDown(range.min, { key: 'Enter' })
+    await waitFor(() => expect(lastRange()).toEqual([12, undefined]))
+  })
+
+  it('waits for the number format before writing the range', () => {
+    const range = () => <TransactionsAmountRange min="1234.56" max="" onApply={vi.fn()} onReset={vi.fn()} />
+    display.locale = 'en-US'
+    display.settled = false
+    const { rerender } = renderWithProviders(range())
+    expect(screen.queryAllByRole('textbox')).toHaveLength(0)
+
+    display.locale = 'pt-BR'
+    display.settled = true
+    rerender(range())
+    expect(screen.getByLabelText(t('transactions.filtersBar.amountMinLabel'))).toHaveValue('1234,56')
   })
 
   it('swaps an inverted range by value', async () => {
