@@ -21,10 +21,11 @@ from app.models.asset import Asset
 from app.models.asset_split_suggestion import AssetSplitSuggestion
 from app.models.asset_transaction import AssetTransaction
 from app.models.asset_value import AssetValue
+from app.models.import_log import ImportLog
 from app.models.user import User
 from app.models.workspace import Workspace, WorkspaceMember
 from app.providers.market_price import DailyCloses, LatestClose, MarketPriceRateLimitedError
-from app.services import asset_service, asset_split_detection, asset_transaction_service
+from app.services import asset_import_service, asset_service, asset_split_detection, asset_transaction_service
 from app.services.asset_split_detection import (
     common_split,
     find_split,
@@ -1272,3 +1273,118 @@ async def test_a_dismissed_suggestion_is_settled_by_the_split_recorded_by_hand(
     assert response.status_code == 201, response.text
     await session.refresh(suggestion)
     assert suggestion.status == "accepted"
+
+
+@pytest.mark.parametrize("answered_by", ["import", "confirm", "hand"])
+async def test_taking_the_split_back_restores_the_prices_and_the_suggestion(
+    client: AsyncClient, session, auth_headers, test_user, test_workspace, answered_by
+):
+    asset = await _holding(session, test_user, test_workspace)
+    await _store(session, asset, (-2, "497.92", "811.6096"), (-1, "497.92", "811.6096"))
+    history = {"LYP5.DE": _closes("EUR", [(-2, "497.92"), (-1, "5.00")])}
+    provider = DatedProvider({"LYP5.DE": LatestClose(D("5.00"), _day(-1))}, history=history)
+    await _refresh(session, provider)
+    [suggestion] = await _suggestions(session, asset)
+    before = await _trend(session, asset, test_workspace)
+    split = {"kind": "split", "date": _day(-1).isoformat(), "old_units": 1, "new_units": 100}
+
+    # Twice: answered again after being taken back, it is corrected again.
+    for _ in range(2):
+        if answered_by == "import":
+            csv = f"ticker,date,quantity,price,kind,currency,old_units,new_units\nLYP5.DE,{_day(-1)},,,split,EUR,1,100\n"
+            orders = asset_import_service.parse_orders_csv(csv.encode())[0]
+            await asset_import_service.import_orders(
+                session, test_workspace.id, test_user.id, orders, market_provider=provider
+            )
+        elif answered_by == "confirm":
+            response = await client.post(
+                f"/api/assets/split-suggestions/{suggestion.id}/accept", headers=auth_headers
+            )
+            assert response.status_code == 201, response.text
+        else:
+            response = await client.post(f"/api/assets/{asset.id}/transactions", headers=auth_headers, json=split)
+            assert response.status_code == 201, response.text
+        [suggestion] = await _suggestions(session, asset)
+        assert suggestion.status == "accepted"
+        # 163 x 4.9792.
+        assert (await _trend(session, asset, test_workspace))[_day(-1)] == 811.61
+
+        if answered_by == "import":
+            [log] = await session.scalars(select(ImportLog))
+            await asset_import_service.undo_import(session, test_workspace.id, log)
+        else:
+            [split_id] = await session.scalars(
+                select(AssetTransaction.id).where(
+                    AssetTransaction.asset_id == asset.id, AssetTransaction.kind == "split"
+                )
+            )
+            response = await client.delete(f"/api/assets/transactions/{split_id}", headers=auth_headers)
+            assert response.status_code == 200, response.text
+
+        # 1.63 x 497.92, not 1.63 x 4.9792.
+        after = await _trend(session, asset, test_workspace)
+        assert after == before and after[_day(-1)] == 811.61
+        [suggestion] = await _suggestions(session, asset)
+        assert (suggestion.status, suggestion.resolved_at, suggestion.split_id) == ("pending", None, None)
+
+
+async def test_taking_the_split_back_leaves_a_dismissed_suggestion_dismissed(
+    client: AsyncClient, session, auth_headers, test_user, test_workspace
+):
+    asset, suggestion = await _suggested(session, test_user, test_workspace)
+    await client.post(f"/api/assets/split-suggestions/{suggestion.id}/dismiss", headers=auth_headers)
+    await client.post(
+        f"/api/assets/{asset.id}/transactions",
+        headers=auth_headers,
+        json={"kind": "split", "date": today().isoformat(), "old_units": 1, "new_units": 100},
+    )
+    [split_id] = await session.scalars(
+        select(AssetTransaction.id).where(AssetTransaction.asset_id == asset.id, AssetTransaction.kind == "split")
+    )
+
+    response = await client.delete(f"/api/assets/transactions/{split_id}", headers=auth_headers)
+
+    assert response.status_code == 200, response.text
+    [suggestion] = await _suggestions(session, asset)
+    assert suggestion.status == "dismissed"
+
+
+async def test_editing_the_split_far_from_the_suggestion_keeps_it_answered(
+    client: AsyncClient, session, auth_headers, test_user, test_workspace
+):
+    asset, suggestion = await _suggested(session, test_user, test_workspace)
+    await client.post(f"/api/assets/split-suggestions/{suggestion.id}/accept", headers=auth_headers)
+    [split_id] = await session.scalars(
+        select(AssetTransaction.id).where(AssetTransaction.asset_id == asset.id, AssetTransaction.kind == "split")
+    )
+
+    response = await client.patch(
+        f"/api/assets/transactions/{split_id}", headers=auth_headers, json={"date": _day(-20).isoformat()}
+    )
+
+    assert response.status_code == 200, response.text
+    [suggestion] = await _suggestions(session, asset)
+    assert suggestion.status == "accepted"
+
+
+async def test_a_price_written_again_since_the_split_is_kept_when_it_is_taken_back(
+    client: AsyncClient, session, auth_headers, test_user, test_workspace
+):
+    asset, suggestion = await _suggested(session, test_user, test_workspace)
+    await _refresh(
+        session,
+        DatedProvider(
+            {"LYP5.DE": LatestClose(D("497.92"), _day(-1))}, history={"LYP5.DE": _closes("EUR", [(-1, "497.92")])}
+        ),
+    )
+    await client.post(f"/api/assets/split-suggestions/{suggestion.id}/accept", headers=auth_headers)
+    await _refresh(session, _lyp5_provider(5.1))
+    [split_id] = await session.scalars(
+        select(AssetTransaction.id).where(AssetTransaction.asset_id == asset.id, AssetTransaction.kind == "split")
+    )
+
+    response = await client.delete(f"/api/assets/transactions/{split_id}", headers=auth_headers)
+
+    assert response.status_code == 200, response.text
+    # 1.63 x 5.10.
+    assert round(response.json()["current_value"], 2) == 8.31

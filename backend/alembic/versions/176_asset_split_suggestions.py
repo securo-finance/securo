@@ -41,6 +41,13 @@ def upgrade() -> None:
         sa.Column("price_after", sa.Numeric(18, 6), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("resolved_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column(
+            "split_id",
+            postgresql.UUID(as_uuid=True),
+            sa.ForeignKey("asset_transactions.id", ondelete="SET NULL"),
+            nullable=True,
+        ),
+        sa.Column("undo", sa.JSON(), nullable=True),
         sa.UniqueConstraint("asset_id", "ticker", "date", name="uq_asset_split_suggestions_asset_ticker_date"),
         sa.CheckConstraint(
             "status IN ('pending', 'accepted', 'dismissed')", name="ck_asset_split_suggestions_status"

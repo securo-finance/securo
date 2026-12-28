@@ -3,7 +3,7 @@ from datetime import date as _date, datetime, timezone
 from decimal import Decimal
 from typing import Optional
 
-from sqlalchemy import CheckConstraint, Date, DateTime, ForeignKey, Integer, Numeric, String, UniqueConstraint
+from sqlalchemy import JSON, CheckConstraint, Date, DateTime, ForeignKey, Integer, Numeric, String, UniqueConstraint
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -33,6 +33,9 @@ class AssetSplitSuggestion(Base):
     holding's currency.
 
     A dismissed suggestion stays, so the same jump is not offered again.
+
+    `split_id` is the ledger's split that answered it, and `undo` what that
+    answer changed, so that both can be taken back when the split is deleted.
     """
 
     __tablename__ = "asset_split_suggestions"
@@ -66,3 +69,9 @@ class AssetSplitSuggestion(Base):
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
     )
     resolved_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    split_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("asset_transactions.id", ondelete="SET NULL"), nullable=True
+    )
+    # {"status": the one before, "last_price": [old, new] or null, "prices": {day: [old, new]}},
+    # the prices as decimal strings.
+    undo: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)

@@ -449,6 +449,14 @@ async def test_round_trip_keeps_split_suggestions_and_how_they_were_answered(
     await session.flush()
     asset_id = asset.id
     answered_at = datetime(2026, 11, 3, 9, 30, tzinfo=timezone.utc)
+    split = AssetTransaction(
+        asset_id=asset.id, workspace_id=test_workspace.id, kind="split", quantity=Decimal("0"),
+        price=Decimal("0"), fee=Decimal("0"), date=date(2026, 8, 1), old_units=2, new_units=3, source="manual",
+    )
+    session.add(split)
+    await session.flush()
+    split_id = split.id
+    undo = {"status": "pending", "last_price": None, "prices": {"2026-08-01": ["497.92", "331.946667"]}}
     for day, old, new, source, status, resolved in [
         (date(2026, 10, 27), 1, 100, "estimated", "pending", None),
         (date(2026, 9, 1), 1, 10, "listed", "dismissed", answered_at),
@@ -459,6 +467,7 @@ async def test_round_trip_keeps_split_suggestions_and_how_they_were_answered(
                 workspace_id=test_workspace.id, asset_id=asset.id, ticker="LYP5.DE", date=day,
                 old_units=old, new_units=new, source=source, status=status,
                 price_before=Decimal("497.92"), price_after=Decimal("5.000000"), resolved_at=resolved,
+                split_id=split_id if status == "accepted" else None, undo=undo if status == "accepted" else None,
             )
         )
     await session.commit()
@@ -486,6 +495,12 @@ async def test_round_trip_keeps_split_suggestions_and_how_they_were_answered(
         ("Lyxor", date(2026, 10, 27), 1, 100, "estimated", "pending", Decimal("497.92"), Decimal("5"), "LYP5.DE", False),
     ]
     assert all(a.workspace_id == restored_id and a.id != asset_id for _, a in rows)
+    # The answered one points at the restored split, and can still be taken back.
+    restored_split = await session.scalar(
+        select(AssetTransaction.id).where(AssetTransaction.workspace_id == restored_id)
+    )
+    assert restored_split not in (None, split_id)
+    assert [(s.split_id, s.undo) for s, _ in rows] == [(restored_split, undo), (None, None), (None, None)]
 
 
 async def test_round_trip_into_the_current_workspace_keeps_every_amount(

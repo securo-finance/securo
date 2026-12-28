@@ -395,6 +395,8 @@ async def rescale_old_prices(
     divide prices that are right, and correcting its date would not restore
     them. The holding's current price follows the same rule, since an older
     close can be written back after the jump was seen.
+
+    What it changes is kept in ``suggestion.undo``, for ``_reopen``.
     """
     before, after = Decimal(suggestion.price_before), Decimal(suggestion.price_after)
     if _direction(ratio) != _direction(before / after):
@@ -412,6 +414,8 @@ async def rescale_old_prices(
     def at_the_old_price(price: Decimal) -> bool:
         return _apart(price, before) < _apart(price, after)
 
+    last_price: Optional[list[str]] = None
+    prices: dict[str, list[str]] = {}
     price_on = quoted_on(asset)
     if same_ticker and asset.last_price and price_on is not None and first <= price_on <= last:
         current = Decimal(str(asset.last_price))
@@ -419,6 +423,7 @@ async def rescale_old_prices(
             # `last_price_at` stays: the refresh still waits for a close from
             # the split's day.
             asset.last_price = _price(current / ratio)
+            last_price = [str(current), str(asset.last_price)]
     rows = await session.execute(
         select(AssetValue).where(
             AssetValue.asset_id == asset.id,
@@ -432,35 +437,77 @@ async def rescale_old_prices(
         price = Decimal(str(row.price))
         if at_the_old_price(price):
             row.price = _price(price / ratio)
+            prices[row.date.isoformat()] = [str(price), str(row.price)]
+    suggestion.undo = {**(suggestion.undo or {}), "last_price": last_price, "prices": prices}
+
+
+def mark_accepted(suggestion: AssetSplitSuggestion) -> None:
+    """Answer it with a split, keeping the status to go back to."""
+    suggestion.undo = {"status": suggestion.status}
+    suggestion.status = "accepted"
+    suggestion.resolved_at = datetime.now(timezone.utc)
+
+
+async def _reopen(session: AsyncSession, asset: Asset, suggestion: AssetSplitSuggestion) -> None:
+    """Take the answer back: the split that gave it left the ledger.
+
+    The prices ``rescale_old_prices`` divided go back to what they were, or
+    the old units would be multiplied by a price per new unit. One written
+    again since is left as it is.
+    """
+    undo = suggestion.undo or {}
+    if undo.get("last_price") and asset.last_price is not None and asset.ticker == suggestion.ticker:
+        old, new = undo["last_price"]
+        if Decimal(str(asset.last_price)) == Decimal(new):
+            asset.last_price = Decimal(old)
+    prices = undo.get("prices") or {}
+    if prices:
+        rows = await session.execute(
+            select(AssetValue).where(
+                AssetValue.asset_id == asset.id,
+                AssetValue.source == "sync",
+                AssetValue.date.in_([date.fromisoformat(day) for day in prices]),
+            )
+        )
+        for row in rows.scalars():
+            old, new = prices[row.date.isoformat()]
+            if row.price is not None and Decimal(str(row.price)) == Decimal(new):
+                row.price = Decimal(old)
+    suggestion.status = undo.get("status", "pending")
+    if suggestion.status == "pending":
+        suggestion.resolved_at = None
+    suggestion.split_id = None
+    suggestion.undo = None
 
 
 async def settle_recorded(session: AsyncSession, asset: Asset, ledger: Sequence[AssetTransaction]) -> None:
-    """Mark suggestions the ledger now has a split for as accepted.
+    """Keep the holding's suggestions in step with the splits in its ledger.
 
     A split recorded by hand, edited or imported answers the suggestion the
     same as its Confirm button, one dismissed before included. One seen on a
     ticker the holding no longer has is answered too, since the ledger has
-    that split whatever the ticker.
+    that split whatever the ticker. A split deleted, by hand or by undoing the
+    import that brought it, reopens the suggestion it had answered.
     """
+    suggestions = (
+        await session.execute(select(AssetSplitSuggestion).where(AssetSplitSuggestion.asset_id == asset.id))
+    ).scalars().all()
+    if not suggestions:
+        return
     splits = [
-        (tx.date, _ratio(tx.old_units, tx.new_units))
+        (tx.id, tx.date, _ratio(tx.old_units, tx.new_units))
         for tx in ledger
         if tx.kind == "split" and tx.old_units and tx.new_units
     ]
-    if not splits:
-        return
-    unsettled = (
-        await session.execute(
-            select(AssetSplitSuggestion).where(
-                AssetSplitSuggestion.asset_id == asset.id, AssetSplitSuggestion.status != "accepted"
-            )
-        )
-    ).scalars().all()
-    now = datetime.now(timezone.utc)
-    for suggestion in unsettled:
+    recorded = {split_id for split_id, _, _ in splits}
+    for suggestion in suggestions:
+        if suggestion.status == "accepted":
+            if suggestion.split_id in recorded:
+                continue
+            await _reopen(session, asset, suggestion)
         ratio = _ratio(suggestion.old_units, suggestion.new_units)
-        match = next((s for s in splits if same_event(suggestion.date, ratio, *s)), None)
+        match = next((s for s in splits if same_event(suggestion.date, ratio, *s[1:])), None)
         if match is not None:
-            suggestion.status = "accepted"
-            suggestion.resolved_at = now
-            await rescale_old_prices(session, asset, suggestion, *match)
+            mark_accepted(suggestion)
+            suggestion.split_id = match[0]
+            await rescale_old_prices(session, asset, suggestion, *match[1:])

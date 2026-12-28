@@ -133,8 +133,7 @@ async def accept(
     if suggestion.status != "pending":
         raise AlreadyAnswered(ALREADY_ANSWERED)
 
-    suggestion.status = "accepted"
-    suggestion.resolved_at = datetime.now(timezone.utc)
+    asset_split_detection.mark_accepted(suggestion)
     split_on = data.date or suggestion.date
     old_units = data.old_units or suggestion.old_units
     new_units = data.new_units or suggestion.new_units
@@ -145,7 +144,9 @@ async def accept(
             await asset_split_detection.rescale_old_prices(
                 session, asset, suggestion, split_on, Decimal(new_units) / Decimal(old_units)
             )
-        read = await asset_transaction_service.add_transaction(session, asset.id, workspace_id, split)
+        read = await asset_transaction_service.add_transaction(
+            session, asset.id, workspace_id, split, answers=suggestion
+        )
     except Exception:
         # A rule refused the split: nothing was recorded, so it stays pending.
         await session.rollback()

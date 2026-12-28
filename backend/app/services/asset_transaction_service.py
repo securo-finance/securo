@@ -24,6 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.app_clock import app_timezone, app_today
 from app.models.asset import ASSET_PRICE_DECIMALS, ASSET_QUANTITY_DECIMALS, Asset
+from app.models.asset_split_suggestion import AssetSplitSuggestion
 from app.models.asset_transaction import AssetTransaction
 from app.providers.market_price import MarketPriceProvider, get_market_price_provider
 from app.schemas.asset import (
@@ -460,7 +461,8 @@ async def recompute_and_cache(
         pos["cost_basis"].quantize(Decimal("0.01")) if pos["units"] > 0 else None
     )
     asset.purchase_date = pos["first_buy"]
-    # A split recorded here, by whatever route, answers a pending suggestion.
+    # A split recorded here, by whatever route, answers a pending suggestion,
+    # and one deleted reopens it.
     await asset_split_detection.settle_recorded(session, asset, txs)
 
     if pos["units"] > 0:
@@ -653,7 +655,10 @@ async def add_transaction(
     asset_id: uuid.UUID,
     workspace_id: uuid.UUID,
     data: AssetTransactionCreate,
+    *,
+    answers: Optional[AssetSplitSuggestion] = None,
 ) -> Optional[AssetRead]:
+    """Record an entry. `answers` is the split suggestion this one confirms."""
     asset = await _lock_asset(session, asset_id, workspace_id)
     if asset is None:
         return None
@@ -696,6 +701,9 @@ async def add_transaction(
     _raise_if_too_large_to_store(ledger + [new_tx], asset)
     session.add(new_tx)
     await session.flush()
+    if answers is not None:
+        # Before the recompute, which reopens a suggestion whose split is gone.
+        answers.split_id = new_tx.id
     await recompute_and_cache(session, asset)
     await session.commit()
     return await asset_service.get_asset(session, asset.id, workspace_id)
