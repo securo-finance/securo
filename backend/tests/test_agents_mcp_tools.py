@@ -22,7 +22,8 @@ from app.models.transaction import Transaction
 from app.models.workspace import Workspace
 from app.schemas.account import AccountCreate
 from app.schemas.budget import BudgetVsActual
-from app.services import account_service, budget_service
+from app.schemas.goal import GoalCreate
+from app.services import account_service, budget_service, goal_service
 from mcp_server.auth import CallContext
 from mcp_server.registry import REGISTRY
 
@@ -359,6 +360,31 @@ async def test_list_goals_empty(session: AsyncSession, ctx: CallContext):
     handler = REGISTRY["list_goals"].handler
     r = await handler(session=session, ctx=ctx)
     assert r["total"] == 0
+
+
+async def test_list_goals_returns_deadline_and_progress(
+    session: AsyncSession, ctx: CallContext, test_workspace: Workspace
+):
+    target_date = date(2027, 3, 31)
+    await goal_service.create_goal(
+        session,
+        test_workspace.id,
+        ctx.user_id,
+        GoalCreate(
+            name="Japan trip",
+            target_amount=Decimal("4000.00"),
+            current_amount=Decimal("1000.00"),
+            currency="USD",
+            target_date=target_date,
+        ),
+    )
+    handler = REGISTRY["list_goals"].handler
+    r = await handler(session=session, ctx=ctx)
+    assert r["total"] == 1
+    item = r["items"][0]
+    assert item["name"] == "Japan trip"
+    assert item["deadline"] == target_date.isoformat()
+    assert item["progress_pct"] == pytest.approx(25.0)
 
 
 @pytest.mark.parametrize(
