@@ -828,3 +828,24 @@ async def test_a_payout_with_no_rate_after_the_last_balance_is_named_in_its_peri
     await book.pay(bond, "10", on=today, income_type="interest", currency="XYZ")
     assert (await book.performance()).unconverted_payout_currencies == ["XYZ"]
     assert (await book.performance(end=today - 1)).unconverted_payout_currencies == []
+
+
+@pytest.mark.parametrize("amount", ["50", "900"])
+@pytest.mark.parametrize("ago", [0, 7, 8])
+async def test_the_part_a_balance_shows_keeps_its_day_once_the_wait_ends(book, amount, ago):
+    paid = (END - D0).days - ago
+    bond = await marked_bond(book, {paid - 2: "1000", paid - 1: "950"})
+    await book.pay(bond, amount, on=paid, income_type="interest")
+    for end in (paid - 1, None):
+        assert (await book.performance(end=end)).portfolio_return == pytest.approx(0.0, abs=1e-6)
+
+
+async def test_the_part_a_balance_shows_is_worth_the_fall_at_the_rate_of_its_day(book):
+    today = (END - D0).days
+    bond = await marked_bond(book, {today - 2: "1000", today - 1: "950"})
+    await book.add(*(
+        FxRate(base_currency="USD", quote_currency="BRL", rate=Decimal(rate), date=day(on), source="test")
+        for on, rate in ((today - 1, "4"), (today, "5"))
+    ))
+    await book.pay(bond, "900", on=today, income_type="interest", currency="USD")
+    assert (await book.performance()).portfolio_return == pytest.approx(0.0, abs=1e-6)

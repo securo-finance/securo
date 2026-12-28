@@ -2233,15 +2233,21 @@ async def _add_payouts(
                 uncovered = rest / paid_out
             if balance:
                 if paid_out is not None:
+                    paid_after = left > balance.on and income.id not in unheld
                     for fall in _drops_near(balance.falls, left):
                         awaiting = rest
                         rest = _explain([fall], rest)
-                        if shown is None and rest < awaiting:
-                            # Paid after the balance that shows this part of it.
-                            part = (awaiting - rest) / paid_out
-                            unexplained.append((income, asset, left, fall.on, part, 0.0))
-                            uncovered -= part
-                    if shown is None:
+                        if not paid_after or rest == awaiting:
+                            continue
+                        # Paid after the balance that shows this part of it: the
+                        # part of the payout worth that much on the fall's day.
+                        worth = await book.convert_or_none(
+                            income.amount, income.currency, asset.currency, fall.on
+                        )
+                        part = (awaiting - rest) / float(worth or paid_out)
+                        unexplained.append((income, asset, left, fall.on, part, 0.0))
+                        uncovered = rest / paid_out
+                    if paid_after and shown is None:
                         day = None  # What no balance shows yet waits for the next.
                 if balance.awaits(left):
                     awaited[asset.id] = awaited.get(asset.id, 0.0) + rest
