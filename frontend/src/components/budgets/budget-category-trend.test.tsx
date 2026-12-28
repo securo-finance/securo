@@ -122,7 +122,7 @@ describe('BudgetCategoryTrend', () => {
     )
 
     const btn = screen.getByRole('button', { name: /Definir orçamento|Set budget/i })
-    expect(btn).toBeInTheDocument()
+    expect(btn).toHaveClass('max-w-full', 'whitespace-normal', 'h-auto')
   })
 
   it('renders accessible month buttons and triggers onMonthClick', async () => {

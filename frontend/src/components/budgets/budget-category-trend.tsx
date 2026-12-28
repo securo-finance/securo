@@ -236,13 +236,15 @@ export const BudgetCategoryTrend: React.FC<BudgetCategoryTrendProps> = ({
               <Button
                 size="sm"
                 variant="outline"
-                className="h-7 text-xs font-semibold gap-1.5 cursor-pointer border-primary/40 hover:bg-primary hover:text-primary-foreground transition-colors"
+                className="h-auto min-h-11 w-full min-w-0 max-w-full whitespace-normal text-xs font-semibold sm:w-auto sm:min-h-7 sm:py-1"
                 onClick={() => onSetBudgetFromAverage(categoryId, avgActual)}
               >
                 <Plus size={14} />
-                {t('budgets.trend.setBudgetFromAverage', 'Set budget based on average ({{amount}})', {
-                  amount: mask(formatCurrency(avgActual, userCurrency, locale)),
-                })}
+                <span className="min-w-0 wrap-anywhere">
+                  {t('budgets.trend.setBudgetFromAverage', 'Set budget based on average ({{amount}})', {
+                    amount: mask(formatCurrency(avgActual, userCurrency, locale)),
+                  })}
+                </span>
               </Button>
             </div>
           )}
