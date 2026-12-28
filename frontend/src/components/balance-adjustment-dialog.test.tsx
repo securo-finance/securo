@@ -144,6 +144,37 @@ describe('BalanceAdjustmentDialog', () => {
     expect(adjustBalance.mock.calls[0][1]).toMatchObject({ balance: 123.45 })
   })
 
+  it('keeps the amount typed when the number format changes', async () => {
+    renderDialog()
+
+    type('1,000')
+    display.locale = 'de-DE'
+    // Any render picks up the new format.
+    fireEvent.click(excludeSwitch())
+
+    expect(screen.getByRole('status')).toHaveTextContent('+700,00')
+    fireEvent.click(save())
+    await waitFor(() => expect(adjustBalance).toHaveBeenCalled())
+    expect(adjustBalance.mock.calls[0][1]).toMatchObject({ balance: 1000 })
+  })
+
+  it('refuses text that only reads under a new number format, until it is edited', () => {
+    display.locale = 'fr-FR'
+    renderDialog()
+
+    type('1 2')
+    expect(save()).toBeDisabled()
+    display.locale = 'en-US'
+    fireEvent.click(excludeSwitch())
+
+    expect(screen.getByRole('alert')).toBeInTheDocument()
+    expect(screen.getByRole('status')).toBeEmptyDOMElement()
+    expect(save()).toBeDisabled()
+
+    type('12')
+    expect(save()).toBeEnabled()
+  })
+
   it('waits for the number format before taking an amount', () => {
     display.settled = false
     renderDialog()

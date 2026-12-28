@@ -10,7 +10,7 @@ import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { useDisplayLocale, useDisplayLocaleSettled } from '@/hooks/use-display-locale'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
-import { readAmount } from '@/lib/amount-bounds'
+import { readAmount, relocaleDraft } from '@/lib/amount-bounds'
 import { MAX_STORED_AMOUNT } from '@/lib/amount-field'
 import { accounts } from '@/lib/api'
 import { extractApiError } from '@/lib/api-errors'
@@ -38,13 +38,20 @@ export function BalanceAdjustmentDialog({
   const locale = useDisplayLocale()
   const localeSettled = useDisplayLocaleSettled()
   const excludeId = useId()
-  const [amount, setAmount] = useState('')
+  const [draft, setDraft] = useState({ text: '', locale, stale: false })
   const [excludeFromReports, setExcludeFromReports] = useState(true)
 
   const isCard = account.type === 'credit_card'
   const current = Number(account.current_balance)
   const bounds = { places: 2, min: isCard ? 0 : -MAX_STORED_AMOUNT, max: MAX_STORED_AMOUNT }
-  const typed = readAmount(amount, locale, bounds)
+  // The number format can change with the dialog open: "1,000" must not become 1.
+  if (draft.locale !== locale) {
+    // Text that lost its meaning stays as typed, refused, until it is edited.
+    setDraft(draft.stale
+      ? { ...draft, locale }
+      : { locale, ...relocaleDraft(draft.text, draft.locale, locale, bounds.places) })
+  }
+  const typed = draft.stale ? null : readAmount(draft.text, locale, bounds)
   // `0 - x` rather than `-x`: nothing owed must not read as "-0".
   const target = typed === null ? null : isCard ? 0 - typed : typed
   // In cents, so that float noise is not shown as a difference.
@@ -100,10 +107,11 @@ export function BalanceAdjustmentDialog({
           <div className="space-y-1">
             <AmountField
               label={t(isCard ? 'accounts.amountOwedToday' : 'accounts.balanceToday')}
-              value={amount}
-              onChange={setAmount}
+              value={draft.text}
+              onChange={(text) => setDraft({ text, locale, stale: false })}
               locale={locale}
               bounds={bounds}
+              stale={draft.stale}
               disabled={!localeSettled}
             />
           </div>
