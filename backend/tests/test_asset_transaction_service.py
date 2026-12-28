@@ -295,6 +295,17 @@ def test_detect_oversell_counts_the_units_after_a_split():
     )
 
 
+def test_a_buy_and_sell_entered_together_replay_the_buy_first():
+    # Written in one transaction, as migration 059 wrote a sold holding's
+    # buy and sell: the same date and the same entry time, the sell read first.
+    day = date(2023, 8, 1)
+    ledger = [_tx("sell", "10", "65", day), _tx("buy", "10", "60", day)]
+    assert _detect_oversell(ledger) is None
+    pos = _recompute(ledger)
+    assert pos["units"] == Decimal("0")
+    assert pos["realized_gain"] == Decimal("50")
+
+
 def test_detect_oversell_after_a_reverse_split():
     ledger = [_tx("buy", "10", "100", date(2026, 1, 1)), _split(10, 1, date(2026, 2, 1))]
     assert _detect_oversell(ledger + [_tx("sell", "5", "60", date(2026, 3, 1))]) == (

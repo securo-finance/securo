@@ -1267,7 +1267,7 @@ export interface PluginReportDefinition {
   description?: LocalizedText | null
   /** Computed by the plugin's code, which returns a view; otherwise a query Securo runs. */
   code?: boolean
-  inputs?: ('transactions' | 'accounts' | 'categories' | 'goals')[]
+  inputs?: ('transactions' | 'accounts' | 'categories' | 'goals' | 'assets' | 'asset_transactions')[]
   measure: 'expenses' | 'income' | 'net'
   group_by?: 'category' | 'category_group' | 'payee' | 'account' | 'month' | null
   chart: 'bar' | 'line' | 'area' | 'pie' | 'table'
@@ -2142,6 +2142,25 @@ export interface AssetTransaction {
   ticker: string | null
   currency: string | null
   logo_url: string | null
+}
+
+/** A split the server thinks a holding had, from a price that fell or rose
+ * by a whole ratio (a 100-for-1 split is old_units 1, new_units 100). It is
+ * only applied once the user confirms it. */
+export interface AssetSplitSuggestion {
+  id: string
+  asset_id: string
+  date: string
+  old_units: number
+  new_units: number
+  /** 'listed': the market source lists the split. 'estimated': inferred from the price change. */
+  source: 'listed' | 'estimated'
+  price_before: number
+  price_after: number
+  units_before: number | null
+  units_after: number | null
+  average_price_before: number | null
+  average_price_after: number | null
 }
 
 export type AssetIncomeType =

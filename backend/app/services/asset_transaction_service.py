@@ -24,6 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.app_clock import app_timezone, app_today
 from app.models.asset import ASSET_PRICE_DECIMALS, ASSET_QUANTITY_DECIMALS, Asset
+from app.models.asset_split_suggestion import AssetSplitSuggestion
 from app.models.asset_transaction import AssetTransaction
 from app.providers.market_price import MarketPriceProvider, get_market_price_provider
 from app.schemas.asset import (
@@ -33,7 +34,7 @@ from app.schemas.asset import (
     AssetTransactionRead,
     AssetTransactionUpdate,
 )
-from app.services import asset_service
+from app.services import asset_service, asset_split_detection
 from app.services.asset_group_service import ensure_group_in_workspace
 
 logger = logging.getLogger(__name__)
@@ -99,10 +100,16 @@ def _created(tx: AssetTransaction) -> datetime:
     return created if created.tzinfo else created.replace(tzinfo=timezone.utc)
 
 
-def _replay_order(tx: AssetTransaction) -> tuple[date, int, datetime]:
+def _replay_order(tx: AssetTransaction) -> tuple[date, int, datetime, bool]:
     """Ledger replay order: by date, a split before that day's trades, then
-    in the order the entries were made."""
-    return (tx.date, 0 if tx.kind == "split" else 1, _created(tx))
+    in the order the entries were made.
+
+    Migration 059 wrote a sold holding's buy and sell with the same
+    `created_at`. On such a tie a buy comes before a sell, as a sale can't
+    precede its purchase, so the replay doesn't hang on the order the
+    database returns the rows in.
+    """
+    return (tx.date, 0 if tx.kind == "split" else 1, _created(tx), tx.kind != "buy")
 
 
 def _units_after_split(qty: Decimal, tx: AssetTransaction) -> Decimal:
@@ -460,6 +467,9 @@ async def recompute_and_cache(
         pos["cost_basis"].quantize(Decimal("0.01")) if pos["units"] > 0 else None
     )
     asset.purchase_date = pos["first_buy"]
+    # A split recorded here, by whatever route, answers a pending suggestion,
+    # and one deleted reopens it.
+    await asset_split_detection.settle_recorded(session, asset, txs)
 
     if pos["units"] > 0:
         # Re-opened position (or still open): clear any prior full-exit marker.
@@ -651,7 +661,10 @@ async def add_transaction(
     asset_id: uuid.UUID,
     workspace_id: uuid.UUID,
     data: AssetTransactionCreate,
+    *,
+    answers: Optional[AssetSplitSuggestion] = None,
 ) -> Optional[AssetRead]:
+    """Record an entry. `answers` is the split suggestion this one confirms."""
     asset = await _lock_asset(session, asset_id, workspace_id)
     if asset is None:
         return None
@@ -694,6 +707,9 @@ async def add_transaction(
     _raise_if_too_large_to_store(ledger + [new_tx], asset)
     session.add(new_tx)
     await session.flush()
+    if answers is not None:
+        # Before the recompute, which reopens a suggestion whose split is gone.
+        answers.split_id = new_tx.id
     await recompute_and_cache(session, asset)
     await session.commit()
     return await asset_service.get_asset(session, asset.id, workspace_id)

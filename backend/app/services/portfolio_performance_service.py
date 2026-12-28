@@ -87,7 +87,15 @@ _SYNCED_FIXED_INCOME_TYPES = {
 }
 # Unit-price moves beyond this ratio between two snapshots look like a split
 # or reverse split, where the share count changes without any cash moving.
+# Where no share count says which, a balance that falls further than this is
+# taken as money leaving (``snapshot_balance_flows``).
 _SPLIT_PRICE_RATIO = 0.6
+# Prices are stored to 6 decimals: a unit price this close to the previous
+# one has not moved.
+_PRICE_NOISE = 1e-4
+# How far below its highest a unit price must fall to say the holding is
+# marked to market: a CDB's can dip by a few hundredths of a percent.
+_MARKET_FALL = Decimal("0.005")
 # Amounts are money: anything this small left after a sale is float residue.
 _HELD_DUST = 1e-6
 # A portfolio worth less than half a cent holds nothing.
@@ -159,7 +167,7 @@ def snapshot_position_flows(
             continue
         flow = (qty - prev_qty) * unit_value
         # Prices are stored to 6 decimals; ignore that rounding noise.
-        if abs(flow) <= 1e-4 * value:
+        if abs(flow) <= _PRICE_NOISE * value:
             continue
         flows.append((point_date, flow))
     return flows
@@ -167,6 +175,8 @@ def snapshot_position_flows(
 
 def snapshot_balance_flows(
     points: list[tuple[date, float, Optional[float]]],
+    *,
+    marked_to_market: bool,
 ) -> list[tuple[date, float]]:
     """Cash flows of a synced fixed-income holding with no trade history.
 
@@ -174,9 +184,19 @@ def snapshot_balance_flows(
     Where two consecutive snapshots both carry a share count, only a change
     in shares moves money, as in ``snapshot_position_flows``: a balance that
     dips and recovers on the same shares is a market move both ways, not a
-    redemption followed by a gain. Without a share count the balance alone
-    has to decide, and a decrease is taken as a redemption so moving money
-    to another holding does not read as a loss.
+    redemption followed by a gain.
+
+    Without a share count on both sides the balance has to decide, and what
+    it says depends on the holding (``_marked_to_market``). One whose unit
+    price only grows (a CDB, a fund reported as one unit) falls only when
+    money leaves, so a decrease is taken as a redemption and moving money to
+    another holding does not read as a loss. One whose unit price was seen falling on other snapshots
+    is marked to market (a Treasury bond). Its snapshots without a count are
+    the ones stored before the unit price was kept, or on a day the provider
+    left it out; taking each fall there as a redemption and each recovery as
+    a gain compounds into a return the holding never had. So there a decrease
+    is a price move, unless it is larger than a price could move between two
+    snapshots, which is still a redemption.
     """
     flows: list[tuple[date, float]] = []
     for previous, current in zip(points, points[1:]):
@@ -184,8 +204,64 @@ def snapshot_balance_flows(
         if prev_qty and qty:
             flows.extend(snapshot_position_flows([previous, current]))
         elif prev_value > value:
+            if marked_to_market and value >= prev_value * _SPLIT_PRICE_RATIO:
+                continue
             flows.append((point_date, value - prev_value))
     return flows
+
+
+def _unit_price_falls(prices: list[Decimal]) -> bool:
+    """Whether a unit price, ascending by date, fell as a market price does.
+
+    The fall is measured from the highest price so far, so a slow decline
+    counts and a dip of a few hundredths of a percent does not. A move the
+    size of a split is the share count changing, not the price: the highest
+    price starts over from there.
+    """
+    if not prices:
+        return False
+    highest = previous = prices[0]
+    for price in prices[1:]:
+        if not _SPLIT_PRICE_RATIO <= price / previous <= 1 / _SPLIT_PRICE_RATIO:
+            highest = price
+        elif price <= highest * (1 - _MARKET_FALL):
+            return True
+        highest = max(highest, price)
+        previous = price
+    return False
+
+
+async def _marked_to_market(session: AsyncSession, assets: list[Asset]) -> set[uuid.UUID]:
+    """The holdings whose own snapshots show their unit price falling.
+
+    Read from the stored unit prices over the whole history, never from the
+    values a caller works with: gross or net, and up to whatever day, every
+    reader of ``snapshot_balance_flows`` gets the same answer.
+    """
+    if not assets:
+        return set()
+    rows = (
+        await session.execute(
+            select(AssetValue.asset_id, AssetValue.date, AssetValue.amount, AssetValue.price)
+            .where(
+                AssetValue.asset_id.in_([asset.id for asset in assets]),
+                asset_service.reported_values(),
+            )
+            .order_by(AssetValue.asset_id, AssetValue.date, AssetValue.id)
+        )
+    ).all()
+    prices: dict[uuid.UUID, dict[date, Decimal]] = {asset.id: {} for asset in assets}
+    for asset_id, point_date, amount, price in rows:
+        if price is not None and price > 0 and amount > 0:
+            prices[asset_id][point_date] = price
+        else:
+            # Last write wins, as in ``_snapshot_quantities``.
+            prices[asset_id].pop(point_date, None)
+    return {
+        asset_id
+        for asset_id, by_date in prices.items()
+        if _unit_price_falls([by_date[day] for day in sorted(by_date)])
+    }
 
 
 def snapshot_reserve_flows(points: list[tuple[date, float]]) -> list[tuple[date, float]]:
@@ -1629,6 +1705,7 @@ async def _cash_flows(
         use_gross=use_gross_values,
     )
     fixed_income_quantities = await _snapshot_quantities(session, synced_fixed_income, end_date)
+    marked_to_market = await _marked_to_market(session, synced_fixed_income)
     for asset in synced_fixed_income:
         # Last-write-wins for providers that update a same-day snapshot.
         values_by_date = {point_date: value for point_date, value in native_values[str(asset.id)]}
@@ -1637,7 +1714,9 @@ async def _cash_flows(
             (point_date, value, quantities.get(point_date))
             for point_date, value in sorted(values_by_date.items())
         ]
-        for point_date, native_flow in snapshot_balance_flows(points):
+        for point_date, native_flow in snapshot_balance_flows(
+            points, marked_to_market=asset.id in marked_to_market
+        ):
             await add_flow(asset, point_date, Decimal(str(native_flow)))
 
     # Connected market holdings (stocks, ETFs) without a reconciled trade
@@ -1857,9 +1936,41 @@ class BalanceDrop:
         return self.since < left <= self.on or abs(self.on - left) <= _SHOWN_WITHIN
 
 
+def _drops_near(drops: Iterable[BalanceDrop], left: date) -> list[BalanceDrop]:
+    """The drops a payout of that day may explain, the likeliest first."""
+    return sorted(
+        (drop for drop in drops if drop.left > 0 and drop.explains(left)),
+        key=lambda drop: (not drop.since < left <= drop.on, abs(drop.on - left), drop.on),
+    )
+
+
+def _explain(drops: list[BalanceDrop], paid_out: float) -> float:
+    """Take a payout out of the drops, and return what they do not hold of it."""
+    for drop in drops:
+        covered = min(paid_out, drop.left)
+        drop.left -= covered
+        paid_out -= covered
+    return paid_out
+
+
+@dataclass
+class LastBalance:
+    """The last valuation of a holding whose next one may bring another drop."""
+
+    on: date
+    # The most the next balance can fall by and still be read as a price move.
+    price_move: float
+    # The falls already read as price moves: a payout they show is not awaited.
+    falls: list[BalanceDrop]
+
+    def awaits(self, left: date) -> bool:
+        """Whether a payout of that day may still lower the next balance."""
+        return app_today() - left <= _SHOWN_WITHIN or left > self.on
+
+
 async def _balance_drops(
     session: AsyncSession, assets: list[Asset]
-) -> tuple[dict[uuid.UUID, list[BalanceDrop]], dict[uuid.UUID, date]]:
+) -> tuple[dict[uuid.UUID, list[BalanceDrop]], dict[uuid.UUID, LastBalance]]:
     """What ``snapshot_balance_flows`` read as taken out from a lower balance
     alone, with no share count behind it, over the whole history, so a payout
     meets the same drops whatever the period. Also the last valuation of each
@@ -1871,15 +1982,18 @@ async def _balance_drops(
         session, assets, up_to_date=today, use_gross=True
     )
     quantities = await _snapshot_quantities(session, assets, today)
+    marked_to_market = await _marked_to_market(session, assets)
     drops: dict[uuid.UUID, list[BalanceDrop]] = {}
-    last_balance: dict[uuid.UUID, date] = {}
+    last_balance: dict[uuid.UUID, LastBalance] = {}
     for asset in assets:
         counted = quantities[asset.id]
         points = [
             (point_date, value, counted.get(point_date))
             for point_date, value in sorted(dict(values[str(asset.id)]).items())
         ]
-        taken_out = dict(snapshot_balance_flows(points))
+        taken_out = dict(
+            snapshot_balance_flows(points, marked_to_market=asset.id in marked_to_market)
+        )
         drops[asset.id] = [
             BalanceDrop(previous[0], current[0], -taken_out[current[0]])
             for previous, current in zip(points, points[1:])
@@ -1889,7 +2003,17 @@ async def _balance_drops(
             continue
         last_date, last_value, _ = points[-1]
         if asset.sell_date is None:
-            last_balance[asset.id] = last_date
+            last_balance[asset.id] = LastBalance(
+                last_date,
+                last_value * (1 - _SPLIT_PRICE_RATIO) if asset.id in marked_to_market else 0.0,
+                [
+                    BalanceDrop(previous[0], current[0], previous[1] - current[1])
+                    for previous, current in zip(points, points[1:])
+                    if not (previous[2] and current[2])
+                    and previous[1] > current[1]
+                    and current[0] not in taken_out
+                ],
+            )
         elif asset.sell_price is None and last_date <= asset.sell_date:
             # Withdrawn by its provider: all of its last balance leaves.
             exit_day = asset.sell_date + timedelta(days=1)
@@ -2080,8 +2204,13 @@ async def _add_payouts(
     # Stored rates only, as the trades use.
     book = DatedRateBook(session, allow_fetch=False)
     unconverted: set[str] = set()
+    # What the next balance may be lower by, all of a holding's payouts together.
+    awaited: dict[uuid.UUID, float] = {}
+    # Each payout with the day it left and the one it counts on (None while it
+    # waits for one), the part no drop explains and, within it, the part the
+    # next balance may still show.
+    unexplained: list[tuple[AssetIncome, Asset, date, Optional[date], float, float]] = []
     for income, asset, left, shown in placed:
-        asset_key = str(asset.id)
         day = shown
         if income.id in unheld:
             day = day_while_unheld(asset, left, shown or left)
@@ -2089,37 +2218,60 @@ async def _add_payouts(
                 continue
         # A balance with no share count already had its drops taken as money
         # out: the payout explains them, it does not come on top of them.
-        uncovered = 1.0
-        near = sorted(
-            (drop for drop in drops.get(asset.id, ()) if drop.left > 0 and drop.explains(left)),
-            key=lambda drop: (not drop.since < left <= drop.on, abs(drop.on - left), drop.on),
-        )
+        near = _drops_near(drops.get(asset.id, ()), left)
         if near:
             day = near[0].on
-            paid_out = await book.convert_or_none(
-                income.amount, income.currency, asset.currency, day
+        balance = last_balance.get(asset.id)
+        uncovered, to_show = 1.0, 0.0
+        if near or balance:
+            converted = await book.convert_or_none(
+                income.amount, income.currency, asset.currency, near[0].on if near else left
             )
+            paid_out = None if converted is None else float(converted)
+            rest = math.inf if paid_out is None else _explain(near, paid_out)
             if paid_out:
-                rest = float(paid_out)
-                for drop in near:
-                    covered = min(rest, drop.left)
-                    drop.left -= covered
-                    rest -= covered
-                uncovered = rest / float(paid_out)
-        if uncovered < 1e-9:
-            continue
-        if asset.id in last_balance and (
-            today - left <= _SHOWN_WITHIN or left > last_balance[asset.id]
-        ):
-            continue  # The next balance may be lower by it.
-        if day is None or not start_date < day <= end_date:
+                uncovered = rest / paid_out
+            if balance:
+                if paid_out is not None:
+                    paid_after = left > balance.on and income.id not in unheld
+                    for fall in _drops_near(balance.falls, left):
+                        awaiting = rest
+                        rest = _explain([fall], rest)
+                        if not paid_after or rest == awaiting:
+                            continue
+                        # Paid after the balance that shows this part of it: the
+                        # part of the payout worth that much on the fall's day.
+                        worth = await book.convert_or_none(
+                            income.amount, income.currency, asset.currency, fall.on
+                        )
+                        part = (awaiting - rest) / float(worth or paid_out)
+                        unexplained.append((income, asset, left, fall.on, part, 0.0))
+                        uncovered = rest / paid_out
+                    if paid_after and shown is None:
+                        day = None  # What no balance shows yet waits for the next.
+                if balance.awaits(left):
+                    awaited[asset.id] = awaited.get(asset.id, 0.0) + rest
+                    to_show = rest / paid_out if paid_out else 1.0
+        if uncovered >= 1e-9:
+            unexplained.append((income, asset, left, day, uncovered, to_show))
+    for income, asset, left, day, uncovered, to_show in unexplained:
+        asset_key = str(asset.id)
+        dated = day or left
+        if not start_date < dated <= end_date:
             continue
         converted = await book.convert_or_none(
-            income.amount, income.currency, primary_currency, day
+            income.amount, income.currency, primary_currency, dated
         )
         if converted is None:
-            unconverted.add(income.currency)
+            unconverted.add(income.currency)  # Named while it waits, too.
             continue
+        if day is None:
+            continue
+        balance = last_balance.get(asset.id)
+        if balance and awaited.get(asset.id, 0.0) > balance.price_move + _HELD_DUST:
+            uncovered -= to_show  # The next balance may be lower by it.
+            if uncovered < 1e-9:
+                continue
         amount = float(converted) * uncovered
         for target in (flows, flows.for_asset(asset_key)):
             if day in flows.for_asset(asset_key).trades:

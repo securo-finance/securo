@@ -32,6 +32,7 @@ from app.models.app_settings import AppSetting
 from app.models.asset import Asset
 from app.models.asset_group import AssetGroup
 from app.models.asset_income import AssetIncome
+from app.models.asset_split_suggestion import AssetSplitSuggestion
 from app.models.asset_transaction import AssetTransaction
 from app.models.asset_value import AssetValue
 from app.models.budget import Budget
@@ -89,7 +90,10 @@ from app.schemas.backup import (
     BackupRestoreResult,
 )
 
-FORMAT_VERSION = "1.3"
+FORMAT_VERSION = "1.4"
+# 1.4 adds the splits a price refresh suggested (`asset_split_suggestions`,
+# ADR 0103): a dismissed one must stay dismissed after a restore, or the same
+# jump would be offered again.
 # 1.3 adds the payouts holdings made (`asset_incomes`, #2457). A release
 # restores no format newer than its own: it would skip the tables it does not
 # know and report the restore as done.
@@ -179,6 +183,7 @@ RESTORE_ORDER: list[str] = [
     "invoice_schedule_terms",
     "asset_values",
     "asset_transactions",
+    "asset_split_suggestions",
     "transactions",
     "transaction_category_lines",
     "mortgage_payment_allocations",
@@ -233,6 +238,7 @@ MODEL_SPECS: dict[str, EntitySpec] = {
     "assets": EntitySpec("assets", Asset),
     "asset_values": EntitySpec("asset_values", AssetValue),
     "asset_transactions": EntitySpec("asset_transactions", AssetTransaction),
+    "asset_split_suggestions": EntitySpec("asset_split_suggestions", AssetSplitSuggestion),
     "transactions": EntitySpec("transactions", Transaction),
     "transaction_category_lines": EntitySpec(
         "transaction_category_lines", TransactionCategoryLine
@@ -348,6 +354,7 @@ DATA_NAMES = [
     "assets",
     "asset_values",
     "asset_transactions",
+    "asset_split_suggestions",
     "transactions",
     "transaction_category_lines",
     "mortgage_payment_allocations",
@@ -1871,6 +1878,7 @@ async def _clear_workspace_entities(
         "products",
         "credit_card_bills",
         "import_logs",
+        "asset_split_suggestions",
         "asset_transactions",
         "asset_values",
         "custom_benchmark_components",
