@@ -75,6 +75,7 @@ async def _listed(client, headers, card) -> dict:
     row = next(a for a in listed if a["id"] == str(card.id))
     assert one["open_bill_total"] == row["open_bill_total"]
     assert one["line_open_bill_total"] == row["line_open_bill_total"]
+    assert one["current_bill"] == row["current_bill"]
     return row
 
 
@@ -292,6 +293,14 @@ async def test_single_card_line_keeps_overdue_bill_before_next_cycle(
 
     assert row["open_bill_total"] == pytest.approx(expected)
     assert row["line_open_bill_total"] == pytest.approx(expected)
+    # The dashboard must pair this amount with the overdue statement's date,
+    # not the next cycle's due date.
+    bill = row["current_bill"]
+    assert bill["due_date"] == "2026-12-08"
+    assert bill["total_amount"] == pytest.approx(1000.00)
+    assert bill["remaining_amount"] == pytest.approx(expected)
+    assert bill["paid_amount"] == pytest.approx(1000.00 - expected)
+    assert bill["status"] == ("partial" if payment is not None else "open")
 
 
 @pytest.mark.asyncio

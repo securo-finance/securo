@@ -505,7 +505,9 @@ async def _open_bill_totals(
     on that cycle's window, less the credit carried into it when the card has
     no bills from the bank). A card without cycle days has neither.
     A consolidated line with only one card can use this same fallback when
-    no upcoming bill has been published: no other card shares its payments."""
+    no upcoming bill has been published: no other card shares its payments.
+    When a hidden overdue settlement is recovered, record it in current_bills
+    too, so the serialized amount and due date describe the same statement."""
     today = app_today()
     single_cards = await _single_card_lines_without_open_bill(
         session, workspace_id, cards, today,
@@ -522,6 +524,7 @@ async def _open_bill_totals(
             overdue = await _latest_overdue_settlement(session, card, today)
             if overdue is not None and not _settlement_covered(overdue):
                 bill = overdue
+                current_bills[card.id] = overdue
         if bill is not None and not _settlement_covered(bill):
             # A bill in another currency than the card's, in the card's: the
             # API converts this figure from the card's currency. With no
