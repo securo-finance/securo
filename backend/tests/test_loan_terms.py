@@ -2939,3 +2939,60 @@ async def test_balance_past_money_column_returns_validation_error(
         },
     )
     assert max_preview.status_code == 200, max_preview.text
+
+    # Sub-cent precision like 100.125 remains accepted (matching main), while
+    # values above MAX_MONEY_AMOUNT (even by a fraction of a cent) are refused.
+    sub_cent_account = await client.post(
+        "/api/accounts",
+        headers=auth_headers,
+        json={
+            "name": "Sub-cent Checking",
+            "type": "checking",
+            "balance": "100.125",
+            "currency": "USD",
+        },
+    )
+    assert sub_cent_account.status_code == 201, sub_cent_account.text
+    sub_cent_patch = await client.patch(
+        f"/api/accounts/{sub_cent_account.json()['id']}",
+        headers=auth_headers,
+        json={"balance": "200.125"},
+    )
+    assert sub_cent_patch.status_code == 200, sub_cent_patch.text
+    sub_cent_loan_balance = await client.post(
+        f"/api/accounts/{loan['id']}/loan-balance",
+        headers=auth_headers,
+        json={
+            "balance": "100.125",
+            "date": "2026-03-25",
+            "description": "Sub-cent statement",
+        },
+    )
+    assert sub_cent_loan_balance.status_code == 200, sub_cent_loan_balance.text
+    sub_cent_preview = await client.post(
+        "/api/accounts/loan-past-payments-preview",
+        headers=auth_headers,
+        json={
+            "balance": "100.125",
+            "balance_date": balance_date.isoformat(),
+            "loan_original_amount": "1000.125",
+            "loan_interest_rate": "0",
+            "loan_rate_period": "monthly",
+            "loan_term_months": 12,
+            "loan_first_payment_date": first_payment.isoformat(),
+            "loan_amortization": "sac",
+        },
+    )
+    assert sub_cent_preview.status_code == 200, sub_cent_preview.text
+
+    just_over_max = await client.post(
+        "/api/accounts",
+        headers=auth_headers,
+        json={
+            "name": "Overflow Account",
+            "type": "checking",
+            "balance": "9999999999999.995",
+            "currency": "USD",
+        },
+    )
+    assert just_over_max.status_code == 422, just_over_max.text
