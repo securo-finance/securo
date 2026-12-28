@@ -141,6 +141,8 @@ export default function InvoicesPage() {
   const { data: facets } = useQuery({
     queryKey: ['invoice-facets', year, direction],
     queryFn: () => invoicesApi.facets(year ?? undefined, direction),
+    // Fiscal documents settle on the server, with nobody touching this page.
+    refetchOnMount: ({ state }) => state.data?.counts.no_document == null || 'always',
   })
   // A number only where the workspace issues fiscal documents.
   const withoutDocument = facets?.counts.no_document ?? null
@@ -156,6 +158,7 @@ export default function InvoicesPage() {
         limit: PAGE,
         offset: pageParam,
       }),
+    refetchOnMount: withoutDocument === null || 'always',
     initialPageParam: 0,
     getNextPageParam: (last, pages) => (last.length === PAGE ? pages.length * PAGE : undefined),
   })

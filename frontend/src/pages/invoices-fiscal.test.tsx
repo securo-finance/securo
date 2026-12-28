@@ -3,7 +3,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import { useLocation } from 'react-router-dom'
 
 import InvoicesPage from '@/pages/invoices'
-import { renderWithProviders, t } from '@/test/utils'
+import { createTestQueryClient, renderWithProviders, t } from '@/test/utils'
 
 const api = vi.hoisted(() => ({
   invoices: { issuer: vi.fn(), settings: vi.fn(), summary: vi.fn(), facets: vi.fn(), list: vi.fn(), create: vi.fn() },
@@ -73,6 +73,27 @@ describe('fiscal documents in the invoice list', () => {
     expect(screen.getByTestId('invoice-row-fiscal-missing')).toBeVisible()
     const plain = screen.getAllByText('Client d')[0].closest('tr')!
     expect(within(plain).queryByTestId(/invoice-row-fiscal/)).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['again where documents are issued, as they settle on the server', 1, 1],
+    ['but not otherwise', null, 0],
+  ])('is asked for on coming back to it, %s', async (_, no_document, times) => {
+    api.invoices.facets.mockResolvedValue({
+      years: [2026], counts: { all: 3, open: 3, overdue: 0, paid: 0, draft: 0, no_document },
+    })
+    const queryClient = createTestQueryClient()
+    queryClient.setDefaultOptions({ queries: { retry: false, staleTime: 300_000 } })
+    const first = renderWithProviders(<InvoicesPage />, { queryClient })
+    await screen.findAllByText('Client a')
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0))
+    first.unmount()
+    api.invoices.list.mockClear()
+    api.invoices.facets.mockClear()
+    renderWithProviders(<InvoicesPage />, { queryClient })
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0))
+    expect(api.invoices.list).toHaveBeenCalledTimes(times)
+    expect(api.invoices.facets).toHaveBeenCalledTimes(times)
   })
 
   it('asks the server for those without a document, a page at a time', async () => {
