@@ -1,7 +1,7 @@
 import uuid
 from datetime import date as _date
 from decimal import Decimal
-from typing import Literal, Optional
+from typing import Annotated, Literal, Optional
 
 from pydantic import BaseModel, Field
 
@@ -16,6 +16,8 @@ IncomeType = Literal[
 # What a linked credit's part is: the net (tax withheld before the cash
 # arrived) or the gross (the broker posted the tax as a debit of its own).
 CashBasis = Literal["net", "gross"]
+# A flat rate of tax withheld, in percent as a loan's rate is.
+WithholdingRate = Annotated[Decimal, Field(gt=0, lt=100, decimal_places=6)]
 
 
 class AssetIncomeCreate(BaseModel):
@@ -175,6 +177,28 @@ class AssetIncomeLinksInput(BaseModel):
 
     links: list[AssetIncomeLinkInput] = Field(max_length=50)
     version: Optional[str] = Field(default=None, max_length=64)
+
+
+class CreditsLinkInput(BaseModel):
+    """Credits to link to one holding, each for its whole amount and on its
+    own date. `cash_basis` and `withholding_rate` apply to every one of them,
+    as in a rule's `link_to_asset`; without a rate no tax is recorded."""
+
+    # The most rows a page of the transactions list shows.
+    transaction_ids: list[uuid.UUID] = Field(min_length=1, max_length=500)
+    income_type: IncomeType
+    cash_basis: CashBasis = "net"
+    withholding_rate: Optional[WithholdingRate] = None
+
+
+class CreditsLinked(BaseModel):
+    """How many credits were linked and how many were left as they were.
+    `no_rate` names the skipped ones that only lack an exchange rate: their
+    amount in the holding's currency can be entered one at a time."""
+
+    updated: int
+    skipped: int
+    no_rate: list[uuid.UUID]
 
 
 class AssetIncomeLinkRead(BaseModel):

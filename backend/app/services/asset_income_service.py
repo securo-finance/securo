@@ -54,6 +54,7 @@ from app.schemas.asset_income import (
     AssetIncomeRead,
     AssetIncomeUpdate,
     CashBasis,
+    CreditsLinked,
     IncomeType,
     TransactionAssetLink,
     TransactionAssetLinksRead,
@@ -1062,7 +1063,7 @@ async def links_for(
 
 
 # ---------------------------------------------------------------------------
-# By a rule
+# Whole credits: by a rule, or several at once
 # ---------------------------------------------------------------------------
 
 
@@ -1110,14 +1111,18 @@ async def link_whole_credit(
     income_type: IncomeType,
     withholding_rate: Optional[Decimal] = None,
     cash_basis: CashBasis = "net",
+    *,
+    posted_only: bool = False,
 ) -> None:
-    """Link all of `tx`, as its net or its gross, to one holding, as a rule does.
+    """Link all of `tx`, as its net or its gross, to one holding.
 
     Only a credit with no links yet: one linked by hand (or by an earlier
     rule) is left as it is, refused with `asset_income_already_linked`. The
     link is made by `replace_links`, so it is refused for everything a link
     made in the dialog is. With `withholding_rate`, the tax is worked out in
     the payout's currency (`tax_for_rate`); without it, none is recorded.
+    `posted_only` is for a rule, which runs again when a pending credit posts;
+    a user links a pending one here as in the dialog.
 
     Locks `tx` first, as the link route does; writes this session's changes
     before, since the lock re-reads the row.
@@ -1134,7 +1139,7 @@ async def link_whole_credit(
             "asset_income_already_linked", "The transaction is already linked to a holding"
         )
     # Pending again since the batch read it.
-    if tx.status != "posted":
+    if posted_only and tx.status != "posted":
         raise IncomeLinkError("asset_income_pending", "A rule links a credit only once it posts")
     # Refused before a rate is fetched for a credit that cannot be linked.
     blocked = await link_block_reason(session, tx)
@@ -1161,3 +1166,62 @@ async def link_whole_credit(
             )
         ],
     )
+
+
+async def link_credits(
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    asset_id: uuid.UUID,
+    transaction_ids: Iterable[uuid.UUID],
+    income_type: IncomeType,
+    withholding_rate: Optional[Decimal] = None,
+    cash_basis: CashBasis = "net",
+) -> CreditsLinked:
+    """Link each of the credits, whole, to one holding (`link_whole_credit`).
+
+    A row that cannot be linked (a debit, a transfer, one already linked, one
+    of another workspace) is skipped and the others go on. LookupError when
+    the holding is not in the workspace.
+
+    Missing exchange rates are fetched first, so no row waits locked for the
+    provider; the links then read what is stored. Locks the credits in id
+    order, then the holding: the order of the link route, and of the other
+    bulk edits for the rows.
+    """
+    ids = set(transaction_ids)
+    chosen = (Transaction.id.in_(ids), Transaction.workspace_id == workspace_id)
+    asset = await _asset(session, workspace_id, asset_id)
+    pairs = await session.execute(
+        select(Transaction.currency, Transaction.date)
+        .where(*chosen, Transaction.type == "credit")
+        .distinct()
+        .order_by(Transaction.date)
+    )
+    # The book stops asking after a few dates fail in a row.
+    rates = fx_rate_service.DatedRateBook(session)
+    currency = asset.currency
+    for credit_currency, day in pairs.all():
+        await rates.rate(credit_currency, currency, day)
+
+    credits = (
+        await session.scalars(
+            select(Transaction)
+            .where(*chosen)
+            .order_by(Transaction.id)
+            .with_for_update(of=Transaction)
+        )
+    ).all()
+    await _asset(session, workspace_id, asset_id, hold=True)
+    updated = 0
+    no_rate: list[uuid.UUID] = []
+    with fx_rate_service.stored_rates_only():
+        for tx in credits:
+            try:
+                await link_whole_credit(
+                    session, workspace_id, tx, asset_id, income_type, withholding_rate, cash_basis
+                )
+                updated += 1
+            except IncomeLinkError as e:
+                if e.code == "asset_income_no_rate":
+                    no_rate.append(tx.id)
+    return CreditsLinked(updated=updated, skipped=len(ids) - updated, no_rate=no_rate)
