@@ -716,7 +716,7 @@ function BudgetEditor({ preferences }: { preferences: string }) {
                       <th className="ps-5 py-3 text-start">{t('budgets.category')}</th>
                       <th className="text-center">{t('budgets.headerCharts.historicalTrend')}</th>
                       <th>{t('budgets.realized')}</th>
-                      <th>{t('budgets.available')}</th>
+                      <th className="ps-4">{t('budgets.available')}</th>
                       <th className="w-28 px-2 text-center">{t('budgets.usage')}</th>
                       <th className="text-center">{t('budgets.recurringLabel')}</th>
                       <th className="pe-5">{t('budgets.planned')}</th>
@@ -740,7 +740,7 @@ function BudgetEditor({ preferences }: { preferences: string }) {
                             </button>
                           </th>
                           <td className="max-lg:hidden">{comparison ? fmt(actual) : '—'}</td>
-                          <td className="max-lg:hidden">{comparison && planned > 0 ? fmt(planned - actual) : '—'}</td>
+                          <td className="max-lg:hidden lg:ps-4">{comparison && planned > 0 ? fmt(planned - actual) : '—'}</td>
                           <td className="w-28 px-2 text-center max-lg:pb-2">
                             {comparison && spendingAvailable && planned > 0
                               ? usageBar(section.name, planned, Math.round(actual / planned * 1000) / 10)
@@ -816,7 +816,7 @@ function BudgetEditor({ preferences }: { preferences: string }) {
                                 {comparison ? fmt(actual) : '—'}
                               </button>
                             </td>
-                            <td className={cn('text-xs max-lg:row-start-2 max-lg:col-span-2 lg:ps-3', available !== null && available < 0 && 'text-rose-700 dark:text-rose-400')}>
+                            <td className={cn('text-xs max-lg:row-start-2 max-lg:col-span-2 lg:ps-4', available !== null && available < 0 && 'text-rose-700 dark:text-rose-400')}>
                               <span className="block text-muted-foreground lg:hidden">{t('budgets.available')}</span>
                               {comparison && available !== null ? fmt(available) : '—'}
                             </td>

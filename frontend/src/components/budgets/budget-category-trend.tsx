@@ -282,7 +282,7 @@ export const BudgetCategoryTrend: React.FC<BudgetCategoryTrendProps> = ({
               <ResponsiveContainer width="100%" height={160} minWidth={0}>
                 <ComposedChart
                   data={chartData}
-                  margin={{ top: 8, right: 12, left: 12, bottom: 0 }}
+                  margin={{ top: 8, right: 36, left: 36, bottom: 0 }}
                   className={onMonthClick ? 'cursor-pointer' : undefined}
                   onClick={(state) => {
                     if (state.activeTooltipIndex == null) return
@@ -301,6 +301,7 @@ export const BudgetCategoryTrend: React.FC<BudgetCategoryTrendProps> = ({
 
                   <XAxis
                     dataKey="label"
+                    interval="preserveStartEnd"
                     axisLine={false}
                     tickLine={false}
                     tick={(props) => {

@@ -4,6 +4,8 @@ import { renderWithProviders } from '@/test/utils'
 import { BudgetHeaderCharts } from '@/components/budgets/budget-header-charts'
 import type { BudgetHeaderAnalyticsResponse } from '@/types'
 
+vi.mock('@/hooks/use-display-locale', () => ({ useDisplayLocale: () => 'pt-BR' }))
+
 vi.mock('@/contexts/auth-context', () => ({
   useAuth: () => ({
     user: { preferences: { currency_display: 'BRL' } },
@@ -154,6 +156,8 @@ describe('BudgetHeaderCharts', () => {
 
     const compTab = screen.getByRole('tab', { name: /category composition|composição por categoria/i })
     fireEvent.click(compTab)
+    expect(screen.getByText('57,1%')).toBeInTheDocument()
+    expect(screen.getByText(/57,1%\)/)).toBeInTheDocument()
 
     expect(screen.getByText('Supermercado')).toBeInTheDocument()
     expect(screen.getByText('Restaurante')).toBeInTheDocument()

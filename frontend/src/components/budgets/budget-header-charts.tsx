@@ -67,6 +67,7 @@ export const BudgetHeaderCharts: React.FC<BudgetHeaderChartsProps> = ({
   const { mask, privacyMode } = usePrivacyMode()
   const { user } = useAuth()
   const locale = useDisplayLocale()
+  const shareFormat = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 })
   const userCurrency = user?.preferences?.currency_display ?? 'USD'
 
   const [groupUnplanned, setGroupUnplanned] = useState(false)
@@ -422,7 +423,7 @@ export const BudgetHeaderCharts: React.FC<BudgetHeaderChartsProps> = ({
             {t(
               'budgets.headerCharts.topCategoryShare',
               'Maior despesa: {{name}} ({{percentage}}%)',
-              { name: topCategory.category_name, percentage: topCategory.percentage }
+              { name: topCategory.category_name, percentage: shareFormat.format(topCategory.percentage) }
             )}
           </div>
         )}
@@ -933,7 +934,7 @@ export const BudgetHeaderCharts: React.FC<BudgetHeaderChartsProps> = ({
                           <span className="truncate">{p.category_name}</span>
                         </div>
                         <div className="flex justify-between items-center gap-4 text-muted-foreground">
-                          <span>{p.percentage}%</span>
+                          <span>{shareFormat.format(p.percentage)}%</span>
                           <span className="font-mono text-foreground font-medium">
                             {mask(formatCurrency(p.amount, userCurrency, locale))}
                           </span>
@@ -974,7 +975,7 @@ export const BudgetHeaderCharts: React.FC<BudgetHeaderChartsProps> = ({
                   </span>
                 </div>
                 <div className="flex items-center gap-3 flex-shrink-0 font-mono">
-                  <span className="text-muted-foreground">{item.percentage}%</span>
+                  <span className="text-muted-foreground">{shareFormat.format(item.percentage)}%</span>
                   <span className="font-semibold text-foreground">
                     {mask(formatCurrency(item.amount, userCurrency, locale))}
                   </span>
