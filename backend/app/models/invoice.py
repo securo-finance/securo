@@ -549,6 +549,14 @@ class InvoiceDeduction(Base):
     transaction_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         UUID(as_uuid=True), ForeignKey("transactions.id", ondelete="SET NULL"), nullable=True
     )
+    # The fiscal document that says so, when it came from one. It goes when
+    # the document is cancelled.
+    fiscal_document_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("fiscal_documents.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     deducted_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
     )

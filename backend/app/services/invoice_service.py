@@ -328,7 +328,10 @@ def derive_state(invoice: Invoice, today: Optional[_date] = None) -> DerivedStat
     due = first_unpaid_due(invoice)
     if due and due < reference:
         return "overdue"
-    return "partial" if settled_total(invoice) > ZERO else "open"
+    # What the fiscal document says is withheld was never going to arrive:
+    # with that alone, nobody has paid anything yet.
+    withheld = sum((d.amount for d in invoice.deductions if d.fiscal_document_id), ZERO)
+    return "partial" if settled_total(invoice) > withheld else "open"
 
 
 def days_overdue(invoice: Invoice, today: Optional[_date] = None) -> int:
@@ -1132,7 +1135,9 @@ async def void_invoice(session: AsyncSession, invoice: Invoice) -> Invoice:
         raise InvoiceError("draft_not_voidable", "Delete the draft instead of voiding it")
     if invoice.status == "void":
         return invoice
-    if invoice.allocations or invoice.deductions:
+    # What the fiscal document wrote down goes when the document is cancelled,
+    # which is what is asked for below.
+    if invoice.allocations or any(d.fiscal_document_id is None for d in invoice.deductions):
         raise InvoiceError(
             "void_with_allocations", "Unlink the payments before voiding this invoice"
         )
@@ -1326,6 +1331,7 @@ async def deduct(
     tax_kind: Optional[str] = None,
     note: Optional[str] = None,
     transaction_id: Optional[uuid.UUID] = None,
+    fiscal_document_id: Optional[uuid.UUID] = None,
 ) -> InvoiceDeduction:
     """Close part of the debt without money: the client withheld tax,
     the gateway kept its fee. Same guards as a payment, one difference:
@@ -1359,6 +1365,7 @@ async def deduct(
         amount=proposed,
         note=((note or "").strip() or None),
         transaction_id=transaction_id,
+        fiscal_document_id=fiscal_document_id,
     )
     session.add(deduction)
     await session.flush()

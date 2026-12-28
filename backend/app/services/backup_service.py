@@ -190,6 +190,7 @@ RESTORE_ORDER: list[str] = [
     "group_settlements",
     "transaction_attachments",
     "invoices",
+    "fiscal_documents",
     "invoice_lines",
     "invoice_installments",
     "invoice_deductions",
@@ -202,7 +203,6 @@ RESTORE_ORDER: list[str] = [
     "goals",
     "fiscal_issuer_settings",
     "fiscal_number_series",
-    "fiscal_documents",
 ]
 
 MODEL_SPECS: dict[str, EntitySpec] = {
@@ -366,6 +366,7 @@ DATA_NAMES = [
     "group_settlements",
     "transaction_attachments",
     "invoices",
+    "fiscal_documents",
     "invoice_lines",
     "invoice_installments",
     "invoice_deductions",
@@ -378,7 +379,6 @@ DATA_NAMES = [
     "goals",
     "fiscal_issuer_settings",
     "fiscal_number_series",
-    "fiscal_documents",
 ]
 BOTH_NAMES = list(dict.fromkeys([*DATA_NAMES, *CONFIG_NAMES]))
 

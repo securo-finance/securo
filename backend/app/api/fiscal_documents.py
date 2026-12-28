@@ -60,6 +60,7 @@ from app.schemas.fiscal_document import (
     PreviewRead,
     PreviewRequest,
     RefusalRead,
+    WithheldRead,
 )
 from app.services import fiscal_document_service as service
 from app.services import (
@@ -583,6 +584,7 @@ async def preview_document(
         details=dict(found.document.details),
         customer=dict(party.details),
         applied=dict(found.applied),
+        withheld=[WithheldRead.model_validate(each) for each in found.withheld],
         codes_kept_in=found.codes_kept_in,
         missing=[MissingFieldRead.model_validate(item) for item in found.missing],
     )

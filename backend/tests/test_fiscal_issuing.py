@@ -30,6 +30,7 @@ from app.fiscal_documents.contract import (
     Refused,
     Unavailable,
     UnknownOutcome,
+    Withheld,
 )
 from app.fiscal_documents.nfse_nacional.issuer import NfseNacional
 from app.models.fiscal_document import (
@@ -42,6 +43,7 @@ from app.models.invoice import Invoice, InvoiceLine
 from app.models.invoice_attachment import InvoiceAttachment
 from app.models.payee import Payee, PayeeTaxId
 from app.models.product import Product
+from app.models.transaction import Transaction
 from app.models.workspace import WorkspaceTaxId
 from app.providers import get_storage_provider
 from app.services import fiscal_document_service, invoice_service
@@ -89,6 +91,7 @@ class ScriptedIssuer(InstantIssuer):
         self.files_script: list = []
         self.cancelled: list[CancelRequest] = []
         self.cancel_script: list = []
+        self.kept: tuple[Withheld, ...] = ()
 
     def validate(self, account, request):
         missing = super().validate(account, request)
@@ -98,6 +101,12 @@ class ScriptedIssuer(InstantIssuer):
 
     def applied(self, account, request):
         return {"note": request.document.items[0].description}
+
+    def withheld(self, account, request):
+        return self.kept
+
+    def _issued(self, slot):
+        return replace(super()._issued(slot), withheld=self.kept)
 
     def locator(self, account, request):
         return f"{account.config.get('place')}-{request.series}-{request.number}"
@@ -1484,3 +1493,174 @@ def test_only_a_web_address_becomes_a_link(url, kept):
     document = FiscalDocument(status="pending", requested_at=datetime.now(timezone.utc))
     service._settle(document, DocumentState(DocumentStatus.ISSUED, verification_url=url))
     assert document.verification_url == (url if kept else None)
+
+
+# --- What the customer keeps back ---------------------------------------------------------
+
+
+KEPT = (
+    Withheld("IRRF", Decimal("2.25"), "BRL"),
+    Withheld("PIS/COFINS/CSLL", Decimal("6.98"), "BRL"),
+)
+
+
+async def deductions(session, invoice) -> list[tuple[str | None, Decimal]]:
+    loaded = await load(session, invoice)
+    await session.refresh(loaded, ["deductions"])
+    return sorted((d.tax_kind, d.amount) for d in loaded.deductions)
+
+
+async def pay(session, invoice, account, amount: str) -> Invoice:
+    credit = Transaction(
+        id=uuid.uuid4(),
+        user_id=invoice.user_id,
+        workspace_id=invoice.workspace_id,
+        account_id=account.id,
+        description="PIX",
+        amount=Decimal(amount),
+        currency="BRL",
+        date=date(2026, 12, 15),
+        type="credit",
+        source="manual",
+    )
+    session.add(credit)
+    await session.commit()
+    loaded = await load(session, invoice)
+    await invoice_service.allocate(session, loaded, credit.id, Decimal(amount))
+    await session.commit()
+    return loaded
+
+
+async def test_what_is_withheld_is_written_on_the_invoice(session, business, invoice, issuer):
+    issuer.kept = KEPT
+    await issue(session, business, invoice)
+    assert await deductions(session, invoice) == [
+        ("irrf", Decimal("2.25")),
+        ("pis/cofins/csll", Decimal("6.98")),
+    ]
+    loaded = await load(session, invoice)
+    assert invoice_service.balance(loaded) == Decimal("140.77")
+    assert invoice_service.allocated_total(loaded) == 0
+    # Nobody paid anything yet.
+    assert invoice_service.derive_state(loaded, date(2026, 12, 10)) == "open"
+
+
+async def test_receiving_the_rest_settles_the_invoice(
+    session, business, invoice, issuer, test_account
+):
+    issuer.kept = KEPT
+    await issue(session, business, invoice)
+    loaded = await pay(session, invoice, test_account, "140.77")
+    assert invoice_service.derive_state(loaded, date(2026, 12, 30)) == "paid"
+    # Only what arrived counts as received.
+    assert invoice_service.allocated_total(loaded) == Decimal("140.77")
+    summary = await invoice_service.aging_summary(session, business.id, today=date(2026, 12, 30))
+    assert summary["received_this_month"] == Decimal("140.77")
+
+
+async def test_part_of_the_rest_is_a_part_payment(
+    session, business, invoice, issuer, test_account
+):
+    issuer.kept = KEPT
+    await issue(session, business, invoice)
+    loaded = await pay(session, invoice, test_account, "40.00")
+    assert invoice_service.derive_state(loaded, date(2026, 12, 16)) == "partial"
+
+
+async def test_what_is_withheld_is_written_once(session, business, invoice, issuer):
+    issuer.kept = KEPT
+    issuer.issue_script = [(UnknownOutcome("lost"), True)]
+    document = await issue(session, business, invoice)
+    assert await deductions(session, invoice) == []
+    await make_due(session, document)
+    assert (await resolve(session, document.id)).status == "issued"
+    await make_due(session, document)
+    await resolve(session, document.id)
+    assert len(await deductions(session, invoice)) == 2
+
+
+async def test_cancelling_gives_back_what_was_withheld(session, business, invoice, issuer):
+    issuer.kept = KEPT
+    document = await issue(session, business, invoice)
+    await cancel(session, document)
+    assert await deductions(session, invoice) == []
+
+
+async def test_cancelling_leaves_what_a_person_wrote(session, business, invoice, issuer):
+    issuer.kept = KEPT
+    document = await issue(session, business, invoice)
+    await invoice_service.deduct(
+        session, await load(session, invoice), "gateway_fee", Decimal("1.00")
+    )
+    await session.commit()
+    await cancel(session, document)
+    assert await deductions(session, invoice) == [(None, Decimal("1.00"))]
+
+
+async def test_a_withholding_already_written_by_hand_is_not_doubled(
+    session, business, invoice, issuer
+):
+    issuer.kept = KEPT
+    await invoice_service.deduct(
+        session,
+        await load(session, invoice),
+        "withholding_tax",
+        Decimal("9.23"),
+        tax_kind="federal",
+    )
+    await session.commit()
+    await issue(session, business, invoice)
+    assert await deductions(session, invoice) == [("federal", Decimal("9.23"))]
+
+
+async def test_an_invoice_paid_in_full_had_nothing_kept_back(
+    session, business, invoice, issuer, test_account
+):
+    issuer.kept = KEPT
+    await pay(session, invoice, test_account, "150.00")
+    document = await issue(session, business, invoice)
+    assert document.status == "issued"
+    assert await deductions(session, invoice) == []
+
+
+@pytest.mark.parametrize(
+    "kept",
+    [
+        (Withheld("IRRF", Decimal("2.25"), "USD"),),
+        (Withheld("ISS", None, "BRL"),),
+    ],
+    ids=["another currency", "unknown amount"],
+)
+async def test_what_cant_be_told_is_not_written(session, business, invoice, issuer, kept):
+    issuer.kept = kept
+    assert (await issue(session, business, invoice)).status == "issued"
+    assert await deductions(session, invoice) == []
+
+
+async def test_a_test_document_changes_nothing_on_the_invoice(session, business, invoice, issuer):
+    issuer.kept = KEPT
+    (await chosen(session, business)).environment = "test"
+    await session.commit()
+    await issue(session, business, invoice, Environment.TEST)
+    assert await deductions(session, invoice) == []
+
+
+async def test_what_the_document_withheld_does_not_hide_why_it_is_not_voided(
+    session, business, invoice, issuer
+):
+    issuer.kept = KEPT
+    document = await issue(session, business, invoice)
+    with pytest.raises(InvoiceError) as raised:
+        await invoice_service.void_invoice(session, await load(session, invoice))
+    assert raised.value.code == "void_with_fiscal_document"
+    await cancel(session, document)
+    voided = await invoice_service.void_invoice(session, await load(session, invoice))
+    assert voided.status == "void"
+
+
+async def test_what_will_be_left_to_receive_is_shown_before_issuing(
+    session, business, invoice, issuer
+):
+    issuer.kept = (*KEPT, Withheld("ISS", None, "BRL"), Withheld("X", Decimal("1"), "USD"))
+    found = await service.preview(session, business, await load(session, invoice))
+    assert found.withheld == issuer.kept[:3]

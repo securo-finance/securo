@@ -46,6 +46,7 @@ from app.fiscal_documents.contract import (
     Party,
     Refused,
     Unavailable,
+    Withheld,
 )
 from app.fiscal_documents.registry import get_issuer
 from app.models.fiscal_document import (
@@ -54,7 +55,7 @@ from app.models.fiscal_document import (
     FiscalIssuerSettings,
     FiscalNumberSeries,
 )
-from app.models.invoice import Invoice
+from app.models.invoice import Invoice, InvoiceDeduction
 from app.models.payee import Payee
 from app.models.product import Product
 from app.models.workspace import Workspace, WorkspaceTaxId
@@ -115,6 +116,8 @@ class Preview:
     missing: tuple[MissingField, ...]
     #: `FiscalIssuer.applied`.
     applied: Mapping[str, str]
+    #: What the customer will keep back, in the invoice's currency.
+    withheld: tuple[Withheld, ...]
     #: Where a code of what was sold stays once it is given: the "product", the
     #: "settings" or, with `None`, this document alone.
     codes_kept_in: Literal["product", "settings"] | None
@@ -506,6 +509,11 @@ async def preview(
         document=data,
         missing=missing,
         applied=issuer.applied(account, _draft_request(issuer, data)),
+        withheld=tuple(
+            each
+            for each in issuer.withheld(account, _draft_request(issuer, data))
+            if each.currency == data.currency
+        ),
         codes_kept_in=(
             "settings" if isinstance(place, FiscalIssuerSettings) else "product" if place else None
         ),
@@ -817,6 +825,62 @@ def _settle(document: FiscalDocument, state: DocumentState) -> None:
     document.next_check_at = None if over else _next_check(document)
 
 
+async def _settle_both(
+    session: AsyncSession, document: FiscalDocument, state: DocumentState
+) -> None:
+    """The document as `_settle` has it, and what it changes in its invoice.
+
+    What the customer keeps back is never received, so the invoice is settled by
+    the rest. Only while a document with legal value says so.
+    """
+    before = document.status
+    _settle(document, state)
+    if document.status == before or document.environment != Environment.PRODUCTION.value:
+        return
+    if document.status == "cancelled":
+        await session.execute(
+            delete(InvoiceDeduction).where(InvoiceDeduction.fiscal_document_id == document.id)
+        )
+    elif document.status == "issued":
+        await _keep_withheld(session, document, state.withheld)
+
+
+async def _keep_withheld(
+    session: AsyncSession, document: FiscalDocument, withheld: tuple[Withheld, ...]
+) -> None:
+    held = [
+        (each.tax, each.amount)
+        for each in withheld
+        if each.amount and each.currency == document.currency
+    ]
+    if not held or document.invoice_id is None:
+        return
+    await session.execute(
+        select(Invoice.id).where(Invoice.id == document.invoice_id).with_for_update()
+    )
+    invoice = await invoice_service.get_invoice(
+        session, document.invoice_id, document.workspace_id
+    )
+    if invoice is None:
+        return
+    await session.refresh(invoice, ["status", "allocations", "deductions"])
+    if invoice.status != "open":
+        return
+    if any(deduction.kind == "withholding_tax" for deduction in invoice.deductions):
+        return  # The person wrote it down before the document did.
+    if sum(amount for _, amount in held) > invoice_service.balance(invoice):
+        return  # Paid in full: this customer kept nothing.
+    for tax, amount in held:
+        await invoice_service.deduct(
+            session,
+            invoice,
+            "withholding_tax",
+            amount,
+            tax_kind=tax[:30],
+            fiscal_document_id=document.id,
+        )
+
+
 async def _send(
     session: AsyncSession, document: FiscalDocument, issuer: FiscalIssuer, account: Account
 ) -> FiscalDocument:
@@ -837,7 +901,7 @@ async def _send(
             await session.commit()
             break
         if state is not None:
-            _settle(document, state)
+            await _settle_both(session, document, state)
         elif isinstance(error, Refused) and error.number_taken:
             # Whoever used the number, this document needs another one.
             document.number = await _reserve_number(session, document)
@@ -981,7 +1045,7 @@ async def _send_cancellation(
         await session.commit()
         return document
     if state is not None and state.status is DocumentStatus.CANCELLED:
-        _settle(document, state)
+        await _settle_both(session, document, state)
     elif isinstance(error, (Refused, MissingData, InvalidCredential, NotSupported)):
         _still_stands(document, _refused_by(error))
     else:
@@ -1104,7 +1168,7 @@ async def resolve(
         await session.commit()  # It may still be on its way.
         return document
     if state.status is not DocumentStatus.NOT_FOUND:
-        _settle(document, state)
+        await _settle_both(session, document, state)
         await session.commit()
         return await _collect(session, document, issuer, account)
 

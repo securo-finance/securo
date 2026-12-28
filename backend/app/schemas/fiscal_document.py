@@ -198,6 +198,15 @@ class CheckRead(BaseModel):
     problems: list[MissingFieldRead]
 
 
+class WithheldRead(BaseModel):
+    #: As people know the tax: `IRRF`.
+    tax: str
+    #: Null when only the issuer can work it out.
+    amount: Decimal | None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
 class PreviewRead(BaseModel):
     issuer: str
     environment: Environment
@@ -215,6 +224,8 @@ class PreviewRead(BaseModel):
     customer: dict[str, str | bool]
     #: What goes in the document where `details` says nothing.
     applied: dict[str, str]
+    #: What the customer keeps back for the tax office, in `currency`.
+    withheld: list[WithheldRead]
     #: Where a code given now is kept, or null for in this document alone.
     codes_kept_in: Literal["product", "settings"] | None
     #: Empty when it can be issued.
