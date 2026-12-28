@@ -132,6 +132,38 @@ describe('fiscal data on the client record', () => {
     expect(screen.queryByText(nfse('missing.postalCode'))).not.toBeInTheDocument()
   })
 
+  it('has the tax id ready to type into, however late its kinds arrive', async () => {
+    let arrive: (meta: unknown) => void = () => {}
+    api.fiscal.taxIdKinds.mockReturnValue(new Promise((resolve) => (arrive = resolve)))
+    show({ payee: null, documentType: null })
+    const name = await screen.findByLabelText(t('payees.name'))
+    expect(screen.queryByLabelText(t('payees.taxIds'))).not.toBeInTheDocument()
+    arrive({
+      jurisdiction: 'BR',
+      kinds: [{ kind: 'cnpj', label_key: 'fiscal.kind.cnpj', mask: '##.###.###/####-##', offered: true }],
+      jurisdictions: [],
+    })
+    expect(await screen.findByLabelText(t('payees.taxIds'))).toBeVisible()
+    expect(name).toBeVisible()
+  })
+
+  it('asks first for what the document needs, and for the rest after', async () => {
+    show({ payee: null, documentType: null })
+    const street = await screen.findByLabelText(nfse('customer.street'))
+    const taxId = await screen.findByLabelText(t('payees.taxIds'))
+    const email = screen.getByLabelText(t('payees.email'))
+    const follows = Node.DOCUMENT_POSITION_FOLLOWING
+    expect(taxId.compareDocumentPosition(street) & follows).toBeTruthy()
+    expect(street.compareDocumentPosition(email) & follows).toBeTruthy()
+  })
+
+  it('has no tax id of this country waiting on a client abroad', async () => {
+    const { user } = show({ payee: null, documentType: null })
+    expect(await screen.findByLabelText(t('payees.taxIds'))).toBeVisible()
+    await user.click(await screen.findByLabelText(t('fiscalDocuments.issue.customerAbroad')))
+    expect(screen.queryByLabelText(t('payees.taxIds'))).not.toBeInTheDocument()
+  })
+
   it('takes a client abroad, once their country is known', async () => {
     const { user } = show({ payee: null, initialName: 'Harbor Tools', documentType: 'nfse' })
     await user.click(await screen.findByLabelText(t('fiscalDocuments.issue.customerAbroad')))
