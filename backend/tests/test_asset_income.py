@@ -1680,3 +1680,21 @@ async def test_a_payout_typed_in_the_holdings_old_currency_is_refused(client, au
 
     saved = await client.post(f"/api/assets/{acme.id}/incomes", headers=auth_headers, json={**body, "currency": "eur"})
     assert saved.status_code == 201, saved.text
+
+
+@pytest.mark.asyncio
+async def test_a_link_names_the_holding_by_the_name_people_gave_it(
+    client, auth_headers, account, acme, beta, session
+):
+    # The provider names stay on `name`; people see `display_name` (#2454).
+    acme.display_name = "Zeta wallet"
+    beta.display_name = "Alpha wallet"
+    await session.commit()
+    credit = await _tx(client, auth_headers, account["id"], 100)
+    await _put(client, auth_headers, credit, _link(acme, cash_amount="60"), _link(beta, cash_amount="40"))
+
+    links = (await client.get(f"/api/assets/income-links/{credit['id']}", headers=auth_headers)).json()["links"]
+    assert [link["asset_name"] for link in links] == ["Alpha wallet", "Zeta wallet"]
+
+    read = (await client.get(f"/api/transactions/{credit['id']}", headers=auth_headers)).json()
+    assert [link["asset_name"] for link in read["asset_links"]] == ["Alpha wallet", "Zeta wallet"]

@@ -28,10 +28,15 @@ the portfolio and benchmark series.
   into the portfolio return with the Carino factor. It is the holding's
   contribution to the displayed portfolio return over the shared observations,
   not a prediction and not a tax result.
-- When the portfolio contains intraday market trades, contribution is `null`
-  for that response. TWR splits those days at every trade price; a daily weight
-  series cannot represent those subperiods without producing a number that
-  fails to reconcile. The per-holding period return remains available.
+- A market trade splits its day at the trade price, for the contribution as
+  for the portfolio's TWR, so contributions still add up to the portfolio
+  return when holdings are bought and sold on the same day.
+- A holding that enters at a value other than its recorded cost contributes
+  that first-day difference, because the portfolio return counts it too.
+- `contribution_pct` is `null` when it cannot be reconciled: the portfolio
+  lost everything, or a holding already owned closes a day below what was put
+  into it that day while the portfolio's close covers its own purchases. The
+  per-holding period return remains available.
 - Money remains in its native currency at rest and is converted with the same
   dated FX book as portfolio performance. Return calculations never use a
   made-up one-to-one conversion.
@@ -42,7 +47,7 @@ The service uses the same TWR path as portfolio performance. It does not use a
 second frontend formula, and MWR remains a portfolio-level IRR without
 holding-level risk metrics.
 
-`all` is accepted as a performance period. The backend resolves it to the
+`max` is accepted as a performance period. The backend resolves it to the
 portfolio's own inception through the normal `max(requested_start,
 earliest_portfolio)` rule instead of inventing a fixed multi-year horizon.
 

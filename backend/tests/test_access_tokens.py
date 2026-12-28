@@ -22,6 +22,8 @@ def test_read_and_write_map_to_methods():
     assert required_scope("DELETE", "/api/transactions/abc/attachments/x") == "transactions:write"
     assert required_scope("GET", "/api/category-groups") == "categories:read"
     assert required_scope("GET", "/api/dashboard/summary") == "reports:read"
+    # Lists transactions, descriptions included.
+    assert required_scope("GET", "/api/dashboard/month-sheet") == "transactions:read"
 
 
 def test_unlisted_routes_are_closed_to_tokens():

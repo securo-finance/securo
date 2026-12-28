@@ -83,6 +83,7 @@ import {
   TextCursorInput,
   ArrowDown,
   ArrowUp,
+  HelpCircle,
 } from 'lucide-react'
 import {
   AreaChart,
@@ -105,6 +106,7 @@ import { getAssetDisplayName, getAssetLabel } from '@/lib/asset-label'
 import { LinkTickerDialog } from '@/components/link-ticker-dialog'
 import { LOAN_COLLATERAL_TYPES } from '@/lib/property-equity'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
+import { useMediaQuery } from '@/hooks/use-media-query'
 import { useAuth } from '@/contexts/auth-context'
 import { useWorkspace } from '@/contexts/workspace-context'
 import { useCollapsedState } from '@/contexts/collapsed-state'
@@ -130,11 +132,14 @@ import {
   formatCompactNumber,
   formatCurrency,
   formatPercent,
+  ltrAmount,
   formatUnits,
   parseAmountInput,
   roundHalfUp,
 } from '@/lib/format'
 import { assetErrorMessage } from '@/lib/asset-error-message'
+import { InfoTip, INFO_TIP_TAP_AREA } from '@/components/ui/info-tip'
+import { cn } from '@/lib/utils'
 import { AssetIncomeSection } from '@/components/asset-income'
 import { AssetIncomeTab } from '@/components/asset-income-tab'
 import { CHART_COLORS } from '@/lib/chart-colors'
@@ -590,6 +595,7 @@ function TradeNumberFields({
 
 export default function AssetsPage() {
   const { t } = useTranslation()
+  const compact = useMediaQuery('(width < 40rem)')
   const navigate = useNavigate()
   const locale = useDisplayLocale()
   // Until the number-format setting settles the locale is only a fallback, so
@@ -618,10 +624,12 @@ export default function AssetsPage() {
   const formatContributionPoints = (value: number, detail = false) =>
     mask(
       t('assets.performancePercentagePoints', {
-        value: (detail
-          ? contributionDetailPointsFormatter
-          : contributionPointsFormatter
-        ).format(value),
+        value: ltrAmount(
+          (detail
+            ? contributionDetailPointsFormatter
+            : contributionPointsFormatter
+          ).format(value),
+        ),
       }),
     )
   const { user } = useAuth()
@@ -1681,6 +1689,14 @@ export default function AssetsPage() {
       asset.gain_loss != null &&
       asset.realized_gain != null &&
       asset.realized_gain !== 0
+    // The part of the total return the holding paid out, before tax. Not
+    // "Income": a return of capital and a payout past its ex-date count too.
+    const incomeLine = asset.payout_total ? (
+      <span className="block text-[10px] text-muted-foreground" data-testid="holding-income">
+        {t('assets.payouts')}{' '}
+        <span dir="ltr">+{mask(formatCurrency(asset.payout_total, asset.currency, locale))}</span>
+      </span>
+    ) : null
     const periodPerformance = holdingPerformanceById.get(asset.id)
     // Foreign-currency asset the backend could not convert (no FX rate):
     // keep it out of primary-currency totals and flag it instead.
@@ -1799,6 +1815,7 @@ export default function AssetsPage() {
                         {mask(formatPercent(profit.percentage, locale, { signed: true }))}
                       </span>
                     )}
+                    {incomeLine}
                   </span>
                 ) : <span className="text-muted-foreground">—</span>}
               </div>
@@ -1838,6 +1855,7 @@ export default function AssetsPage() {
                     {mask(formatPercent(profit.percentage, locale, { signed: true }))}
                   </span>
                 )}
+                {incomeLine}
                 {showUnrealized && (
                   <span
                     className="block text-[9px] text-muted-foreground"
@@ -1864,7 +1882,7 @@ export default function AssetsPage() {
                 }
               >
                 {periodPerformance.coverage_reason !== 'period_start' && (
-                    <span className="block text-[9px] font-medium text-muted-foreground">
+                    <span className="block text-[10px] font-medium text-muted-foreground">
                       {t(
                         periodPerformance.coverage_reason === 'since_added'
                           ? 'assets.performanceSinceAdded'
@@ -1873,9 +1891,7 @@ export default function AssetsPage() {
                     </span>
                   )}
                 <span className="block">
-                  {mask(
-                    `${periodPerformance.period_return_pct >= 0 ? '+' : ''}${periodPerformance.period_return_pct.toFixed(1)}%`,
-                  )}
+                  {mask(formatPercent(periodPerformance.period_return_pct, locale, { signed: true }))}
                 </span>
                 {periodPerformance.contribution_pct != null && (
                   <span
@@ -2327,10 +2343,47 @@ export default function AssetsPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        section={t('assets.title')}
+        section={<span className="hidden sm:inline">{t('assets.title')}</span>}
         title={t('assets.title')}
         action={
-          canWrite ? (
+          canWrite && compact ? (
+            <div className="flex items-center gap-2">
+              <Button onClick={openCreate} className="min-h-11 gap-1.5">
+                <Plus size={16} />
+                {t('assets.addAsset')}
+              </Button>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="outline"
+                    size="icon"
+                    className="size-11"
+                    aria-label={t('invoices.moreActions')}
+                  >
+                    <EllipsisVertical size={16} />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem className="min-h-11" onSelect={openCreateWallet}>
+                    <Wallet size={16} />
+                    {t('assets.newWallet')}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem className="min-h-11" onSelect={() => navigate('/import?tab=investments')}>
+                    <Upload size={16} />
+                    {t('assetImport.action')}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    className="min-h-11"
+                    onSelect={() => refreshAllPricesMutation.mutate(workspace?.id ?? null)}
+                    disabled={refreshAllPricesMutation.isPending}
+                  >
+                    <RefreshCw size={16} />
+                    {t('assets.refreshAllPrices')}
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+          ) : canWrite ? (
             <div className="flex flex-wrap items-center gap-2">
               <Button
                 onClick={() => refreshAllPricesMutation.mutate(workspace?.id ?? null)}
@@ -2437,6 +2490,7 @@ export default function AssetsPage() {
           range={portfolioRange}
           onRangeChange={selectPortfolioRange}
           startDate={incomeStartDate(portfolioRange, today ?? localDateString(), fiscalYearStartMonth)}
+          canWrite={canWrite}
         />
       ) : activeTab === 'performance' && workspace ? (
         <PortfolioPerformance
@@ -2549,7 +2603,7 @@ export default function AssetsPage() {
                 <span className="text-xs text-muted-foreground">· {soldAssets.length} {t('assets.itemsCount')}</span>
                 {soldTotals.length > 0 && (
                   <span className="ms-auto flex flex-wrap justify-end gap-x-2 text-xs tabular-nums" title={t('assets.soldTotalsTitle')}>
-                    <span className="text-muted-foreground">{t('assets.soldRealized')}</span>
+                    <span className="text-muted-foreground">{t('assets.colResult')}</span>
                     {soldTotals.map(([currency, amount]) => (
                       <span key={currency} dir="ltr" className={amount >= 0 ? 'text-emerald-600' : 'text-rose-500'}>
                         {amount >= 0 ? '+' : ''}{mask(formatCurrency(amount, currency, locale))}
@@ -3921,13 +3975,22 @@ function AssetDetail({ assetId, currency, locale: loc, dateLocale: dateLoc, purc
       {periodPerformance && (
         <div className="grid gap-3 rounded-lg border border-border bg-card p-3 text-sm sm:grid-cols-3">
           <div>
-            <p className="text-[11px] text-muted-foreground">{t('assets.colPeriodReturn')}</p>
-            <p className={`mt-1 font-semibold tabular-nums ${periodPerformance.period_return_pct != null && periodPerformance.period_return_pct >= 0 ? 'text-emerald-600' : 'text-rose-500'}`}>
+            <p className="flex items-center gap-1 text-[11px] text-muted-foreground">
+              {t('assets.colPeriodReturn')}
+              <InfoTip label={t('assets.performanceIncludesIncome')}>
+                <button
+                  type="button"
+                  aria-label={t('assets.performanceIncludesIncome')}
+                  className={cn('inline-flex rounded-sm transition-colors hover:text-foreground', INFO_TIP_TAP_AREA)}
+                >
+                  <HelpCircle size={12} aria-hidden="true" />
+                </button>
+              </InfoTip>
+            </p>
+            <p className={`mt-1 font-semibold tabular-nums ${periodPerformance.period_return_pct == null ? 'text-muted-foreground' : periodPerformance.period_return_pct >= 0 ? 'text-emerald-600' : 'text-rose-500'}`}>
               {periodPerformance.period_return_pct == null
                 ? '—'
-                : mask(
-                    `${periodPerformance.period_return_pct >= 0 ? '+' : ''}${periodPerformance.period_return_pct.toFixed(2)}%`,
-                  )}
+                : mask(formatPercent(periodPerformance.period_return_pct, loc, { signed: true }))}
             </p>
           </div>
           <div>
@@ -3943,7 +4006,7 @@ function AssetDetail({ assetId, currency, locale: loc, dateLocale: dateLoc, purc
             <p className="mt-1 font-semibold tabular-nums">
               {periodPerformance.weight_end_pct == null
                 ? '—'
-                : mask(`${periodPerformance.weight_end_pct.toFixed(1)}%`)}
+                : mask(formatPercent(periodPerformance.weight_end_pct, loc))}
             </p>
           </div>
         </div>

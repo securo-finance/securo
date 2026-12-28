@@ -14,6 +14,8 @@ vi.mock('@/contexts/auth-context', () => ({
 vi.mock('@/hooks/use-display-locale', () => ({
   useDateLocale: () => 'en-US',
   useDisplayLocale: () => 'en-US',
+  useDisplayLocaleSettled: () => true,
+  useDisplayLocaleFailed: () => false,
 }))
 
 // Stands in for the attachment list: one button opens a preview, as a real file would.
@@ -605,7 +607,7 @@ it('records a payback with its own amount for each payer, the rest shared equall
   await user.click(await screen.findByRole('checkbox', { name: 'Jara' }))
   await user.click(screen.getByRole('checkbox', { name: 'Alatz' }))
   // Jara paid for two; Alatz, left blank, takes what is left of the credit.
-  await user.type(screen.getByRole('spinbutton', { name: 'Jara' }), '40')
+  await user.type(screen.getByRole('textbox', { name: 'Jara' }), '40')
   await user.click(screen.getByRole('button', { name: t('common.save') }))
 
   await vi.waitFor(() => expect(onSave).toHaveBeenCalled())
@@ -621,7 +623,7 @@ it('does not save a payback larger than the credit', async () => {
   await user.click(screen.getByRole('checkbox', { name: t('splitGroups.splitTransaction') }))
   await user.selectOptions(await screen.findByDisplayValue(t('splitGroups.shareEqual')), 'settlement')
   await user.click(await screen.findByRole('checkbox', { name: 'Jara' }))
-  await user.type(screen.getByRole('spinbutton', { name: 'Jara' }), '70')
+  await user.type(screen.getByRole('textbox', { name: 'Jara' }), '70')
   await user.click(screen.getByRole('button', { name: t('common.save') }))
 
   expect(onSave).not.toHaveBeenCalled()
@@ -638,15 +640,15 @@ it('reopens a payback with the amount each payer paid, and keeps it when saved u
     ],
   })
 
-  expect(await screen.findByRole('spinbutton', { name: 'Jara' })).toHaveValue(30)
-  expect(screen.getByRole('spinbutton', { name: 'Alatz' })).toHaveValue(15)
+  expect(await screen.findByRole('textbox', { name: 'Jara' })).toHaveValue('30.00')
+  expect(screen.getByRole('textbox', { name: 'Alatz' })).toHaveValue('15.00')
   await user.click(screen.getByRole('button', { name: t('common.save') }))
   await vi.waitFor(() => expect(onSave).toHaveBeenCalledTimes(1))
   expect(onSave.mock.calls[0][0]).not.toHaveProperty('payback')
 
   // A changed amount replaces the payback with the new parts.
-  await user.clear(screen.getByRole('spinbutton', { name: 'Alatz' }))
-  await user.type(screen.getByRole('spinbutton', { name: 'Alatz' }), '20')
+  await user.clear(screen.getByRole('textbox', { name: 'Alatz' }))
+  await user.type(screen.getByRole('textbox', { name: 'Alatz' }), '20')
   await user.click(screen.getByRole('button', { name: t('common.save') }))
   await vi.waitFor(() => expect(onSave).toHaveBeenCalledTimes(2))
   expect(onSave.mock.calls[1][0].payback.payers).toEqual([
@@ -663,8 +665,8 @@ it('reopens equal parts blank, and keeps a cent that went to a later payer', asy
       { id: 'set-2', group_id: 'g1', from_member_id: 'm-alatz', amount: 33 },
     ],
   })
-  expect(await screen.findByRole('spinbutton', { name: 'Jara' })).toHaveValue(null)
-  expect(screen.getByRole('spinbutton', { name: 'Alatz' })).toHaveValue(null)
+  expect(await screen.findByRole('textbox', { name: 'Jara' })).toHaveValue('')
+  expect(screen.getByRole('textbox', { name: 'Alatz' })).toHaveValue('')
   equal.unmount()
 
   // Jara typed 10, Alatz took the rest with the extra cent: both come back as recorded.
@@ -675,8 +677,8 @@ it('reopens equal parts blank, and keeps a cent that went to a later payer', asy
       { id: 'set-2', group_id: 'g1', from_member_id: 'm-alatz', amount: 10.01 },
     ],
   })
-  expect(await screen.findByRole('spinbutton', { name: 'Jara' })).toHaveValue(10)
-  expect(screen.getByRole('spinbutton', { name: 'Alatz' })).toHaveValue(10.01)
+  expect(await screen.findByRole('textbox', { name: 'Jara' })).toHaveValue('10.00')
+  expect(screen.getByRole('textbox', { name: 'Alatz' })).toHaveValue('10.01')
   await user.click(screen.getByRole('button', { name: t('common.save') }))
   await vi.waitFor(() => expect(onSave).toHaveBeenCalled())
   expect(onSave.mock.calls[0][0]).not.toHaveProperty('payback')

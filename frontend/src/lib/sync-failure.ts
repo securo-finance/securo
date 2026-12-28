@@ -46,6 +46,12 @@ export function isSyncGatewayTimeout(err: unknown): boolean {
   return axios.isAxiosError(err) && err.response?.status === 504
 }
 
+export function isConnectionBusy(err: unknown): boolean {
+  if (!axios.isAxiosError(err) || err.response?.status !== 409) return false
+  const detail = err.response.data?.detail
+  return detail?.code === 'connection_busy'
+}
+
 /**
  * The failure code of a manual sync that failed, from its HTTP status and
  * `detail`, matching what the backend stores on the connection. Null when
