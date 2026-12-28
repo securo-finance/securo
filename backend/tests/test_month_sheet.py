@@ -2179,6 +2179,19 @@ async def test_a_payment_the_card_already_counts_leaves_beside_a_bill_of_its_mon
     assert await _forecasts(sheet, monkeypatch, NOVEMBER, DECEMBER) == [Decimal("500.00"), Decimal("380.00")]
 
 
+async def test_a_payment_in_an_ignored_category_of_the_card_still_pays_its_bill(add, checking, tx, sheet, monkeypatch):
+    """The card's bills leave the credit out, so the debit still to leave pays the late 70."""
+    card = await _cycle_card(add)
+    hidden = await add(Category, name="Hidden", icon="circle", color="#000000", is_ignored=True)
+    await tx(card, date(2026, 9, 14), "70.00", effective_date=date(2026, 11, 3))
+    pair = {"transfer_pair_id": uuid.uuid4()}
+    await tx(card, date(2026, 11, 20), "70.00", "credit", description="Payment", card_credit_kind="payment",
+             category_id=hidden.id, **pair)
+    await tx(checking, date(2026, 12, 1), "70.00", description="Card payment", **pair)
+
+    assert await _forecasts(sheet, monkeypatch, NOVEMBER, DECEMBER, JANUARY) == [Decimal("430.00")] * 3
+
+
 async def test_a_pending_payment_the_balance_let_go_covers_a_later_bill(add, tx, sheet, monkeypatch):
     bank = await add(Account, name="Bank", type="checking", balance=Decimal("430.00"), currency="BRL",
                      connection_id=await _connection(add))

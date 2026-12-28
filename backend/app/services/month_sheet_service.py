@@ -842,7 +842,9 @@ async def _card_sides(
     if not pair_ids or not card_ids:
         return {}
     sides = await session.scalars(
-        select(Transaction).options(selectinload(Transaction.account)).where(
+        select(Transaction)
+        .options(selectinload(Transaction.account), selectinload(Transaction.category))
+        .where(
             Transaction.workspace_id == workspace_id,
             Transaction.transfer_pair_id.in_(pair_ids),
             Transaction.account_id.in_(card_ids),
@@ -854,7 +856,7 @@ async def _card_sides(
 def _counted_by_card(side: Transaction, debit: Transaction, today: date) -> bool:
     """Whether the card's bills already count its ``side`` of a payment whose
     ``debit`` is still to leave, as `card_bill_status_service` reads it."""
-    if side.date > today or side.is_ignored:
+    if side.date > today or side.is_ignored or (side.category is not None and side.category.is_ignored):
         return False
     return side.status == "posted" or (debit.status == "posted" and side.source != "recurring")
 
