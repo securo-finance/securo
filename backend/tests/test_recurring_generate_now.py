@@ -348,6 +348,78 @@ async def test_scheduled_generation_skips_an_occurrence_a_linked_charge_already_
     )
 
 
+# A bill's start and one of its later occurrences, for the periods that are
+# neither a week or two nor a plain count of months up to a year.
+LONG_PERIODS = pytest.mark.parametrize("frequency, start, charged", [
+    ("fourweekly", date(2026, 1, 1), date(2026, 5, 21)),
+    ("biennial", date(2018, 3, 10), date(2024, 3, 10)),
+    ("triennial", date(2015, 3, 10), date(2024, 3, 10)),
+])
+
+
+async def _bill_whose_next_occurrence_is_paid(
+    client, headers, session, account, frequency: str, start: date, charged: date
+) -> dict:
+    """A bill whose next date is ``charged``, paid by the charge it was made from."""
+    account.connection_id = None
+    await session.commit()
+    charge = await client.post(
+        "/api/transactions",
+        json={
+            "description": "Electricity",
+            "amount": 120.00,
+            "currency": "BRL",
+            "type": "debit",
+            "date": charged.isoformat(),
+            "account_id": str(account.id),
+        },
+        headers=headers,
+    )
+    assert charge.status_code == 201, charge.text
+    bill = await _create(
+        client, headers, account,
+        frequency=frequency, start_date=start.isoformat(),
+        source_transaction_id=charge.json()["id"],
+    )
+    recurring = await session.get(RecurringTransaction, uuid.UUID(bill["id"]))
+    recurring.next_occurrence = charged
+    await session.commit()
+    return {**bill, "next_occurrence": charged.isoformat()}
+
+
+@pytest.mark.asyncio
+@LONG_PERIODS
+async def test_a_paid_occurrence_is_found_well_into_a_long_period(
+    client, auth_headers, session, test_account, frequency, start, charged
+):
+    bill = await _bill_whose_next_occurrence_is_paid(
+        client, auth_headers, session, test_account, frequency, start, charged
+    )
+
+    response = await _generate(client, auth_headers, bill)
+
+    assert response.status_code == 200, response.text
+    assert (response.json()["generated"], response.json()["linked"]) == (0, 1)
+    rows = await _rows(session, bill["id"])
+    assert [(row.date, row.source) for row in rows] == [(charged, "manual")]
+
+
+@pytest.mark.asyncio
+@LONG_PERIODS
+async def test_scheduled_generation_finds_a_paid_occurrence_of_a_long_period(
+    client, auth_headers, session, test_account, frequency, start, charged
+):
+    bill = await _bill_whose_next_occurrence_is_paid(
+        client, auth_headers, session, test_account, frequency, start, charged
+    )
+
+    response = await client.post(f"{URL}/generate", headers=auth_headers)
+
+    assert response.status_code == 200, response.text
+    rows = await _rows(session, bill["id"])
+    assert [row.source for row in rows if row.date == charged] == ["manual"]
+
+
 @pytest.mark.asyncio
 async def test_answers_with_the_day_settled_when_the_weekend_rule_changed(
     client, auth_headers, session, test_account

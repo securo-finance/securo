@@ -706,8 +706,12 @@ def nearest_occurrence(recurring, when: date, *, include_past: bool = False) -> 
     return best
 
 
-# Months one period of a month-based schedule spans.
-_PERIOD_MONTHS = {"monthly": 1, "quarterly": 3, "semiannual": 6, "yearly": 12}
+# Days one period of a week-based schedule spans, and months one of a
+# month-based schedule.
+_PERIOD_DAYS = {**_SHORT_PERIOD_DAYS, "fourweekly": 28}
+_PERIOD_MONTHS = {
+    "monthly": 1, "quarterly": 3, "semiannual": 6, "yearly": 12, "biennial": 24, "triennial": 36,
+}
 
 
 def _skip_ahead(first: date, frequency: str, intended_day: int, when: date, grace: int) -> date:
@@ -722,8 +726,8 @@ def _skip_ahead(first: date, frequency: str, intended_day: int, when: date, grac
     if (when - first).days <= grace + 31:
         return first
     before = when - timedelta(days=grace + 31)
-    if frequency in _SHORT_PERIOD_DAYS:
-        period = _SHORT_PERIOD_DAYS[frequency]
+    if frequency in _PERIOD_DAYS:
+        period = _PERIOD_DAYS[frequency]
         k = (before - first).days // period - 2
         return first + timedelta(days=period * k) if k > 0 else first
     months = _PERIOD_MONTHS.get(frequency, 1)
