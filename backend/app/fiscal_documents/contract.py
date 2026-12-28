@@ -217,6 +217,17 @@ class Refusal:
 
 
 @dataclass(frozen=True)
+class Withheld:
+    """A tax the customer keeps back and pays itself, so doesn't pay the company."""
+
+    #: As people know it, at most 30 characters: `IRRF`.
+    tax: str
+    #: None when only the issuer can work it out.
+    amount: Decimal | None
+    currency: str
+
+
+@dataclass(frozen=True)
 class DocumentState:
     status: DocumentStatus
     #: The document's key at the issuer. Set whenever it was issued.
@@ -227,6 +238,8 @@ class DocumentState:
     cancelled_at: datetime | None = None
     #: Where anyone can check the document.
     verification_url: str | None = None
+    #: What the issued document says the customer keeps back.
+    withheld: tuple[Withheld, ...] = ()
     #: With `REFUSED`, as received.
     refusals: tuple[Refusal, ...] = ()
 
@@ -382,6 +395,14 @@ class FiscalIssuer(ABC):
         Offline, and incomplete data is no reason to fail.
         """
         return {}
+
+    def withheld(self, account: Account, request: IssueRequest) -> tuple[Withheld, ...]:
+        """What the customer will keep back.
+
+        For a screen to show what is left to receive before anything is sent.
+        Offline, and incomplete data is no reason to fail.
+        """
+        return ()
 
     async def check(
         self, account: Account, tax_ids: Mapping[str, str]

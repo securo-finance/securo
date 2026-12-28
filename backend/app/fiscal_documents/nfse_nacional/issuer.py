@@ -39,6 +39,7 @@ from app.fiscal_documents.contract import (
     Refused,
     Unavailable,
     UnknownOutcome,
+    Withheld,
 )
 from app.fiscal_documents.nfse_nacional.certificate import open_company_certificate
 from app.fiscal_documents.nfse_nacional.client import (
@@ -59,6 +60,7 @@ from app.fiscal_documents.nfse_nacional.dps import (
     applied,
     build_dps,
     missing_data,
+    withheld,
     written_by,
 )
 from app.fiscal_documents.nfse_nacional.events import (
@@ -71,6 +73,7 @@ from app.fiscal_documents.nfse_nacional.events import (
 )
 from app.fiscal_documents.nfse_nacional.schemas import check_schema, parser
 from app.fiscal_documents.nfse_nacional.signature import sign
+from app.fiscal_documents.nfse_nacional.withholding import social_name
 
 _ACCESS_KEY = re.compile(r"[0-9]{9}[0-9A-Z]{14}[0-9]{22}[0-9A-Z]{4}[0-9]")
 _DPS_ID = re.compile(r"DPS[0-9]{7}2[0-9A-Z]{14}[0-9]{20}")
@@ -164,6 +167,30 @@ class _Note:
             verification_url=(
                 PUBLIC_PAGE + self.key if environment is Environment.PRODUCTION else None
             ),
+            withheld=self.withheld(),
+        )
+
+    def withheld(self) -> tuple[Withheld, ...]:
+        """What the note says the customer keeps back, in Sefin's own numbers."""
+        if self.dps is None:
+            return ()
+
+        def amount(element: etree._Element, path: str) -> Decimal:
+            path = "/".join(f"{{{NAMESPACE}}}{name}" for name in path.split("/"))
+            return Decimal(element.findtext(path) or 0)
+
+        taxes = "valores/trib/tribFed/"
+        competence = date.fromisoformat(self.dps.findtext(f"{{{NAMESPACE}}}dCompet") or "")
+        federal = (
+            ("IRRF", amount(self.dps, taxes + "vRetIRRF")),
+            (social_name(competence), amount(self.dps, taxes + "vRetCSLL")),
+            ("INSS", amount(self.dps, taxes + "vRetCP")),
+        )
+        # The total has the federal ones and, when it is withheld, the ISS.
+        total = amount(self.root, "infNFSe/valores/vTotalRet")
+        city = total - sum(each for _, each in federal)
+        return tuple(
+            Withheld(tax, each, "BRL") for tax, each in (("ISS", city), *federal) if each > 0
         )
 
 
@@ -280,6 +307,9 @@ class NfseNacional(FiscalIssuer):
 
     def applied(self, account: Account, request: IssueRequest) -> Mapping[str, str]:
         return applied(account, request, self._now())
+
+    def withheld(self, account: Account, request: IssueRequest) -> tuple[Withheld, ...]:
+        return withheld(account, request, self._now())
 
     def locator(self, account: Account, request: IssueRequest) -> str | None:
         return build_dps(account, request, self._now())[0].get("Id")

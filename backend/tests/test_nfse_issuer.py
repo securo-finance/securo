@@ -31,6 +31,7 @@ from app.fiscal_documents.contract import (
     Refused,
     Unavailable,
     UnknownOutcome,
+    Withheld,
 )
 from app.fiscal_documents.nfse_nacional import client as client_module
 from app.fiscal_documents.nfse_nacional.client import HOSTS, Hosts, unpack
@@ -39,7 +40,7 @@ from app.fiscal_documents.nfse_nacional.schemas import check_schema
 from tests.fiscal_certificates import CNPJ, OTHER_CNPJ, PASSWORD, make_pfx
 from tests.fiscal_issuer_contract import IssuerContract
 from tests.nfse_simulator import Fault, Simulator, packed
-from tests.test_nfse_dps import COMPANY, item, make_account, make_request
+from tests.test_nfse_dps import COMPANY, item, make_account, make_request, withholds
 
 REASON = "The service was not provided"
 HTML = Fault(status=403, body=b"<html>Forbidden</html>", content_type="text/html")
@@ -92,6 +93,24 @@ async def test_an_issued_note_carries_its_number_key_and_date(issuer, account, s
     assert state.issued_at and state.issued_at.tzinfo
     # The public page knows nothing of the notes of the test environment.
     assert state.verification_url is None
+
+
+async def test_an_issued_note_says_what_the_customer_keeps_back(issuer, account, simulator):
+    customer = withholds(irrf_rate="1.5", social_withheld=True, inss_rate="11")
+    request = make_request(customer, details={"iss_withheld": True})
+    state = await issuer.issue(account, request)
+    assert state.withheld == (
+        Withheld("ISS", Decimal("50.00"), "BRL"),
+        Withheld("IRRF", Decimal("15.00"), "BRL"),
+        Withheld("PIS/COFINS/CSLL", Decimal("46.50"), "BRL"),
+        Withheld("INSS", Decimal("110.00"), "BRL"),
+    )
+    found = await issuer.consult(account, reference_for(issuer, account, request))
+    assert found.withheld == state.withheld
+
+
+async def test_an_issued_note_with_nothing_withheld_says_so(issuer, account, simulator):
+    assert (await issuer.issue(account, make_request())).withheld == ()
 
 
 async def test_a_real_note_can_be_checked_by_anyone(simulator, account):

@@ -24,9 +24,16 @@ from app.fiscal_documents.contract import (
     Item,
     MissingData,
     Party,
+    Withheld,
 )
 from app.fiscal_documents.nfse_nacional.certificate import open_company_certificate
-from app.fiscal_documents.nfse_nacional.dps import NAMESPACE, applied, build_dps, missing_data
+from app.fiscal_documents.nfse_nacional.dps import (
+    NAMESPACE,
+    applied,
+    build_dps,
+    missing_data,
+    withheld,
+)
 from app.fiscal_documents.nfse_nacional.schemas import SchemaError, check_schema
 from app.fiscal_documents.nfse_nacional.signature import sign
 from tests.fiscal_certificates import CNPJ, OTHER_CNPJ, PASSWORD, make_pfx
@@ -302,6 +309,128 @@ def test_tax_withheld_by_the_customer():
 )
 def test_withholding_that_would_be_refused_is_caught_before(regime, details, field):
     assert field in fields(make_account(regime), make_request(details=details))
+
+
+def withholds(party: Party = COMPANY, **details: Any) -> Party:
+    return replace(party, details={**party.details, "federal_withholding": True, **details})
+
+
+def test_federal_taxes_withheld_by_the_customer():
+    customer = withholds(irrf_rate="1.5", social_withheld=True, inss_rate="11")
+    dps = build(make_account(), make_request(customer))
+    federal = dps.find(".//n:tribFed", NS)
+    assert federal is not None
+    assert [(child.tag.split("}")[1], child.text) for child in federal.iter()][1:] == [
+        ("piscofins", None),
+        ("CST", "01"),
+        ("tpRetPisCofins", "3"),
+        ("vRetCP", "110.00"),
+        ("vRetIRRF", "15.00"),
+        ("vRetCSLL", "46.50"),
+    ]
+
+
+def test_only_what_the_customer_withholds_is_declared():
+    dps = build(make_account(), make_request(withholds(irrf_rate="1")))
+    assert text(dps, "vRetIRRF") == "10.00"
+    assert text(dps, "vRetCP") is text(dps, "vRetCSLL") is text(dps, "piscofins/CST") is None
+
+
+def test_no_federal_group_for_who_never_said_it_is_withheld():
+    kept = replace(COMPANY, details={**ADDRESS, "irrf_rate": "1.5", "social_withheld": True})
+    for customer in (COMPANY, kept):
+        assert build(make_account(), make_request(customer)).find(".//n:tribFed", NS) is None
+
+
+@pytest.mark.parametrize(
+    ("competence", "amount", "kind"),
+    [(date(2027, 2, 28), "46.50", "3"), (date(2027, 3, 1), "10.00", "8")],
+    ids=["last day of pis and cofins", "only csll after"],
+)
+def test_pis_and_cofins_are_withheld_until_they_end(competence, amount, kind):
+    request = make_request(withholds(social_withheld=True), competence_date=competence)
+    dps = build_dps(make_account(), request, datetime(2027, 3, 5, 15, tzinfo=timezone.utc))
+    check_schema(sign(dps, certificate()))
+    assert text(dps, "vRetCSLL") == amount
+    assert text(dps, "tpRetPisCofins") == kind
+
+
+def test_withholding_is_worked_out_on_the_price_after_the_discount():
+    customer = withholds(irrf_rate="1.5", social_withheld=True)
+    dps = build(make_account(), make_request(customer, item(total="1234.56"), discount="34.56"))
+    assert text(dps, "vRetIRRF") == "18.00"
+    assert text(dps, "vRetCSLL") == "55.80"
+
+
+def test_less_than_a_cent_is_not_withheld():
+    customer = withholds(irrf_rate="1.5", inss_rate="11")
+    dps = build(make_account(), make_request(customer, item(total="0.20")))
+    assert text(dps, "vRetIRRF") is None  # E0700
+    assert text(dps, "vRetCP") == "0.02"
+
+
+@pytest.mark.parametrize(
+    ("account", "customer", "changes", "field"),
+    [
+        (make_account("mei"), withholds(inss_rate="11"), {}, "federal_withholding"),
+        (make_account("simples"), withholds(irrf_rate="1.5"), {}, "irrf_rate"),
+        (make_account("simples"), withholds(social_withheld=True), {}, "social_withheld"),
+        (
+            make_account("simples", simples_regime="2"),
+            withholds(social_withheld=True),
+            {},
+            "social_withheld",
+        ),
+        (make_account(), withholds(PERSON, irrf_rate="1.5"), {}, "federal_withholding"),
+        (make_account(), withholds(), {}, "federal_withholding"),
+        (make_account(), withholds(irrf_rate="1,5"), {}, "irrf_rate"),
+        (make_account(), withholds(inss_rate="101"), {}, "inss_rate"),
+        (make_account(), withholds(irrf_rate="60", inss_rate="40"), {}, "federal_withholding"),
+        (
+            make_account(),
+            withholds(irrf_rate="1.5"),
+            {"currency": "USD", "details": {"exchange_rate": "5"}},
+            "federal_withholding",
+        ),
+    ],
+    ids=[
+        "mei", "simples irrf", "simples social", "simples iss outside", "person", "nothing chosen",
+        "not a number", "too high", "nothing left", "foreign currency",
+    ],
+)  # fmt: skip
+def test_federal_withholding_that_would_be_wrong_is_caught_before(
+    account, customer, changes, field
+):
+    found = fields(account, make_request(customer, **changes))
+    assert f"counterparty.details.{field}" in found
+
+
+def test_a_simples_company_may_have_social_security_withheld():
+    dps = build(make_account("simples"), make_request(withholds(inss_rate="11")))
+    assert text(dps, "vRetCP") == "110.00"
+
+
+def test_a_simples_company_over_the_limit_pays_federal_taxes_as_the_others():
+    account = make_account("simples", simples_regime="3")
+    dps = build(account, make_request(withholds(irrf_rate="1.5", social_withheld=True)))
+    assert text(dps, "vRetIRRF") == "15.00"
+
+
+def test_what_is_withheld_is_known_before_issuing():
+    customer = withholds(irrf_rate="1.5", social_withheld=True, inss_rate="11")
+    request = make_request(customer, details={"iss_withheld": True, "iss_rate": "5"})
+    assert withheld(make_account(), request, NOW) == (
+        Withheld("ISS", Decimal("50.00"), "BRL"),
+        Withheld("IRRF", Decimal("15.00"), "BRL"),
+        Withheld("PIS/COFINS/CSLL", Decimal("46.50"), "BRL"),
+        Withheld("INSS", Decimal("110.00"), "BRL"),
+    )
+    assert withheld(make_account(), make_request(), NOW) == ()
+
+
+def test_the_city_knows_the_rate_nobody_gave():
+    request = make_request(details={"iss_withheld": True})
+    assert withheld(make_account(), request, NOW) == (Withheld("ISS", None, "BRL"),)
 
 
 def test_a_special_regime_leaves_out_the_rate_and_does_not_apply_to_exports():

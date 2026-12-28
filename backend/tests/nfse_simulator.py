@@ -385,9 +385,25 @@ def _note(key: str, number: int, dps: etree._Element) -> bytes:
     ):  # fmt: skip
         add(address, name, value)
     values = add(info, "valores")
-    add(values, "vLiq", price)
+    net = Decimal(price)
+    if off := declared.findtext("n:valores/n:vDescCondIncond/n:vDescIncond", None, _NS):
+        net -= Decimal(off)
+    taxes = declared.find("n:valores/n:trib", _NS)
+    assert taxes is not None
+    withheld = [
+        Decimal(taxes.findtext(f"n:tribFed/n:{name}", None, _NS) or 0)
+        for name in ("vRetCP", "vRetIRRF", "vRetCSLL")
+    ]
+    if taxes.findtext("n:tribMun/n:tpRetISSQN", None, _NS) == "2":
+        # The city's rate, when the note doesn't give one.
+        rate = Decimal(taxes.findtext("n:tribMun/n:pAliq", None, _NS) or 5)
+        withheld.append((net * rate / 100).quantize(Decimal("0.01")))
+    if kept := sum(withheld):
+        add(values, "vTotalRet", f"{kept:.2f}")
+    net -= kept
+    add(values, "vLiq", f"{net:.2f}")
     if declared.find("n:IBSCBS", _NS) is not None:
-        _consumption_taxes(info, Decimal(price), _text(declared, "dCompet"))
+        _consumption_taxes(info, net, _text(declared, "dCompet"))
     info.append(dps)
     note = sign(root, _seal())
     check_schema(note, "NFSe")

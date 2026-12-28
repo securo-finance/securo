@@ -30,6 +30,7 @@ from app.fiscal_documents.contract import (
     MissingField,
     NotSupported,
     Party,
+    Withheld,
 )
 from app.fiscal_documents.nfse_nacional.codes import EXPORT_CLASSES
 from app.fiscal_documents.nfse_nacional.currencies import CURRENCY_CODES
@@ -38,6 +39,7 @@ from app.fiscal_documents.nfse_nacional.reform import (
     consumption_tax_required,
 )
 from app.fiscal_documents.nfse_nacional.text import to_latin
+from app.fiscal_documents.nfse_nacional.withholding import social_codes, social_name, social_rate
 
 NAMESPACE = "http://www.sped.fazenda.gov.br/nfse"
 VERSION = "1.02"
@@ -147,6 +149,13 @@ def applied(account: Account, request: IssueRequest, now: datetime) -> dict[str,
     return {key: value for key, value in draft.used.items() if value}
 
 
+def withheld(account: Account, request: IssueRequest, now: datetime) -> tuple[Withheld, ...]:
+    """What the customer keeps back."""
+    draft = _Draft(account, request, now)
+    draft.write()
+    return tuple(draft.kept_back)
+
+
 class _Draft:
     def __init__(self, account: Account, request: IssueRequest, now: datetime):
         if request.replaces:
@@ -163,6 +172,7 @@ class _Draft:
         self.now = now.astimezone(BRASILIA)
         self.missing: dict[str, MissingField] = {}
         self.used: dict[str, str | None] = {}
+        self.kept_back: list[Withheld] = []
 
         # What more than one group depends on.
         self.competence = self.document.competence_date or self.document.issue_date
@@ -297,8 +307,9 @@ class _Draft:
 
     def _percentage(self, field: str, message: str, highest: str = "100") -> str | None:
         """Two decimals, as written: rounding a rate would change the tax."""
-        source = self.config if field.startswith("config.") else self.details
-        rate = _number(source.get(field.split(".", 1)[1]))
+        at, key = field.rsplit(".", 1)
+        sources = {"config": self.config, "details": self.details}
+        rate = _number(sources.get(at, self.document.counterparty.details).get(key))
         if rate is None or not 0 <= rate <= Decimal(highest) or rate != rate.quantize(_CENTS):
             self._miss(field, message)
             return None
@@ -333,7 +344,7 @@ class _Draft:
         add(add(values, "vServPrest"), "vServ", str(price))
         if discount:
             add(add(values, "vDescCondIncond"), "vDescIncond", str(discount))
-        self._taxes(add(values, "trib"))
+        self._taxes(add(values, "trib"), price - discount)
         if self.tax_class:
             group = add(info, "IBSCBS")
             if self.operation:
@@ -552,7 +563,7 @@ class _Draft:
             self._miss("tax_total", "taxOnTop")
         return price, discount
 
-    def _taxes(self, taxes: etree._Element) -> None:
+    def _taxes(self, taxes: etree._Element, base: Decimal) -> None:
         city = add(taxes, "tribMun")
         add(city, "tribISSQN", self.treatment)
         if self.treatment == _EXPORT and not self.service_country:  # E0590, E0591
@@ -564,6 +575,11 @@ class _Draft:
         add(city, "tpRetISSQN", "2" if self.withheld else "1")
         if rate:
             add(city, "pAliq", rate)
+        if self.withheld:
+            self._keep_back("ISS", self._share(base, Decimal(rate)) if rate else None)
+        self._federal(taxes, base)
+        if base > 0 and sum(each.amount or 0 for each in self.kept_back) >= base:  # E0428
+            self._miss("counterparty.details.federal_withholding", "nothingLeft")
 
         total = add(taxes, "totTrib")
         if self.regime == "mei":  # E0710
@@ -575,6 +591,64 @@ class _Draft:
             for name, key in (("Fed", "federal"), ("Est", "state"), ("Mun", "municipal")):
                 share = self._percentage(f"config.{key}_tax_share", "taxShare")
                 add(shares, f"pTotTrib{name}", share)
+
+    @staticmethod
+    def _share(base: Decimal, rate: Decimal) -> Decimal:
+        return (base * rate / 100).quantize(_CENTS)
+
+    def _keep_back(self, tax: str, amount: Decimal | None) -> None:
+        self.kept_back.append(Withheld(tax, amount, "BRL"))
+
+    def _federal(self, taxes: etree._Element, base: Decimal) -> None:
+        """What the customer withholds of the federal taxes, if the person said so."""
+        at = "counterparty.details."
+        party = self.document.counterparty
+        said = party.details
+        if said.get("federal_withholding") is not True:
+            return
+        has_income = bool(_written(said.get("irrf_rate")))
+        has_security = bool(_written(said.get("inss_rate")))
+        has_social = said.get("social_withheld") is True
+        if not (has_income or has_security or has_social):
+            self._miss(at + "federal_withholding", "chooseWithheld")
+            return
+        if self.regime == "mei":  # E0676
+            self._miss(at + "federal_withholding", "meiNotWithheld")
+        elif self.customer_country != "BR" or not party.tax_ids.get("cnpj"):
+            self._miss(at + "federal_withholding", "onlyCompaniesWithhold")
+        elif self.document.currency.upper() != "BRL":
+            self._miss(at + "federal_withholding", "withheldInReais")
+        if self.regime == "simples" and self.simples_regime != "3":
+            # They are in the one payment of Simples. Law 10833, article 32, III.
+            for key, chosen in (("irrf_rate", has_income), ("social_withheld", has_social)):
+                if chosen:
+                    self._miss(at + key, "simplesNotWithheld")
+
+        def amount(chosen: bool, key: str) -> Decimal:
+            rate = self._percentage(at + key, "withheldRate") if chosen else None
+            return self._share(base, Decimal(rate or 0))
+
+        income, security = amount(has_income, "irrf_rate"), amount(has_security, "inss_rate")
+        social = self._share(base, social_rate(self.competence)) if has_social else Decimal(0)
+        # Nothing is written of what comes to less than a cent (E0699 to E0701).
+        if not (income > 0 or security > 0 or social > 0):
+            return
+        federal = add(taxes, "tribFed")
+        if social > 0:
+            situation, kind = social_codes(self.competence)
+            group = add(federal, "piscofins")
+            add(group, "CST", situation)
+            add(group, "tpRetPisCofins", kind)
+        if security > 0:
+            add(federal, "vRetCP", str(security))
+        if income > 0:
+            add(federal, "vRetIRRF", str(income))
+            self._keep_back("IRRF", income)
+        if social > 0:
+            add(federal, "vRetCSLL", str(social))  # E0724
+            self._keep_back(social_name(self.competence), social)
+        if security > 0:
+            self._keep_back("INSS", security)
 
     def _withholding(self) -> str | None:
         """Checks what is withheld and gives the rate to send, if any."""
