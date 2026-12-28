@@ -1446,17 +1446,14 @@ async def _settle_occurrence(
 
     The caller holds the bill's lock and moves the pointer afterwards.
     """
-    from app.services.reconciliation_service import occurrence_paid
-
     # A real charge linked to the bill may already pay the occurrence at the
     # pointer: the transaction a bill was made from, when the bill starts
     # before it, is linked without the pointer moving past it. The lookup
     # below only reads unlinked charges, so it would not see that one and a
     # second row would be written beside it. Nothing else is linked either:
     # another charge near a paid occurrence is another expense.
-    if await occurrence_paid(
-        session, recurring.workspace_id, recurring,
-        (recurring.next_occurrence, effective_occurrence),
+    if await _already_paid(
+        session, recurring, (recurring.next_occurrence, effective_occurrence)
     ):
         return _Settled(False, None, category_id)
     # If a real transaction (synced/imported/manual) already covers this
@@ -1535,15 +1532,83 @@ async def _settle_occurrence(
         return _Settled(False, transaction, category_id)
 
 
+async def _already_paid(
+    session: AsyncSession, recurring: RecurringTransaction, occurrence: tuple[date, date]
+) -> bool:
+    """Whether a real charge linked to the bill pays this ``(nominal, effective)``
+    occurrence.
+
+    The link does not say which occurrence a charge paid, and the nearest one
+    is not always it: a weekly bill with four days of grace takes a charge six
+    days late, one day before the next occurrence. Read as paying that next
+    one, it would settle two and the second expense would never be written. So
+    a charge the matcher could have linked to an earlier occurrence pays that
+    one while nothing else does, and each charge pays a single occurrence.
+    """
+    rows = (await session.execute(
+        select(Transaction.date, Transaction.source, Transaction.is_ignored)
+        .where(
+            Transaction.workspace_id == recurring.workspace_id,
+            Transaction.recurring_transaction_id == recurring.id,
+        )
+        .order_by(Transaction.date, Transaction.id)
+    )).all()
+    charges = [day for day, source, ignored in rows if source != "recurring" and not ignored]
+    nearest = {day: nearest_occurrence(recurring, day, include_past=True) for day in set(charges)}
+    if occurrence not in nearest.values():
+        return False
+    # A generated row stands for the occurrence it was written for.
+    taken = {
+        nearest_occurrence(recurring, day, include_past=True)
+        for day, source, _ in rows
+        if source == "recurring"
+    }
+    late = await recurring_match_service.late_reach(session, recurring)
+    for day in charges:
+        earlier = _occurrences_between(recurring, day - timedelta(days=late), nearest[day][1])
+        paid = next((one for one in earlier if one not in taken), nearest[day])
+        if paid == occurrence:
+            return True
+        taken.add(paid)
+    return False
+
+
+def _occurrences_between(recurring, since: date, before: date) -> list[tuple[date, date]]:
+    """The bill's ``(nominal, effective)`` occurrences from ``since`` until the
+    day before ``before``."""
+    intended_day = recurring.day_of_month or recurring.start_date.day
+    first = _first_pointer(
+        recurring.start_date, recurring.frequency, intended_day, occurrence_rules(recurring)
+    )
+    pointer = _skip_ahead(first, recurring.frequency, intended_day, since, 0)
+    found = []
+    while (effective := effective_date_for(recurring, pointer)) < before:
+        if effective >= since:
+            found.append((pointer, effective))
+        pointer = _advance_date(pointer, recurring.frequency, intended_day=intended_day)
+    return found
+
+
+# What a charge is matched on, and its link to a bill.
+_MATCHED_ON = (
+    "recurring_transaction_id", "workspace_id", "account_id", "date", "amount", "currency",
+    "type", "description", "payee_id", "category_id", "is_ignored",
+)
+
+
 async def _charge_is_held(session: AsyncSession, charge: Transaction) -> bool:
     """Lock a charge about to be linked, unless another request holds it: one
-    settling it holds it before the bill, so waiting here could close a cycle."""
-    locked = await session.scalar(
-        select(Transaction.id)
+    settling it holds it before the bill, so waiting here could close a cycle.
+
+    A charge linked, edited or deleted since it was read counts as held too:
+    what made it fit may no longer be true, so the next run judges it again.
+    """
+    locked = (await session.execute(
+        select(*(getattr(Transaction, name) for name in _MATCHED_ON))
         .where(Transaction.id == charge.id)
         .with_for_update(of=Transaction, skip_locked=True)
-    )
-    return locked is None
+    )).one_or_none()
+    return locked is None or tuple(locked) != tuple(getattr(charge, name) for name in _MATCHED_ON)
 
 
 async def _own_category_id(

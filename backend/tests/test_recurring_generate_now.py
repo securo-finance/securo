@@ -441,3 +441,144 @@ async def test_answers_with_the_day_settled_when_the_weekend_rule_changed(
     friday = saturday - timedelta(days=1)
     assert response.json()["due_date"] == friday.isoformat()
     assert [row.date for row in await _rows(session, bill["id"])] == [friday]
+
+
+async def _generate_all(client, headers) -> int:
+    response = await client.post(f"{URL}/generate", headers=headers)
+    assert response.status_code == 200, response.text
+    return response.json()["generated"]
+
+
+async def _charge(client, headers, account, day: date) -> str:
+    response = await client.post(
+        "/api/transactions",
+        json={
+            "description": "Electricity",
+            "amount": 120.00,
+            "currency": "BRL",
+            "type": "debit",
+            "date": day.isoformat(),
+            "account_id": str(account.id),
+        },
+        headers=headers,
+    )
+    assert response.status_code == 201, response.text
+    return response.json()["id"]
+
+
+# How late a charge can be and still be linked to its occurrence, while the
+# next one is nearer: period, grace, days late.
+VERY_LATE = pytest.mark.parametrize("frequency, period, grace, late", [
+    ("weekly", 7, 4, 6),
+    ("biweekly", 14, 5, 10),
+])
+
+
+async def _late_bill(client, headers, session, account, start, frequency, grace, late) -> dict:
+    """A bill whose first occurrence was paid ``late`` days after its day."""
+    account.connection_id = None
+    await session.commit()
+    # Off while the charge is written, so only generation links it.
+    bill = await _create(
+        client, headers, account,
+        frequency=frequency, start_date=start.isoformat(), grace_days=grace,
+    )
+    recurring = await session.get(RecurringTransaction, uuid.UUID(bill["id"]))
+    recurring.is_active = False
+    await session.commit()
+    await _charge(client, headers, account, start + timedelta(days=late))
+    recurring.is_active = True
+    await session.commit()
+    assert await _rows(session, bill["id"]) == []
+    return bill
+
+
+@pytest.mark.asyncio
+@VERY_LATE
+async def test_a_very_late_charge_pays_one_occurrence(
+    client, auth_headers, session, test_account, frequency, period, grace, late
+):
+    """The charge is nearer the next occurrence, but it was linked to the one
+    before: the next is another expense, written when asked for."""
+    start = app_today() - timedelta(days=late)
+    bill = await _late_bill(client, auth_headers, session, test_account, start, frequency, grace, late)
+
+    first = await _generate(client, auth_headers, bill)
+    assert first.status_code == 200, first.text
+    assert (first.json()["generated"], first.json()["linked"]) == (0, 1)
+
+    second = await _generate(client, auth_headers, first.json()["recurring"])
+
+    assert second.status_code == 200, second.text
+    assert (second.json()["generated"], second.json()["linked"]) == (1, 0)
+    assert [(row.date, row.source) for row in await _rows(session, bill["id"])] == [
+        (start + timedelta(days=late), "manual"),
+        (start + timedelta(days=period), "recurring"),
+    ]
+
+
+@pytest.mark.asyncio
+@VERY_LATE
+async def test_scheduled_generation_writes_the_occurrence_after_a_very_late_charge(
+    client, auth_headers, session, test_account, frequency, period, grace, late
+):
+    start = app_today() - timedelta(days=period)
+    bill = await _late_bill(client, auth_headers, session, test_account, start, frequency, grace, late)
+
+    assert await _generate_all(client, auth_headers) == 1
+
+    assert [(row.date, row.source) for row in await _rows(session, bill["id"])] == [
+        (start + timedelta(days=late), "manual"),
+        (start + timedelta(days=period), "recurring"),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_bill_always_paid_very_late_keeps_every_occurrence(
+    client, auth_headers, session, test_account
+):
+    """Each charge pays its own week, so the last one leaves the next unpaid."""
+    start = app_today() - timedelta(days=21)
+    bill = await _late_bill(client, auth_headers, session, test_account, start, "weekly", 4, 6)
+    recurring = await session.get(RecurringTransaction, uuid.UUID(bill["id"]))
+    for week in (1, 2):
+        charge = await session.get(
+            Transaction,
+            uuid.UUID(await _charge(client, auth_headers, test_account, start + timedelta(days=7 * week + 6))),
+        )
+        charge.recurring_transaction_id = recurring.id
+    first = (await session.execute(
+        select(Transaction).where(Transaction.date == start + timedelta(days=6))
+    )).scalar_one()
+    first.recurring_transaction_id = recurring.id
+    recurring.next_occurrence = start + timedelta(days=21)
+    await session.commit()
+
+    assert await _generate_all(client, auth_headers) == 1
+
+    rows = await _rows(session, bill["id"])
+    assert [(row.date - start).days for row in rows] == [6, 13, 20, 21]
+    assert rows[-1].source == "recurring"
+
+
+@pytest.mark.asyncio
+async def test_an_early_charge_pays_the_next_occurrence_when_the_one_before_is_settled(
+    client, auth_headers, session, test_account
+):
+    """Within reach of the week before, which already has its row: the charge
+    pays the week it is nearest to, and nothing is written beside it."""
+    start = app_today() - timedelta(days=7)
+    bill = await _late_bill(client, auth_headers, session, test_account, start, "weekly", 4, 6)
+    recurring = await session.get(RecurringTransaction, uuid.UUID(bill["id"]))
+    early = (await session.execute(
+        select(Transaction).where(Transaction.date == start + timedelta(days=6))
+    )).scalar_one()
+    early.recurring_transaction_id = recurring.id
+    await session.commit()
+
+    assert await _generate_all(client, auth_headers) == 1
+
+    assert [(row.date, row.source) for row in await _rows(session, bill["id"])] == [
+        (start, "recurring"),
+        (start + timedelta(days=6), "manual"),
+    ]
