@@ -252,11 +252,15 @@ class RecurringGenerateNowRead(BaseModel):
     """One bill's next occurrence, generated on request.
 
     Exactly one of the two counts is 1: a row was written, or a real charge
-    that already paid the occurrence was linked to the bill instead.
+    that already paid the occurrence is linked to the bill instead, by this
+    request or since before it. ``due_date`` is the day that occurrence was
+    due: the request names the nominal date, and the bill's weekend or
+    business-day rule may have changed since the caller read it.
     """
 
     generated: int
     linked: int
+    due_date: _Date
     recurring: RecurringTransactionRead
 
 

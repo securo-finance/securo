@@ -1311,11 +1311,13 @@ async def _generate_pending(
 
 class GeneratedNext(NamedTuple):
     """One occurrence settled on request: a placeholder was written, or a
-    real charge that already paid it was linked instead."""
+    real charge that already paid it was linked instead, now or before."""
 
     recurring: RecurringTransaction
     generated: int
     linked: int
+    # The day the settled occurrence was due, by the bill's rules as locked.
+    due_date: date
 
 
 async def generate_next(
@@ -1390,6 +1392,7 @@ async def _generate_next(
     if account is None or account.workspace_id != recurring.workspace_id:
         raise RecurringNotGeneratableError(NO_ACCOUNT_MESSAGE)
 
+    due_date = effective_date_for(recurring, recurring.next_occurrence)
     # The row belongs to the bill's owner, as it would had the unattended run
     # written it, whoever in the workspace clicked.
     settled = await _settle_occurrence(
@@ -1398,7 +1401,7 @@ async def _generate_next(
         recurring,
         account,
         await _own_category_id(session, recurring),
-        effective_date_for(recurring, recurring.next_occurrence),
+        due_date,
     )
     if settled.held:
         raise RecurringNotGeneratableError(BUSY_MESSAGE)
@@ -1413,12 +1416,14 @@ async def _generate_next(
     await session.commit()
     await session.refresh(recurring, ["category_lines"])
     await session.refresh(recurring)
-    return GeneratedNext(recurring, generated=len(created), linked=1 - len(created))
+    return GeneratedNext(
+        recurring, generated=len(created), linked=1 - len(created), due_date=due_date
+    )
 
 
 class _Settled(NamedTuple):
     """What became of one occurrence: a charge held elsewhere stops the bill,
-    a real charge was linked, or a placeholder was created."""
+    a real charge was linked or already was, or a placeholder was created."""
 
     held: bool
     created: Optional[Transaction]
@@ -1437,6 +1442,19 @@ async def _settle_occurrence(
 
     The caller holds the bill's lock and moves the pointer afterwards.
     """
+    from app.services.reconciliation_service import occurrence_paid
+
+    # A real charge linked to the bill may already pay the occurrence at the
+    # pointer: the transaction a bill was made from, when the bill starts
+    # before it, is linked without the pointer moving past it. The lookup
+    # below only reads unlinked charges, so it would not see that one and a
+    # second row would be written beside it. Nothing else is linked either:
+    # another charge near a paid occurrence is another expense.
+    if await occurrence_paid(
+        session, recurring.workspace_id, recurring,
+        (recurring.next_occurrence, effective_occurrence),
+    ):
+        return _Settled(False, None, category_id)
     # If a real transaction (synced/imported/manual) already covers this
     # occurrence, link it to the bill instead of writing a duplicate
     # placeholder (issue #116). Otherwise materialize the placeholder,

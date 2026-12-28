@@ -356,32 +356,34 @@ def _days_from(day: date, days: int) -> date:
     return date.fromordinal(min(max(ordinal, date.min.toordinal()), date.max.toordinal()))
 
 
-async def _occurrence_paid(
+async def occurrence_paid(
     session: AsyncSession,
     workspace_id: uuid.UUID,
     bill: RecurringTransaction,
     occurrence: tuple[date, date],
-    other_than: uuid.UUID,
+    other_than: Optional[uuid.UUID] = None,
 ) -> bool:
-    """Whether another real charge is already linked to this occurrence of the bill.
+    """Whether a real charge, other than ``other_than``, is already linked to
+    this ``(nominal, effective)`` occurrence of the bill.
 
     A paid occurrence is not offered again: another purchase from the same
     payee that week is a different expense, and accepting it would also move
-    a followed amount to it.
+    a followed amount to it. Generation does not write a row for it either
+    (``_settle_occurrence``).
     """
     from app.services.recurring_transaction_service import nearest_occurrence
 
     _, effective = occurrence
-    dates = await session.scalars(
-        select(Transaction.date).where(
-            Transaction.workspace_id == workspace_id,
-            Transaction.recurring_transaction_id == bill.id,
-            Transaction.source != "recurring",
-            Transaction.is_ignored.is_(False),
-            Transaction.id != other_than,
-            Transaction.date.between(_days_from(effective, -800), _days_from(effective, 800)),
-        )
-    )
+    linked = [
+        Transaction.workspace_id == workspace_id,
+        Transaction.recurring_transaction_id == bill.id,
+        Transaction.source != "recurring",
+        Transaction.is_ignored.is_(False),
+        Transaction.date.between(_days_from(effective, -800), _days_from(effective, 800)),
+    ]
+    if other_than is not None:
+        linked.append(Transaction.id != other_than)
+    dates = await session.scalars(select(Transaction.date).where(*linked))
     return any(
         nearest_occurrence(bill, linked, include_past=True) == occurrence
         for linked in set(dates)
@@ -396,7 +398,7 @@ async def _paid_occurrences(
 ) -> dict[uuid.UUID, list[tuple[uuid.UUID, tuple[date, date]]]]:
     """The occurrences real charges already pay, per bill, read in one query.
 
-    The batch form of ``_occurrence_paid``: each entry carries the paying
+    The batch form of ``occurrence_paid``: each entry carries the paying
     charge's id so a transaction can leave itself out.
     """
     from app.services.recurring_transaction_service import nearest_occurrence
@@ -692,7 +694,7 @@ async def accept_recurring(
         )
         .limit(1)
     )
-    if appeared is not None or await _occurrence_paid(
+    if appeared is not None or await occurrence_paid(
         session, workspace_id, bill, (nominal, occurrence), transaction.id
     ):
         raise invoice_service.InvoiceError(

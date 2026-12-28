@@ -1687,7 +1687,13 @@ export const recurring = {
   generateNow: async (
     id: string,
     nextOccurrence: string,
-  ): Promise<{ generated: number; linked: number; recurring: RecurringTransaction }> => {
+  ): Promise<{
+    generated: number
+    linked: number
+    /** The day the settled occurrence was due, by the bill's rules as the API read them. */
+    due_date: string
+    recurring: RecurringTransaction
+  }> => {
     const { data } = await api.post(`/recurring-transactions/${id}/generate`, {
       next_occurrence: nextOccurrence,
     })

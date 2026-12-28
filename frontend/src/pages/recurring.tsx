@@ -308,12 +308,13 @@ function RecurringTab() {
   })
 
   // One bill's next occurrence, due or not (#2400). The request names the
-  // occurrence the row shows and the API refuses it once the bill moved on,
-  // so the date in the toast is the one that was settled.
+  // occurrence the row shows and the API refuses it once the bill moved on.
+  // The toast names the day the API settled: a weekend rule changed since
+  // the row was read moves that day without moving the occurrence.
   const generateNowMutation = useMutation({
     mutationFn: (rt: RecurringTransaction) => recurringApi.generateNow(rt.id, rt.next_occurrence),
-    onSuccess: async (data, rt) => {
-      const date = nextDateLabel(rt)
+    onSuccess: async (data) => {
+      const date = dateLabel(data.due_date)
       toast.success(
         data.generated > 0
           ? t('recurring.generatedNow', { date })
@@ -347,8 +348,9 @@ function RecurringTab() {
     return map[f] ?? f
   }
 
+  const dateLabel = (day: string) => new Date(day + 'T00:00:00').toLocaleDateString(dateLocale)
   const nextDateLabel = (rt: RecurringTransaction) =>
-    new Date((rt.next_due_date ?? rt.next_occurrence) + 'T00:00:00').toLocaleDateString(dateLocale)
+    dateLabel(rt.next_due_date ?? rt.next_occurrence)
 
   return (
     <>

@@ -64,6 +64,7 @@ async def test_generates_an_occurrence_that_is_not_due_yet(
     assert response.status_code == 200, response.text
     body = response.json()
     assert (body["generated"], body["linked"]) == (1, 0)
+    assert body["due_date"] == due.isoformat()
     # The schedule moved on by one period.
     assert date.fromisoformat(body["recurring"]["next_occurrence"]) > due
     rows = await _rows(session, bill["id"])
@@ -263,3 +264,108 @@ async def test_amount_that_does_not_fit_is_a_422(
     assert await _rows(session, bill["id"]) == []
     listed = (await client.get(URL, headers=auth_headers)).json()
     assert next(r for r in listed if r["id"] == bill["id"])["next_occurrence"] == bill["next_occurrence"]
+
+
+def _first_of_next_month(day: date) -> date:
+    return (day.replace(day=1) + timedelta(days=32)).replace(day=1)
+
+
+async def _bill_started_a_month_before_its_charge(
+    client, headers, session, account, charged: date
+) -> tuple[dict, date]:
+    """A bill made from a real charge, with its start moved one month earlier:
+    the charge is linked to the bill, whose next date stays on the first month."""
+    account.connection_id = None
+    await session.commit()
+    charge = await client.post(
+        "/api/transactions",
+        json={
+            "description": "Electricity",
+            "amount": 120.00,
+            "currency": "BRL",
+            "type": "debit",
+            "date": charged.isoformat(),
+            "account_id": str(account.id),
+        },
+        headers=headers,
+    )
+    assert charge.status_code == 201, charge.text
+    start = (charged - timedelta(days=1)).replace(day=1)
+    bill = await _create(
+        client, headers, account,
+        start_date=start.isoformat(), source_transaction_id=charge.json()["id"],
+    )
+    assert bill["next_occurrence"] == start.isoformat()
+    return bill, start
+
+
+@pytest.mark.asyncio
+async def test_an_occurrence_a_linked_charge_already_paid_is_not_written_again(
+    client, auth_headers, session, test_account
+):
+    """The charge the bill was made from pays the second month. Asking for
+    that month moves the bill on without a second row beside the charge."""
+    charged = _first_of_next_month(_first_of_next_month(app_today()))
+    bill, start = await _bill_started_a_month_before_its_charge(
+        client, auth_headers, session, test_account, charged
+    )
+
+    first = await _generate(client, auth_headers, bill)
+    assert first.status_code == 200, first.text
+    assert (first.json()["generated"], first.json()["linked"]) == (1, 0)
+    assert first.json()["recurring"]["next_occurrence"] == charged.isoformat()
+
+    second = await _generate(client, auth_headers, first.json()["recurring"])
+
+    assert second.status_code == 200, second.text
+    body = second.json()
+    assert (body["generated"], body["linked"]) == (0, 1)
+    assert body["due_date"] == charged.isoformat()
+    assert body["recurring"]["next_occurrence"] == _first_of_next_month(charged).isoformat()
+    rows = await _rows(session, bill["id"])
+    assert [(row.date, row.source) for row in rows] == [(start, "recurring"), (charged, "manual")]
+
+
+@pytest.mark.asyncio
+async def test_scheduled_generation_skips_an_occurrence_a_linked_charge_already_paid(
+    client, auth_headers, session, test_account
+):
+    """The same bill, due: Generate Pending writes the first month and passes
+    the second, which the linked charge paid."""
+    charged = app_today().replace(day=1)
+    bill, start = await _bill_started_a_month_before_its_charge(
+        client, auth_headers, session, test_account, charged
+    )
+
+    response = await client.post(f"{URL}/generate", headers=auth_headers)
+
+    assert response.json() == {"generated": 1}
+    rows = await _rows(session, bill["id"])
+    assert [(row.date, row.source) for row in rows] == [(start, "recurring"), (charged, "manual")]
+    listed = (await client.get(URL, headers=auth_headers)).json()
+    assert next(r for r in listed if r["id"] == bill["id"])["next_occurrence"] == (
+        _first_of_next_month(charged).isoformat()
+    )
+
+
+@pytest.mark.asyncio
+async def test_answers_with_the_day_settled_when_the_weekend_rule_changed(
+    client, auth_headers, session, test_account
+):
+    """The row was read before the bill was set to the Friday before: the
+    occurrence is the same, so it is generated, on the day the bill now says."""
+    saturday = app_today() + timedelta(days=20)
+    saturday += timedelta(days=(5 - saturday.weekday()) % 7)
+    bill = await _create(client, auth_headers, test_account, start_date=saturday.isoformat())
+    changed = await client.patch(
+        f"{URL}/{bill['id']}", json={"weekend_adjustment": "previous_friday"}, headers=auth_headers
+    )
+    assert changed.status_code == 200, changed.text
+    assert changed.json()["next_occurrence"] == bill["next_occurrence"]
+
+    response = await _generate(client, auth_headers, bill)
+
+    assert response.status_code == 200, response.text
+    friday = saturday - timedelta(days=1)
+    assert response.json()["due_date"] == friday.isoformat()
+    assert [row.date for row in await _rows(session, bill["id"])] == [friday]

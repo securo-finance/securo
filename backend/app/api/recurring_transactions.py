@@ -213,5 +213,8 @@ async def generate_recurring_transaction_now(
     if result is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Recurring transaction not found")
     return RecurringGenerateNowRead(
-        generated=result.generated, linked=result.linked, recurring=result.recurring
+        generated=result.generated,
+        linked=result.linked,
+        due_date=result.due_date,
+        recurring=result.recurring,
     )

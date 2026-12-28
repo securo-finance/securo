@@ -118,7 +118,9 @@ beforeEach(() => {
 describe('Generate now on a recurring row', () => {
   it('generates that row only, names the date it stood for and shows the next one', async () => {
     const moved = { ...electricity, next_occurrence: '2027-02-10', next_due_date: '2027-02-10' }
-    api.recurring.generateNow.mockResolvedValue({ generated: 1, linked: 0, recurring: moved })
+    api.recurring.generateNow.mockResolvedValue({
+      generated: 1, linked: 0, due_date: '2027-01-11', recurring: moved,
+    })
     // What the list answers once the schedule has moved on.
     api.recurring.list.mockResolvedValueOnce([electricity, paused]).mockResolvedValue([moved, paused])
     const { user } = renderWithProviders(<RecurringPage />)
@@ -145,7 +147,9 @@ describe('Generate now on a recurring row', () => {
   })
 
   it('keeps the buttons disabled until the rows show their new dates', async () => {
-    api.recurring.generateNow.mockResolvedValue({ generated: 1, linked: 0, recurring: electricity })
+    api.recurring.generateNow.mockResolvedValue({
+      generated: 1, linked: 0, due_date: '2027-01-11', recurring: electricity,
+    })
     let refreshed: (rows: RecurringTransaction[]) => void = () => {}
     api.recurring.list
       .mockResolvedValueOnce([electricity, paused])
@@ -164,8 +168,26 @@ describe('Generate now on a recurring row', () => {
     await waitFor(() => expect(generateNow('Electricity')).toBeEnabled())
   })
 
+  it('names the day the API settled when the row showed another', async () => {
+    // Another member set the bill to the Friday before while this row was shown.
+    api.recurring.generateNow.mockResolvedValue({
+      generated: 1, linked: 0, due_date: '2027-01-08', recurring: electricity,
+    })
+    const { user } = renderWithProviders(<RecurringPage />)
+    await screen.findByText('Electricity')
+
+    await user.click(generateNow('Electricity'))
+
+    const date = new Date('2027-01-08T00:00:00').toLocaleDateString('en-US')
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith(t('recurring.generatedNow', { date })),
+    )
+  })
+
   it('says so when a charge that already paid it was linked instead', async () => {
-    api.recurring.generateNow.mockResolvedValue({ generated: 0, linked: 1, recurring: electricity })
+    api.recurring.generateNow.mockResolvedValue({
+      generated: 0, linked: 1, due_date: '2027-01-11', recurring: electricity,
+    })
     const { user } = renderWithProviders(<RecurringPage />)
     await screen.findByText('Electricity')
 
