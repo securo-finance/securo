@@ -1672,7 +1672,7 @@ export default function TransactionsPage() {
         )
       case 'payee':
         return (
-          <TableCell key={col.id} style={widthStyle} className={`${baseClass} text-sm text-muted-foreground`}>
+          <TableCell key={col.id} style={widthStyle} className={`${baseClass} text-sm text-muted-foreground max-w-0 truncate`}>
             {tx.payee_name ?? tx.payee ?? <span className="text-muted-foreground">—</span>}
           </TableCell>
         )
