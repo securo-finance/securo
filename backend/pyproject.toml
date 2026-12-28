@@ -10,7 +10,10 @@ requires-python = ">=3.11.5"
 dependencies = [
     "fastapi>=0.109.0",
     "uvicorn[standard]>=0.27.0",
-    "sqlalchemy>=2.0.0",
+    # Held below 2.1: fastapi-users-db-sqlalchemy (from fastapi-users below)
+    # requires sqlalchemy <2.1.0, so 2.1 has no resolution. renovate.json holds
+    # it too; lift both once that package accepts 2.1.
+    "sqlalchemy>=2.0.0,<2.1",
     "alembic>=1.17.1",
     "asyncpg>=0.29.0",
     "pydantic>=2.5.0",
