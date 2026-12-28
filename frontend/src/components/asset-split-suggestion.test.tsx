@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 
 import { SplitSuggestionNotice } from '@/components/asset-split-suggestion'
 import { renderWithProviders, t } from '@/test/utils'
@@ -165,6 +165,50 @@ describe('SplitSuggestionNotice', () => {
     await waitFor(() => expect(screen.queryByTestId('split-suggestion')).not.toBeInTheDocument())
     expect(api.assets.dismissSplitSuggestion).toHaveBeenCalledExactlyOnceWith('sug-1')
     expect(api.assets.acceptSplitSuggestion).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['confirm', 'acceptSplitSuggestion'],
+    ['dismiss', 'dismissSplitSuggestion'],
+  ] as const)('sends one request when %s is double clicked', async (label, request) => {
+    renderNotice()
+    const button = await screen.findByRole('button', { name: t(`assets.splitSuggestion.${label}`) })
+
+    // Both before React draws the button as disabled.
+    fireEvent.click(button)
+    fireEvent.click(button)
+
+    await waitFor(() => expect(toast.success).toHaveBeenCalled())
+    expect(api.assets[request]).toHaveBeenCalledTimes(1)
+    expect(toast.error).not.toHaveBeenCalled()
+    // Answered, and the refreshed list hasn't taken it away yet.
+    expect(button).toBeDisabled()
+  })
+
+  it('sends one request when Save is double clicked', async () => {
+    const { user } = renderNotice()
+    await user.click(await screen.findByRole('button', { name: t('assets.splitSuggestion.edit') }))
+    const save = within(await screen.findByRole('dialog')).getByRole('button', { name: t('common.save') })
+
+    fireEvent.click(save)
+    fireEvent.click(save)
+
+    await waitFor(() => expect(toast.success).toHaveBeenCalled())
+    expect(api.assets.acceptSplitSuggestion).toHaveBeenCalledTimes(1)
+  })
+
+  it('can be answered again after a failure', async () => {
+    api.assets.acceptSplitSuggestion.mockRejectedValueOnce(new Error('network'))
+    const { user } = renderNotice()
+    const button = await screen.findByRole('button', { name: t('assets.splitSuggestion.confirm') })
+
+    await user.click(button)
+    await waitFor(() => expect(toast.error).toHaveBeenCalled())
+    await waitFor(() => expect(button).toBeEnabled())
+    await user.click(button)
+
+    await waitFor(() => expect(toast.success).toHaveBeenCalled())
+    expect(api.assets.acceptSplitSuggestion).toHaveBeenCalledTimes(2)
   })
 
   it('gives a viewer the notice without its buttons', async () => {

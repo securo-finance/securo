@@ -1,7 +1,7 @@
 // A split the server noticed in a holding's price (a close that fell or rose
 // by a whole ratio). It is only a suggestion: nothing is recorded until the
 // user confirms it, edits its ratio and date, or dismisses it.
-import { useId, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
@@ -50,6 +50,8 @@ function SuggestionBlock({ suggestion, asset, canWrite, locale, dateLocale, mask
   const [oldUnits, setOldUnits] = useState('')
   const [newUnits, setNewUnits] = useState('')
   const [date, setDate] = useState('')
+  // A second click can land before the buttons are drawn as disabled.
+  const answering = useRef(false)
 
   const settled = () => queryClient.refetchQueries({ queryKey: SPLIT_SUGGESTIONS_KEY })
 
@@ -63,6 +65,7 @@ function SuggestionBlock({ suggestion, asset, canWrite, locale, dateLocale, mask
 
   // It may have been answered elsewhere, so the holding may have changed too.
   function failed(e: unknown) {
+    answering.current = false
     toast.error(assetErrorMessage(e, t('common.error')))
     refreshHolding()
   }
@@ -86,9 +89,16 @@ function SuggestionBlock({ suggestion, asset, canWrite, locale, dateLocale, mask
     onError: failed,
   })
 
-  const busy = accept.isPending || dismiss.isPending
+  // Once answered it stays busy until the refreshed list takes it away.
+  const busy = accept.isPending || accept.isSuccess || dismiss.isPending || dismiss.isSuccess
   const ratio = parseSplitUnits(oldUnits, newUnits)
   const cur = asset.currency
+
+  function answerOnce(send: () => void) {
+    if (answering.current) return
+    answering.current = true
+    send()
+  }
 
   function openEdit() {
     setOldUnits(String(suggestion.old_units))
@@ -152,7 +162,7 @@ function SuggestionBlock({ suggestion, asset, canWrite, locale, dateLocale, mask
             size="sm"
             className="h-11 text-xs sm:h-8"
             disabled={busy}
-            onClick={() => accept.mutate(undefined)}
+            onClick={() => answerOnce(() => accept.mutate(undefined))}
           >
             {t('assets.splitSuggestion.confirm')}
           </Button>
@@ -164,7 +174,7 @@ function SuggestionBlock({ suggestion, asset, canWrite, locale, dateLocale, mask
             variant="ghost"
             className="h-11 text-xs sm:h-8"
             disabled={busy}
-            onClick={() => dismiss.mutate()}
+            onClick={() => answerOnce(() => dismiss.mutate())}
           >
             {t('assets.splitSuggestion.dismiss')}
           </Button>
@@ -192,9 +202,11 @@ function SuggestionBlock({ suggestion, asset, canWrite, locale, dateLocale, mask
               {t('common.cancel')}
             </Button>
             <Button
-              disabled={!ratio || !date || accept.isPending}
+              disabled={!ratio || !date || busy}
               onClick={() => {
-                if (ratio) accept.mutate({ old_units: ratio.oldUnits, new_units: ratio.newUnits, date })
+                if (ratio) {
+                  answerOnce(() => accept.mutate({ old_units: ratio.oldUnits, new_units: ratio.newUnits, date }))
+                }
               }}
             >
               {t('common.save')}
