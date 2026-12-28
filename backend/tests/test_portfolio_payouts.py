@@ -803,3 +803,28 @@ async def test_a_payout_recorded_after_the_balance_that_shows_it_does_not_wait(b
     bond = await marked_bond(book, {today - 2: "1000", today - 1: "950"})
     await book.pay(bond, "50", on=today, income_type="interest")
     assert (await book.performance()).portfolio_return == pytest.approx(0.0, abs=1e-6)
+
+
+@pytest.mark.parametrize("latest, amount", [
+    ({2: "1000", 1: "950"}, "900"),
+    ({2: "1000", 1: "950"}, "60"),
+    # Two falls show 100 of it.
+    ({3: "1000", 2: "950", 1: "900"}, "700"),
+    # A redemption shows 600 of it, and what is left is no gain yet.
+    ({2: "1000", 1: "400"}, "650"),
+    # A redemption, then a fall: each part counts on the day that shows it.
+    ({3: "1000", 2: "400", 1: "380"}, "650"),
+])
+async def test_the_part_the_last_balance_shows_counts_while_the_rest_waits(book, latest, amount):
+    today = (END - D0).days
+    bond = await marked_bond(book, {today - ago: value for ago, value in latest.items()})
+    await book.pay(bond, amount, on=today, income_type="interest")
+    assert (await book.performance()).portfolio_return == pytest.approx(0.0, abs=1e-6)
+
+
+async def test_a_payout_with_no_rate_after_the_last_balance_is_named_in_its_period(book):
+    today = (END - D0).days
+    bond = await marked_bond(book, {today - 2: "1000", today - 1: "950"})
+    await book.pay(bond, "10", on=today, income_type="interest", currency="XYZ")
+    assert (await book.performance()).unconverted_payout_currencies == ["XYZ"]
+    assert (await book.performance(end=today - 1)).unconverted_payout_currencies == []

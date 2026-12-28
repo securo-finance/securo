@@ -2206,9 +2206,10 @@ async def _add_payouts(
     unconverted: set[str] = set()
     # What the next balance may be lower by, all of a holding's payouts together.
     awaited: dict[uuid.UUID, float] = {}
-    # Each payout with its day, the part no drop explains and, within it, the
-    # part the next balance may still show.
-    unexplained: list[tuple[AssetIncome, Asset, Optional[date], float, float]] = []
+    # Each payout with the day it left and the one it counts on (None while it
+    # waits for one), the part no drop explains and, within it, the part the
+    # next balance may still show.
+    unexplained: list[tuple[AssetIncome, Asset, date, Optional[date], float, float]] = []
     for income, asset, left, shown in placed:
         day = shown
         if income.id in unheld:
@@ -2232,24 +2233,33 @@ async def _add_payouts(
                 uncovered = rest / paid_out
             if balance:
                 if paid_out is not None:
-                    falls = _drops_near(balance.falls, left)
-                    rest = _explain(falls, rest)
-                    if day is None and falls and rest < _HELD_DUST:
-                        day = falls[0].on  # Paid after the balance that shows it.
+                    for fall in _drops_near(balance.falls, left):
+                        awaiting = rest
+                        rest = _explain([fall], rest)
+                        if shown is None and rest < awaiting:
+                            # Paid after the balance that shows this part of it.
+                            part = (awaiting - rest) / paid_out
+                            unexplained.append((income, asset, left, fall.on, part, 0.0))
+                            uncovered -= part
+                    if shown is None:
+                        day = None  # What no balance shows yet waits for the next.
                 if balance.awaits(left):
                     awaited[asset.id] = awaited.get(asset.id, 0.0) + rest
                     to_show = rest / paid_out if paid_out else 1.0
         if uncovered >= 1e-9:
-            unexplained.append((income, asset, day, uncovered, to_show))
-    for income, asset, day, uncovered, to_show in unexplained:
+            unexplained.append((income, asset, left, day, uncovered, to_show))
+    for income, asset, left, day, uncovered, to_show in unexplained:
         asset_key = str(asset.id)
-        if day is None or not start_date < day <= end_date:
+        dated = day or left
+        if not start_date < dated <= end_date:
             continue
         converted = await book.convert_or_none(
-            income.amount, income.currency, primary_currency, day
+            income.amount, income.currency, primary_currency, dated
         )
         if converted is None:
-            unconverted.add(income.currency)
+            unconverted.add(income.currency)  # Named while it waits, too.
+            continue
+        if day is None:
             continue
         balance = last_balance.get(asset.id)
         if balance and awaited.get(asset.id, 0.0) > balance.price_move + _HELD_DUST:
