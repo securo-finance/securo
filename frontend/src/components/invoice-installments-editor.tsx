@@ -89,7 +89,7 @@ export function InvoiceInstallmentsEditor({
           <div className="flex flex-wrap items-center gap-2 px-3 py-2 bg-muted/40 border-b border-border">
             <span className="text-xs text-muted-foreground">{t('invoices.installments.splitIn')}</span>
             <Select onValueChange={(n) => onChange(splitEvenly(total, Number(n), firstDueDate, textLocale))}>
-              <SelectTrigger className="h-8 w-24" data-testid="installments-split">
+              <SelectTrigger className="h-8 w-24" data-testid="installments-split" aria-label={t('invoices.installments.splitIn')}>
                 <SelectValue placeholder="N" />
               </SelectTrigger>
               <SelectContent>
@@ -116,7 +116,7 @@ export function InvoiceInstallmentsEditor({
             </Button>
           </div>
 
-          <div className="hidden sm:grid grid-cols-[1fr_8rem_8rem_2rem] gap-2 px-3 pt-2">
+          <div className="hidden sm:grid grid-cols-[minmax(0,1fr)_9rem_8rem_2rem] gap-2 px-3 pt-2">
             <span className={TH}>{t('invoices.installments.label')}</span>
             <span className={TH}>{t('invoices.column.due')}</span>
             <span className={`${TH} text-end`}>{t('invoices.column.amount')}</span>
@@ -127,7 +127,7 @@ export function InvoiceInstallmentsEditor({
               <div
                 key={index}
                 data-testid="installment-row"
-                className="grid grid-cols-2 sm:grid-cols-[1fr_8rem_8rem_2rem] gap-2 px-3 py-2 items-center"
+                className="grid grid-cols-2 sm:grid-cols-[minmax(0,1fr)_9rem_8rem_2rem] gap-2 px-3 py-2 items-center"
               >
                 <Input
                   className="h-9 col-span-2 sm:col-span-1"
@@ -135,6 +135,7 @@ export function InvoiceInstallmentsEditor({
                   value={row.label ?? ''}
                   onChange={(e) => update(index, { label: e.target.value || null })}
                   data-testid={`installment-label-${index}`}
+                  aria-label={t('invoices.installments.label')}
                   maxLength={60}
                 />
                 <Input
@@ -172,12 +173,12 @@ export function InvoiceInstallmentsEditor({
                   </Button>
                 </div>
                 {!row.due_date && (
-                  <p id={`installment-due-error-${index}`} role="alert" className="col-span-2 sm:col-span-4 text-xs text-destructive">
+                  <p id={`installment-due-error-${index}`} role="alert" className="col-span-2 sm:col-span-4 text-xs text-rose-700 dark:text-rose-400">
                     {t('invoices.errors.installment_due_required')}
                   </p>
                 )}
                 {amountProblems[index] && (
-                  <p id={`installment-amount-error-${index}`} role="alert" className="col-span-2 sm:col-span-4 text-xs text-destructive">
+                  <p id={`installment-amount-error-${index}`} role="alert" className="col-span-2 sm:col-span-4 text-xs text-rose-700 dark:text-rose-400">
                     {amountProblems[index] === 'unreadable'
                       ? t('common.invalidAmount', { example: formatAmountInput(1234.56, textLocale, 2, 2) })
                       : t('invoices.errors.installment_amount_not_positive')}

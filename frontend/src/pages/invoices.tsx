@@ -41,6 +41,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { FiscalStatusIcon, FiscalStatusText } from '@/components/fiscal-status'
+import { FormDialogBody, FormDialogContent, FormField } from '@/components/form-dialog'
 import { PageHeader } from '@/components/page-header'
 import { SectionCard, Segmented, StateBadge, TH } from '@/components/invoice-ui'
 import { InvoiceLineEditor } from '@/components/invoice-line-editor'
@@ -48,6 +49,7 @@ import { InvoiceInstallmentsEditor } from '@/components/invoice-installments-edi
 import { displayDue, installmentsPayload, installmentsTotal } from '@/lib/installment-utils'
 import { localToday } from '@/lib/invoice-schedule-utils'
 import { InvoiceLogoField } from '@/components/invoice-logo-field'
+import { PayeeSelect } from '@/components/payee-select'
 import { CurrencySelect } from '@/components/currency-select'
 import { FiscalDocumentSelect } from '@/components/fiscal-document-select'
 import { cn } from '@/lib/utils'
@@ -667,14 +669,14 @@ function CreateInvoiceDialog(props: CreateInvoiceDialogProps) {
     if (!props.open) return null
     return (
       <Dialog open onOpenChange={props.onOpenChange}>
-        <DialogContent className="sm:max-w-lg">
+        <FormDialogContent steady className="sm:max-w-3xl">
           <DialogHeader>
             <DialogTitle>
               {props.direction === 'payable' ? t('invoices.newPayable') : t('invoices.new')}
             </DialogTitle>
             <DialogDescription>{t('common.loading')}</DialogDescription>
           </DialogHeader>
-        </DialogContent>
+        </FormDialogContent>
       </Dialog>
     )
   }
@@ -844,16 +846,7 @@ function CreateInvoiceDialogForm({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      {/* Widens once there are line items: a table of five columns in a
-          narrow dialog is the cramped row of boxes this used to be. The
-          document preset opens with a line row already showing, so it
-          starts wide. */}
-      <DialogContent
-        className={cn(
-          'flex flex-col max-h-[calc(100dvh-2rem)]',
-          lines.length || settings?.document_required ? 'sm:max-w-3xl' : 'sm:max-w-lg',
-        )}
-      >
+      <FormDialogContent steady className="sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle>
             {direction === 'payable' ? t('invoices.newPayable') : t('invoices.new')}
@@ -869,38 +862,36 @@ function CreateInvoiceDialogForm({
 
         {/* The body scrolls and the footer stays: installments and line items
             outgrow the window, and the buttons have to stay reachable. */}
-        <div className="min-h-0 flex-1 overflow-y-auto -mx-1 px-1 space-y-4" data-testid="invoice-dialog-body">
-          <div className="space-y-1.5">
-            <Label>
-              {direction === 'payable'
-                ? t('invoices.field.supplier')
-                : t('invoices.field.client')}
-            </Label>
-            <Select value={payeeId} onValueChange={setPayeeId}>
-              <SelectTrigger data-testid="invoice-client-select">
-                <SelectValue
-                  placeholder={t(
-                    direction === 'payable'
-                      ? 'invoices.field.supplierPlaceholder'
-                      : 'invoices.field.clientPlaceholder',
-                  )}
-                />
-              </SelectTrigger>
-              <SelectContent>
-                {clients.map((client) => (
-                  <SelectItem key={client.id} value={client.id}>
-                    {client.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
+        <FormDialogBody data-testid="invoice-dialog-body">
+          <FormField id="invoice-client" label={t(direction === 'payable' ? 'invoices.field.supplier' : 'invoices.field.client')}>
+            <PayeeSelect
+              id="invoice-client"
+              labelledBy="invoice-client-label"
+              testId="invoice-client-select"
+              value={payeeId}
+              onChange={setPayeeId}
+              payees={clients}
+              placeholder={t(
+                direction === 'payable'
+                  ? 'invoices.field.supplierPlaceholder'
+                  : 'invoices.field.clientPlaceholder',
+              )}
+            />
+          </FormField>
 
           {/* One column on a phone: beside the due date, the currency
               select left the amount a few pixels wide at 390px. */}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <Label htmlFor="invoice-total">{t('invoices.field.total')}</Label>
+            <FormField
+              id="invoice-total"
+              label={t('invoices.field.total')}
+              hint={lines.length ? t('invoices.field.totalFromLines') : ''}
+              error={
+                totalUnreadable
+                  ? t('common.invalidAmount', { example: formatAmountInput(1234.56, locale, 2, 2) })
+                  : undefined
+              }
+            >
               <div className="flex gap-2">
                 <Input
                   id="invoice-total"
@@ -911,6 +902,8 @@ function CreateInvoiceDialogForm({
                   // Derived once lines exist, so the two can never disagree.
                   disabled={lines.length > 0}
                   placeholder={formatAmountInput(0, displayLocale, 2, 2)}
+                  aria-invalid={totalUnreadable || undefined}
+                  aria-describedby="invoice-total-note"
                 />
                 <CurrencySelect
                   id="invoice-currency"
@@ -920,9 +913,21 @@ function CreateInvoiceDialogForm({
                   compact
                 />
               </div>
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="invoice-due">{t('invoices.field.dueDate')}</Label>
+            </FormField>
+            <FormField
+              id="invoice-due"
+              label={t('invoices.field.dueDate')}
+              hint={
+                installments
+                  ? t('invoices.installments.dueDerived')
+                  : t(
+                      direction === 'payable'
+                        ? 'invoices.field.dueDateHintPayable'
+                        : 'invoices.field.dueDateHint',
+                      { days: settings?.default_payment_terms_days ?? 30 },
+                    )
+              }
+            >
               <Input
                 id="invoice-due"
                 data-testid="invoice-due-input"
@@ -931,30 +936,20 @@ function CreateInvoiceDialogForm({
                 onChange={(e) => setDueDate(e.target.value)}
                 // With a schedule, the due date is the last installment's.
                 disabled={installments !== null}
+                aria-describedby="invoice-due-note"
               />
-              <p className="text-[11px] text-muted-foreground">
-                {installments
-                  ? t('invoices.installments.dueDerived')
-                  : t(
-                      direction === 'payable'
-                        ? 'invoices.field.dueDateHintPayable'
-                        : 'invoices.field.dueDateHint',
-                      { days: settings?.default_payment_terms_days ?? 30 },
-                    )}
-              </p>
-            </div>
+            </FormField>
           </div>
 
           {defs.map((def) => (
-            <div key={def.key} className="space-y-1.5">
-              <Label htmlFor={`custom-${def.key}`}>{def.label}</Label>
+            <FormField key={def.key} id={`custom-${def.key}`} label={def.label}>
               <Input
                 id={`custom-${def.key}`}
                 data-testid={`invoice-custom-${def.key}`}
                 value={custom[def.key] ?? ''}
                 onChange={(e) => setCustom({ ...custom, [def.key]: e.target.value })}
               />
-            </div>
+            </FormField>
           ))}
 
           <InvoiceLineEditor
@@ -966,6 +961,7 @@ function CreateInvoiceDialogForm({
             // so the editor opens with an empty row rather than letting
             // the user discover the rule from a rejected submit.
             required={settings?.document_required ?? false}
+            totalShownAbove
             notation={lineNotation}
           />
 
@@ -978,24 +974,24 @@ function CreateInvoiceDialogForm({
             notation={installmentNotation}
           />
 
-          {direction === 'receivable' && (
-            <FiscalDocumentSelect
-              id="invoice-fiscal-document"
-              value={documentType}
-              onChange={setDocumentType}
-            />
-          )}
-
-          <div className="space-y-1.5">
-            <Label htmlFor="invoice-notes">{t('invoices.field.notes')}</Label>
-            <Input
-              id="invoice-notes"
-              data-testid="invoice-notes-input"
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-            />
+          <div className="grid grid-cols-1 gap-x-3 gap-y-4 sm:grid-cols-2">
+            {direction === 'receivable' && (
+              <FiscalDocumentSelect
+                id="invoice-fiscal-document"
+                value={documentType}
+                onChange={setDocumentType}
+              />
+            )}
+            <FormField id="invoice-notes" label={t('invoices.field.notes')} className="sm:only:col-span-2">
+              <Input
+                id="invoice-notes"
+                data-testid="invoice-notes-input"
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+              />
+            </FormField>
           </div>
-        </div>
+        </FormDialogBody>
 
         <DialogFooter className="sm:justify-between gap-2">
           <Button variant="ghost" onClick={() => onOpenChange(false)}>
@@ -1024,7 +1020,7 @@ function CreateInvoiceDialogForm({
             </Button>
           </div>
         </DialogFooter>
-      </DialogContent>
+      </FormDialogContent>
     </Dialog>
   )
 }

@@ -247,6 +247,7 @@
       "client": "क्लाइंट",
       "clientPlaceholder": "कोई क्लाइंट चुनें",
       "total": "राशि",
+      "totalFromLines": "मदों का कुल योग।",
       "dueDate": "देय तिथि",
       "dueDateHint": "आप कब भुगतान की उम्मीद करते हैं। आपकी शर्तें: {{days}} दिन।",
       "notes": "नोट्स",

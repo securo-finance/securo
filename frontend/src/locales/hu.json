@@ -247,6 +247,7 @@
       "client": "Ügyfél",
       "clientPlaceholder": "Válassz ügyfelet",
       "total": "Összeg",
+      "totalFromLines": "A tételek összege.",
       "dueDate": "Fizetési határidő",
       "dueDateHint": "Mikorra várod a fizetést. Fizetési feltételeid: {{days}} nap.",
       "notes": "Megjegyzés",

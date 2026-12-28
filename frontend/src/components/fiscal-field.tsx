@@ -189,7 +189,7 @@ export function FiscalField({
             disabled={disabled}
             inputMode={field.kind === 'percentage' ? 'decimal' : undefined}
             autoComplete="off"
-            className={cn('max-sm:h-11', field.kind === 'percentage' && 'sm:max-w-40')}
+            className="max-sm:h-11"
             onChange={(event) => onChange(event.target.value)}
           />
         )

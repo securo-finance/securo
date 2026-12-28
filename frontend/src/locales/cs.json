@@ -249,6 +249,7 @@
       "client": "Klient",
       "clientPlaceholder": "Vybrat klienta",
       "total": "Částka",
+      "totalFromLines": "Součet položek.",
       "dueDate": "Datum splatnosti",
       "dueDateHint": "Kdy očekáváte platbu. Vaše lhůta: {{days}} dní.",
       "notes": "Poznámky",

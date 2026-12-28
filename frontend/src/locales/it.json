@@ -247,6 +247,7 @@
       "client": "Client",
       "clientPlaceholder": "Select a client",
       "total": "Amount",
+      "totalFromLines": "Somma delle voci.",
       "dueDate": "Due date",
       "dueDateHint": "Quando prevedi di incassare. Il tuo termine: {{days}} giorni.",
       "notes": "Notes",

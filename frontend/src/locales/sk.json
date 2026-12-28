@@ -247,6 +247,7 @@
       "client": "Klient",
       "clientPlaceholder": "Vyberte klienta",
       "total": "Suma",
+      "totalFromLines": "Súčet položiek.",
       "dueDate": "Dátum splatnosti",
       "dueDateHint": "Kedy očakávate platbu. Vaša lehota: {{days}} dní.",
       "notes": "Poznámky",

@@ -247,6 +247,7 @@
       "client": "客户",
       "clientPlaceholder": "选择客户",
       "total": "金额",
+      "totalFromLines": "由明细行合计得出。",
       "dueDate": "到期日",
       "dueDateHint": "预计收款日期。您的付款账期：{{days}} 天。",
       "notes": "备注",

@@ -11,7 +11,6 @@ import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
   Dialog,
-  DialogContent,
   DialogDescription,
   DialogFooter,
   DialogHeader,
@@ -24,6 +23,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { FormDialogBody, FormDialogContent } from '@/components/form-dialog'
 import { PageHeader } from '@/components/page-header'
 import { IconAction, SectionCard, Segmented, TH } from '@/components/invoice-ui'
 import { FiscalDocumentSelect } from '@/components/fiscal-document-select'
@@ -401,12 +401,12 @@ export function ProductDialog(props: ProductDialogProps) {
   if (props.open && !loadedOnce) {
     return (
       <Dialog open onOpenChange={props.onOpenChange}>
-        <DialogContent className="sm:max-w-2xl">
+        <FormDialogContent steady className="sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle>{props.product ? t('invoices.products.editTitle') : t('invoices.products.new')}</DialogTitle>
             <DialogDescription>{t('common.loading')}</DialogDescription>
           </DialogHeader>
-        </DialogContent>
+        </FormDialogContent>
       </Dialog>
     )
   }
@@ -540,7 +540,7 @@ function ProductDialogForm({ open, onOpenChange, product, onSaved }: ProductDial
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex flex-col max-h-[calc(100dvh-2rem)] overflow-hidden sm:max-w-2xl">
+      <FormDialogContent steady className="sm:max-w-2xl">
         <DialogHeader className="shrink-0">
           <DialogTitle>{product ? t('invoices.products.editTitle') : t('invoices.products.new')}</DialogTitle>
           <DialogDescription>{t('invoices.products.newDescription')}</DialogDescription>
@@ -548,16 +548,16 @@ function ProductDialogForm({ open, onOpenChange, product, onSaved }: ProductDial
 
         {/* The body scrolls and the footer stays: on a phone the fields
             are taller than the screen, and Save has to stay reachable. */}
-        <div className="min-h-0 flex-1 overflow-y-auto -mx-1 px-1 space-y-4" data-testid="product-dialog-body">
-          <div className="grid grid-cols-1 sm:grid-cols-[1fr_9rem_6rem] gap-3">
+        <FormDialogBody data-testid="product-dialog-body">
+          <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_9rem_8rem] gap-3">
             <div className="space-y-1.5">
               <Label htmlFor="product-name">{t('invoices.products.field.name')}</Label>
               <Input id="product-name" data-testid="product-name-input" value={name} onChange={(e) => setName(e.target.value)} placeholder={t('invoices.products.field.namePlaceholder')} />
             </div>
             <div className="space-y-1.5">
-              <Label>{t('invoices.products.field.kind')}</Label>
+              <Label htmlFor="product-kind">{t('invoices.products.field.kind')}</Label>
               <Select value={kind} onValueChange={(v) => changeKind(v as ProductKind)}>
-                <SelectTrigger data-testid="product-kind-select"><SelectValue /></SelectTrigger>
+                <SelectTrigger id="product-kind" className="w-full min-w-0" data-testid="product-kind-select"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {(['service', 'product'] as const).map((value) => (
                     <SelectItem key={value} value={value}>{t(`invoices.products.kind.${value}`)}</SelectItem>
@@ -676,12 +676,12 @@ function ProductDialogForm({ open, onOpenChange, product, onSaved }: ProductDial
             <p className="text-[11px] text-muted-foreground">{t('invoices.products.field.pricesHint')}</p>
             <div className="rounded-lg border border-border divide-y divide-border">
               {prices.map((row, index) => (
-                <div key={row.id ?? `new-${index}`} className={cn('grid grid-cols-2 sm:grid-cols-[7rem_1fr_9rem_8rem_2rem] gap-2 px-3 py-2.5 items-center', !row.active && 'opacity-60')} data-testid="product-price-row">
+                <div key={row.id ?? `new-${index}`} className={cn('grid grid-cols-2 sm:grid-cols-[7rem_minmax(0,1fr)_9rem_8rem_2rem] gap-2 px-3 py-2.5 items-center', !row.active && 'opacity-60')} data-testid="product-price-row">
                   <CurrencySelect id={`price-currency-${index}`} value={row.currency} onChange={(code) => updatePrice(index, { currency: code })} compact />
                   <Input
                     className="h-9 text-end"
                     inputMode="decimal"
-                    placeholder="0.00"
+                    placeholder={formatAmountInput(0, locale, 2, 2)}
                     value={row.unit_price}
                     onChange={(e) => updatePrice(index, { unit_price: e.target.value })}
                     data-testid={`price-amount-${index}`}
@@ -697,7 +697,7 @@ function ProductDialogForm({ open, onOpenChange, product, onSaved }: ProductDial
                         : updatePrice(index, { billing: 'recurring', interval: v === 'recurring' ? '' : (v as InvoiceScheduleFrequency) })
                     }
                   >
-                    <SelectTrigger data-testid={`price-billing-${index}`}><SelectValue /></SelectTrigger>
+                    <SelectTrigger className="w-full min-w-0" data-testid={`price-billing-${index}`}><SelectValue /></SelectTrigger>
                     <SelectContent>
                       <SelectItem value="one_time">{t('invoices.products.billing.one_time')}</SelectItem>
                       {FREQUENCIES.map((f) => (
@@ -711,6 +711,7 @@ function ProductDialogForm({ open, onOpenChange, product, onSaved }: ProductDial
                     value={row.nickname}
                     onChange={(e) => updatePrice(index, { nickname: e.target.value })}
                     data-testid={`price-nickname-${index}`}
+                    aria-label={t('invoices.products.field.nickname')}
                     maxLength={100}
                   />
                   {/* A new row is simply dropped. An existing price is
@@ -740,7 +741,7 @@ function ProductDialogForm({ open, onOpenChange, product, onSaved }: ProductDial
                     </Button>
                   )}
                   {fieldInvalid(row.unit_price, locale, guessed) && (
-                    <p id={`price-error-${index}`} role="alert" className="col-span-2 sm:col-span-5 text-xs text-destructive">
+                    <p id={`price-error-${index}`} role="alert" className="col-span-2 sm:col-span-5 text-xs text-rose-700 dark:text-rose-400">
                       {t('common.invalidAmount', { example: formatAmountInput(1234.56, locale, 2, 2) })}
                     </p>
                   )}
@@ -761,7 +762,7 @@ function ProductDialogForm({ open, onOpenChange, product, onSaved }: ProductDial
                     </div>
                   )}
                   {showTax && taxInvalid(row.tax_rate, locale, guessed) && (
-                    <p id={`price-tax-error-${index}`} role="alert" className="col-span-2 sm:col-span-5 text-xs text-destructive">
+                    <p id={`price-tax-error-${index}`} role="alert" className="col-span-2 sm:col-span-5 text-xs text-rose-700 dark:text-rose-400">
                       {t('common.invalidAmount', { example: formatAmountInput(7.5, locale, 2) })}
                     </p>
                   )}
@@ -772,7 +773,7 @@ function ProductDialogForm({ open, onOpenChange, product, onSaved }: ProductDial
               )}
             </div>
           </div>
-        </div>
+        </FormDialogBody>
 
         <DialogFooter className="shrink-0 gap-2">
           <Button variant="ghost" onClick={() => onOpenChange(false)}>{t('common.cancel')}</Button>
@@ -780,7 +781,7 @@ function ProductDialogForm({ open, onOpenChange, product, onSaved }: ProductDial
             {product ? t('common.save') : t('common.create')}
           </Button>
         </DialogFooter>
-      </DialogContent>
+      </FormDialogContent>
     </Dialog>
   )
 }

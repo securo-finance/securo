@@ -247,6 +247,7 @@
       "client": "Cliente",
       "clientPlaceholder": "Selecione um cliente",
       "total": "Valor",
+      "totalFromLines": "Somado a partir dos itens.",
       "dueDate": "Vencimento",
       "dueDateHint": "Quando espera receber. O seu prazo: {{days}} dias.",
       "notes": "Observações",

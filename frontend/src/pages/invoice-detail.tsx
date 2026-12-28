@@ -34,12 +34,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { FormDialogBody, FormDialogContent, FormField } from '@/components/form-dialog'
 import { PageHeader } from '@/components/page-header'
 import { FiscalCancelDialog } from '@/components/fiscal-cancel-dialog'
 import { FiscalDocumentCard } from '@/components/fiscal-document-card'
 import { FiscalDocumentSelect } from '@/components/fiscal-document-select'
 import { FiscalIssueDialog } from '@/components/fiscal-issue-dialog'
 import { FiscalNeedCard } from '@/components/fiscal-need-card'
+import { PayeeSelect } from '@/components/payee-select'
 import { InvoiceSuggestions } from '@/components/invoice-suggestions'
 import {
   IconAction,
@@ -1171,7 +1173,7 @@ export function RecordDeductionDialog({
                 aria-describedby={invalid || notPositive ? 'deduction-amount-error' : undefined}
               />
               {(invalid || notPositive) && (
-                <p id="deduction-amount-error" role="alert" className="text-xs text-destructive">
+                <p id="deduction-amount-error" role="alert" className="text-xs text-rose-700 dark:text-rose-400">
                   {invalid
                     ? t('common.invalidAmount', { example: formatAmountInput(1234.56, textLocale, 2, 2) })
                     : t('invoices.errors.amount_not_positive')}
@@ -1374,7 +1376,7 @@ export function LinkPaymentDialog({
             aria-describedby={amountInvalid ? 'allocation-amount-error' : undefined}
           />
           {amountInvalid && (
-            <p id="allocation-amount-error" role="alert" className="text-xs text-destructive">
+            <p id="allocation-amount-error" role="alert" className="text-xs text-rose-700 dark:text-rose-400">
               {t('common.invalidAmount', { example: formatAmountInput(1234.56, textLocale, 2, 2) })}
             </p>
           )}
@@ -1496,6 +1498,7 @@ export function EditDraftDialog({
   const typedTotal = parsedTotal === null ? null : toCents(parsedTotal)
   const grossTotal = lines.length ? linesSum : typedTotal ?? 0
   const sentInstallments = installments ? installmentsPayload(installments, read) : []
+  const totalUnreadable = !lines.length && total.trim() !== '' && typedTotal === null
   // Text that can't be read, or an installment with no date or amount, is
   // held back rather than sent as a 422.
   const unreadable = (lines.length ? sentLines === null : typedTotal === null) || sentInstallments === null
@@ -1536,15 +1539,7 @@ export function EditDraftDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      {/* Same rule as the create dialog: the line-item table needs the
-          room, and without it the row overflows and the remove button
-          falls off the right edge. */}
-      <DialogContent
-        className={cn(
-          'flex flex-col max-h-[calc(100dvh-2rem)]',
-          lines.length ? 'sm:max-w-3xl' : 'sm:max-w-lg',
-        )}
-      >
+      <FormDialogContent steady className="sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle>{t('invoices.editDraft')}</DialogTitle>
           <DialogDescription>{t('invoices.editDraftDescription')}</DialogDescription>
@@ -1552,26 +1547,34 @@ export function EditDraftDialog({
 
         {/* The body scrolls and the footer stays: installments and line items
             outgrow the window, and the buttons have to stay reachable. */}
-        <div className="min-h-0 flex-1 overflow-y-auto -mx-1 px-1 space-y-4" data-testid="edit-draft-dialog-body">
-          <div className="space-y-1.5">
-            <Label>{t('invoices.field.client')}</Label>
-            <Select value={payeeId} onValueChange={setPayeeId}>
-              <SelectTrigger data-testid="edit-client-select">
-                <SelectValue placeholder={t('invoices.field.clientPlaceholder')} />
-              </SelectTrigger>
-              <SelectContent>
-                {clients.map((client) => (
-                  <SelectItem key={client.id} value={client.id}>
-                    {client.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
+        <FormDialogBody data-testid="edit-draft-dialog-body">
+          <FormField id="edit-client" label={t(invoice.direction === 'payable' ? 'invoices.field.supplier' : 'invoices.field.client')}>
+            <PayeeSelect
+              id="edit-client"
+              labelledBy="edit-client-label"
+              testId="edit-client-select"
+              value={payeeId}
+              onChange={setPayeeId}
+              payees={clients}
+              placeholder={t(
+                invoice.direction === 'payable'
+                  ? 'invoices.field.supplierPlaceholder'
+                  : 'invoices.field.clientPlaceholder',
+              )}
+            />
+          </FormField>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <Label htmlFor="edit-total">{t('invoices.field.total')}</Label>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <FormField
+              id="edit-total"
+              label={t('invoices.field.total')}
+              hint={lines.length ? t('invoices.field.totalFromLines') : ''}
+              error={
+                totalUnreadable
+                  ? t('common.invalidAmount', { example: formatAmountInput(1234.56, locale, 2, 2) })
+                  : undefined
+              }
+            >
               <Input
                 id="edit-total"
                 data-testid="edit-total-input"
@@ -1579,10 +1582,15 @@ export function EditDraftDialog({
                 value={lines.length ? formatAmountInput(linesSum, locale, 2, 2) : total}
                 onChange={(e) => setTotal(e.target.value)}
                 disabled={lines.length > 0}
+                aria-invalid={totalUnreadable || undefined}
+                aria-describedby="edit-total-note"
               />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="edit-due">{t('invoices.field.dueDate')}</Label>
+            </FormField>
+            <FormField
+              id="edit-due"
+              label={t('invoices.field.dueDate')}
+              hint={installments ? t('invoices.installments.dueDerived') : ''}
+            >
               <Input
                 id="edit-due"
                 data-testid="edit-due-input"
@@ -1590,8 +1598,9 @@ export function EditDraftDialog({
                 value={installments ? installments[installments.length - 1]?.due_date ?? '' : dueDate}
                 onChange={(e) => setDueDate(e.target.value)}
                 disabled={installments !== null}
+                aria-describedby="edit-due-note"
               />
-            </div>
+            </FormField>
           </div>
 
           <InvoiceLineEditor
@@ -1599,6 +1608,7 @@ export function EditDraftDialog({
             onChange={setLines}
             currency={currency}
             showTax={showTax}
+            totalShownAbove
             notation={notation}
           />
 
@@ -1612,24 +1622,24 @@ export function EditDraftDialog({
             notation={notation}
           />
 
-          {issuesFiscal && (
-            <FiscalDocumentSelect
-              id="edit-fiscal-document"
-              value={documentType}
-              onChange={setDocumentType}
-            />
-          )}
-
-          <div className="space-y-1.5">
-            <Label htmlFor="edit-notes">{t('invoices.field.notes')}</Label>
-            <Input
-              id="edit-notes"
-              data-testid="edit-notes-input"
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-            />
+          <div className="grid grid-cols-1 gap-x-3 gap-y-4 sm:grid-cols-2">
+            {issuesFiscal && (
+              <FiscalDocumentSelect
+                id="edit-fiscal-document"
+                value={documentType}
+                onChange={setDocumentType}
+              />
+            )}
+            <FormField id="edit-notes" label={t('invoices.field.notes')} className="sm:only:col-span-2">
+              <Input
+                id="edit-notes"
+                data-testid="edit-notes-input"
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+              />
+            </FormField>
           </div>
-        </div>
+        </FormDialogBody>
 
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>
@@ -1643,7 +1653,7 @@ export function EditDraftDialog({
             {t('common.save')}
           </Button>
         </DialogFooter>
-      </DialogContent>
+      </FormDialogContent>
     </Dialog>
   )
 }
@@ -1700,7 +1710,7 @@ function MakeRecurringDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg">
+      <FormDialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{t('invoices.schedules.action.makeRecurring')}</DialogTitle>
           <DialogDescription>
@@ -1709,7 +1719,7 @@ function MakeRecurringDialog({
             })}
           </DialogDescription>
         </DialogHeader>
-        <div className="space-y-4">
+        <FormDialogBody data-testid="recurring-dialog-body">
           <div className="space-y-1.5">
             <Label htmlFor="recurring-name">{t('invoices.schedules.field.name')}</Label>
             <Input
@@ -1721,10 +1731,10 @@ function MakeRecurringDialog({
             />
           </div>
           <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <Label>{t('invoices.schedules.field.frequency')}</Label>
+            <div className="min-w-0 space-y-1.5">
+              <Label htmlFor="recurring-frequency">{t('invoices.schedules.field.frequency')}</Label>
               <Select value={frequency} onValueChange={(v) => setFrequency(v as InvoiceScheduleFrequency)}>
-                <SelectTrigger data-testid="recurring-frequency-select">
+                <SelectTrigger id="recurring-frequency" className="w-full min-w-0" data-testid="recurring-frequency-select">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -1736,7 +1746,7 @@ function MakeRecurringDialog({
                 </SelectContent>
               </Select>
             </div>
-            <div className="space-y-1.5">
+            <div className="min-w-0 space-y-1.5">
               <Label htmlFor="recurring-start">{t('invoices.schedules.field.startDate')}</Label>
               <Input
                 id="recurring-start"
@@ -1760,7 +1770,7 @@ function MakeRecurringDialog({
               setEndCount(next.endCount)
             }}
           />
-        </div>
+        </FormDialogBody>
         <DialogFooter className="gap-2">
           <Button variant="ghost" onClick={() => onOpenChange(false)}>
             {t('common.cancel')}
@@ -1770,7 +1780,7 @@ function MakeRecurringDialog({
             {t('invoices.schedules.action.makeRecurring')}
           </Button>
         </DialogFooter>
-      </DialogContent>
+      </FormDialogContent>
     </Dialog>
   )
 }

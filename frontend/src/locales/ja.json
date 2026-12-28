@@ -247,6 +247,7 @@
       "client": "クライアント",
       "clientPlaceholder": "クライアントを選択",
       "total": "金額",
+      "totalFromLines": "明細の合計です。",
       "dueDate": "支払期日",
       "dueDateHint": "入金の見込み日。支払条件: {{days}}日。",
       "notes": "備考",

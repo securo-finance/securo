@@ -4,12 +4,12 @@ import { useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { FlaskConical, Stamp } from 'lucide-react'
 
+import { FormDialogBody, FormDialogContent } from '@/components/form-dialog'
 import { FiscalIssueForm } from '@/components/fiscal-issue-form'
 import { Problem } from '@/components/fiscal-parts'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
-  DialogContent,
   DialogDescription,
   DialogFooter,
   DialogHeader,
@@ -113,8 +113,10 @@ export function FiscalIssueDialog({
 
   return (
     <Dialog open={open} onOpenChange={change}>
-      <DialogContent
-        className="max-sm:p-4 sm:max-w-xl"
+      <FormDialogContent
+        steady
+        // A sentence and a button don't need the height of the form.
+        className="sm:max-w-xl has-[[data-brief]]:h-auto!"
         data-testid="fiscal-issue-dialog"
         onCloseAutoFocus={(event) => {
           const opener = asked.current ? null : document.getElementById('fiscal-issue-action')
@@ -141,7 +143,7 @@ export function FiscalIssueDialog({
           }}
           onClose={() => change(false)}
         />
-      </DialogContent>
+      </FormDialogContent>
     </Dialog>
   )
 }
@@ -182,7 +184,7 @@ function Body({
   }
   if (start.isError && !start.data) {
     return (
-      <div className="space-y-3 py-6 text-center">
+      <div className="space-y-3 py-6 text-center" data-brief>
         <p role="alert" className="text-sm text-muted-foreground">
           {t('fiscalDocuments.issue.loadFailed')}
         </p>
@@ -194,11 +196,11 @@ function Body({
   }
   if (!start.data) {
     return (
-      <div className="space-y-4" aria-busy="true">
+      <FormDialogBody aria-busy="true">
         {['h-10', 'h-16', 'h-28', 'h-16'].map((height, row) => (
           <Skeleton key={row} className={`${height} w-full rounded-md`} />
         ))}
-      </div>
+      </FormDialogBody>
     )
   }
   const ofTheCompany = start.data.missing.filter((each) => fieldOfMissing(issuer, each.field) === 'setup')
@@ -216,21 +218,19 @@ function Body({
     )
   }
   return (
-    <>
-      <EnvironmentLine preview={start.data} />
-      <FiscalIssueForm
-        invoiceId={invoiceId}
-        issuer={issuer}
-        regime={String(setup.config.tax_regime ?? '')}
-        simplesRegime={String(setup.config.simples_regime ?? '')}
-        start={start.data}
-        sending={sending}
-        refusals={refusals}
-        notice={refused && t(`fiscalDocuments.issue.error.${refused.code}`)}
-        onSubmit={onSubmit}
-        onClose={onClose}
-      />
-    </>
+    <FiscalIssueForm
+      lead={<EnvironmentLine preview={start.data} />}
+      invoiceId={invoiceId}
+      issuer={issuer}
+      regime={String(setup.config.tax_regime ?? '')}
+      simplesRegime={String(setup.config.simples_regime ?? '')}
+      start={start.data}
+      sending={sending}
+      refusals={refusals}
+      notice={refused && t(`fiscalDocuments.issue.error.${refused.code}`)}
+      onSubmit={onSubmit}
+      onClose={onClose}
+    />
   )
 }
 
@@ -270,7 +270,7 @@ function NeedsSetup({ invoiceId, reasons }: { invoiceId: string; reasons: string
   const known = [...new Set(reasons)]
   return (
     <>
-      <div className="space-y-3 text-sm">
+      <div className="space-y-3 text-sm" data-brief>
         <p className="font-medium">
           {t(
             known.length > 0

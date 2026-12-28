@@ -247,6 +247,7 @@
       "client": "Client",
       "clientPlaceholder": "Select a client",
       "total": "Amount",
+      "totalFromLines": "Сума позицій.",
       "dueDate": "Due date",
       "dueDateHint": "Коли ви очікуєте оплату. Ваш строк: {{days}} дн.",
       "notes": "Notes",

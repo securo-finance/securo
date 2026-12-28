@@ -248,6 +248,7 @@
       "client": "לקוח",
       "clientPlaceholder": "בחירת לקוח",
       "total": "סכום",
+      "totalFromLines": "סכום השורות.",
       "dueDate": "תאריך לתשלום",
       "dueDateHint": "מתי את/ה מצפה לקבל תשלום. התנאים שלך: {{days}} ימים.",
       "notes": "הערות",

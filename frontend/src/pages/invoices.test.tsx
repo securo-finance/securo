@@ -61,7 +61,8 @@ vi.mock('@/contexts/auth-context', () => ({
   useAuth: () => ({ user: { preferences: { currency_display: 'USD' } } }),
 }))
 
-vi.mock('@/contexts/workspace-context', () => ({
+vi.mock('@/contexts/workspace-context', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/contexts/workspace-context')>()),
   useWorkspace: () => ({ canWrite: true }),
 }))
 
@@ -426,6 +427,61 @@ describe('new invoice dialog', () => {
     expect(draft).toBeDisabled()
     expect(within(dialog).getByRole('alert')).toHaveTextContent(t('invoices.errors.installment_amount_not_positive'))
     expect(api.invoices.create).not.toHaveBeenCalled()
+  })
+
+  // The size of a form is a promise: filling it must not change it (jsdom has
+  // no layout, so the classes that set the size are compared).
+  it('keeps one size while the client, items and installments change', async () => {
+    const { user, dialog, client } = await openWithClient()
+    const size = dialog.className
+    const field = client.className
+    expect(client).toHaveClass('w-full')
+
+    await user.click(within(dialog).getByTestId('invoice-add-line'))
+    expect(dialog.className).toBe(size)
+    await user.click(within(dialog).getByRole('switch'))
+    expect(dialog.className).toBe(size)
+    await user.click(client)
+    await user.click(await screen.findByRole('option', { name: 'Beta Ltd' }))
+    expect(client.className).toBe(field)
+    await user.click(within(dialog).getByTestId('invoice-remove-line-0'))
+    expect(dialog.className).toBe(size)
+  })
+
+  it('finds a client by typing part of the name', async () => {
+    const { user, dialog } = await openWithClient()
+    const client = within(dialog).getByRole('button', { name: new RegExp(t('invoices.field.client')) })
+
+    await user.click(client)
+    await user.keyboard('bet')
+    expect(screen.queryByRole('option', { name: 'Acme Supplies' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('option', { name: 'Beta Ltd' }))
+
+    expect(client).toHaveTextContent('Beta Ltd')
+  })
+
+  it('says what the items add up to in one place', async () => {
+    const { user, dialog } = await openWithClient()
+
+    await user.click(within(dialog).getByTestId('invoice-add-line'))
+    await user.type(within(dialog).getByTestId('invoice-line-price-0'), '{selectall}12.50')
+
+    expect(within(dialog).getByTestId('invoice-total-input')).toHaveValue('12.50')
+    expect(within(dialog).getByTestId('invoice-total-input')).toHaveAccessibleDescription(t('invoices.field.totalFromLines'))
+    expect(within(dialog).queryByTestId('invoice-lines-total')).not.toBeInTheDocument()
+  })
+
+  it('says why an amount cannot be read, in the room its hint already has', async () => {
+    const { user, dialog } = await openWithClient()
+    const total = within(dialog).getByTestId('invoice-total-input')
+    const note = document.getElementById('invoice-total-note')
+    expect(note).toBeInTheDocument()
+
+    await user.type(total, '12abc')
+
+    expect(document.getElementById('invoice-total-note')).toBe(note)
+    expect(total).toHaveAttribute('aria-invalid', 'true')
+    expect(total).toHaveAccessibleDescription(t('common.invalidAmount', { example: '1234.56' }))
   })
 
   // jsdom has no layout, so this checks the classes that make the body the

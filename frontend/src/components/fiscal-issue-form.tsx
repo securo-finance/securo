@@ -4,6 +4,7 @@ import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-quer
 
 import { CountrySelect } from '@/components/country-select'
 import { FieldShell, FiscalField } from '@/components/fiscal-field'
+import { FormDialogBody } from '@/components/form-dialog'
 import { More, Problem } from '@/components/fiscal-parts'
 import { Button } from '@/components/ui/button'
 import { DialogFooter } from '@/components/ui/dialog'
@@ -62,6 +63,7 @@ interface Changes {
  * person has touched it or tried to issue.
  */
 export function FiscalIssueForm({
+  lead,
   invoiceId,
   issuer,
   regime,
@@ -73,6 +75,8 @@ export function FiscalIssueForm({
   onSubmit,
   onClose,
 }: {
+  /** Said before the fields, and scrolled away with them. */
+  lead: React.ReactNode
   invoiceId: string
   issuer: FiscalIssuer
   regime: string
@@ -360,7 +364,7 @@ export function FiscalIssueForm({
     <form
       ref={form}
       noValidate
-      className="min-w-0 space-y-5"
+      className="flex min-h-0 min-w-0 flex-1 flex-col gap-4"
       onSubmit={(event) => {
         event.preventDefault()
         // A picker inside is a portal, but its events still come through here.
@@ -371,83 +375,49 @@ export function FiscalIssueForm({
         if (target.id && !left.includes(target.id)) setLeft([...left, target.id])
       }}
     >
-      {ofTheInvoice.map((each) => (
-        <Problem key={each.field}>{issuerSays(t, each.message)}</Problem>
-      ))}
+      <FormDialogBody className="space-y-5">
+        {lead}
+        {ofTheInvoice.map((each) => (
+          <Problem key={each.field}>{issuerSays(t, each.message)}</Problem>
+        ))}
 
-      <Group
-        title={t('invoices.field.client')}
-        action={
-          !editsCustomer && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="max-sm:h-11"
-              onClick={() => setEditing(true)}
-              data-testid="fiscal-customer-edit"
-            >
-              {t('common.edit')}
-            </Button>
-          )
-        }
-      >
-        {editsCustomer ? (
-          <>
-            {render(NAME)}
-            {nfse && (
-              <ToggleRow
-                id="fiscal-customer-abroad"
-                label={t('fiscalDocuments.issue.customerAbroad')}
-                checked={abroad}
-                onChange={(next) => {
-                  setEditing(true)
-                  setAbroad(next)
-                  setCustomer({ country: '' })
-                  setDetails(OTHER_SIDE)
-                }}
-              />
-            )}
-            {nfse && !abroad && (
-              <FieldShell
-                id={fieldId(TAX_ID)}
-                label={t('fiscalDocuments.nfse.customer.tax_id')}
-                error={errorOf(TAX_ID)}
+        <Group
+          title={t('invoices.field.client')}
+          action={
+            !editsCustomer && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="max-sm:h-11"
+                onClick={() => setEditing(true)}
+                data-testid="fiscal-customer-edit"
               >
-                {(aria) => (
-                  <Input
-                    {...aria}
-                    id={fieldId(TAX_ID)}
-                    autoComplete="off"
-                    className="max-sm:h-11 sm:max-w-60"
-                    value={masked(typedTaxId)}
-                    onChange={({ target }) =>
-                      setChanges((before) => ({ ...before, taxId: target.value }))
-                    }
-                  />
-                )}
-              </FieldShell>
-            )}
-            {nfse && abroad && (
-              <>
-                <FieldShell
-                  id={fieldId(COUNTRY)}
-                  label={t('fiscalDocuments.nfse.customer.country')}
-                  error={errorOf(COUNTRY)}
-                >
-                  {(aria) => (
-                    <CountrySelect
-                      {...aria}
-                      id={fieldId(COUNTRY)}
-                      value={text(customer.country)}
-                      without={['BR']}
-                      onChange={(country) => setCustomer({ country })}
-                    />
-                  )}
-                </FieldShell>
+                {t('common.edit')}
+              </Button>
+            )
+          }
+        >
+          {editsCustomer ? (
+            <>
+              {render(NAME)}
+              {nfse && (
+                <ToggleRow
+                  id="fiscal-customer-abroad"
+                  label={t('fiscalDocuments.issue.customerAbroad')}
+                  checked={abroad}
+                  onChange={(next) => {
+                    setEditing(true)
+                    setAbroad(next)
+                    setCustomer({ country: '' })
+                    setDetails(OTHER_SIDE)
+                  }}
+                />
+              )}
+              {nfse && !abroad && (
                 <FieldShell
                   id={fieldId(TAX_ID)}
-                  label={t('fiscalDocuments.nfse.customer.foreign_tax_id')}
+                  label={t('fiscalDocuments.nfse.customer.tax_id')}
                   error={errorOf(TAX_ID)}
                 >
                   {(aria) => (
@@ -455,159 +425,196 @@ export function FiscalIssueForm({
                       {...aria}
                       id={fieldId(TAX_ID)}
                       autoComplete="off"
-                      className="max-sm:h-11 sm:max-w-60"
-                      value={foreignId}
-                      onChange={({ target }) => setCustomer({ foreign_tax_id: target.value })}
+                      className="max-sm:h-11"
+                      value={masked(typedTaxId)}
+                      onChange={({ target }) =>
+                        setChanges((before) => ({ ...before, taxId: target.value }))
+                      }
                     />
                   )}
                 </FieldShell>
-                {!foreignId && render(`${ADDRESS}no_tax_id_reason`)}
-              </>
-            )}
-            {nfse && showsAddress && (
-              <>
-                {start.customer_address && !hasAddress && (
-                  <p className="text-xs text-muted-foreground">
-                    {t('fiscalDocuments.issue.savedAddress')}{' '}
-                    <span className="whitespace-pre-line text-foreground">{start.customer_address}</span>
-                  </p>
-                )}
-                <div className="grid gap-4 sm:grid-cols-2">
-                  {(abroad ? ADDRESS_ABROAD : BRAZILIAN_ADDRESS).map((part) => render(ADDRESS + part))}
-                </div>
-              </>
-            )}
-            {nfse && !showsAddress && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="-ms-3 max-sm:h-11"
-                onClick={() => setWithAddress(true)}
-              >
-                {t('fiscalDocuments.issue.addAddress')}
-              </Button>
-            )}
-            {!nfse && customerKeys.filter((key) => key !== NAME).map(render)}
-            {preview.customer_saved && (
-              <p className="text-xs text-muted-foreground">{t('fiscalDocuments.issue.keptCustomer')}</p>
-            )}
-          </>
-        ) : (
-          <div className="text-sm" data-testid="fiscal-customer">
-            <p className="break-words font-medium">{valueOf(NAME)}</p>
-            <p className="break-words text-muted-foreground">{inShort.join(' · ')}</p>
-          </div>
-        )}
-      </Group>
-
-      <Group title={t('invoices.products.kind.service')}>
-        {nfse && render('details.service_code')}
-        {beside.map(render)}
-        {kept && (
-          <p className="text-xs text-muted-foreground">
-            {t(`fiscalDocuments.issue.kept.${preview.codes_kept_in}`)}
-          </p>
-        )}
-        <FieldShell
-          id={descriptionId}
-          label={t('invoices.label.description')}
-          error={descriptionError}
-        >
-          {(aria) => (
-            <textarea
-              {...aria}
-              id={descriptionId}
-              rows={3}
-              maxLength={2000}
-              value={text(valueOf('details.description'))}
-              onChange={({ target }) => setDetails({ description: target.value })}
-              className="w-full resize-y rounded-md border border-input bg-card px-3 py-2 text-sm shadow-xs outline-none transition-[color,box-shadow] focus-visible:border-ring focus-visible:ring-[2px] focus-visible:ring-ring/30 aria-invalid:border-destructive dark:bg-input/30"
-            />
+              )}
+              {nfse && abroad && (
+                <>
+                  <FieldShell
+                    id={fieldId(COUNTRY)}
+                    label={t('fiscalDocuments.nfse.customer.country')}
+                    error={errorOf(COUNTRY)}
+                  >
+                    {(aria) => (
+                      <CountrySelect
+                        {...aria}
+                        id={fieldId(COUNTRY)}
+                        value={text(customer.country)}
+                        without={['BR']}
+                        onChange={(country) => setCustomer({ country })}
+                      />
+                    )}
+                  </FieldShell>
+                  <FieldShell
+                    id={fieldId(TAX_ID)}
+                    label={t('fiscalDocuments.nfse.customer.foreign_tax_id')}
+                    error={errorOf(TAX_ID)}
+                  >
+                    {(aria) => (
+                      <Input
+                        {...aria}
+                        id={fieldId(TAX_ID)}
+                        autoComplete="off"
+                        className="max-sm:h-11"
+                        value={foreignId}
+                        onChange={({ target }) => setCustomer({ foreign_tax_id: target.value })}
+                      />
+                    )}
+                  </FieldShell>
+                  {!foreignId && render(`${ADDRESS}no_tax_id_reason`)}
+                </>
+              )}
+              {nfse && showsAddress && (
+                <>
+                  {start.customer_address && !hasAddress && (
+                    <p className="text-xs text-muted-foreground">
+                      {t('fiscalDocuments.issue.savedAddress')}{' '}
+                      <span className="whitespace-pre-line text-foreground">{start.customer_address}</span>
+                    </p>
+                  )}
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    {(abroad ? ADDRESS_ABROAD : BRAZILIAN_ADDRESS).map((part) => render(ADDRESS + part))}
+                  </div>
+                </>
+              )}
+              {nfse && !showsAddress && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="-ms-3 max-sm:h-11"
+                  onClick={() => setWithAddress(true)}
+                >
+                  {t('fiscalDocuments.issue.addAddress')}
+                </Button>
+              )}
+              {!nfse && customerKeys.filter((key) => key !== NAME).map(render)}
+              {preview.customer_saved && (
+                <p className="text-xs text-muted-foreground">{t('fiscalDocuments.issue.keptCustomer')}</p>
+              )}
+            </>
+          ) : (
+            <div className="text-sm" data-testid="fiscal-customer">
+              <p className="break-words font-medium">{valueOf(NAME)}</p>
+              <p className="break-words text-muted-foreground">{inShort.join(' · ')}</p>
+            </div>
           )}
-        </FieldShell>
-        {nfse && acrossTheBorder && (
-          <>
-            {render('details.iss_treatment')}
-            {treatment === 'export' && !workedAbroad && (abroad ? askedDetails.includes('details.result_country') : true) && (
+        </Group>
+
+        <Group title={t('invoices.products.kind.service')}>
+          {nfse && render('details.service_code')}
+          {beside.map(render)}
+          {kept && (
+            <p className="text-xs text-muted-foreground">
+              {t(`fiscalDocuments.issue.kept.${preview.codes_kept_in}`)}
+            </p>
+          )}
+          <FieldShell
+            id={descriptionId}
+            label={t('invoices.label.description')}
+            error={descriptionError}
+          >
+            {(aria) => (
+              <textarea
+                {...aria}
+                id={descriptionId}
+                rows={3}
+                maxLength={2000}
+                value={text(valueOf('details.description'))}
+                onChange={({ target }) => setDetails({ description: target.value })}
+                className="w-full resize-y rounded-md border border-input bg-card px-3 py-2 text-sm shadow-xs outline-none transition-[color,box-shadow] focus-visible:border-ring focus-visible:ring-[2px] focus-visible:ring-ring/30 aria-invalid:border-destructive dark:bg-input/30"
+              />
+            )}
+          </FieldShell>
+          {nfse && acrossTheBorder && (
+            <>
+              {render('details.iss_treatment')}
+              {treatment === 'export' && !workedAbroad && (abroad ? askedDetails.includes('details.result_country') : true) && (
+                <FieldShell
+                  id={fieldId('details.result_country')}
+                  label={t('fiscalDocuments.nfse.details.result_country')}
+                  error={errorOf('details.result_country')}
+                >
+                  {(aria) => (
+                    <CountrySelect
+                      {...aria}
+                      id={fieldId('details.result_country')}
+                      value={text(details.result_country)}
+                      without={['BR']}
+                      onChange={(result_country) => setDetails({ result_country })}
+                    />
+                  )}
+                </FieldShell>
+              )}
+            </>
+          )}
+          {others.map(render)}
+        </Group>
+
+        <Group title={t('invoices.label.total')}>
+          <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-sm">
+            {Number(preview.discount) > 0 && (
+              <>
+                <dt className="text-muted-foreground">{t('invoices.schedules.terms.discount')}</dt>
+                <dd className="text-end tabular-nums">{money(preview.discount)}</dd>
+              </>
+            )}
+            <dt className="text-muted-foreground">{t('invoices.label.total')}</dt>
+            <dd className="text-end font-semibold tabular-nums">{money(preview.total)}</dd>
+            {regimeField && regime && (
+              <>
+                <dt className="text-muted-foreground">{t(regimeField.label, regimeField.label)}</dt>
+                <dd className="text-end">{t(`${regimeField.label}_${regime}`, regime)}</dd>
+              </>
+            )}
+          </dl>
+          {nfse && preview.currency !== 'BRL' && render('details.exchange_rate')}
+        </Group>
+
+        {nfse && (
+          <More>
+            {extra.filter((key) => !beside.includes(key) && !others.includes(key)).map(render)}
+            <ToggleRow
+              id="fiscal-worked-abroad"
+              label={t('fiscalDocuments.nfse.details.service_abroad')}
+              checked={workedAbroad}
+              onChange={(next) => {
+                setWorkedAbroad(next)
+                setDetails({ ...OTHER_SIDE, service_country: '' })
+              }}
+            />
+            {workedAbroad && (
               <FieldShell
-                id={fieldId('details.result_country')}
-                label={t('fiscalDocuments.nfse.details.result_country')}
-                error={errorOf('details.result_country')}
+                id={fieldId('details.service_country')}
+                label={t('fiscalDocuments.nfse.details.service_country')}
+                error={errorOf('details.service_country')}
               >
                 {(aria) => (
                   <CountrySelect
                     {...aria}
-                    id={fieldId('details.result_country')}
-                    value={text(details.result_country)}
+                    id={fieldId('details.service_country')}
+                    value={text(details.service_country)}
                     without={['BR']}
-                    onChange={(result_country) => setDetails({ result_country })}
+                    onChange={(service_country) => setDetails({ service_country })}
                   />
                 )}
               </FieldShell>
             )}
-          </>
+          </More>
         )}
-        {others.map(render)}
-      </Group>
 
-      <Group title={t('invoices.label.total')}>
-        <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-sm">
-          {Number(preview.discount) > 0 && (
-            <>
-              <dt className="text-muted-foreground">{t('invoices.schedules.terms.discount')}</dt>
-              <dd className="text-end tabular-nums">{money(preview.discount)}</dd>
-            </>
-          )}
-          <dt className="text-muted-foreground">{t('invoices.label.total')}</dt>
-          <dd className="text-end font-semibold tabular-nums">{money(preview.total)}</dd>
-          {regimeField && regime && (
-            <>
-              <dt className="text-muted-foreground">{t(regimeField.label, regimeField.label)}</dt>
-              <dd className="text-end">{t(`${regimeField.label}_${regime}`, regime)}</dd>
-            </>
-          )}
-        </dl>
-        {nfse && preview.currency !== 'BRL' && render('details.exchange_rate')}
-      </Group>
-
-      {nfse && (
-        <More>
-          {extra.filter((key) => !beside.includes(key) && !others.includes(key)).map(render)}
-          <ToggleRow
-            id="fiscal-worked-abroad"
-            label={t('fiscalDocuments.nfse.details.service_abroad')}
-            checked={workedAbroad}
-            onChange={(next) => {
-              setWorkedAbroad(next)
-              setDetails({ ...OTHER_SIDE, service_country: '' })
-            }}
-          />
-          {workedAbroad && (
-            <FieldShell
-              id={fieldId('details.service_country')}
-              label={t('fiscalDocuments.nfse.details.service_country')}
-              error={errorOf('details.service_country')}
-            >
-              {(aria) => (
-                <CountrySelect
-                  {...aria}
-                  id={fieldId('details.service_country')}
-                  value={text(details.service_country)}
-                  without={['BR']}
-                  onChange={(service_country) => setDetails({ service_country })}
-                />
-              )}
-            </FieldShell>
-          )}
-        </More>
-      )}
-
-      {notice && (
-        <div role="alert">
-          <Problem>{notice}</Problem>
-        </div>
-      )}
+        {notice && (
+          <div role="alert">
+            <Problem>{notice}</Problem>
+          </div>
+        )}
+      </FormDialogBody>
       <DialogFooter className="items-center">
         <p role="status" className="min-h-5 text-sm text-muted-foreground sm:me-auto">
           {missing.size > 0 && t('fiscalDocuments.issue.stillMissing', { total: missing.size })}

@@ -41,7 +41,8 @@ vi.mock('@/hooks/use-display-locale', () => ({
 }))
 
 let canWrite = true
-vi.mock('@/contexts/workspace-context', () => ({
+vi.mock('@/contexts/workspace-context', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/contexts/workspace-context')>()),
   useWorkspace: () => ({ canWrite }),
 }))
 

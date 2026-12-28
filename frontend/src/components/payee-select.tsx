@@ -30,6 +30,9 @@ interface PayeeSelectProps {
    * the payee it shows, so a screen reader announces both on focus.
    */
   labelledBy?: string
+  /** What the trigger says while no payee is chosen. */
+  placeholder?: string
+  testId?: string
 }
 
 /** Searchable payee picker. An empty value means "no payee". */
@@ -42,6 +45,8 @@ export function PayeeSelect({
   creatable = false,
   id,
   labelledBy,
+  placeholder,
+  testId,
 }: PayeeSelectProps) {
   const valueId = useId()
   const { t } = useTranslation()
@@ -92,9 +97,10 @@ export function PayeeSelect({
           id={id}
           type="button"
           disabled={disabled}
+          data-testid={testId}
           aria-labelledby={labelledBy ? `${labelledBy} ${valueId}` : undefined}
           className={cn(
-            "flex w-full items-center justify-between gap-2 rounded-md border border-input bg-card px-3 py-2 text-sm text-start shadow-xs transition-[color,box-shadow] outline-hidden focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-input/30 dark:hover:bg-input/50 h-9 cursor-pointer",
+            "flex w-full min-w-0 items-center justify-between gap-2 rounded-md border border-input bg-card px-3 py-2 text-sm text-start shadow-xs transition-[color,box-shadow] outline-hidden focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-input/30 dark:hover:bg-input/50 h-9 cursor-pointer",
             className,
           )}
         >
@@ -102,7 +108,7 @@ export function PayeeSelect({
             {selected ? (
               selected.name
             ) : (
-              <span className="text-muted-foreground">{t('payees.noPayee')}</span>
+              <span className="text-muted-foreground">{placeholder ?? t('payees.noPayee')}</span>
             )}
           </span>
           <ChevronDownIcon className="size-4 shrink-0 opacity-50" />

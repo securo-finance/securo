@@ -247,6 +247,7 @@
       "client": "Client",
       "clientPlaceholder": "Select a client",
       "total": "Amount",
+      "totalFromLines": "Added up from the line items.",
       "dueDate": "Due date",
       "dueDateHint": "When you expect to be paid. Your terms: {{days}} days.",
       "notes": "Notes",
