@@ -25,6 +25,10 @@ export const CLIENT_DETAILS = 'counterparty.details.'
 export const BRAZILIAN_ADDRESS = ['postal_code', 'street', 'number', 'complement', 'district', 'municipality']
 export const ADDRESS_ABROAD = ['city', 'region', 'postal_code', 'street', 'number', 'complement', 'district']
 
+/** Kept with the client, and asked with the money: what they withhold. */
+const WITHHELD = ['federal_withholding', 'irrf_rate', 'social_withheld', 'inss_rate']
+export const isWithheld = (key: string) => WITHHELD.some((part) => key === CLIENT_DETAILS + part)
+
 const field = (
   key: string,
   kind: FiscalConfigField['kind'],
@@ -47,6 +51,10 @@ const NFSE_FIELDS = [
   field('counterparty.details.city', 'text', { label: `${LABELS}config.municipality` }),
   field('counterparty.details.region', 'text'),
   field('counterparty.details.no_tax_id_reason', 'select', { choices: ['1', '2'] }),
+  field('counterparty.details.federal_withholding', 'boolean'),
+  field('counterparty.details.irrf_rate', 'percentage'),
+  field('counterparty.details.social_withheld', 'boolean'),
+  field('counterparty.details.inss_rate', 'percentage'),
   field('details.exchange_rate', 'percentage'),
   field('details.iss_withheld', 'boolean'),
   field('details.iss_rate', 'percentage'),
@@ -109,6 +117,14 @@ const NFSE_REFUSALS: [string, RefusalFix, string[]][] = [
   ['specialRegime', 'setup', ['E0176', 'E0177', 'E0178']],
   ['service', 'form', ['E0310', 'E0312', 'E0313', 'E0314', 'E0316']],
   ['withholding', 'form', ['E0580', 'E0583', 'E0588', 'E0655']],
+  [
+    'federalWithholding',
+    'form',
+    [
+      'E0428', 'E0676', 'E0677', 'E0686', 'E0692', 'E0694', 'E0696', ...range(699, 701),
+      'E0720', 'E0724', 'E1506',
+    ],
+  ],
   ['rateNotWanted', 'form', ['E0600', 'E0602', 'E0604', 'E0617', 'E0625', 'E0631', 'E0635']],
   ['rateNeeded', 'form', ['E0595', 'E0619', 'E0621', 'E0628', 'E0640']],
   ['date', null, ['E0015', 'E0016', 'E0018', 'E0023', 'E0025']],

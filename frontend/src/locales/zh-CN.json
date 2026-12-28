@@ -6000,7 +6000,14 @@
         "nothingToDeclare": "发票总额为零，没有可写入单据的内容。",
         "discount": "折扣大于发票金额。",
         "taxOnTop": "此发票在价格之外另加税，而 NFS-e 的价格已含税。请编辑发票，把税包含在价格中。",
-        "futureDate": "发票日期在未来。从那一天起可以开具单据。"
+        "futureDate": "发票日期在未来。从那一天起可以开具单据。",
+        "nothingLeft": "代扣的税款占去了全部价格。请检查税率。",
+        "chooseWithheld": "请说明客户代扣哪些税，或关闭此选项。",
+        "meiNotWithheld": "没有人会对 MEI 代扣联邦税。请关闭此选项。",
+        "onlyCompaniesWithhold": "只有在巴西且有 CNPJ 的公司才代扣这些税。请关闭此选项。",
+        "withheldInReais": "只有以雷亚尔计价的账单才能代扣税款。请关闭此选项。",
+        "simplesNotWithheld": "Simples 企业在 DAS 中缴纳此税，因此客户不代扣。请清除或关闭。",
+        "withheldRate": "请输入 0 到 100 之间的税率，例如 1.5。"
       },
       "customer": {
         "tax_id": "CPF 或 CNPJ",
@@ -6014,7 +6021,15 @@
         "number": "门牌号",
         "complement": "补充信息",
         "district": "街区",
-        "region": "州或地区"
+        "region": "州或地区",
+        "federal_withholding": "客户代扣联邦税",
+        "federal_withholding_hint": "仅在客户告知会代扣时开启。税额不超过 R$ 10 时，通常无需代扣。",
+        "irrf_rate": "所得税 IRRF (%)",
+        "irrf_rate_hint": "通常为 1.5。清洁、安保和劳务为 1。",
+        "social_withheld": "PIS、COFINS 和 CSLL",
+        "social_withheld_hint": "合计 4.65%。自 2027 年 3 月 1 日起只剩 CSLL，税率 1%。",
+        "inss_rate": "社会保险 INSS (%)",
+        "inss_rate_hint": "仅在您向客户提供劳务人员时适用，通常为 11。否则请留空。"
       },
       "details": {
         "exchange_rate": "兑雷亚尔汇率",
@@ -6078,7 +6093,10 @@
         "turned_off": "此工作区已关闭税务单据。请在设置中开启后再开具。",
         "mixed_invoice": "这张发票混合了需要不同单据的内容。请将服务和产品放在不同的发票中。",
         "not_needed": "这张发票被标记为不需要单据。请在发票中更改后再开具。"
-      }
+      },
+      "withheld": "代扣 {{tax}}",
+      "netToReceive": "应收",
+      "withheldUnknown": "由市政府计算"
     },
     "document": {
       "pending": "正在开具单据…",
@@ -6135,6 +6153,7 @@
       "certificate": "数字证书未被接受。请在设置中检查或更换，然后重新开具。",
       "unavailable": "政府系统停机时间过长，我们已停止尝试。没有开具任何单据。请现在重试。",
       "missing": "发送时缺少部分数据。请打开查看缺少什么，填写后重新开具。",
+      "federalWithholding": "客户代扣的联邦税未被接受。请检查税率或关闭该选项，然后重新开具。",
       "other": "政府系统因以下原因拒绝了单据。请检查数据后重新开具。如果看不明白，请把消息给您的会计看。"
     },
     "list": {

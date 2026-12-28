@@ -6184,7 +6184,14 @@
         "nothingToDeclare": "Suma faktury wynosi zero, więc nie ma czego umieścić na dokumencie.",
         "discount": "Rabat jest większy niż faktura.",
         "taxOnTop": "Ta faktura dolicza podatek do ceny, a w NFS-e podatek jest w niej zawarty. Edytuj fakturę i uwzględnij podatek w cenie.",
-        "futureDate": "Faktura ma przyszłą datę. Dokument można wystawić od tego dnia."
+        "futureDate": "Faktura ma przyszłą datę. Dokument można wystawić od tego dnia.",
+        "nothingLeft": "Potrącone podatki pochłaniają całą cenę. Sprawdź stawki.",
+        "chooseWithheld": "Wskaż, które podatki potrąca klient, lub wyłącz tę opcję.",
+        "meiNotWithheld": "Nikt nie potrąca podatków federalnych firmie MEI. Wyłącz tę opcję.",
+        "onlyCompaniesWithhold": "Te podatki potrąca tylko firma w Brazylii z numerem CNPJ. Wyłącz tę opcję.",
+        "withheldInReais": "Podatki można potrącić tylko na fakturze w realach. Wyłącz tę opcję.",
+        "simplesNotWithheld": "Firma w Simples płaci ten podatek w DAS, więc klient go nie potrąca. Usuń go lub wyłącz.",
+        "withheldRate": "Wpisz stawkę od 0 do 100, na przykład 1,5."
       },
       "customer": {
         "tax_id": "CPF lub CNPJ",
@@ -6198,7 +6205,15 @@
         "number": "Numer",
         "complement": "Uzupełnienie",
         "district": "Dzielnica",
-        "region": "Stan lub region"
+        "region": "Stan lub region",
+        "federal_withholding": "Klient potrąca podatki federalne",
+        "federal_withholding_hint": "Włącz tylko, jeśli klient to zapowiedział. Do R$ 10 podatku zwykle nie musi.",
+        "irrf_rate": "Podatek dochodowy, IRRF (%)",
+        "irrf_rate_hint": "Zwykle 1,5. Za sprzątanie, ochronę i siłę roboczą 1.",
+        "social_withheld": "PIS, COFINS i CSLL",
+        "social_withheld_hint": "Łącznie 4,65%. Od 1 marca 2027 r. zostaje tylko CSLL, 1%.",
+        "inss_rate": "Ubezpieczenie społeczne, INSS (%)",
+        "inss_rate_hint": "Tylko gdy zapewniasz klientowi pracowników, zwykle 11. W innym razie zostaw puste."
       },
       "details": {
         "exchange_rate": "Kurs do reala",
@@ -6262,7 +6277,10 @@
         "turned_off": "Dokumenty fiskalne są wyłączone w tej przestrzeni. Włącz je w ustawieniach, aby wystawiać.",
         "mixed_invoice": "Ta faktura łączy rzeczy, które wymagają różnych dokumentów. Umieść usługi i produkty na osobnych fakturach.",
         "not_needed": "Ta faktura jest oznaczona jako niewymagająca dokumentu. Zmień to na fakturze, aby wystawić."
-      }
+      },
+      "withheld": "Potrącony {{tax}}",
+      "netToReceive": "Do otrzymania",
+      "withheldUnknown": "oblicza miasto"
     },
     "document": {
       "pending": "Wystawianie dokumentu…",
@@ -6319,6 +6337,7 @@
       "certificate": "Certyfikat cyfrowy nie został przyjęty. Sprawdź go lub wymień w ustawieniach i wystaw ponownie.",
       "unavailable": "System rządowy był zbyt długo niedostępny, więc przestaliśmy próbować. Nic nie zostało wystawione. Spróbuj teraz ponownie.",
       "missing": "Przy wysyłce brakowało danych. Otwórz, żeby zobaczyć których, uzupełnij je i wystaw ponownie.",
+      "federalWithholding": "Podatki federalne potrącane przez klienta nie zostały przyjęte. Sprawdź stawki lub wyłącz tę opcję i wystaw ponownie.",
       "other": "System rządowy odrzucił go z powodu podanego niżej. Sprawdź dane i wystaw ponownie. Jeśli to niejasne, pokaż komunikat księgowemu."
     },
     "list": {

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 
@@ -6,6 +6,7 @@ import { CountrySelect } from '@/components/country-select'
 import { FieldShell, FiscalField } from '@/components/fiscal-field'
 import { FormDialogBody } from '@/components/form-dialog'
 import { More, Problem } from '@/components/fiscal-parts'
+import { FiscalWithholding } from '@/components/fiscal-withholding'
 import { Button } from '@/components/ui/button'
 import { DialogFooter } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
@@ -23,11 +24,12 @@ import {
   CLIENT_DETAILS,
   fieldOfMissing,
   isNfse,
+  isWithheld,
   issueField,
   splitTaxId,
 } from '@/lib/fiscal-issue'
 import { fieldId, issuerSays } from '@/lib/fiscal-setup'
-import { formatAmountInput, formatCurrency } from '@/lib/format'
+import { formatAmountInput, formatCurrency, toCents } from '@/lib/format'
 import { formatTaxId } from '@/lib/tax-id'
 import type {
   FiscalConfig,
@@ -313,7 +315,7 @@ export function FiscalIssueForm({
 
   // --- The client -------------------------------------------------------------------
 
-  const customerKeys = asked.filter((key) => key.startsWith(CUSTOMER))
+  const customerKeys = asked.filter((key) => key.startsWith(CUSTOMER) && !isWithheld(key))
   const editsCustomer = editing || abroad !== (text(start.customer.country) !== '' && start.customer.country !== 'BR') || customerKeys.length > 0
   const typedTaxId = changes.taxId ?? savedTaxId
   const isCompany = typedTaxId.replace(/\W/g, '').length > 11
@@ -362,6 +364,30 @@ export function FiscalIssueForm({
     issuer.item_codes.some((code) => text(changes.details[code]) || text(comesWith[code]))
   const money = (value: string) => mask(formatCurrency(Number(value), preview.currency, locale))
   const regimeField = issuer.config_fields.find((each) => each.key === 'tax_regime')
+
+  // Nobody withholds from a MEI, nor does a person or a client abroad.
+  const mayWithhold = nfse && !abroad && isCompany && regime !== 'mei'
+  // In sight for a client who withheld before, or where it was refused.
+  const showsWithholding =
+    start.customer.federal_withholding === true || (attempts > 0 && asked.some(isWithheld))
+  const withholding = (mayWithhold || customer.federal_withholding === true || showsWithholding) && nfse && (
+    <>
+      <FiscalWithholding
+        issuer={issuer}
+        values={customer}
+        inDas={regime === 'simples' && simplesRegime !== '3'}
+        errorOf={errorOf}
+        onChange={setCustomer}
+      />
+      {preview.customer_saved && Object.keys(changes.customer).some((part) => isWithheld(CLIENT_DETAILS + part)) && (
+        <p className="text-xs text-muted-foreground">{t('fiscalDocuments.issue.keptCustomer')}</p>
+      )}
+    </>
+  )
+  const toReceive = preview.withheld.every((each) => each.amount !== null)
+    ? toCents(preview.withheld.reduce((rest, each) => rest - Number(each.amount), Number(preview.total)))
+    : null
+
   const descriptionId = fieldId('details.description')
   const descriptionError = errorOf('details.description')
 
@@ -579,6 +605,22 @@ export function FiscalIssueForm({
             )}
             <dt className="text-muted-foreground">{t('invoices.label.total')}</dt>
             <dd className="text-end font-semibold tabular-nums">{money(preview.total)}</dd>
+            {preview.withheld.map((each) => (
+              <Fragment key={each.tax}>
+                <dt className="text-muted-foreground">{t('fiscalDocuments.issue.withheld', { tax: each.tax })}</dt>
+                <dd className="text-end tabular-nums">
+                  {each.amount === null
+                    ? t('fiscalDocuments.issue.withheldUnknown')
+                    : money(String(-Number(each.amount)))}
+                </dd>
+              </Fragment>
+            ))}
+            {preview.withheld.length > 0 && toReceive !== null && (
+              <>
+                <dt className="text-muted-foreground">{t('fiscalDocuments.issue.netToReceive')}</dt>
+                <dd className="text-end font-semibold tabular-nums">{money(String(toReceive))}</dd>
+              </>
+            )}
             {regimeField && regime && (
               <>
                 <dt className="text-muted-foreground">{t(regimeField.label, regimeField.label)}</dt>
@@ -587,11 +629,13 @@ export function FiscalIssueForm({
             )}
           </dl>
           {nfse && preview.currency !== 'BRL' && render('details.exchange_rate')}
+          {showsWithholding && withholding}
         </Group>
 
         {nfse && (
           <More>
             {extra.filter((key) => !beside.includes(key) && !others.includes(key)).map(render)}
+            {!showsWithholding && withholding}
             <ToggleRow
               id="fiscal-worked-abroad"
               label={t('fiscalDocuments.nfse.details.service_abroad')}

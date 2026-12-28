@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 
 import { CountrySelect } from '@/components/country-select'
 import { FieldShell, FiscalField } from '@/components/fiscal-field'
+import { FiscalWithholding } from '@/components/fiscal-withholding'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
@@ -34,6 +35,7 @@ export function FiscalClientFields({
   details,
   abroad,
   hasOtherTaxId,
+  isCompany,
   missing,
   errorOf,
   onAbroad,
@@ -44,6 +46,8 @@ export function FiscalClientFields({
   abroad: boolean
   /** A document of another country among the client's tax ids. */
   hasOtherTaxId: boolean
+  /** Of this country: only those withhold federal taxes. */
+  isCompany: boolean
   /** The details its last check found missing. */
   missing: string[]
   errorOf: (key: string) => string | undefined
@@ -131,6 +135,9 @@ export function FiscalClientFields({
       <div className="grid items-start gap-4 sm:grid-cols-2">
         {(abroad ? ADDRESS_ABROAD : BRAZILIAN_ADDRESS).map(render)}
       </div>
+      {((isCompany && !abroad) || details.federal_withholding === true) && (
+        <FiscalWithholding issuer={issuer} values={details} errorOf={errorOf} onChange={onChange} />
+      )}
     </>
   )
 }

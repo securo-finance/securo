@@ -6028,7 +6028,14 @@
         "nothingToDeclare": "O total da fatura é zero, por isso não há nada para colocar num documento.",
         "discount": "O desconto é superior à fatura.",
         "taxOnTop": "Esta fatura soma o imposto ao preço, e numa NFS-e o imposto já está incluído. Edite a fatura e inclua o imposto no preço.",
-        "futureDate": "A fatura tem data futura. O documento pode ser emitido a partir desse dia."
+        "futureDate": "A fatura tem data futura. O documento pode ser emitido a partir desse dia.",
+        "nothingLeft": "Os impostos retidos levam o preço inteiro. Verifique as taxas.",
+        "chooseWithheld": "Diga que impostos o cliente retém ou desligue esta opção.",
+        "meiNotWithheld": "Ninguém retém impostos federais a um MEI. Desligue esta opção.",
+        "onlyCompaniesWithhold": "Só uma empresa no Brasil, com CNPJ, retém estes impostos. Desligue esta opção.",
+        "withheldInReais": "Só é possível reter impostos numa fatura em reais. Desligue esta opção.",
+        "simplesNotWithheld": "Uma empresa do Simples paga este imposto no DAS, por isso o cliente não o retém. Apague ou desligue.",
+        "withheldRate": "Escreva uma taxa de 0 a 100, como 1,5."
       },
       "customer": {
         "tax_id": "CPF ou CNPJ",
@@ -6042,7 +6049,15 @@
         "number": "Número",
         "complement": "Complemento",
         "district": "Bairro",
-        "region": "Estado ou região"
+        "region": "Estado ou região",
+        "federal_withholding": "O cliente retém impostos federais",
+        "federal_withholding_hint": "Ligue só se o cliente avisou que vai descontar. Até R$ 10 de imposto, em geral não precisa.",
+        "irrf_rate": "Imposto sobre o rendimento, IRRF (%)",
+        "irrf_rate_hint": "Em geral 1,5. Para limpeza, segurança e mão de obra, 1.",
+        "social_withheld": "PIS, COFINS e CSLL",
+        "social_withheld_hint": "4,65% no total. A partir de 1 de março de 2027 fica só a CSLL, 1%.",
+        "inss_rate": "Segurança social, INSS (%)",
+        "inss_rate_hint": "Só quando fornece mão de obra ao cliente, em geral 11. Se não for o caso, deixe vazio."
       },
       "details": {
         "exchange_rate": "Câmbio para reais",
@@ -6106,7 +6121,10 @@
         "turned_off": "Os documentos fiscais estão desligados neste espaço. Ligue-os na configuração para emitir.",
         "mixed_invoice": "Esta fatura mistura coisas que pedem documentos diferentes. Coloque serviços e produtos em faturas separadas.",
         "not_needed": "Esta fatura está marcada como sem necessidade de documento. Mude isso na fatura para emitir."
-      }
+      },
+      "withheld": "{{tax}} retido",
+      "netToReceive": "A receber",
+      "withheldUnknown": "calculado pela câmara"
     },
     "document": {
       "pending": "A emitir o documento…",
@@ -6163,6 +6181,7 @@
       "certificate": "O certificado digital não foi aceite. Verifique-o ou troque-o na configuração e emita de novo.",
       "unavailable": "O sistema do governo esteve em baixo demasiado tempo, por isso parámos de tentar. Nada foi emitido. Tente de novo agora.",
       "missing": "Faltava algum dado no envio. Abra para ver qual, preencha e emita de novo.",
+      "federalWithholding": "Os impostos federais que o cliente retém não foram aceites. Verifique as taxas ou desligue essa opção e emita de novo.",
       "other": "O sistema do governo recusou pelo motivo abaixo. Verifique os dados e emita de novo. Se não ficar claro, mostre a mensagem ao seu contabilista."
     },
     "list": {

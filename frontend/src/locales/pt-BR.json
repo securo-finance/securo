@@ -6029,7 +6029,14 @@
         "nothingToDeclare": "O total da cobrança é zero, então não há o que colocar na nota.",
         "discount": "O desconto é maior que a cobrança.",
         "taxOnTop": "Esta cobrança soma imposto por cima do preço, e na NFS-e o imposto já está dentro dele. Edite a cobrança e coloque o imposto no preço.",
-        "futureDate": "A cobrança tem data futura. A nota pode ser emitida a partir desse dia."
+        "futureDate": "A cobrança tem data futura. A nota pode ser emitida a partir desse dia.",
+        "nothingLeft": "Os impostos retidos levam o preço inteiro. Confira as alíquotas.",
+        "chooseWithheld": "Diga quais impostos o cliente retém ou desligue esta opção.",
+        "meiNotWithheld": "Ninguém retém imposto federal de MEI. Desligue esta opção.",
+        "onlyCompaniesWithhold": "Só empresa no Brasil, com CNPJ, retém estes impostos. Desligue esta opção.",
+        "withheldInReais": "Só dá para reter imposto em cobrança em reais. Desligue esta opção.",
+        "simplesNotWithheld": "Empresa do Simples paga este imposto no DAS, então o cliente não retém. Apague ou desligue.",
+        "withheldRate": "Digite uma alíquota de 0 a 100, como 1,5."
       },
       "customer": {
         "tax_id": "CPF ou CNPJ",
@@ -6043,7 +6050,15 @@
         "number": "Número",
         "complement": "Complemento",
         "district": "Bairro",
-        "region": "Estado ou região"
+        "region": "Estado ou região",
+        "federal_withholding": "O cliente retém impostos federais",
+        "federal_withholding_hint": "Ligue só se o cliente avisou que vai descontar. Até R$ 10 de imposto, em geral ele não precisa.",
+        "irrf_rate": "Imposto de renda, IRRF (%)",
+        "irrf_rate_hint": "Em geral 1,5. Para limpeza, segurança e mão de obra, 1.",
+        "social_withheld": "PIS, COFINS e CSLL",
+        "social_withheld_hint": "4,65% ao todo. A partir de 1º de março de 2027 fica só a CSLL, 1%.",
+        "inss_rate": "Previdência, INSS (%)",
+        "inss_rate_hint": "Só quando você fornece mão de obra ao cliente, em geral 11. Se não for o caso, deixe vazio."
       },
       "details": {
         "exchange_rate": "Cotação em reais",
@@ -6107,7 +6122,10 @@
         "turned_off": "A nota fiscal está desligada neste espaço. Ligue na configuração para emitir.",
         "mixed_invoice": "Esta cobrança mistura coisas que pedem notas diferentes. Coloque serviços e produtos em cobranças separadas.",
         "not_needed": "Esta cobrança está marcada como sem necessidade de nota. Mude isso na cobrança para emitir."
-      }
+      },
+      "withheld": "{{tax}} retido",
+      "netToReceive": "A receber",
+      "withheldUnknown": "a prefeitura calcula"
     },
     "document": {
       "pending": "Emitindo a nota…",
@@ -6164,6 +6182,7 @@
       "certificate": "O certificado digital não foi aceito. Confira ou troque na configuração e emita de novo.",
       "unavailable": "O sistema do governo ficou fora do ar por tempo demais, então paramos de tentar. Nada foi emitido. Tente de novo agora.",
       "missing": "Faltava algum dado na hora do envio. Abra para ver o que falta, preencha e emita de novo.",
+      "federalWithholding": "Os impostos federais que o cliente retém não foram aceitos. Confira as alíquotas ou desligue essa opção e emita de novo.",
       "other": "O sistema do governo recusou pelo motivo abaixo. Confira os dados e emita de novo. Se não ficar claro, mostre a mensagem ao seu contador."
     },
     "list": {

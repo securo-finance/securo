@@ -6,6 +6,7 @@ import { Route, Routes, useLocation } from 'react-router-dom'
 import InvoiceDetailPage from '@/pages/invoice-detail'
 import { renderWithProviders, t } from '@/test/utils'
 import type {
+  FiscalConfig,
   FiscalDocument,
   FiscalIssuePayload,
   FiscalIssuer,
@@ -132,6 +133,7 @@ const PREVIEW: FiscalPreview = {
   customer: {},
   applied: { service_code: '010801', nbs: '115022000', description: 'New website' },
   codes_kept_in: 'product',
+  withheld: [],
   missing: [],
 }
 
@@ -242,6 +244,133 @@ const customerMissing = (payload: FiscalIssuePayload) => ({
   missing: payload.customer_tax_ids?.[0]?.value
     ? []
     : [{ field: 'counterparty.tax_ids', message: 'fiscalDocuments.nfse.missing.customerTaxId' }],
+})
+
+/** A company in the normal regime, billing another company. */
+const toCompany = (customer: FiscalConfig = {}) => {
+  setup = { ...setup, config: { tax_regime: 'normal' } }
+  const start = {
+    ...PREVIEW,
+    customer_tax_ids: [{ kind: 'cnpj', value: '11222333000181' }],
+    customer,
+  }
+  preview = (payload) => {
+    const said = payload.customer ?? customer
+    if (said.federal_withholding !== true) return start
+    const withheld = [
+      ...(said.irrf_rate ? [{ tax: 'IRRF', amount: '22.50' }] : []),
+      ...(said.social_withheld ? [{ tax: 'PIS/COFINS/CSLL', amount: '69.75' }] : []),
+    ]
+    const missing =
+      withheld.length > 0 || said.inss_rate
+        ? []
+        : [{ field: 'counterparty.details.federal_withholding', message: 'fiscalDocuments.nfse.missing.chooseWithheld' }]
+    return { ...start, withheld, missing }
+  }
+}
+const withholds = () => t('fiscalDocuments.nfse.customer.federal_withholding')
+const socialSwitch = () =>
+  screen.getByRole('switch', { name: t('fiscalDocuments.nfse.customer.social_withheld') })
+const totals = () => screen.getByRole('region', { name: t('invoices.label.total') })
+
+describe('federal taxes the client withholds', () => {
+  it('shows nothing new to whoever has none', async () => {
+    toCompany()
+    const { user } = show()
+    await user.click(await action())
+    await submit()
+    expect(screen.queryByText(withholds())).not.toBeInTheDocument()
+    expect(screen.queryByText(t('fiscalDocuments.issue.netToReceive'))).not.toBeInTheDocument()
+  })
+
+  it('suggests the usual rates, shows what is left and sends the answers', async () => {
+    toCompany()
+    const { user } = show()
+    await user.click(await action())
+    await user.click(await screen.findByRole('button', { name: t('fiscalDocuments.setup.more') }))
+    await user.click(screen.getByRole('switch', { name: withholds() }))
+    expect(screen.getByLabelText(t('fiscalDocuments.nfse.customer.irrf_rate'))).toHaveValue('1.5')
+    expect(socialSwitch()).toBeChecked()
+
+    expect(await within(totals()).findByText(t('fiscalDocuments.issue.withheld', { tax: 'IRRF' }))).toBeInTheDocument()
+    expect(within(totals()).getByText(t('fiscalDocuments.issue.withheld', { tax: 'PIS/COFINS/CSLL' }))).toBeInTheDocument()
+    expect(within(totals()).getByText('R$1,407.75')).toBeInTheDocument()
+    // The rest of what is known of the client isn't opened for that.
+    expect(screen.getByTestId('fiscal-customer')).toBeInTheDocument()
+
+    await user.click(await submit())
+    await waitFor(() => expect(api.fiscalDocuments.issue).toHaveBeenCalledOnce())
+    expect(api.fiscalDocuments.issue.mock.calls[0][0].customer).toEqual({
+      federal_withholding: true,
+      irrf_rate: '1.5',
+      social_withheld: true,
+    })
+  })
+
+  it('is in sight for a client who withheld before, and can be turned off', async () => {
+    toCompany({ federal_withholding: true, irrf_rate: '1.0', social_withheld: false })
+    const { user } = show()
+    await user.click(await action())
+    const answer = await within(await screen.findByRole('dialog')).findByRole('switch', { name: withholds() })
+    expect(totals()).toContainElement(answer)
+    expect(screen.getByLabelText(t('fiscalDocuments.nfse.customer.irrf_rate'))).toHaveValue('1')
+    expect(within(totals()).getByText(t('fiscalDocuments.issue.netToReceive'))).toBeInTheDocument()
+    await user.click(answer)
+    await waitFor(() =>
+      expect(within(totals()).queryByText(t('fiscalDocuments.issue.netToReceive'))).not.toBeInTheDocument(),
+    )
+    // Where it was, to be turned on again.
+    expect(totals()).toContainElement(answer)
+  })
+
+  it('points at the answer that is missing without opening the client', async () => {
+    toCompany({ federal_withholding: true })
+    const { user } = show()
+    await user.click(await action())
+    await user.click(await submit())
+    expect(await screen.findByText(t('fiscalDocuments.nfse.missing.chooseWithheld'))).toBeInTheDocument()
+    expect(screen.getByRole('switch', { name: withholds() })).toHaveFocus()
+    expect(screen.getByTestId('fiscal-customer')).toBeInTheDocument()
+    expect(api.fiscalDocuments.issue).not.toHaveBeenCalled()
+  })
+
+  it('asks a company in the DAS only for social security', async () => {
+    toCompany()
+    setup = { ...setup, config: { tax_regime: 'simples', simples_regime: '1' } }
+    const { user } = show()
+    await user.click(await action())
+    await user.click(await screen.findByRole('button', { name: t('fiscalDocuments.setup.more') }))
+    await user.click(screen.getByRole('switch', { name: withholds() }))
+    expect(screen.getByLabelText(t('fiscalDocuments.nfse.customer.inss_rate'))).toHaveValue('')
+    expect(screen.queryByLabelText(t('fiscalDocuments.nfse.customer.irrf_rate'))).not.toBeInTheDocument()
+    expect(screen.queryByText(t('fiscalDocuments.nfse.customer.social_withheld'))).not.toBeInTheDocument()
+  })
+
+  it('is not offered for a person or by a MEI', async () => {
+    setup = { ...setup, config: { tax_regime: 'normal' } }
+    const { user, unmount } = show()
+    await user.click(await action())
+    await user.click(await screen.findByRole('button', { name: t('fiscalDocuments.setup.more') }))
+    expect(screen.queryByText(withholds())).not.toBeInTheDocument()
+    unmount()
+
+    toCompany()
+    setup = { ...setup, config: { tax_regime: 'mei' } }
+    const again = show()
+    await again.user.click(await action())
+    await again.user.click(await screen.findByRole('button', { name: t('fiscalDocuments.setup.more') }))
+    expect(screen.queryByText(withholds())).not.toBeInTheDocument()
+  })
+
+  it('leaves the total to receive out while a tax is the city\'s to work out', async () => {
+    toCompany()
+    const start = preview({ invoice_id: 'inv-1' })
+    preview = () => ({ ...start, withheld: [{ tax: 'ISS', amount: null }] })
+    const { user } = show()
+    await user.click(await action())
+    expect(await within(await screen.findByRole('dialog')).findByText(t('fiscalDocuments.issue.withheldUnknown'))).toBeInTheDocument()
+    expect(screen.queryByText(t('fiscalDocuments.issue.netToReceive'))).not.toBeInTheDocument()
+  })
 })
 
 describe('issuing from an invoice', () => {

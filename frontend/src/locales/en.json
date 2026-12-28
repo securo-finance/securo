@@ -6000,7 +6000,14 @@
         "nothingToDeclare": "The invoice's total is zero, so there is nothing to put on a document.",
         "discount": "The discount is larger than the invoice.",
         "taxOnTop": "This invoice adds tax on top of the price, and an NFS-e has the tax inside it. Edit the invoice and put the tax in the price.",
-        "futureDate": "The invoice is dated in the future. The document can be issued from that day on."
+        "futureDate": "The invoice is dated in the future. The document can be issued from that day on.",
+        "nothingLeft": "The taxes withheld take the whole price. Check the rates.",
+        "chooseWithheld": "Say which taxes the client withholds, or turn this off.",
+        "meiNotWithheld": "Nobody withholds federal taxes from a MEI. Turn this off.",
+        "onlyCompaniesWithhold": "Only a company in Brazil, with a CNPJ, withholds these taxes. Turn this off.",
+        "withheldInReais": "Taxes can only be withheld on an invoice in reais. Turn this off.",
+        "simplesNotWithheld": "A company in Simples pays this tax in the DAS, so the client doesn't withhold it. Clear it or turn it off.",
+        "withheldRate": "Type a rate from 0 to 100, such as 1.5."
       },
       "customer": {
         "tax_id": "CPF or CNPJ",
@@ -6014,7 +6021,15 @@
         "number": "Number",
         "complement": "Complement",
         "district": "District",
-        "region": "State or region"
+        "region": "State or region",
+        "federal_withholding": "The client withholds federal taxes",
+        "federal_withholding_hint": "Turn it on only if the client told you they will. Up to R$ 10 of tax, they usually don't have to.",
+        "irrf_rate": "Income tax, IRRF (%)",
+        "irrf_rate_hint": "Usually 1.5. For cleaning, security and labour, 1.",
+        "social_withheld": "PIS, COFINS and CSLL",
+        "social_withheld_hint": "4.65% in all. From March 1, 2027, only CSLL is left, at 1%.",
+        "inss_rate": "Social security, INSS (%)",
+        "inss_rate_hint": "Only when you supply labour to the client, usually 11. Leave it empty if not."
       },
       "details": {
         "exchange_rate": "Exchange rate to reais",
@@ -6078,7 +6093,10 @@
         "turned_off": "Fiscal documents are turned off in this workspace. Turn them on in the settings to issue.",
         "mixed_invoice": "This invoice mixes things that need different documents. Put services and products in separate invoices.",
         "not_needed": "This invoice is marked as needing no document. Change that on the invoice to issue."
-      }
+      },
+      "withheld": "{{tax}} withheld",
+      "netToReceive": "To receive",
+      "withheldUnknown": "worked out by the city"
     },
     "document": {
       "pending": "Issuing the document…",
@@ -6135,6 +6153,7 @@
       "certificate": "The digital certificate wasn't accepted. Check it in the settings, or replace it, and issue again.",
       "unavailable": "The government's system was down for too long, so we stopped trying. Nothing was issued. Try again now.",
       "missing": "Some data was missing when it was sent. Open it to see what, fill it in and issue again.",
+      "federalWithholding": "The federal taxes the client withholds weren't accepted. Check the rates, or turn that off, and issue again.",
       "other": "The government's system refused it for the reason below. Check the data and issue again. If it isn't clear, show the message to your accountant."
     },
     "list": {

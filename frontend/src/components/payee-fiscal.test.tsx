@@ -12,6 +12,7 @@ const api = vi.hoisted(() => ({
   fiscalDocuments: { issuers: vi.fn(), choices: vi.fn(), client: vi.fn(), options: vi.fn() },
 }))
 vi.mock('@/lib/api', () => api)
+vi.mock('@/contexts/auth-context', () => ({ useAuth: () => ({ user: { preferences: {} } }) }))
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
 const nfse = (key: string) => t(`fiscalDocuments.nfse.${key}`)
@@ -183,5 +184,29 @@ describe('fiscal data on the client record', () => {
     expect(api.payees.create.mock.calls[0][0].fiscal_details).toMatchObject({
       country: 'US', foreign_tax_id: 'US-123',
     })
+  })
+
+  it('remembers the federal taxes a company withholds, with the usual rates', async () => {
+    const { user } = show()
+    await user.click(await screen.findByRole('button', { name: heading() }))
+    const rate = () => screen.queryByLabelText(nfse('customer.irrf_rate'))
+    expect(rate()).not.toBeInTheDocument()
+    await user.click(screen.getByRole('switch', { name: nfse('customer.federal_withholding') }))
+    await user.clear(rate()!)
+    await user.type(rate()!, '1.0')
+    await user.click(save())
+    await waitFor(() => expect(api.payees.update).toHaveBeenCalled())
+    expect(api.payees.update.mock.calls[0][1].fiscal_details).toEqual({
+      federal_withholding: true,
+      irrf_rate: '1',
+      social_withheld: true,
+    })
+  })
+
+  it('has no withholding to answer for a client without a company number', async () => {
+    const { user } = show({ payee: { ...bistro, tax_ids: [] } })
+    await user.click(await screen.findByRole('button', { name: heading() }))
+    expect(screen.getByLabelText(nfse('customer.street'))).toBeVisible()
+    expect(screen.queryByText(nfse('customer.federal_withholding'))).not.toBeInTheDocument()
   })
 })

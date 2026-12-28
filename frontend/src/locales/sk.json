@@ -6216,7 +6216,14 @@
         "nothingToDeclare": "Celková suma faktúry je nula, takže na doklad niet čo uviesť.",
         "discount": "Zľava je vyššia než faktúra.",
         "taxOnTop": "Táto faktúra pripočítava daň k cene, ale v NFS-e je daň zahrnutá. Upravte faktúru a zahrňte daň do ceny.",
-        "futureDate": "Faktúra má budúci dátum. Doklad sa dá vystaviť od toho dňa."
+        "futureDate": "Faktúra má budúci dátum. Doklad sa dá vystaviť od toho dňa.",
+        "nothingLeft": "Zrazené dane spotrebujú celú cenu. Skontrolujte sadzby.",
+        "chooseWithheld": "Uveďte, ktoré dane klient zráža, alebo to vypnite.",
+        "meiNotWithheld": "Podnikateľovi MEI nikto federálne dane nezráža. Vypnite to.",
+        "onlyCompaniesWithhold": "Tieto dane zráža len firma v Brazílii s CNPJ. Vypnite to.",
+        "withheldInReais": "Dane možno zraziť len na faktúre v realoch. Vypnite to.",
+        "simplesNotWithheld": "Firma v režime Simples platí túto daň v DAS, takže ju klient nezráža. Vymažte ju alebo vypnite.",
+        "withheldRate": "Zadajte sadzbu od 0 do 100, napríklad 1,5."
       },
       "customer": {
         "tax_id": "CPF alebo CNPJ",
@@ -6230,7 +6237,15 @@
         "number": "Číslo domu",
         "complement": "Doplnok",
         "district": "Štvrť",
-        "region": "Štát alebo región"
+        "region": "Štát alebo región",
+        "federal_withholding": "Klient zráža federálne dane",
+        "federal_withholding_hint": "Zapnite len vtedy, ak vám to klient oznámil. Do R$ 10 dane to zvyčajne robiť nemusí.",
+        "irrf_rate": "Daň z príjmov, IRRF (%)",
+        "irrf_rate_hint": "Zvyčajne 1,5. Za upratovanie, ochranu a pracovnú silu 1.",
+        "social_withheld": "PIS, COFINS a CSLL",
+        "social_withheld_hint": "Spolu 4,65 %. Od 1. marca 2027 zostane len CSLL, 1 %.",
+        "inss_rate": "Sociálne poistenie, INSS (%)",
+        "inss_rate_hint": "Len keď klientovi poskytujete pracovníkov, zvyčajne 11. Inak nechajte prázdne."
       },
       "details": {
         "exchange_rate": "Kurz voči realu",
@@ -6294,7 +6309,10 @@
         "turned_off": "Daňové doklady sú v tomto priestore vypnuté. Zapnite ich v nastaveniach, aby ste ich mohli vystavovať.",
         "mixed_invoice": "Táto faktúra mieša veci, ktoré potrebujú rôzne doklady. Dajte služby a produkty na samostatné faktúry.",
         "not_needed": "Táto faktúra je označená, že doklad nepotrebuje. Zmeňte to na faktúre, aby ste ho mohli vystaviť."
-      }
+      },
+      "withheld": "Zrazená daň {{tax}}",
+      "netToReceive": "Na prijatie",
+      "withheldUnknown": "vypočíta mesto"
     },
     "document": {
       "pending": "Doklad sa vystavuje…",
@@ -6351,6 +6369,7 @@
       "certificate": "Digitálny certifikát nebol prijatý. Skontrolujte ho alebo vymeňte v nastaveniach a vystavte znova.",
       "unavailable": "Systém vlády bol príliš dlho nedostupný, takže sme prestali skúšať. Nič nebolo vystavené. Skúste to teraz znova.",
       "missing": "Pri odoslaní chýbali niektoré údaje. Otvorte to a zistite ktoré, doplňte ich a vystavte znova.",
+      "federalWithholding": "Federálne dane, ktoré klient zráža, neboli prijaté. Skontrolujte sadzby alebo to vypnite a vystavte znova.",
       "other": "Systém vlády ho odmietol z dôvodu uvedeného nižšie. Skontrolujte údaje a vystavte znova. Ak to nie je jasné, ukážte správu svojmu účtovníkovi."
     },
     "list": {

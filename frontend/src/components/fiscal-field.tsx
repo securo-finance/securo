@@ -12,6 +12,9 @@ import type { FiscalConfig, FiscalConfigField, FiscalOption } from '@/types'
 /** Few enough choices to show at once, each with what it means. */
 const SHOWN_AT_ONCE = 3
 
+const describedBy = (id: string, hint?: string, error?: string) =>
+  [hint && `${id}-hint`, error && `${id}-error`].filter(Boolean).join(' ') || undefined
+
 /** Label, control, hint and error, tied together for a screen reader. */
 export function FieldShell({
   id,
@@ -26,14 +29,13 @@ export function FieldShell({
   error?: string
   children: (aria: { 'aria-describedby'?: string; 'aria-invalid'?: boolean }) => React.ReactNode
 }) {
-  const describedBy = [hint && `${id}-hint`, error && `${id}-error`].filter(Boolean).join(' ')
   return (
     <div className="space-y-1.5">
       <Label id={`${id}-label`} htmlFor={id}>
         {label}
       </Label>
       {children({
-        'aria-describedby': describedBy || undefined,
+        'aria-describedby': describedBy(id, hint, error),
         'aria-invalid': error ? true : undefined,
       })}
       {hint && (
@@ -92,10 +94,26 @@ export function FiscalField({
           <Label id={`${id}-label`} htmlFor={id}>
             {label}
           </Label>
-          {hint && <p className="mt-1 text-xs text-muted-foreground">{hint}</p>}
+          {hint && (
+            <p id={`${id}-hint`} className="mt-1 text-xs text-muted-foreground">
+              {hint}
+            </p>
+          )}
+          {error && (
+            <p id={`${id}-error`} role="alert" className="mt-1 text-xs text-rose-700 dark:text-rose-400">
+              {error}
+            </p>
+          )}
         </div>
         <span className="flex shrink-0 items-center max-sm:min-h-11">
-          <Switch id={id} checked={value === true} disabled={disabled} onCheckedChange={onChange} />
+          <Switch
+            id={id}
+            checked={value === true}
+            disabled={disabled}
+            aria-describedby={describedBy(id, hint, error)}
+            aria-invalid={error ? true : undefined}
+            onCheckedChange={onChange}
+          />
         </span>
       </div>
     )

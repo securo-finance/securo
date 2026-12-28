@@ -6001,7 +6001,14 @@
         "nothingToDeclare": "Der Gesamtbetrag der Rechnung ist null, es gibt also nichts für ein Dokument.",
         "discount": "Der Rabatt ist höher als die Rechnung.",
         "taxOnTop": "Diese Rechnung schlägt die Steuer auf den Preis auf, in einer NFS-e ist sie enthalten. Bearbeiten Sie die Rechnung und nehmen Sie die Steuer in den Preis auf.",
-        "futureDate": "Das Rechnungsdatum liegt in der Zukunft. Das Dokument kann ab diesem Tag ausgestellt werden."
+        "futureDate": "Das Rechnungsdatum liegt in der Zukunft. Das Dokument kann ab diesem Tag ausgestellt werden.",
+        "nothingLeft": "Die einbehaltenen Steuern verbrauchen den ganzen Preis. Prüfen Sie die Sätze.",
+        "chooseWithheld": "Geben Sie an, welche Steuern der Kunde einbehält, oder schalten Sie es aus.",
+        "meiNotWithheld": "Bei einem MEI behält niemand Bundessteuern ein. Schalten Sie es aus.",
+        "onlyCompaniesWithhold": "Nur ein Unternehmen in Brasilien mit CNPJ behält diese Steuern ein. Schalten Sie es aus.",
+        "withheldInReais": "Steuern können nur bei einer Rechnung in Reais einbehalten werden. Schalten Sie es aus.",
+        "simplesNotWithheld": "Ein Unternehmen im Simples zahlt diese Steuer mit dem DAS, der Kunde behält sie also nicht ein. Löschen Sie sie oder schalten Sie sie aus.",
+        "withheldRate": "Geben Sie einen Satz von 0 bis 100 ein, zum Beispiel 1,5."
       },
       "customer": {
         "tax_id": "CPF oder CNPJ",
@@ -6015,7 +6022,15 @@
         "number": "Hausnummer",
         "complement": "Adresszusatz",
         "district": "Stadtteil",
-        "region": "Bundesstaat oder Region"
+        "region": "Bundesstaat oder Region",
+        "federal_withholding": "Der Kunde behält Bundessteuern ein",
+        "federal_withholding_hint": "Nur einschalten, wenn der Kunde es angekündigt hat. Bis R$ 10 Steuer muss er es in der Regel nicht.",
+        "irrf_rate": "Einkommensteuer, IRRF (%)",
+        "irrf_rate_hint": "Meist 1,5. Für Reinigung, Sicherheit und Arbeitskräfte 1.",
+        "social_withheld": "PIS, COFINS und CSLL",
+        "social_withheld_hint": "Zusammen 4,65 %. Ab dem 1. März 2027 bleibt nur die CSLL mit 1 %.",
+        "inss_rate": "Sozialversicherung, INSS (%)",
+        "inss_rate_hint": "Nur wenn Sie dem Kunden Arbeitskräfte stellen, meist 11. Sonst leer lassen."
       },
       "details": {
         "exchange_rate": "Wechselkurs in Real",
@@ -6079,7 +6094,10 @@
         "turned_off": "Steuerdokumente sind in diesem Arbeitsbereich ausgeschaltet. Schalten Sie sie in den Einstellungen ein, um auszustellen.",
         "mixed_invoice": "Diese Rechnung mischt Dinge, die verschiedene Dokumente brauchen. Trennen Sie Dienstleistungen und Produkte in eigene Rechnungen.",
         "not_needed": "Diese Rechnung ist so markiert, dass sie kein Dokument braucht. Ändern Sie das in der Rechnung, um auszustellen."
-      }
+      },
+      "withheld": "{{tax}} einbehalten",
+      "netToReceive": "Zu erhalten",
+      "withheldUnknown": "berechnet die Stadt"
     },
     "document": {
       "pending": "Dokument wird ausgestellt…",
@@ -6136,6 +6154,7 @@
       "certificate": "Das digitale Zertifikat wurde nicht akzeptiert. Prüfen oder ersetzen Sie es in den Einstellungen und stellen Sie erneut aus.",
       "unavailable": "Das System der Regierung war zu lange nicht erreichbar, daher haben wir aufgehört. Es wurde nichts ausgestellt. Versuchen Sie es jetzt erneut.",
       "missing": "Beim Senden fehlten Daten. Öffnen Sie es, um zu sehen welche, ergänzen Sie sie und stellen Sie erneut aus.",
+      "federalWithholding": "Die vom Kunden einbehaltenen Bundessteuern wurden nicht akzeptiert. Prüfen Sie die Sätze oder schalten Sie das aus und stellen Sie erneut aus.",
       "other": "Das System der Regierung hat es aus dem unten genannten Grund abgelehnt. Prüfen Sie die Daten und stellen Sie erneut aus. Wenn es unklar ist, zeigen Sie die Meldung Ihrer Steuerberatung."
     },
     "list": {

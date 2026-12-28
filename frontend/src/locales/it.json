@@ -6029,7 +6029,14 @@
         "nothingToDeclare": "Il totale della fattura è zero, quindi non c'è nulla da mettere in un documento.",
         "discount": "Lo sconto è maggiore della fattura.",
         "taxOnTop": "Questa fattura aggiunge la tassa al prezzo, mentre in una NFS-e la tassa è già inclusa. Modifica la fattura e includi la tassa nel prezzo.",
-        "futureDate": "La fattura ha una data futura. Il documento si può emettere da quel giorno in poi."
+        "futureDate": "La fattura ha una data futura. Il documento si può emettere da quel giorno in poi.",
+        "nothingLeft": "Le imposte trattenute assorbono tutto il prezzo. Controlla le aliquote.",
+        "chooseWithheld": "Indica quali imposte trattiene il cliente o disattiva l'opzione.",
+        "meiNotWithheld": "Nessuno trattiene imposte federali a un MEI. Disattiva l'opzione.",
+        "onlyCompaniesWithhold": "Solo un'azienda in Brasile, con CNPJ, trattiene queste imposte. Disattiva l'opzione.",
+        "withheldInReais": "Le imposte si possono trattenere solo su una fattura in real. Disattiva l'opzione.",
+        "simplesNotWithheld": "Un'azienda del Simples paga questa imposta nel DAS, quindi il cliente non la trattiene. Cancellala o disattivala.",
+        "withheldRate": "Scrivi un'aliquota da 0 a 100, ad esempio 1,5."
       },
       "customer": {
         "tax_id": "CPF o CNPJ",
@@ -6043,7 +6050,15 @@
         "number": "Numero civico",
         "complement": "Complemento",
         "district": "Quartiere",
-        "region": "Stato o regione"
+        "region": "Stato o regione",
+        "federal_withholding": "Il cliente trattiene imposte federali",
+        "federal_withholding_hint": "Attivalo solo se il cliente ti ha detto che lo farà. Fino a R$ 10 di imposta, di solito non è tenuto a farlo.",
+        "irrf_rate": "Imposta sul reddito, IRRF (%)",
+        "irrf_rate_hint": "Di solito 1,5. Per pulizie, sicurezza e manodopera, 1.",
+        "social_withheld": "PIS, COFINS e CSLL",
+        "social_withheld_hint": "4,65% in tutto. Dal 1º marzo 2027 resta solo la CSLL, all'1%.",
+        "inss_rate": "Previdenza sociale, INSS (%)",
+        "inss_rate_hint": "Solo quando fornisci manodopera al cliente, di solito 11. Altrimenti lascia vuoto."
       },
       "details": {
         "exchange_rate": "Cambio in real",
@@ -6107,7 +6122,10 @@
         "turned_off": "I documenti fiscali sono disattivati in questo spazio. Attivali nella configurazione per emettere.",
         "mixed_invoice": "Questa fattura mescola cose che richiedono documenti diversi. Metti servizi e prodotti in fatture separate.",
         "not_needed": "Questa fattura è segnata come senza bisogno di documento. Cambialo nella fattura per emettere."
-      }
+      },
+      "withheld": "{{tax}} trattenuto",
+      "netToReceive": "Da ricevere",
+      "withheldUnknown": "calcolato dal comune"
     },
     "document": {
       "pending": "Emissione del documento…",
@@ -6164,6 +6182,7 @@
       "certificate": "Il certificato digitale non è stato accettato. Controllalo o sostituiscilo nella configurazione ed emetti di nuovo.",
       "unavailable": "Il sistema del governo non ha risposto per troppo tempo, quindi abbiamo smesso di provare. Non è stato emesso nulla. Riprova ora.",
       "missing": "Mancava qualche dato al momento dell'invio. Apri per vedere cosa, compila ed emetti di nuovo.",
+      "federalWithholding": "Le imposte federali trattenute dal cliente non sono state accettate. Controlla le aliquote o disattiva l'opzione ed emetti di nuovo.",
       "other": "Il sistema del governo l'ha rifiutato per il motivo qui sotto. Controlla i dati ed emetti di nuovo. Se non è chiaro, mostra il messaggio al tuo commercialista."
     },
     "list": {

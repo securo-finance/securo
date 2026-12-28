@@ -3272,6 +3272,8 @@ export interface FiscalPreview {
   applied: Record<string, string>
   /** Where a code given now stays, or null for in this document alone. */
   codes_kept_in: 'product' | 'settings' | null
+  /** What the client keeps back. A null amount is the issuer's to work out. */
+  withheld: { tax: string; amount: string | null }[]
   /** Empty when it can be issued. */
   missing: FiscalProblem[]
 }

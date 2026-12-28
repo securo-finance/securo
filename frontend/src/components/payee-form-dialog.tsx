@@ -440,6 +440,7 @@ export function PayeeFormDialog({
             details={fiscalDetails}
             abroad={isAbroad}
             hasOtherTaxId={typedTaxIds.some((row) => !LOCAL_TAX_IDS.includes(row.kind))}
+            isCompany={typedTaxIds.some((row) => row.kind === 'cnpj')}
             missing={(check.data?.missing ?? [])
               .filter((each) => each.field.startsWith(CLIENT_DETAILS))
               .map((each) => each.field.slice(CLIENT_DETAILS.length))}

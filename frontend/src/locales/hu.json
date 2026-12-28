@@ -6000,7 +6000,14 @@
         "nothingToDeclare": "A számla végösszege nulla, így nincs mit bizonylatra tenni.",
         "discount": "A kedvezmény nagyobb, mint a számla.",
         "taxOnTop": "Ez a számla az árra számítja rá az adót, az NFS-e viszont tartalmazza. Szerkessze a számlát, és foglalja az adót az árba.",
-        "futureDate": "A számla dátuma jövőbeli. A bizonylat attól a naptól állítható ki."
+        "futureDate": "A számla dátuma jövőbeli. A bizonylat attól a naptól állítható ki.",
+        "nothingLeft": "A visszatartott adók a teljes árat elviszik. Ellenőrizze a kulcsokat.",
+        "chooseWithheld": "Adja meg, mely adókat tartja vissza az ügyfél, vagy kapcsolja ki.",
+        "meiNotWithheld": "MEI vállalkozótól senki nem tart vissza szövetségi adót. Kapcsolja ki.",
+        "onlyCompaniesWithhold": "Ezeket az adókat csak CNPJ számmal rendelkező brazil cég tartja vissza. Kapcsolja ki.",
+        "withheldInReais": "Adót csak reálban kiállított számlán lehet visszatartani. Kapcsolja ki.",
+        "simplesNotWithheld": "A Simples szerint adózó cég ezt az adót a DAS részeként fizeti, ezért az ügyfél nem tartja vissza. Törölje vagy kapcsolja ki.",
+        "withheldRate": "Írjon be egy 0 és 100 közötti kulcsot, például 1,5."
       },
       "customer": {
         "tax_id": "CPF vagy CNPJ",
@@ -6014,7 +6021,15 @@
         "number": "Házszám",
         "complement": "Kiegészítés",
         "district": "Városrész",
-        "region": "Állam vagy régió"
+        "region": "Állam vagy régió",
+        "federal_withholding": "Az ügyfél szövetségi adót tart vissza",
+        "federal_withholding_hint": "Csak akkor kapcsolja be, ha az ügyfél ezt jelezte. R$ 10 adóig általában nem kell megtennie.",
+        "irrf_rate": "Jövedelemadó, IRRF (%)",
+        "irrf_rate_hint": "Általában 1,5. Takarításnál, őrzésnél és munkaerőnél 1.",
+        "social_withheld": "PIS, COFINS és CSLL",
+        "social_withheld_hint": "Összesen 4,65%. 2027. március 1-jétől csak a CSLL marad, 1%.",
+        "inss_rate": "Társadalombiztosítás, INSS (%)",
+        "inss_rate_hint": "Csak ha munkaerőt biztosít az ügyfélnek, általában 11. Egyébként hagyja üresen."
       },
       "details": {
         "exchange_rate": "Árfolyam realban",
@@ -6078,7 +6093,10 @@
         "turned_off": "Az adóügyi bizonylatok ki vannak kapcsolva ezen a munkaterületen. A kiállításhoz kapcsolja be őket a beállításokban.",
         "mixed_invoice": "Ezen a számlán olyan tételek keverednek, amelyekhez más-más bizonylat kell. Tegye külön számlára a szolgáltatásokat és a termékeket.",
         "not_needed": "Ez a számla úgy van megjelölve, hogy nem kell hozzá bizonylat. A kiállításhoz módosítsa ezt a számlán."
-      }
+      },
+      "withheld": "Visszatartott {{tax}}",
+      "netToReceive": "Beérkező összeg",
+      "withheldUnknown": "a város számolja ki"
     },
     "document": {
       "pending": "A bizonylat kiállítása…",
@@ -6135,6 +6153,7 @@
       "certificate": "A digitális tanúsítványt nem fogadták el. Ellenőrizze vagy cserélje le a beállításokban, és állítsa ki újra.",
       "unavailable": "A kormány rendszere túl sokáig nem működött, ezért abbahagytuk a próbálkozást. Semmi sem lett kiállítva. Próbálja újra most.",
       "missing": "Küldéskor hiányzott néhány adat. Nyissa meg, nézze meg, melyik, töltse ki, és állítsa ki újra.",
+      "federalWithholding": "Az ügyfél által visszatartott szövetségi adókat nem fogadták el. Ellenőrizze a kulcsokat, vagy kapcsolja ki, és állítsa ki újra.",
       "other": "A kormány rendszere az alábbi okból utasította el. Ellenőrizze az adatokat, és állítsa ki újra. Ha nem világos, mutassa meg az üzenetet a könyvelőjének."
     },
     "list": {

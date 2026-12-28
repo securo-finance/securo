@@ -6029,7 +6029,14 @@
         "nothingToDeclare": "El total de la factura es cero, así que no hay nada que poner en un documento.",
         "discount": "El descuento es mayor que la factura.",
         "taxOnTop": "Esta factura suma el impuesto por encima del precio, y en una NFS-e el impuesto va incluido. Edita la factura e incluye el impuesto en el precio.",
-        "futureDate": "La factura tiene fecha futura. El documento se puede emitir a partir de ese día."
+        "futureDate": "La factura tiene fecha futura. El documento se puede emitir a partir de ese día.",
+        "nothingLeft": "Los impuestos retenidos se llevan todo el precio. Revisa las tasas.",
+        "chooseWithheld": "Di qué impuestos retiene el cliente o desactívalo.",
+        "meiNotWithheld": "Nadie retiene impuestos federales a un MEI. Desactívalo.",
+        "onlyCompaniesWithhold": "Solo una empresa en Brasil, con CNPJ, retiene estos impuestos. Desactívalo.",
+        "withheldInReais": "Solo se pueden retener impuestos en una factura en reales. Desactívalo.",
+        "simplesNotWithheld": "Una empresa del Simples paga este impuesto en el DAS, así que el cliente no lo retiene. Bórralo o desactívalo.",
+        "withheldRate": "Escribe una tasa de 0 a 100, como 1,5."
       },
       "customer": {
         "tax_id": "CPF o CNPJ",
@@ -6043,7 +6050,15 @@
         "number": "Número",
         "complement": "Complemento",
         "district": "Barrio",
-        "region": "Estado o región"
+        "region": "Estado o región",
+        "federal_withholding": "El cliente retiene impuestos federales",
+        "federal_withholding_hint": "Actívalo solo si el cliente te avisó de que lo hará. Hasta R$ 10 de impuesto, normalmente no tiene que hacerlo.",
+        "irrf_rate": "Impuesto sobre la renta, IRRF (%)",
+        "irrf_rate_hint": "Normalmente 1,5. Para limpieza, seguridad y mano de obra, 1.",
+        "social_withheld": "PIS, COFINS y CSLL",
+        "social_withheld_hint": "4,65 % en total. Desde el 1 de marzo de 2027 queda solo la CSLL, al 1 %.",
+        "inss_rate": "Seguridad social, INSS (%)",
+        "inss_rate_hint": "Solo cuando proporcionas mano de obra al cliente, normalmente 11. Si no, déjalo vacío."
       },
       "details": {
         "exchange_rate": "Tipo de cambio a reales",
@@ -6107,7 +6122,10 @@
         "turned_off": "Los documentos fiscales están desactivados en este espacio. Actívalos en la configuración para emitir.",
         "mixed_invoice": "Esta factura mezcla cosas que piden documentos distintos. Pon los servicios y los productos en facturas separadas.",
         "not_needed": "Esta factura está marcada como que no necesita documento. Cámbialo en la factura para emitir."
-      }
+      },
+      "withheld": "{{tax}} retenido",
+      "netToReceive": "A recibir",
+      "withheldUnknown": "lo calcula la ciudad"
     },
     "document": {
       "pending": "Emitiendo el documento…",
@@ -6164,6 +6182,7 @@
       "certificate": "No se aceptó el certificado digital. Revísalo o cámbialo en la configuración y emite de nuevo.",
       "unavailable": "El sistema del gobierno estuvo caído demasiado tiempo, así que dejamos de intentarlo. No se emitió nada. Inténtalo de nuevo ahora.",
       "missing": "Faltaba algún dato al enviarlo. Ábrelo para ver cuál, complétalo y emite de nuevo.",
+      "federalWithholding": "Los impuestos federales que retiene el cliente no fueron aceptados. Revisa las tasas o desactiva esa opción y emite de nuevo.",
       "other": "El sistema del gobierno lo rechazó por el motivo de abajo. Revisa los datos y emite de nuevo. Si no queda claro, muestra el mensaje a tu contador."
     },
     "list": {

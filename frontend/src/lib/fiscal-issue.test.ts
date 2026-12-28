@@ -72,6 +72,7 @@ describe('refusalOf', () => {
     expect(refusalOf('E0160')).toEqual({ reason: 'simples', fix: 'setup' })
     expect(refusalOf('E1203')).toEqual({ reason: 'certificate', fix: 'setup' })
     expect(refusalOf('unavailable')).toEqual({ reason: 'unavailable', fix: 'form' })
+    expect(refusalOf('E0699')).toEqual({ reason: 'federalWithholding', fix: 'form' })
   })
 
   it('says so when it is one nobody described', () => {

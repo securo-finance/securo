@@ -6000,7 +6000,14 @@
         "nothingToDeclare": "發票總額為零，沒有可寫入單據的內容。",
         "discount": "折扣大於發票金額。",
         "taxOnTop": "此發票在價格之外另加稅，而 NFS-e 的價格已含稅。請編輯發票，把稅包含在價格內。",
-        "futureDate": "發票日期在未來。由當天起可以開立單據。"
+        "futureDate": "發票日期在未來。由當天起可以開立單據。",
+        "nothingLeft": "代扣的稅款佔去了全部價格。請檢查稅率。",
+        "chooseWithheld": "請說明客戶代扣哪些稅，或關閉此選項。",
+        "meiNotWithheld": "沒有人會對 MEI 代扣聯邦稅。請關閉此選項。",
+        "onlyCompaniesWithhold": "只有在巴西且有 CNPJ 的公司才代扣這些稅。請關閉此選項。",
+        "withheldInReais": "只有以雷亞爾計價的帳單才能代扣稅款。請關閉此選項。",
+        "simplesNotWithheld": "Simples 企業在 DAS 中繳納此稅，因此客戶不代扣。請清除或關閉。",
+        "withheldRate": "請輸入 0 至 100 之間的稅率，例如 1.5。"
       },
       "customer": {
         "tax_id": "CPF 或 CNPJ",
@@ -6014,7 +6021,15 @@
         "number": "門牌號碼",
         "complement": "補充資料",
         "district": "街區",
-        "region": "州或地區"
+        "region": "州或地區",
+        "federal_withholding": "客戶代扣聯邦稅",
+        "federal_withholding_hint": "僅在客戶告知會代扣時開啟。稅額不超過 R$ 10 時，通常無需代扣。",
+        "irrf_rate": "所得稅 IRRF (%)",
+        "irrf_rate_hint": "通常為 1.5。清潔、保安和勞務為 1。",
+        "social_withheld": "PIS、COFINS 和 CSLL",
+        "social_withheld_hint": "合計 4.65%。自 2027 年 3 月 1 日起只剩 CSLL，稅率 1%。",
+        "inss_rate": "社會保險 INSS (%)",
+        "inss_rate_hint": "僅在您向客戶提供勞務人員時適用，通常為 11。否則請留空。"
       },
       "details": {
         "exchange_rate": "兌雷亞爾匯率",
@@ -6078,7 +6093,10 @@
         "turned_off": "此工作區已關閉稅務單據。請在設定中開啟後再開立。",
         "mixed_invoice": "這張發票混合了需要不同單據的內容。請將服務和產品放在不同的發票中。",
         "not_needed": "這張發票被標記為不需要單據。請在發票中更改後再開立。"
-      }
+      },
+      "withheld": "代扣 {{tax}}",
+      "netToReceive": "應收",
+      "withheldUnknown": "由市政府計算"
     },
     "document": {
       "pending": "正在開立單據…",
@@ -6135,6 +6153,7 @@
       "certificate": "數碼證書不獲接受。請在設定中檢查或更換，然後重新開立。",
       "unavailable": "政府系統停機時間過長，我們已停止嘗試。沒有開立任何單據。請現在再試。",
       "missing": "傳送時欠缺部分資料。請開啟查看欠缺什麼，填寫後重新開立。",
+      "federalWithholding": "客戶代扣的聯邦稅未被接受。請檢查稅率或關閉該選項，然後重新開立。",
       "other": "政府系統因以下原因拒絕了單據。請檢查資料後重新開立。如果看不明白，請把訊息給您的會計師看。"
     },
     "list": {

@@ -6002,7 +6002,14 @@
         "nothingToDeclare": "Het totaal van de factuur is nul, dus er is niets om op een document te zetten.",
         "discount": "De korting is hoger dan de factuur.",
         "taxOnTop": "Deze factuur telt belasting bij de prijs op, terwijl die in een NFS-e inbegrepen is. Bewerk de factuur en neem de belasting in de prijs op.",
-        "futureDate": "De factuur heeft een datum in de toekomst. Het document kan vanaf die dag worden uitgegeven."
+        "futureDate": "De factuur heeft een datum in de toekomst. Het document kan vanaf die dag worden uitgegeven.",
+        "nothingLeft": "De ingehouden belastingen nemen de hele prijs in beslag. Controleer de tarieven.",
+        "chooseWithheld": "Geef aan welke belastingen de klant inhoudt, of zet dit uit.",
+        "meiNotWithheld": "Niemand houdt federale belastingen in bij een MEI. Zet dit uit.",
+        "onlyCompaniesWithhold": "Alleen een bedrijf in Brazilië, met een CNPJ, houdt deze belastingen in. Zet dit uit.",
+        "withheldInReais": "Belastingen kunnen alleen worden ingehouden op een factuur in real. Zet dit uit.",
+        "simplesNotWithheld": "Een bedrijf in Simples betaalt deze belasting via de DAS, dus de klant houdt die niet in. Wis het of zet het uit.",
+        "withheldRate": "Typ een tarief van 0 tot 100, zoals 1,5."
       },
       "customer": {
         "tax_id": "CPF of CNPJ",
@@ -6016,7 +6023,15 @@
         "number": "Huisnummer",
         "complement": "Toevoeging",
         "district": "Wijk",
-        "region": "Staat of regio"
+        "region": "Staat of regio",
+        "federal_withholding": "De klant houdt federale belastingen in",
+        "federal_withholding_hint": "Zet dit alleen aan als de klant dat heeft gezegd. Tot R$ 10 belasting hoeft dat meestal niet.",
+        "irrf_rate": "Inkomstenbelasting, IRRF (%)",
+        "irrf_rate_hint": "Meestal 1,5. Voor schoonmaak, beveiliging en arbeidskrachten 1.",
+        "social_withheld": "PIS, COFINS en CSLL",
+        "social_withheld_hint": "In totaal 4,65%. Vanaf 1 maart 2027 blijft alleen de CSLL over, 1%.",
+        "inss_rate": "Sociale zekerheid, INSS (%)",
+        "inss_rate_hint": "Alleen als je de klant arbeidskrachten levert, meestal 11. Laat het anders leeg."
       },
       "details": {
         "exchange_rate": "Wisselkoers naar real",
@@ -6080,7 +6095,10 @@
         "turned_off": "Fiscale documenten staan uit in deze werkruimte. Zet ze aan in de instellingen om uit te geven.",
         "mixed_invoice": "Deze factuur combineert zaken die verschillende documenten nodig hebben. Zet diensten en producten op aparte facturen.",
         "not_needed": "Deze factuur is gemarkeerd als zonder document. Wijzig dat op de factuur om uit te geven."
-      }
+      },
+      "withheld": "{{tax}} ingehouden",
+      "netToReceive": "Te ontvangen",
+      "withheldUnknown": "berekend door de stad"
     },
     "document": {
       "pending": "Document wordt uitgegeven…",
@@ -6137,6 +6155,7 @@
       "certificate": "Het digitale certificaat is niet geaccepteerd. Controleer of vervang het in de instellingen en geef opnieuw uit.",
       "unavailable": "Het systeem van de overheid was te lang onbereikbaar, dus we zijn gestopt met proberen. Er is niets uitgegeven. Probeer het nu opnieuw.",
       "missing": "Bij het versturen ontbraken gegevens. Open het om te zien welke, vul ze in en geef opnieuw uit.",
+      "federalWithholding": "De federale belastingen die de klant inhoudt zijn niet geaccepteerd. Controleer de tarieven of zet dat uit en geef opnieuw uit.",
       "other": "Het systeem van de overheid weigerde het om de reden hieronder. Controleer de gegevens en geef opnieuw uit. Is het niet duidelijk, laat het bericht dan aan je boekhouder zien."
     },
     "list": {
