@@ -50,6 +50,7 @@ from app.plugins.manifest import KEY_PATTERN, Manifest
 from app.plugins.manifest import Text as ManifestText
 from app.services import notification_service
 from app.services.notification_service import PluginNotice
+from app.services.workspace_status_service import hold_active
 
 logger = logging.getLogger(__name__)
 
@@ -218,6 +219,15 @@ async def raise_from(
     reported = parse(reply, manifest, where=where)
     if reported is None:
         return
+    # The workspace, then the connection, then what the caller wrote (a routine's
+    # own row, say): a connection's removal locks in this order too, and any
+    # other order deadlocks with it. A change to the plugin holds the workspace
+    # alone.
+    with session.no_autoflush:
+        await hold_active(session, [connection.workspace_id])
+        await session.execute(
+            select(PluginConnection.id).where(PluginConnection.id == connection.id).with_for_update(key_share=True)
+        )
     # What the caller wrote fails here, as its own error, not swallowed below.
     await session.flush()
     try:
