@@ -33,6 +33,7 @@ from app.models.user import User
 from app.models.workspace import Workspace
 from app.core.config import get_settings
 from app.providers.market_price import (
+    DailyCloses,
     MarketPriceProvider,
     MarketPriceRateLimitedError,
     get_market_price_provider,
@@ -46,7 +47,9 @@ from app.schemas.asset import (
     AssetValueRead,
     MarketSymbolMatch,
 )
+from app.services.loan_schedule import add_months
 from app.services.ordering import place_in_order
+from app.services import asset_split_detection
 from app.services.asset_group_service import ensure_group_in_workspace
 from app.services.fx_rate_service import (
     DatedRateBook,
@@ -269,6 +272,8 @@ def _asset_to_read(
         isin=asset.isin,
         maturity_date=asset.maturity_date,
         group_id=asset.group_id,
+        asset_class_id=asset.asset_class_id,
+        asset_class_source=asset.asset_class_source,
         ticker=asset.ticker,
         ticker_exchange=asset.ticker_exchange,
         last_price=float(asset.last_price) if asset.last_price is not None else None,
@@ -1010,6 +1015,7 @@ async def get_assets(
         count = await _get_value_count(session, asset.id)
         reads.append(_asset_to_read(asset, latest, count, tx_counts.get(asset.id, 0)))
     await _fill_sale_results(session, workspace_id, assets, reads)
+    await _fill_payouts(session, workspace_id, assets, reads)
     return reads
 
 
@@ -1110,6 +1116,44 @@ async def _fill_sale_results(
                 )
 
 
+async def _fill_payouts(
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    assets: list[Asset],
+    reads: list[AssetRead],
+) -> None:
+    """Fill what the holdings paid out and their yield on cost in place."""
+    # Local import: asset_income_service reaches back to this module.
+    from app.services import asset_income_service
+
+    figures = await asset_income_service.payout_figures(session, workspace_id, assets)
+    if not figures:
+        return
+    # A year's income came from units sold since too, so it has no fair
+    # comparison with the cost of the ones left.
+    sold_some = set(
+        await session.scalars(
+            select(AssetTransaction.asset_id).where(
+                AssetTransaction.asset_id.in_(figures),
+                AssetTransaction.kind == "sell",
+                AssetTransaction.date > add_months(app_today(), -12),
+            )
+        )
+    )
+    for asset, read in zip(assets, reads):
+        if asset.id not in figures:
+            continue
+        total, last_year = figures[asset.id]
+        read.payout_total = float(total) if total else None
+        if (
+            last_year
+            and not read.is_sold
+            and asset.id not in sold_some
+            and asset.purchase_price
+        ):
+            read.yield_on_cost = float(last_year / asset.purchase_price * 100)
+
+
 async def stamp_primary_values(
     session: AsyncSession,
     asset: AssetRead,
@@ -1176,6 +1220,7 @@ async def get_asset(
     )
     read = _asset_to_read(asset, latest, count, tx_count or 0)
     await _fill_sale_results(session, workspace_id, [asset], [read])
+    await _fill_payouts(session, workspace_id, [asset], [read])
     return read
 
 
@@ -1188,7 +1233,10 @@ async def create_asset(
     market_provider: Optional[MarketPriceProvider] = None,
 ) -> AssetRead:
     """Create an asset, optionally with an initial value."""
+    from app.services.asset_class_service import ensure_class_in_workspace
+
     await ensure_group_in_workspace(session, data.group_id, workspace_id)
+    await ensure_class_in_workspace(session, data.asset_class_id, workspace_id)
     # Market-priced path: fetch a live quote first so we can derive currency
     # and the initial value from the ticker. Validate up-front rather than
     # half-creating an asset and failing on a 5xx from Yahoo.
@@ -1255,6 +1303,10 @@ async def create_asset(
         is_archived=data.is_archived,
         position=data.position,
         group_id=data.group_id,
+        asset_class_id=data.asset_class_id,
+        asset_class_source=(
+            "manual" if "asset_class_id" in data.model_fields_set else None
+        ),
         ticker=data.ticker.upper() if data.ticker else None,
         ticker_exchange=data.ticker_exchange or (quote.exchange if quote else None),
         last_price=Decimal(str(quote.price)) if quote else None,
@@ -1591,6 +1643,13 @@ async def update_asset(
         if update_data["group_id"] != asset.group_id:
             # Its place belonged to the old wallet: unplaced, it goes to the end.
             update_data.setdefault("position", 0)
+    if "asset_class_id" in update_data:
+        from app.services.asset_class_service import ensure_class_in_workspace
+
+        await ensure_class_in_workspace(
+            session, update_data["asset_class_id"], workspace_id
+        )
+        update_data["asset_class_source"] = "manual"
 
     tx_count = await session.scalar(
         select(func.count())
@@ -2712,6 +2771,53 @@ async def unlink_market_ticker(session: AsyncSession, asset: Asset) -> None:
     await session.flush()
 
 
+async def _traded_assets(session: AsyncSession, asset_ids: list[uuid.UUID]) -> set[uuid.UUID]:
+    """The holdings among ``asset_ids`` with at least one trade, in one query."""
+    if not asset_ids:
+        return set()
+    rows = await session.execute(
+        select(AssetTransaction.asset_id).where(AssetTransaction.asset_id.in_(asset_ids)).distinct()
+    )
+    return set(rows.scalars().all())
+
+
+async def _split_histories(
+    session: AsyncSession,
+    provider: MarketPriceProvider,
+    assets: Sequence[Asset],
+    prices: dict[uuid.UUID, Decimal],
+) -> dict[str, DailyCloses]:
+    """Daily closes and splits, by upper-case ticker, for the holdings whose
+    new price is a jump from the stored one (ADR 0103).
+
+    Asked once per ticker, from the earliest stored price among its holdings,
+    and only for a holding with trades: with none, nothing was held for a
+    split to apply to. Nothing is locked yet; a failed or rate-limited
+    answer leaves the ticker out and the refresh goes on.
+    """
+    flagged = [
+        asset
+        for asset in assets
+        if asset.id in prices
+        and asset_split_detection.eligible(asset, provider)
+        and asset_split_detection.is_jump(Decimal(str(asset.last_price)), prices[asset.id])
+    ]
+    traded = await _traded_assets(session, [asset.id for asset in flagged])
+    earliest: dict[str, date] = {}
+    for asset in flagged:
+        before_on = asset_split_detection.quoted_on(asset)
+        if asset.id in traded and asset.ticker and before_on is not None:
+            key = asset.ticker.upper()
+            earliest[key] = min(before_on, earliest.get(key, before_on))
+    histories: dict[str, DailyCloses] = {}
+    today = app_today()
+    for ticker, before_on in earliest.items():
+        history = await asset_split_detection.fetch_history(provider, ticker, before_on, today)
+        if history is not None:
+            histories[ticker] = history
+    return histories
+
+
 async def refresh_market_price_asset(
     session: AsyncSession,
     asset: Asset,
@@ -2748,6 +2854,7 @@ async def refresh_market_price_asset(
     # day on, as the batch refresh does.
     split_on = (await _last_split_dates(session, [asset.id])).get(asset.id)
     price = Decimal(str(quote.price))
+    price_on: Optional[date] = None
     if split_on is not None and quote_may_predate_split(asset.last_price_at, split_on):
         try:
             closes = await provider.get_latest_closes([asset.ticker])
@@ -2763,10 +2870,22 @@ async def refresh_market_price_asset(
         # belongs to it. Keeping the live quote's price here would pair an
         # undated, possibly pre-split quote with a post-split close date.
         price = close.price
+        price_on = close.on
+
+    # Before the lock: a split suggestion needs the symbol's history, and the
+    # market source is never asked while the holding is held. A quote in
+    # another currency than the holding's says nothing about its units.
+    history: Optional[DailyCloses] = None
+    if quote.currency == asset.currency:
+        history = (await _split_histories(session, provider, [asset], {asset.id: price})).get(
+            ticker.upper()
+        )
 
     await _reload_locked(session, asset)
     if asset.valuation_method != "market_price" or asset.ticker != ticker:
         return False
+    if quote.currency == asset.currency:
+        await asset_split_detection.record_jump(session, asset, price, price_on, history)
     await _apply_price_to_asset(session, asset, price)
     # Opportunistic logo backfill: assets created before Brandfetch was
     # configured have no logo_url. On the next single-asset refresh (which
@@ -2901,6 +3020,7 @@ async def refresh_all_market_prices(
     # locked: a slow fallback would otherwise keep FOR UPDATE on every
     # selected holding, other workspaces included during the scheduled sweep.
     fallback_quotes: dict[str, Decimal] = {}
+    fallback_currencies: dict[str, str] = {}
     fallback_logos: dict[str, Optional[str]] = {}
     attempted: set[str] = set()
     rate_limited = False
@@ -2926,7 +3046,23 @@ async def refresh_all_market_prices(
         if quote is None or quote.price is None:
             continue
         fallback_quotes[ticker] = Decimal(str(quote.price))
+        fallback_currencies[ticker] = quote.currency
         fallback_logos[ticker] = quote.logo_url
+
+    # A price that jumps may be a split (ADR 0103): the symbol's history is
+    # asked for now, before anything is locked. A quote in another currency
+    # than the holding's says nothing about its units.
+    new_prices: dict[uuid.UUID, Decimal] = {}
+    for asset in assets:
+        close = closes.get(asset.ticker.upper()) if closes and asset.ticker else None
+        quoted = close.price if close is not None else fallback_quotes.get(asset.ticker or "")
+        if close is None and fallback_currencies.get(asset.ticker or "") != asset.currency:
+            continue
+        if quoted is not None:
+            new_prices[asset.id] = quoted
+    histories: dict[str, DailyCloses] = (
+        {} if rate_limited else await _split_histories(session, provider, assets, new_prices)
+    )
 
     # An editor can delete a holding or change its ticker while the provider
     # is answering. Re-read the rows that still match under the same
@@ -3013,6 +3149,14 @@ async def refresh_all_market_prices(
                 skipped += 1
                 continue
 
+        if close is not None or fallback_currencies.get(current.ticker or "") == current.currency:
+            await asset_split_detection.record_jump(
+                session,
+                current,
+                price,
+                close.on if close is not None else None,
+                histories.get(current.ticker.upper()) if current.ticker else None,
+            )
         await _apply_price_to_asset(session, current, price)
         if logo_url and not current.logo_url:
             current.logo_url = logo_url

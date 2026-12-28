@@ -34,6 +34,8 @@ import type {
   Account,
   AccountCard,
   AccountSummary,
+  AccountBalanceAdjustment,
+  AccountBalanceUpdate,
   AccountRunningBalancePoint,
   Collection,
   CreditCardBill,
@@ -119,6 +121,7 @@ import type {
   AssetIncomeList,
   AssetIncomeSummary,
   AssetIncomeLinkInput,
+  AssetSplitSuggestion,
   TransactionAssetLinks,
   AssetValue,
   MarketSymbolMatch,
@@ -140,9 +143,11 @@ import type {
   OnboardingState,
   SpendingByCategory,
   MonthlyTrend,
+  MonthSheet,
   BalanceHistory,
   PaginatedTransactions,
   ReportResponse,
+  CashFlowTimingChange,
   PluginReportResponse,
   CategoryStatementResponse,
   Group,
@@ -756,6 +761,10 @@ export const accounts = {
     const { data } = await api.post(`/accounts/${id}/loan-balance`, body)
     return data
   },
+  adjustBalance: async (id: string, body: AccountBalanceUpdate): Promise<AccountBalanceAdjustment> => {
+    const { data } = await api.post(`/accounts/${id}/balance-adjustment`, body)
+    return data
+  },
   bills: async (id: string, limit = 24): Promise<CreditCardBill[]> => {
     const { data } = await api.get(`/accounts/${id}/bills`, { params: { limit } })
     return data
@@ -864,6 +873,7 @@ export const transactions = {
     max_amount?: number
     sort_by?: string
     sort_dir?: 'asc' | 'desc'
+    accounting_mode?: 'cash' | 'accrual'
   }): Promise<PaginatedTransactions> => {
     const { data } = await api.get('/transactions', {
       params,
@@ -1670,6 +1680,26 @@ export const recurring = {
     const { data } = await api.post('/recurring-transactions/generate')
     return data
   },
+  /**
+   * Generate one bill's next occurrence now, whether or not its date has come.
+   * `nextOccurrence` is the one the row showed: the API refuses (409) when the
+   * bill has moved on since, instead of generating the one after it.
+   */
+  generateNow: async (
+    id: string,
+    nextOccurrence: string,
+  ): Promise<{
+    generated: number
+    linked: number
+    /** The day the settled occurrence was due, by the bill's rules as the API read them. */
+    due_date: string
+    recurring: RecurringTransaction
+  }> => {
+    const { data } = await api.post(`/recurring-transactions/${id}/generate`, {
+      next_occurrence: nextOccurrence,
+    })
+    return data
+  },
   holidayCalendars: async (): Promise<HolidayCalendarCountry[]> => {
     const { data } = await api.get('/recurring-transactions/holiday-calendars')
     return data
@@ -1825,15 +1855,19 @@ export const onboarding = {
 }
 
 export const dashboard = {
+  monthSheet: async (month: string, accountIds?: string[]): Promise<MonthSheet> => {
+    const { data } = await api.get('/dashboard/month-sheet', { params: { month, account_ids: accountIds }, paramsSerializer: { indexes: null } })
+    return data
+  },
   gettingStarted: async (): Promise<GettingStartedProgress> => {
     const { data } = await api.get('/dashboard/getting-started')
     return data
   },
-  summary: async (month?: string, balanceDate?: string, accountIds?: string[], assetGroupIds?: string[]): Promise<DashboardSummary> => {
+  summary: async (month?: string, balanceDate?: string, accountIds?: string[], assetGroupIds?: string[], accountingMode?: 'cash' | 'accrual'): Promise<DashboardSummary> => {
     const hasFilter = (accountIds && accountIds.length > 0) || (assetGroupIds && assetGroupIds.length > 0)
     const { data } = await api.get('/dashboard/summary', {
       params: {
-        month, balance_date: balanceDate,
+        month, balance_date: balanceDate, accounting_mode: accountingMode,
         ...(accountIds && accountIds.length > 0 ? { account_ids: accountIds } : {}),
         ...(assetGroupIds && assetGroupIds.length > 0 ? { asset_group_ids: assetGroupIds } : {}),
       },
@@ -1851,7 +1885,7 @@ export const dashboard = {
     const { data } = await api.get('/dashboard/monthly-trend', { params: { months, ...(extra.params ?? {}) }, ...(extra.paramsSerializer ? { paramsSerializer: extra.paramsSerializer } : {}) })
     return data
   },
-  projectedTransactions: async (params?: { month?: string; account_id?: string; from?: string; to?: string }): Promise<ProjectedTransaction[]> => {
+  projectedTransactions: async (params?: { month?: string; account_id?: string; from?: string; to?: string; accounting_mode?: 'cash' | 'accrual' }): Promise<ProjectedTransaction[]> => {
     const { data } = await api.get('/dashboard/projected-transactions', { params })
     return data
   },
@@ -2132,6 +2166,21 @@ export const assets = {
     const { data } = await api.delete(`/assets/transactions/${txId}`)
     return data
   },
+  splitSuggestions: async (): Promise<AssetSplitSuggestion[]> => {
+    const { data } = await api.get('/assets/split-suggestions')
+    return data
+  },
+  /** Records the suggested split, or the ratio and date the user edited it to. */
+  acceptSplitSuggestion: async (
+    id: string,
+    edit?: { old_units: number; new_units: number; date: string },
+  ): Promise<Asset> => {
+    const { data } = await api.post(`/assets/split-suggestions/${id}/accept`, edit ?? {})
+    return data
+  },
+  dismissSplitSuggestion: async (id: string): Promise<void> => {
+    await api.post(`/assets/split-suggestions/${id}/dismiss`)
+  },
   incomes: async (assetId: string): Promise<AssetIncomeList> => {
     const { data } = await api.get(`/assets/${assetId}/incomes`)
     return data
@@ -2313,6 +2362,19 @@ export const reports = {
   cashFlow: async (months = 6, interval = 'daily', baseline = false, accountIds?: string[]): Promise<ReportResponse> => {
     const extra = acctIdsParam(accountIds)
     const { data } = await api.get('/reports/cash-flow', { params: { months, interval, baseline, ...(extra.params ?? {}) }, ...(extra.paramsSerializer ? { paramsSerializer: extra.paramsSerializer } : {}) })
+    return data
+  },
+  // The cash flow report with one projected payment moved. A POST so the
+  // amount and dates travel in the body, not in a logged query string.
+  // workspaceId pins the request to the workspace the form was filled in.
+  cashFlowScenario: async (
+    body: { months: number; interval: string; baseline: boolean; account_ids?: string[] } & CashFlowTimingChange,
+    workspaceId?: string | null,
+  ): Promise<ReportResponse> => {
+    const { data } = await api.post('/reports/cash-flow/scenario', body, {
+      ...readOnly,
+      ...workspaceHeader(workspaceId),
+    })
     return data
   },
   // `month` is "YYYY-MM"; the response covers it and the `months - 1` before it.

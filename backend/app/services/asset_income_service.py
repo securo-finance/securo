@@ -28,7 +28,7 @@ import hashlib
 import uuid
 from datetime import date as _date
 from decimal import ROUND_DOWN, Decimal
-from typing import Any, Iterable, Optional, cast
+from typing import Any, Iterable, Optional, Sequence, cast
 
 from sqlalchemy import Select, and_, delete, exists, func, or_, select
 from sqlalchemy import update as sql_update
@@ -60,6 +60,7 @@ from app.schemas.asset_income import (
 )
 from app.services import fx_rate_service, reimbursement_service
 from app.services.bookkeeping_sources import BOOKKEEPING_SOURCES
+from app.services.loan_schedule import add_months
 # Whole-cent shares, the way split lines are resized.
 from app.services._query_filters import is_confirmed, is_not_future, is_not_ignored
 
@@ -128,6 +129,20 @@ def paid_on_value(income: AssetIncome, credit: Optional[Transaction]) -> _date:
     return credit.date
 
 
+def _credit_is(*conditions):
+    """SQL: the payout's credit meets the conditions, which name `transactions`."""
+    return (
+        select(Transaction.id)
+        .where(
+            Transaction.id == AssetIncome.cash_transaction_id,
+            Transaction.workspace_id == AssetIncome.workspace_id,
+            *conditions,
+        )
+        .correlate(AssetIncome)
+        .exists()
+    )
+
+
 def received_by(as_of: _date):
     """SQL: the payout's money is in by `as_of`.
 
@@ -136,22 +151,80 @@ def received_by(as_of: _date):
     not ignored. A pending credit can be linked, and counts once the bank
     posts it.
     """
-    credit_in = (
-        select(Transaction.id)
-        .where(
-            Transaction.id == AssetIncome.cash_transaction_id,
-            Transaction.workspace_id == AssetIncome.workspace_id,
-            is_confirmed(),
-            is_not_future(as_of),
-            is_not_ignored(),
-        )
-        .correlate(AssetIncome)
-        .exists()
-    )
+    credit_in = _credit_is(is_confirmed(), is_not_future(as_of), is_not_ignored())
     return or_(
         and_(AssetIncome.cash_transaction_id.is_(None), AssetIncome.date <= as_of),
         and_(AssetIncome.cash_transaction_id.is_not(None), credit_in),
     )
+
+
+def left_on():
+    """SQL: the day the payout left the holding's price, its ex-date, or the
+    payment date when none is recorded. Needs `with_credit`."""
+    return func.coalesce(AssetIncome.ex_date, paid_on())
+
+
+def counts_in_return(as_of: _date):
+    """SQL: the payout counts in its holding's return by `as_of` (ADR 0100).
+
+    From its ex-date on, received or not: the price has dropped by it
+    already. Without an ex-date, once it is received. Never through an
+    ignored credit. Needs `with_credit`.
+    """
+    return and_(
+        left_on() <= as_of,
+        or_(
+            received_by(as_of),
+            and_(
+                AssetIncome.ex_date.is_not(None),
+                or_(AssetIncome.cash_transaction_id.is_(None), _credit_is(is_not_ignored())),
+            ),
+        ),
+    )
+
+
+async def payout_figures(
+    session: AsyncSession, workspace_id: uuid.UUID, assets: Sequence[Asset]
+) -> dict[uuid.UUID, tuple[Decimal, Decimal]]:
+    """Per holding with payouts, before tax and in the holding's currency:
+    everything its return counts, a return of capital included, and the
+    income received in the last twelve months. One query for all of them.
+
+    A payout recorded in another currency converts at the stored rate of the
+    day it left the price, and is left out when there is none, never added 1:1.
+    """
+    if not assets:
+        return {}
+    today = app_today()
+    year_ago = add_months(today, -12)
+    currencies = {asset.id: asset.currency for asset in assets}
+    rows = (
+        await session.execute(
+            with_credit(
+                select(
+                    AssetIncome, paid_on(), left_on(), counts_in_return(today), received_by(today)
+                )
+            ).where(
+                AssetIncome.workspace_id == workspace_id,
+                AssetIncome.asset_id.in_(currencies),
+            )
+        )
+    ).all()
+    book = fx_rate_service.DatedRateBook(session, allow_fetch=False)
+    figures: dict[uuid.UUID, tuple[Decimal, Decimal]] = {}
+    for income, paid, left, counted, received in rows:
+        gross = await book.convert_or_none(
+            _gross(income), income.currency, currencies[income.asset_id], left
+        )
+        if gross is None:
+            continue
+        total, last_year = figures.get(income.asset_id, (_ZERO, _ZERO))
+        if counted:
+            total += gross
+        if received and income.income_type not in NOT_INCOME_TYPES and paid > year_ago:
+            last_year += gross
+        figures[income.asset_id] = (total, last_year)
+    return figures
 
 
 def _rows():
@@ -713,12 +786,17 @@ def _links_version(tx: Transaction, incomes: Iterable[AssetIncome]) -> str:
     return hashlib.sha256(seed.encode()).hexdigest()[:16]
 
 
+# `Asset.display_label` in SQL: the name people gave the holding, else the
+# provider's.
+_ASSET_LABEL = func.coalesce(func.nullif(Asset.display_name, ""), Asset.name)
+
+
 async def get_links(session: AsyncSession, tx: Transaction) -> TransactionAssetLinksRead:
     rows = await session.execute(
         select(AssetIncome, Asset)
         .join(Asset, Asset.id == AssetIncome.asset_id)
         .where(_backed_by(tx))
-        .order_by(Asset.name, Asset.id)
+        .order_by(_ASSET_LABEL, Asset.id)
     )
     links: list[AssetIncomeLinkRead] = []
     linked = _ZERO
@@ -730,7 +808,7 @@ async def get_links(session: AsyncSession, tx: Transaction) -> TransactionAssetL
             AssetIncomeLinkRead(
                 income_id=income.id,
                 asset_id=asset.id,
-                asset_name=asset.name,
+                asset_name=asset.display_label,
                 ticker=asset.ticker,
                 asset_type=asset.type,
                 isin=asset.isin,
@@ -954,7 +1032,7 @@ async def links_for(
         select(
             AssetIncome.cash_transaction_id,
             Asset.id,
-            Asset.name,
+            _ASSET_LABEL,
             Asset.ticker,
             Asset.type,
             Asset.isin,
@@ -966,7 +1044,7 @@ async def links_for(
             AssetIncome.workspace_id == workspace_id,
             Asset.workspace_id == workspace_id,
         )
-        .order_by(Asset.name, Asset.id)
+        .order_by(_ASSET_LABEL, Asset.id)
     )
     found: dict[uuid.UUID, list[TransactionAssetLink]] = {}
     for tx_id, asset_id, name, ticker, asset_type, isin, income_type in result.all():

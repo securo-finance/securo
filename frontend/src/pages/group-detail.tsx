@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useDisplayLocale, useDateLocale } from '@/hooks/use-display-locale'
+import { useDisplayLocale, useDateLocale, useDisplayLocaleFailed, useDisplayLocaleSettled } from '@/hooks/use-display-locale'
 import { getAccountName, sortAccountsByDisplayName } from '@/lib/account-utils'
-import { useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import {
@@ -55,7 +55,7 @@ import { CategoryIcon } from '@/components/category-icon'
 import { DatePickerInput } from '@/components/ui/date-picker-input'
 import { PageHeader } from '@/components/page-header'
 import type { GroupMember, GroupSettlement, Transaction } from '@/types'
-import { formatCurrency, formatPercent } from '@/lib/format'
+import { formatAmountInput, formatCurrency, formatPercent, readTypedAmount, roundHalfUp } from '@/lib/format'
 
 function SectionCard({ children }: { children: React.ReactNode }) {
   return (
@@ -98,12 +98,14 @@ function KpiCard({
   icon: Icon,
   tone,
   breakdown,
+  className = '',
 }: {
   label: string
   value: string
   icon: React.ComponentType<{ size?: number; className?: string }>
   tone?: 'positive' | 'negative' | 'neutral'
   breakdown?: KpiBreakdownItem[]
+  className?: string
 }) {
   const [open, setOpen] = useState(false)
   const toneClass =
@@ -114,7 +116,7 @@ function KpiCard({
         : 'text-foreground'
   const hasBreakdown = !!breakdown && breakdown.length > 0
   return (
-    <div className="bg-card rounded-xl border border-border shadow-sm p-3 sm:p-4">
+    <div className={`min-w-0 bg-card rounded-xl border border-border shadow-sm p-3 sm:p-4 ${className}`}>
       <button
         type="button"
         className={`w-full text-start ${hasBreakdown ? 'cursor-pointer' : 'cursor-default'}`}
@@ -122,30 +124,30 @@ function KpiCard({
         disabled={!hasBreakdown}
         aria-expanded={open}
       >
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-1">
           <p className="text-[10px] sm:text-xs font-medium text-muted-foreground uppercase tracking-wide">
             {label}
           </p>
-          <div className="flex items-center gap-1 text-muted-foreground">
+          <div className="flex shrink-0 items-center gap-1 text-muted-foreground" aria-hidden="true">
+            <Icon size={14} />
             {hasBreakdown && (
               <ChevronDown
                 size={14}
                 className={`transition-transform ${open ? 'rotate-180' : ''}`}
               />
             )}
-            <Icon size={14} />
           </div>
         </div>
-        <p className={`text-base sm:text-2xl font-bold tabular-nums mt-1 ${toneClass}`}>
+        <p className={`break-words text-base sm:text-2xl font-bold tabular-nums mt-1 ${toneClass}`}>
           {value}
         </p>
       </button>
       {open && hasBreakdown && (
         <ul className="mt-2 pt-2 border-t border-border space-y-1 text-xs text-muted-foreground">
           {breakdown!.map((b, i) => (
-            <li key={i} className="flex justify-between gap-2">
-              <span className="truncate">{b.name}</span>
-              <span className="tabular-nums whitespace-nowrap text-foreground">
+            <li key={i} className="flex flex-col gap-0.5 sm:flex-row sm:justify-between sm:gap-2">
+              <span className="min-w-0 break-words">{b.name}</span>
+              <span className="max-w-full shrink-0 tabular-nums text-foreground [overflow-wrap:anywhere]">
                 {b.amountText}
               </span>
             </li>
@@ -303,6 +305,19 @@ export default function GroupDetailPage() {
   const [settleFrom, setSettleFrom] = useState('')
   const [settleTo, setSettleTo] = useState('')
   const [settleAmount, setSettleAmount] = useState('')
+  // The amount is typed and read in the workspace number format ("12,50" in
+  // pt-BR). The notation is taken when the dialog opens and kept while it
+  // is open, so text is read in the format it was written in; while the
+  // format is still a guess, "1.234" and "1,234" are refused. Settlements
+  // are stored in cents, so a third decimal is refused too.
+  const localeSettled = useDisplayLocaleSettled()
+  const localeFailed = useDisplayLocaleFailed()
+  const [settleNotation, setSettleNotation] = useState({ locale, guessed: true })
+  const settleTyped = settleAmount.trim() === ''
+    ? null
+    : readTypedAmount(settleAmount, settleNotation.locale, settleNotation.guessed)
+  const settleRead = settleTyped !== null && roundHalfUp(settleTyped, 2) === settleTyped ? settleTyped : null
+  const settleUnreadable = settleAmount.trim() !== '' && settleRead === null
   const [settleDate, setSettleDate] = useState(localDateString)
   const [settleNotes, setSettleNotes] = useState('')
   const [settleCurrency, setSettleCurrency] = useState('USD')
@@ -388,9 +403,11 @@ export default function GroupDetailPage() {
     amount?: number,
     currency?: string,
   ) => {
+    const notation = { locale, guessed: localeFailed || !localeSettled }
+    setSettleNotation(notation)
     setSettleFrom(from ?? '')
     setSettleTo(to ?? '')
-    setSettleAmount(amount != null ? amount.toFixed(2) : '')
+    setSettleAmount(amount != null ? formatAmountInput(amount, notation.locale, 2, 2) : '')
     setSettleDate(localDateString())
     setSettleNotes('')
     // Use the line's currency when settling a specific debt, falling
@@ -406,11 +423,11 @@ export default function GroupDetailPage() {
   }
 
   const saveSettlement = () => {
-    if (!settleFrom || !settleTo || !settleAmount) return
+    if (!settleFrom || !settleTo || settleRead === null) return
     const payload: GroupSettlementPayload = {
       from_member_id: settleFrom,
       to_member_id: settleTo,
-      amount: parseFloat(settleAmount),
+      amount: settleRead,
       currency: settleCurrency,
       date: settleDate,
       notes: settleNotes.trim() || null,
@@ -549,16 +566,24 @@ export default function GroupDetailPage() {
   return (
     <div className="space-y-4">
       <PageHeader
-        section={t('splitGroups.section')}
+        section={
+          <>
+            <span className="hidden sm:inline">{t('splitGroups.section')}</span>
+            <Link to="/groups" className="inline-flex min-h-10 items-center gap-1.5 text-sm hover:text-foreground sm:hidden">
+              <ArrowLeft size={14} className="rtl:rotate-180" />
+              {t('splitGroups.title')}
+            </Link>
+          </>
+        }
         title={group.name}
         action={
-          <div className="flex items-center gap-2">
+          <div className={`flex items-center gap-2 ${isOwner ? 'max-sm:hidden' : ''}`}>
             {!isOwner && (
               <span className="text-xs bg-muted text-muted-foreground px-2 py-1 rounded-full">
                 {t('splitGroups.sharedWithYou')}
               </span>
             )}
-            <Button variant="outline" onClick={() => navigate('/groups')}>
+            <Button variant="outline" className="hidden sm:inline-flex" onClick={() => navigate('/groups')}>
               <ArrowLeft size={14} className="me-1" />
               {t('common.back')}
             </Button>
@@ -567,11 +592,12 @@ export default function GroupDetailPage() {
       />
 
       {/* KPI row */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
+      <div className="grid grid-cols-2 items-start gap-3 sm:grid-cols-3 sm:items-stretch sm:gap-4">
         <KpiCard
           label={t('splitGroups.kpiTotalMoved')}
           value={summaryReady ? formatCurrency(totalMoved, groupCurrency, locale) : '—'}
           icon={Wallet}
+          className="col-span-2 sm:col-span-1"
         />
         <KpiCard
           label={t(isOwner ? 'splitGroups.kpiOwedToYou' : 'splitGroups.kpiOwedToYouAsMember')}
@@ -688,10 +714,10 @@ export default function GroupDetailPage() {
         ) : (
           <ul className="divide-y divide-border">
             {group.members.map((member) => (
-              <li key={member.id} className="flex items-center justify-between px-4 py-3">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm font-medium">{member.name}</span>
+              <li key={member.id} className="flex items-center justify-between gap-2 px-4 py-3">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="min-w-0 break-words text-sm font-medium">{member.name}</span>
                     {/* "(you)" marks the viewer; a linked viewer sees
                         the owner's member as "(owner)". */}
                     {viewerMember?.id === member.id ? (
@@ -705,8 +731,8 @@ export default function GroupDetailPage() {
                     ) : null}
                   </div>
                   {member.email && (
-                    <p className="text-xs text-muted-foreground inline-flex items-center gap-1">
-                      {member.linked_user_id && <Link2 size={10} />}
+                    <p className="break-all text-xs text-muted-foreground">
+                      {member.linked_user_id && <Link2 size={10} className="me-1 inline" aria-hidden />}
                       {member.email}
                     </p>
                   )}
@@ -746,10 +772,10 @@ export default function GroupDetailPage() {
               return (
                 <li
                   key={`${line.member_id}-${line.currency}-${idx}`}
-                  className="flex items-center justify-between px-4 py-3"
+                  className="flex flex-col items-start gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
                 >
-                  <div className="text-sm">{label}</div>
-                  <div className="flex items-center gap-3">
+                  <div className="min-w-0 break-words text-sm">{label}</div>
+                  <div className="flex w-full flex-wrap items-center justify-between gap-2 sm:w-auto sm:shrink-0 sm:justify-end">
                     <span
                       className={`text-sm font-semibold tabular-nums ${
                         positive ? 'text-emerald-600' : 'text-rose-500'
@@ -883,9 +909,9 @@ export default function GroupDetailPage() {
         {settlements && settlements.length > 0 ? (
           <ul className="divide-y divide-border">
             {settlements.map((s: GroupSettlement) => (
-              <li key={s.id} className="flex items-center justify-between px-4 py-3">
+              <li key={s.id} className="flex flex-col items-start gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex-1 min-w-0">
-                  <div className="text-sm flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5 text-sm">
                     <span className="font-medium">{memberName_(s.from_member_id)}</span>
                     <ArrowRight size={12} className="text-muted-foreground" />
                     <span className="font-medium">{memberName_(s.to_member_id)}</span>
@@ -895,7 +921,7 @@ export default function GroupDetailPage() {
                     {s.notes ? ` · ${s.notes}` : ''}
                   </p>
                 </div>
-                <div className="flex items-center gap-3">
+                <div className="flex w-full flex-wrap items-center justify-between gap-2 sm:w-auto sm:shrink-0 sm:justify-end">
                   <span className="text-sm font-semibold tabular-nums">
                     {formatCurrency(s.amount, s.currency, locale)}
                   </span>
@@ -996,8 +1022,9 @@ export default function GroupDetailPage() {
             return (
           <div className="space-y-4 min-w-0">
             <div className="space-y-2">
-              <Label>{t('splitGroups.from')}</Label>
+              <Label htmlFor="settlement-from">{t('splitGroups.from')}</Label>
               <select
+                id="settlement-from"
                 className="w-full border border-border rounded-md px-3 py-2 text-sm bg-card"
                 value={settleFrom}
                 onChange={(e) => {
@@ -1019,8 +1046,9 @@ export default function GroupDetailPage() {
               </select>
             </div>
             <div className="space-y-2">
-              <Label>{t('splitGroups.to')}</Label>
+              <Label htmlFor="settlement-to">{t('splitGroups.to')}</Label>
               <select
+                id="settlement-to"
                 className="w-full border border-border rounded-md px-3 py-2 text-sm bg-card"
                 value={settleTo}
                 onChange={(e) => {
@@ -1045,8 +1073,9 @@ export default function GroupDetailPage() {
                 transaction and lock so the two records can't disagree. */}
             {(viewerIsPayer || settleAsReceiver) && (
                 <div className="space-y-2">
-                  <Label>{t('splitGroups.txAction')}</Label>
+                  <Label htmlFor="settlement-transaction">{t('splitGroups.txAction')}</Label>
                   <select
+                    id="settlement-transaction"
                     className="w-full border border-border rounded-md px-3 py-2 text-sm bg-card"
                     value={settleTxMode}
                     onChange={(e) => {
@@ -1063,6 +1092,7 @@ export default function GroupDetailPage() {
                   {settleTxMode === 'create' && (
                     <div className="space-y-1">
                       <select
+                        aria-label={t('splitGroups.selectAccount')}
                         className="w-full border border-border rounded-md px-3 py-2 text-sm bg-card"
                         value={settleAccountId}
                         onChange={(e) => setSettleAccountId(e.target.value)}
@@ -1110,7 +1140,7 @@ export default function GroupDetailPage() {
                                   // date so the two records can't disagree.
                                   // Only what paybacks leave is still free.
                                   setSettlePickedTx(tx)
-                                  setSettleAmount(linkable.toFixed(2))
+                                  setSettleAmount(formatAmountInput(linkable, settleNotation.locale, 2, 2))
                                   setSettleCurrency(tx.currency)
                                   setSettleDate(tx.date)
                                 }}
@@ -1152,13 +1182,20 @@ export default function GroupDetailPage() {
               <div className="space-y-2 col-span-2">
                 <Label>{t('splitGroups.amount')}</Label>
                 <Input
-                  type="number"
-                  step="0.01"
+                  inputMode="decimal"
                   value={settleAmount}
                   onChange={(e) => setSettleAmount(e.target.value)}
+                  aria-label={t('splitGroups.amount')}
+                  aria-invalid={settleUnreadable || undefined}
+                  aria-describedby={settleUnreadable ? 'settle-amount-error' : undefined}
                   // One transfer can pay back for several people.
                   disabled={settleTxMode === 'existing' && !settleAsReceiver}
                 />
+                {settleUnreadable && (
+                  <p id="settle-amount-error" role="alert" className="text-xs text-destructive">
+                    {t('common.invalidAmount', { example: formatAmountInput(1234.56, settleNotation.locale, 2, 2) })}
+                  </p>
+                )}
               </div>
               <div className="space-y-2">
                 <Label>{t('splitGroups.currency')}</Label>
@@ -1201,7 +1238,7 @@ export default function GroupDetailPage() {
                 !settleFrom ||
                 !settleTo ||
                 settleFrom === settleTo ||
-                !settleAmount ||
+                settleRead === null ||
                 (settleTxMode === 'create' && !settleAccountId) ||
                 (settleTxMode === 'existing' && !settlePickedTx) ||
                 settlementMutation.isPending

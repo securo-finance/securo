@@ -1,6 +1,7 @@
 import calendar
 import itertools
 import re
+import statistics
 import uuid
 from datetime import date, timedelta
 from decimal import Decimal
@@ -77,6 +78,18 @@ _FREQUENCY_TO_CADENCE = {
     "yearly": CadenceEnum.ANNUAL,
 }
 
+# Days between charges of each manual frequency, to compare a rule with a
+# pattern billed on another beat by what each costs a month.
+_FREQUENCY_DAYS = {
+    "weekly": Decimal("7"),
+    "biweekly": Decimal("14"),
+    "monthly": Decimal("30.4375"),
+    "quarterly": Decimal("91.3125"),
+    "semiannual": Decimal("182.625"),
+    "yearly": Decimal("365.25"),
+}
+_MONTH_DAYS = Decimal("30.4375")
+
 # How far a detected average may sit from a manual rule's amount and still be
 # taken for the same bill. Utility and card bills drift a little month to
 # month; a different bill on the same cadence rarely lands this close.
@@ -89,6 +102,8 @@ _LIQUID_ACCOUNT_TYPES = ("checking", "savings", "wallet")
 # The discretionary burn is always the spending of this window, however little
 # of it there is: one recent purchase is not a daily habit.
 _BURN_WINDOW_DAYS = 90
+# The history the detector reads, and where linked payments are looked for.
+_DETECTION_LOOKBACK_DAYS = 180
 
 
 def _names_match(detected_key: str, manual_key: str) -> bool:
@@ -120,6 +135,60 @@ def _amount_near_rule(amount: Decimal, rule: dict) -> bool:
     return abs(abs(amount) - abs(expected)) <= abs(expected) * _SAME_BILL_AMOUNT_TOLERANCE
 
 
+def _monthly_cost(amount: Decimal, interval_days) -> Optional[Decimal]:
+    """What a charge of ``amount`` every ``interval_days`` costs a month."""
+    if not interval_days or interval_days <= 0:
+        return None
+    return abs(amount) * _MONTH_DAYS / Decimal(str(interval_days))
+
+
+def _monthly_cost_gap(amount: Decimal, interval_days, rule: dict) -> Optional[Decimal]:
+    """How far what charges of ``amount`` every ``interval_days`` cost a month
+    sits from what the rule does, when within the same tolerance as one amount
+    against another; ``None`` when farther.
+
+    A bill on a beat the manual frequencies cannot express (every three weeks)
+    is entered as a monthly item at its average (#1622): its charges and the
+    rule then differ in amount and cadence, not in what they cost a month."""
+    monthly = _monthly_cost(amount, interval_days)
+    if monthly is None or not rule["monthly_amount"]:
+        return None
+    if not _amount_near_rule(monthly, {"amount": rule["monthly_amount"]}):
+        return None
+    return abs(monthly - rule["monthly_amount"])
+
+
+def _bears_rule_name(name_key: str, merchant: str, rule: dict) -> bool:
+    """Whether a merchant carries the rule's own name."""
+    return bool(rule["merchant_key"] and merchant == rule["merchant_key"]) or _names_match(
+        name_key, rule["name_key"]
+    )
+
+
+def _claim(candidates: list[tuple[bool, Decimal, object, int, frozenset]], claimed: set[int]) -> list:
+    """Pair each manual rule with at most one candidate stream of charges, and
+    each charge with at most one rule: one bill is one stream. A stream that
+    carries the rule's name goes first, then the one closest in monthly cost,
+    then the one with more charges. A tie left after that goes by the charges'
+    ids, so the pairing follows the ledger and never the order rows arrive in.
+    ``candidates`` are (bears the name, monthly cost gap, stream, rule index,
+    the stream's charges); rules in ``claimed`` are already taken, and the
+    ones paired here join them. Returns the (stream, rule index) pairs."""
+    paired = []
+    taken: set = set()
+    ranked = sorted(
+        candidates,
+        key=lambda c: (not c[0], c[1], -len(c[4]), sorted(map(str, c[4])), c[3]),
+    )
+    for _, _, stream, rule_index, members in ranked:
+        if rule_index in claimed or members & taken:
+            continue
+        paired.append((stream, rule_index))
+        taken |= members
+        claimed.add(rule_index)
+    return paired
+
+
 def _matches_manual_rule(item, rule: dict, category_ids: set[uuid.UUID]) -> bool:
     """Whether a detected pattern is a bill a manual rule already schedules.
 
@@ -134,6 +203,12 @@ def _matches_manual_rule(item, rule: dict, category_ids: set[uuid.UUID]) -> bool
     account, the amount and the category must agree. ``category_ids`` are the
     item's categories: its latest charge's, or when that has none (a charge
     split into category lines) those of its sample charges and their lines.
+    A pattern on another cadence or amount is left to
+    ``_monthly_cost_match``.
+
+    A rule that ended still matches here: ending the item is how a person
+    takes a cancelled bill out of the forecast, so its own pattern must not
+    come back on its own.
     """
     if item.direction != rule["direction"] or item.cadence != rule["cadence"]:
         return False
@@ -150,12 +225,55 @@ def _matches_manual_rule(item, rule: dict, category_ids: set[uuid.UUID]) -> bool
         return False
     if _names_match(item.normalized_key.lower(), rule["name_key"]):
         return True
+    return _same_place(item.account_id, category_ids, rule)
+
+
+def _same_place(account_id, category_ids: set[uuid.UUID], rule: dict) -> bool:
     return (
         rule["account_id"] is not None
-        and item.account_id == rule["account_id"]
+        and account_id == rule["account_id"]
         and rule["category_id"] is not None
         and rule["category_id"] in category_ids
     )
+
+
+def _open_to_cost_match(rule: dict) -> bool:
+    """Whether a rule may take a stream of charges by monthly cost alone. An
+    ended rule is no one's bill; a rule whose payments are linked to it has
+    its own charges, so another stream that costs the same is another
+    expense."""
+    return not rule["ended"] and not rule["linked"]
+
+
+def _monthly_cost_match(item, rule: dict, category_ids: set[uuid.UUID]) -> Optional[Decimal]:
+    """How far a detected pattern's monthly cost sits from a manual rule on
+    the same account and category, when it may be that rule's bill on another
+    beat or amount (#1622); ``None`` when it may not. The cost is read at the
+    pattern's usual gap, so a skipped charge does not drag it."""
+    if item.direction != rule["direction"] or not rule["amount"] or not _open_to_cost_match(rule):
+        return None
+    if not _same_place(item.account_id, category_ids, rule):
+        return None
+    return _monthly_cost_gap(
+        item.average_amount, item.median_interval_days or item.average_interval_days, rule
+    )
+
+
+async def _line_categories(
+    session: AsyncSession, workspace_id: uuid.UUID, tx_ids: set[uuid.UUID],
+) -> dict[uuid.UUID, set[uuid.UUID]]:
+    """Categories of each transaction, its category lines' included."""
+    if not tx_ids:
+        return {}
+    rows = await session.execute(
+        with_category_lines(select(Transaction.id, line_category_id()).select_from(Transaction))
+        .where(Transaction.workspace_id == workspace_id, Transaction.id.in_(tx_ids))
+    )
+    categories: dict[uuid.UUID, set[uuid.UUID]] = {}
+    for tx_id, category_id in rows:
+        if category_id is not None:
+            categories.setdefault(tx_id, set()).add(category_id)
+    return categories
 
 
 async def _sample_categories(
@@ -165,17 +283,7 @@ async def _sample_categories(
     sample_ids = {
         tx_id for item in items if item.category_id is None for tx_id in item.sample_transaction_ids
     }
-    if not sample_ids:
-        return {}
-    rows = await session.execute(
-        with_category_lines(select(Transaction.id, line_category_id()).select_from(Transaction))
-        .where(Transaction.workspace_id == workspace_id, Transaction.id.in_(sample_ids))
-    )
-    categories: dict[uuid.UUID, set[uuid.UUID]] = {}
-    for tx_id, category_id in rows:
-        if category_id is not None:
-            categories.setdefault(tx_id, set()).add(category_id)
-    return categories
+    return await _line_categories(session, workspace_id, sample_ids)
 
 
 def _paid_on_day(tx_date: date, day: int) -> bool:
@@ -273,12 +381,66 @@ def _lands_on_days(dates: set[date], first_day: int, second_day: int) -> bool:
 
 
 def _is_manual_bill_payment(name_key: str, amount: Decimal, rule: dict) -> bool:
-    """Whether a single unlinked debit is a payment of a manual outflow rule."""
+    """Whether a single unlinked debit is a payment of a manual outflow rule.
+    An ended rule's payments are still its own: the bill was cancelled, so
+    they are not everyday spending either."""
     return (
         rule["direction"] == FlowDirectionEnum.OUTFLOW
         and _amount_near_rule(amount, rule)
         and _names_match(name_key, rule["name_key"])
     )
+
+
+def _manual_bill_candidates(
+    rows: list[tuple[Transaction, str, str, Decimal]],
+    categories: dict[uuid.UUID, set[uuid.UUID]],
+    manual_rules: list[dict],
+    today: date,
+) -> list[tuple[bool, Decimal, object, int, frozenset]]:
+    """Runs of burn-window debits that may be a manual outflow rule's bill
+    under another payee, too irregular for the detector (every three weeks,
+    #1622), as ``_claim`` candidates whose stream is the run's charge ids.
+
+    Two or more charges of one merchant on the rule's account and in its
+    category (``categories``: each row's, category lines included), whose
+    usual amount and gap cost a month what the rule does. Only the charges
+    near that usual amount are the bill: another purchase from the same
+    merchant stays everyday spending. A run that has stopped, by the
+    detector's own lapse rule, is no rule's bill now."""
+    groups: dict[tuple[uuid.UUID, str], list[tuple[Transaction, str, Decimal]]] = {}
+    for t, merchant, name_key, amount in rows:
+        if merchant and categories.get(t.id):
+            groups.setdefault((t.account_id, merchant), []).append((t, name_key, amount))
+    candidates: list[tuple[bool, Decimal, object, int, frozenset]] = []
+    for (account_id, merchant), group in groups.items():
+        for rule_index, rule in enumerate(manual_rules):
+            if (
+                rule["direction"] != FlowDirectionEnum.OUTFLOW
+                or not _open_to_cost_match(rule)
+                or rule["account_id"] != account_id
+                or rule["category_id"] is None
+            ):
+                continue
+            charges = [c for c in group if rule["category_id"] in categories[c[0].id]]
+            if not charges:
+                continue
+            usual = {"amount": statistics.median(amount for _, _, amount in charges)}
+            charges = [c for c in charges if _amount_near_rule(c[2], usual)]
+            dates = sorted({t.date for t, _, _ in charges})
+            if len(dates) < 2:
+                continue
+            gap = statistics.median(
+                (later - earlier).days for earlier, later in itertools.pairwise(dates)
+            )
+            if (today - dates[-1]).days > gap * recurring_detector_service.LAPSE_INTERVALS:
+                continue
+            cost_gap = _monthly_cost_gap(statistics.median(c[2] for c in charges), gap, rule)
+            if cost_gap is None:
+                continue
+            members = frozenset(t.id for t, _, _ in charges)
+            named = any(_bears_rule_name(name_key, merchant, rule) for _, name_key, _ in charges)
+            candidates.append((named, cost_gap, members, rule_index, members))
+    return candidates
 
 
 async def generate_cashflow_forecast(
@@ -358,7 +520,7 @@ async def generate_cashflow_forecast(
         session,
         workspace_id,
         min_occurrences=2,
-        lookback_days=180,
+        lookback_days=_DETECTION_LOOKBACK_DAYS,
         reference_date=today,
         exclude_recurring_ids=manual_recurring_ids,
     )
@@ -368,6 +530,18 @@ async def generate_cashflow_forecast(
     # frequency, end date, intended day and weekend adjustment all apply.
     # {date: [(name, direction, amount)]}
     manual_events: dict[date, list[tuple[str, FlowDirectionEnum, Decimal]]] = {}
+    # Rules with posted payments linked to them in the history the detector
+    # reads, today included. A pending placeholder the scheduler made for a
+    # synced account is not a payment yet.
+    linked_rule_ids = set((await session.execute(
+        select(Transaction.recurring_transaction_id).distinct().where(
+            Transaction.workspace_id == workspace_id,
+            Transaction.recurring_transaction_id.in_(manual_recurring_ids),
+            Transaction.status == "posted",
+            Transaction.date >= today - timedelta(days=_DETECTION_LOOKBACK_DAYS),
+            Transaction.date <= today,
+        )
+    )).scalars()) if manual_recurring_ids else set()
     # What each manual rule looks like to the detector, to drop detected
     # patterns that are the same bill under another payee name.
     manual_rules: list[dict] = []
@@ -388,8 +562,15 @@ async def generate_cashflow_forecast(
                 "direction": direction,
                 "amount": amount,
                 "cadence": _FREQUENCY_TO_CADENCE.get(r.frequency),
+                "monthly_amount": (
+                    _monthly_cost(amount, _FREQUENCY_DAYS[r.frequency])
+                    if amount and r.frequency in _FREQUENCY_DAYS else None
+                ),
                 "account_id": r.account_id,
                 "category_id": r.category_id,
+                # Set once its occurrences are read below.
+                "ended": False,
+                "linked": r.id in linked_rule_ids,
             }
         )
         if amount is None:
@@ -415,6 +596,12 @@ async def generate_cashflow_forecast(
             intended_day=r.day_of_month or r.start_date.day,
             **occurrence_rules(r),
         )
+        # A rule past its end date that schedules nothing more is not the
+        # bill of anything that goes on. Its last date moved past a weekend
+        # can still fall on or after today, so the dates decide, not the end.
+        manual_rules[-1]["ended"] = (
+            r.end_date is not None and r.end_date < today and not occurrences
+        )
         for occ_date in occurrences:
             manual_events.setdefault(occ_date, []).append(
                 (r.description or "Scheduled Recurring", direction, amount)
@@ -431,36 +618,42 @@ async def generate_cashflow_forecast(
         session, workspace_id, detected_res.items, monthly_income_days,
     )
     sample_categories = await _sample_categories(session, workspace_id, detected_res.items)
-    for item in detected_res.items:
+    # Rules a detected pattern or a run of burn charges already stands for:
+    # each takes one stream of charges (#1622). A lapsed pattern has stopped,
+    # so it stands for no rule.
+    claimed_rules: set[int] = set()
+    duplicates: set[int] = set()
+    cost_candidates: list[tuple[bool, Decimal, object, int, frozenset]] = []
+    for item_index, item in enumerate(detected_res.items):
         if item.direction == FlowDirectionEnum.INFLOW and item.normalized_key in semimonthly_duplicates:
+            duplicates.add(item_index)
+            continue
+        if item.status == SubscriptionStatusEnum.LAPSED:
             continue
         category_ids = {item.category_id} if item.category_id else {
             category_id
             for tx_id in item.sample_transaction_ids
             for category_id in sample_categories.get(tx_id, ())
         }
-        if any(_matches_manual_rule(item, rule, category_ids) for rule in manual_rules):
+        matched = [
+            rule_index for rule_index, rule in enumerate(manual_rules)
+            if _matches_manual_rule(item, rule, category_ids)
+        ]
+        if matched:
+            duplicates.add(item_index)
+            claimed_rules.update(matched)
             continue
-        if item.status == SubscriptionStatusEnum.PENDING:
-            if item.direction != FlowDirectionEnum.OUTFLOW:
-                continue
-            name = f"{item.merchant_name} (pending)"
-        elif item.status == SubscriptionStatusEnum.ACTIVE:
-            name = item.merchant_name
-        else:
-            continue
-        schedule_items.append(
-            (
-                name,
-                item.direction,
-                item.average_amount,
-                item.next_expected_date,
-                item.cadence,
-            )
-        )
+        merchant = recurring_detector_service.merchant_key(item.merchant_name)
+        for rule_index, rule in enumerate(manual_rules):
+            cost_gap = _monthly_cost_match(item, rule, category_ids)
+            if cost_gap is not None:
+                named = _bears_rule_name(item.normalized_key.lower(), merchant, rule)
+                cost_candidates.append(
+                    (named, cost_gap, item_index, rule_index, frozenset({("item", item_index)}))
+                )
 
-    # 4. Calculate historical daily baseline discretionary burn
-    daily_discretionary_burn = Decimal("0.00")
+    # 4. Historical debits for the daily baseline discretionary burn
+    burn_rows: list[tuple[Transaction, str, str, Decimal]] = []
     if include_discretionary_burn:
         hist_start = today - timedelta(days=_BURN_WINDOW_DAYS)
         reportable = recurring_detector_service.pnl_transaction_amounts(workspace_id)
@@ -490,12 +683,12 @@ async def generate_cashflow_forecast(
             for item in detected_res.items
             if item.direction == FlowDirectionEnum.OUTFLOW
         }
-        burn_total = Decimal("0.00")
         for t, pnl_amount in hist_txs:
             if t.recurring_transaction_id in manual_recurring_ids:
                 continue
             raw_name = t.payee or t.description
-            if recurring_detector_service.merchant_key(raw_name) in detected_outflow_keys:
+            merchant = recurring_detector_service.merchant_key(raw_name)
+            if merchant in detected_outflow_keys:
                 continue
             # Manual rules match on whole words, so keep the spaced form here.
             name_key = recurring_detector_service.normalize_merchant_name(raw_name).lower()
@@ -507,8 +700,49 @@ async def generate_cashflow_forecast(
                 continue
             if any(_is_manual_bill_payment(name_key, amount, rule) for rule in manual_rules):
                 continue
-            burn_total += amount
+            burn_rows.append((t, merchant, name_key, amount))
+        burn_categories = {t.id: {t.category_id} for t, *_ in burn_rows if t.category_id}
+        burn_categories.update(await _line_categories(
+            session, workspace_id, {t.id for t, *_ in burn_rows if t.category_id is None},
+        ))
+        cost_candidates += _manual_bill_candidates(burn_rows, burn_categories, manual_rules, today)
 
+    # Detected patterns and burn runs compete for the same rules, the one
+    # carrying the rule's name first.
+    manual_bill_rows: set[uuid.UUID] = set()
+    for stream, _ in _claim(cost_candidates, claimed_rules):
+        if isinstance(stream, int):
+            duplicates.add(stream)
+        else:
+            manual_bill_rows |= stream
+
+    for item_index, item in enumerate(detected_res.items):
+        if item_index in duplicates:
+            continue
+        if item.status == SubscriptionStatusEnum.PENDING:
+            if item.direction != FlowDirectionEnum.OUTFLOW:
+                continue
+            name = f"{item.merchant_name} (pending)"
+        elif item.status == SubscriptionStatusEnum.ACTIVE:
+            name = item.merchant_name
+        else:
+            continue
+        schedule_items.append(
+            (
+                name,
+                item.direction,
+                item.average_amount,
+                item.next_expected_date,
+                item.cadence,
+            )
+        )
+
+    daily_discretionary_burn = Decimal("0.00")
+    if include_discretionary_burn:
+        burn_total = sum(
+            (amount for t, *_, amount in burn_rows if t.id not in manual_bill_rows),
+            Decimal("0.00"),
+        )
         daily_discretionary_burn = (burn_total / Decimal(_BURN_WINDOW_DAYS)).quantize(Decimal("0.01"))
 
     # 5. Day-by-day simulation loop

@@ -18,6 +18,7 @@ interface Props {
 
 export function ConversationRow({ conv, agentId, active, onPick, onDeleted }: Props) {
   const { t } = useTranslation()
+  const title = conv.title || t('agents.detail.untitled')
   const qc = useQueryClient()
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(conv.title || '')
@@ -116,15 +117,16 @@ export function ConversationRow({ conv, agentId, active, onPick, onDeleted }: Pr
       <button
         type="button"
         onClick={onPick}
+        aria-label={title}
         className="flex-1 min-w-0 flex items-center gap-2 text-start"
       >
         <MessageSquare className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-        <span className="flex-1 min-w-0 truncate">{conv.title || t('agents.detail.untitled')}</span>
+        <span className="flex-1 min-w-0 truncate">{title}</span>
         <span className="text-[11px] text-muted-foreground shrink-0 tabular-nums group-hover:opacity-0 transition-opacity">
           {formatRelative(conv.updated_at)}
         </span>
       </button>
-      <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+      <div className="flex items-center gap-0.5 transition-opacity pointer-fine:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100">
         <button
           type="button"
           onClick={(e) => {

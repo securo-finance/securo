@@ -635,9 +635,11 @@ async def get_budget_vs_actual(
         projected_prev = projected_prev_spending_map.get(cat_id, Decimal("0"))
         budget_entry = budget_map.get(cat_id)
         budget_amount = None
+        budget_cleared = False
         is_recurring = False
         if budget_entry:
             amount, is_recurring, currency = budget_entry
+            budget_cleared = amount == 0
             # Spending is in the viewer's currency, so the limit is too.
             budget_amount = await amount_in_currency(
                 session, amount, currency, primary_currency, month_start
@@ -659,6 +661,7 @@ async def get_budget_vs_actual(
             group_id=group.id if group else None,
             group_name=group.name if group else None,
             budget_amount=budget_amount,
+            budget_cleared=budget_cleared,
             actual_amount=actual,
             projected_amount=projected,
             prev_month_amount=prev_actual,
