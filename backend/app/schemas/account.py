@@ -47,21 +47,23 @@ class AccountBase(BaseModel):
 class AccountCreate(BaseModel):
     name: str
     type: str
-    balance: Decimal = Decimal("0.00")
+    balance: Decimal = Field(default=Decimal("0.00"), max_digits=15, decimal_places=2)
     balance_date: Optional[date] = None
     # `validate_default` so an instance that does not support USD refuses the
     # omitted field too instead of storing it unvalidated.
     currency: str = Field(default="USD", validate_default=True)
     secured_asset_id: Optional[uuid.UUID] = None
-    credit_limit: Optional[Decimal] = None
+    credit_limit: Optional[Decimal] = Field(default=None, max_digits=15, decimal_places=2)
     statement_close_day: Optional[int] = None
     payment_due_day: Optional[int] = None
-    minimum_payment: Optional[Decimal] = None
+    minimum_payment: Optional[Decimal] = Field(default=None, max_digits=15, decimal_places=2)
     card_brand: Optional[str] = None
     card_level: Optional[str] = None
     # Loan accounts only: contract terms, all optional (see loan_schedule.py).
     loan_kind: Optional[LoanKind] = None
-    loan_original_amount: Optional[Decimal] = Field(default=None, gt=0)
+    loan_original_amount: Optional[Decimal] = Field(
+        default=None, gt=0, max_digits=15, decimal_places=2
+    )
     loan_interest_rate: Optional[Decimal] = Field(default=None, ge=0, le=100)
     loan_rate_period: Optional[LoanRatePeriod] = None
     loan_term_months: Optional[int] = Field(default=None, ge=1, le=600)
@@ -96,17 +98,19 @@ class AccountUpdate(BaseModel):
     display_name: Optional[str] = None
     type: Optional[str] = None
     secured_asset_id: Optional[uuid.UUID] = None
-    balance: Optional[Decimal] = None
+    balance: Optional[Decimal] = Field(default=None, max_digits=15, decimal_places=2)
     balance_date: Optional[date] = None
-    credit_limit: Optional[Decimal] = None
+    credit_limit: Optional[Decimal] = Field(default=None, max_digits=15, decimal_places=2)
     statement_close_day: Optional[int] = None
     payment_due_day: Optional[int] = None
-    minimum_payment: Optional[Decimal] = None
+    minimum_payment: Optional[Decimal] = Field(default=None, max_digits=15, decimal_places=2)
     card_brand: Optional[str] = None
     card_level: Optional[str] = None
     # Loan accounts only: contract terms, all optional (see loan_schedule.py).
     loan_kind: Optional[LoanKind] = None
-    loan_original_amount: Optional[Decimal] = Field(default=None, gt=0)
+    loan_original_amount: Optional[Decimal] = Field(
+        default=None, gt=0, max_digits=15, decimal_places=2
+    )
     loan_interest_rate: Optional[Decimal] = Field(default=None, ge=0, le=100)
     loan_rate_period: Optional[LoanRatePeriod] = None
     loan_term_months: Optional[int] = Field(default=None, ge=1, le=600)
@@ -320,9 +324,9 @@ class LoanPastPaymentsMatchedPayment(BaseModel):
 
 
 class LoanPastPaymentsPreviewRequest(BaseModel):
-    balance: Decimal = Field(gt=0)
+    balance: Decimal = Field(gt=0, max_digits=15, decimal_places=2)
     balance_date: date
-    loan_original_amount: Decimal = Field(gt=0)
+    loan_original_amount: Decimal = Field(gt=0, max_digits=15, decimal_places=2)
     loan_interest_rate: Decimal = Field(ge=0, le=100)
     loan_rate_period: LoanRatePeriod
     loan_term_months: int = Field(ge=1, le=600)
@@ -384,7 +388,7 @@ class LoanScheduleRead(BaseModel):
 class LoanBalanceUpdate(BaseModel):
     """What the lender says is owed on a date, to bring the ledger in line."""
 
-    balance: Decimal = Field(ge=0)
+    balance: Decimal = Field(ge=0, max_digits=15, decimal_places=2)
     date: date
     description: str = Field(min_length=1, max_length=500)
     # Category of the adjustment when the debt grew (interest, indexation).

@@ -335,6 +335,8 @@ async def create_account(
         account = await account_service.create_account(
             session, ctx.workspace.id, ctx.user_id, data, language=language
         )
+    except MoneyOutOfRange as e:
+        raise HTTPException(status_code=422, detail=str(e))
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
     return account_service.serialize_account(account, None, None)
@@ -349,6 +351,8 @@ async def update_account(
 ):
     try:
         account = await account_service.update_account(session, account_id, ctx.workspace.id, data)
+    except MoneyOutOfRange as e:
+        raise HTTPException(status_code=422, detail=str(e))
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
     if not account:

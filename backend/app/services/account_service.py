@@ -22,7 +22,7 @@ from sqlalchemy.orm import contains_eager
 
 from app.core import row_security
 from app.core.app_clock import app_today
-from app.core.money import MoneyOutOfRange, bounded_money
+from app.core.money import MAX_MONEY_AMOUNT, MoneyOutOfRange, bounded_conversion, bounded_money
 from app.models.account import Account, account_shown_name
 from app.models.account_card import AccountCard
 from app.models.account_connection_link import AccountConnectionLink
@@ -1094,10 +1094,13 @@ _MATCH_MAX_OVERPAYMENT_RATIO = Decimal("0.20")
 
 
 def _match_upper_amount(scheduled_payment: Decimal) -> Decimal:
-    return max(
-        scheduled_payment + _MATCH_AMOUNT_TOLERANCE,
-        (scheduled_payment * (Decimal("1") + _MATCH_MAX_OVERPAYMENT_RATIO)).quantize(
-            Decimal("0.01")
+    return min(
+        MAX_MONEY_AMOUNT,
+        max(
+            scheduled_payment + _MATCH_AMOUNT_TOLERANCE,
+            (scheduled_payment * (Decimal("1") + _MATCH_MAX_OVERPAYMENT_RATIO)).quantize(
+                Decimal("0.01")
+            ),
         ),
     )
 
@@ -1529,6 +1532,7 @@ async def _generate_past_loan_payments(
             (row.payment for row in projected if row.payment > 0), Decimal("0.00")
         )
         if generated_total > Decimal("0.00"):
+            bounded_conversion(generated_total, "balance")
             payer_name = (
                 (paying_account_name or "").strip()[:255]
                 or loan_payment_text.default_payments_account_name(account.shown_name, language)

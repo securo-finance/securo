@@ -2818,3 +2818,124 @@ async def test_clearly_unrelated_larger_payment_is_not_matched(
     assert len(generated) == 1
     assert generated[0]["amount"] == "1434.71"
     assert unrelated_tx["id"] in {tx["id"] for tx in checking_txs}
+
+
+@pytest.mark.asyncio
+async def test_balance_past_money_column_returns_validation_error(
+    client: AsyncClient, auth_headers, monkeypatch: pytest.MonkeyPatch
+):
+    _freeze_today(monkeypatch, date(2026, 3, 25))
+    balance_date = date(2025, 12, 15)
+    first_payment = date(2026, 1, 10)
+
+    # 1e14 exceeds Numeric(15, 2) (max 9,999,999,999,999.99) and must be
+    # rejected with 422 rather than reaching the database or schedule math.
+    create_resp = await client.post(
+        "/api/accounts",
+        headers=auth_headers,
+        json={
+            "name": "Huge Loan",
+            "type": "loan",
+            "balance": 1e14,
+            "balance_date": balance_date.isoformat(),
+            "currency": "USD",
+            "loan_original_amount": 10000,
+            "loan_interest_rate": 6,
+            "loan_rate_period": "yearly_nominal",
+            "loan_term_months": 12,
+            "loan_amortization": "price",
+            "loan_first_payment_date": first_payment.isoformat(),
+            "generate_past_payments": True,
+        },
+    )
+    assert create_resp.status_code == 422, create_resp.text
+
+    preview_resp = await client.post(
+        "/api/accounts/loan-past-payments-preview",
+        headers=auth_headers,
+        json={
+            "balance": 1e14,
+            "balance_date": balance_date.isoformat(),
+            "loan_original_amount": 10000,
+            "loan_interest_rate": 6,
+            "loan_rate_period": "yearly_nominal",
+            "loan_term_months": 12,
+            "loan_first_payment_date": first_payment.isoformat(),
+            "loan_amortization": "price",
+        },
+    )
+    assert preview_resp.status_code == 422, preview_resp.text
+
+    orig_too_big = await client.post(
+        "/api/accounts/loan-past-payments-preview",
+        headers=auth_headers,
+        json={
+            "balance": 10000,
+            "balance_date": balance_date.isoformat(),
+            "loan_original_amount": 1e14,
+            "loan_interest_rate": 6,
+            "loan_rate_period": "yearly_nominal",
+            "loan_term_months": 12,
+            "loan_first_payment_date": first_payment.isoformat(),
+            "loan_amortization": "price",
+        },
+    )
+    assert orig_too_big.status_code == 422, orig_too_big.text
+
+    loan = await _loan(
+        client,
+        auth_headers,
+        name="Normal Loan",
+        balance=10000,
+        balance_date=balance_date.isoformat(),
+        currency="USD",
+    )
+    patch_resp = await client.patch(
+        f"/api/accounts/{loan['id']}",
+        headers=auth_headers,
+        json={"balance": 1e14},
+    )
+    assert patch_resp.status_code == 422, patch_resp.text
+
+    loan_balance_resp = await client.post(
+        f"/api/accounts/{loan['id']}/loan-balance",
+        headers=auth_headers,
+        json={
+            "balance": 1e14,
+            "date": "2026-03-25",
+            "description": "Statement",
+        },
+    )
+    assert loan_balance_resp.status_code == 422, loan_balance_resp.text
+
+    # Maximum valid Numeric(15, 2) balance still works cleanly in preview
+    # without overflowing the overpayment match ceiling.
+    checking = (
+        await client.post(
+            "/api/accounts",
+            headers=auth_headers,
+            json={
+                "name": "Max Preview Checking",
+                "type": "checking",
+                "balance": 1000,
+                "balance_date": balance_date.isoformat(),
+                "currency": "USD",
+            },
+        )
+    ).json()
+    max_preview = await client.post(
+        "/api/accounts/loan-past-payments-preview",
+        headers=auth_headers,
+        json={
+            "balance": "9999999999999.99",
+            "balance_date": balance_date.isoformat(),
+            "loan_original_amount": "9999999999999.99",
+            "loan_interest_rate": "0",
+            "loan_rate_period": "monthly",
+            "loan_term_months": 1,
+            "loan_first_payment_date": first_payment.isoformat(),
+            "loan_amortization": "sac",
+            "past_payments_account_id": checking["id"],
+        },
+    )
+    assert max_preview.status_code == 200, max_preview.text
