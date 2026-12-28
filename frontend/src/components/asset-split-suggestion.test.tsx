@@ -154,12 +154,16 @@ describe('SplitSuggestionNotice', () => {
     expect(api.assets.acceptSplitSuggestion).not.toHaveBeenCalled()
   })
 
-  it('dismisses the suggestion', async () => {
+  it('dismisses the suggestion and takes the notice away', async () => {
+    api.assets.dismissSplitSuggestion.mockImplementation(async () => {
+      api.assets.splitSuggestions.mockResolvedValue([])
+    })
     const { user } = renderNotice()
 
     await user.click(await screen.findByRole('button', { name: t('assets.splitSuggestion.dismiss') }))
 
-    await waitFor(() => expect(api.assets.dismissSplitSuggestion).toHaveBeenCalledExactlyOnceWith('sug-1'))
+    await waitFor(() => expect(screen.queryByTestId('split-suggestion')).not.toBeInTheDocument())
+    expect(api.assets.dismissSplitSuggestion).toHaveBeenCalledExactlyOnceWith('sug-1')
     expect(api.assets.acceptSplitSuggestion).not.toHaveBeenCalled()
   })
 
