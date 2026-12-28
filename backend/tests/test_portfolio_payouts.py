@@ -658,3 +658,60 @@ async def test_the_drop_the_next_balance_shows_comes_before_a_nearer_one(book):
     await book.pay(bond, "60", on=10, income_type="interest")
     assert (await book.performance(end=12)).portfolio_return == pytest.approx(0.0, abs=1e-6)
     assert (await book.performance()).portfolio_return == pytest.approx(10 / 990 * 100)
+
+
+# (day, amount, unit price, gross) of a bond that fell 1000 -> 950 before its
+# unit price was kept. Only the gross value falls later, or the unit price does.
+TAX_FALLS = [(0, "1000", None, None), (5, "950", None, None),
+             (10, "1077.50", "107.75", "1100"), (20, "1079.20", "107.92", "1099")]
+PRICE_FALLS = [(0, "1000", None, None), (5, "950", None, None),
+               (10, "1077.50", "107.75", "1100"), (20, "1066.70", "106.67", "1089")]
+
+
+async def bond_with_unit_prices(book, snapshots) -> Asset:
+    bond = await book.bond({})
+    await book.add(*(
+        AssetValue(asset_id=bond.id, workspace_id=book.workspace.id, amount=Decimal(amount),
+                   price=price and Decimal(price), gross_amount=gross and Decimal(gross),
+                   date=day(offset), source="sync")
+        for offset, amount, price, gross in snapshots
+    ))
+    return bond
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("snapshots, invested, returned", [
+    # Money left: 1099 / 950.
+    (TAX_FALLS, 950.0, 15.684211),
+    # The price moved: 1089 / 1000.
+    (PRICE_FALLS, 1000.0, 8.9),
+])
+async def test_performance_and_invested_read_the_same_old_fall_alike(book, snapshots, invested, returned):
+    await bond_with_unit_prices(book, snapshots)
+
+    points = await get_invested_capital(book.session, book.workspace.id, book.user.id, end_date=END)
+    result = await book.performance()
+
+    assert points[-1]["amount"] == invested
+    assert result.portfolio_return == pytest.approx(returned, abs=1e-3)
+
+
+@pytest.mark.asyncio
+async def test_an_old_fall_reads_the_same_in_a_period_that_ends_before_the_unit_price_falls(book):
+    await bond_with_unit_prices(book, PRICE_FALLS)
+    result = await book.performance(end=7)
+    assert result.portfolio_return == pytest.approx(-5.0)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("snapshots, returned", [
+    # The 50 paid is the 50 that left the balance, so it adds nothing.
+    (TAX_FALLS, 0.0),
+    # The price fell by 50 and the payout made up for it.
+    (PRICE_FALLS, 0.0),
+])
+async def test_a_payout_meets_an_old_fall_read_as_the_flows_read_it(book, snapshots, returned):
+    bond = await bond_with_unit_prices(book, snapshots)
+    await book.pay(bond, "50", on=5)
+    result = await book.performance(end=7)
+    assert result.portfolio_return == pytest.approx(returned)

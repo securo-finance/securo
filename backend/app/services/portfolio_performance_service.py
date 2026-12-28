@@ -93,6 +93,9 @@ _SPLIT_PRICE_RATIO = 0.6
 # Prices are stored to 6 decimals: a unit price this close to the previous
 # one has not moved.
 _PRICE_NOISE = 1e-4
+# How far below its highest a unit price must fall to say the holding is
+# marked to market: a CDB's can dip by a few hundredths of a percent.
+_MARKET_FALL = 0.005
 # Amounts are money: anything this small left after a sale is float residue.
 _HELD_DUST = 1e-6
 # A portfolio worth less than half a cent holds nothing.
@@ -172,6 +175,8 @@ def snapshot_position_flows(
 
 def snapshot_balance_flows(
     points: list[tuple[date, float, Optional[float]]],
+    *,
+    marked_to_market: bool,
 ) -> list[tuple[date, float]]:
     """Cash flows of a synced fixed-income holding with no trade history.
 
@@ -182,10 +187,10 @@ def snapshot_balance_flows(
     redemption followed by a gain.
 
     Without a share count on both sides the balance has to decide, and what
-    it says depends on the holding. One whose unit price only grows (a CDB,
-    a fund reported as one unit) falls only when money leaves, so a decrease
-    is taken as a redemption and moving money to another holding does not
-    read as a loss. One whose unit price was seen falling on other snapshots
+    it says depends on the holding (``_marked_to_market``). One whose unit
+    price only grows (a CDB, a fund reported as one unit) falls only when
+    money leaves, so a decrease is taken as a redemption and moving money to
+    another holding does not read as a loss. One whose unit price was seen falling on other snapshots
     is marked to market (a Treasury bond). Its snapshots without a count are
     the ones stored before the unit price was kept, or on a day the provider
     left it out; taking each fall there as a redemption and each recovery as
@@ -193,7 +198,6 @@ def snapshot_balance_flows(
     is a price move, unless it is larger than a price could move between two
     snapshots, which is still a redemption.
     """
-    marked_to_market = _unit_price_falls(points)
     flows: list[tuple[date, float]] = []
     for previous, current in zip(points, points[1:]):
         (_, prev_value, prev_qty), (point_date, value, qty) = previous, current
@@ -206,17 +210,58 @@ def snapshot_balance_flows(
     return flows
 
 
-def _unit_price_falls(points: list[tuple[date, float, Optional[float]]]) -> bool:
-    """Whether a holding's unit price fell between two of its snapshots.
+def _unit_price_falls(prices: list[float]) -> bool:
+    """Whether a unit price, ascending by date, fell as a market price does.
 
-    Only snapshots with a share count have a unit price. A fall the size of
-    a split is the share count changing, not the price.
+    The fall is measured from the highest price so far, so a slow decline
+    counts and a dip of a few hundredths of a percent does not. A move the
+    size of a split is the share count changing, not the price: the highest
+    price starts over from there.
     """
-    prices = [value / qty for _, value, qty in points if qty and value > 0]
-    return any(
-        _SPLIT_PRICE_RATIO <= current / previous < 1 - _PRICE_NOISE
-        for previous, current in zip(prices, prices[1:])
-    )
+    if not prices:
+        return False
+    highest = previous = prices[0]
+    for price in prices[1:]:
+        if not _SPLIT_PRICE_RATIO <= price / previous <= 1 / _SPLIT_PRICE_RATIO:
+            highest = price
+        elif price <= highest * (1 - _MARKET_FALL):
+            return True
+        highest = max(highest, price)
+        previous = price
+    return False
+
+
+async def _marked_to_market(session: AsyncSession, assets: list[Asset]) -> set[uuid.UUID]:
+    """The holdings whose own snapshots show their unit price falling.
+
+    Read from the stored unit prices over the whole history, never from the
+    values a caller works with: gross or net, and up to whatever day, every
+    reader of ``snapshot_balance_flows`` gets the same answer.
+    """
+    if not assets:
+        return set()
+    rows = (
+        await session.execute(
+            select(AssetValue.asset_id, AssetValue.date, AssetValue.amount, AssetValue.price)
+            .where(
+                AssetValue.asset_id.in_([asset.id for asset in assets]),
+                asset_service.reported_values(),
+            )
+            .order_by(AssetValue.asset_id, AssetValue.date, AssetValue.id)
+        )
+    ).all()
+    prices: dict[uuid.UUID, dict[date, float]] = {asset.id: {} for asset in assets}
+    for asset_id, point_date, amount, price in rows:
+        if price is not None and price > 0 and amount > 0:
+            prices[asset_id][point_date] = float(price)
+        else:
+            # Last write wins, as in ``_snapshot_quantities``.
+            prices[asset_id].pop(point_date, None)
+    return {
+        asset_id
+        for asset_id, by_date in prices.items()
+        if _unit_price_falls([by_date[day] for day in sorted(by_date)])
+    }
 
 
 def snapshot_reserve_flows(points: list[tuple[date, float]]) -> list[tuple[date, float]]:
@@ -1660,6 +1705,7 @@ async def _cash_flows(
         use_gross=use_gross_values,
     )
     fixed_income_quantities = await _snapshot_quantities(session, synced_fixed_income, end_date)
+    marked_to_market = await _marked_to_market(session, synced_fixed_income)
     for asset in synced_fixed_income:
         # Last-write-wins for providers that update a same-day snapshot.
         values_by_date = {point_date: value for point_date, value in native_values[str(asset.id)]}
@@ -1668,7 +1714,9 @@ async def _cash_flows(
             (point_date, value, quantities.get(point_date))
             for point_date, value in sorted(values_by_date.items())
         ]
-        for point_date, native_flow in snapshot_balance_flows(points):
+        for point_date, native_flow in snapshot_balance_flows(
+            points, marked_to_market=asset.id in marked_to_market
+        ):
             await add_flow(asset, point_date, Decimal(str(native_flow)))
 
     # Connected market holdings (stocks, ETFs) without a reconciled trade
@@ -1902,6 +1950,7 @@ async def _balance_drops(
         session, assets, up_to_date=today, use_gross=True
     )
     quantities = await _snapshot_quantities(session, assets, today)
+    marked_to_market = await _marked_to_market(session, assets)
     drops: dict[uuid.UUID, list[BalanceDrop]] = {}
     last_balance: dict[uuid.UUID, date] = {}
     for asset in assets:
@@ -1910,7 +1959,9 @@ async def _balance_drops(
             (point_date, value, counted.get(point_date))
             for point_date, value in sorted(dict(values[str(asset.id)]).items())
         ]
-        taken_out = dict(snapshot_balance_flows(points))
+        taken_out = dict(
+            snapshot_balance_flows(points, marked_to_market=asset.id in marked_to_market)
+        )
         drops[asset.id] = [
             BalanceDrop(previous[0], current[0], -taken_out[current[0]])
             for previous, current in zip(points, points[1:])
