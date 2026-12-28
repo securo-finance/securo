@@ -433,7 +433,8 @@ async def get_bill_settlements(
 async def get_listed_credits(session: AsyncSession, accounts: Iterable[Account]) -> set[uuid.UUID]:
     """The paired credits on ``accounts`` that settle no bill by themselves,
     ignored or not made yet, but that the bank lists on one: the listed payment
-    has settled it. One that a confirmed credit already is stands for no other."""
+    has settled it. The listed payments go first to the credits `settle_bills`
+    counts, matched as it does: one of those stands for no other."""
     by_id = {account.id: account for account in accounts}
     bills: dict[uuid.UUID, list[CreditCardBill]] = defaultdict(list)
     for bill in await session.scalars(select(CreditCardBill).where(CreditCardBill.account_id.in_(by_id))):
@@ -446,19 +447,20 @@ async def get_listed_credits(session: AsyncSession, accounts: Iterable[Account])
         if not listed:
             continue
         since = min(p.date for rows in listed.values() for p in rows) - timedelta(days=_SAME_PAYMENT_DAYS)
-        confirmed: dict[str, list[Payment]] = defaultdict(list)
+        # By identity: two equal payments are two.
+        ids: dict[int, uuid.UUID] = {}
+        settling: dict[str, list[Payment]] = defaultdict(list)
         counted: set[uuid.UUID] = set()
         for credit in (await _payment_credits(session, {account_id: account}, since, date.max))[account_id]:
-            if credit.pending or not _made_by(credit, today):
+            if not _made_by(credit, today):
                 continue
             counted.add(credit.transaction_id)
             own = credit.currency in currencies
-            confirmed[credit.currency if own else account.currency.upper()].append(
-                Payment(credit.amount if own else credit.account_amount, credit.date)
-            )
-        # By identity: two equal payments are two.
+            payment = Payment(credit.amount if own else credit.account_amount, credit.date)
+            settling[credit.currency if own else account.currency.upper()].append(payment)
+            if credit.pending:
+                ids[id(payment)] = credit.transaction_id
         waiting: dict[str, list[Payment]] = defaultdict(list)
-        ids: dict[int, uuid.UUID] = {}
         for tx in await session.scalars(
             select(Transaction).where(
                 Transaction.account_id == account_id,
@@ -475,10 +477,10 @@ async def get_listed_credits(session: AsyncSession, accounts: Iterable[Account])
             waiting[tx.currency.upper() if own else account.currency.upper()].append(payment)
             ids[id(payment)] = tx.id
         for code, payments in listed.items():
-            _, taken = _merge_with_twins(payments, confirmed[code])
+            _, taken = _merge_with_twins(payments, settling[code])
             used = {id(payment) for payment, _ in taken}
             _, twins = _merge_with_twins([p for p in payments if id(p) not in used], waiting[code])
-            found |= {ids[id(credit)] for _, credit in twins}
+            found |= {ids[id(credit)] for _, credit in (*taken, *twins) if id(credit) in ids}
     return found
 
 

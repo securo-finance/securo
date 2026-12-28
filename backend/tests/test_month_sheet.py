@@ -2246,6 +2246,24 @@ async def test_a_listed_payment_stands_for_one_payment_only(add, checking, tx, s
     assert await _forecasts(sheet, monkeypatch, NOVEMBER, DECEMBER, JANUARY) == [Decimal("360.00")] * 3
 
 
+async def test_a_listed_payment_is_the_one_of_its_day_even_if_pending(add, tx, sheet, monkeypatch):
+    """The bank lists the 24th's, still pending on the card. The 20th's is the one
+    ahead of January's bill, once."""
+    bank = await add(Account, name="Bank", type="checking", balance=Decimal("360.00"), currency="BRL",
+                     connection_id=await _connection(add))
+    card = await _cycle_card(add, synced=True)
+    await _late_bill(add, card, "2026-11-24")
+    await tx(card, date(2026, 11, 14), "140.00", effective_date=date(2027, 1, 3))
+    for on, status in ((date(2026, 11, 20), "posted"), (date(2026, 11, 24), "pending")):
+        pair = {"transfer_pair_id": uuid.uuid4(), "status": status, "source": "sync"}
+        await tx(bank, on, "70.00", **pair)
+        await tx(card, on, "70.00", "credit", card_credit_kind="payment", **pair)
+
+    assert await _forecasts(sheet, monkeypatch, NOVEMBER, DECEMBER, JANUARY) == [
+        Decimal("360.00"), Decimal("360.00"), Decimal("290.00"),
+    ]
+
+
 @pytest.mark.parametrize("dollars_due", [None, date(2027, 1, 3), date(2027, 2, 3)])
 @pytest.mark.parametrize("pending", [False, True])
 async def test_dollars_paid_ahead_do_not_pay_a_bill_in_reais(
