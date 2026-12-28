@@ -3667,3 +3667,185 @@ async def test_coverage_halt_preserves_positive_and_negative_in_force_readjustme
     ]
     neg_after = (await client.get(f"/api/accounts/{neg_loan['id']}", headers=auth_headers)).json()
     assert neg_after["current_balance"] == pytest.approx(-90000.00)
+
+
+@pytest.mark.asyncio
+async def test_regenerating_after_rate_change_keeps_previously_linked_manual_payments_paid(
+    client: AsyncClient, auth_headers, monkeypatch: pytest.MonkeyPatch
+):
+    _freeze_today(monkeypatch, date(2026, 3, 25))
+    balance_date = date(2025, 2, 15)
+    first_payment = date(2025, 3, 10)
+
+    checking = (
+        await client.post(
+            "/api/accounts",
+            headers=auth_headers,
+            json={
+                "name": "Mixed Payments Checking",
+                "type": "checking",
+                "balance": 50000,
+                "balance_date": balance_date.isoformat(),
+                "currency": "USD",
+            },
+        )
+    ).json()
+
+    # 100,000 over 240m at 8% yearly_effective Price => 819.15/mo.
+    # Enter the first 6 installments by hand before creating the loan.
+    manual_dates = [
+        "2025-03-10",
+        "2025-04-10",
+        "2025-05-10",
+        "2025-06-10",
+        "2025-07-10",
+        "2025-08-10",
+    ]
+    manual_ids: list[str] = []
+    for pay_date in manual_dates:
+        tx = (
+            await client.post(
+                "/api/transactions",
+                headers=auth_headers,
+                json={
+                    "account_id": checking["id"],
+                    "description": f"Manual mortgage {pay_date}",
+                    "amount": "819.15",
+                    "currency": "USD",
+                    "date": pay_date,
+                    "type": "debit",
+                },
+            )
+        ).json()
+        manual_ids.append(tx["id"])
+
+    # 13 installments fall in (2025-02-15, 2026-03-25]: 6 linked + 7 generated.
+    loan = await _loan(
+        client,
+        auth_headers,
+        name="Rate Change Loan",
+        balance=100000,
+        balance_date=balance_date.isoformat(),
+        currency="USD",
+        loan_original_amount=100000,
+        loan_interest_rate=8,
+        loan_rate_period="yearly_effective",
+        loan_term_months=240,
+        loan_amortization="price",
+        loan_first_payment_date=first_payment.isoformat(),
+        generate_past_payments=True,
+        past_payments_account_id=checking["id"],
+    )
+
+    txs_initial = (
+        await client.get(
+            "/api/transactions",
+            headers=auth_headers,
+            params={"account_id": checking["id"], "limit": 50},
+        )
+    ).json()["items"]
+    assert len(txs_initial) == 13
+    gen_initial = [tx for tx in txs_initial if tx["source"] == "loan_generated"]
+    assert len(gen_initial) == 7
+    assert all(tx["amount"] == "819.15" for tx in gen_initial)
+
+    # Change rate to 8.5% (848.04/mo) and regenerate: the 6 hand-entered months
+    # stay paid without duplicate debits; only the other 7 months are generated.
+    regen_up = await client.patch(
+        f"/api/accounts/{loan['id']}",
+        headers=auth_headers,
+        json={"loan_interest_rate": 8.5, "regenerate_past_payments": True},
+    )
+    assert regen_up.status_code == 200, regen_up.text
+
+    txs_after_up = (
+        await client.get(
+            "/api/transactions",
+            headers=auth_headers,
+            params={"account_id": checking["id"], "limit": 50},
+        )
+    ).json()["items"]
+    assert len(txs_after_up) == 13
+    assert len({tx["date"] for tx in txs_after_up}) == 13
+
+    manual_after_up = [tx for tx in txs_after_up if tx["id"] in manual_ids]
+    gen_after_up = [tx for tx in txs_after_up if tx["source"] == "loan_generated"]
+    assert len(manual_after_up) == 6
+    assert all(tx["amount"] == "819.15" for tx in manual_after_up)
+    assert len(gen_after_up) == 7
+    assert all(tx["amount"] == "848.04" for tx in gen_after_up)
+    assert sorted(tx["date"] for tx in gen_after_up) == [
+        "2025-09-10",
+        "2025-10-10",
+        "2025-11-10",
+        "2025-12-10",
+        "2026-01-10",
+        "2026-02-10",
+        "2026-03-10",
+    ]
+
+    # Each preserved manual payment is re-linked with a valid breakdown summing to 819.15.
+    for mid in manual_ids:
+        alloc_resp = await client.get(
+            f"/api/mortgage-payments/{mid}", headers=auth_headers
+        )
+        assert alloc_resp.status_code == 200, alloc_resp.text
+        alloc_data = alloc_resp.json()
+        assert len(alloc_data["allocations"]) == 1
+        assert alloc_data["allocations"][0]["loan_account_id"] == loan["id"]
+        assert alloc_data["principal_total"] + alloc_data["interest_total"] == pytest.approx(
+            819.15
+        )
+        assert alloc_data["principal_total"] > 0
+
+    checking_after_up = (
+        await client.get(f"/api/accounts/{checking['id']}", headers=auth_headers)
+    ).json()
+    assert checking_after_up["current_balance"] == pytest.approx(
+        50000.00 - 6 * 819.15 - 7 * 848.04
+    )
+
+    # Regenerating again with a much lower rate (4%, ~602.07/mo, >20% below 819.15)
+    # still preserves the 6 linked manual payments and replaces only the 7 generated ones.
+    regen_down = await client.patch(
+        f"/api/accounts/{loan['id']}",
+        headers=auth_headers,
+        json={"loan_interest_rate": 4.0, "regenerate_past_payments": True},
+    )
+    assert regen_down.status_code == 200, regen_down.text
+
+    txs_after_down = (
+        await client.get(
+            "/api/transactions",
+            headers=auth_headers,
+            params={"account_id": checking["id"], "limit": 50},
+        )
+    ).json()["items"]
+    assert len(txs_after_down) == 13
+    gen_after_down = [tx for tx in txs_after_down if tx["source"] == "loan_generated"]
+    assert len(gen_after_down) == 7
+    assert {tx["id"] for tx in txs_after_down if tx["source"] != "loan_generated"} == set(
+        manual_ids
+    )
+
+    # Deleting the loan with undo_generated_payments=true removes only the 7
+    # generated payments and leaves all 6 manual payments intact without breakdowns.
+    delete_resp = await client.delete(
+        f"/api/accounts/{loan['id']}",
+        headers=auth_headers,
+        params={"undo_generated_payments": "true"},
+    )
+    assert delete_resp.status_code == 204, delete_resp.text
+
+    txs_after_delete = (
+        await client.get(
+            "/api/transactions",
+            headers=auth_headers,
+            params={"account_id": checking["id"], "limit": 50},
+        )
+    ).json()["items"]
+    assert {tx["id"] for tx in txs_after_delete} == set(manual_ids)
+    checking_after_delete = (
+        await client.get(f"/api/accounts/{checking['id']}", headers=auth_headers)
+    ).json()
+    assert checking_after_delete["current_balance"] == pytest.approx(50000.00 - 6 * 819.15)
