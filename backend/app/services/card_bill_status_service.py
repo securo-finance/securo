@@ -793,7 +793,9 @@ async def get_credit_for_month(
         # Without cycle days, a bill is what is charged in the month.
         older, older_due = history.older(
             account, members,
-            previous_due=cycle.previous_due if cycle else start - day,
+            # A financial month can hold two due dates (ADR 0105): both bills
+            # are then the month's, so nothing from the first is older debt.
+            previous_due=min(cycle.previous_due, start - day) if cycle else start - day,
             due=cycle.due if cycle else end - day,
             close=close or start,
             paid_by=paid_by,

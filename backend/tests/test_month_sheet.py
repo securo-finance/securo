@@ -2453,3 +2453,88 @@ async def test_a_late_foreign_bill_paid_at_another_rate_leaves_nothing_for_the_n
     assert row.amount == Decimal("100.00")
     if pending:
         assert (row.settled_amount, row.remaining, row.status) == (Decimal("100.00"), Decimal("0"), "settled")
+
+
+@pytest.fixture
+def financial_month(session, test_workspace):
+    """Set the workspace's financial month (ADR 0105)."""
+
+    async def _rule(day, *, shift=False):
+        test_workspace.financial_month_mode = "fixed_day"
+        test_workspace.financial_month_day = day
+        test_workspace.financial_month_shift_to_banking_day = shift
+        await session.commit()
+
+    return _rule
+
+
+async def test_the_sheet_covers_the_financial_month(financial_month, checking, tx, rent, sheet):
+    await financial_month(21)
+    await tx(checking, date(2026, 10, 20), "1.00", description="Before")
+    await tx(checking, date(2026, 10, 21), "10.00", description="First day")
+    await tx(checking, date(2026, 11, 12), "20.00", description="Today")
+    # Due on the 25th, so in the month keyed December although dated November.
+    await rent(day_of_month=25, start_date=date(2026, 11, 25), next_occurrence=date(2026, 11, 25))
+
+    october, november, december = await sheet(OCTOBER), await sheet(NOVEMBER), await sheet(DECEMBER)
+
+    assert (november.month, november.start, november.end) == (NOVEMBER, date(2026, 10, 21), date(2026, 11, 20))
+    assert [row.description for row in november.variable.rows] == ["First day", "Today"]
+    assert november.fixed.rows == []
+    assert [(row.description, row.date) for row in december.fixed.rows] == [("Rent", date(2026, 11, 25))]
+    assert october.balance == november.opening_balance == Decimal("499.00")
+    assert november.outside_items == []
+    assert november.expected_balance == december.opening_balance == Decimal("469.00")
+
+
+async def test_a_bill_due_after_the_span_starts_counts_once(financial_month, add, checking, card, tx, sheet):
+    await financial_month(21)
+    bill = await add(
+        CreditCardBill, account_id=card.id, external_id="oct", due_date=date(2026, 10, 25),
+        total_amount=Decimal("90.00"), currency="BRL",
+    )
+    await tx(card, date(2026, 10, 1), "90.00", bill_id=bill.id, effective_date=date(2026, 10, 25))
+
+    result = await sheet()
+
+    assert [(row.date, row.remaining) for row in result.cards.rows] == [(date(2026, 10, 25), Decimal("90.00"))]
+    assert result.outside_ahead == []
+    assert result.expected_balance == Decimal("410.00")
+
+
+async def test_a_pending_row_from_the_spans_first_days_is_in_the_banks_balance(financial_month, add, tx, sheet):
+    await financial_month(21)
+    connection = await add(
+        BankConnection, provider="test", external_id="c", institution_name="Bank", credentials={}, status="active",
+    )
+    account = await add(
+        Account, name="Connected", type="checking", balance=Decimal("460.00"), currency="BRL",
+        connection_id=connection.id,
+    )
+    await tx(account, date(2026, 10, 25), "40.00", status="pending", source="sync")
+
+    result = await sheet(account_ids=[account.id])
+
+    assert [row.remaining for row in result.variable.rows] == [Decimal("0")]
+    assert result.expected_balance == Decimal("460.00")
+
+
+async def test_two_due_dates_in_one_month_are_both_its_bills(financial_month, add, checking, tx, sheet):
+    # With 1 November a Sunday the month keyed November runs from 30 October to
+    # 30 November, and a card due on the 31st has two due dates in it.
+    await financial_month(1, shift=True)
+    connection = await add(
+        BankConnection, provider="test", external_id="c", institution_name="Bank", credentials={}, status="active",
+    )
+    card = await add(
+        Account, name="Card", type="credit_card", balance=Decimal("0"), currency="BRL",
+        statement_close_day=20, payment_due_day=31, connection_id=connection.id,
+    )
+    await tx(card, date(2026, 10, 10), "100.00", source="sync", effective_date=date(2026, 10, 31))
+    await tx(card, date(2026, 11, 10), "50.00", source="sync", effective_date=date(2026, 11, 30))
+
+    result = await sheet()
+
+    assert (result.start, result.end) == (date(2026, 10, 30), date(2026, 11, 30))
+    assert [row.amount for row in result.cards.rows] == [Decimal("150.00")]
+    assert result.outside_ahead == []

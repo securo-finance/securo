@@ -3942,7 +3942,11 @@ export interface MonthSheetOutside {
 }
 
 export interface MonthSheet {
+  /** The key date of the month, the first of a calendar month. */
   month: string
+  /** The first and last day the month covers (ADR 0105). */
+  start: string
+  end: string
   today: string
   currency: string
   income: MonthSheetSection

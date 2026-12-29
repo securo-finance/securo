@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 
 import type { DashboardScope } from '@/components/dashboard-widgets'
 import { MonthSheetDetail, MonthSheetStory } from '@/components/month-sheet'
+import { monthRange } from '@/lib/month-utils'
 import { WorkspaceContext } from '@/contexts/workspace-context'
 import { formatCurrency } from '@/lib/format'
 import { renderWithProviders, t } from '@/test/utils'
@@ -41,6 +42,9 @@ const gym = row({
 function sheet(overrides: Partial<MonthSheet> = {}): MonthSheet {
   return {
     month: '2026-11-01', today: '2026-11-12', currency: 'USD',
+    // The calendar month of `month`, unless a test says otherwise.
+    start: overrides.month ?? '2026-11-01',
+    end: monthRange((overrides.month ?? '2026-11-01').slice(0, 7)).to,
     income: section(row({ kind: 'income', description: 'Salary', date: '2026-11-02', amount: '1000.00' })),
     fixed: section(gym),
     cards: section(),
@@ -171,6 +175,13 @@ describe('MonthSheetDetail', () => {
 
     const chart = await screen.findByRole('img', { name: /^Balance day by day/ })
     expect(within(chart).getByText(t('widgets.monthSheet.today')).classList.contains('hidden')).toBe(hidden)
+  })
+
+  it('counts the chart days from where a financial month starts', async () => {
+    open(sheet({ start: '2026-10-21', end: '2026-11-20' }))
+
+    const axis = (await screen.findByRole('figure')).lastElementChild!
+    expect([...axis.children].map((tick) => tick.textContent)).toEqual(['21', '28', '4', '11', '18'])
   })
 
   it('keeps what never happened in a past month in sight', async () => {
