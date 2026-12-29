@@ -21,7 +21,10 @@ vi.mock('@/hooks/use-display-locale', () => ({
   useDisplayLocaleSettled: () => true,
   useDisplayLocaleFailed: () => false,
 }))
-vi.mock('@/hooks/use-timezone', () => ({ useEffectiveTimezone: () => 'UTC' }))
+vi.mock('@/hooks/use-timezone', () => ({
+  useEffectiveTimezone: () => 'UTC',
+  useTimezones: () => ({ isPending: false }),
+}))
 
 const transaction: Transaction = {
   id: 'expense',
