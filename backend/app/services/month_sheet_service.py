@@ -1309,7 +1309,7 @@ async def _card_bills(
     # A payment on any card of the line can be for another's rows.
     cards = [state.card for state in states.values()]
     for card_id, state in states.items():
-        for since, until in await _card_windows(session, state, start, end):
+        for since, until in await _card_windows(session, state, start, end, published[card_id]):
             if not any(since <= bill.due_date < until for bill in published[card_id]):
                 await _read_rows(
                     session, state, since, until, billed=card_id in billed_ever, line=cards,
@@ -1346,13 +1346,17 @@ async def _card_bills(
 
 
 async def _card_windows(
-    session: AsyncSession, state: _CardBills, start: date, end: date
+    session: AsyncSession, state: _CardBills, start: date, end: date,
+    published: Sequence[CreditCardBill],
 ) -> list[tuple[date, date]]:
     """The stretches of [start, end) to read a card's rows by, each holding one
     bill at most: its calendar months there, those with a bill. A card with no
-    cycle days bills what is charged in the month, so the month stays whole."""
+    cycle days bills what is charged in the month, so the month stays whole
+    unless a ``published`` bill in it covers only part."""
     card = state.card
-    if not (card.statement_close_day and card.payment_due_day):
+    if not (card.statement_close_day and card.payment_due_day) and not any(
+        start <= bill.due_date < end for bill in published
+    ):
         return [(start, end)]
     windows, since = [], start
     while since < end:

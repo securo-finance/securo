@@ -2567,6 +2567,21 @@ async def test_an_unpublished_cycle_joins_the_months_published_bill(financial_mo
     ]
 
 
+async def test_a_published_bill_leaves_the_next_months_charges_of_a_card_with_no_cycle_days(
+    financial_month, add, checking, tx, sheet
+):
+    await financial_month(1, shift=True)
+    card = await add(Account, name="Card", type="credit_card", balance=Decimal("0"), currency="BRL")
+    await _published(add, card, date(2026, 10, 31), "100.00")
+    await tx(card, date(2026, 11, 10), "50.00", effective_date=date(2026, 11, 10))
+
+    result = await sheet()
+
+    assert [(row.date, row.amount) for row in result.cards.rows] == [
+        (date(2026, 10, 31), Decimal("100.00")), (date(2026, 11, 10), Decimal("50.00")),
+    ]
+
+
 async def test_a_later_statement_in_the_month_carries_the_earlier_one(financial_month, add, checking, sheet):
     await financial_month(1, shift=True)
     card = await _due_on_the_31st(add)

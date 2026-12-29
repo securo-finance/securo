@@ -785,6 +785,7 @@ describe('A rule changed while the copy dialog is open', () => {
       return (
         <WorkspaceContext.Provider value={value(extra)}>
           <button onClick={() => setExtra(loading)}>change the rule</button>
+          <button onClick={() => setExtra({ current: { ...workspace.current, financial_month_day: 27 } })}>apply the rule</button>
           <BudgetsPage />
         </WorkspaceContext.Provider>
       )
@@ -793,6 +794,8 @@ describe('A rule changed while the copy dialog is open', () => {
     await screen.findByRole('textbox', { name: t('budgets.budgetFor', { category: 'Rent' }) })
     await user.click(screen.getByRole('button', { name: t('budgets.copyAction') }))
     await screen.findByRole('dialog')
+    const adjustment = screen.getByLabelText(t('budgets.copyAdjustment'))
+    await user.type(adjustment, '10')
     api.budgets.list.mockClear()
 
     // The dialog covers the button, so it is clicked past the pointer check.
@@ -801,6 +804,12 @@ describe('A rule changed while the copy dialog is open', () => {
     expect(screen.getByRole('dialog')).toBeInTheDocument()
     // Still November, copying from October.
     expect(api.budgets.list).not.toHaveBeenCalledWith('2026-09-01', 'ws-1', '2026-10-01')
+    expect(adjustment).toBeDisabled()
+
+    // Under the new rule today is still in October: the open dialog stays put.
+    fireEvent.click(screen.getByText('apply the rule'))
+    expect(screen.getByLabelText(t('budgets.copyAdjustment'))).toHaveValue('10')
+    expect(screen.getByLabelText(t('budgets.copyAdjustment'))).toBeEnabled()
   })
 })
 

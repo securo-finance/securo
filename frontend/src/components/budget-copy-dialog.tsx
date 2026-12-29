@@ -221,7 +221,7 @@ export function BudgetCopyDialog({ open, onOpenChange, targetMonth, targetBudget
         <DialogHeader>
           <DialogTitle>{t('budgets.copyTitle')}</DialogTitle>
         </DialogHeader>
-        <div className="space-y-4">
+        <fieldset disabled={!financialMonth.ready} className="min-w-0 space-y-4">
           <p className="text-sm text-muted-foreground">
             {t('budgets.copyDescription', { month: targetLabel })}
           </p>
@@ -321,7 +321,7 @@ export function BudgetCopyDialog({ open, onOpenChange, targetMonth, targetBudget
               </>
             )}
           </div>
-        </div>
+        </fieldset>
         <DialogFooter>
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={copyMutation.isPending}>
             {t('common.cancel')}

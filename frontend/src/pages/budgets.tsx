@@ -101,11 +101,6 @@ export default function BudgetsPage() {
   const namedMonth = monthOverride && (financialMonth.isDefault || coversKey(financialMonth.table, monthOverride))
     ? monthOverride
     : financialMonth.currentKey
-  // While a changed rule loads its spans the months read as calendar ones: the
-  // last settled month is kept, so an open dialog or draft stays on it.
-  const [settledMonth, setSettledMonth] = useState(namedMonth)
-  if (financialMonth.ready && settledMonth !== namedMonth) setSettledMonth(namedMonth)
-  const selectedMonth = financialMonth.ready ? namedMonth : settledMonth
   const [monthCalOpen, setMonthCalOpen] = useState(false)
   const [drillDownCategoryId, setDrillDownCategoryId] = useState<string | null>(null)
   const [focusedCategoryId, setFocusedCategoryId] = useState<string | null>(null)
@@ -114,6 +109,13 @@ export default function BudgetsPage() {
   const [suggestMonths, setSuggestMonths] = useState(3)
   const [suggestRecurring, setSuggestRecurring] = useState(false)
   const [suggestEdits, setSuggestEdits] = useState<Record<string, { checked?: boolean; amount?: string }>>({})
+  // While a changed rule loads its spans the months read as calendar ones, and
+  // the new rule may name another current month: the settled month is kept while
+  // that lasts and while a dialog is open on it, so its choices survive.
+  const [settledMonth, setSettledMonth] = useState(namedMonth)
+  const follow = financialMonth.ready && !suggestOpen && !copyOpen
+  if (follow && settledMonth !== namedMonth) setSettledMonth(namedMonth)
+  const selectedMonth = follow ? namedMonth : settledMonth
   const uiLocale = i18n.resolvedLanguage ?? i18n.language
   const dateFnsLocale = resolveDateFnsLocale(uiLocale)
   const monthParam = `${selectedMonth}-01`
@@ -469,7 +471,7 @@ export default function BudgetsPage() {
         <DialogContent>
           <DialogHeader><DialogTitle>{t('budgets.suggestTitle')}</DialogTitle></DialogHeader>
           {/* DialogContent is a grid: min-w-0 stops this wrapper growing to its widest row. */}
-          <div className="space-y-4 min-w-0">
+          <fieldset disabled={!financialMonth.ready} className="space-y-4 min-w-0">
             <div className="flex items-center gap-4">
               <div className="space-y-1">
                 <Label htmlFor={`${id}-suggest-period`}>{t('budgets.suggestPeriod')}</Label>
@@ -537,7 +539,7 @@ export default function BudgetsPage() {
                 })}
               </div>
             )}
-          </div>
+          </fieldset>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => setSuggestOpen(false)}>{t('common.cancel')}</Button>
             <Button type="button" disabled={!localeSettled || !financialMonth.ready || suggestionsInvalid || batchMutation.isPending || batchItems.length === 0} onClick={() => batchMutation.mutate()}>{t('budgets.suggestCreate')}</Button>
