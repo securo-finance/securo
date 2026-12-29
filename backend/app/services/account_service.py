@@ -60,7 +60,7 @@ from app.services._query_filters import (
 )
 from app.services import loan_schedule, mortgage_service
 from app.services.card_bill_status_service import (
-    _RECENT_BILL_DAYS,
+    RECENT_BILL_DAYS,
     Settlement,
     get_bill_settlements,
     get_current_settlements,
@@ -441,16 +441,19 @@ async def _single_card_lines_without_open_bill(
     if not shared:
         return set(), set()
     in_scope = await _account_ids_in_scope(session, workspace_id, include_closed=True)
-    single_groups = dict((await session.execute(
-        select(Account.shared_balance_group, func.count(Account.id))
-        .where(
-            Account.id.in_(in_scope),
-            Account.type == "credit_card",
-            Account.shared_balance_group.in_([card.shared_balance_group for card in shared]),
+    single_groups = {
+        group: count
+        for group, count in await session.execute(
+            select(Account.shared_balance_group, func.count(Account.id))
+            .where(
+                Account.id.in_(in_scope),
+                Account.type == "credit_card",
+                Account.shared_balance_group.in_([card.shared_balance_group for card in shared]),
+            )
+            .group_by(Account.shared_balance_group)
+            .having(func.count(Account.id).filter(Account.is_closed.is_(False)) == 1)
         )
-        .group_by(Account.shared_balance_group)
-        .having(func.count(Account.id).filter(Account.is_closed.is_(False)) == 1)
-    )).all())
+    }
     single_ids = {card.id for card in shared if card.shared_balance_group in single_groups}
     if not single_ids:
         return set(), set()
@@ -481,7 +484,7 @@ async def _latest_overdue_settlement(
         select(func.max(CreditCardBill.due_date))
         .where(
             CreditCardBill.account_id == card.id,
-            CreditCardBill.due_date >= today - timedelta(days=_RECENT_BILL_DAYS),
+            CreditCardBill.due_date >= today - timedelta(days=RECENT_BILL_DAYS),
             CreditCardBill.due_date < today,
         )
         .correlate(None)

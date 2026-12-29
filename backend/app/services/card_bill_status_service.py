@@ -40,7 +40,7 @@ ZERO = Decimal("0")
 _SAME_PAYMENT_DAYS = 5
 
 #: Longest a bill stays the newest closed one, with room for a late due date.
-_RECENT_BILL_DAYS = 100
+RECENT_BILL_DAYS = 100
 
 BillStatus = Literal["open", "partial", "paid"]
 
@@ -332,7 +332,7 @@ async def get_bill_settlements(
     """The settlement of each closed bill in ``bills``, by bill id."""
     if not bills:
         return {}
-    since = min(bill.due_date for bill in bills) - timedelta(days=_RECENT_BILL_DAYS)
+    since = min(bill.due_date for bill in bills) - timedelta(days=RECENT_BILL_DAYS)
     credits = await _payment_credits(session, {account.id: account}, since)
     currencies = await _bill_currencies(session, [account.id])
     # The bill before the oldest one may be where the bank lists its payment.
@@ -461,7 +461,7 @@ async def get_current_settlements(
     if not cards:
         return {}
     today = app_today()
-    since = today - timedelta(days=_RECENT_BILL_DAYS)
+    since = today - timedelta(days=RECENT_BILL_DAYS)
     bills: dict[uuid.UUID, list[CreditCardBill]] = defaultdict(list)
     currencies = await _bill_currencies(session, cards)
     if currencies:
@@ -472,7 +472,7 @@ async def get_current_settlements(
         ):
             bills[bill.account_id].append(bill)
     # The oldest of those bills may have been paid well before its due date.
-    credits = await _payment_credits(session, cards, since - timedelta(days=_RECENT_BILL_DAYS))
+    credits = await _payment_credits(session, cards, since - timedelta(days=RECENT_BILL_DAYS))
 
     current: dict[uuid.UUID, Settlement] = {}
     for account_id, card in cards.items():
@@ -536,7 +536,7 @@ async def get_shared_line_bills(
         select(CreditCardBill)
         .where(
             CreditCardBill.account_id.in_(cards),
-            CreditCardBill.due_date >= today - timedelta(days=_RECENT_BILL_DAYS),
+            CreditCardBill.due_date >= today - timedelta(days=RECENT_BILL_DAYS),
         )
         .order_by(CreditCardBill.due_date)
     ):
