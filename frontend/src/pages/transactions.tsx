@@ -198,6 +198,9 @@ export default function TransactionsPage() {
   // known. A range that was only ever "the current month" moves with it.
   const followedRangeRef = useRef(currentRange)
   useEffect(() => {
+    // While a changed rule loads its spans the current month reads as the
+    // calendar's: a range that only matches that stand-in is not following it.
+    if (!financialMonth.ready) return
     const before = followedRangeRef.current
     const next = { from: currentRange.from, to: currentRange.to }
     if (before.from === next.from && before.to === next.to) return
@@ -211,7 +214,7 @@ export default function TransactionsPage() {
       setFilterFrom(next.from)
       setFilterTo(next.to)
     }
-  }, [currentRange.from, currentRange.to, filterFrom, filterTo, initialRange.follows])
+  }, [financialMonth.ready, currentRange.from, currentRange.to, filterFrom, filterTo, initialRange.follows])
   const [searchInput, setSearchInput] = useState(() => searchParams.get('q') ?? '')
   const [searchQuery, setSearchQuery] = useState(() => searchParams.get('q') ?? '')
   const [dialogOpen, setDialogOpen] = useState(false)

@@ -176,4 +176,40 @@ describe('the transactions month under a financial month', () => {
     // The link names the month shown, beside the filter it was opened with.
     await waitFor(() => expect(window.location.search).toContain('from=2026-10-21&to=2026-11-20&month=2026-10'))
   })
+
+  it('keeps a chosen range through a rule change that loads its spans', async () => {
+    const rule = { mode: 'first_working_day', day: null }
+    const workspace = { id: 'ws-1', financial_month_mode: 'first_working_day' }
+    const pending = {
+      current: workspace, isLoading: false, financialMonthPending: true, financialMonthTable: { rule, spans: [] },
+    } as unknown as ContextValue
+    // November starts on the 2nd, the 1st being a Sunday, so October runs a day long.
+    const arrived = {
+      current: workspace,
+      isLoading: false,
+      financialMonthTable: { rule, spans: [{ key: '2026-10', start: '2026-10-01', end: '2026-11-01' }] },
+    } as unknown as ContextValue
+    function RuleChange() {
+      const [value, setValue] = useState(day21)
+      return (
+        <WorkspaceContext.Provider value={value}>
+          <button onClick={() => setValue(pending)}>change the rule</button>
+          <button onClick={() => setValue(arrived)}>spans arrive</button>
+          <TransactionsPage />
+        </WorkspaceContext.Provider>
+      )
+    }
+    const route = '/transactions?view=calendar'
+    window.history.replaceState(null, '', route)
+    const { user } = renderWithProviders(<RuleChange />, { route, path: '/transactions' })
+    // October, picked on the calendar: the same dates the loading rule falls back to.
+    await user.click(await screen.findByRole('button', { name: t('transactions.monthPrevious') }))
+    await user.click(screen.getByRole('button', { name: t('transactions.monthNext') }))
+    await waitFor(() => expect(window.location.search).toContain('from=2026-10-01&to=2026-10-31'))
+
+    await user.click(screen.getByRole('button', { name: 'change the rule' }))
+    await user.click(screen.getByRole('button', { name: 'spans arrive' }))
+
+    expect(window.location.search).toContain('from=2026-10-01&to=2026-10-31')
+  })
 })
