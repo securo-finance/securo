@@ -2647,16 +2647,19 @@ export default function TransactionsPage() {
             })()}
 
             {/* Bulk Delete */}
-            <Button
-              size="sm"
-              variant="destructive"
-              onClick={() => setBulkDeleteConfirmOpen(true)}
-              disabled={bulkDeleteMutation.isPending}
-              className="h-8 px-3 shrink-0 text-sm"
-            >
-              <Trash2 size={15} className="xl:me-1.5" />
-              <span className="hidden xl:inline">{t('common.delete')}</span>
-            </Button>
+            <Hint label={t('common.delete')}>
+              <Button
+                size="sm"
+                variant="destructive"
+                onClick={() => setBulkDeleteConfirmOpen(true)}
+                disabled={bulkDeleteMutation.isPending}
+                className="h-8 px-3 shrink-0 text-sm"
+                aria-label={t('common.delete')}
+              >
+                <Trash2 size={15} className="xl:me-1.5" />
+                <span className="hidden xl:inline">{t('common.delete')}</span>
+              </Button>
+            </Hint>
 
             <div className="ms-auto" />
 

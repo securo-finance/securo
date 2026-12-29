@@ -1190,7 +1190,13 @@ async def link_credits(
     """
     ids = set(transaction_ids)
     chosen = (Transaction.id.in_(ids), Transaction.workspace_id == workspace_id)
-    asset = await _asset(session, workspace_id, asset_id)
+    # Only the column: the holding itself is read once locked, so a currency
+    # changed while the rates are fetched is seen.
+    currency = await session.scalar(
+        select(Asset.currency).where(Asset.id == asset_id, Asset.workspace_id == workspace_id)
+    )
+    if currency is None:
+        raise LookupError("Asset not found")
     pairs = await session.execute(
         select(Transaction.currency, Transaction.date)
         .where(*chosen, Transaction.type == "credit")
@@ -1199,7 +1205,6 @@ async def link_credits(
     )
     # The book stops asking after a few dates fail in a row.
     rates = fx_rate_service.DatedRateBook(session)
-    currency = asset.currency
     for credit_currency, day in pairs.all():
         await rates.rate(credit_currency, currency, day)
 

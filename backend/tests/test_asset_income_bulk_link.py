@@ -171,7 +171,7 @@ async def test_another_currency_converts_at_each_credits_date_or_is_told_apart(
     ]
 
 
-async def test_a_provider_that_is_down_is_asked_a_few_times_and_before_any_lock(
+async def test_a_provider_that_is_down_is_asked_a_few_times_before_any_link(
     client, auth_headers, account, session, test_user, test_workspace,  # noqa: F811
 ):
     from unittest.mock import AsyncMock, patch
