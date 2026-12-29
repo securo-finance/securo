@@ -4572,3 +4572,126 @@ async def test_past_payments_fees_dedicated_checking_nets_to_zero(
     # 3 * (867.82 + 75.00) = 2828.46
     assert Decimal(updated_dedicated["balance"]) == Decimal("2828.46")
     assert updated_dedicated["current_balance"] == pytest.approx(0.0)
+
+    # Deleting the loan with undo_generated_payments=true also cleanly deletes
+    # the dedicated checking account and all of its transactions (including opening balance).
+    del_res = await client.delete(
+        f"/api/accounts/{loan['id']}",
+        headers=auth_headers,
+        params={"undo_generated_payments": "true"},
+    )
+    assert del_res.status_code == 204, del_res.text
+
+    assert (await client.get(f"/api/accounts/{loan['id']}", headers=auth_headers)).status_code == 404
+    assert (
+        await client.get(f"/api/accounts/{dedicated['id']}", headers=auth_headers)
+    ).status_code == 404
+    remaining_accounts = (await client.get("/api/accounts", headers=auth_headers)).json()
+    assert all(a["id"] != dedicated["id"] for a in remaining_accounts)
+    remaining_txs = (
+        await client.get("/api/transactions", headers=auth_headers, params={"limit": 50})
+    ).json()["items"]
+    assert all(tx["account_id"] != dedicated["id"] for tx in remaining_txs)
+
+
+@pytest.mark.asyncio
+async def test_delete_loan_with_dedicated_payer_preserves_account_when_undo_off_or_user_added_tx(
+    client, auth_headers, monkeypatch
+):
+    """A dedicated checking account is kept when undo_generated_payments=false,
+    or when the user added their own transaction to that checking account."""
+    _freeze_today(monkeypatch, date(2026, 3, 20))
+
+    # Case 1: undo_generated_payments=false keeps the dedicated account and its payments.
+    loan1 = await _loan(
+        client,
+        auth_headers,
+        name="Keep Dedicated Loan",
+        balance=100000,
+        balance_date="2025-12-15",
+        currency="USD",
+        loan_original_amount=100000,
+        loan_interest_rate=8,
+        loan_rate_period="yearly_nominal",
+        loan_term_months=240,
+        loan_amortization="price",
+        loan_first_payment_date="2026-01-10",
+        generate_past_payments=True,
+        create_past_payments_account=True,
+        past_payments_account_name="Keep Dedicated Checking",
+    )
+    accounts1 = (await client.get("/api/accounts", headers=auth_headers)).json()
+    dedicated1 = next(a for a in accounts1 if a["name"] == "Keep Dedicated Checking")
+
+    del1 = await client.delete(
+        f"/api/accounts/{loan1['id']}",
+        headers=auth_headers,
+        params={"undo_generated_payments": "false"},
+    )
+    assert del1.status_code == 204, del1.text
+    assert (
+        await client.get(f"/api/accounts/{dedicated1['id']}", headers=auth_headers)
+    ).status_code == 200
+    txs1 = (
+        await client.get(
+            "/api/transactions",
+            headers=auth_headers,
+            params={"account_id": dedicated1["id"], "limit": 50},
+        )
+    ).json()["items"]
+    assert len(txs1) == 3
+
+    # Case 2: user added another transaction to the dedicated checking account ->
+    # undo_generated_payments=true deletes only the generated payments and keeps the account.
+    loan2 = await _loan(
+        client,
+        auth_headers,
+        name="Used Dedicated Loan",
+        balance=100000,
+        balance_date="2025-12-15",
+        currency="USD",
+        loan_original_amount=100000,
+        loan_interest_rate=8,
+        loan_rate_period="yearly_nominal",
+        loan_term_months=240,
+        loan_amortization="price",
+        loan_first_payment_date="2026-01-10",
+        generate_past_payments=True,
+        create_past_payments_account=True,
+        past_payments_account_name="Used Dedicated Checking",
+    )
+    accounts2 = (await client.get("/api/accounts", headers=auth_headers)).json()
+    dedicated2 = next(a for a in accounts2 if a["name"] == "Used Dedicated Checking")
+    manual_tx = (
+        await client.post(
+            "/api/transactions",
+            headers=auth_headers,
+            json={
+                "account_id": dedicated2["id"],
+                "description": "Unrelated grocery",
+                "amount": "42.00",
+                "currency": "USD",
+                "date": "2026-02-01",
+                "type": "debit",
+                "status": "posted",
+            },
+        )
+    ).json()
+
+    del2 = await client.delete(
+        f"/api/accounts/{loan2['id']}",
+        headers=auth_headers,
+        params={"undo_generated_payments": "true"},
+    )
+    assert del2.status_code == 204, del2.text
+    assert (
+        await client.get(f"/api/accounts/{dedicated2['id']}", headers=auth_headers)
+    ).status_code == 200
+    txs2 = (
+        await client.get(
+            "/api/transactions",
+            headers=auth_headers,
+            params={"account_id": dedicated2["id"], "limit": 50},
+        )
+    ).json()["items"]
+    assert [tx["id"] for tx in txs2] == [manual_tx["id"]]

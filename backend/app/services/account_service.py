@@ -3394,9 +3394,14 @@ async def _cleanup_generated_loan_allocations(
     allocations stay protected. Removes all generated (`is_generated=True`)
     breakdowns — including those linked to the person's own existing payments —
     with undo on or off, while never deleting the person's own payments. When
-    `delete_payments` is True, deletes only solo `loan_generated` payer rows
-    after locking candidate transactions `FOR UPDATE`.
+    `delete_payments` is True, deletes solo `loan_generated` payer rows after
+    locking candidate transactions `FOR UPDATE`, and also deletes any dedicated
+    zero-net-worth checking account that was auto-created solely for this loan's
+    generated payments.
     """
+    from app.models.goal import Goal
+    from app.models.import_log import ImportLog
+    from app.models.recurring_transaction import RecurringTransaction
     from app.services.attachment_service import cleanup_attachment_files
 
     alloc_rows = (
@@ -3462,6 +3467,110 @@ async def _cleanup_generated_loan_allocations(
         ]
         if solo_payment_ids:
             if delete_payments:
+                loan_opening_date = await mortgage_service.opening_balance_date(
+                    session, account
+                )
+                solo_rows = (
+                    await session.execute(
+                        select(
+                            Transaction.id,
+                            Transaction.account_id,
+                            Transaction.amount,
+                        ).where(
+                            Transaction.id.in_(solo_payment_ids),
+                            Transaction.workspace_id == workspace_id,
+                            Transaction.source == LOAN_GENERATED_PAYMENT_SOURCE,
+                        )
+                    )
+                ).all()
+                solo_by_account: dict[uuid.UUID, list[tuple[uuid.UUID, Decimal]]] = {}
+                for tx_id, payer_acc_id, tx_amt in solo_rows:
+                    solo_by_account.setdefault(payer_acc_id, []).append(
+                        (tx_id, Decimal(str(tx_amt)).quantize(Decimal("0.01")))
+                    )
+
+                dedicated_payers_to_delete: list[Account] = []
+                if loan_opening_date is not None:
+                    for payer_acc_id, acc_rows in solo_by_account.items():
+                        if payer_acc_id == account.id:
+                            continue
+                        paying_account = await get_account(
+                            session, payer_acc_id, workspace_id
+                        )
+                        if (
+                            paying_account is None
+                            or paying_account.connection_id is not None
+                            or paying_account.type != "checking"
+                        ):
+                            continue
+                        acc_solo_ids = [tx_id for tx_id, _amt in acc_rows]
+                        acc_solo_total = sum(
+                            (amt for _tx_id, amt in acc_rows), Decimal("0.00")
+                        )
+                        payer_openings = (
+                            await session.execute(
+                                select(
+                                    Transaction.currency,
+                                    Transaction.type,
+                                    Transaction.date,
+                                    Transaction.amount,
+                                ).where(
+                                    Transaction.workspace_id == workspace_id,
+                                    Transaction.account_id == paying_account.id,
+                                    Transaction.source == "opening_balance",
+                                )
+                            )
+                        ).all()
+                        if len(payer_openings) != 1:
+                            continue
+                        opening_currency, opening_type, opening_date, opening_amount = (
+                            payer_openings[0]
+                        )
+                        if (
+                            opening_currency.upper() != paying_account.currency.upper()
+                            or opening_type != "credit"
+                            or opening_date != loan_opening_date
+                            or Decimal(str(opening_amount)).quantize(Decimal("0.01"))
+                            != acc_solo_total
+                        ):
+                            continue
+                        other_payer_tx_id = await session.scalar(
+                            select(Transaction.id)
+                            .where(
+                                Transaction.workspace_id == workspace_id,
+                                Transaction.account_id == paying_account.id,
+                                Transaction.source != "opening_balance",
+                                Transaction.id.not_in(acc_solo_ids),
+                            )
+                            .limit(1)
+                        )
+                        if other_payer_tx_id is not None:
+                            continue
+                        has_refs = (
+                            await session.scalar(
+                                select(ImportLog.id)
+                                .where(ImportLog.account_id == paying_account.id)
+                                .limit(1)
+                            )
+                            is not None
+                            or await session.scalar(
+                                select(RecurringTransaction.id)
+                                .where(
+                                    RecurringTransaction.account_id == paying_account.id
+                                )
+                                .limit(1)
+                            )
+                            is not None
+                            or await session.scalar(
+                                select(Goal.id)
+                                .where(Goal.account_id == paying_account.id)
+                                .limit(1)
+                            )
+                            is not None
+                        )
+                        if not has_refs:
+                            dedicated_payers_to_delete.append(paying_account)
+
                 await cleanup_attachment_files(session, solo_payment_ids)
                 await session.execute(
                     delete(Transaction).where(
@@ -3470,6 +3579,27 @@ async def _cleanup_generated_loan_allocations(
                         Transaction.source == LOAN_GENERATED_PAYMENT_SOURCE,
                     )
                 )
+
+                for dedicated_payer in dedicated_payers_to_delete:
+                    remaining_tx_ids = list(
+                        (
+                            await session.scalars(
+                                select(Transaction.id).where(
+                                    Transaction.account_id == dedicated_payer.id,
+                                    Transaction.workspace_id == workspace_id,
+                                )
+                            )
+                        ).all()
+                    )
+                    if remaining_tx_ids:
+                        await cleanup_attachment_files(session, remaining_tx_ids)
+                        await session.execute(
+                            delete(Transaction).where(
+                                Transaction.id.in_(remaining_tx_ids),
+                                Transaction.workspace_id == workspace_id,
+                            )
+                        )
+                    await session.delete(dedicated_payer)
             else:
                 # The user chose to keep these payments after deleting the loan
                 # that generated them. Mark them as regular manual rows so a
