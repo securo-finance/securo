@@ -28,9 +28,10 @@ export function FinancialMonthRoute({ children }: { children: React.ReactNode })
       </div>
     )
   }
-  // A rule changed while the page is open blocks it in place, so that an
-  // unsaved edit survives the wait. The wrapper stays either way: adding it
+  // A rule changed, or a timezone still unknown, while the page is open blocks
+  // it in place, so that an unsaved edit survives the wait. The wrapper stays either way: adding it
   // only now would remount the page.
+  const blocked = pending || waiting
   return (
     <>
       {failed && (
@@ -38,10 +39,10 @@ export function FinancialMonthRoute({ children }: { children: React.ReactNode })
           <FinancialMonthError onRetry={() => context?.retryFinancialMonth?.()} />
         </div>
       )}
-      <div className={failed ? 'hidden' : 'contents'} inert={pending || failed}>
+      <div className={failed ? 'hidden' : 'contents'} inert={blocked || failed}>
         {shown || !failed ? children : null}
       </div>
-      {pending && (
+      {blocked && !failed && (
         <div className="fixed inset-0 z-40 flex items-center justify-center bg-background/60">
           <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
         </div>

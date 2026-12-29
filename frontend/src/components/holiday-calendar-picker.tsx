@@ -89,6 +89,9 @@ export function HolidayCalendarPicker({ value, onChange, disabled, idPrefix }: P
           </SelectContent>
         </Select>
       )}
+      {country === 'BR' && (
+        <p className="basis-full text-[12px] text-muted-foreground">{t('recurring.holidayCalendarBRHelp')}</p>
+      )}
       {isError && !calendars && (
         <span className="text-[12px] text-destructive">{t('recurring.holidayCalendarsLoadError')}</span>
       )}

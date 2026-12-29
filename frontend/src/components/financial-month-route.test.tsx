@@ -51,6 +51,19 @@ describe('FinancialMonthRoute', () => {
     expect(screen.getByLabelText('draft').closest('[inert]')).toBeNull()
   })
 
+  it('blocks a shown page while the timezone of a rule is loading', () => {
+    const route = (value: object) => (
+      <WorkspaceContext.Provider value={value as never}>
+        <FinancialMonthRoute>
+          <input aria-label="draft" />
+        </FinancialMonthRoute>
+      </WorkspaceContext.Provider>
+    )
+    const { rerender } = renderWithProviders(route({}))
+    rerender(route({ current: { id: 'ws-2', financial_month_mode: 'fixed_day', financial_month_day: 21 } }))
+    expect(screen.getByLabelText('draft').closest('[inert]')).not.toBeNull()
+  })
+
   it('keeps a draft through a failed reload of the spans', () => {
     const route = (value: object) => (
       <WorkspaceContext.Provider value={value as never}>
