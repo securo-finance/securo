@@ -1364,7 +1364,8 @@
     "reimbursementCounterpart": "Jest zwrotem",
     "reimbursementUnlinked": "Niepowiązane",
     "mortgageFees": "Opłaty / ubezpieczenie",
-    "mortgageSavedSummaryWithFees": "Zapisane sumy: {{currency}} {{principal}} kapitał ({{principalPercentage}}%), {{currency}} {{interest}} odsetki ({{interestPercentage}}%) i {{currency}} {{fees}} opłaty ({{feesPercentage}}%)"
+    "mortgageSavedSummaryWithFees": "Zapisane sumy: {{currency}} {{principal}} kapitał ({{principalPercentage}}%), {{currency}} {{interest}} odsetki ({{interestPercentage}}%) i {{currency}} {{fees}} opłaty ({{feesPercentage}}%)",
+    "mortgageSplitPercentagesWithFees": "Podział płatności: {{principal}}% kapitał / {{interest}}% odsetki / {{fees}}% opłaty"
   },
   "accounts": {
     "title": "Konta",

@@ -1324,7 +1324,8 @@
     "reimbursementCounterpart": "É um reembolso",
     "reimbursementUnlinked": "Sem associação",
     "mortgageFees": "Taxas / seguro",
-    "mortgageSavedSummaryWithFees": "Totais guardados: {{currency}} {{principal}} capital ({{principalPercentage}}%), {{currency}} {{interest}} juros ({{interestPercentage}}%) e {{currency}} {{fees}} taxas ({{feesPercentage}}%)"
+    "mortgageSavedSummaryWithFees": "Totais guardados: {{currency}} {{principal}} capital ({{principalPercentage}}%), {{currency}} {{interest}} juros ({{interestPercentage}}%) e {{currency}} {{fees}} taxas ({{feesPercentage}}%)",
+    "mortgageSplitPercentagesWithFees": "Divisão do pagamento: {{principal}}% capital / {{interest}}% juros / {{fees}}% taxas"
   },
   "accounts": {
     "title": "Contas",

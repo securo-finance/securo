@@ -1321,7 +1321,8 @@
     "reimbursementCounterpart": "स्वयं प्रतिपूर्ति",
     "reimbursementUnlinked": "जुड़े नहीं",
     "mortgageFees": "शुल्क / बीमा",
-    "mortgageSavedSummaryWithFees": "सहेजे गए कुल: {{currency}} {{principal}} मूलधन ({{principalPercentage}}%), {{currency}} {{interest}} ब्याज ({{interestPercentage}}%), और {{currency}} {{fees}} शुल्क ({{feesPercentage}}%)"
+    "mortgageSavedSummaryWithFees": "सहेजे गए कुल: {{currency}} {{principal}} मूलधन ({{principalPercentage}}%), {{currency}} {{interest}} ब्याज ({{interestPercentage}}%), और {{currency}} {{fees}} शुल्क ({{feesPercentage}}%)",
+    "mortgageSplitPercentagesWithFees": "भुगतान विभाजन: {{principal}}% मूलधन / {{interest}}% ब्याज / {{fees}}% शुल्क"
   },
   "accounts": {
     "title": "खाते",

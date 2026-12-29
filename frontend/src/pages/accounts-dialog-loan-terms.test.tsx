@@ -920,18 +920,18 @@ it('prompts to regenerate generated past payments only when editing schedule-aff
   fireEvent.change(screen.getByLabelText(t('accounts.accountName')), { target: { value: 'Renamed Mortgage' } })
   expect(screen.queryByTestId('regenerate-past-payments-prompt')).not.toBeInTheDocument()
 
-  // Changing a contract term reveals the opt-in prompt (unchecked by default).
+  // Changing a contract term reveals the opt-in prompt (off by default).
   fireEvent.change(within(termsSection()).getByLabelText(t('accounts.loanInterestRate')), { target: { value: '0.8' } })
   const prompt = screen.getByTestId('regenerate-past-payments-prompt')
-  const checkbox = within(prompt).getByRole('checkbox')
-  expect(checkbox).not.toBeChecked()
+  const toggle = within(prompt).getByRole('switch')
+  expect(toggle).not.toBeChecked()
 
-  // Saving unchecked does not include regenerate_past_payments.
+  // Saving while off does not include regenerate_past_payments.
   fireEvent.click(screen.getByRole('button', { name: t('common.save') }))
   expect(onSave.mock.calls.at(-1)?.[0]).not.toHaveProperty('regenerate_past_payments')
 
-  // Checking the box sends regenerate_past_payments: true.
-  fireEvent.click(checkbox)
+  // Turning the switch on sends regenerate_past_payments: true.
+  fireEvent.click(toggle)
   fireEvent.click(screen.getByRole('button', { name: t('common.save') }))
   expect(onSave).toHaveBeenLastCalledWith(
     expect.objectContaining({
@@ -1005,7 +1005,7 @@ it('shows per-installment suggest-and-link review when regenerating on edit and 
 
   fireEvent.change(within(termsSection()).getByLabelText(t('accounts.loanInterestRate')), { target: { value: '8.5' } })
   const prompt = screen.getByTestId('regenerate-past-payments-prompt')
-  fireEvent.click(within(prompt).getByRole('checkbox'))
+  fireEvent.click(within(prompt).getByRole('switch'))
 
   const matches = await screen.findByTestId('regenerate-past-payments-matches')
   expect(matches).toHaveTextContent('Mortgage + insurance Mar')

@@ -1321,7 +1321,8 @@
     "reimbursementCounterpart": "Visszatérítés",
     "reimbursementUnlinked": "Nincs kapcsolva",
     "mortgageFees": "Díjak / biztosítás",
-    "mortgageSavedSummaryWithFees": "Mentett összegek: {{currency}} {{principal}} tőke ({{principalPercentage}}%), {{currency}} {{interest}} kamat ({{interestPercentage}}%) és {{currency}} {{fees}} díjak ({{feesPercentage}}%)"
+    "mortgageSavedSummaryWithFees": "Mentett összegek: {{currency}} {{principal}} tőke ({{principalPercentage}}%), {{currency}} {{interest}} kamat ({{interestPercentage}}%) és {{currency}} {{fees}} díjak ({{feesPercentage}}%)",
+    "mortgageSplitPercentagesWithFees": "Befizetés megoszlása: {{principal}}% tőke / {{interest}}% kamat / {{fees}}% díjak"
   },
   "accounts": {
     "title": "Számlák",

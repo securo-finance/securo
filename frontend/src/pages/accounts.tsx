@@ -1496,12 +1496,12 @@ function PastPaymentsReviewPanel({
                     total: formatCurrency(preview.matched_total, currency, locale),
                   })}
                 </p>
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
                   <Button
                     type="button"
                     variant="outline"
                     size="sm"
-                    className="h-6 bg-background px-2 text-[11px] text-foreground"
+                    className="h-9 sm:h-7 bg-background px-2.5 text-xs text-foreground"
                     onClick={onLinkAllSuggested}
                   >
                     {t('accounts.loanPastPaymentsLinkAllSuggested')}
@@ -1510,14 +1510,14 @@ function PastPaymentsReviewPanel({
                     type="button"
                     variant="outline"
                     size="sm"
-                    className="h-6 bg-background px-2 text-[11px] text-foreground"
+                    className="h-9 sm:h-7 bg-background px-2.5 text-xs text-foreground"
                     onClick={() => onGenerateAll(matches)}
                   >
                     {t('accounts.loanPastPaymentsGenerateAll')}
                   </Button>
                 </div>
               </div>
-              <ul className="max-h-56 space-y-2 overflow-y-auto rounded border border-amber-500/20 bg-background/80 p-2 text-[11px] text-foreground tabular-nums">
+              <ul className="max-h-56 space-y-2 overflow-y-auto rounded border border-amber-500/20 bg-background/80 p-2 text-xs text-foreground tabular-nums">
                 {matches.map((match) => {
                   const res = effectiveByNumber.get(match.number)!
                   const cands = match.candidates
@@ -1570,7 +1570,7 @@ function PastPaymentsReviewPanel({
                           aria-label={t('accounts.loanPastPaymentsRowActionLabel', {
                             number: match.number,
                           })}
-                          className="h-7 w-full bg-background text-[11px]"
+                          className="h-10 sm:h-8 w-full bg-background text-xs"
                         >
                           <SelectValue />
                         </SelectTrigger>
@@ -1614,7 +1614,7 @@ function PastPaymentsReviewPanel({
                         </SelectContent>
                       </Select>
                       {feesDiff > 0.005 && (
-                        <p className="text-[11px] text-muted-foreground">
+                        <p className="text-xs text-muted-foreground">
                           {t('accounts.loanPastPaymentsFeesNote', {
                             amount: formatCurrency(feesDiff, currency, locale),
                           })}
@@ -2652,27 +2652,33 @@ export function AccountDialog({
           {canRegeneratePastPaymentsOnEdit && (
             <div
               data-testid="regenerate-past-payments-prompt"
-              className="rounded-md border border-border bg-muted/40 px-3 py-2.5 text-xs text-foreground space-y-1.5"
+              className="rounded-lg border border-border bg-muted/40 p-3 text-xs text-foreground space-y-2"
             >
-              <p className="font-medium">
-                {t('accounts.regeneratePastPaymentsPromptTitle')}
-              </p>
-              <label className="flex cursor-pointer items-start gap-2">
-                <input
-                  type="checkbox"
-                  className="mt-0.5 accent-primary"
+              <div className="flex items-start justify-between gap-3">
+                <div className="space-y-1">
+                  <p className="font-medium">
+                    {t('accounts.regeneratePastPaymentsPromptTitle')}
+                  </p>
+                  <Label
+                    id={`${formId}-regenerate-past-payments-label`}
+                    htmlFor={`${formId}-regenerate-past-payments`}
+                    className="cursor-pointer font-normal text-xs leading-snug"
+                  >
+                    {t('accounts.regeneratePastPaymentsLabel', {
+                      count: account?.generated_past_payments_count ?? 0,
+                    })}
+                  </Label>
+                  <p className="text-muted-foreground">
+                    {t('accounts.regeneratePastPaymentsHint')}
+                  </p>
+                </div>
+                <Switch
+                  id={`${formId}-regenerate-past-payments`}
+                  aria-labelledby={`${formId}-regenerate-past-payments-label`}
                   checked={regeneratePastPayments}
-                  onChange={(e) => setRegeneratePastPayments(e.target.checked)}
+                  onCheckedChange={setRegeneratePastPayments}
                 />
-                <span>
-                  {t('accounts.regeneratePastPaymentsLabel', {
-                    count: account?.generated_past_payments_count ?? 0,
-                  })}
-                </span>
-              </label>
-              <p className="text-muted-foreground">
-                {t('accounts.regeneratePastPaymentsHint')}
-              </p>
+              </div>
               {regeneratePastPayments && (
                 <PastPaymentsReviewPanel
                   preview={editPastPaymentsPreview}

@@ -1341,7 +1341,8 @@
     "reimbursementCounterpart": "Является возмещением",
     "reimbursementUnlinked": "Не связаны",
     "mortgageFees": "Комиссии / страховка",
-    "mortgageSavedSummaryWithFees": "Сохранённые итоги: {{currency}} {{principal}} основной долг ({{principalPercentage}}%), {{currency}} {{interest}} проценты ({{interestPercentage}}%) и {{currency}} {{fees}} комиссии ({{feesPercentage}}%)"
+    "mortgageSavedSummaryWithFees": "Сохранённые итоги: {{currency}} {{principal}} основной долг ({{principalPercentage}}%), {{currency}} {{interest}} проценты ({{interestPercentage}}%) и {{currency}} {{fees}} комиссии ({{feesPercentage}}%)",
+    "mortgageSplitPercentagesWithFees": "Разбивка платежа: {{principal}}% основной долг / {{interest}}% проценты / {{fees}}% комиссии"
   },
   "accounts": {
     "title": "Счета",

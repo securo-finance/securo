@@ -1709,7 +1709,8 @@
     "reimbursementCounterpart": "Είναι αποζημίωση",
     "reimbursementUnlinked": "Χωρίς σύνδεση",
     "mortgageFees": "Έξοδα / ασφάλιση",
-    "mortgageSavedSummaryWithFees": "Αποθηκευμένα σύνολα: {{currency}} {{principal}} κεφάλαιο ({{principalPercentage}}%), {{currency}} {{interest}} τόκοι ({{interestPercentage}}%) και {{currency}} {{fees}} έξοδα ({{feesPercentage}}%)"
+    "mortgageSavedSummaryWithFees": "Αποθηκευμένα σύνολα: {{currency}} {{principal}} κεφάλαιο ({{principalPercentage}}%), {{currency}} {{interest}} τόκοι ({{interestPercentage}}%) και {{currency}} {{fees}} έξοδα ({{feesPercentage}}%)",
+    "mortgageSplitPercentagesWithFees": "Κατανομή πληρωμής: {{principal}}% κεφάλαιο / {{interest}}% τόκοι / {{fees}}% έξοδα"
   },
   "budgets": {
     "spending": "Δαπάνες",

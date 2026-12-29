@@ -1336,7 +1336,8 @@
     "reimbursementCounterpart": "היא החזר",
     "reimbursementUnlinked": "לא מקושרות",
     "mortgageFees": "עמלות / ביטוח",
-    "mortgageSavedSummaryWithFees": "סכומים שנשמרו: {{currency}} {{principal}} קרן ({{principalPercentage}}%), {{currency}} {{interest}} ריבית ({{interestPercentage}}%) ו-{{currency}} {{fees}} עמלות ({{feesPercentage}}%)"
+    "mortgageSavedSummaryWithFees": "סכומים שנשמרו: {{currency}} {{principal}} קרן ({{principalPercentage}}%), {{currency}} {{interest}} ריבית ({{interestPercentage}}%) ו-{{currency}} {{fees}} עמלות ({{feesPercentage}}%)",
+    "mortgageSplitPercentagesWithFees": "חלוקת התשלום: {{principal}}% קרן / {{interest}}% ריבית / {{fees}}% עמלות"
   },
   "accounts": {
     "title": "חשבונות",

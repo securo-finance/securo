@@ -2713,7 +2713,7 @@ function MortgagePaymentEditor({
                 </Badge>
               ) : null}
             </div>
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 gap-3 min-[370px]:grid-cols-3">
               <label htmlFor={`${id}-${loan.id}-principal`} className="text-xs text-muted-foreground">{t('transactions.mortgagePrincipal')}
               <Input id={`${id}-${loan.id}-principal`} type="number" min="0" step="0.01" value={value.principal} onKeyDown={e => { if (e.key === 'Enter') e.preventDefault() }} onChange={e => setDraftAmounts(prev => ({ ...(prev ?? amounts), [loan.id]: { ...value, principal: e.target.value } }))} />
               </label>
@@ -2724,7 +2724,18 @@ function MortgagePaymentEditor({
               <Input id={`${id}-${loan.id}-fees`} type="number" min="0" step="0.01" value={value.fees ?? ''} onKeyDown={e => { if (e.key === 'Enter') e.preventDefault() }} onChange={e => setDraftAmounts(prev => ({ ...(prev ?? amounts), [loan.id]: { ...value, fees: e.target.value } }))} />
               </label>
             </div>
-            <p className="text-xs text-muted-foreground">{t('transactions.mortgageSplitPercentages', { principal: percentage(value.principal, paymentAmount), interest: percentage(value.interest, paymentAmount) })}</p>
+            <p className="text-xs text-muted-foreground">
+              {(parseCents(value.fees ?? '') ?? 0) > 0
+                ? t('transactions.mortgageSplitPercentagesWithFees', {
+                    principal: percentage(value.principal, paymentAmount),
+                    interest: percentage(value.interest, paymentAmount),
+                    fees: percentage(value.fees ?? '', paymentAmount),
+                  })
+                : t('transactions.mortgageSplitPercentages', {
+                    principal: percentage(value.principal, paymentAmount),
+                    interest: percentage(value.interest, paymentAmount),
+                  })}
+            </p>
           </div>
         )
       })}

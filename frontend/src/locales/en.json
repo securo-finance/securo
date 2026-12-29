@@ -1321,7 +1321,8 @@
     "reimbursementCounterpart": "Is a reimbursement",
     "reimbursementUnlinked": "Not linked",
     "mortgageFees": "Fees / insurance",
-    "mortgageSavedSummaryWithFees": "Saved totals: {{currency}} {{principal}} principal ({{principalPercentage}}%), {{currency}} {{interest}} interest ({{interestPercentage}}%), and {{currency}} {{fees}} fees ({{feesPercentage}}%)"
+    "mortgageSavedSummaryWithFees": "Saved totals: {{currency}} {{principal}} principal ({{principalPercentage}}%), {{currency}} {{interest}} interest ({{interestPercentage}}%), and {{currency}} {{fees}} fees ({{feesPercentage}}%)",
+    "mortgageSplitPercentagesWithFees": "Payment split: {{principal}}% principal / {{interest}}% interest / {{fees}}% fees"
   },
   "accounts": {
     "title": "Accounts",

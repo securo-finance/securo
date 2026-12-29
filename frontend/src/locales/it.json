@@ -1325,7 +1325,8 @@
     "reimbursementCounterpart": "È un rimborso",
     "reimbursementUnlinked": "Non collegate",
     "mortgageFees": "Spese / assicurazione",
-    "mortgageSavedSummaryWithFees": "Totali salvati: {{currency}} {{principal}} capitale ({{principalPercentage}}%), {{currency}} {{interest}} interessi ({{interestPercentage}}%) e {{currency}} {{fees}} spese ({{feesPercentage}}%)"
+    "mortgageSavedSummaryWithFees": "Totali salvati: {{currency}} {{principal}} capitale ({{principalPercentage}}%), {{currency}} {{interest}} interessi ({{interestPercentage}}%) e {{currency}} {{fees}} spese ({{feesPercentage}}%)",
+    "mortgageSplitPercentagesWithFees": "Ripartizione del pagamento: {{principal}}% capitale / {{interest}}% interessi / {{fees}}% spese"
   },
   "accounts": {
     "title": "Conti",

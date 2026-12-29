@@ -1391,7 +1391,8 @@
     "reimbursementCounterpart": "Je náhradou",
     "reimbursementUnlinked": "Nepropojené",
     "mortgageFees": "Poplatky / pojištění",
-    "mortgageSavedSummaryWithFees": "Uložené součty: {{currency}} {{principal}} jistina ({{principalPercentage}} %), {{currency}} {{interest}} úroky ({{interestPercentage}} %) a {{currency}} {{fees}} poplatky ({{feesPercentage}} %)"
+    "mortgageSavedSummaryWithFees": "Uložené součty: {{currency}} {{principal}} jistina ({{principalPercentage}} %), {{currency}} {{interest}} úroky ({{interestPercentage}} %) a {{currency}} {{fees}} poplatky ({{feesPercentage}} %)",
+    "mortgageSplitPercentagesWithFees": "Rozdělení platby: {{principal}} % jistina / {{interest}} % úroky / {{fees}} % poplatky"
   },
   "accounts": {
     "title": "Účty",

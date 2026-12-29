@@ -1321,7 +1321,8 @@
     "reimbursementCounterpart": "Is een terugbetaling",
     "reimbursementUnlinked": "Niet gekoppeld",
     "mortgageFees": "Kosten / verzekering",
-    "mortgageSavedSummaryWithFees": "Opgeslagen totalen: {{currency}} {{principal}} aflossing ({{principalPercentage}}%), {{currency}} {{interest}} rente ({{interestPercentage}}%) en {{currency}} {{fees}} kosten ({{feesPercentage}}%)"
+    "mortgageSavedSummaryWithFees": "Opgeslagen totalen: {{currency}} {{principal}} aflossing ({{principalPercentage}}%), {{currency}} {{interest}} rente ({{interestPercentage}}%) en {{currency}} {{fees}} kosten ({{feesPercentage}}%)",
+    "mortgageSplitPercentagesWithFees": "Betalingsverdeling: {{principal}}% aflossing / {{interest}}% rente / {{fees}}% kosten"
   },
   "accounts": {
     "title": "Rekeningen",

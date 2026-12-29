@@ -1321,7 +1321,8 @@
     "reimbursementCounterpart": "Ist eine Erstattung",
     "reimbursementUnlinked": "Nicht verknüpft",
     "mortgageFees": "Gebühren / Versicherung",
-    "mortgageSavedSummaryWithFees": "Gespeicherte Summen: {{currency}} {{principal}} Tilgung ({{principalPercentage}} %), {{currency}} {{interest}} Zinsen ({{interestPercentage}} %) und {{currency}} {{fees}} Gebühren ({{feesPercentage}} %)"
+    "mortgageSavedSummaryWithFees": "Gespeicherte Summen: {{currency}} {{principal}} Tilgung ({{principalPercentage}} %), {{currency}} {{interest}} Zinsen ({{interestPercentage}} %) und {{currency}} {{fees}} Gebühren ({{feesPercentage}} %)",
+    "mortgageSplitPercentagesWithFees": "Zahlungsaufteilung: {{principal}} % Tilgung / {{interest}} % Zinsen / {{fees}} % Gebühren"
   },
   "accounts": {
     "title": "Konten",

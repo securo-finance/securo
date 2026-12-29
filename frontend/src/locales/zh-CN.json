@@ -1321,7 +1321,8 @@
     "reimbursementCounterpart": "是报销",
     "reimbursementUnlinked": "未关联",
     "mortgageFees": "费用 / 保险",
-    "mortgageSavedSummaryWithFees": "已保存合计：{{currency}} {{principal}} 本金 ({{principalPercentage}}%)、{{currency}} {{interest}} 利息 ({{interestPercentage}}%)、{{currency}} {{fees}} 费用 ({{feesPercentage}}%)"
+    "mortgageSavedSummaryWithFees": "已保存合计：{{currency}} {{principal}} 本金 ({{principalPercentage}}%)、{{currency}} {{interest}} 利息 ({{interestPercentage}}%)、{{currency}} {{fees}} 费用 ({{feesPercentage}}%)",
+    "mortgageSplitPercentagesWithFees": "还款拆分：{{principal}}% 本金 / {{interest}}% 利息 / {{fees}}% 费用"
   },
   "accounts": {
     "title": "账户",

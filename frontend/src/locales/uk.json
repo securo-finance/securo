@@ -1341,7 +1341,8 @@
     "reimbursementCounterpart": "Є відшкодуванням",
     "reimbursementUnlinked": "Не пов'язані",
     "mortgageFees": "Комісії / страхування",
-    "mortgageSavedSummaryWithFees": "Збережені підсумки: {{currency}} {{principal}} тіло кредиту ({{principalPercentage}}%), {{currency}} {{interest}} відсотки ({{interestPercentage}}%) і {{currency}} {{fees}} комісії ({{feesPercentage}}%)"
+    "mortgageSavedSummaryWithFees": "Збережені підсумки: {{currency}} {{principal}} тіло кредиту ({{principalPercentage}}%), {{currency}} {{interest}} відсотки ({{interestPercentage}}%) і {{currency}} {{fees}} комісії ({{feesPercentage}}%)",
+    "mortgageSplitPercentagesWithFees": "Розподіл платежу: {{principal}}% тіло кредиту / {{interest}}% відсотки / {{fees}}% комісії"
   },
   "accounts": {
     "title": "Рахунки",

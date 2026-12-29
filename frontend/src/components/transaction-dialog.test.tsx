@@ -1670,6 +1670,82 @@ it('renders loan breakdown and localized loan_kind badge for an unsecured studen
   ])
 })
 
+it('shows live fees percentage and saves fees_amount when fees are entered in a loan breakdown', async () => {
+  vi.spyOn(currencies, 'list').mockResolvedValue([])
+  vi.spyOn(payees, 'list').mockResolvedValue([])
+  vi.spyOn(groups, 'list').mockResolvedValue([])
+  vi.spyOn(mortgagePayments, 'get').mockResolvedValue({
+    payment_transaction_id: 'tx-1160-leg',
+    payment_amount: 250,
+    currency: 'USD',
+    payment_account_name: 'Zeta Bank',
+    allocations: [],
+    principal_total: 0,
+    interest_total: 0,
+    fees_total: 0,
+    principal_percentage: 0,
+    interest_percentage: 0,
+    fees_percentage: 0,
+  })
+  const replaceAllocations = vi.spyOn(mortgagePayments, 'replace').mockResolvedValue({
+    payment_transaction_id: 'tx-1160-leg',
+    payment_amount: 250,
+    currency: 'USD',
+    payment_account_name: 'Zeta Bank',
+    allocations: [],
+    principal_total: 175,
+    interest_total: 50,
+    fees_total: 25,
+    principal_percentage: 70,
+    interest_percentage: 20,
+    fees_percentage: 10,
+  })
+  const studentLoan = {
+    id: 'loan-student',
+    name: 'College Debt',
+    type: 'loan',
+    currency: 'USD',
+    secured_asset_id: null,
+    loan_kind: 'student',
+  } as Account
+
+  const { user } = renderWithProviders(
+    <TransactionDialog
+      open
+      onClose={vi.fn()}
+      transaction={transferLegFixture('pair-1160', { source: 'sync', transfer_pair_id: null })}
+      categories={[]}
+      categoryGroups={[]}
+      accounts={[...accountFixtures, studentLoan]}
+      onSave={vi.fn()}
+      loading={false}
+      error={null}
+    />,
+  )
+
+  await user.click(await screen.findByRole('button', { name: t('transactions.mortgageAllocation') }))
+  const breakdownSection = screen
+    .getByRole('button', { name: t('transactions.mortgageAllocation') })
+    .closest('section')!
+
+  await user.type(within(breakdownSection).getByLabelText(t('transactions.mortgagePrincipal')), '175')
+  await user.type(within(breakdownSection).getByLabelText(t('transactions.mortgageInterest')), '50')
+  await user.type(within(breakdownSection).getByLabelText(t('transactions.mortgageFees')), '25')
+
+  expect(breakdownSection).toHaveTextContent(
+    t('transactions.mortgageSplitPercentagesWithFees', {
+      principal: '70.0',
+      interest: '20.0',
+      fees: '10.0',
+    }),
+  )
+
+  await user.click(within(breakdownSection).getByRole('button', { name: t('transactions.saveMortgageAllocation') }))
+  expect(replaceAllocations).toHaveBeenCalledWith('tx-1160-leg', [
+    { loan_account_id: 'loan-student', principal_amount: 175, interest_amount: 50, fees_amount: 25 },
+  ])
+})
+
 it('hides loan breakdown and skips mortgagePayments.get when loans use a different currency', () => {
   vi.spyOn(currencies, 'list').mockResolvedValue([])
   vi.spyOn(payees, 'list').mockResolvedValue([])

@@ -1321,7 +1321,8 @@
     "reimbursementCounterpart": "精算にあたる",
     "reimbursementUnlinked": "未紐付け",
     "mortgageFees": "手数料・保険料",
-    "mortgageSavedSummaryWithFees": "保存済み合計: {{currency}} {{principal}} 元金 ({{principalPercentage}}%)、{{currency}} {{interest}} 利息 ({{interestPercentage}}%)、{{currency}} {{fees}} 手数料 ({{feesPercentage}}%)"
+    "mortgageSavedSummaryWithFees": "保存済み合計: {{currency}} {{principal}} 元金 ({{principalPercentage}}%)、{{currency}} {{interest}} 利息 ({{interestPercentage}}%)、{{currency}} {{fees}} 手数料 ({{feesPercentage}}%)",
+    "mortgageSplitPercentagesWithFees": "返済内訳: 元金 {{principal}}% / 利息 {{interest}}% / 手数料 {{fees}}%"
   },
   "accounts": {
     "title": "口座",

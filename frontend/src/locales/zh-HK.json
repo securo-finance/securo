@@ -1321,7 +1321,8 @@
     "reimbursementCounterpart": "是報銷",
     "reimbursementUnlinked": "未關聯",
     "mortgageFees": "費用 / 保險",
-    "mortgageSavedSummaryWithFees": "已儲存合計：{{currency}} {{principal}} 本金 ({{principalPercentage}}%)、{{currency}} {{interest}} 利息 ({{interestPercentage}}%)、{{currency}} {{fees}} 費用 ({{feesPercentage}}%)"
+    "mortgageSavedSummaryWithFees": "已儲存合計：{{currency}} {{principal}} 本金 ({{principalPercentage}}%)、{{currency}} {{interest}} 利息 ({{interestPercentage}}%)、{{currency}} {{fees}} 費用 ({{feesPercentage}}%)",
+    "mortgageSplitPercentagesWithFees": "還款拆分：{{principal}}% 本金 / {{interest}}% 利息 / {{fees}}% 費用"
   },
   "accounts": {
     "title": "帳戶",
