@@ -1850,7 +1850,7 @@ async def test_preview_and_skip_matching_existing_payments_on_paying_account(
     assert pdata["matched_count"] == 3
     assert pdata["matched_total"] == 300.0
     assert [m["number"] for m in pdata["matched_payments"]] == [1, 2, 3]
-    assert [m["existing_transaction_id"] for m in pdata["matched_payments"][:2]] == [
+    assert [m["candidates"][0]["transaction_id"] for m in pdata["matched_payments"][:2]] == [
         tx1["id"],
         tx2["id"],
     ]
@@ -2449,7 +2449,7 @@ async def test_preview_and_default_skip_matches_non_linkable_and_fuzzy_existing_
         )
     ).json()
     assert preview_fuzzy["matched_count"] == 1
-    assert preview_fuzzy["matched_payments"][0]["existing_transaction_id"] == early_under_tx["id"]
+    assert preview_fuzzy["matched_payments"][0]["candidates"][0]["transaction_id"] == early_under_tx["id"]
 
     # Explicit skip_existing_past_payments=False still posts all installments when opted in.
     loan_include = await _loan(
@@ -2609,7 +2609,7 @@ async def test_moving_opening_snapshot_reconciles_generated_loan_rows_and_keeps_
 
 
 @pytest.mark.asyncio
-async def test_installment_paid_with_insurance_matches_with_real_amount_and_skips_without_linking(
+async def test_installment_paid_with_insurance_matches_with_real_amount_and_links_with_fees(
     client: AsyncClient, auth_headers, monkeypatch: pytest.MonkeyPatch
 ):
     _freeze_today(monkeypatch, date(2026, 2, 25))
@@ -2670,8 +2670,8 @@ async def test_installment_paid_with_insurance_matches_with_real_amount_and_skip
     # Feb installment (1,434.71).
     assert pdata["matched_total"] == pytest.approx(1500.00)
     assert pdata["unmatched_expense_total"] == pytest.approx(1434.71)
-    assert pdata["matched_payments"][0]["existing_transaction_id"] == insurance_tx["id"]
-    assert pdata["matched_payments"][0]["amount"] == pytest.approx(1500.00)
+    assert pdata["matched_payments"][0]["candidates"][0]["transaction_id"] == insurance_tx["id"]
+    assert pdata["matched_payments"][0]["candidates"][0]["amount"] == pytest.approx(1500.00)
 
     # Creating the loan skips the Jan installment by default (no double charge)
     # and posts only the unmatched Feb installment on checking.
@@ -3859,7 +3859,7 @@ async def test_regenerating_after_rate_change_keeps_previously_linked_manual_pay
 
 
 @pytest.mark.asyncio
-async def test_regenerating_keeps_previously_skipped_bundled_manual_payments_paid(
+async def test_regenerating_keeps_previously_linked_bundled_manual_payments_paid(
     client: AsyncClient, auth_headers, monkeypatch: pytest.MonkeyPatch
 ):
     _freeze_today(monkeypatch, date(2026, 3, 25))
@@ -4176,7 +4176,7 @@ async def test_per_installment_suggest_and_link_on_create_and_edit_preview(
     assert by_num[1]["scheduled_amount"] == pytest.approx(836.44)
     assert by_num[2]["recommended_action"] == "link"
     assert by_num[3]["recommended_action"] == "skip"
-    assert by_num[3]["can_link"] is False
+    assert by_num[3]["candidates"][0]["can_link"] is False
 
     # Reject linking a pending transaction explicitly.
     bad_link = await client.post(
@@ -4276,11 +4276,11 @@ async def test_per_installment_suggest_and_link_on_create_and_edit_preview(
     )
     assert edit_preview.status_code == 200, edit_preview.text
     ep_by_num = {row["number"]: row for row in edit_preview.json()["matched_payments"]}
-    assert ep_by_num[1]["existing_transaction_id"] == jan_real["id"]
-    assert ep_by_num[1]["currently_linked"] is True
+    assert ep_by_num[1]["candidates"][0]["transaction_id"] == jan_real["id"]
+    assert ep_by_num[1]["candidates"][0]["currently_linked"] is True
     assert ep_by_num[1]["recommended_action"] == "link"
-    assert ep_by_num[3]["existing_transaction_id"] == mar_pending["id"]
-    assert ep_by_num[3]["currently_linked"] is True
+    assert ep_by_num[3]["candidates"][0]["transaction_id"] == mar_pending["id"]
+    assert ep_by_num[3]["candidates"][0]["currently_linked"] is True
     assert ep_by_num[3]["recommended_action"] == "skip"
     assert edit_preview.json()["duplicate_loan_detected"] is False
 

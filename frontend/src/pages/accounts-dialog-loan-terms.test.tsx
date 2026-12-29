@@ -473,16 +473,32 @@ it('shows matching existing payments and lets the user choose skip or include', 
           {
             number: 1,
             due_date: '2020-02-01',
-            amount: 100,
-            existing_transaction_id: 'tx-1',
-            existing_description: 'Mortgage Jan',
+            scheduled_amount: 100,
+            recommended_action: 'link',
+            candidates: [
+              {
+                transaction_id: 'tx-1',
+                date: '2020-02-01',
+                amount: 100,
+                description: 'Mortgage Jan',
+                can_link: true,
+              },
+            ],
           },
           {
             number: 2,
             due_date: '2020-03-01',
-            amount: 100,
-            existing_transaction_id: 'tx-2',
-            existing_description: 'Mortgage Feb',
+            scheduled_amount: 100,
+            recommended_action: 'link',
+            candidates: [
+              {
+                transaction_id: 'tx-2',
+                date: '2020-03-01',
+                amount: 100,
+                description: 'Mortgage Feb',
+                can_link: true,
+              },
+            ],
           },
         ],
         stop_reason: null,
@@ -547,7 +563,7 @@ it('shows matching existing payments and lets the user choose skip or include', 
   expect(onSave).toHaveBeenLastCalledWith(
     expect.objectContaining({
       past_payments_account_id: 'chk-1',
-      skip_existing_past_payments: false,
+      skip_existing_past_payments: true,
       past_payments_resolutions: [
         { number: 1, action: 'generate' },
         { number: 2, action: 'generate' },
@@ -653,9 +669,17 @@ it('shows real matched amount while keeping remaining new expense total schedule
       {
         number: 1,
         due_date: '2020-02-01',
-        amount: 1500,
-        existing_transaction_id: 'tx-ins',
-        existing_description: 'Mortgage + Insurance',
+        scheduled_amount: 1434.71,
+        recommended_action: 'link',
+        candidates: [
+          {
+            transaction_id: 'tx-ins',
+            date: '2020-02-01',
+            amount: 1500,
+            description: 'Mortgage + Insurance',
+            can_link: true,
+          },
+        ],
       },
     ],
     stop_reason: null,
@@ -945,13 +969,7 @@ it('shows per-installment suggest-and-link review when regenerating on edit and 
       {
         number: 1,
         due_date: '2025-03-10',
-        amount: 850,
         scheduled_amount: 836.44,
-        existing_transaction_id: 'tx-bundled-1',
-        existing_description: 'Mortgage + insurance Mar',
-        existing_date: '2025-03-10',
-        can_link: true,
-        currently_linked: true,
         recommended_action: 'link',
         candidates: [
           {

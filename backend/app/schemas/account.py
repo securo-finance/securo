@@ -409,13 +409,7 @@ class LoanPastPaymentCandidate(BaseModel):
 class LoanPastPaymentsMatchedPayment(BaseModel):
     number: int
     due_date: date
-    amount: float
-    scheduled_amount: float = 0.0
-    existing_transaction_id: uuid.UUID
-    existing_description: str
-    existing_date: Optional[date] = None
-    can_link: bool = True
-    currently_linked: bool = False
+    scheduled_amount: float
     recommended_action: Literal["link", "skip"] = "link"
     candidates: list[LoanPastPaymentCandidate] = []
 

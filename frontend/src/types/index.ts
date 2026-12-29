@@ -533,15 +533,9 @@ export interface LoanPastPaymentResolution {
 export interface LoanPastPaymentsMatchedPayment {
   number: number
   due_date: string
-  amount: number
-  scheduled_amount?: number
-  existing_transaction_id: string
-  existing_description: string
-  existing_date?: string | null
-  can_link?: boolean
-  currently_linked?: boolean
+  scheduled_amount: number
   recommended_action?: 'link' | 'skip'
-  candidates?: LoanPastPaymentCandidate[]
+  candidates: LoanPastPaymentCandidate[]
 }
 
 export interface LoanPastPaymentsPreviewRequest {

@@ -1098,13 +1098,13 @@ async def _validate_past_payment_targets(
 
 
 _MATCH_DATE_TOLERANCE_DAYS = 3
-# Exact/rounding tolerance for matching slightly below scheduled P&I and for
-# auto-linking a matched payment into a MortgagePaymentAllocation.
+# Rounding tolerance for matching slightly below scheduled P&I and for ranking
+# exact-amount candidates ahead of bundled payments.
 _MATCH_AMOUNT_TOLERANCE = Decimal("0.05")
 # Higher bank debits (e.g. installment bundled with mandatory insurance, admin
-# fees, or escrow) are treated as already recorded up to +20% above scheduled
-# P&I, and skipped without linking so the extra fee is never misclassified as
-# mortgage interest.
+# fees, or escrow) are suggested up to +20% above scheduled P&I; when linked,
+# the extra amount is recorded in `MortgagePaymentAllocation.fees_amount` so
+# insurance and fees are never misclassified as mortgage interest.
 _MATCH_MAX_OVERPAYMENT_RATIO = Decimal("0.20")
 
 
@@ -1693,10 +1693,10 @@ async def preview_past_loan_payments(
 ) -> LoanPastPaymentsPreviewRead:
     """Preview past installments that `_generate_past_loan_payments` would post.
 
-    Also lists installments that already have a matching debit (within ±3 days
-    and from -0.05 to +20%) on the selected existing paying account, showing
-    each matched transaction's real amount so the user can choose whether to
-    skip or include them.
+    Also flags installments that already have matching debits (within ±3 days
+    and from -0.05 to +20%, or previously linked/skipped when editing an
+    existing loan) on the paying account, returning ranked candidates so the
+    user can choose per installment whether to link, generate, or skip.
     """
     if data.create_past_payments_account and data.past_payments_account_id is not None:
         raise ValueError("Cannot both select an existing paying account and create a new one")
@@ -1932,13 +1932,7 @@ async def preview_past_loan_payments(
                 LoanPastPaymentsMatchedPayment(
                     number=installment.number,
                     due_date=installment.due_date,
-                    amount=float(real_amount),
                     scheduled_amount=float(installment.payment),
-                    existing_transaction_id=existing_tx.id,
-                    existing_description=existing_tx.description or "",
-                    existing_date=existing_tx.date,
-                    can_link=can_link,
-                    currently_linked=currently_linked,
                     recommended_action="link" if can_link else "skip",
                     candidates=ordered_cands,
                 )

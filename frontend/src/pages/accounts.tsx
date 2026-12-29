@@ -44,7 +44,6 @@ import type {
   BankConnection,
   InstalledPlugin,
   LoanAmortization,
-  LoanPastPaymentCandidate,
   LoanPastPaymentResolution,
   LoanPastPaymentsMatchedPayment,
   LoanPastPaymentsPreview,
@@ -1357,26 +1356,14 @@ function readjustmentProblem(
   return null
 }
 
-function candidatesForMatch(match: LoanPastPaymentsMatchedPayment): LoanPastPaymentCandidate[] {
-  if (match.candidates && match.candidates.length > 0) return match.candidates
-  return [
-    {
-      transaction_id: match.existing_transaction_id,
-      date: match.existing_date ?? match.due_date,
-      amount: match.amount,
-      description: match.existing_description,
-      can_link: match.can_link ?? true,
-      currently_linked: match.currently_linked ?? false,
-    },
-  ]
-}
-
 function defaultResolutionForMatch(match: LoanPastPaymentsMatchedPayment): LoanPastPaymentResolution {
-  const canLink = match.recommended_action ? match.recommended_action === 'link' : (match.can_link ?? true)
+  const top = match.candidates[0]
+  if (!top) return { number: match.number, action: 'skip', transaction_id: null }
+  const canLink = match.recommended_action ? match.recommended_action === 'link' : top.can_link
   return {
     number: match.number,
     action: canLink ? 'link' : 'skip',
-    transaction_id: match.existing_transaction_id,
+    transaction_id: top.transaction_id,
   }
 }
 
@@ -1466,7 +1453,7 @@ function PastPaymentsReviewPanel({
     const res = effectiveByNumber.get(match.number)!
     if (res.action === 'generate') {
       duplicateGenerateCount += 1
-      extraGenerateTotal += match.scheduled_amount ?? match.amount
+      extraGenerateTotal += match.scheduled_amount
     } else {
       linkedOrSkippedCount += 1
     }
@@ -1533,8 +1520,8 @@ function PastPaymentsReviewPanel({
               <ul className="max-h-56 space-y-2 overflow-y-auto rounded border border-amber-500/20 bg-background/80 p-2 text-[11px] text-foreground tabular-nums">
                 {matches.map((match) => {
                   const res = effectiveByNumber.get(match.number)!
-                  const cands = candidatesForMatch(match)
-                  const scheduled = match.scheduled_amount ?? match.amount
+                  const cands = match.candidates
+                  const scheduled = match.scheduled_amount
                   const claimedByOther = new Set<string>()
                   for (const [otherNum, otherRes] of effectiveByNumber.entries()) {
                     if (otherNum !== match.number && otherRes.action === 'link' && otherRes.transaction_id) {
@@ -1563,7 +1550,7 @@ function PastPaymentsReviewPanel({
                               date: match.due_date,
                             })}
                           </span>
-                          {match.currently_linked && (
+                          {cands[0]?.currently_linked && (
                             <Badge variant="secondary" className="h-4 px-1 text-[10px] font-normal">
                               {t('accounts.loanPastPaymentsAlreadyLinkedBadge')}
                             </Badge>
@@ -2204,13 +2191,10 @@ export function AccountDialog({
                   }),
                   ...(selectedPayingAccountValid && (() => {
                     const createResolutions = buildPastPaymentsResolutions(pastPaymentsPreview)
-                    const allGenerate =
-                      !!createResolutions?.length
-                      && createResolutions.every((row) => row.action === 'generate')
                     return {
                       past_payments_account_id: pastPaymentsAccountMode,
                       ...pastPaymentsCategoryPayload,
-                      skip_existing_past_payments: !allGenerate,
+                      skip_existing_past_payments: true,
                       ...(createResolutions && { past_payments_resolutions: createResolutions }),
                     }
                   })()),
