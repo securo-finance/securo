@@ -2504,6 +2504,18 @@
     "noFxRateTitle": "Für diese Währung steht kein Wechselkurs zur Verfügung. Das Asset wird in seiner Originalwährung angezeigt und bleibt aus den Summen ausgeschlossen.",
     "providerValueStale": "nicht aktualisiert seit {{date}}",
     "providerValueStaleTitle": "Der Anbieter meldet diese Position noch, hat ihren Wert aber seit diesem Datum nicht aktualisiert. Sie wurde möglicherweise aufgelöst, oder die Verbindung aktualisiert Anlagen nicht. Prüfen Sie es bei Ihrer Bank.",
+    "unconfirmedWithdrawal": {
+      "badge": "Abgang nicht bestätigt",
+      "badgeHint": "Die Bank hat diese Anlage als aufgelöst gemeldet, ohne einen Verkauf. Öffnen Sie sie für Details.",
+      "title": "Die Bank meldet eine Position von null, aber keinen Verkauf",
+      "body": "Es gibt keinen Nachweis über einen Verkauf oder eine Rückzahlung. Das kommt auch vor, wenn die Daten der Bank nicht gelesen werden können. Die Anlage bleibt mit ihrem letzten bekannten Wert in Ihren Summen, bis sie wieder gemeldet oder der Verkauf bestätigt wird.",
+      "countedTwice": "Wenn das Geld schon auf einem Ihrer Konten ist, bestätigen Sie den Verkauf, damit es nicht doppelt gezählt wird.",
+      "confirm": "Verkauf bestätigen",
+      "dialogTitle": "Verkauf bestätigen",
+      "amountReceived": "Erhaltener Betrag (optional)",
+      "amountHint": "Der erhaltene Gesamtbetrag in {{currency}}. Bleibt das Feld leer, gilt der letzte bekannte Wert.",
+      "confirmed": "Verkauf bestätigt"
+    },
     "fxRateMissing": "Für {{currencies}} steht kein Wechselkurs zur Verfügung. Diese Assets werden in ihrer Originalwährung angezeigt und bleiben aus den Summen ausgeschlossen.",
     "colAsset": "Vermögenswert",
     "colQuantity": "Menge",

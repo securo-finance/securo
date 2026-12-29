@@ -2602,6 +2602,18 @@
     "noFxRateTitle": "Dla tej waluty nie ma dostępnego kursu wymiany. Aktywo jest wyświetlane w oryginalnej walucie i pomijane w sumach.",
     "providerValueStale": "bez aktualizacji od {{date}}",
     "providerValueStaleTitle": "Dostawca nadal raportuje tę pozycję, ale nie aktualizuje jej wartości od tej daty. Mogła zostać umorzona lub połączenie nie odświeża inwestycji. Sprawdź to w swoim banku.",
+    "unconfirmedWithdrawal": {
+      "badge": "Wycofanie niepotwierdzone",
+      "badgeHint": "Bank zgłosił wycofanie tej inwestycji, bez informacji o sprzedaży. Otwórz ją, aby zobaczyć szczegóły.",
+      "title": "Bank zgłasza zerową pozycję, ale żadnej sprzedaży",
+      "body": "Nie ma informacji o sprzedaży ani wykupie. Zdarza się to także wtedy, gdy nie można odczytać danych banku. Inwestycja pozostaje w sumach z ostatnią znaną wartością, dopóki nie wróci lub sprzedaż nie zostanie potwierdzona.",
+      "countedTwice": "Jeśli pieniądze są już na jednym z Twoich kont, potwierdź sprzedaż, aby nie liczyć ich podwójnie.",
+      "confirm": "Potwierdź sprzedaż",
+      "dialogTitle": "Potwierdź sprzedaż",
+      "amountReceived": "Otrzymana kwota (opcjonalnie)",
+      "amountHint": "Łączna otrzymana kwota w {{currency}}. Jeśli pole pozostanie puste, użyta będzie ostatnia znana wartość.",
+      "confirmed": "Sprzedaż potwierdzona"
+    },
     "fxRateMissing": "Dla {{currencies}} nie ma dostępnego kursu wymiany. Te aktywa są wyświetlane w oryginalnej walucie i pomijane w sumach.",
     "colAsset": "Aktywo",
     "colQuantity": "Ilość",

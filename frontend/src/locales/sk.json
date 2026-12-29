@@ -2627,6 +2627,18 @@
     "noFxRateTitle": "Pre túto menu nie je k dispozícii kurz. Aktívum sa zobrazuje v pôvodnej mene a je vynechané z celkov.",
     "providerValueStale": "neaktualizované od {{date}}",
     "providerValueStaleTitle": "Poskytovateľ túto pozíciu stále uvádza, ale od tohto dátumu neaktualizoval jej hodnotu. Mohla byť odkúpená alebo pripojenie neobnovuje investície. Overte to vo svojej banke.",
+    "unconfirmedWithdrawal": {
+      "badge": "Výber nepotvrdený",
+      "badgeHint": "Banka nahlásila výber tejto investície bez záznamu o predaji. Otvorte ju a zobrazia sa podrobnosti.",
+      "title": "Banka hlási nulovú pozíciu, ale žiadny predaj",
+      "body": "Neexistuje záznam o predaji ani spätnom odkúpení. Stáva sa to aj vtedy, keď sa údaje banky nedajú načítať. Investícia zostáva v súčtoch s poslednou známou hodnotou, kým sa nevráti alebo kým nie je predaj potvrdený.",
+      "countedTwice": "Ak sú peniaze už na niektorom z vašich účtov, potvrďte predaj, aby sa nezapočítali dvakrát.",
+      "confirm": "Potvrdiť predaj",
+      "dialogTitle": "Potvrdiť predaj",
+      "amountReceived": "Prijatá suma (nepovinné)",
+      "amountHint": "Celková prijatá suma v {{currency}}. Ak pole zostane prázdne, použije sa posledná známa hodnota.",
+      "confirmed": "Predaj potvrdený"
+    },
     "fxRateMissing": "Pre {{currencies}} nie je k dispozícii kurz. Tieto aktíva sa zobrazujú v pôvodnej mene a sú vynechané z celkov.",
     "colAsset": "Aktívum",
     "colQuantity": "Množ.",

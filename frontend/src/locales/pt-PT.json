@@ -2510,6 +2510,18 @@
     "noFxRateTitle": "Não existe cotação disponível para esta moeda. O ativo é mostrado na moeda original e fica fora dos totais.",
     "providerValueStale": "sem atualização desde {{date}}",
     "providerValueStaleTitle": "O fornecedor ainda indica esta posição, mas não atualiza o valor desde esta data. Pode ter sido resgatada ou a ligação pode estar a falhar ao atualizar investimentos. Confirme com o seu banco.",
+    "unconfirmedWithdrawal": {
+      "badge": "Baixa não confirmada",
+      "badgeHint": "O banco comunicou a baixa deste investimento, sem registo de venda. Abra para ver os detalhes.",
+      "title": "O banco comunicou a posição a zero, mas nenhuma venda",
+      "body": "Não há registo de venda ou resgate, e isto também acontece quando não é possível ler os dados do banco. O investimento continua nos seus totais com o último valor conhecido até voltar ou a venda ser confirmada.",
+      "countedTwice": "Se o dinheiro já está numa das suas contas, confirme a venda para não ser contado duas vezes.",
+      "confirm": "Confirmar venda",
+      "dialogTitle": "Confirmar a venda",
+      "amountReceived": "Valor recebido (opcional)",
+      "amountHint": "O total que recebeu, em {{currency}}. Se ficar vazio, é usado o último valor conhecido.",
+      "confirmed": "Venda confirmada"
+    },
     "fxRateMissing": "Não existe cotação disponível para {{currencies}}. Estes ativos são mostrados na moeda original e ficam fora dos totais.",
     "colAsset": "Ativo",
     "colQuantity": "Qtd.",

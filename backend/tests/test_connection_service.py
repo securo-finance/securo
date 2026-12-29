@@ -7866,6 +7866,87 @@ async def test_sync_connection_keeps_gross_when_fetch_fails_after_asset_archived
     assert account.balance == Decimal("1000")
 
 
+_UNPROVEN_WITHDRAWAL = HoldingData(
+    external_id="auto-inv-holding-1", name="Auto Invest Fund",
+    currency="BRL", current_value=Decimal("0"), is_withdrawn=True,
+    withdrawal_needs_proof=True, trades=[],
+)
+
+
+@pytest.mark.asyncio
+async def test_unconfirmed_withdrawal_does_not_change_the_account_balance(
+    session: AsyncSession, test_user, test_workspace
+):
+    """A holding held at its last value stays deducted from the account that
+    funds it, and stops being so once the person confirms the sale."""
+    from app.core.app_clock import app_today
+    from app.schemas.asset import AssetUpdate
+    from app.services.asset_service import update_asset
+
+    first, _ = await _sync_auto_invested_account(
+        session, test_user, test_workspace, settings=None,
+    )
+    conn = await session.get(BankConnection, first.connection_id)
+
+    for _ in range(2):
+        account, _ = await _sync_auto_invested_account(
+            session, test_user, test_workspace, settings=None,
+            holdings=[_UNPROVEN_WITHDRAWAL], conn=conn,
+        )
+        await session.refresh(account)
+        assert account.balance == Decimal("600")
+
+    asset = (
+        await session.execute(
+            select(Asset).where(Asset.external_id == "auto-inv-holding-1")
+        )
+    ).scalar_one()
+    assert asset.sell_date is None
+    await update_asset(
+        session, asset.id, test_workspace.id, test_user.id, AssetUpdate(sell_date=app_today()),
+    )
+    account, _ = await _sync_auto_invested_account(
+        session, test_user, test_workspace, settings=None,
+        holdings=[_UNPROVEN_WITHDRAWAL], conn=conn,
+    )
+    await session.refresh(account)
+    assert account.balance == Decimal("1000")
+
+
+@pytest.mark.asyncio
+async def test_reconnecting_with_an_unconfirmed_withdrawal_keeps_the_deduction(
+    session: AsyncSession, test_user, test_workspace
+):
+    """The first import of a new connection follows the same rule for a
+    holding an earlier connection brought."""
+    from app.core.app_clock import app_today
+    from app.models.asset_value import AssetValue
+
+    session.add(
+        asset := Asset(
+            user_id=test_user.id, workspace_id=test_workspace.id, name="Auto Invest Fund",
+            type="investment", currency="BRL", valuation_method="manual",
+            source="pluggy", external_id="auto-inv-holding-1",
+        )
+    )
+    await session.flush()
+    session.add(
+        AssetValue(
+            asset_id=asset.id, workspace_id=test_workspace.id, amount=Decimal("400"),
+            date=app_today() - timedelta(days=3), source="sync",
+        )
+    )
+    await session.commit()
+
+    account = await _oauth_auto_invested_account(
+        session, test_workspace, test_user, [_UNPROVEN_WITHDRAWAL],
+    )
+
+    assert account.balance == Decimal("600")
+    await session.refresh(asset)
+    assert asset.sell_date is None
+
+
 async def _oauth_auto_invested_account(session, test_workspace, test_user, holdings):
     from app.models.account import Account
 

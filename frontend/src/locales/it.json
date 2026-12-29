@@ -2511,6 +2511,18 @@
     "noFxRateTitle": "Non è disponibile un tasso di cambio per questa valuta. L'attivo viene mostrato nella valuta originale e escluso dai totali.",
     "providerValueStale": "non aggiornato dal {{date}}",
     "providerValueStaleTitle": "Il fornitore riporta ancora questa posizione ma non ne aggiorna il valore da questa data. Potrebbe essere stata riscattata o la connessione potrebbe non riuscire ad aggiornare gli investimenti. Verifica con la tua banca.",
+    "unconfirmedWithdrawal": {
+      "badge": "Uscita non confermata",
+      "badgeHint": "La banca ha segnalato l'uscita di questo investimento, senza traccia di una vendita. Aprilo per i dettagli.",
+      "title": "La banca indica una posizione azzerata, ma nessuna vendita",
+      "body": "Non risulta alcuna vendita o rimborso, e questo succede anche quando i dati della banca non possono essere letti. L'investimento resta nei tuoi totali all'ultimo valore noto finché non ricompare o la vendita non viene confermata.",
+      "countedTwice": "Se il denaro è già su uno dei tuoi conti, conferma la vendita per non contarlo due volte.",
+      "confirm": "Conferma vendita",
+      "dialogTitle": "Conferma la vendita",
+      "amountReceived": "Importo ricevuto (facoltativo)",
+      "amountHint": "Il totale che hai ricevuto, in {{currency}}. Se lasciato vuoto, si usa l'ultimo valore noto.",
+      "confirmed": "Vendita confermata"
+    },
     "fxRateMissing": "Non è disponibile un tasso di cambio per {{currencies}}. Questi attivi sono mostrati nella valuta originale e esclusi dai totali.",
     "colAsset": "Attività",
     "colQuantity": "Qtà",

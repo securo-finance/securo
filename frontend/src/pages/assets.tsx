@@ -128,6 +128,7 @@ import { dateToTimestamp, isShortSpan, timeAxisTicks } from '@/lib/portfolio-per
 import { formatTransactionTotal, getTransactionTotalCurrency } from '@/lib/asset-transaction-total'
 import { canRecordSplit, formatSplitRatio, parseSplitUnits } from '@/lib/asset-split'
 import { SplitFields } from '@/components/split-fields'
+import { WithdrawalNotice } from '@/components/asset-withdrawal-notice'
 import { SplitSuggestionNotice } from '@/components/asset-split-suggestion'
 import { useSplitSuggestions } from '@/hooks/use-split-suggestions'
 import {
@@ -1777,7 +1778,19 @@ export default function AssetsPage() {
                     {t('assets.noFxRate')}
                   </Badge>
                 )}
-                {staleValueDate && (
+                {asset.unconfirmed_withdrawal && (
+                  <Hint label={t('assets.unconfirmedWithdrawal.badgeHint')}>
+                    <Badge
+                      variant="outline"
+                      className="text-[9px] px-1 py-0 text-amber-800 border-amber-400 bg-amber-50 dark:text-amber-200 dark:border-amber-700 dark:bg-amber-950/60 inline-block max-w-full whitespace-normal rounded-lg text-start leading-tight"
+                    >
+                      <AlertTriangle size={9} className="me-0.5 inline-block align-text-bottom" />
+                      {t('assets.unconfirmedWithdrawal.badge')}
+                    </Badge>
+                  </Hint>
+                )}
+                {/* The badge above already says why the value stopped. */}
+                {staleValueDate && !asset.unconfirmed_withdrawal && (
                   <Badge
                     variant="outline"
                     className="text-[9px] px-1 py-0 text-amber-600 border-amber-300 bg-amber-50 dark:bg-amber-950/30 gap-0.5 shrink-0"
@@ -1971,6 +1984,7 @@ export default function AssetsPage() {
               mask={mask}
             />
           )}
+          <WithdrawalNotice asset={asset} canWrite={canWrite} onChanged={refetchAssetViews} />
           {isMarketPriced && (
             <SplitSuggestionNotice
               asset={asset}

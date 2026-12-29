@@ -201,6 +201,9 @@ class AssetRead(BaseModel):
     # Date the sync provider says current_value refers to. Lets the UI flag a
     # synced position whose provider stopped updating the value.
     provider_value_date: Optional[_date] = None
+    # The provider reports this open holding as withdrawn with no record of a
+    # sale: it is held at its last known value until the person confirms.
+    unconfirmed_withdrawal: bool = False
     # Ledger-derived fields (issue #235). average_price = weighted-average cost
     # per unit (preço médio); total_invested = cost basis of the held units;
     # realized_gain = cumulative gain/loss from sells; transaction_count lets

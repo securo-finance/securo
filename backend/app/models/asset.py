@@ -40,6 +40,14 @@ PROVIDER_SELL_DATE_METADATA_KEY = "_securo_provider_sell_date"
 # holding. A holding priced from a linked ticker shows units x quote instead,
 # so unlinking the ticker restores today's point from this figure.
 PROVIDER_VALUE_METADATA_KEY = "_securo_provider_value"
+# Set while the provider reports an open holding as withdrawn and nothing
+# proves a sale (ADR 0106): it stays held at its last value until it comes
+# back, a proof turns up or the person confirms the sale. Kept once the person
+# confirms, so clearing that date asks the question again.
+UNCONFIRMED_WITHDRAWAL_METADATA_KEY = "_securo_unconfirmed_withdrawal"
+# Set when the person clears the sale date of a withdrawn holding: the sync
+# does not mark it sold again until the provider reports it active.
+SALE_DISMISSED_METADATA_KEY = "_securo_sale_dismissed"
 # Asset.external_id prefix of a reserve synced as an asset (ADR 0093).
 RESERVE_ASSET_EXTERNAL_ID_PREFIX = "reserved:"
 # external_metadata key set on a reserve asset the sync archived (the reserve

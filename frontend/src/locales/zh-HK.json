@@ -2503,6 +2503,18 @@
     "noFxRateTitle": "該幣種暫無可用匯率。此資產將按原幣種顯示，且不計入總計。",
     "providerValueStale": "自 {{date}} 起未更新",
     "providerValueStaleTitle": "數據提供方仍上報此持倉，但自該日期起未再更新估值。該持倉可能已贖回，或同步連接未能重新整理投資數據，請向您的銀行覈實。",
+    "unconfirmedWithdrawal": {
+      "badge": "贖回未確認",
+      "badgeHint": "銀行報告此投資已贖回，但沒有賣出記錄。打開可查看詳情。",
+      "title": "銀行報告持倉為零，但沒有賣出記錄",
+      "body": "沒有賣出或贖回的記錄，無法讀取銀行資料時也會出現這種情況。在該投資重新出現或確認賣出之前，它會按最後已知價值保留在您的總額中。",
+      "countedTwice": "如果資金已在您的某個帳戶中，請確認賣出，以免重複計算。",
+      "confirm": "確認賣出",
+      "dialogTitle": "確認賣出",
+      "amountReceived": "收到的金額（可選）",
+      "amountHint": "您收到的總金額，幣種為 {{currency}}。留空則使用最後已知價值。",
+      "confirmed": "已確認賣出"
+    },
     "fxRateMissing": "{{currencies}} 暫無可用匯率。相關資產將按原幣種顯示，且不計入總計。",
     "colAsset": "資產",
     "colQuantity": "數量",

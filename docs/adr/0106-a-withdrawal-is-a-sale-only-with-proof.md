@@ -1,0 +1,34 @@
+# 0106. An investment reported as withdrawn is sold only when something proves it
+
+- Status: Accepted
+- Date: 2026-12-28
+- Extends: [0006](0006-bank-sync-providers.md)
+
+## Context
+
+Pluggy reports an investment that left the bank as `TOTAL_WITHDRAWAL` with everything at zero. It reports the same thing when the bank's connection failed and the investments could not be read, sometimes on an item that calls itself updated. A sync took the status as a sale: it wrote the holding off on the day it ran, so net worth lost money the person still had. Nothing in the status, in the item's health or in how often it repeats tells the two apart.
+
+## Decision
+
+- **The status alone never closes a holding**, whatever the item's status and however many syncs repeat it. `HoldingData.withdrawal_needs_proof` says that a provider's withdrawal is only this kind of word; Pluggy sets it. A provider or plugin that leaves it off is taken at its word, as before.
+- **One of three things proves the sale**, and gives its date:
+  - trades that empty the position, on the date of the last sale. A partial sale doesn't, nor a sale followed by a purchase that keeps units;
+  - a maturity date the bank was fully read after, on that date. While the connection fails, the account that received the money is as stale as the holding, so closing it would lose the money. `BankProvider.last_full_read` answers from the provider's own record of its last read, never from when our sync ran; Pluggy's is an `UPDATED` item whose accounts, transactions and investments were all updated, on a later day in Brazil;
+  - the person, on the date they give.
+- **Without proof the holding stays as it was**: open, at its last value, with its units and dates, and with no zero added to its history. It is marked as unconfirmed from the first sync that reports it. The mark goes when the bank reports the holding as active again or when it is closed.
+- **The person settles it from the holding.** The assets page marks it, explains why and offers Confirm sale, with a date (today by default, never a later one) and an optional amount. Members who can only view see the notice without the action. A later sync keeps the date they gave, and a date they cleared doesn't come back.
+- **A sale date still ahead that the sync set itself is no proof.** The next report without proof clears it and marks the holding; a date the person set stays.
+- **Proof is settled before account balances.** Where a bank includes invested money in the account balance, the deduction counts an unconfirmed holding at the last value the provider reported, so the money is neither counted twice nor lost.
+- **Where it lives.** `_with_sale_proof` in `backend/app/services/connection_service.py` decides, and `_sync_holdings` applies it. The mark is a reserved key in `Asset.external_metadata`, which a provider cannot set, read through `AssetRead.unconfirmed_withdrawal`. The notice is `frontend/src/components/asset-withdrawal-notice.tsx`.
+
+## Consequences
+
+- A real redemption the bank reports without its trades stays in net worth until the person confirms it. That is visible and takes one action to fix; a false sale was silent.
+- A withdrawn holding whose trades were not sent costs one more request for them on each sync, until it is settled. If that request fails, the holding is held and asked for again.
+- A matured holding costs one more request for the state of the connection. If the connection never recovers, the person confirms the sale.
+- Holdings an earlier sync already closed are not reopened by themselves, since nothing tells the false sales from the real ones.
+- Once a sale is confirmed, the interface has no action to undo it.
+
+## Enforced by
+
+`backend/tests/test_unconfirmed_withdrawals.py`: each kind of proof and its date, partial sales and buy-backs, a failed request for trades, a maturity while the connection fails, dates still ahead set by the sync and by the person, the mark coming and going, the person's date kept and a cleared one not returning, and Pluggy's failing, partly updated and healthy items. `backend/tests/test_connection_service.py` holds the balance deduction, and `frontend/src/components/asset-withdrawal-notice.test.tsx` the notice and the action.

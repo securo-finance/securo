@@ -25,6 +25,8 @@ from app.models.asset import (
     PROVIDER_VALUE_METADATA_KEY,
     RESERVE_ARCHIVED_BY_SYNC_METADATA_KEY,
     RESERVE_KEPT_SALE_DATE_METADATA_KEY,
+    SALE_DISMISSED_METADATA_KEY,
+    UNCONFIRMED_WITHDRAWAL_METADATA_KEY,
     Asset,
 )
 from app.models.asset_transaction import AssetTransaction
@@ -221,6 +223,11 @@ def _provider_value_date(
         return None
 
 
+def _withdrawal_unconfirmed(asset: Asset) -> bool:
+    """Whether the provider reported this holding withdrawn with no proof of a sale."""
+    return bool((asset.external_metadata or {}).get(UNCONFIRMED_WITHDRAWAL_METADATA_KEY))
+
+
 def _asset_to_read(
     asset: Asset,
     latest_value: Optional[AssetValue],
@@ -280,6 +287,9 @@ def _asset_to_read(
         last_price_at=asset.last_price_at,
         logo_url=asset.logo_url,
         provider_value_date=_provider_value_date(asset, latest_value),
+        unconfirmed_withdrawal=(
+            _withdrawal_unconfirmed(asset) and asset.sell_date is None and not asset.is_archived
+        ),
         average_price=float(asset.average_price) if asset.average_price is not None else None,
         total_invested=total_invested,
         realized_gain=float(asset.realized_gain) if asset.realized_gain is not None else None,
@@ -1665,8 +1675,12 @@ async def update_asset(
     # basis is lost and the holding looks like it has no buys (issue #965).
     is_ledger = asset.average_price is not None or tx_count > 0
     if is_ledger:
+        # The sale of a holding the provider withdrew without a record of it is
+        # the person's to tell: its ledger knows of none (ADR 0106).
+        sale_fields = ("sell_date", "sell_price") if _withdrawal_unconfirmed(asset) else ()
         for key in _LEDGER_DERIVED_FIELDS:
-            update_data.pop(key, None)
+            if key not in sale_fields:
+                update_data.pop(key, None)
 
     date_changed = (
         ("purchase_date" in update_data and update_data["purchase_date"] != asset.purchase_date)
@@ -1705,6 +1719,18 @@ async def update_asset(
         asset.external_metadata = {
             k: v for k, v in metadata.items() if k not in sync_keys
         } or None
+    if (
+        sell_date_changed
+        and asset.sell_date is None
+        and (
+            _withdrawal_unconfirmed(asset)
+            or str(metadata.get("status") or "").upper() == "TOTAL_WITHDRAWAL"
+        )
+    ):
+        asset.external_metadata = {
+            **(asset.external_metadata or {}),
+            SALE_DISMISSED_METADATA_KEY: True,
+        }
 
     if (
         restoring

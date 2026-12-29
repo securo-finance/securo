@@ -1,0 +1,764 @@
+"""A provider's withdrawal closes a holding only with proof of the sale.
+
+Pluggy reports a zeroed TOTAL_WITHDRAWAL both for a redemption and for a bank
+whose investments it could not read. These payloads go through the real
+Pluggy mapping and then the sync. The proof is a trade that empties the
+position, a maturity date the bank was fully read after, or the person
+confirming.
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
+import pytest_asyncio
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.app_clock import app_today
+from app.models.asset import Asset
+from app.models.asset_transaction import AssetTransaction
+from app.models.asset_value import AssetValue
+from app.models.bank_connection import BankConnection
+from app.models.user import User
+from app.providers import register_provider
+from app.providers.base import (
+    AccountData,
+    BankProvider,
+    ConnectionData,
+    HoldingData,
+    HoldingTradeData,
+    TransactionData,
+)
+from app.providers.pluggy import PluggyProvider, _build_holding_data
+from app.schemas.asset import AssetUpdate
+from app.services.asset_service import get_asset, update_asset
+from app.services.connection_service import _sync_holdings, sync_connection
+from app.services.report_service import get_net_worth_report
+
+SOURCE = "withdrawals"
+
+
+class _Provider(BankProvider):
+    holdings: list[HoldingData] = []
+    trades: dict[str, list[HoldingTradeData]] = {}
+    trades_error: Exception | None = None
+    asked: list[list[str]] = []
+    full_read: date | None = None
+
+    @property
+    def name(self) -> str:
+        return SOURCE
+
+    async def get_oauth_url(self, redirect_uri: str, state: str, flow_params=None) -> str:
+        raise NotImplementedError
+
+    async def handle_oauth_callback(self, code: str) -> ConnectionData:
+        raise NotImplementedError
+
+    async def get_accounts(self, credentials: dict) -> list[AccountData]:
+        return []
+
+    async def get_transactions(
+        self, credentials: dict, account_external_id: str, since=None, payee_source: str = "auto"
+    ) -> list[TransactionData]:
+        return []
+
+    async def refresh_credentials(self, credentials: dict) -> dict:
+        return credentials
+
+    async def get_holdings(self, credentials: dict) -> list[HoldingData]:
+        return list(_Provider.holdings)
+
+    async def last_full_read(self, credentials: dict) -> date | None:
+        return _Provider.full_read
+
+    async def get_holding_trades(
+        self, credentials: dict, holdings: list[HoldingData]
+    ) -> dict[str, list[HoldingTradeData]]:
+        _Provider.asked.append([h.external_id for h in holdings])
+        if _Provider.trades_error is not None:
+            raise _Provider.trades_error
+        return {
+            h.external_id: _Provider.trades[h.external_id]
+            for h in holdings
+            if h.external_id in _Provider.trades
+        }
+
+
+@pytest.fixture(autouse=True)
+def _provider():
+    register_provider(SOURCE, _Provider)
+    _Provider.holdings = []
+    _Provider.trades = {}
+    _Provider.trades_error = None
+    _Provider.asked = []
+    _Provider.full_read = None
+    yield
+
+
+@pytest_asyncio.fixture
+async def connection(session: AsyncSession, test_user: User) -> BankConnection:
+    conn = BankConnection(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        provider=SOURCE,
+        external_id="item-1",
+        institution_name="Test Bank",
+        credentials={"item_id": "item-1"},
+        status="active",
+        created_at=datetime.now(timezone.utc),
+    )
+    session.add(conn)
+    await session.commit()
+    await session.refresh(conn)
+    return conn
+
+
+def _active(external_id: str = "h-1", balance: float = 500, quantity: float | None = 10, **extra):
+    return _build_holding_data(
+        {
+            "id": external_id,
+            "name": "Fixed income",
+            "type": "FIXED_INCOME",
+            "currencyCode": "BRL",
+            "status": "ACTIVE",
+            "balance": balance,
+            "quantity": quantity,
+            **extra,
+        }
+    )
+
+
+def _withdrawn(external_id: str = "h-1", **extra):
+    return _active(external_id, balance=0, quantity=0, status="TOTAL_WITHDRAWAL", **extra)
+
+
+def _trade(
+    kind: str, days_ago: int, quantity: str, price: str = "50", external_id: str | None = None
+) -> HoldingTradeData:
+    return HoldingTradeData(
+        external_id=external_id or f"{kind}-{days_ago}",
+        kind="buy" if kind == "buy" else "sell",
+        date=app_today() - timedelta(days=days_ago),
+        quantity=Decimal(quantity),
+        price=Decimal(price),
+    )
+
+
+async def _sync(session: AsyncSession, connection: BankConnection, *holdings: HoldingData) -> None:
+    _Provider.holdings = list(holdings)
+    await _sync_holdings(session, connection.user_id, connection, connection.credentials or {})
+    await session.commit()
+
+
+async def _asset(session: AsyncSession, external_id: str = "h-1") -> Asset:
+    return (
+        await session.execute(
+            select(Asset)
+            .where(Asset.source == SOURCE, Asset.external_id == external_id)
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one()
+
+
+async def _values(session: AsyncSession, asset: Asset) -> list[AssetValue]:
+    return list(
+        await session.scalars(
+            select(AssetValue).where(AssetValue.asset_id == asset.id).order_by(AssetValue.date)
+        )
+    )
+
+
+async def _age_values(session: AsyncSession, asset: Asset, days: int) -> None:
+    """Move the snapshots back, as if the holding was last read then."""
+    for value in await _values(session, asset):
+        value.date = value.date - timedelta(days=days)
+    await session.commit()
+
+
+async def _is_unconfirmed(session: AsyncSession, asset: Asset) -> bool:
+    read = await get_asset(session, asset.id, asset.workspace_id)
+    assert read is not None
+    return read.unconfirmed_withdrawal
+
+
+async def _net_worth(session: AsyncSession, asset: Asset) -> float:
+    report = await get_net_worth_report(session, asset.workspace_id, asset.user_id, months=1)
+    return report.summary.primary_value
+
+
+@pytest.mark.asyncio
+async def test_all_withdrawn_at_once_stay_in_net_worth(session, connection):
+    await _sync(session, connection, _active("a", 500), _active("b", 300))
+    before = await _net_worth(session, await _asset(session, "a"))
+
+    for _ in range(3):  # repeating the report proves nothing either
+        await _sync(session, connection, _withdrawn("a"), _withdrawn("b"))
+
+    for external_id, value in (("a", 500), ("b", 300)):
+        asset = await _asset(session, external_id)
+        assert asset.sell_date is None
+        assert asset.is_archived is False
+        assert asset.units == Decimal("10")
+        assert [v.amount for v in await _values(session, asset)] == [Decimal(value)]
+        assert await _is_unconfirmed(session, asset)
+    assert before == 800
+    assert await _net_worth(session, await _asset(session, "a")) == before
+
+
+@pytest.mark.asyncio
+async def test_one_withdrawn_among_healthy_ones_is_held_too(session, connection):
+    await _sync(session, connection, _active("a", 500, date="2026-01-05"), _active("b", 300))
+    await _sync(session, connection, _withdrawn("a", date="2026-02-05"), _active("b", 310))
+
+    held, healthy = await _asset(session, "a"), await _asset(session, "b")
+    assert held.sell_date is None
+    assert await _is_unconfirmed(session, held)
+    assert not await _is_unconfirmed(session, healthy)
+    # The figure on screen keeps the date it was read on.
+    read = await get_asset(session, held.id, held.workspace_id)
+    assert read is not None
+    assert read.current_value == 500
+    assert read.provider_value_date == date(2026, 1, 5)
+
+
+@pytest.mark.asyncio
+async def test_active_again_clears_the_mark_and_updates_the_value(session, connection):
+    await _sync(session, connection, _active())
+    await _sync(session, connection, _withdrawn())
+    await _sync(session, connection, _active(balance=525))
+
+    asset = await _asset(session)
+    assert asset.sell_date is None
+    assert not await _is_unconfirmed(session, asset)
+    assert [v.amount for v in await _values(session, asset)] == [Decimal("525")]
+
+
+@pytest.mark.asyncio
+async def test_trades_that_empty_the_position_close_it_on_their_date(session, connection):
+    await _sync(session, connection, _active())
+    _Provider.trades = {"h-1": [_trade("buy", 90, "10"), _trade("sell", 3, "10")]}
+    await _sync(session, connection, _withdrawn())
+
+    asset = await _asset(session)
+    assert asset.sell_date == app_today() - timedelta(days=3)
+    assert not await _is_unconfirmed(session, asset)
+    # Still the provider's closure: an ACTIVE read takes it back.
+    await _sync(session, connection, _active(balance=510))
+    assert (await _asset(session)).sell_date is None
+
+
+@pytest.mark.asyncio
+async def test_sale_of_the_whole_quantity_closes_without_its_buys(session, connection):
+    """The history often starts after the purchase: one sale, no buy."""
+    await _sync(session, connection, _active())
+    await _age_values(session, await _asset(session), 5)
+    _Provider.trades = {"h-1": [_trade("sell", 2, "10")]}
+    await _sync(session, connection, _withdrawn())
+
+    assert (await _asset(session)).sell_date == app_today() - timedelta(days=2)
+
+
+@pytest.mark.asyncio
+async def test_sale_reported_late_is_measured_against_the_day_before_it(session, connection):
+    """The bank kept showing the position for a while after the sale."""
+    await _sync(session, connection, _active())
+    await _age_values(session, await _asset(session), 5)
+    await _sync(session, connection, _active())
+    _Provider.trades = {"h-1": [_trade("sell", 2, "10")]}
+    await _sync(session, connection, _withdrawn())
+
+    assert (await _asset(session)).sell_date == app_today() - timedelta(days=2)
+
+
+@pytest.mark.asyncio
+async def test_partial_sale_does_not_close(session, connection):
+    await _sync(session, connection, _active())
+    await _age_values(session, await _asset(session), 5)
+    _Provider.trades = {"h-1": [_trade("buy", 90, "10"), _trade("sell", 2, "4")]}
+    await _sync(session, connection, _withdrawn())
+
+    asset = await _asset(session)
+    assert asset.sell_date is None
+    assert await _is_unconfirmed(session, asset)
+
+
+@pytest.mark.asyncio
+async def test_partial_sale_already_in_the_quantity_does_not_close(session, connection):
+    """Half was sold and read as 5 left: that sale says nothing of the rest."""
+    await _sync(session, connection, _active(balance=500, quantity=10))
+    await _age_values(session, await _asset(session), 5)
+    await _sync(session, connection, _active(balance=250, quantity=5))
+    _Provider.trades = {"h-1": [_trade("sell", 2, "5")]}
+    await _sync(session, connection, _withdrawn())
+
+    assert (await _asset(session)).sell_date is None
+
+
+@pytest.mark.asyncio
+async def test_a_trade_repeated_under_another_id_counts_once(session, connection):
+    await _sync(session, connection, _active())
+    await _age_values(session, await _asset(session), 5)
+    _Provider.trades = {
+        "h-1": [_trade("sell", 2, "5"), _trade("sell", 2, "5", external_id="again")]
+    }
+    await _sync(session, connection, _withdrawn())
+
+    assert (await _asset(session)).sell_date is None
+
+
+@pytest.mark.asyncio
+async def test_sale_and_buy_back_does_not_close(session, connection):
+    await _sync(session, connection, _active())
+    await _age_values(session, await _asset(session), 5)
+    _Provider.trades = {"h-1": [_trade("sell", 3, "10"), _trade("buy", 2, "10")]}
+    await _sync(session, connection, _withdrawn())
+
+    assert (await _asset(session)).sell_date is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("price", "closes"), [("505", True), ("200", False)])
+async def test_a_balance_held_as_one_unit_closes_when_the_money_covers_it(
+    session, connection, price, closes
+):
+    """A quantity of 1 is the whole balance, so the units alone can't tell a
+    partial redemption from a full one; the amount has to."""
+    await _sync(session, connection, _active(balance=500, quantity=1))
+    await _age_values(session, await _asset(session), 5)
+    _Provider.trades = {"h-1": [_trade("sell", 2, "1", price)]}
+    await _sync(session, connection, _withdrawn())
+
+    assert ((await _asset(session)).sell_date is not None) is closes
+
+
+@pytest.mark.asyncio
+async def test_failed_trade_request_proves_nothing(session, connection):
+    await _sync(session, connection, _active(), _active("b"))
+    _Provider.trades_error = RuntimeError("unavailable")
+    await _sync(session, connection, _withdrawn(), _active("b", 510))
+
+    assert (await _asset(session)).sell_date is None
+    # The rest of the sync went on, and only the withdrawn one was asked about.
+    other = await _asset(session, "b")
+    assert [v.amount for v in await _values(session, other)] == [Decimal("510")]
+    assert _Provider.asked == [["h-1"]]
+
+
+@pytest.mark.asyncio
+async def test_matured_closes_only_after_a_full_read_past_the_maturity(session, connection):
+    """Until the bank is read again, the account the money went to is as
+    stale as the holding, so closing it would lose the money."""
+    matured = app_today() - timedelta(days=4)
+    await _sync(session, connection, _active(dueDate=matured.isoformat()))
+
+    # The withdrawn payload no longer carries the date.
+    for read_on in (None, matured - timedelta(days=1), matured):
+        _Provider.full_read = read_on
+        await _sync(session, connection, _withdrawn())
+        asset = await _asset(session)
+        assert asset.sell_date is None
+        assert await _is_unconfirmed(session, asset)
+        assert await _net_worth(session, asset) == 500
+
+    _Provider.full_read = matured + timedelta(days=1)
+    await _sync(session, connection, _withdrawn())
+    asset = await _asset(session)
+    assert asset.sell_date == matured
+    assert not await _is_unconfirmed(session, asset)
+
+
+async def _date_ahead(session: AsyncSession, *, by_sync: bool = True) -> date:
+    """Give the holding a sale date that has not come yet."""
+    asset = await _asset(session)
+    ahead = app_today() + timedelta(days=33)
+    asset.sell_date = ahead
+    metadata = {"status": "TOTAL_WITHDRAWAL"}
+    if by_sync:
+        metadata["_securo_provider_sell_date"] = ahead.isoformat()
+    asset.external_metadata = metadata
+    await session.commit()
+    return ahead
+
+
+@pytest.mark.asyncio
+async def test_a_future_date_the_sync_set_is_dropped_without_proof(
+    session, connection, monkeypatch
+):
+    await _sync(session, connection, _active())
+    ahead = await _date_ahead(session)
+
+    for _ in range(2):
+        await _sync(session, connection, _withdrawn())
+        asset = await _asset(session)
+        assert asset.sell_date is None
+        assert "_securo_provider_sell_date" not in (asset.external_metadata or {})
+        assert await _is_unconfirmed(session, asset)
+
+    # The day it used to leave net worth comes and goes.
+    for module in ("connection_service", "report_service", "asset_service"):
+        monkeypatch.setattr(
+            f"app.services.{module}.app_today", lambda: ahead + timedelta(days=1)
+        )
+    await _sync(session, connection, _withdrawn())
+    assert await _net_worth(session, await _asset(session)) == 500
+
+
+@pytest.mark.asyncio
+async def test_a_future_date_the_sync_set_gives_way_to_the_proof(session, connection):
+    await _sync(session, connection, _active())
+    await _date_ahead(session)
+    _Provider.trades = {"h-1": [_trade("buy", 90, "10"), _trade("sell", 3, "10")]}
+    await _sync(session, connection, _withdrawn())
+
+    assert (await _asset(session)).sell_date == app_today() - timedelta(days=3)
+
+
+@pytest.mark.asyncio
+async def test_a_future_date_the_sync_set_goes_when_active_again(session, connection):
+    await _sync(session, connection, _active())
+    await _date_ahead(session)
+    await _sync(session, connection, _active(balance=530))
+
+    asset = await _asset(session)
+    assert asset.sell_date is None
+    assert not await _is_unconfirmed(session, asset)
+    assert [v.amount for v in await _values(session, asset)] == [Decimal("530")]
+
+
+@pytest.mark.asyncio
+async def test_a_future_date_of_the_person_is_kept(session, connection):
+    await _sync(session, connection, _active())
+    ahead = await _date_ahead(session, by_sync=False)
+    _Provider.trades = {"h-1": [_trade("buy", 90, "10"), _trade("sell", 3, "10")]}
+    for holding in (_withdrawn(), _active(balance=530), _withdrawn()):
+        await _sync(session, connection, holding)
+        assert (await _asset(session)).sell_date == ahead
+
+
+@pytest.mark.asyncio
+async def test_withdrawn_before_maturity_is_held(session, connection):
+    due = (app_today() + timedelta(days=1)).isoformat()
+    await _sync(session, connection, _active(dueDate=due))
+    await _sync(session, connection, _withdrawn(dueDate=due))
+
+    assert (await _asset(session)).sell_date is None
+
+
+@pytest.mark.asyncio
+async def test_confirmed_sale_is_the_persons_and_later_syncs_keep_it(session, connection):
+    await _sync(session, connection, _active())
+    await _age_values(session, await _asset(session), 30)
+    await _sync(session, connection, _withdrawn())
+    asset = await _asset(session)
+    sold_on = app_today() - timedelta(days=7)
+
+    read = await update_asset(
+        session,
+        asset.id,
+        asset.workspace_id,
+        asset.user_id,
+        AssetUpdate(sell_date=sold_on, sell_price=Decimal("490")),
+    )
+
+    assert read is not None
+    assert (read.sell_date, read.sell_price, read.is_sold) == (sold_on, 490.0, True)
+    assert read.unconfirmed_withdrawal is False
+    assert await _net_worth(session, asset) == 0
+    # A proof found later, or the holding coming back, does not move the date.
+    _Provider.trades = {"h-1": [_trade("buy", 90, "10"), _trade("sell", 3, "10")]}
+    for holding in (_withdrawn(), _withdrawn(), _active(balance=520), _withdrawn()):
+        await _sync(session, connection, holding)
+        asset = await _asset(session)
+        assert (asset.sell_date, asset.sell_price) == (sold_on, Decimal("490"))
+
+
+@pytest.mark.asyncio
+async def test_confirming_works_on_a_holding_with_trades(session, connection):
+    """A ledger derives its sale dates, but this ledger knows of no sale."""
+    await _sync(session, connection, _active())
+    asset = await _asset(session)
+    session.add(
+        AssetTransaction(
+            asset_id=asset.id,
+            workspace_id=asset.workspace_id,
+            source=SOURCE,
+            external_id="b1",
+            kind="buy",
+            quantity=Decimal("10"),
+            price=Decimal("40"),
+            date=app_today() - timedelta(days=90),
+        )
+    )
+    asset.average_price = Decimal("40")
+    await session.commit()
+    await _sync(session, connection, _withdrawn())
+
+    today = app_today()
+    read = await update_asset(
+        session, asset.id, asset.workspace_id, asset.user_id, AssetUpdate(sell_date=today)
+    )
+    assert read is not None and read.sell_date == today
+    await _sync(session, connection, _withdrawn())
+    assert (await _asset(session)).sell_date == today
+
+
+@pytest.mark.asyncio
+async def test_cleared_sale_date_does_not_come_back(session, connection):
+    """Clearing it answers the proof the sync found, until an ACTIVE read."""
+    await _sync(session, connection, _active())
+    _Provider.trades = {"h-1": [_trade("buy", 90, "10"), _trade("sell", 3, "10")]}
+    await _sync(session, connection, _withdrawn())
+    asset = await _asset(session)
+    assert asset.sell_date is not None
+
+    await update_asset(
+        session, asset.id, asset.workspace_id, asset.user_id, AssetUpdate(sell_date=None)
+    )
+    for _ in range(2):
+        await _sync(session, connection, _withdrawn())
+        asset = await _asset(session)
+        assert asset.sell_date is None
+        assert await _is_unconfirmed(session, asset)
+
+    await _sync(session, connection, _active())
+    await _sync(session, connection, _withdrawn())
+    assert (await _asset(session)).sell_date == app_today() - timedelta(days=3)
+
+
+@pytest.mark.asyncio
+async def test_holding_sold_by_an_earlier_sync_does_not_reopen_by_itself(session, connection):
+    await _sync(session, connection, _active())
+    asset = await _asset(session)
+    sold_on = app_today() - timedelta(days=20)
+    asset.sell_date = sold_on
+    asset.external_metadata = {
+        "status": "TOTAL_WITHDRAWAL",
+        "_securo_provider_sell_date": sold_on.isoformat(),
+    }
+    await session.commit()
+
+    await _sync(session, connection, _withdrawn())
+    asset = await _asset(session)
+    assert asset.sell_date == sold_on
+    assert not await _is_unconfirmed(session, asset)
+
+    await _sync(session, connection, _active())
+    assert (await _asset(session)).sell_date is None
+
+
+@pytest.mark.asyncio
+async def test_a_provider_that_states_the_closure_still_closes(session, connection):
+    """`is_withdrawn` from a plugin is a statement, not a status to interpret."""
+    await _sync(session, connection, _active())
+    stated = HoldingData(
+        external_id="h-1",
+        name="Fixed income",
+        currency="BRL",
+        current_value=Decimal("0"),
+        is_withdrawn=True,
+    )
+    await _sync(session, connection, stated)
+
+    assert (await _asset(session)).sell_date == app_today()
+    assert _Provider.asked == []
+
+
+@pytest.mark.asyncio
+async def test_the_providers_metadata_cannot_set_the_marks(session, connection):
+    keys = {"_securo_unconfirmed_withdrawal": True, "_securo_sale_dismissed": True}
+    await _sync(session, connection, _active("h-1", 500, 10, **keys))
+
+    asset = await _asset(session)
+    assert not keys.keys() & (asset.external_metadata or {}).keys()
+
+
+def _pluggy_client(item: dict, investments: list[dict]) -> MagicMock:
+    async def get(url, **_kw):
+        response = MagicMock()
+        if "/items/" in url:
+            body: dict = item
+        elif url.endswith("/investments"):
+            body = {"results": investments}
+        else:  # accounts, and the movements of an investment
+            body = {"results": []}
+        response.json = MagicMock(return_value=body)
+        return response
+
+    client = MagicMock()
+    client.get = AsyncMock(side_effect=get)
+    client.__aenter__ = AsyncMock(return_value=client)
+    client.__aexit__ = AsyncMock(return_value=None)
+    return client
+
+
+_HEALTHY = {"id": "item-1", "status": "UPDATED", "executionStatus": "SUCCESS"}
+
+
+async def _full_sync(session, connection, workspace, item: dict, investments: list[dict]) -> None:
+    """The whole sync, through the real Pluggy provider."""
+    connection.provider = "pluggy"
+    await session.commit()
+    with (
+        patch.object(PluggyProvider, "_ensure_api_key", new=AsyncMock(return_value="fake")),
+        patch("app.services.connection_service.get_provider", return_value=PluggyProvider()),
+        patch(
+            "app.providers.pluggy.httpx.AsyncClient",
+            return_value=_pluggy_client(item, investments),
+        ),
+    ):
+        await sync_connection(session, connection.id, workspace.id, connection.user_id)
+    await session.refresh(connection)
+
+
+async def _pluggy_asset(session: AsyncSession, external_id: str) -> Asset:
+    return (
+        await session.scalars(
+            select(Asset)
+            .where(Asset.external_id == external_id)
+            .execution_options(populate_existing=True)
+        )
+    ).one()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "item",
+    [
+        {"status": "OUTDATED", "executionStatus": "ERROR", "statusDetail": None},
+        {
+            "status": "UPDATED",
+            "executionStatus": "PARTIAL_SUCCESS",
+            "statusDetail": {
+                "investments": {
+                    "isUpdated": True,
+                    "warnings": [{"code": "INV_005", "message": "Unavailable"}],
+                }
+            },
+        },
+        {"status": "UPDATED", "executionStatus": "SUCCESS", "statusDetail": None},
+    ],
+    ids=["failing", "inv-005-marked-updated", "healthy"],
+)
+async def test_no_item_status_turns_a_withdrawal_into_a_sale(
+    session, connection, test_workspace, item
+):
+    raw = {
+        "id": "h-1", "name": "Fixed income", "type": "FIXED_INCOME", "currencyCode": "BRL",
+        "status": "ACTIVE", "balance": 500, "quantity": 10,
+    }
+    zeroed = {**raw, "status": "TOTAL_WITHDRAWAL", "balance": 0, "quantity": 0}
+    await _full_sync(session, connection, test_workspace, _HEALTHY, [raw])
+    await _full_sync(session, connection, test_workspace, {"id": "item-1", **item}, [zeroed])
+
+    asset = await _pluggy_asset(session, "h-1")
+    assert asset.sell_date is None
+    assert await _is_unconfirmed(session, asset)
+    assert await _net_worth(session, asset) == 500
+
+
+@pytest.mark.asyncio
+async def test_only_the_stocks_withdrawn_on_a_healthy_item(session, connection, test_workspace):
+    """The item is updated with no warnings, and its fund and CDB go on."""
+    item = {
+        **_HEALTHY,
+        "lastUpdatedAt": f"{app_today().isoformat()}T15:00:00.000Z",
+        "statusDetail": {"investments": {"isUpdated": True, "warnings": []}},
+    }
+
+    def position(external_id, kind, subtype, balance, quantity, status="ACTIVE", **extra):
+        return {
+            "id": external_id, "name": external_id, "type": kind, "subtype": subtype,
+            "currencyCode": "BRL", "status": status, "balance": balance, "amount": balance,
+            "quantity": quantity, **extra,
+        }
+
+    def stocks(status, first, second):
+        return [
+            position("stock-0", "EQUITY", "STOCK", first, first / 10, status, code="ABCD3"),
+            position("stock-1", "EQUITY", "STOCK", second, second / 10, status, code="EFGH4"),
+        ]
+
+    def others(fund, cdb):
+        return [
+            position("fund", "EQUITY", "REAL_ESTATE_FUND", fund, 10, code="ABCD11"),
+            position("cdb", "FIXED_INCOME", "CDB", cdb, 1),
+        ]
+
+    await _full_sync(
+        session, connection, test_workspace, item, stocks("ACTIVE", 400, 250) + others(1000, 2000)
+    )
+    assert await _net_worth(session, await _pluggy_asset(session, "cdb")) == 3650
+
+    for _ in range(3):
+        payload = stocks("TOTAL_WITHDRAWAL", 0, 0) + others(1010, 2005)
+        await _full_sync(session, connection, test_workspace, item, payload)
+        for external_id, value, units in (("stock-0", 400, 40), ("stock-1", 250, 25)):
+            asset = await _pluggy_asset(session, external_id)
+            assert (asset.sell_date, asset.is_archived) == (None, False)
+            assert asset.units == Decimal(units)
+            assert await _is_unconfirmed(session, asset)
+            assert [v.amount for v in await _values(session, asset)] == [Decimal(value)]
+        for external_id, value in (("fund", 1010), ("cdb", 2005)):
+            asset = await _pluggy_asset(session, external_id)
+            assert not await _is_unconfirmed(session, asset)
+            assert [v.amount for v in await _values(session, asset)] == [Decimal(value)]
+        assert await _net_worth(session, asset) == 3665
+
+
+@pytest.mark.asyncio
+async def test_matured_while_the_bank_fails_closes_on_the_first_healthy_read(
+    session, connection, test_workspace
+):
+    """The sync itself finishes and moves `last_sync_at`; only the item tells."""
+    matured = app_today() - timedelta(days=4)
+    raw = {
+        "id": "h-1", "name": "CDB", "type": "FIXED_INCOME", "subtype": "CDB",
+        "currencyCode": "BRL", "status": "ACTIVE", "balance": 500, "quantity": 10,
+        "dueDate": f"{matured.isoformat()}T00:00:00.000Z",
+    }
+    zeroed = {**raw, "status": "TOTAL_WITHDRAWAL", "balance": 0, "quantity": 0}
+    await _full_sync(session, connection, test_workspace, _HEALTHY, [raw])
+
+    def read_on(day: date, **state) -> dict:
+        return {**_HEALTHY, "lastUpdatedAt": f"{day.isoformat()}T15:00:00.000Z", **state}
+
+    failing = read_on(matured - timedelta(days=1), status="OUTDATED", executionStatus="ERROR")
+    for _ in range(2):
+        connection.last_sync_at = datetime.now(timezone.utc) - timedelta(days=30)
+        await _full_sync(session, connection, test_workspace, failing, [zeroed])
+        assert connection.last_sync_at.date() > matured
+        asset = await _pluggy_asset(session, "h-1")
+        assert await _is_unconfirmed(session, asset)
+        assert await _net_worth(session, asset) == 500
+
+    await _full_sync(session, connection, test_workspace, read_on(app_today()), [zeroed])
+    assert (await _pluggy_asset(session, "h-1")).sell_date == matured
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("item", "day"),
+    [
+        ({}, date(2026, 3, 10)),
+        ({"statusDetail": {"creditCards": {"isUpdated": False}}}, date(2026, 3, 10)),
+        # 01:00Z is still the day before in Brazil.
+        ({"lastUpdatedAt": "2026-03-10T01:00:00.000Z"}, date(2026, 3, 9)),
+        ({"statusDetail": {"accounts": {"isUpdated": False}}}, None),
+        ({"statusDetail": {"transactions": {"isUpdated": False}}}, None),
+        ({"statusDetail": {"investments": {"isUpdated": False}}}, None),
+        ({"status": "OUTDATED"}, None),
+        ({"status": None}, None),
+        ({"lastUpdatedAt": None}, None),
+        ({"lastUpdatedAt": "soon"}, None),
+    ],
+)
+async def test_pluggy_last_full_read(item, day):
+    body = {"status": "UPDATED", "lastUpdatedAt": "2026-03-10T15:00:00.000Z", **item}
+    with patch.object(PluggyProvider, "get_item", new=AsyncMock(return_value=body)):
+        assert await PluggyProvider().last_full_read({"item_id": "item-1"}) == day

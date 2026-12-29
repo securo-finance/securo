@@ -2505,6 +2505,18 @@
     "noFxRateTitle": "Voor deze munt is geen wisselkoers beschikbaar. Het vermogen wordt in de oorspronkelijke munt getoond en blijft buiten de totalen.",
     "providerValueStale": "niet bijgewerkt sinds {{date}}",
     "providerValueStaleTitle": "De provider meldt deze positie nog, maar heeft de waarde sinds deze datum niet bijgewerkt. Mogelijk is ze afgelost, of de koppeling ververst beleggingen niet. Controleer het bij je bank.",
+    "unconfirmedWithdrawal": {
+      "badge": "Opname niet bevestigd",
+      "badgeHint": "De bank meldde deze belegging als opgenomen, zonder verkoop. Open de belegging voor details.",
+      "title": "De bank meldt een positie van nul, maar geen verkoop",
+      "body": "Er is geen verkoop of aflossing geregistreerd. Dit gebeurt ook als de gegevens van de bank niet gelezen kunnen worden. De belegging blijft met de laatst bekende waarde in je totalen staan tot ze terugkomt of de verkoop is bevestigd.",
+      "countedTwice": "Staat het geld al op een van je rekeningen, bevestig dan de verkoop zodat het niet dubbel telt.",
+      "confirm": "Verkoop bevestigen",
+      "dialogTitle": "De verkoop bevestigen",
+      "amountReceived": "Ontvangen bedrag (optioneel)",
+      "amountHint": "Het totaal dat je hebt ontvangen, in {{currency}}. Laat je dit leeg, dan geldt de laatst bekende waarde.",
+      "confirmed": "Verkoop bevestigd"
+    },
     "fxRateMissing": "Voor {{currencies}} is geen wisselkoers beschikbaar. Deze activa worden in de oorspronkelijke munt getoond en blijven buiten de totalen.",
     "colAsset": "Aanwinst",
     "colQuantity": "Aantal",
