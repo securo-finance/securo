@@ -1590,6 +1590,143 @@ async def test_an_earlier_sell_out_does_not_end_a_position_bought_again(session,
     assert by_hand.units == 300
 
 
+async def test_a_rebuy_sold_again_before_the_sync_saw_the_closure_goes_to_the_new_holding(
+    client, auth_headers, session, market
+):
+    """The bank last reported 100 units: the sale of those is the one it saw."""
+    await _row(session, market, quantity="100")
+    await _closed_by_the_bank(session, market, date(2026, 3, 10))
+    by_hand = await _kept_by_hand(session, market)
+    again = (("buy", "5", "25", date(2026, 3, 4)), ("sell", "5", "26", date(2026, 3, 5)))
+
+    _, done = await _import_as_the_page_does(client, auth_headers, OLD_BUY, CLOSING_SELL, *again)
+    assert (done["imported"], done["errors"]) == (3, []), done
+    assert [o[1:] for o in await _orders_on(session, market)] == [("buy", 100), ("sell", 100)]
+    assert [o[1:] for o in await _orders_on(session, by_hand)] == [
+        ("buy", 300), ("buy", 5), ("sell", 5),
+    ]
+    await session.refresh(market)
+    await session.refresh(by_hand)
+    assert (market.units, market.realized_gain) == (100, Decimal("1000"))
+    assert by_hand.units == 300
+
+
+async def test_a_sale_of_more_than_the_orders_bought_still_ends_the_closed_position(
+    session, market
+):
+    """The file misses a buy of 40; the sell says the 100 were held."""
+    await _row(session, market, quantity="60")
+    await _closed_by_the_bank(session, market, date(2026, 3, 10))
+    by_hand = await _kept_by_hand(session, market)
+    summary = await _import(
+        session, market, ("buy", "60", "20", date(2026, 1, 1)), CLOSING_SELL,
+        ("buy", "5", "25", date(2026, 3, 4)), ("sell", "5", "26", date(2026, 3, 5)),
+    )
+    assert summary["imported"] == 2, summary
+    assert len(await _orders_on(session, market)) == 1
+    assert [o[1:] for o in await _orders_on(session, by_hand)] == [
+        ("buy", 300), ("buy", 5), ("sell", 5),
+    ]
+
+
+async def test_a_position_sold_out_and_bought_again_long_before_the_closure_stays_whole(
+    client, auth_headers, session, market
+):
+    """Only its first buy is recorded. The bank's 100 units are the second round's."""
+    await _row(session, market, quantity="50", date=date(2025, 1, 10))
+    await _closed_by_the_bank(session, market)
+    by_hand = await _kept_by_hand(session, market)
+
+    _, done = await _import_as_the_page_does(
+        client, auth_headers, ("buy", "50", "20", date(2025, 1, 10)),
+        ("sell", "50", "22", date(2025, 6, 1)), OLD_BUY, CLOSING_SELL,
+    )
+    assert (done["imported"], done["errors"]) == (3, []), done
+    assert [o[1:] for o in await _orders_on(session, market)] == [
+        ("buy", 50), ("sell", 50), ("buy", 100), ("sell", 100),
+    ]
+    await session.refresh(by_hand)
+    assert by_hand.units == 300
+
+
+async def test_a_refused_split_still_says_when_the_closed_position_ended(session, market):
+    """The split is refused, but it happened: 10 units after it are the whole
+    position, and leaving it out would keep the later buy on the closed holding."""
+    from app.schemas.asset_import import AssetOrderImport
+
+    market.units = Decimal("10")
+    await _row(session, market, quantity="100")
+    await _closed_by_the_bank(session, market, date(2026, 3, 10))
+    by_hand = await _kept_by_hand(session, market)
+
+    def order(row, kind, quantity, price, day, **split):
+        return AssetOrderImport(
+            row=row, ticker="PETR4.SA", kind=kind, date=day,
+            quantity=Decimal(quantity), price=Decimal(price), **split,
+        )
+
+    summary = await asset_import_service.import_orders(
+        session, market.workspace_id, market.user_id,
+        [
+            order(2, *OLD_BUY),
+            order(3, "split", 0, 0, date(2026, 2, 1), old_units=10, new_units=1),
+            order(4, "sell", 10, 300, date(2026, 2, 28)),
+            order(5, "buy", 5, 250, date(2026, 3, 4)),
+        ],
+    )
+    assert [(e.row, e.reason) for e in summary["errors"]] == [(3, "split_not_allowed")]
+    assert summary["imported"] == 2, summary
+    assert [o[1:] for o in await _orders_on(session, market)] == [("buy", 100), ("sell", 10)]
+    await session.refresh(by_hand)
+    assert by_hand.units == 305
+
+
+@pytest.mark.parametrize("typed_on", ["open", "closed"])
+async def test_an_order_typed_during_the_import_is_compared_in_its_holdings_currency(
+    session, market, monkeypatch, typed_on
+):
+    """The file sells at 30 BRL. A sell at 30 typed meanwhile is that order on
+    the holding in reais, and only may be on the one in dollars."""
+    from app.schemas.asset_import import AssetOrderImport
+
+    if typed_on == "open":
+        await _row(session, market, quantity="100")
+    await _closed_by_the_bank(session, market)
+    by_hand = await _kept_by_hand(session, market, currency="USD")
+    recheck = asset_import_service._recheck_before_write
+    sold_on = CLOSING_SELL[3]
+
+    async def typed_meanwhile(*args, **kwargs):
+        await _row(
+            session, by_hand if typed_on == "open" else market,
+            kind="sell", quantity="100", price=Decimal("30"), date=sold_on,
+        )
+        return await recheck(*args, **kwargs)
+
+    async def rate(self, source, target, on):
+        return Decimal("0.2")
+
+    monkeypatch.setattr(asset_import_service, "_recheck_before_write", typed_meanwhile)
+    monkeypatch.setattr(asset_import_service._OrderRates, "rate", rate)
+    summary = await asset_import_service.import_orders(
+        session, market.workspace_id, market.user_id,
+        [
+            AssetOrderImport(
+                row=row, ticker="PETR4.SA", kind=kind, date=day, currency="BRL",
+                quantity=Decimal(quantity), price=Decimal(price),
+            )
+            for row, (kind, quantity, price, day) in enumerate((OLD_BUY, CLOSING_SELL), start=2)
+            if typed_on == "open" or kind == "sell"
+        ],
+    )
+    named = [(e.row, e.reason, e.detail) for e in summary["errors"]]
+    assert summary["imported"] == 0, summary
+    if typed_on == "open":
+        assert (summary["skipped_rows"], named) == ([2], [(3, "possible_duplicate", "30 USD")])
+    else:
+        assert (summary["skipped_rows"], named) == ([3], [])
+
+
 async def test_a_confirmed_row_whose_closed_holding_is_gone_is_refused(
     client, auth_headers, session, market
 ):

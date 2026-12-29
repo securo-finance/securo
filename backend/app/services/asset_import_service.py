@@ -725,33 +725,6 @@ def _same_order(seen: dict[tuple, set[Optional[str]]], key: tuple, external_id: 
     return external_id is None or None in ids or external_id in ids
 
 
-def _appearance_keys(
-    asset_id: uuid.UUID,
-    order: AssetOrderImport,
-    entry: AssetTransaction,
-    stated: Optional[tuple[str, Decimal]],
-) -> list[tuple]:
-    """The fingerprints a stored row carrying this order would be known by.
-
-    The mirror of `_fingerprints`, for one order: whatever the ledger gained
-    under these keys since the replay read it is this order, written by
-    somebody else. ``stated`` is what the file said for a converted row, and
-    then it is the only fingerprint that counts: another order of the ledger
-    may well sit at the converted price, and taking that one for this would drop
-    a real order instead of naming the coincidence.
-    """
-    keys: list[tuple] = []
-    external_id = order.external_id or None
-    if external_id:
-        keys.append(('external', asset_id, external_id))
-    base = _order_key(asset_id, entry)
-    if stated is not None:
-        keys.append(('source', *base, stated[0], stated[1]))
-    else:
-        keys.append(('plain', *base, entry.price))
-    return keys
-
-
 def _matches_legacy_quantity(
     seen: dict[tuple, set[Optional[str]]],
     asset_id: uuid.UUID,
@@ -794,6 +767,10 @@ def _rows_of_closed(
     The sync sees a closure days after the sale, and the ticker may have been
     bought again in between. So once the ledger and the rows sell the position
     out, with nothing recorded on it later, the rows that follow are not its.
+    Of several such sales, the one that ended it is the last to follow the
+    units the bank last reported: a small rebuy sold again before the sync is
+    another position, while one sold out and rebought long before was still
+    this one. With no sale to match those units, it is the last sale.
     """
     taken: dict[int, Asset] = {}
     on_ledger = {
@@ -829,8 +806,13 @@ def _rows_of_closed(
                 entries.append(tx)
         entries = sorted([*entries, *placed], key=lambda e: (e.date, 0 if e.kind == 'split' else 1))
 
+        reported = asset_service.provider_units(asset)
+        largest = max([reported, *(entry.quantity for entry in entries)])
         held = Decimal('0')
-        sold_out_at: Optional[int] = None
+        # Each sale of the whole position, and whether the units went through
+        # the reported ones since the one before.
+        sold_out: list[tuple[int, bool]] = []
+        matched = False
         last_recorded = -1
         for index, entry in enumerate(entries):
             if isinstance(entry, AssetTransaction) or entry.row in recorded:
@@ -839,13 +821,22 @@ def _rows_of_closed(
                 held += entry.quantity
             elif entry.kind == 'sell':
                 # A sell of more than is held misses a buy, and still ends it.
-                held = max(held - entry.quantity, Decimal('0'))
+                held = max(held, entry.quantity)
+                matched = matched or asset_service._same_units(held, reported, largest)
+                held -= entry.quantity
                 if held == 0:
-                    sold_out_at = index
+                    sold_out.append((index, matched))
+                    matched = False
+                    continue
             elif entry.old_units and entry.new_units:
+                # Refused later on a synced holding, but it did happen: the
+                # sells after it are in the units it left.
                 held = asset_service.split_units(held, entry.old_units, entry.new_units)
-        if sold_out_at is not None and sold_out_at >= last_recorded:
-            entries = entries[:sold_out_at + 1]
+            matched = matched or asset_service._same_units(held, reported, largest)
+        ends = [end for end in sold_out if end[0] >= last_recorded]
+        if ends:
+            ended_at = next((index for index, match in reversed(ends) if match), ends[-1][0])
+            entries = entries[:ended_at + 1]
         for entry in entries:
             if isinstance(entry, AssetOrderImport) and entry.row not in recorded:
                 taken[entry.row] = asset
@@ -1205,27 +1196,22 @@ async def _recheck_before_write(
             ext = order.external_id or None
             # Every holding the order may have been written to meanwhile.
             held = [a for a in (holdings.get(order.ticker), *passed_over.get(order.ticker, [])) if a]
-            if any(
-                _same_order(appeared, key, ext)
-                for a in held
-                for key in _appearance_keys(a.id, order, entry, origin.get(order.row))
-            ):
+            # Read as the replay does: what the file says, in each one's currency.
+            raw = raw_orders[order.row]
+            found = [_find_on_ledger(appeared, a, _stored_order(raw), raw.quantity) for a in held]
+            if any(state == 'recorded' for state, _ in found):
                 # Somebody wrote this very order between the replay and the lock.
                 settled_rows.append(order.row)
                 continue
-            raw = raw_orders[order.row]
-            stated = _order_currency(raw.currency, asset)
-            if any(_matches_legacy_quantity(
-                appeared, a.id, _stored_order(raw), stated[0] if stated else None, raw.quantity,
-            ) or (order.row in origin and _matches_legacy_quantity(
-                appeared, a.id, order, None, raw.quantity,
-            )) for a in held):
+            possible = next((match for match in found if match[0]), None)
+            if possible is not None:
                 errors.append(AssetImportRowError(
-                    row=order.row, reason='possible_duplicate', ticker=order.ticker,
+                    row=order.row, reason='possible_duplicate', ticker=order.ticker, detail=possible[1],
                 ))
                 continue
-            if origin.get(order.row) is not None and any(
+            if order.row in origin and any(
                 _same_order(appeared, ('plain', *_order_key(a.id, entry), entry.price), ext)
+                or _matches_legacy_quantity(appeared, a.id, order, None, raw.quantity)
                 for a in held
             ):
                 # The same coincidence the replay names when it meets it before
