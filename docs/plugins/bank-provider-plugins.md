@@ -165,6 +165,19 @@ workspace's calendar days, for example with
 before it don't send the key. A workspace that changes its timezone only
 re-dates the transactions inside the window the plugin reads again.
 
+`context.securo["languages"]` lists the languages that the people who can
+act on the connection read Securo in: the workspace's owners and editors and
+its external manager, the people who also get the connection's
+notifications. Each language appears once, sorted, as the account's language
+code (`["en", "pt-BR"]`); an account without one, or with something there
+that isn't a code, counts as `en`, viewers are left out, and with nobody
+left it is `["en"]`, never empty. It holds only the codes, nothing else
+about the people. A plugin can then send the texts people read in just
+these languages, with English as the fallback.
+Every call made for a connection gets it (`sync`, routines, signing in);
+Securo versions before it don't send the key, so read it with
+`context.securo.get("languages", ["en"])`.
+
 It returns:
 
 ```json

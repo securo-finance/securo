@@ -1,6 +1,7 @@
 import json
 import logging
 import uuid
+from datetime import date
 from typing import Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
@@ -298,12 +299,34 @@ async def portfolio_performance(
     benchmark: list[str] | None = Query(None),
     period: str = Query("1y", pattern="^(3m|6m|ytd|1y|3y|5y|max)$"),
     method: PerformanceMethod = Query("twr"),
+    include_holdings: bool = Query(False),
     asset_group_ids: list[uuid.UUID] | None = Query(None),
     selected_asset_group_ids: list[uuid.UUID] | None = Query(None),
     asset_ids: list[uuid.UUID] | None = Query(None),
+    start_date: date | None = Query(None),
+    end_date: date | None = Query(None),
     ctx: WorkspaceContext = Depends(current_workspace),
     session: AsyncSession = Depends(get_async_session),
 ) -> PortfolioPerformanceRead:
+    # An omitted end date resolves to the workspace's today, so the start
+    # is checked against the end that will actually be used.
+    effective_end = end_date or app_today()
+    if start_date is not None and start_date > effective_end:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="start_date must not be after end_date",
+        )
+    # A fixed-length period's start is computed by subtracting months from
+    # the end date; below the first representable date that subtraction
+    # has no answer, so reject the combination instead of letting it raise.
+    if period != "max" and start_date is None:
+        try:
+            portfolio_performance_service.period_start(period, effective_end)
+        except ValueError:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="end_date is before the earliest supported start date",
+            ) from None
     providers = [item.strip().casefold() for item in (provider or [])]
     symbols = [item.strip() for item in (benchmark or [])]
     if len(providers) != len(symbols):
@@ -357,7 +380,10 @@ async def portfolio_performance(
         asset_group_ids,
         selected_asset_group_ids=selected_asset_group_ids,
         asset_ids=asset_ids,
+        start_date=start_date,
+        end_date=end_date,
         method=method,
+        include_holdings=include_holdings,
     )
 
 

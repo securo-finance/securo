@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useMemo, lazy, Suspense } from 'react'
+import { useState, useCallback, useEffect, useMemo, useRef, lazy, Suspense } from 'react'
 import {
   getAccountName,
   sidebarAccountBalance,
@@ -62,6 +62,7 @@ import {
   Gauge,
   Palette,
   AlertCircle,
+  X,
 } from 'lucide-react'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
@@ -135,6 +136,8 @@ export function AppLayout() {
   useAppTheme()
   const location = useLocation()
   const [sidebarOpen, setSidebarOpen] = useState(false)
+  const mobileMenuTrigger = useRef<HTMLButtonElement>(null)
+  const mobileMenuClose = useRef<HTMLButtonElement>(null)
   const [quickAddOpen, setQuickAddOpen] = useState(false)
   const { collapsed: desktopSidebarCollapsed, toggleCollapsed: toggleDesktopSidebar } = useSidebarState()
   const [accountsExpanded, setAccountsExpanded] = useState(true)
@@ -157,6 +160,20 @@ export function AppLayout() {
   useCommandPaletteHotkey(setPaletteOpen)
   // Tailwind's `lg`. Only the bell on screen mounts, as each one polls.
   const isDesktop = useMediaQuery('(min-width: 64rem)')
+  const mobileMenuOpen = !isDesktop && sidebarOpen
+  useEffect(() => {
+    if (!mobileMenuOpen) return
+    const trigger = mobileMenuTrigger.current
+    mobileMenuClose.current?.focus()
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.defaultPrevented) setSidebarOpen(false)
+    }
+    document.addEventListener('keydown', handleEscape)
+    return () => {
+      document.removeEventListener('keydown', handleEscape)
+      if (trigger?.getClientRects().length) trigger.focus()
+    }
+  }, [mobileMenuOpen])
   const { agentsEnabled, demoMode } = useFeatureFlags()
   const {
     hasModule,
@@ -402,14 +419,21 @@ export function AppLayout() {
     <LibraryProvider>
     <div className={cn('min-h-dvh bg-background', demoMode && 'lg:pt-7')}>
       {/* Mobile header */}
-      <header className={cn(
-        'sticky z-40 flex h-14 items-center gap-3 bg-sidebar border-b border-sidebar-border px-4 lg:hidden',
-        demoMode ? 'top-7' : 'top-0',
-      )}>
+      <header
+        inert={mobileMenuOpen}
+        className={cn(
+          'sticky z-40 flex h-14 items-center gap-3 bg-sidebar border-b border-sidebar-border px-4 lg:hidden',
+          demoMode ? 'top-7' : 'top-0',
+        )}
+      >
         <button
-          onClick={() => setSidebarOpen(!sidebarOpen)}
+          ref={mobileMenuTrigger}
+          type="button"
+          onClick={() => setSidebarOpen(true)}
           className={cn(MOBILE_HEADER_BUTTON, '-mx-3')}
           aria-label={t('app.toggleMenu')}
+          aria-controls="app-sidebar"
+          aria-expanded={mobileMenuOpen}
         >
           <Menu size={20} />
         </button>
@@ -487,7 +511,7 @@ export function AppLayout() {
 
       <div className="flex">
         {/* Sidebar overlay for mobile */}
-        {sidebarOpen && (
+        {mobileMenuOpen && (
           <div
             className="fixed inset-0 z-40 bg-black/50 lg:hidden"
             onClick={() => setSidebarOpen(false)}
@@ -496,11 +520,14 @@ export function AppLayout() {
 
         {/* Sidebar */}
         <aside
+          id="app-sidebar"
+          inert={!isDesktop && !mobileMenuOpen}
+          aria-hidden={!isDesktop && !mobileMenuOpen ? true : undefined}
           data-collapsed={desktopSidebarCollapsed}
           className={cn(
             'group/sidebar fixed start-0 bottom-0 z-50 w-60 bg-sidebar border-e border-sidebar-border flex flex-col transform transition-[transform,width] duration-300 ease-in-out motion-reduce:transition-none lg:translate-x-0 shrink-0',
             demoMode ? 'top-7' : 'top-0',
-            sidebarOpen ? 'translate-x-0' : 'max-lg:-translate-x-full max-lg:rtl:translate-x-full',
+            mobileMenuOpen ? 'translate-x-0' : 'max-lg:invisible max-lg:-translate-x-full max-lg:rtl:translate-x-full',
             desktopSidebarCollapsed ? 'lg:w-16' : 'lg:w-60',
           )}
         >
@@ -535,6 +562,15 @@ export function AppLayout() {
               'flex items-center gap-0.5',
               desktopSidebarCollapsed && 'lg:flex-col lg:gap-1',
             )}>
+              <button
+                ref={mobileMenuClose}
+                type="button"
+                onClick={() => setSidebarOpen(false)}
+                className="grid size-10 place-items-center rounded-md text-sidebar-muted hover:bg-sidebar-accent lg:hidden"
+                aria-label={t('common.close')}
+              >
+                <X size={20} />
+              </button>
               <button
                 onClick={togglePrivacyMode}
                 className={cn(
@@ -816,7 +852,7 @@ export function AppLayout() {
         </aside>
 
         {/* Main content */}
-        <main className={cn(
+        <main inert={mobileMenuOpen} className={cn(
           'flex-1 min-w-0 min-h-dvh overflow-x-clip transition-[margin] duration-300 ease-in-out motion-reduce:transition-none',
           desktopSidebarCollapsed ? 'lg:ms-16' : 'lg:ms-60',
         )}>
@@ -850,7 +886,7 @@ export function AppLayout() {
               </div>
             </div>
           </div>
-          <div className="p-6 max-w-7xl mx-auto">
+          <div className="px-4 py-5 sm:p-6 max-w-7xl mx-auto">
             <AccountClosingNotice />
             <WorkspaceSuspendedNotice />
             {/* A page whose code is still loading waits here, so the shell

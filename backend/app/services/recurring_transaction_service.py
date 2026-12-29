@@ -2,7 +2,7 @@ import calendar
 import uuid
 from datetime import date, timedelta
 from decimal import Decimal
-from typing import Optional
+from typing import NamedTuple, Optional
 
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.exc import IntegrityError
@@ -26,7 +26,7 @@ from app.schemas.recurring_transaction import (
     RecurringTransactionUpdate,
     ends_before_start,
 )
-from app.services import category_line_service, category_service, recurring_match_service
+from app.services import category_line_service, category_service, payee_service, recurring_match_service
 from app.services._query_filters import category_counts_as_pnl, line_cents, pnl_direction
 from app.services.business_days import (
     next_banking_day,
@@ -40,7 +40,7 @@ from app.services.fx_rate_service import (
     resolve_primary_stamp,
     stamp_primary_amount,
 )
-from app.services.rule_service import apply_rules_to_transaction, share_rows_by_rule
+from app.services.rule_service import apply_rules_to_transaction, settle_rows_by_rule
 from app.services.workspace_status_service import hold_active, in_active_workspace
 
 
@@ -60,9 +60,21 @@ class RecurringConflictError(Exception):
     """
 
 
+class RecurringNotGeneratableError(Exception):
+    """The bill's next occurrence cannot be generated on request.
+
+    The router turns this into a 409 whose message says what to change.
+    """
+
+
 DUPLICATE_RECURRING_MESSAGE = (
     "A recurring transaction with the same description, frequency and start date already exists"
 )
+NOT_ACTIVE_MESSAGE = "This recurring transaction is inactive. Turn it on to generate it."
+NOTHING_LEFT_MESSAGE = "This recurring transaction has no occurrence left before its end date"
+NO_ACCOUNT_MESSAGE = "This recurring transaction has no account to write to. Pick one to generate it."
+MOVED_MESSAGE = "This recurring transaction's next date has changed. Check it and try again."
+BUSY_MESSAGE = "This recurring transaction is being updated. Try again in a moment."
 SOURCE_ALREADY_LINKED_MESSAGE = "This transaction already belongs to a recurring transaction"
 DUPLICATE_DETECTED_MESSAGE = (
     "Another detected recurring transaction already covers this merchant and direction"
@@ -102,6 +114,13 @@ async def _verify_category_in_workspace(
         session, category_id, workspace_id
     ):
         raise ValueError("Category not found")
+
+
+async def _verify_payee_in_workspace(
+    session: AsyncSession, workspace_id: uuid.UUID, payee_id: Optional[uuid.UUID]
+) -> None:
+    if payee_id is not None and not await payee_service.get_payee(session, payee_id, workspace_id):
+        raise ValueError("Payee not found")
 
 
 async def get_recurring_transactions(
@@ -201,6 +220,7 @@ async def create_recurring_transaction(
     # The same rule as a transaction: a supported code, or the account's own.
     currency = check_transaction_currency(data.currency, account.currency)
     await _verify_category_in_workspace(session, workspace_id, data.category_id)
+    await _verify_payee_in_workspace(session, workspace_id, data.payee_id)
     _validate_rules(data.frequency, data.business_day)
     if data.category_id and data.category_lines and data.category_lines.lines:
         raise ValueError("Choose either a category or a split across categories")
@@ -265,6 +285,8 @@ async def create_recurring_transaction(
         count_saturdays=data.count_saturdays,
         holiday_calendar=data.holiday_calendar,
         grace_days=data.grace_days,
+        payee_id=data.payee_id,
+        follow_last_amount=data.follow_last_amount,
         match_keywords=data.match_keywords,
         amount_tolerance_percent=data.amount_tolerance_percent,
         start_date=data.start_date,
@@ -287,6 +309,8 @@ async def create_recurring_transaction(
         # charge it already covers.
         source_transaction.recurring_transaction_id = recurring.id
     await category_line_service.replace_template_lines(session, recurring, data.category_lines)
+    if source_transaction is not None:
+        await recurring_match_service.follow_last_amount(session, recurring, source_transaction)
     await stamp_primary_amount(
         session, user_id, recurring,
         date_field="start_date",
@@ -349,12 +373,13 @@ async def update_recurring_transaction(
         # category is what an undone split keeps.
         update_data.pop("category_id", None)
     await _verify_category_in_workspace(session, workspace_id, update_data.get("category_id"))
+    await _verify_payee_in_workspace(session, workspace_id, update_data.get("payee_id"))
     old_amount = recurring.amount
     old_currency = recurring.currency
 
     for required in (
         "weekend_adjustment", "start_date", "frequency", "count_saturdays", "grace_days",
-        "amount_tolerance_percent",
+        "amount_tolerance_percent", "follow_last_amount",
     ):
         if required in update_data and update_data[required] is None:
             raise ValueError(f"{required} is required")
@@ -641,8 +666,10 @@ def late_window_for(recurring, rule_days: int) -> int:
     return max(rule_days, widened)
 
 
-def nearest_occurrence(recurring, when: date) -> tuple[date, date]:
+def nearest_occurrence(recurring, when: date, *, include_past: bool = False) -> tuple[date, date]:
     """The occurrence, from the pointer onward, whose due date is nearest ``when``.
+
+    With include_past, start at the first scheduled occurrence instead.
 
     Returns ``(nominal, effective)``. On a tie the earlier occurrence wins: a
     charge exactly between two is more likely the late one than the early
@@ -660,7 +687,12 @@ def nearest_occurrence(recurring, when: date) -> tuple[date, date]:
         return max(0, late - grace) if late > 0 else -late
 
     intended_day = recurring.day_of_month or recurring.start_date.day
-    pointer = recurring.next_occurrence
+    if include_past:
+        first = _first_pointer(recurring.start_date, recurring.frequency, intended_day, occurrence_rules(recurring))
+        target = min(when, recurring.end_date) if recurring.end_date else when
+        pointer = _skip_ahead(first, recurring.frequency, intended_day, target, grace)
+    else:
+        pointer = recurring.next_occurrence
     best = (pointer, effective_date_for(recurring, pointer))
     for _ in range(600):
         if recurring.end_date and pointer > recurring.end_date:
@@ -672,6 +704,35 @@ def nearest_occurrence(recurring, when: date) -> tuple[date, date]:
             break
         pointer = _advance_date(pointer, recurring.frequency, intended_day=intended_day)
     return best
+
+
+# Days one period of a week-based schedule spans, and months one of a
+# month-based schedule.
+_PERIOD_DAYS = {**_SHORT_PERIOD_DAYS, "fourweekly": 28}
+_PERIOD_MONTHS = {
+    "monthly": 1, "quarterly": 3, "semiannual": 6, "yearly": 12, "biennial": 24, "triennial": 36,
+}
+
+
+def _skip_ahead(first: date, frequency: str, intended_day: int, when: date, grace: int) -> date:
+    """A nominal occurrence of the schedule well before ``when``, reached in one jump.
+
+    Advancing is path independent (week counts, or months from ``first`` on
+    ``intended_day``), so the k-th occurrence is computed directly instead of
+    stepping from a start that may be centuries old. The jump stops two
+    periods plus the grace and a month of business-day shift short of
+    ``when``, so every occurrence that could be nearest is still scanned.
+    """
+    if (when - first).days <= grace + 31:
+        return first
+    before = when - timedelta(days=grace + 31)
+    if frequency in _PERIOD_DAYS:
+        period = _PERIOD_DAYS[frequency]
+        k = (before - first).days // period - 2
+        return first + timedelta(days=period * k) if k > 0 else first
+    months = _PERIOD_MONTHS.get(frequency, 1)
+    k = ((before.year - first.year) * 12 + before.month - first.month) // months - 2
+    return _advance_months(first, months * k, intended_day) if k > 0 else first
 
 
 def _first_pointer(start: date, frequency: str, intended_day: int, rules: dict) -> date:
@@ -1179,6 +1240,23 @@ async def _generate_pending(
             )
         if not held[recurring.workspace_id]:
             continue
+        # Acceptance links a charge and moves the pointer under the bill's
+        # lock, after locking that charge. This run takes the same lock, so a
+        # placeholder never lands beside a charge accepted for its occurrence
+        # and the pointer never goes back behind one, and skips what is held
+        # rather than waiting: a bill or charge being settled now is handled on
+        # the next run. Everything below is read from the bill as locked, so an
+        # edit that landed since the selection (another account, category) is
+        # the one used.
+        held_bill = await session.scalar(
+            select(RecurringTransaction)
+            .where(RecurringTransaction.id == recurring.id)
+            .with_for_update(of=RecurringTransaction, skip_locked=True)
+            .execution_options(populate_existing=True)
+        )
+        if held_bill is None or not held_bill.is_active or held_bill.account_id is None:
+            continue
+        generates = include_manual or held_bill.auto_generate
         account = await session.get(Account, recurring.account_id)
         # Sync can move the account to another workspace. Nothing this bill
         # generates may land there, so it waits, pointer untouched, until the
@@ -1190,9 +1268,10 @@ async def _generate_pending(
         # uncategorized, so that category never reaches a transaction here.
         category_id = recurring.category_id
         if (category_id, recurring.workspace_id) not in own_categories:
-            category_id = None
+            # One the selection did not see (an edit since) is checked here.
+            category_id = await _own_category_id(session, recurring)
         cutoff = up_to or cutoffs.get(recurring.workspace_id) or app_today()
-        if not (include_manual or recurring.auto_generate):
+        if not generates:
             await _link_due_charges(session, recurring, cutoff)
             continue
         # Generate while the effective date is due. The nominal pointer remains
@@ -1208,69 +1287,14 @@ async def _generate_pending(
                 recurring.is_active = False
                 break
 
-            # If a real transaction (synced/imported/manual) already covers this
-            # occurrence, link it to the bill instead of writing a duplicate
-            # placeholder (issue #116). Otherwise materialize the placeholder,
-            # stamped with the recurring link so a later synced charge merges
-            # into it rather than duplicating.
-            existing_real = await recurring_match_service.find_real_tx_for_occurrence(
-                session, recurring, effective_occurrence
+            settled = await _settle_occurrence(
+                session, user_id, recurring, account, category_id, effective_occurrence
             )
-            if existing_real is not None:
-                existing_real.recurring_transaction_id = recurring.id
-                # A split bill hands its parts to an uncategorized charge.
-                await category_line_service.apply_template_split(session, existing_real, recurring)
-            else:
-                # Only occurrences that already came due reach this point, so
-                # the row is a charge that happened rather than a forecast.
-                # Whether to trust that depends on who else writes to the
-                # account:
-                #
-                # Bank-synced: the incoming charge often fails to match this
-                # placeholder, and two posted rows for one charge inflate the
-                # balance silently. Holding the placeholder as pending keeps
-                # it out of the actuals until something confirms it, so a
-                # missed match costs a visible stale row instead of a wrong
-                # number. Improving the match itself is the real fix (#588);
-                # this is the guard until then.
-                #
-                # Manual: nothing else ever writes to the account, so there is
-                # no charge to duplicate against and nothing that would ever
-                # post the row. Pending there buys no safety and stops the
-                # balance from moving.
-                is_synced_account = account is not None and account.connection_id is not None
-                transaction = Transaction(
-                    user_id=user_id,
-                    workspace_id=recurring.workspace_id,
-                    account_id=recurring.account_id,
-                    category_id=category_id,
-                    description=recurring.description,
-                    amount=recurring.amount,
-                    currency=recurring.currency,
-                    date=effective_occurrence,
-                    type=recurring.type,
-                    source="recurring",
-                    status="pending" if is_synced_account else "posted",
-                    recurring_transaction_id=recurring.id,
-                )
-                apply_effective_date(transaction, account)
-                if recurring.has_category_lines:
-                    # The occurrence starts split like its template.
-                    category_line_service.copy_lines_to(transaction, recurring.category_lines)
-                session.add(transaction)
-                await session.flush()
-                await stamp_primary_amount(session, user_id, transaction)
-                # A new row reads the rules like any other (#568). The
-                # template's category is already set, so category rules
-                # leave it alone.
-                await apply_rules_to_transaction(session, user_id, transaction)
-                generated.append(transaction)
-                if transaction.status == "pending":
-                    # The matcher skips ignored placeholders, so an ignored
-                    # one would leave its bank charge to land beside it.
-                    # Sync and import carry the rule's ignore over when the
-                    # charge is folded in.
-                    transaction.is_ignored = False
+            if settled.held:
+                break
+            category_id = settled.category_id
+            if settled.created is not None:
+                generated.append(settled.created)
                 count += 1
 
             # Advance to next occurrence
@@ -1284,9 +1308,319 @@ async def _generate_pending(
                 recurring.is_active = False
 
     # Shared once all are written, so each rule owner hears of them in one batch.
-    await share_rows_by_rule(session, generated)
+    await settle_rows_by_rule(session, generated)
     await session.commit()
     return count
+
+
+class GeneratedNext(NamedTuple):
+    """One occurrence settled on request: a placeholder was written, or a
+    real charge that already paid it was linked instead, now or before."""
+
+    recurring: RecurringTransaction
+    generated: int
+    linked: int
+    # The day the settled occurrence was due, by the bill's rules as locked.
+    due_date: date
+
+
+async def generate_next(
+    session: AsyncSession,
+    recurring_id: uuid.UUID,
+    workspace_id: uuid.UUID,
+    expected_occurrence: date,
+) -> Optional[GeneratedNext]:
+    """Generate one bill's next occurrence now, whether or not it came due.
+
+    The row behind each bill: a bill paid a day early, or one the user wants
+    on the books before its date, without generating every other pending
+    bill. It does to that single occurrence what generate_pending does to a
+    due one: the row carries the occurrence's own date, so every reading that
+    ties a charge to its occurrence by date still finds it, a real charge that
+    already paid it is linked instead of duplicated, and the pointer moves on.
+    One click, one occurrence, also when several are overdue.
+
+    ``expected_occurrence`` is the pointer the caller was looking at. A bill
+    that moved on since (another member's click, a second click before the
+    list refreshed, the hourly run) is refused rather than generated one
+    period further than anyone asked for.
+
+    Returns None when the bill is not in this workspace.
+    """
+    with rates_in_callers_transaction():
+        return await _generate_next(session, recurring_id, workspace_id, expected_occurrence)
+
+
+async def _generate_next(
+    session: AsyncSession,
+    recurring_id: uuid.UUID,
+    workspace_id: uuid.UUID,
+    expected_occurrence: date,
+) -> Optional[GeneratedNext]:
+    if await get_recurring_transaction(session, recurring_id, workspace_id) is None:
+        return None
+    # Held until the commit, like the unattended run: nothing is written
+    # into a workspace suspended meanwhile (ADR 0052).
+    if workspace_id not in await hold_active(session, [workspace_id]):
+        raise RecurringNotGeneratableError(BUSY_MESSAGE)
+    # The same lock, taken the same way, as generate_pending: a bill being
+    # settled elsewhere is reported as busy rather than waited for, since the
+    # request settling it may hold a charge this one would need.
+    recurring = await session.scalar(
+        select(RecurringTransaction)
+        .where(
+            RecurringTransaction.id == recurring_id,
+            RecurringTransaction.workspace_id == workspace_id,
+        )
+        .with_for_update(of=RecurringTransaction, skip_locked=True)
+        .execution_options(populate_existing=True)
+    )
+    if recurring is None:
+        raise RecurringNotGeneratableError(BUSY_MESSAGE)
+    # Read under the lock: this is the pointer the request will move.
+    if recurring.next_occurrence != expected_occurrence:
+        raise RecurringNotGeneratableError(MOVED_MESSAGE)
+    # Before the inactive check: a bill that ran out is inactive too, and
+    # turning it back on would not give it an occurrence.
+    if recurring.end_date and recurring.next_occurrence > recurring.end_date:
+        raise RecurringNotGeneratableError(NOTHING_LEFT_MESSAGE)
+    if not recurring.is_active:
+        raise RecurringNotGeneratableError(NOT_ACTIVE_MESSAGE)
+    account = (
+        await session.get(Account, recurring.account_id)
+        if recurring.account_id is not None
+        else None
+    )
+    # A legacy bill without an account, or one whose account sync moved to
+    # another workspace: nothing it generates may land there.
+    if account is None or account.workspace_id != recurring.workspace_id:
+        raise RecurringNotGeneratableError(NO_ACCOUNT_MESSAGE)
+
+    due_date = effective_date_for(recurring, recurring.next_occurrence)
+    # The row belongs to the bill's owner, as it would had the unattended run
+    # written it, whoever in the workspace clicked.
+    settled = await _settle_occurrence(
+        session,
+        recurring.user_id,
+        recurring,
+        account,
+        await _own_category_id(session, recurring),
+        due_date,
+    )
+    if settled.held:
+        raise RecurringNotGeneratableError(BUSY_MESSAGE)
+    recurring.next_occurrence = _advance_date(
+        recurring.next_occurrence, recurring.frequency,
+        intended_day=recurring.day_of_month or recurring.start_date.day,
+    )
+    if recurring.end_date and recurring.next_occurrence > recurring.end_date:
+        recurring.is_active = False
+    created = [settled.created] if settled.created is not None else []
+    await settle_rows_by_rule(session, created)
+    await session.commit()
+    await session.refresh(recurring, ["category_lines"])
+    await session.refresh(recurring)
+    return GeneratedNext(
+        recurring, generated=len(created), linked=1 - len(created), due_date=due_date
+    )
+
+
+class _Settled(NamedTuple):
+    """What became of one occurrence: a charge held elsewhere stops the bill,
+    a real charge was linked or already was, or a placeholder was created."""
+
+    held: bool
+    created: Optional[Transaction]
+    category_id: Optional[uuid.UUID]
+
+
+async def _settle_occurrence(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    recurring: RecurringTransaction,
+    account: Account,
+    category_id: Optional[uuid.UUID],
+    effective_occurrence: date,
+) -> _Settled:
+    """Link the real charge that paid an occurrence, or write its placeholder.
+
+    The caller holds the bill's lock and moves the pointer afterwards.
+    """
+    # A real charge linked to the bill may already pay the occurrence at the
+    # pointer: the transaction a bill was made from, when the bill starts
+    # before it, is linked without the pointer moving past it. The lookup
+    # below only reads unlinked charges, so it would not see that one and a
+    # second row would be written beside it. Nothing else is linked either:
+    # another charge near a paid occurrence is another expense.
+    if await _already_paid(
+        session, recurring, (recurring.next_occurrence, effective_occurrence)
+    ):
+        return _Settled(False, None, category_id)
+    # If a real transaction (synced/imported/manual) already covers this
+    # occurrence, link it to the bill instead of writing a duplicate
+    # placeholder (issue #116). Otherwise materialize the placeholder,
+    # stamped with the recurring link so a later synced charge merges
+    # into it rather than duplicating.
+    existing_real = await recurring_match_service.find_real_tx_for_occurrence(
+        session, recurring, effective_occurrence
+    )
+    if existing_real is not None:
+        if await _charge_is_held(session, existing_real):
+            return _Settled(True, None, category_id)
+        existing_real.recurring_transaction_id = recurring.id
+        category_before = recurring.category_id
+        await recurring_match_service.follow_last_amount(session, recurring, existing_real)
+        if recurring.category_id != category_before:
+            # Following can leave a split it could not keep on its
+            # largest category: what this run generates next carries it.
+            category_id = await _own_category_id(session, recurring)
+        # A split bill hands its parts to an uncategorized charge.
+        await category_line_service.apply_template_split(session, existing_real, recurring)
+        return _Settled(False, None, category_id)
+    else:
+        # An occurrence reaches this point once it came due, or earlier
+        # when the user asked for it by hand (generate_next), so the row is
+        # a charge that happened rather than a forecast.
+        # Whether to trust that depends on who else writes to the
+        # account:
+        #
+        # Bank-synced: the incoming charge often fails to match this
+        # placeholder, and two posted rows for one charge inflate the
+        # balance silently. Holding the placeholder as pending keeps
+        # it out of the actuals until something confirms it, so a
+        # missed match costs a visible stale row instead of a wrong
+        # number. Improving the match itself is the real fix (#588);
+        # this is the guard until then.
+        #
+        # Manual: nothing else ever writes to the account, so there is
+        # no charge to duplicate against and nothing that would ever
+        # post the row. Pending there buys no safety and stops the
+        # balance from moving.
+        is_synced_account = account is not None and account.connection_id is not None
+        transaction = Transaction(
+            user_id=user_id,
+            workspace_id=recurring.workspace_id,
+            account_id=recurring.account_id,
+            category_id=category_id,
+            description=recurring.description,
+            amount=recurring.amount,
+            currency=recurring.currency,
+            date=effective_occurrence,
+            type=recurring.type,
+            source="recurring",
+            status="pending" if is_synced_account else "posted",
+            recurring_transaction_id=recurring.id,
+            payee_id=recurring.payee_id,
+        )
+        apply_effective_date(transaction, account)
+        if recurring.has_category_lines:
+            # The occurrence starts split like its template.
+            category_line_service.copy_lines_to(transaction, recurring.category_lines)
+        session.add(transaction)
+        await session.flush()
+        await stamp_primary_amount(session, user_id, transaction)
+        # A new row reads the rules like any other (#568). The
+        # template's category is already set, so category rules
+        # leave it alone.
+        await apply_rules_to_transaction(session, user_id, transaction)
+        if transaction.status == "pending":
+            # The matcher skips ignored placeholders, so an ignored
+            # one would leave its bank charge to land beside it.
+            # Sync and import carry the rule's ignore over when the
+            # charge is folded in.
+            transaction.is_ignored = False
+        return _Settled(False, transaction, category_id)
+
+
+async def _already_paid(
+    session: AsyncSession, recurring: RecurringTransaction, occurrence: tuple[date, date]
+) -> bool:
+    """Whether a real charge linked to the bill pays this ``(nominal, effective)``
+    occurrence.
+
+    The link does not say which occurrence a charge paid, and the nearest one
+    is not always it: a weekly bill with four days of grace takes a charge six
+    days late, one day before the next occurrence. Read as paying that next
+    one, it would settle two and the second expense would never be written. So
+    a charge the matcher could have linked to an earlier occurrence pays that
+    one while nothing else does, and each charge pays a single occurrence.
+    """
+    rows = (await session.execute(
+        select(Transaction.date, Transaction.source, Transaction.is_ignored)
+        .where(
+            Transaction.workspace_id == recurring.workspace_id,
+            Transaction.recurring_transaction_id == recurring.id,
+        )
+        .order_by(Transaction.date, Transaction.id)
+    )).all()
+    charges = [day for day, source, ignored in rows if source != "recurring" and not ignored]
+    nearest = {day: nearest_occurrence(recurring, day, include_past=True) for day in set(charges)}
+    if occurrence not in nearest.values():
+        return False
+    # A generated row stands for the occurrence it was written for.
+    taken = {
+        nearest_occurrence(recurring, day, include_past=True)
+        for day, source, _ in rows
+        if source == "recurring"
+    }
+    late = await recurring_match_service.late_reach(session, recurring)
+    for day in charges:
+        earlier = _occurrences_between(recurring, day - timedelta(days=late), nearest[day][1])
+        paid = next((one for one in earlier if one not in taken), nearest[day])
+        if paid == occurrence:
+            return True
+        taken.add(paid)
+    return False
+
+
+def _occurrences_between(recurring, since: date, before: date) -> list[tuple[date, date]]:
+    """The bill's ``(nominal, effective)`` occurrences from ``since`` until the
+    day before ``before``."""
+    intended_day = recurring.day_of_month or recurring.start_date.day
+    first = _first_pointer(
+        recurring.start_date, recurring.frequency, intended_day, occurrence_rules(recurring)
+    )
+    pointer = _skip_ahead(first, recurring.frequency, intended_day, since, 0)
+    found = []
+    while (effective := effective_date_for(recurring, pointer)) < before:
+        if effective >= since:
+            found.append((pointer, effective))
+        pointer = _advance_date(pointer, recurring.frequency, intended_day=intended_day)
+    return found
+
+
+# What a charge is matched on, and its link to a bill.
+_MATCHED_ON = (
+    "recurring_transaction_id", "workspace_id", "account_id", "date", "amount", "currency",
+    "type", "description", "payee_id", "category_id", "is_ignored",
+)
+
+
+async def _charge_is_held(session: AsyncSession, charge: Transaction) -> bool:
+    """Lock a charge about to be linked, unless another request holds it: one
+    settling it holds it before the bill, so waiting here could close a cycle.
+
+    A charge linked, edited or deleted since it was read counts as held too:
+    what made it fit may no longer be true, so the next run judges it again.
+    """
+    locked = (await session.execute(
+        select(*(getattr(Transaction, name) for name in _MATCHED_ON))
+        .where(Transaction.id == charge.id)
+        .with_for_update(of=Transaction, skip_locked=True)
+    )).one_or_none()
+    return locked is None or tuple(locked) != tuple(getattr(charge, name) for name in _MATCHED_ON)
+
+
+async def _own_category_id(
+    session: AsyncSession, recurring: RecurringTransaction
+) -> Optional[uuid.UUID]:
+    """The bill's category, when it belongs to the bill's own workspace."""
+    if recurring.category_id is None:
+        return None
+    category = await session.get(Category, recurring.category_id)
+    if category is None or category.workspace_id != recurring.workspace_id:
+        return None
+    return category.id
 
 
 async def _link_due_charges(
@@ -1313,7 +1647,10 @@ async def _link_due_charges(
             session, recurring, effective
         )
         if real is not None:
+            if await _charge_is_held(session, real):
+                break
             real.recurring_transaction_id = recurring.id
+            await recurring_match_service.follow_last_amount(session, recurring, real)
             await session.flush()
             last_linked = pointer
         pointer = _advance_date(pointer, recurring.frequency, intended_day=intended_day)

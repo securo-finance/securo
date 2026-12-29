@@ -16,11 +16,12 @@ from sqlalchemy import (
     update,
 )
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import contains_eager
 
 from app.core import row_security
 from app.core.app_clock import app_today
-from app.core.money import MoneyOutOfRange
+from app.core.money import MoneyOutOfRange, bounded_money
 from app.models.account import Account, account_shown_name
 from app.models.account_card import AccountCard
 from app.models.account_connection_link import AccountConnectionLink
@@ -30,6 +31,7 @@ from app.models.credit_card_bill import CreditCardBill
 from app.models.mortgage_payment_allocation import MortgagePaymentAllocation
 from app.models.transaction import Transaction
 from app.schemas.account import (
+    AccountBalanceUpdate,
     AccountCardLabelUpdate,
     AccountCreate,
     AccountUpdate,
@@ -74,7 +76,12 @@ from app.services.credit_card_service import (
     get_cycle_dates,
     start_after_published_bill,
 )
-from app.services.fx_rate_service import _resolve_rate, convert_or_none, stamp_primary_amount
+from app.services.fx_rate_service import (
+    _resolve_rate,
+    convert_or_none,
+    rates_in_callers_transaction,
+    stamp_primary_amount,
+)
 from app.services.dashboard_service import (
     _held_installment_clause,
     _holds_future_installments,
@@ -95,6 +102,10 @@ LOAN_TERM_FIELDS = (
 )
 
 logger = logging.getLogger(__name__)
+
+
+class AccountConnectionBusyError(Exception):
+    """The account or one of its connections is locked by another operation."""
 
 
 def _loan_term_value(field: str, value):
@@ -885,8 +896,11 @@ async def get_credit_card_bills(
     return reads
 
 
-async def get_account(session: AsyncSession, account_id: uuid.UUID, workspace_id: uuid.UUID) -> Optional[Account]:
-    result = await session.execute(
+async def get_account(
+    session: AsyncSession, account_id: uuid.UUID, workspace_id: uuid.UUID,
+    *, for_update_nowait: bool = False,
+) -> Optional[Account]:
+    statement = (
         select(Account)
         .outerjoin(BankConnection)
         .options(contains_eager(Account.connection))
@@ -898,6 +912,11 @@ async def get_account(session: AsyncSession, account_id: uuid.UUID, workspace_id
             ),
         )
     )
+    if for_update_nowait:
+        statement = statement.with_for_update(of=Account, nowait=True).execution_options(
+            populate_existing=True
+        )
+    result = await session.execute(statement)
     return result.scalar_one_or_none()
 
 
@@ -1498,6 +1517,47 @@ async def delete_account(session: AsyncSession, account_id: uuid.UUID, workspace
     return True
 
 
+async def _get_account_for_reopen(
+    session: AsyncSession, account_id: uuid.UUID, workspace_id: uuid.UUID,
+) -> Optional[Account]:
+    """Lock the account's feeds for reopening without waiting for a sync."""
+    account = await get_account(session, account_id, workspace_id)
+    if account is None:
+        return None
+
+    # Sync and link resolution take the connection, link and account locks
+    # in that order. Take them before reading the account state again, so an
+    # in-flight sync cannot overwrite the history checkpoint reset on reopen.
+    # A sync can hold these locks while waiting for the bank; return busy
+    # instead of keeping the user's request waiting for that network call.
+    links = select(AccountConnectionLink.connection_id).where(
+        AccountConnectionLink.workspace_id == workspace_id,
+        AccountConnectionLink.account_id == account_id,
+    )
+    await session.execute(
+        select(BankConnection.id)
+        .where(
+            BankConnection.workspace_id == workspace_id,
+            or_(
+                BankConnection.id == account.connection_id,
+                BankConnection.id.in_(links),
+            ),
+        )
+        .order_by(BankConnection.id)
+        .with_for_update(nowait=True)
+    )
+    await session.execute(
+        select(AccountConnectionLink.id)
+        .where(
+            AccountConnectionLink.workspace_id == workspace_id,
+            AccountConnectionLink.account_id == account_id,
+        )
+        .order_by(AccountConnectionLink.id)
+        .with_for_update(nowait=True)
+    )
+    return await get_account(session, account_id, workspace_id, for_update_nowait=True)
+
+
 async def close_account(
     session: AsyncSession, account_id: uuid.UUID, workspace_id: uuid.UUID
 ) -> Optional[Account]:
@@ -1525,14 +1585,38 @@ async def close_account(
 async def reopen_account(
     session: AsyncSession, account_id: uuid.UUID, workspace_id: uuid.UUID
 ) -> Optional[Account]:
-    account = await get_account(session, account_id, workspace_id)
+    try:
+        account = await _get_account_for_reopen(session, account_id, workspace_id)
+    except DBAPIError as exc:
+        # PostgreSQL lock_not_available (NOWAIT). Other database failures
+        # keep their normal error handling.
+        if getattr(exc.orig, "sqlstate", None) != "55P03":
+            raise
+        await session.rollback()
+        raise AccountConnectionBusyError("The connection is busy; try again in a moment") from exc
     if not account:
         return None
     if not account.is_closed:
         raise ValueError("Account is not closed")
 
+    closed_at = account.closed_at
     account.is_closed = False
     account.closed_at = None
+    # In particular, migration 168 seeded even closed feeds from the
+    # connection's last sync rather than their last transaction fetch.
+    # Rewind only a checkpoint newer than the closure. An older or null
+    # checkpoint may already represent unfinished history. Keep the known
+    # date when possible: some providers' initial history window is shorter
+    # than the period the account was closed.
+    checkpoint = update(AccountConnectionLink).where(
+        AccountConnectionLink.workspace_id == workspace_id,
+        AccountConnectionLink.account_id == account_id,
+        AccountConnectionLink.status == "active",
+        AccountConnectionLink.is_primary_feed.is_(True),
+    )
+    if closed_at is not None:
+        checkpoint = checkpoint.where(AccountConnectionLink.last_synced_at > closed_at)
+    await session.execute(checkpoint.values(last_synced_at=closed_at))
 
     await session.commit()
     await session.refresh(account)
@@ -2193,6 +2277,24 @@ async def _account_balance_at(
     return float(result.scalar() or 0)
 
 
+async def get_account_closing_balance(
+    session: AsyncSession, account: Account, on: _Date,
+) -> tuple[_Date, float]:
+    """The account's balance at the end of ``on``, and the day it is for.
+
+    A day after today resolves to today, where the result equals the summary's
+    `current_balance`: the same rows count, and a connected account is worked
+    back from the provider's snapshot rather than summed from its rows.
+    """
+    on = min(on, app_today())
+    if account.connection_id:
+        return on, await get_period_opening_balance(session, account, on + timedelta(days=1))
+    return on, await _account_balance_at(
+        session, account.id, on, account.currency,
+        include_pending=account.type == "credit_card",
+    )
+
+
 async def _account_daily_balance_series(
     session: AsyncSession, account_id: uuid.UUID,
     date_from: _Date, date_to: _Date,
@@ -2553,6 +2655,40 @@ async def get_loan_schedule(
     return payload
 
 
+async def _record_balance_difference(
+    session: AsyncSession,
+    account: Account,
+    user_id: uuid.UUID,
+    difference: Decimal,
+    *,
+    workspace_id: uuid.UUID,
+    on: _Date,
+    description: str,
+    category_id: Optional[uuid.UUID] = None,
+    exclude_from_pnl: bool,
+) -> Transaction:
+    """Add the transaction that moves the balance by `difference`. Does not commit."""
+    transaction = Transaction(
+        user_id=user_id,
+        workspace_id=workspace_id,
+        account_id=account.id,
+        category_id=category_id,
+        description=description,
+        amount=abs(difference),
+        currency=account.currency,
+        date=on,
+        type="credit" if difference > 0 else "debit",
+        source="manual",
+        status="posted",
+        exclude_from_pnl=exclude_from_pnl,
+    )
+    apply_effective_date(transaction, account)
+    session.add(transaction)
+    await session.flush()
+    await stamp_primary_amount(session, user_id, transaction)
+    return transaction
+
+
 async def adjust_loan_balance(
     session: AsyncSession,
     account_id: uuid.UUID,
@@ -2589,24 +2725,18 @@ async def adjust_loan_balance(
             )
             if found.scalar_one_or_none() is None:
                 raise ValueError("Category not found")
-        transaction = Transaction(
-            user_id=user_id,
+        transaction = await _record_balance_difference(
+            session,
+            account,
+            user_id,
+            # A debt that grew lowers the loan's balance.
+            -difference,
             workspace_id=workspace_id,
-            account_id=account.id,
-            category_id=category_id,
+            on=data.date,
             description=data.description,
-            amount=abs(difference),
-            currency=account.currency,
-            date=data.date,
-            type="debit" if grew else "credit",
-            source="manual",
-            status="posted",
+            category_id=category_id,
             exclude_from_pnl=not grew,
         )
-        apply_effective_date(transaction, account)
-        session.add(transaction)
-        await session.flush()
-        await stamp_primary_amount(session, user_id, transaction)
         await session.commit()
 
     refreshed = await get_account_with_balances(session, account.id, workspace_id)
@@ -2614,5 +2744,67 @@ async def adjust_loan_balance(
     return {
         "adjustment": float(difference),
         "current_debt": float(max(Decimal("0"), -Decimal(str(refreshed["current_balance"])))),
+        "transaction_id": transaction.id if transaction else None,
+    }
+
+
+async def adjust_account_balance(
+    session: AsyncSession,
+    account_id: uuid.UUID,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    data: AccountBalanceUpdate,
+) -> Optional[dict]:
+    """Record the gap between a manual account's real balance and the ledger's.
+
+    The difference becomes one ordinary transaction dated today. The balance
+    sent is absolute, so a page that is out of date still lands on it.
+
+    None when the account does not exist in this workspace.
+    """
+    account = await get_account(session, account_id, workspace_id)
+    if not account:
+        return None
+    # Held until the commit: a second request waits, then reads a balance that
+    # already includes this adjustment and records nothing.
+    await session.refresh(account, with_for_update=True)
+    if account.connection_id:
+        raise ValueError("The balance of a connected account comes from the bank")
+    if account.type == "loan":
+        raise ValueError("Use the loan balance adjustment for a loan")
+    if account.is_closed:
+        raise ValueError("A closed account cannot be adjusted")
+    target = data.balance
+    if account.type == "credit_card":
+        if target < 0:
+            raise ValueError("The amount owed on a card cannot be negative")
+        target = -target
+
+    today = app_today()
+    _, balance = await get_account_closing_balance(session, account, today)
+    difference = (target - Decimal(str(balance))).quantize(Decimal("0.01"))
+    transaction = None
+    with rates_in_callers_transaction():
+        if difference != 0:
+            bounded_money(abs(difference))
+            transaction = await _record_balance_difference(
+                session,
+                account,
+                user_id,
+                difference,
+                workspace_id=workspace_id,
+                on=today,
+                description=data.description,
+                exclude_from_pnl=data.exclude_from_pnl,
+            )
+            # Money that already moved, like an opening balance: nothing to pay.
+            transaction.is_paid = True
+        await session.commit()
+
+    refreshed = await get_account_with_balances(session, account.id, workspace_id)
+    assert refreshed is not None
+    return {
+        "adjustment": float(difference),
+        "current_balance": float(refreshed["current_balance"]),
         "transaction_id": transaction.id if transaction else None,
     }

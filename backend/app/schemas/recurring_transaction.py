@@ -98,6 +98,8 @@ class RecurringTransactionCreate(BaseModel):
     count_saturdays: bool = False
     holiday_calendar: Optional[HolidayCalendar] = None
     grace_days: GraceDays = 0
+    payee_id: Optional[uuid.UUID] = None
+    follow_last_amount: bool = False
     match_keywords: MatchKeywords = None
     amount_tolerance_percent: AmountTolerance = Decimal("0")
     start_date: _Date
@@ -147,6 +149,8 @@ class RecurringTransactionUpdate(BaseModel):
     count_saturdays: Optional[bool] = None
     holiday_calendar: Optional[HolidayCalendar] = None
     grace_days: Optional[GraceDays] = None
+    payee_id: Optional[uuid.UUID] = None
+    follow_last_amount: Optional[bool] = None
     match_keywords: MatchKeywords = None
     amount_tolerance_percent: Optional[AmountTolerance] = None
     start_date: Optional[_Date] = None
@@ -199,6 +203,8 @@ class RecurringTransactionRead(BaseModel):
     count_saturdays: bool = False
     holiday_calendar: Optional[str] = None
     grace_days: int = 0
+    payee_id: Optional[uuid.UUID] = None
+    follow_last_amount: bool = False
     match_keywords: Optional[str] = None
     amount_tolerance_percent: float = 0
     start_date: _Date
@@ -233,6 +239,29 @@ class RecurringTransactionRead(BaseModel):
             count_saturdays=self.count_saturdays,
             holiday_calendar=self.holiday_calendar,
         )
+
+
+class RecurringGenerateNow(BaseModel):
+    """Which occurrence the caller is asking for: the bill's ``next_occurrence``
+    as it was shown. The request is refused when the bill has moved on."""
+
+    next_occurrence: _Date
+
+
+class RecurringGenerateNowRead(BaseModel):
+    """One bill's next occurrence, generated on request.
+
+    Exactly one of the two counts is 1: a row was written, or a real charge
+    that already paid the occurrence is linked to the bill instead, by this
+    request or since before it. ``due_date`` is the day that occurrence was
+    due: the request names the nominal date, and the bill's weekend or
+    business-day rule may have changed since the caller read it.
+    """
+
+    generated: int
+    linked: int
+    due_date: _Date
+    recurring: RecurringTransactionRead
 
 
 class RecurringMonthSummary(BaseModel):

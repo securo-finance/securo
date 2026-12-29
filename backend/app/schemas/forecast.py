@@ -34,6 +34,9 @@ class DetectedRecurringItem(BaseModel):
     direction: FlowDirectionEnum
     cadence: CadenceEnum
     average_interval_days: float
+    # The usual gap between charges: a skipped one doubles a gap and drags the
+    # average, not this. None when nobody computed it.
+    median_interval_days: Optional[float] = None
     occurrence_count: int
     first_seen_date: date
     last_seen_date: date

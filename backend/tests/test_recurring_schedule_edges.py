@@ -87,7 +87,7 @@ def _bill(**fields):
     """A stand-in row for the pure helpers."""
     base = dict(
         frequency="monthly", grace_days=0, amount_tolerance_percent=None,
-        match_keywords=None, weekend_adjustment="none", business_day=None,
+        match_keywords=None, payee_id=None, weekend_adjustment="none", business_day=None,
         count_saturdays=False, holiday_calendar=None, day_of_month=None,
         end_date=None,
     )

@@ -17,6 +17,7 @@ const api = vi.hoisted(() => ({
   categoryGroups: { list: vi.fn() },
   accounts: { list: vi.fn() },
   currencies: { list: vi.fn() },
+  payees: { list: vi.fn().mockResolvedValue([]) },
   recurring: {
     list: vi.fn(),
     create: vi.fn(),
@@ -64,6 +65,8 @@ const rent: RecurringTransaction = {
   holiday_calendar: null,
   grace_days: 0,
   match_keywords: null,
+  payee_id: null,
+  follow_last_amount: false,
   amount_tolerance_percent: 0,
   start_date: '2026-01-01',
   end_date: null,
@@ -204,6 +207,22 @@ describe('Duplicating a recurring record', () => {
       account_id: 'acct-1',
       start_date: localDateString(),
       end_date: null,
+    })
+  })
+
+  it('keeps the expected payee and amount following', async () => {
+    api.recurring.list.mockResolvedValue([{ ...salary, payee_id: 'payee-1', follow_last_amount: true }])
+    api.accounts.list.mockResolvedValue([{ id: 'acct-1', name: 'Checking' }])
+    api.recurring.create.mockResolvedValue({ ...salary, id: 'rt-copy' })
+    const { user } = renderWithProviders(<RecurringPage />, { route: '/recurring' })
+
+    await screen.findByText('Salary')
+    await user.click(within(row('Salary')).getByRole('button', { name: t('recurring.duplicateAction') }))
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: t('common.save') }))
+
+    expect(api.recurring.create.mock.calls[0][0]).toMatchObject({
+      payee_id: 'payee-1',
+      follow_last_amount: true,
     })
   })
 

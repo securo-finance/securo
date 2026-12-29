@@ -9,6 +9,8 @@ import type { Transaction, TransactionApplyScope } from '@/types'
 vi.mock('@/hooks/use-display-locale', () => ({
   useDateLocale: () => 'en-US',
   useDisplayLocale: () => 'en-US',
+  useDisplayLocaleSettled: () => true,
+  useDisplayLocaleFailed: () => false,
 }))
 
 vi.mock('@/hooks/use-privacy-mode', () => ({

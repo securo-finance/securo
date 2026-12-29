@@ -24,6 +24,7 @@ from __future__ import annotations
 import base64
 import binascii
 import logging
+import re
 import secrets as secrets_module
 import uuid
 from datetime import date, datetime, timedelta, timezone
@@ -34,6 +35,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import app_clock
+from app.core.auth import stored_language
 from app.core.config import get_settings
 from app.core import redis as redis_store
 from app.models.access_token import AccessToken
@@ -380,13 +382,43 @@ async def _timezone_name(session: AsyncSession, workspace_id: uuid.UUID) -> str:
         return app_clock.app_timezone().key or "UTC"
 
 
-def _securo(connection: PluginConnection, secrets: dict[str, Any], timezone_name: str) -> dict[str, Any]:
+#: A language code as Securo stores one (`en`, `pt-BR`, `zh-HK`).
+_LANGUAGE_CODE = re.compile(r"[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8}){0,2}")
+
+
+def _language_code(preferences: object) -> str:
+    """The account's language, or English when what is stored isn't shaped like a code.
+
+    Preferences take any JSON through the API, and only a code may reach the
+    plugin.
+    """
+    language = stored_language(preferences)
+    return language if _LANGUAGE_CODE.fullmatch(language) else "en"
+
+
+async def _languages(session: AsyncSession, workspace_id: uuid.UUID) -> list[str]:
+    """The languages the people who can act on a connection read Securo in.
+
+    Those are the owners, editors and external manager, who also get the
+    connection's notifications: a plugin writes its texts for them (#2636).
+    Each account's language once, English for one without, and English alone
+    when nobody is left; only the codes leave Securo, nothing else about the
+    people.
+    """
+    readers = await notification_service.recipient_users(session, workspace_id, writers=True)
+    return sorted({_language_code(user.preferences) for user in readers}) or ["en"]
+
+
+def _securo(
+    connection: PluginConnection, secrets: dict[str, Any], timezone_name: str, languages: list[str]
+) -> dict[str, Any]:
     context: dict[str, Any] = {
         "api_url": get_settings().plugins_api_url,
         "workspace_id": str(connection.workspace_id),
         "connection_id": str(connection.id),
         "integration": connection.integration,
         "timezone": timezone_name,
+        "languages": languages,
     }
     if secrets.get(_API_TOKEN):
         context["token"] = secrets[_API_TOKEN]
@@ -414,7 +446,12 @@ async def _call(
     except vault.SealBroken as exc:
         raise PluginConnectionError("its secrets can't be read anymore; set it up again") from exc
     plugin_secrets = {k: v for k, v in secrets.items() if not k.startswith("__securo_")}
-    securo = _securo(connection, secrets, await _timezone_name(session, connection.workspace_id))
+    securo = _securo(
+        connection,
+        secrets,
+        await _timezone_name(session, connection.workspace_id),
+        await _languages(session, connection.workspace_id),
+    )
 
     async def run() -> Any:
         async with runner.RunnerClient() as client:

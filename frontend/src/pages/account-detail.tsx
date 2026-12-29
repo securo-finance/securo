@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { useDisplayLocale, useDisplayLocaleSettled, useDateLocale } from '@/hooks/use-display-locale'
 import { useQuery, useQueries, useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { format, addDays, addMonths, parseISO } from 'date-fns'
-import { accounts, dashboard, transactions, categories as categoriesApi, categoryGroups as categoryGroupsApi } from '@/lib/api'
+import { accounts, connections, dashboard, transactions, categories as categoriesApi, categoryGroups as categoryGroupsApi } from '@/lib/api'
 import { localDateString } from '@/lib/date-utils'
 import { applyTransactionToBalance, cyclesAfterNewestBill, excludeMaterializedProjections, monthsWithoutBill, mergeRunningBalances, runningBalanceChartFrom, transactionAmountForBalance } from '@/lib/account-detail-utils'
 import { invalidateFinancialQueries } from '@/lib/invalidate-queries'
@@ -18,7 +18,7 @@ import type { AccountCard, BillSettlement, CreditCardBill, ProjectedTransaction,
 import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Button } from '@/components/ui/button'
-import { ArrowLeft, ArrowLeftRight, CalendarClock, ChevronLeft, ChevronRight, Clock, CreditCard, EyeClosed, HelpCircle, Paperclip, Pencil, Plus, Users, X } from 'lucide-react'
+import { ArrowLeft, ArrowLeftRight, CalendarClock, ChevronLeft, ChevronRight, Clock, CreditCard, EyeClosed, HelpCircle, Paperclip, Pencil, Plus, Scale, Users, X } from 'lucide-react'
 import { MobileTransactionRow } from '@/components/mobile-transaction-row'
 import { transactionDescription } from '@/lib/transaction-description'
 import { ReportingDateBadge } from '@/components/reporting-date-badge'
@@ -28,6 +28,7 @@ import { isSplitByCategory, projectedSplitSource } from '@/lib/category-lines'
 import { ProjectedTransactionBadge } from '@/components/projected-transaction-badge'
 import { TransactionDialog, type TransactionSavePayload } from '@/components/transaction-dialog'
 import { extractApiError } from '@/lib/api-errors'
+import { isConnectionBusy } from '@/lib/sync-failure'
 import { TransferDialog } from '@/components/transfer-dialog'
 import { DatePickerInput } from '@/components/ui/date-picker-input'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
@@ -42,6 +43,7 @@ import { useCreateTransaction } from '@/hooks/use-create-transaction'
 import { resolveDateFnsLocale } from '@/lib/date-fns-locale'
 import { formatAmountInput, formatCompactCurrency, formatCurrency, formatPercent } from '@/lib/format'
 import { AmountField } from '@/components/amount-field'
+import { BalanceAdjustmentDialog } from '@/components/balance-adjustment-dialog'
 import { amountText, readAmount, relocaleDraft, unreadableAmount } from '@/lib/amount-bounds'
 import { LoanScheduleCard } from '@/components/loan-schedule-card'
 import {
@@ -339,8 +341,10 @@ export default function AccountDetailPage() {
   const isMobile = useIsMobile()
   const queryClient = useQueryClient()
   const [dialogOpen, setDialogOpen] = useState(false)
+  const editorReturnFocus = useRef<HTMLButtonElement | null>(null)
   const [editingTx, setEditingTx] = useState<Transaction | null>(null)
   const [transferDialogOpen, setTransferDialogOpen] = useState(false)
+  const [adjustBalanceOpen, setAdjustBalanceOpen] = useState(false)
   const {
     mutation: createMutation,
     create: createTransaction,
@@ -366,6 +370,15 @@ export default function AccountDetailPage() {
     enabled: !!id,
   })
   const isCreditCard = account?.type === 'credit_card'
+  // A bank that held part of the data back (issue #2481) explains an empty
+  // or short list; the same query the accounts page uses.
+  const { data: connectionsList } = useQuery({
+    queryKey: ['connections'],
+    queryFn: () => connections.list(),
+    enabled: !!account?.connection_id,
+  })
+  const partialSync =
+    connectionsList?.find((c) => c.id === account?.connection_id)?.last_sync_failure?.code === 'partial_sync'
 
   // Bills (faturas) from the provider's bills feed — issue #92. Only fetched
   // for CC accounts; non-CC and CC-without-bills both return [] so the UI
@@ -744,7 +757,13 @@ export default function AccountDetailPage() {
       invalidateFinancialQueries(queryClient)
       toast.success(t('accounts.accountReopened'))
     },
-    onError: () => toast.error(t('common.error')),
+    onError: (err) => {
+      if (isConnectionBusy(err)) {
+        toast.warning(t('accounts.connectionBusy'))
+      } else {
+        toast.error(t('common.error'))
+      }
+    },
   })
 
   const [ccSettingsOpen, setCcSettingsOpen] = useState(false)
@@ -874,11 +893,16 @@ export default function AccountDetailPage() {
     ? (summary?.opening_balance_primary ?? summary?.opening_balance ?? 0)
     : (summary?.opening_balance ?? 0)
 
+  const ignoredCategoryIds = useMemo(
+    () => new Set((categoriesList ?? []).filter((c) => c.is_ignored).map((c) => c.id)),
+    [categoriesList],
+  )
+
   // Chart data:
   // - Non-CC: the server's end-of-day balance (pending rows included), with
   //   recurring projections added on top as a running forecast.
   // - CC: cumulative charges within the current cycle, starting at 0
-  //   (answers "how much have I spent this cycle", ignores bill payments/transfers)
+  //   (answers "how much have I spent this cycle", ignores bill payments/transfers and ignored rows)
   const chartData = useMemo(() => {
     if (isCreditCard) {
       if (!cycleTxData?.items) return []
@@ -887,6 +911,11 @@ export default function AccountDetailPage() {
         if (tx.type !== 'debit') continue
         if (tx.source === 'opening_balance') continue
         if (tx.transfer_pair_id) continue
+        if (
+          tx.is_ignored
+          || tx.category?.is_ignored
+          || (tx.category_id != null && ignoredCategoryIds.has(tx.category_id))
+        ) continue
         const amt = transactionAmountForBalance(tx, usePrimary, displayCurrency)
         if (amt == null) continue
         byDay.set(tx.date, (byDay.get(tx.date) ?? 0) + amt)
@@ -937,7 +966,7 @@ export default function AccountDetailPage() {
       const balance = usePrimary ? (point.balance_primary ?? point.balance) : point.balance
       return { label: formatDateStr(point.date, dateLocale), date: point.date, balance: balance + projected }
     })
-  }, [isCreditCard, cycleTxData, runningBalanceSeries, projectedRows, filterFrom, filterTo, dateLocale, usePrimary, displayCurrency, activeBill])
+  }, [isCreditCard, cycleTxData, ignoredCategoryIds, runningBalanceSeries, projectedRows, filterFrom, filterTo, dateLocale, usePrimary, displayCurrency, activeBill])
 
   // The card's statement rows carry the balance right after each of them from
   // the server, seeded with the debt carried into the window, so the newest
@@ -1031,19 +1060,19 @@ export default function AccountDetailPage() {
         {/* Breadcrumb */}
         <Link
           to="/accounts"
-          className="inline-flex items-center text-xs font-medium text-muted-foreground hover:text-foreground transition-colors"
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
         >
-          <ArrowLeft className="h-3.5 w-3.5 me-1" />
+          <ArrowLeft aria-hidden="true" className="size-3.5 rtl:rotate-180" />
           {t('accounts.backToAccounts')}
         </Link>
 
         {/* Title row */}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0">
-            <h1 className="text-2xl sm:text-3xl font-semibold text-foreground tracking-tight truncate">
+            <h1 className="break-words text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
               {getAccountName(account)}
             </h1>
-            <div className="flex items-center gap-2 mt-1 overflow-hidden">
+            <div className="mt-1 flex flex-wrap items-center gap-2">
               <span className="text-xs font-medium text-muted-foreground">
                 {t(`accounts.type${account.type.split('_').map(s => s[0].toUpperCase() + s.slice(1)).join('')}`, account.type)}
               </span>
@@ -1086,7 +1115,13 @@ export default function AccountDetailPage() {
             </div>
           </div>
           {!account.is_closed && canWrite && (
-            <div className="flex shrink-0 items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 sm:shrink-0 sm:justify-end">
+              {!account.connection_id && account.type !== 'loan' && (
+                <Button variant="outline" size="sm" onClick={() => setAdjustBalanceOpen(true)}>
+                  <Scale className="h-4 w-4 me-1" />
+                  {t('accounts.adjustBalance')}
+                </Button>
+              )}
               <Button
                 variant="outline"
                 size="sm"
@@ -1103,22 +1138,22 @@ export default function AccountDetailPage() {
             </div>
           )}
         </div>
-        <div className="flex items-center gap-2 sm:gap-3">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
           {isCreditCard ? (
             <div className="flex items-center gap-1">
               <button
                 type="button"
-                className="h-8 w-8 flex items-center justify-center rounded-lg border border-border bg-card text-muted-foreground hover:border-border hover:text-foreground transition-all"
+                className="grid size-11 shrink-0 place-items-center rounded-lg border border-border bg-card text-muted-foreground transition-colors hover:text-foreground sm:size-8"
                 onClick={() => shiftCycleBy(-1)}
                 title={t('accounts.previousCycle')}
               >
-                <ChevronLeft size={16} />
+                <ChevronLeft aria-hidden="true" className="size-4 rtl:rotate-180" />
               </button>
               <Popover>
                 <PopoverTrigger asChild>
                   <button
                     type="button"
-                    className="inline-flex items-center justify-center gap-2 min-w-[140px] border border-border rounded-lg px-3 py-1.5 text-sm bg-card text-foreground hover:bg-muted/50 transition-all cursor-pointer capitalize"
+                    className="inline-flex min-h-11 min-w-0 flex-1 cursor-pointer items-center justify-center rounded-lg border border-border bg-card px-3 py-1.5 text-center text-sm text-foreground capitalize transition-colors hover:bg-muted/50 sm:min-h-8 sm:min-w-[140px]"
                   >
                     {activeBill
                       ? format(parseISO(activeBill.due_date + 'T00:00:00'), 'MMM yyyy', {
@@ -1150,11 +1185,11 @@ export default function AccountDetailPage() {
               </Popover>
               <button
                 type="button"
-                className="h-8 w-8 flex items-center justify-center rounded-lg border border-border bg-card text-muted-foreground hover:border-border hover:text-foreground transition-all"
+                className="grid size-11 shrink-0 place-items-center rounded-lg border border-border bg-card text-muted-foreground transition-colors hover:text-foreground sm:size-8"
                 onClick={() => shiftCycleBy(1)}
                 title={t('accounts.nextCycle')}
               >
-                <ChevronRight size={16} />
+                <ChevronRight aria-hidden="true" className="size-4 rtl:rotate-180" />
               </button>
             </div>
           ) : (
@@ -1453,7 +1488,7 @@ export default function AccountDetailPage() {
           <div className="@container mb-6">
           <div className="grid grid-cols-2 @4xl:grid-cols-3 gap-2 sm:gap-4" data-testid="card-summary-row">
             <div className="col-span-2 @4xl:col-span-1 bg-card rounded-xl border border-border shadow-sm p-3 sm:p-4 overflow-hidden">
-              <p className="text-[10px] sm:text-xs font-medium text-muted-foreground mb-1 truncate">
+              <p className="mb-1 text-xs font-medium text-muted-foreground">
                 {t('accounts.cycleBillTotal')}
               </p>
               <p className="text-[length:clamp(0.7rem,3.5vw,1.25rem)] sm:text-2xl font-bold tabular-nums text-foreground whitespace-nowrap">
@@ -1475,7 +1510,7 @@ export default function AccountDetailPage() {
               )}
             </div>
             <div className="bg-card rounded-xl border border-border shadow-sm p-3 sm:p-4 overflow-hidden">
-              <p className="text-[10px] sm:text-xs font-medium text-muted-foreground mb-1 flex flex-wrap items-center gap-1">
+              <p className="text-xs font-medium text-muted-foreground mb-1 flex flex-wrap items-center gap-1">
                 <span className="min-w-0 break-words">{t('accounts.availableCredit')}</span>
                 <span className="inline-flex items-center px-1 py-0 rounded text-[8px] sm:text-[9px] font-bold uppercase tracking-wide bg-muted text-muted-foreground shrink-0">
                   {t('accounts.currentTag')}
@@ -1488,7 +1523,7 @@ export default function AccountDetailPage() {
               </p>
             </div>
             <div className="bg-card rounded-xl border border-border shadow-sm p-3 sm:p-4 overflow-hidden">
-              <p className="text-[10px] sm:text-xs font-medium text-muted-foreground mb-1 truncate">
+              <p className="mb-1 text-xs font-medium text-muted-foreground">
                 {t('accounts.dueDate')}
               </p>
               <p className="text-[length:clamp(0.7rem,3.5vw,1.25rem)] sm:text-2xl font-bold tabular-nums text-foreground">
@@ -1841,6 +1876,13 @@ export default function AccountDetailPage() {
       <div className="bg-card rounded-xl border border-border shadow-sm overflow-hidden">
         <div className="px-5 py-4 border-b border-border">
           <p className="font-semibold text-foreground">{t('transactions.title')}</p>
+          {/* Shown with or without rows: a first partial import can still
+              leave the opening-balance row. */}
+          {partialSync && (
+            <p className="mt-1 text-xs text-amber-700 dark:text-amber-300" data-testid="partial-sync-note">
+              {t('accounts.syncFailure.partial_sync')}
+            </p>
+          )}
         </div>
         <div className="p-0">
           {txLoading ? (
@@ -1874,11 +1916,12 @@ export default function AccountDetailPage() {
                       onSelect={() => {}}
                       showPayee
                       localizeOpeningBalance
-                      onClick={(clickedTx) => {
+                      onClick={(clickedTx, returnFocusTo) => {
                         // The opening-balance row is synthetic; the desktop
                         // table makes it non-clickable and mobile must match.
                         if (clickedTx.source === 'opening_balance') return
                         if (!clickedTx.is_shared && canWrite) {
+                          editorReturnFocus.current = returnFocusTo ?? null
                           setEditingTx(clickedTx)
                           setDialogOpen(true)
                         }
@@ -2040,6 +2083,7 @@ export default function AccountDetailPage() {
 
       <TransactionDialog
         open={dialogOpen}
+        returnFocusRef={editorReturnFocus}
         onClose={() => {
           setDialogOpen(false)
           setEditingTx(null)
@@ -2075,6 +2119,11 @@ export default function AccountDetailPage() {
         loading={transferMutation.isPending}
         defaultFromAccountId={id}
       />
+
+      {/* Mounted only while open, so every opening starts empty. */}
+      {adjustBalanceOpen && (
+        <BalanceAdjustmentDialog open onClose={() => setAdjustBalanceOpen(false)} account={account} />
+      )}
 
       {account && (
         <CreditCardSettingsDialog

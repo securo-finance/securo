@@ -107,6 +107,10 @@ _KINDS: dict[NotificationKind, _Kind] = {
 #: Failures only the person can end; the others may pass on their own, so they
 #: are told only once a scheduled sync has failed this many times in a row.
 _NEEDS_PERSON = frozenset({"consent_expired", "psu_present_required", "reauthorize_at_provider"})
+#: Told at once although only time ends it: the sync reads as a success, so no
+#: failures pile up, and the person would otherwise never learn the bank held
+#: data back (issue #2481).
+_TOLD_AT_ONCE = _NEEDS_PERSON | {"partial_sync"}
 _TRANSIENT_FAILURES = 3
 #: A bill is late once its day and a whole day after it went by.
 _RECURRING_GRACE = timedelta(days=2)
@@ -343,21 +347,31 @@ async def recurring_detected(
 # --- Reconciling ------------------------------------------------------------
 
 
+async def recipient_users(session: AsyncSession, workspace_id: uuid.UUID, *, writers: bool) -> list[User]:
+    """Active members and the external manager; with `writers`, only who can act.
+
+    Two queries, since every plugin call for a connection asks (#2636).
+    """
+    roster = select(WorkspaceMember.user_id).where(WorkspaceMember.workspace_id == workspace_id)
+    if writers:
+        roster = roster.where(WorkspaceMember.role.in_(("owner", "editor")))
+    manager = select(Workspace.managed_by_user_id).where(
+        Workspace.id == workspace_id, Workspace.managed_by_user_id.is_not(None)
+    )
+    ids = set((await session.execute(roster.union(manager))).scalars().all())
+    if not ids:
+        return []
+    # Not a join: users.id is stored in another form on SQLite (see list_members).
+    active = select(User).where(User.id.in_(ids), User.is_active.is_(True))
+    return list((await session.execute(active)).unique().scalars())
+
+
 async def _recipients(
     session: AsyncSession, workspace_id: uuid.UUID, kind: NotificationKind
 ) -> list[uuid.UUID]:
     """Active members and the external manager, those `kind` is for."""
-    query = select(WorkspaceMember.user_id).where(WorkspaceMember.workspace_id == workspace_id)
-    if _KINDS[kind].writers:
-        query = query.where(WorkspaceMember.role.in_(("owner", "editor")))
-    ids = set((await session.execute(query)).scalars().all())
-    manager = await session.scalar(select(Workspace.managed_by_user_id).where(Workspace.id == workspace_id))
-    if manager is not None:
-        ids.add(manager)
-    # Not a join: users.id is stored in another form on SQLite (see list_members).
-    active = select(User).where(User.id.in_(ids), User.is_active.is_(True))
-    ids = {user.id for user in (await session.execute(active)).unique().scalars()}
-    return sorted(ids, key=str)
+    users = await recipient_users(session, workspace_id, writers=_KINDS[kind].writers)
+    return sorted({user.id for user in users}, key=str)
 
 
 async def _reconcile(
@@ -430,6 +444,9 @@ def _connection_problem(connection: BankConnection) -> Optional[str]:
         return code
     if connection.status == "expired":
         return "consent_expired"
+    # After expiry: a consent that lapsed needs the person, waiting does not.
+    if code in _TOLD_AT_ONCE:
+        return code
     if code is None and connection.status != "error":
         return None
     backoff = (connection.settings or {}).get(SYNC_BACKOFF_KEY)

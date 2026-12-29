@@ -410,7 +410,7 @@ function PluginRow({
       <PluginAvatar seed={entry.id} label={name} src={entry.icon_url} className="size-10 text-sm" />
       <div className="min-w-0 flex-1">
         <div className="flex min-w-0 items-center gap-2">
-          <h3 className="min-w-0 truncate text-[15px] font-semibold leading-6">
+          <h3 className="min-w-0 break-words text-[15px] font-semibold leading-6 sm:truncate">
             {/* The whole row opens the plugin; its own button sits above this link. */}
             <Link to={pluginPath(entry.id)} className="outline-none after:absolute after:inset-0 focus-visible:underline">
               {name}
