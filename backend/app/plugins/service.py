@@ -123,6 +123,8 @@ class PluginPlan:
     """Themes the action adds to the library (`added`) and takes out of it (`removed`)."""
     whats_new: list[index.ReleaseNotes] = field(default_factory=list)
     """The releases the action brings, newest first: on an install, only the one installed."""
+    repository: str | None = None
+    """Where the plugin's code lives, for the links in those releases; set in the preview of an install or update."""
 
 
 async def installed_plugins(session: AsyncSession, workspace_id: uuid.UUID) -> dict[str, WorkspacePlugin]:
@@ -274,6 +276,7 @@ async def plan(
         await _consent(session, workspace_id, plugin_id, manifest),
         await _themes(session, workspace_id, plugin_id, manifest),
         whats_new=whats_new,
+        repository=entry.repository if entry else None,
     )
 
 

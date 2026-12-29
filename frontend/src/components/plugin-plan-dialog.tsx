@@ -193,8 +193,7 @@ export function PluginPlanDialog({ target, onClose }: { target: PluginTarget; on
           <PluginWhatsNew
             name={target.name}
             releases={shown?.whats_new ?? []}
-            // A plugin's id is where it lives on GitHub.
-            repository={`https://github.com/${target.id}`}
+            repository={shown?.repository ?? ''}
             commit={shown?.commit ?? ''}
             // The footer stacks from the bottom up on a phone: last there is on top.
             className="max-sm:order-last sm:-ms-3 sm:me-auto"

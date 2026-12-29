@@ -91,6 +91,7 @@ def _plan_read(plan: service.PluginPlan) -> PluginPlanRead:
         code=plan.code.__dict__ if plan.code else None,
         themes=plan.themes,
         whats_new=[PluginReleaseNotesRead.model_validate(release) for release in plan.whats_new],
+        repository=plan.repository,
         **{b: items(b) for b in ("create", "update", "delete", "keep", "release", "existing", "unresolved")},
     )
 

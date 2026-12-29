@@ -370,11 +370,18 @@ describe('PluginPlanDialog with release notes', () => {
   }
 
   it('opens what an update changes over the preview, and comes back to it', async () => {
-    const onClose = show('update', { whats_new: [notes('1.0.0'), notes('0.9.0')] })
+    const onClose = show('update', {
+      whats_new: [notes('1.0.0'), notes('0.9.0')],
+      repository: 'https://github.com/acme/securo-ledger',
+    })
 
     fireEvent.click(await screen.findByRole('button', { name: "What's new" }))
     const news = await screen.findByRole('dialog', { name: "What's new" })
     expect(news).toHaveTextContent('Notes of 0.9.0.')
+    expect(screen.getByRole('link', { name: '0.9.0' })).toHaveAttribute(
+      'href',
+      'https://github.com/acme/securo-ledger/releases/tag/v0.9.0',
+    )
 
     fireEvent.keyDown(news, { key: 'Escape' })
     await waitFor(() => expect(screen.queryByText('Notes of 0.9.0.')).not.toBeInTheDocument())

@@ -247,6 +247,7 @@ class PluginPlanRead(BaseModel):
     whats_new: list[PluginReleaseNotesRead] = Field(
         default=[], description="The releases it brings, newest first; on an install, only the one installed."
     )
+    repository: str | None = Field(default=None, description="The plugin's GitHub repository, in the preview of an install or update.")
 
 
 class PluginThemeNameRead(BaseModel):

@@ -808,13 +808,16 @@ async def test_the_preview_of_an_install_or_update_says_whats_new(client: AsyncC
     catalog.notes = [_notes("1.0.0", "First."), _notes("0.9.0", "Old.")]
     install = await _plan(client, auth_headers, "install")
     assert [r["version"] for r in install["whats_new"]] == ["1.0.0"]  # only the release being installed
+    assert install["repository"] == REPO  # not the one its id would name
 
     await _with_an_update(client, auth_headers, catalog)
     update = await _plan(client, auth_headers, "update")
+    assert update["repository"] == REPO
     assert [(r["version"], r["notes"]) for r in update["whats_new"]] == [
         ("1.10.0", "Adds **rules**."), ("1.9.0", "Fixes a crash."), ("1.2.0", ""),
     ]
-    assert (await _plan(client, auth_headers, "remove"))["whats_new"] == []
+    remove = await _plan(client, auth_headers, "remove")
+    assert remove["whats_new"] == [] and remove["repository"] is None
 
 
 @pytest.mark.asyncio
