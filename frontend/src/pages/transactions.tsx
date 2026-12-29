@@ -285,9 +285,11 @@ export default function TransactionsPage() {
   useEffect(() => {
     // The flagged views and the review queue drop the range for their own
     // sake; keep the one the user picked for the next visit.
-    if (filterFlag || onlyUnread) return
+    // While a changed rule loads its spans a chosen range can look like the
+    // current month, and would be remembered as just that.
+    if (filterFlag || onlyUnread || !financialMonth.ready) return
     saveRange('transactions', filterFrom, filterTo, { from: currentRange.from, to: currentRange.to })
-  }, [filterFrom, filterTo, filterFlag, onlyUnread, currentRange.from, currentRange.to])
+  }, [filterFrom, filterTo, filterFlag, onlyUnread, financialMonth.ready, currentRange.from, currentRange.to])
   const [filterMinAmount, setFilterMinAmount] = useState<string>(searchParams.get('min_amount') ?? '')
   const [filterMaxAmount, setFilterMaxAmount] = useState<string>(searchParams.get('max_amount') ?? '')
   const [tagFilters, setTagFilters] = useState<string[]>([])

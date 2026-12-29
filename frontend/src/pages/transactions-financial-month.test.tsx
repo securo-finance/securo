@@ -207,7 +207,11 @@ describe('the transactions month under a financial month', () => {
     await user.click(screen.getByRole('button', { name: t('transactions.monthNext') }))
     await waitFor(() => expect(window.location.search).toContain('from=2026-10-01&to=2026-10-31'))
 
+    const saved = () => JSON.stringify(Object.entries(localStorage))
+    const chosen = saved()
     await user.click(screen.getByRole('button', { name: 'change the rule' }))
+    // Still the dates that were picked, not "the current month".
+    expect(saved()).toBe(chosen)
     await user.click(screen.getByRole('button', { name: 'spans arrive' }))
 
     expect(window.location.search).toContain('from=2026-10-01&to=2026-10-31')
