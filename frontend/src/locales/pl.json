@@ -5126,7 +5126,8 @@
       "agent_tools": "Narzędzia agenta",
       "integrations": "Integracje",
       "themes": "Motywy",
-      "mcp_servers": "Serwery MCP"
+      "mcp_servers": "Serwery MCP",
+      "notifications": "Powiadomienia"
     },
     "detail": {
       "overview": "Przegląd",
@@ -5150,7 +5151,14 @@
       "codeNote": "Instalacja pokazuje, z czym wtyczka może się łączyć i co może zmieniać, zanim cokolwiek się uruchomi.",
       "workspaces": "Obszary robocze",
       "anyWorkspace": "Osobiste i firmowe",
-      "newerNeedsSecuro": "Wersja {{version}} wymaga Securo {{securo}} lub nowszego."
+      "newerNeedsSecuro": "Wersja {{version}} wymaga Securo {{securo}} lub nowszego.",
+      "releases": "Wersje",
+      "whatsNew": "Co nowego",
+      "noReleaseNotes": "Brak informacji o zmianach w tej wersji.",
+      "notificationMode": {
+        "event": "Jednorazowo",
+        "condition": "Dopóki trwa"
+      }
     },
     "installedFailed": "Nie udało się wczytać zainstalowanych wtyczek.",
     "planRecordOnly": {
@@ -6028,6 +6036,20 @@
     "overBy": "{{amount}} więcej niż transakcja",
     "duplicate": "Każda pozycja może wystąpić tylko raz.",
     "unlink": "Usuń wszystkie powiązania",
+    "bulkTitle_one": "Powiąż {{count}} wpływ z pozycją",
+    "bulkTitle_few": "Powiąż {{count}} wpływy z pozycją",
+    "bulkTitle_many": "Powiąż {{count}} wpływów z pozycją",
+    "bulkTitle_other": "Powiąż {{count}} wpływu z pozycją",
+    "bulkNote": "Każdy wpływ staje się osobnym przychodem, w pełnej kwocie i z własną datą. Kategorie się nie zmieniają.",
+    "bulkWillSkip": "Zostaną pominięte: {{skipped}}. Już powiązane lub niebędące przychodem (wydatki, transfery, ignorowane transakcje).",
+    "bulkLinked_one": "Powiązano {{count}} wpływ",
+    "bulkLinked_few": "Powiązano {{count}} wpływy",
+    "bulkLinked_many": "Powiązano {{count}} wpływów",
+    "bulkLinked_other": "Powiązano {{count}} wpływu",
+    "bulkLinkedPartial": "Powiązano: {{linked}}, pominięto: {{skipped}} (już powiązane lub niemożliwe do powiązania)",
+    "bulkNoneLinked": "Nie udało się powiązać żadnej z zaznaczonych transakcji.",
+    "bulkGrossBasis": "Te wpływy są przed opodatkowaniem (podatek zaksięgowano osobno)",
+    "bulkNoRate": "Brak kursu wymiany z dnia transakcji: {{skipped}}. Powiąż je pojedynczo i wpisz kwotę.",
     "linkSaved": "Powiązanie zapisane",
     "unlinked": "Powiązanie usunięte",
     "notLinked": "Ta transakcja nie jest powiązana z żadną pozycją.",

@@ -4985,7 +4985,8 @@
       "agent_tools": "Outils de l'agent",
       "integrations": "Intégrations",
       "themes": "Thèmes",
-      "mcp_servers": "Serveurs MCP"
+      "mcp_servers": "Serveurs MCP",
+      "notifications": "Notifications"
     },
     "detail": {
       "overview": "Aperçu",
@@ -5009,7 +5010,14 @@
       "codeNote": "L'installation montre ce à quoi il peut accéder et ce qu'il peut modifier avant toute exécution.",
       "workspaces": "Espaces de travail",
       "anyWorkspace": "Personnel et professionnel",
-      "newerNeedsSecuro": "La version {{version}} nécessite Securo {{securo}} ou une version plus récente."
+      "newerNeedsSecuro": "La version {{version}} nécessite Securo {{securo}} ou une version plus récente.",
+      "releases": "Versions",
+      "whatsNew": "Nouveautés",
+      "noReleaseNotes": "Aucune note pour cette version.",
+      "notificationMode": {
+        "event": "Une fois",
+        "condition": "Tant que ça dure"
+      }
     },
     "installedFailed": "Impossible de charger les plugins installés.",
     "planRecordOnly": {
@@ -5873,6 +5881,18 @@
     "overBy": "{{amount}} de plus que la transaction",
     "duplicate": "Chaque position ne peut apparaître qu’une fois.",
     "unlink": "Tout délier",
+    "bulkTitle_one": "Lier {{count}} crédit à une position",
+    "bulkTitle_many": "Lier {{count}} crédits à une position",
+    "bulkTitle_other": "Lier {{count}} crédits à une position",
+    "bulkNote": "Chaque crédit devient un revenu distinct, pour son montant total et à sa propre date. Les catégories ne changent pas.",
+    "bulkWillSkip": "Seront ignorées : {{skipped}}. Déjà liées ou qui ne sont pas des revenus (dépenses, virements, transactions ignorées).",
+    "bulkLinked_one": "{{count}} crédit lié",
+    "bulkLinked_many": "{{count}} crédits liés",
+    "bulkLinked_other": "{{count}} crédits liés",
+    "bulkLinkedPartial": "Liées : {{linked}}, ignorées : {{skipped}} (déjà liées ou impossibles à lier)",
+    "bulkNoneLinked": "Aucune des transactions sélectionnées n’a pu être liée.",
+    "bulkGrossBasis": "Ces crédits sont avant impôt (l’impôt a été passé à part)",
+    "bulkNoRate": "Pas de taux de change à la date de la transaction : {{skipped}}. Liez-les une par une et saisissez le montant.",
     "linkSaved": "Lien enregistré",
     "unlinked": "Délié",
     "notLinked": "Cette transaction n’est liée à aucune position.",

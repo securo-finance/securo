@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { canLinkAsPayout } from './asset-payout'
+import { canLinkAsPayout, isUnlinkedPayout } from './asset-payout'
 
 const credit = {
   type: 'credit' as const,
@@ -29,5 +29,13 @@ describe('canLinkAsPayout', () => {
     ['a reimbursement', { reimbursement_role: 'counterpart' as const }],
   ])('refuses %s, as the server does', (_name, change) => {
     expect(canLinkAsPayout({ ...credit, ...change })).toBe(false)
+  })
+})
+
+describe('isUnlinkedPayout', () => {
+  it('takes a credit no holding has yet', () => {
+    expect(isUnlinkedPayout({ ...credit, asset_links: [] })).toBe(true)
+    expect(isUnlinkedPayout({ ...credit, asset_links: [{ asset_id: 'acme' }] as never })).toBe(false)
+    expect(isUnlinkedPayout({ ...credit, type: 'debit' })).toBe(false)
   })
 })

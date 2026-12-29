@@ -4966,7 +4966,8 @@
       "agent_tools": "एजेंट टूल",
       "integrations": "इंटीग्रेशन",
       "themes": "थीम",
-      "mcp_servers": "MCP सर्वर"
+      "mcp_servers": "MCP सर्वर",
+      "notifications": "सूचनाएँ"
     },
     "detail": {
       "overview": "अवलोकन",
@@ -4990,7 +4991,14 @@
       "codeNote": "इंस्टॉल करने से पहले, कुछ भी चलने से पहले, दिखता है कि यह किन तक पहुँच सकता है और क्या बदल सकता है।",
       "workspaces": "वर्कस्पेस",
       "anyWorkspace": "व्यक्तिगत और व्यावसायिक",
-      "newerNeedsSecuro": "संस्करण {{version}} के लिए Securo {{securo}} या नया चाहिए।"
+      "newerNeedsSecuro": "संस्करण {{version}} के लिए Securo {{securo}} या नया चाहिए।",
+      "releases": "संस्करण",
+      "whatsNew": "नया क्या है",
+      "noReleaseNotes": "इस संस्करण के लिए कोई नोट नहीं है।",
+      "notificationMode": {
+        "event": "एक बार",
+        "condition": "जब तक लागू है"
+      }
     },
     "installedFailed": "इंस्टॉल किए गए प्लगइन लोड नहीं हो सके।",
     "planRecordOnly": {
@@ -5844,6 +5852,16 @@
     "overBy": "लेनदेन से {{amount}} अधिक",
     "duplicate": "हर होल्डिंग केवल एक बार आ सकती है।",
     "unlink": "सभी लिंक हटाएँ",
+    "bulkTitle_one": "{{count}} क्रेडिट को होल्डिंग से जोड़ें",
+    "bulkTitle_other": "{{count}} क्रेडिट को होल्डिंग से जोड़ें",
+    "bulkNote": "हर क्रेडिट अपनी पूरी राशि और अपनी तारीख के साथ एक अलग आय बनता है। श्रेणियाँ वही रहती हैं।",
+    "bulkWillSkip": "छोड़े जाएँगे: {{skipped}}। पहले से जुड़े हैं या आय नहीं हैं (खर्च, ट्रांसफ़र, अनदेखे लेनदेन)।",
+    "bulkLinked_one": "{{count}} क्रेडिट जोड़ा गया",
+    "bulkLinked_other": "{{count}} क्रेडिट जोड़े गए",
+    "bulkLinkedPartial": "जोड़े गए: {{linked}}, छोड़े गए: {{skipped}} (पहले से जुड़े हैं या जोड़े नहीं जा सकते)",
+    "bulkNoneLinked": "चुने गए लेनदेन में से कोई भी जोड़ा नहीं जा सका।",
+    "bulkGrossBasis": "ये क्रेडिट कर से पहले के हैं (कर अलग से दर्ज हुआ)",
+    "bulkNoRate": "लेनदेन की तारीख की विनिमय दर नहीं है: {{skipped}}। इन्हें एक-एक करके जोड़ें और राशि दर्ज करें।",
     "linkSaved": "लिंक सहेजा गया",
     "unlinked": "लिंक हटाया गया",
     "notLinked": "यह लेनदेन किसी होल्डिंग से जुड़ा नहीं है।",

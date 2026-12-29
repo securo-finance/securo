@@ -371,13 +371,27 @@ async def test_the_oldest_bill_looked_at_keeps_a_payment_from_before_its_due_dat
     assert await card.current() is None
 
 
-async def test_shared_line_card_is_not_called_overdue(card, session, today):
+@pytest.mark.parametrize("other_card", [False, True])
+async def test_shared_line_card_is_overdue_only_when_alone(card, session, today, monkeypatch, other_card):
+    # Both the account fallback and the settlement service use the same day.
+    monkeypatch.setattr("app.services.account_service.app_today", lambda: today["today"])
     card.account.shared_balance_group = "line"
+    if other_card:
+        session.add(Account(
+            id=uuid.uuid4(), user_id=card.user_id, workspace_id=card.workspace_id,
+            name="Another Card", type="credit_card", balance=Decimal("0"), currency="BRL",
+            shared_balance_group="line", statement_close_day=3, payment_due_day=12,
+        ))
     await session.commit()
     await card.bill()
     assert _state(await card.current()) == ("open", 0, 0, 1000)
     today["today"] = date(2026, 12, 20)
-    assert await card.current() is None
+    current = await card.current()
+    if other_card:
+        assert current is None
+    else:
+        assert _state(current) == ("open", 0, 0, 1000)
+        assert current["due_date"] == "2026-12-12"
 
 
 async def test_the_newest_bill_takes_a_late_payment_until_the_next_is_published(card, today):

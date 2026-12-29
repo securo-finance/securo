@@ -3,16 +3,16 @@ past loan payment generation (so loan deletion can detach generated breakdowns
 while keeping hand-entered breakdowns protected) and support bundled fees
 (insurance/escrow) on mortgage payment allocations
 
-Revision ID: 178
-Revises: 177
+Revision ID: 180
+Revises: 179
 """
 
 import sqlalchemy as sa
 
 from alembic import op
 
-revision = "178"
-down_revision = "177"
+revision = "180"
+down_revision = "179"
 branch_labels = None
 depends_on = None
 

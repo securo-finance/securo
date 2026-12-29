@@ -110,6 +110,7 @@ Each file here records one decision about how Securo is built: what we chose, wh
 | [0094](0094-asset-payouts-in-their-own-table.md) | A holding's payouts live in their own table and can be linked to the credits that brought them in |
 | [0096](0096-closes-trusted-from-the-trades-that-agree.md) | A fill trusts a source's closes back to the trades that agree with them, in date order |
 | [0097](0097-recurring-payee-and-followed-amount.md) | Recurring bills can require a payee and follow confirmed amounts |
+| [0098](0098-plugins-raise-notifications.md) | A plugin raises notifications of its own, declared in its manifest and returned by its calls |
 | [0099](0099-rules-link-credits-to-holdings.md) | A rule can link a credit to a holding |
 | [0100](0100-returns-count-payouts.md) | Returns count what a holding paid out, on its ex-date and before tax |
 | [0102](0102-a-read-can-ask-for-the-other-card-accounting-mode.md) | A read can ask for the other card accounting mode |

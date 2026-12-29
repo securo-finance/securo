@@ -4968,7 +4968,8 @@
       "agent_tools": "Agenttools",
       "integrations": "Integraties",
       "themes": "Thema's",
-      "mcp_servers": "MCP-servers"
+      "mcp_servers": "MCP-servers",
+      "notifications": "Meldingen"
     },
     "detail": {
       "overview": "Overzicht",
@@ -4992,7 +4993,14 @@
       "codeNote": "Installeren toont wat de plugin mag bereiken en wijzigen voordat er iets draait.",
       "workspaces": "Workspaces",
       "anyWorkspace": "Persoonlijk en zakelijk",
-      "newerNeedsSecuro": "Versie {{version}} vereist Securo {{securo}} of nieuwer."
+      "newerNeedsSecuro": "Versie {{version}} vereist Securo {{securo}} of nieuwer.",
+      "releases": "Versies",
+      "whatsNew": "Wat is er nieuw",
+      "noReleaseNotes": "Geen notities bij deze versie.",
+      "notificationMode": {
+        "event": "Eenmalig",
+        "condition": "Zolang het geldt"
+      }
     },
     "installedFailed": "De geïnstalleerde plugins konden niet worden geladen.",
     "planRecordOnly": {
@@ -5846,6 +5854,16 @@
     "overBy": "{{amount}} meer dan de transactie",
     "duplicate": "Elke positie mag maar één keer voorkomen.",
     "unlink": "Alles ontkoppelen",
+    "bulkTitle_one": "{{count}} bijschrijving aan een positie koppelen",
+    "bulkTitle_other": "{{count}} bijschrijvingen aan een positie koppelen",
+    "bulkNote": "Elke bijschrijving wordt een eigen inkomst, voor het volledige bedrag en op de eigen datum. De categorieën blijven gelijk.",
+    "bulkWillSkip": "Wordt overgeslagen: {{skipped}}. Al gekoppeld of geen inkomsten (uitgaven, overboekingen, genegeerde transacties).",
+    "bulkLinked_one": "{{count}} bijschrijving gekoppeld",
+    "bulkLinked_other": "{{count}} bijschrijvingen gekoppeld",
+    "bulkLinkedPartial": "Gekoppeld: {{linked}}, overgeslagen: {{skipped}} (al gekoppeld of niet te koppelen)",
+    "bulkNoneLinked": "Geen van de geselecteerde transacties kon worden gekoppeld.",
+    "bulkGrossBasis": "Deze bijschrijvingen zijn vóór belasting (de belasting is apart geboekt)",
+    "bulkNoRate": "Geen wisselkoers op de transactiedatum: {{skipped}}. Koppel deze een voor een en vul het bedrag in.",
     "linkSaved": "Koppeling opgeslagen",
     "unlinked": "Ontkoppeld",
     "notLinked": "Deze transactie is niet aan een positie gekoppeld.",

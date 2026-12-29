@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { Globe, KeyRound, Landmark, RefreshCw, Server, ShieldAlert, ShieldCheck, Trash2 } from 'lucide-react'
 
+import { PluginWhatsNew } from '@/components/plugin-whats-new'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -189,6 +190,14 @@ export function PluginPlanDialog({ target, onClose }: { target: PluginTarget; on
         </div>
 
         <DialogFooter>
+          <PluginWhatsNew
+            name={target.name}
+            releases={shown?.whats_new ?? []}
+            repository={shown?.repository ?? ''}
+            commit={shown?.commit ?? ''}
+            // The footer stacks from the bottom up on a phone: last there is on top.
+            className="max-sm:order-last sm:-ms-3 sm:me-auto"
+          />
           <Button variant="outline" onClick={onClose} disabled={pending}>
             {t('common.cancel')}
           </Button>

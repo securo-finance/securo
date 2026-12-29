@@ -9,6 +9,7 @@ import type {
   CardRecurringResponse,
   AppNotificationList,
   NotificationPreference,
+  PluginNotificationKind,
   User,
   AdminUser,
   AdminAccessLogList,
@@ -124,6 +125,7 @@ import type {
   AssetIncomeList,
   AssetIncomeSummary,
   AssetIncomeLinkInput,
+  AssetLinkAction,
   AssetSplitSuggestion,
   TransactionAssetLinks,
   AssetValue,
@@ -2265,6 +2267,14 @@ export const assets = {
     const { data } = await api.get(`/assets/income-links/${transactionId}`)
     return data
   },
+  /** Link several credits, each whole, to one holding. */
+  linkCredits: async (
+    transactionIds: string[],
+    { asset_id, ...link }: AssetLinkAction,
+  ): Promise<{ updated: number; skipped: number; no_rate: string[] }> => {
+    const { data } = await api.post(`/assets/${asset_id}/income-links`, { transaction_ids: transactionIds, ...link })
+    return data
+  },
   replaceIncomeLinks: async (
     transactionId: string,
     links: AssetIncomeLinkInput[],
@@ -2886,7 +2896,7 @@ export const notifications = {
   },
   // `workspaceId` pins the write: it may wait in line while another tab switches workspace.
   setPreference: async (change: {
-    kind: AppNotificationKind
+    kind: AppNotificationKind | PluginNotificationKind
     channel: string
     enabled: boolean
     workspaceId?: string

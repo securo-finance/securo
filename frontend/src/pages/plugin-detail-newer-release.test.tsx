@@ -1,5 +1,5 @@
-import { screen } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { fireEvent, screen, within } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import PluginDetailPage from './plugin-detail'
 import { renderWithProviders } from '@/test/utils'
@@ -34,14 +34,14 @@ const ENTRY: PluginCatalogEntry = {
   update_available: false,
 }
 
-const scope = vi.hoisted(() => ({ entry: null as unknown }))
+const scope = vi.hoisted(() => ({ entry: null as unknown, releases: [] as unknown[], whatsNew: [] as string[] }))
 
 vi.mock('@/contexts/workspace-context', () => ({
   useWorkspace: () => ({ canWrite: true, current: { id: 'ws-1' } }),
 }))
 vi.mock('@/lib/api', () => ({
   plugins: {
-    details: vi.fn(async () => ({ plugin: scope.entry, readme: null, contents: null })),
+    details: vi.fn(async () => ({ plugin: scope.entry, readme: null, contents: null, releases: scope.releases, whats_new: scope.whatsNew })),
     installed: vi.fn(async () => []),
   },
 }))
@@ -50,6 +50,11 @@ function open(entry: PluginCatalogEntry) {
   scope.entry = entry
   return renderWithProviders(<PluginDetailPage />, { route: '/plugins/maria/casa', path: '/plugins/:owner/:name' })
 }
+
+beforeEach(() => {
+  scope.releases = []
+  scope.whatsNew = []
+})
 
 describe('a plugin whose newest release needs a newer Securo', () => {
   it('offers the release that runs and says what upgrading brings', async () => {
@@ -64,5 +69,50 @@ describe('a plugin whose newest release needs a newer Securo', () => {
 
     await screen.findByRole('button', { name: 'Install' })
     expect(screen.queryByText(/needs Securo .* or newer/)).not.toBeInTheDocument()
+  })
+})
+
+describe("a plugin's releases", () => {
+  const RELEASES = ['1.0.0', '0.9.0', '0.8.0'].map((version) => ({
+    version, release: `v${version}`, published_at: null, notes: `Notes of ${version}.`,
+  }))
+
+  it('are all in their own tab, with the installed one marked', async () => {
+    scope.releases = RELEASES
+    open({ ...ENTRY, installed_version: '0.9.0' })
+
+    fireEvent.click(await screen.findByRole('tab', { name: 'Releases' }))
+    const items = screen.getAllByRole('listitem')
+    expect(items).toHaveLength(3)
+    expect(items[1]).toHaveTextContent('Notes of 0.9.0.')
+    expect(items[1]).toHaveTextContent('Installed')
+  })
+
+  it('have no tab when the catalog has none', async () => {
+    open(ENTRY)
+
+    await screen.findByRole('tab', { name: 'Overview' })
+    expect(screen.queryByRole('tab', { name: 'Releases' })).not.toBeInTheDocument()
+  })
+
+  it('that an update brings are one press away, beside Update', async () => {
+    scope.releases = RELEASES
+    scope.whatsNew = ['1.0.0']
+    open({ ...ENTRY, installed_version: '0.9.0', update_available: true })
+
+    expect(await screen.findByRole('button', { name: 'Update' })).toBeEnabled()
+    fireEvent.click(screen.getByRole('button', { name: "What's new" }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getAllByRole('listitem')).toHaveLength(1)
+    expect(dialog).toHaveTextContent('Notes of 1.0.0.')
+  })
+
+  it('are not offered as news when the update is refused', async () => {
+    scope.releases = RELEASES
+    scope.whatsNew = ['1.0.0']
+    open({ ...ENTRY, installed_version: '0.9.0', update_available: true, revoked: true })
+
+    await screen.findByRole('tab', { name: 'Releases' })
+    expect(screen.queryByRole('button', { name: /What's new/ })).not.toBeInTheDocument()
   })
 })
