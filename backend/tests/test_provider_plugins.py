@@ -1159,6 +1159,26 @@ async def test_disconnecting_a_plugin_bank_deletes_its_records_only_when_asked(
 
 
 @pytest.mark.asyncio
+async def test_disconnecting_a_plugin_bank_that_just_went_says_so(
+    client: AsyncClient, auth_headers: dict, provider_catalog, plugin_runner, monkeypatch
+):
+    """Its plugin was removed meanwhile, which keeps the accounts: a success
+    would tell someone who asked to delete them that they are gone."""
+    monkeypatch.setattr("app.api.plugins._queue_sync", lambda connection_id: None)
+    await _api_connected(client, auth_headers, {"api_key": "k"})
+    (bank,) = (await client.get("/api/connections", headers=auth_headers)).json()
+
+    async def gone(*args, **kwargs) -> bool:
+        return False
+
+    monkeypatch.setattr(connections, "delete", gone)
+    response = await client.delete(
+        f"/api/connections/{bank['id']}", params={"keep_accounts": "false"}, headers=auth_headers
+    )
+    assert response.status_code == 404
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("account_type", ["checking", "credit_card", "loan"])
 @pytest.mark.parametrize("edit", [{"status": "pending"}, "future", "delete"])
 async def test_keeping_a_bank_keeps_its_balance_after_its_opening_was_edited(

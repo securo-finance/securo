@@ -1,8 +1,8 @@
 import uuid
 from datetime import datetime
-from typing import Any, Literal, Optional
+from typing import Annotated, Any, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 NotificationKind = Literal[
     "connection_error",
@@ -21,6 +21,15 @@ NotificationKind = Literal[
     "recurring_detected",
 ]
 
+#: A notification a plugin declares, as `plugin:<plugin id>:<key>` (ADR 0098).
+PluginNotificationKind = Annotated[
+    str,
+    StringConstraints(
+        pattern=r"^plugin:[a-z0-9][a-z0-9-]{0,38}/[a-z0-9][a-z0-9-]{0,63}:[a-z0-9][a-z0-9_-]{0,63}$"
+    ),
+]
+AnyNotificationKind = NotificationKind | PluginNotificationKind
+
 #: `open` holds now, `unread` is open and not read yet, `all` adds what was resolved.
 NotificationStatus = Literal["open", "unread", "all"]
 
@@ -29,7 +38,7 @@ class NotificationRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
-    kind: NotificationKind
+    kind: AnyNotificationKind
     data: dict[str, Any]
     notified_at: datetime
     read_at: Optional[datetime] = None
@@ -39,8 +48,8 @@ class NotificationRead(BaseModel):
     @field_validator("data")
     @classmethod
     def _only_what_is_shown(cls, data: dict[str, Any]) -> dict[str, Any]:
-        """Without what the server keeps for itself (a batch's ids, the newest one told)."""
-        return {key: value for key, value in data.items() if key not in ("transaction_ids", "newest")}
+        """Without what the server keeps for itself (a batch's ids, the newest one told, the plugin call that raised it)."""
+        return {key: value for key, value in data.items() if key not in ("transaction_ids", "newest", "source")}
 
 
 class NotificationList(BaseModel):
@@ -52,9 +61,13 @@ class NotificationList(BaseModel):
 
 
 class NotificationPreferenceRead(BaseModel):
-    kind: NotificationKind
+    kind: AnyNotificationKind
     #: Each channel that reaches the person, and whether they want the kind there.
     channels: dict[str, bool]
+    plugin_id: Optional[str] = Field(default=None, description="For a plugin's own kind: the plugin that declares it.")
+    plugin: Optional[dict[str, str]] = Field(default=None, description="The plugin's name, per language.")
+    name: Optional[dict[str, str]] = Field(default=None, description="What the plugin calls the kind, per language.")
+    description: Optional[dict[str, str]] = Field(default=None, description="What the plugin says of it, per language.")
 
 
 class NotificationPreferenceUpdate(BaseModel):
