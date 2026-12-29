@@ -58,6 +58,7 @@ def principal_entry(
         type="credit",
         status="posted",
         source=MORTGAGE_PRINCIPAL_SOURCE,
+        is_paid=True,
         exclude_from_pnl=True,
     )
     apply_effective_date(entry, loan)

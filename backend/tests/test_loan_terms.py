@@ -723,6 +723,7 @@ async def test_creating_a_loan_can_auto_create_checking_account_for_past_mortgag
     ).json()["items"]
     assert len(payer_txs) == 3
     assert all(tx["type"] == "debit" for tx in payer_txs)
+    assert all(tx["is_paid"] is True for tx in payer_txs)
     assert all(tx["exclude_from_pnl"] is False for tx in payer_txs)
     assert all(tx["category_id"] == mortgage_cat["id"] for tx in payer_txs)
     assert all(float(tx["amount"]) == 888.49 for tx in payer_txs)
@@ -877,7 +878,11 @@ async def test_indexed_loan_past_payments_post_readjustments_and_match_scheduled
     ).json()["items"]
     readjustments = [tx for tx in loan_txs if tx["source"] == "loan_generated"]
     assert len(readjustments) == 3
+    assert all(tx["is_paid"] is True for tx in readjustments)
     assert all(tx["exclude_from_pnl"] is True for tx in readjustments)
+    principals = [tx for tx in loan_txs if tx["source"] == "mortgage_principal"]
+    assert len(principals) == 4
+    assert all(tx["is_paid"] is True for tx in principals)
 
 
 @pytest.mark.asyncio

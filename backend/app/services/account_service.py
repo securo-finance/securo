@@ -2148,6 +2148,7 @@ async def _generate_past_loan_payments(
             type="debit" if grew else "credit",
             status="posted",
             source=LOAN_GENERATED_PAYMENT_SOURCE,
+            is_paid=True,
             exclude_from_pnl=True,
         )
         apply_effective_date(adj_tx, account)
@@ -2322,6 +2323,7 @@ async def _generate_past_loan_payments(
                 type="debit",
                 status="posted",
                 source=LOAN_GENERATED_PAYMENT_SOURCE,
+                is_paid=True,
                 exclude_from_pnl=False,
             )
             apply_effective_date(payment_tx, paying_account)
@@ -2368,6 +2370,7 @@ async def _generate_past_loan_payments(
                 type="credit",
                 status="posted",
                 source=LOAN_GENERATED_PAYMENT_SOURCE,
+                is_paid=True,
                 exclude_from_pnl=True,
                 raw_data=(
                     {LOAN_MATCHED_PAYMENT_ID_KEY: str(matched_tx.id)}
