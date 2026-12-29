@@ -796,12 +796,15 @@ describe('A rule changed while the copy dialog is open', () => {
     await screen.findByRole('dialog')
     const adjustment = screen.getByLabelText(t('budgets.copyAdjustment'))
     await user.type(adjustment, '10')
+    await user.click(document.getElementById('budget-copy-source')!)
+    expect(screen.getAllByRole('dialog')).toHaveLength(2)
     api.budgets.list.mockClear()
 
     // The dialog covers the button, so it is clicked past the pointer check.
     fireEvent.click(screen.getByText('change the rule'))
 
-    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    // The picker is portalled out of the disabled fields, so it is closed.
+    expect(screen.getAllByRole('dialog')).toHaveLength(1)
     // Still November, copying from October.
     expect(api.budgets.list).not.toHaveBeenCalledWith('2026-09-01', 'ws-1', '2026-10-01')
     expect(adjustment).toBeDisabled()

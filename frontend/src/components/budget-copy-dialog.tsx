@@ -228,7 +228,8 @@ export function BudgetCopyDialog({ open, onOpenChange, targetMonth, targetBudget
 
           <div className="space-y-1">
             <Label htmlFor="budget-copy-source">{t('budgets.copySource')}</Label>
-            <Popover open={monthPickerOpen} onOpenChange={setMonthPickerOpen}>
+            {/* Portalled, so the disabled fieldset does not reach its contents. */}
+            <Popover open={monthPickerOpen && financialMonth.ready} onOpenChange={setMonthPickerOpen}>
               <PopoverTrigger asChild>
                 <button
                   id="budget-copy-source"
