@@ -1997,6 +1997,23 @@ async def preview_past_loan_payments(
                         payer_opening_date = await mortgage_service.opening_balance_date(
                             session, paying_account
                         )
+        elif data.past_payments_account_id is None and preserved_linked_txs:
+            payer_account_ids = {tx.account_id for tx in preserved_linked_txs}
+            if len(payer_account_ids) == 1:
+                candidate_payer = await get_account(
+                    session, next(iter(payer_account_ids)), workspace_id
+                )
+                if (
+                    candidate_payer is not None
+                    and not candidate_payer.is_closed
+                    and candidate_payer.connection_id is None
+                    and candidate_payer.type not in {"loan", "credit_card"}
+                    and candidate_payer.currency.upper() == existing_loan.currency.upper()
+                ):
+                    paying_account = candidate_payer
+                    payer_opening_date = await mortgage_service.opening_balance_date(
+                        session, paying_account
+                    )
 
     if data.past_payments_account_id is not None:
         paying_account = await session.scalar(
@@ -2662,7 +2679,7 @@ async def _regenerate_past_loan_payments(
     fees: Optional[Decimal] = None,
     resolutions: Optional[list[LoanPastPaymentResolution]] = None,
     language: Optional[str] = None,
-) -> None:
+) -> list[str]:
     """Replace auto-generated past payments for `account` after its terms/balance changed.
 
     Refuses if any hand-entered (`is_generated=False`) or shared-loan breakdown
@@ -2670,8 +2687,11 @@ async def _regenerate_past_loan_payments(
     paying account is a dedicated zero-net-worth checking account created solely
     for this loan's generated payments, keeps its opening balance synced to the
     new generated total.
+
+    Returns attachment storage keys for removed rows so the caller deletes files
+    only after `session.commit()` succeeds.
     """
-    from app.services.attachment_service import cleanup_attachment_files
+    from app.services.attachment_service import attachment_storage_keys
 
     if account.type != "loan" or account.connection_id is not None:
         raise ValueError("Only manual loan accounts can regenerate past payments")
@@ -2963,8 +2983,9 @@ async def _regenerate_past_loan_payments(
         updated_raw = dict(loan_opening_tx.raw_data)
         updated_raw.pop(mortgage_service.SUPPRESSED_LOAN_ROWS_KEY, None)
         loan_opening_tx.raw_data = updated_raw or None
+    pending_storage_keys: list[str] = []
     if generated_payment_ids:
-        await cleanup_attachment_files(session, generated_payment_ids)
+        pending_storage_keys = await attachment_storage_keys(session, generated_payment_ids)
         await session.execute(
             delete(Transaction).where(
                 Transaction.id.in_(generated_payment_ids),
@@ -3036,6 +3057,7 @@ async def _regenerate_past_loan_payments(
                 await session.delete(payer_opening_tx)
                 paying_account.balance = Decimal("0.00")
             await session.flush()
+    return pending_storage_keys
 
 
 async def update_account(
@@ -3306,10 +3328,11 @@ async def update_account(
     if cycle_fields_changed or _card_type_changed(old_type, account.type):
         await _recompute_effective_dates(session, account)
 
+    pending_storage_keys: list[str] = []
     if regenerate_past_payments:
         await session.flush()
         new_opening_date = await mortgage_service.opening_balance_date(session, account)
-        await _regenerate_past_loan_payments(
+        pending_storage_keys = await _regenerate_past_loan_payments(
             session,
             account,
             workspace_id,
@@ -3324,6 +3347,10 @@ async def update_account(
         await mortgage_service.resync_principal_entries(session, account)
 
     await session.commit()
+    if pending_storage_keys:
+        from app.services.attachment_service import delete_storage_files
+
+        await delete_storage_files(pending_storage_keys)
     await session.refresh(account)
     return account
 
@@ -3748,15 +3775,11 @@ async def _cleanup_generated_loan_allocations(
         ]
         if solo_payment_ids:
             if delete_payments:
-                loan_opening_date = await mortgage_service.opening_balance_date(
-                    session, account
-                )
                 solo_rows = (
                     await session.execute(
                         select(
                             Transaction.id,
                             Transaction.account_id,
-                            Transaction.amount,
                         ).where(
                             Transaction.id.in_(solo_payment_ids),
                             Transaction.workspace_id == workspace_id,
@@ -3764,15 +3787,13 @@ async def _cleanup_generated_loan_allocations(
                         )
                     )
                 ).all()
-                solo_by_account: dict[uuid.UUID, list[tuple[uuid.UUID, Decimal]]] = {}
-                for tx_id, payer_acc_id, tx_amt in solo_rows:
-                    solo_by_account.setdefault(payer_acc_id, []).append(
-                        (tx_id, Decimal(str(tx_amt)).quantize(Decimal("0.01")))
-                    )
+                solo_by_account: dict[uuid.UUID, list[uuid.UUID]] = {}
+                for tx_id, payer_acc_id in solo_rows:
+                    solo_by_account.setdefault(payer_acc_id, []).append(tx_id)
 
                 dedicated_payers_to_delete: list[Account] = []
                 generated_openings_to_delete: list[tuple[uuid.UUID, Account]] = []
-                for payer_acc_id, acc_rows in solo_by_account.items():
+                for payer_acc_id, acc_solo_ids in solo_by_account.items():
                     if payer_acc_id == account.id:
                         continue
                     paying_account = await get_account(
@@ -3784,18 +3805,10 @@ async def _cleanup_generated_loan_allocations(
                         or paying_account.type != "checking"
                     ):
                         continue
-                    acc_solo_ids = [tx_id for tx_id, _amt in acc_rows]
-                    acc_solo_total = sum(
-                        (amt for _tx_id, amt in acc_rows), Decimal("0.00")
-                    )
                     payer_openings = (
                         await session.execute(
                             select(
                                 Transaction.id,
-                                Transaction.currency,
-                                Transaction.type,
-                                Transaction.date,
-                                Transaction.amount,
                                 Transaction.raw_data,
                             ).where(
                                 Transaction.workspace_id == workspace_id,
@@ -3806,28 +3819,13 @@ async def _cleanup_generated_loan_allocations(
                     ).all()
                     if len(payer_openings) != 1:
                         continue
-                    (
-                        opening_tx_id,
-                        opening_currency,
-                        opening_type,
-                        opening_date,
-                        opening_amount,
-                        opening_raw_data,
-                    ) = payer_openings[0]
+                    opening_tx_id, opening_raw_data = payer_openings[0]
                     is_marked_for_loan = (
                         isinstance(opening_raw_data, dict)
                         and opening_raw_data.get(LOAN_GENERATED_OPENING_KEY)
                         == str(account.id)
                     )
-                    is_legacy_match = (
-                        loan_opening_date is not None
-                        and opening_currency.upper() == paying_account.currency.upper()
-                        and opening_type == "credit"
-                        and opening_date == loan_opening_date
-                        and Decimal(str(opening_amount)).quantize(Decimal("0.01"))
-                        == acc_solo_total
-                    )
-                    if not (is_marked_for_loan or is_legacy_match):
+                    if not is_marked_for_loan:
                         continue
                     other_payer_tx_id = await session.scalar(
                         select(Transaction.id)

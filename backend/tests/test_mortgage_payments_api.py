@@ -1734,3 +1734,99 @@ async def test_update_payment_amount_restamps_in_payment_owners_primary_currency
     assert entry.amount == Decimal("70.00")
     assert entry.amount_primary == Decimal("420.00")
     assert entry.fx_rate_used == Decimal("6")
+
+
+@pytest.mark.asyncio
+async def test_update_payment_amount_rejects_split_payment_to_keep_shares_in_sync(
+    client: AsyncClient,
+    auth_headers,
+    session: AsyncSession,
+    test_user: User,
+    test_workspace: Workspace,
+):
+    """CodeRabbit #2: Raising a split payment from 250 to 275 via the mortgage
+    breakdown must be refused so expense shares cannot go stale at 125 each."""
+    from app.models.group import Group, GroupMember
+    from app.models.transaction_split import TransactionSplit
+
+    group = Group(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Roommates",
+        default_currency="USD",
+    )
+    member_a = GroupMember(id=uuid.uuid4(), group_id=group.id, name="Alice")
+    member_b = GroupMember(id=uuid.uuid4(), group_id=group.id, name="Bob")
+    checking = Account(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Joint Checking",
+        type="checking",
+        balance=Decimal("5000.00"),
+        currency="USD",
+    )
+    loan = Account(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Shared Loan",
+        type="loan",
+        balance=Decimal("50000.00"),
+        currency="USD",
+    )
+    payment = Transaction(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=checking.id,
+        description="Split Mortgage",
+        amount=Decimal("250.00"),
+        currency="USD",
+        date=date(2026, 6, 15),
+        type="debit",
+        status="posted",
+        source="manual",
+    )
+    split_a = TransactionSplit(
+        id=uuid.uuid4(),
+        workspace_id=test_workspace.id,
+        transaction_id=payment.id,
+        group_member_id=member_a.id,
+        share_amount=Decimal("125.00"),
+    )
+    split_b = TransactionSplit(
+        id=uuid.uuid4(),
+        workspace_id=test_workspace.id,
+        transaction_id=payment.id,
+        group_member_id=member_b.id,
+        share_amount=Decimal("125.00"),
+    )
+    session.add_all([group, member_a, member_b, checking, loan, payment, split_a, split_b])
+    await session.commit()
+
+    res = await client.put(
+        f"/api/mortgage-payments/{payment.id}",
+        headers=auth_headers,
+        json={
+            "allocations": [
+                {
+                    "loan_account_id": str(loan.id),
+                    "principal_amount": 180.00,
+                    "interest_amount": 70.00,
+                    "fees_amount": 25.00,
+                }
+            ],
+            "update_payment_amount": True,
+        },
+    )
+    assert res.status_code == 400
+    assert "split" in res.json()["detail"].lower()
+
+    await session.refresh(payment)
+    await session.refresh(split_a)
+    await session.refresh(split_b)
+    assert payment.amount == Decimal("250.00")
+    assert split_a.share_amount == Decimal("125.00")
+    assert split_b.share_amount == Decimal("125.00")

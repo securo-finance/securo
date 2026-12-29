@@ -20,6 +20,7 @@ from app.models.mortgage_payment_allocation import (
     MortgagePaymentAllocation,
 )
 from app.models.transaction import Transaction
+from app.models.transaction_split import TransactionSplit
 from app.models.user import User
 from app.services import mortgage_service
 from app.services.fx_rate_service import _resolve_rate, stamp_primary_amount
@@ -211,7 +212,15 @@ async def _validate_payment_and_allocations(
             raise HTTPException(
                 400, "Cannot change the amount of a synchronized payment"
             )
-        if payment.is_shared:
+        has_splits = (
+            await session.scalar(
+                select(TransactionSplit.id)
+                .where(TransactionSplit.transaction_id == payment.id)
+                .limit(1)
+            )
+            is not None
+        )
+        if has_splits:
             raise HTTPException(
                 400, "Remove shared expense splits before changing this payment amount"
             )

@@ -5060,3 +5060,299 @@ async def test_principal_only_loan_exposes_and_supports_regeneration(
     assert amounts_after != amounts_before
     assert any(tx["id"] == manual["id"] for tx in txs_after)
     assert all(tx["date"] in {"2026-01-10", "2026-02-10", "2026-03-10"} for tx in txs_after if tx["source"] == "loan_generated")
+
+
+@pytest.mark.asyncio
+async def test_undo_does_not_delete_users_own_matching_checking_account(
+    client: AsyncClient, auth_headers, monkeypatch: pytest.MonkeyPatch
+):
+    """CodeRabbit #1: A user's own checking account whose opening balance
+    happens to equal the generated total and date must NOT be deleted (nor its
+    opening balance removed) when undoing a loan's generated payments."""
+    _freeze_today(monkeypatch, date(2026, 3, 25))
+    # 3 installments at 8%/yr nominal over 240m on 100,000 => 3 * 836.44 = 2,509.32.
+    own_checking = (
+        await client.post(
+            "/api/accounts",
+            headers=auth_headers,
+            json={
+                "name": "My Own Checking",
+                "type": "checking",
+                "balance": "2509.32",
+                "balance_date": "2025-12-15",
+                "currency": "USD",
+            },
+        )
+    ).json()
+    loan = await _loan(
+        client,
+        auth_headers,
+        name="Loan On Own Account",
+        balance=100000,
+        balance_date="2025-12-15",
+        currency="USD",
+        loan_original_amount=100000,
+        loan_interest_rate=8,
+        loan_rate_period="yearly_nominal",
+        loan_term_months=240,
+        loan_amortization="price",
+        loan_first_payment_date="2026-01-10",
+        generate_past_payments=True,
+        past_payments_account_id=own_checking["id"],
+    )
+
+    del_resp = await client.delete(
+        f"/api/accounts/{loan['id']}",
+        headers=auth_headers,
+        params={"undo_generated_payments": "true"},
+    )
+    assert del_resp.status_code == 204, del_resp.text
+
+    # The user's checking account and its 2,509.32 opening balance survive intact.
+    after = await client.get(f"/api/accounts/{own_checking['id']}", headers=auth_headers)
+    assert after.status_code == 200
+    assert after.json()["current_balance"] == pytest.approx(2509.32)
+    txs = (
+        await client.get(
+            "/api/transactions",
+            headers=auth_headers,
+            params={"account_id": own_checking["id"], "include_opening_balance": "true", "limit": 20},
+        )
+    ).json()["items"]
+    assert len(txs) == 1
+    assert txs[0]["source"] == "opening_balance"
+    assert Decimal(txs[0]["amount"]) == Decimal("2509.32")
+
+
+@pytest.mark.asyncio
+async def test_refused_regeneration_preserves_attachment_files(
+    client: AsyncClient,
+    session: AsyncSession,
+    auth_headers,
+    test_user: User,
+    test_workspace: Workspace,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """CodeRabbit #3: If regeneration is refused after deleting old rows in
+    the transaction, attachment files in storage must NOT be removed."""
+    from sqlalchemy import select
+
+    from app.models.transaction_attachment import TransactionAttachment
+    from app.services import attachment_service
+
+    _freeze_today(monkeypatch, date(2026, 3, 25))
+    deleted_keys: list[str] = []
+
+    async def _record_delete(keys: list[str]) -> None:
+        deleted_keys.extend(keys)
+
+    monkeypatch.setattr(attachment_service, "delete_storage_files", _record_delete)
+
+    loan = await _loan(
+        client,
+        auth_headers,
+        name="Receipt Loan",
+        balance=100000,
+        balance_date="2025-12-15",
+        currency="USD",
+        loan_original_amount=100000,
+        loan_interest_rate=8,
+        loan_rate_period="yearly_nominal",
+        loan_term_months=240,
+        loan_amortization="price",
+        loan_first_payment_date="2026-01-10",
+        generate_past_payments=True,
+        create_past_payments_account=True,
+        past_payments_account_name="Receipt Checking",
+    )
+    all_accounts = (await client.get("/api/accounts", headers=auth_headers)).json()
+    payer = next(a for a in all_accounts if a["name"] == "Receipt Checking")
+    payer_txs = (
+        await client.get(
+            "/api/transactions",
+            headers=auth_headers,
+            params={"account_id": payer["id"], "limit": 10},
+        )
+    ).json()["items"]
+    gen_tx_id = uuid.UUID(payer_txs[0]["id"])
+    storage_key = f"{test_workspace.id}/receipts/jan.pdf"
+    session.add(
+        TransactionAttachment(
+            id=uuid.uuid4(),
+            user_id=test_user.id,
+            workspace_id=test_workspace.id,
+            transaction_id=gen_tx_id,
+            filename="jan.pdf",
+            content_type="application/pdf",
+            size=128,
+            storage_key=storage_key,
+        )
+    )
+    await session.commit()
+
+    # Trigger a regeneration that fails AFTER the DB delete inside
+    # _regenerate_past_loan_payments (bad explicit resolution date mismatch).
+    bad_regen = await client.patch(
+        f"/api/accounts/{loan['id']}",
+        headers=auth_headers,
+        json={
+            "loan_interest_rate": 8.5,
+            "regenerate_past_payments": True,
+            "past_payments_resolutions": [
+                {"number": 1, "action": "link", "transaction_id": str(uuid.uuid4())},
+            ],
+        },
+    )
+    assert bad_regen.status_code == 400
+    assert deleted_keys == []
+    still_there = await session.scalar(
+        select(TransactionAttachment.storage_key).where(
+            TransactionAttachment.transaction_id == gen_tx_id
+        )
+    )
+    assert still_there == storage_key
+
+
+@pytest.mark.asyncio
+async def test_preview_infers_paying_account_when_loan_only_has_linked_payments(
+    client: AsyncClient, auth_headers, monkeypatch: pytest.MonkeyPatch
+):
+    """CodeRabbit #4: When a loan only has linked payments (zero generated
+    payer debits), preview must still infer that paying account instead of
+    reporting 0 expenses while regeneration posts debits to it."""
+    _freeze_today(monkeypatch, date(2026, 2, 25))
+    checking = (
+        await client.post(
+            "/api/accounts",
+            headers=auth_headers,
+            json={
+                "name": "Linked Only Checking",
+                "type": "checking",
+                "balance": 10000,
+                "balance_date": "2025-12-01",
+                "currency": "USD",
+            },
+        )
+    ).json()
+    for pay_date in ("2026-01-10", "2026-02-10"):
+        await client.post(
+            "/api/transactions",
+            headers=auth_headers,
+            json={
+                "account_id": checking["id"],
+                "description": f"Mortgage {pay_date}",
+                "amount": "836.44",
+                "currency": "USD",
+                "date": pay_date,
+                "type": "debit",
+                "status": "posted",
+            },
+        )
+
+    # All 2 due installments (Jan, Feb) match existing debits -> 0 loan_generated payer rows.
+    loan = await _loan(
+        client,
+        auth_headers,
+        name="Linked Only Loan",
+        balance=100000,
+        balance_date="2025-12-15",
+        currency="USD",
+        loan_original_amount=100000,
+        loan_interest_rate=8,
+        loan_rate_period="yearly_nominal",
+        loan_term_months=240,
+        loan_amortization="price",
+        loan_first_payment_date="2026-01-10",
+        generate_past_payments=True,
+        past_payments_account_id=checking["id"],
+    )
+    info = (await client.get(f"/api/accounts/{loan['id']}", headers=auth_headers)).json()
+    assert info["generated_past_payments_count"] == 0
+
+    # Preview without past_payments_account_id while adding a 3rd due date (Dec 25 -> Mar 25).
+    pv = await client.post(
+        "/api/accounts/loan-past-payments-preview",
+        headers=auth_headers,
+        json={
+            "account_id": loan["id"],
+            "balance": "100000.00",
+            "balance_date": "2025-12-15",
+            "currency": "USD",
+            "loan_original_amount": "100000.00",
+            "loan_interest_rate": "8",
+            "loan_rate_period": "yearly_nominal",
+            "loan_term_months": 240,
+            "loan_first_payment_date": "2026-01-15",
+            "loan_amortization": "price",
+        },
+    )
+    assert pv.status_code == 200, pv.text
+    pv_data = pv.json()
+    assert pv_data["expense_count"] == 2
+    assert pv_data["principal_only_count"] == 0
+
+
+@pytest.mark.asyncio
+async def test_ignored_standalone_generated_row_stays_ignored_across_snapshot_move(
+    client: AsyncClient, auth_headers, monkeypatch: pytest.MonkeyPatch
+):
+    """CodeRabbit #5: A standalone generated principal credit marked ignored
+    must stay ignored after moving the loan's balance_date forward and back."""
+    _freeze_today(monkeypatch, date(2026, 3, 25))
+    loan = await _loan(
+        client,
+        auth_headers,
+        name="Ignored Snapshot Loan",
+        balance=1200,
+        balance_date="2025-12-15",
+        currency="USD",
+        loan_original_amount=1200,
+        loan_interest_rate=0,
+        loan_rate_period="monthly",
+        loan_term_months=12,
+        loan_amortization="sac",
+        loan_first_payment_date="2026-01-10",
+        generate_past_payments=True,
+    )
+    loan_txs = (
+        await client.get(
+            "/api/transactions",
+            headers=auth_headers,
+            params={"account_id": loan["id"], "limit": 20},
+        )
+    ).json()["items"]
+    jan_row = next(tx for tx in loan_txs if tx["date"] == "2026-01-10")
+
+    # Mark Jan 10 generated credit as ignored.
+    ign = await client.patch(
+        f"/api/transactions/{jan_row['id']}/ignore",
+        headers=auth_headers,
+    )
+    assert ign.status_code == 200, ign.text
+    assert ign.json()["is_ignored"] is True
+    # Only Feb 10 (100) and Mar 10 (100) reduce the 1,200 debt => -1,000.
+    assert (
+        await client.get(f"/api/accounts/{loan['id']}", headers=auth_headers)
+    ).json()["current_balance"] == -1000.0
+
+    # Move snapshot forward past Jan 10 (archives Jan 10), then back to Dec 15 (restores it).
+    fwd = await client.patch(
+        f"/api/accounts/{loan['id']}",
+        headers=auth_headers,
+        json={"balance": 1100, "balance_date": "2026-01-31"},
+    )
+    assert fwd.status_code == 200, fwd.text
+    back = await client.patch(
+        f"/api/accounts/{loan['id']}",
+        headers=auth_headers,
+        json={"balance": 1200, "balance_date": "2025-12-15"},
+    )
+    assert back.status_code == 200, back.text
+
+    restored_jan = (
+        await client.get(f"/api/transactions/{jan_row['id']}", headers=auth_headers)
+    ).json()
+    assert restored_jan["is_ignored"] is True
+    assert (
+        await client.get(f"/api/accounts/{loan['id']}", headers=auth_headers)
+    ).json()["current_balance"] == -1000.0
