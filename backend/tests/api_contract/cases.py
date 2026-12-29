@@ -121,6 +121,9 @@ BODY_OVERRIDES: dict[tuple[str, str], Callable[[dict], Any]] = {
     ("POST", "/api/assets/{asset_id}/incomes"): lambda w: {
         "income_type": "dividend", "amount": "12.50", "tax_withheld": "1.50", "date": "2026-04-28",
     },
+    ("POST", "/api/assets/{asset_id}/income-links"): lambda w: {
+        "transaction_ids": [w["savings_transaction_id"]], "income_type": "dividend",
+    },
     ("PATCH", "/api/assets/incomes/{income_id}"): lambda w: {"notes": "Quarterly"},
     ("PUT", "/api/assets/income-links/{transaction_id}"): lambda w: {
         "links": [{"asset_id": w["asset_id"], "income_type": "dividend"}],

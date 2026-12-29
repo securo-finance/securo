@@ -122,6 +122,7 @@ import type {
   AssetIncomeList,
   AssetIncomeSummary,
   AssetIncomeLinkInput,
+  AssetLinkAction,
   AssetSplitSuggestion,
   TransactionAssetLinks,
   AssetValue,
@@ -2216,6 +2217,14 @@ export const assets = {
   },
   incomeLinks: async (transactionId: string): Promise<TransactionAssetLinks> => {
     const { data } = await api.get(`/assets/income-links/${transactionId}`)
+    return data
+  },
+  /** Link several credits, each whole, to one holding. */
+  linkCredits: async (
+    transactionIds: string[],
+    { asset_id, ...link }: AssetLinkAction,
+  ): Promise<{ updated: number; skipped: number; no_rate: string[] }> => {
+    const { data } = await api.post(`/assets/${asset_id}/income-links`, { transaction_ids: transactionIds, ...link })
     return data
   },
   replaceIncomeLinks: async (
