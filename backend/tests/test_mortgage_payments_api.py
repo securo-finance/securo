@@ -1509,3 +1509,89 @@ async def test_invalid_mortgage_allocation_skips_fx_prewarm(
     )
     assert ignored_res.status_code == 400
     assert "ignored" in ignored_res.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_update_payment_amount_when_editing_fees_on_manual_payment(
+    client: AsyncClient,
+    auth_headers,
+    session: AsyncSession,
+    test_user: User,
+    test_workspace: Workspace,
+):
+    """Editing fees on a manual/generated loan payment can atomically update
+    the payment transaction's amount without altering loan principal amortization."""
+    payment, loan = await _make_unsecured_payment_and_loan(
+        session, test_user, test_workspace, snapshot_date=date(2026, 5, 31), currency="USD"
+    )
+    # Initial payment is 232.83 (167.76 principal + 65.07 interest).
+    await _post_breakdown(client, auth_headers, payment, loan)
+
+    # Adding $50.00 in fees with update_payment_amount=True updates payment.amount to 282.83.
+    res = await client.put(
+        f"/api/mortgage-payments/{payment.id}",
+        headers=auth_headers,
+        json={
+            "allocations": [
+                {
+                    "loan_account_id": str(loan.id),
+                    "principal_amount": 167.76,
+                    "interest_amount": 65.07,
+                    "fees_amount": 50.00,
+                }
+            ],
+            "update_payment_amount": True,
+        },
+    )
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["payment_amount"] == pytest.approx(282.83)
+    assert body["principal_total"] == pytest.approx(167.76)
+    assert body["interest_total"] == pytest.approx(65.07)
+    assert body["fees_total"] == pytest.approx(50.00)
+
+    await session.refresh(payment)
+    assert payment.amount == Decimal("282.83")
+    entry = await _principal_entry(session, payment)
+    assert entry.amount == Decimal("167.76")
+
+    # Clearing fees back to 0 shrinks payment.amount back to 232.83.
+    clear_res = await client.put(
+        f"/api/mortgage-payments/{payment.id}",
+        headers=auth_headers,
+        json={
+            "allocations": [
+                {
+                    "loan_account_id": str(loan.id),
+                    "principal_amount": 167.76,
+                    "interest_amount": 65.07,
+                    "fees_amount": 0.00,
+                }
+            ],
+            "update_payment_amount": True,
+        },
+    )
+    assert clear_res.status_code == 200, clear_res.text
+    await session.refresh(payment)
+    assert payment.amount == Decimal("232.83")
+
+    # Bank-synced payments refuse amount updates via update_payment_amount.
+    payment.source = "sync"
+    await session.commit()
+    synced_res = await client.put(
+        f"/api/mortgage-payments/{payment.id}",
+        headers=auth_headers,
+        json={
+            "allocations": [
+                {
+                    "loan_account_id": str(loan.id),
+                    "principal_amount": 167.76,
+                    "interest_amount": 65.07,
+                    "fees_amount": 25.00,
+                }
+            ],
+            "update_payment_amount": True,
+        },
+    )
+    assert synced_res.status_code == 400
+    assert "synchronized" in synced_res.json()["detail"]

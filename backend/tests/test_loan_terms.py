@@ -1,5 +1,6 @@
 import uuid
 from datetime import date
+from decimal import Decimal
 
 import pytest
 from httpx import AsyncClient
@@ -4337,3 +4338,237 @@ async def test_per_installment_suggest_and_link_on_create_and_edit_preview(
     assert mf_data["principal_total"] == pytest.approx(200.0)
     assert mf_data["interest_total"] == pytest.approx(600.0)
     assert mf_data["fees_total"] == pytest.approx(40.0)
+
+
+@pytest.mark.asyncio
+async def test_past_payments_fees_preview_create_and_regenerate(
+    client, auth_headers, monkeypatch
+):
+    """Optional monthly fees/insurance are added on top of scheduled P&I when
+    previewing, generating, or regenerating past loan payments."""
+    _freeze_today(monkeypatch, date(2026, 4, 20))
+    balance_date = date(2025, 12, 15)
+    first_payment = date(2026, 1, 10)
+
+    checking = (
+        await client.post(
+            "/api/accounts",
+            headers=auth_headers,
+            json={
+                "name": "Fees Test Checking",
+                "type": "checking",
+                "balance": 20000,
+                "balance_date": "2025-12-01",
+                "currency": "USD",
+            },
+        )
+    ).json()
+
+    # An existing debit that includes $250 of insurance/escrow (>20% above 836.44)
+    # should still match installment #1 when past_payments_fees=250 is supplied.
+    jan_tx = (
+        await client.post(
+            "/api/transactions",
+            headers=auth_headers,
+            json={
+                "account_id": checking["id"],
+                "description": "Mortgage + escrow Jan",
+                "amount": "1086.44",
+                "currency": "USD",
+                "date": "2026-01-10",
+                "type": "debit",
+                "status": "posted",
+            },
+        )
+    ).json()
+
+    preview_res = await client.post(
+        "/api/accounts/loan-past-payments-preview",
+        headers=auth_headers,
+        json={
+            "balance": "100000.00",
+            "balance_date": balance_date.isoformat(),
+            "currency": "USD",
+            "loan_original_amount": "100000.00",
+            "loan_interest_rate": "8",
+            "loan_rate_period": "yearly_nominal",
+            "loan_term_months": 240,
+            "loan_first_payment_date": first_payment.isoformat(),
+            "loan_amortization": "price",
+            "past_payments_account_id": checking["id"],
+            "past_payments_fees": "250.00",
+        },
+    )
+    assert preview_res.status_code == 200, preview_res.text
+    pv = preview_res.json()
+    assert pv["expense_count"] == 4
+    # 4 * (836.44 + 250.00) = 4345.76
+    assert pv["expense_total"] == pytest.approx(4345.76)
+    assert pv["matched_count"] == 1
+    assert pv["matched_payments"][0]["number"] == 1
+    assert pv["matched_payments"][0]["fees_amount"] == pytest.approx(250.0)
+    assert pv["matched_payments"][0]["candidates"][0]["transaction_id"] == jan_tx["id"]
+    # 3 remaining installments * 1086.44 = 3259.32
+    assert pv["unmatched_expense_total"] == pytest.approx(3259.32)
+
+    # Create loan with past_payments_fees=250.00 on existing checking account.
+    loan = await _loan(
+        client,
+        auth_headers,
+        name="Mortgage With Fees",
+        balance=100000,
+        balance_date=balance_date.isoformat(),
+        currency="USD",
+        loan_original_amount=100000,
+        loan_interest_rate=8,
+        loan_rate_period="yearly_nominal",
+        loan_term_months=240,
+        loan_amortization="price",
+        loan_first_payment_date=first_payment.isoformat(),
+        generate_past_payments=True,
+        past_payments_account_id=checking["id"],
+        past_payments_fees="250.00",
+    )
+
+    txs = (
+        await client.get(
+            "/api/transactions",
+            headers=auth_headers,
+            params={"account_id": checking["id"], "limit": 50},
+        )
+    ).json()["items"]
+    gen_txs = [tx for tx in txs if tx["source"] == "loan_generated"]
+    assert len(gen_txs) == 3
+    for tx in gen_txs:
+        assert Decimal(tx["amount"]) == Decimal("1086.44")
+        bd = (
+            await client.get(f"/api/mortgage-payments/{tx['id']}", headers=auth_headers)
+        ).json()
+        assert bd["fees_total"] == pytest.approx(250.0)
+        assert bd["principal_total"] + bd["interest_total"] == pytest.approx(836.44)
+
+    # Linked Jan transaction also got 250.00 fees.
+    jan_bd = (
+        await client.get(f"/api/mortgage-payments/{jan_tx['id']}", headers=auth_headers)
+    ).json()
+    assert jan_bd["fees_total"] == pytest.approx(250.0)
+
+    # Edit preview omitting past_payments_fees preserves the 250.00 fees.
+    edit_pv = (
+        await client.post(
+            "/api/accounts/loan-past-payments-preview",
+            headers=auth_headers,
+            json={
+                "account_id": loan["id"],
+                "balance": "100000.00",
+                "balance_date": balance_date.isoformat(),
+                "currency": "USD",
+                "loan_original_amount": "100000.00",
+                "loan_interest_rate": "8.5",
+                "loan_rate_period": "yearly_nominal",
+                "loan_term_months": 240,
+                "loan_first_payment_date": first_payment.isoformat(),
+                "loan_amortization": "price",
+            },
+        )
+    ).json()
+    # 4 * (867.82 + 250.00) = 4471.28
+    assert edit_pv["expense_total"] == pytest.approx(4471.28)
+    assert edit_pv["matched_payments"][0]["fees_amount"] == pytest.approx(250.0)
+
+    # Regenerate omitting past_payments_fees preserves 250.00 on regenerated rows.
+    regen_preserve = await client.patch(
+        f"/api/accounts/{loan['id']}",
+        headers=auth_headers,
+        json={"loan_interest_rate": 8.5, "regenerate_past_payments": True},
+    )
+    assert regen_preserve.status_code == 200, regen_preserve.text
+    txs_after_preserve = (
+        await client.get(
+            "/api/transactions",
+            headers=auth_headers,
+            params={"account_id": checking["id"], "limit": 50},
+        )
+    ).json()["items"]
+    gen_after_preserve = [tx for tx in txs_after_preserve if tx["source"] == "loan_generated"]
+    assert len(gen_after_preserve) == 3
+    for tx in gen_after_preserve:
+        assert Decimal(tx["amount"]) == Decimal("1117.82")  # 867.82 + 250.00
+
+    # Regenerate passing past_payments_fees=0 clears fees on regenerated rows.
+    regen_clear = await client.patch(
+        f"/api/accounts/{loan['id']}",
+        headers=auth_headers,
+        json={
+            "loan_interest_rate": 8.5,
+            "regenerate_past_payments": True,
+            "past_payments_fees": "0.00",
+        },
+    )
+    assert regen_clear.status_code == 200, regen_clear.text
+    txs_after_clear = (
+        await client.get(
+            "/api/transactions",
+            headers=auth_headers,
+            params={"account_id": checking["id"], "limit": 50},
+        )
+    ).json()["items"]
+    gen_after_clear = [tx for tx in txs_after_clear if tx["source"] == "loan_generated"]
+    assert len(gen_after_clear) == 3
+    for tx in gen_after_clear:
+        assert Decimal(tx["amount"]) == Decimal("867.82")
+        bd = (
+            await client.get(f"/api/mortgage-payments/{tx['id']}", headers=auth_headers)
+        ).json()
+        assert bd["fees_total"] == pytest.approx(0.0)
+
+
+@pytest.mark.asyncio
+async def test_past_payments_fees_dedicated_checking_nets_to_zero(
+    client, auth_headers, monkeypatch
+):
+    """A dedicated checking account created for generated payments opens with
+    sum(P + I + fees) so its current balance nets to 0."""
+    _freeze_today(monkeypatch, date(2026, 3, 20))
+    loan = await _loan(
+        client,
+        auth_headers,
+        name="Dedicated Fees Loan",
+        balance=100000,
+        balance_date="2025-12-15",
+        currency="USD",
+        loan_original_amount=100000,
+        loan_interest_rate=8,
+        loan_rate_period="yearly_nominal",
+        loan_term_months=240,
+        loan_amortization="price",
+        loan_first_payment_date="2026-01-10",
+        generate_past_payments=True,
+        create_past_payments_account=True,
+        past_payments_account_name="Dedicated Mortgage Checking",
+        past_payments_fees="50.00",
+    )
+
+    accounts_list = (await client.get("/api/accounts", headers=auth_headers)).json()
+    dedicated = next(a for a in accounts_list if a["name"] == "Dedicated Mortgage Checking")
+    # 3 installments * (836.44 + 50.00) = 2659.32 opening balance, 3 debits -> 0 current_balance
+    assert Decimal(dedicated["balance"]) == Decimal("2659.32")
+    assert dedicated["current_balance"] == pytest.approx(0.0)
+
+    # Regenerating with a new fee updates the dedicated account's opening balance too.
+    regen = await client.patch(
+        f"/api/accounts/{loan['id']}",
+        headers=auth_headers,
+        json={
+            "loan_interest_rate": 8.5,
+            "regenerate_past_payments": True,
+            "past_payments_fees": "75.00",
+        },
+    )
+    assert regen.status_code == 200, regen.text
+    updated_dedicated = (
+        await client.get(f"/api/accounts/{dedicated['id']}", headers=auth_headers)
+    ).json()
+    # 3 * (867.82 + 75.00) = 2828.46
+    assert Decimal(updated_dedicated["balance"]) == Decimal("2828.46")
+    assert updated_dedicated["current_balance"] == pytest.approx(0.0)

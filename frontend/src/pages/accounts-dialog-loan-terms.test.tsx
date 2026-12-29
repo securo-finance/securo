@@ -1025,3 +1025,111 @@ it('shows per-installment suggest-and-link review when regenerating on edit and 
     }),
   )
 })
+
+it('shows optional fees/insurance input when generating past expense payments and sends past_payments_fees', async () => {
+  const { accounts: accountsApi } = await import('@/lib/api')
+  const onSave = vi.fn()
+  renderWithProviders(<AccountDialog open onClose={vi.fn()} account={null} onSave={onSave} loading={false} />)
+
+  fireEvent.change(screen.getByLabelText(t('accounts.accountName')), { target: { value: 'Home mortgage' } })
+  fireEvent.change(screen.getByLabelText(t('accounts.accountType')), { target: { value: 'loan' } })
+  fireEvent.change(screen.getByLabelText(t('accounts.balanceLoan')), { target: { value: '200000' } })
+  fireEvent.change(screen.getByLabelText(t('accounts.balanceDate')), { target: { value: '2020-01-01' } })
+  fireEvent.change(within(termsSection()).getByLabelText(t('accounts.loanOriginalAmount')), { target: { value: '250000' } })
+  fireEvent.change(within(termsSection()).getByLabelText(t('accounts.loanInterestRate')), { target: { value: '6' } })
+  fireEvent.change(within(termsSection()).getByLabelText(t('accounts.loanTermMonths')), { target: { value: '360' } })
+  fireEvent.change(within(termsSection()).getByLabelText(t('accounts.loanFirstPayment')), { target: { value: '2020-02-01' } })
+
+  fireEvent.click(screen.getByRole('switch', { name: t('accounts.loanGeneratePastPayments') }))
+  // Principal-only mode does not show fees/insurance input.
+  expect(screen.queryByLabelText(t('accounts.loanPastPaymentsFees'))).not.toBeInTheDocument()
+
+  // Selecting a paying account reveals the optional fees/insurance field.
+  const payerTrigger = await screen.findByRole('combobox', { name: t('accounts.loanPastPaymentsAccount') })
+  fireEvent.click(payerTrigger)
+  fireEvent.click(await screen.findByRole('option', { name: t('accounts.loanPastPaymentsAccountCreate') }))
+
+  const feesInput = screen.getByLabelText(t('accounts.loanPastPaymentsFees'))
+  expect(feesInput).toBeInTheDocument()
+  expect(screen.getByText(t('accounts.loanPastPaymentsFeesHint'))).toBeInTheDocument()
+
+  // Rejects invalid negative fees.
+  fireEvent.change(feesInput, { target: { value: '-15' } })
+  fireEvent.click(screen.getByRole('button', { name: t('common.save') }))
+  expect(onSave).not.toHaveBeenCalled()
+  expect(feesInput).toHaveAttribute('aria-invalid', 'true')
+
+  // Valid fees are passed to preview and save payload.
+  fireEvent.change(feesInput, { target: { value: '45.50' } })
+  await screen.findByTestId('past-payments-preview')
+  expect(accountsApi.previewLoanPastPayments).toHaveBeenCalledWith(
+    expect.objectContaining({
+      create_past_payments_account: true,
+      past_payments_fees: 45.5,
+    }),
+  )
+
+  fireEvent.click(screen.getByRole('button', { name: t('common.save') }))
+  expect(onSave).toHaveBeenCalledWith(
+    expect.objectContaining({
+      generate_past_payments: true,
+      create_past_payments_account: true,
+      past_payments_fees: 45.5,
+    }),
+  )
+})
+
+it('shows optional fees/insurance input when regenerating past payments on edit', async () => {
+  const { accounts: accountsApi } = await import('@/lib/api')
+  vi.mocked(accountsApi.previewLoanPastPayments).mockResolvedValue({
+    total_count: 4,
+    expense_count: 4,
+    expense_total: 3545.76,
+    principal_only_count: 0,
+    principal_only_total: 0,
+    matched_count: 0,
+    matched_total: 0,
+    unmatched_expense_total: 3545.76,
+    matched_payments: [],
+    stop_reason: null,
+  })
+
+  const editableLoan = {
+    ...loan,
+    id: 'loan-edit-fees',
+    name: 'Editable Mortgage',
+    balance: 100000,
+    balance_date: '2025-02-15',
+    currency: 'USD',
+    is_closed: false,
+    generated_past_payments_count: 4,
+    can_undo_generated_past_payments: true,
+  } as Account
+
+  const onSave = vi.fn()
+  renderWithProviders(
+    <AccountDialog open onClose={vi.fn()} account={editableLoan} onSave={onSave} loading={false} />,
+  )
+
+  fireEvent.change(within(termsSection()).getByLabelText(t('accounts.loanInterestRate')), { target: { value: '8.5' } })
+  const prompt = screen.getByTestId('regenerate-past-payments-prompt')
+  fireEvent.click(within(prompt).getByRole('switch'))
+
+  const feesInput = within(prompt).getByLabelText(t('accounts.loanPastPaymentsFees'))
+  fireEvent.change(feesInput, { target: { value: '50' } })
+  await screen.findByTestId('regenerate-past-payments-preview')
+  expect(accountsApi.previewLoanPastPayments).toHaveBeenCalledWith(
+    expect.objectContaining({
+      account_id: 'loan-edit-fees',
+      past_payments_fees: 50,
+    }),
+  )
+
+  fireEvent.click(screen.getByRole('button', { name: t('common.save') }))
+  expect(onSave).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      regenerate_past_payments: true,
+      past_payments_fees: 50,
+    }),
+  )
+})

@@ -1730,7 +1730,11 @@ it('shows live fees percentage and saves fees_amount when fees are entered in a 
 
   await user.type(within(breakdownSection).getByLabelText(t('transactions.mortgagePrincipal')), '175')
   await user.type(within(breakdownSection).getByLabelText(t('transactions.mortgageInterest')), '50')
-  await user.type(within(breakdownSection).getByLabelText(t('transactions.mortgageFees')), '25')
+
+  // Fees is read-only and computed as the additive excess on top of the mortgage installment (250 - 225 = 25)
+  const feesInput = within(breakdownSection).getByLabelText(t('transactions.mortgageFees'))
+  expect(feesInput).toHaveValue(25)
+  expect(feesInput).toHaveAttribute('readonly')
 
   expect(breakdownSection).toHaveTextContent(
     t('transactions.mortgageSplitPercentagesWithFees', {
@@ -1743,6 +1747,117 @@ it('shows live fees percentage and saves fees_amount when fees are entered in a 
   await user.click(within(breakdownSection).getByRole('button', { name: t('transactions.saveMortgageAllocation') }))
   expect(replaceAllocations).toHaveBeenCalledWith('tx-1160-leg', [
     { loan_account_id: 'loan-student', principal_amount: 175, interest_amount: 50, fees_amount: 25 },
+  ])
+})
+
+it('pre-populates scheduled principal and interest from loan schedule and computes fees as additive excess', async () => {
+  vi.spyOn(currencies, 'list').mockResolvedValue([])
+  vi.spyOn(payees, 'list').mockResolvedValue([])
+  vi.spyOn(groups, 'list').mockResolvedValue([])
+  vi.spyOn(mortgagePayments, 'get').mockResolvedValue({
+    payment_transaction_id: 'tx-1160-leg',
+    payment_amount: 250,
+    currency: 'USD',
+    payment_account_name: 'Zeta Bank',
+    allocations: [],
+    principal_total: 0,
+    interest_total: 0,
+    fees_total: 0,
+    principal_percentage: 0,
+    interest_percentage: 0,
+    fees_percentage: 0,
+  })
+  vi.spyOn(accounts, 'loanSchedule').mockResolvedValue({
+    account_id: 'loan-mortgage',
+    currency: 'USD',
+    current_debt: 100000,
+    configured: true,
+    missing: [],
+    monthly_payment: 230,
+    payments_due: 1,
+    remaining_payments: 240,
+    next_payment: null,
+    scheduled_balance: 99820,
+    ahead_by: 0,
+    total_interest: 50000,
+    total_paid: 0,
+    payoff_date: '2046-10-05',
+    projected_payoff_date: '2046-10-05',
+    paid_off: false,
+    installments: [
+      {
+        number: 1,
+        due_date: '2026-10-05',
+        payment: 230,
+        principal: 180,
+        interest: 50,
+        balance: 99820,
+      },
+    ],
+  })
+  const replaceAllocations = vi.spyOn(mortgagePayments, 'replace').mockResolvedValue({
+    payment_transaction_id: 'tx-1160-leg',
+    payment_amount: 250,
+    currency: 'USD',
+    payment_account_name: 'Zeta Bank',
+    allocations: [],
+    principal_total: 180,
+    interest_total: 50,
+    fees_total: 20,
+    principal_percentage: 72,
+    interest_percentage: 20,
+    fees_percentage: 8,
+  })
+  const mortgageLoan = {
+    id: 'loan-mortgage',
+    name: 'Home Mortgage',
+    type: 'loan',
+    currency: 'USD',
+    secured_asset_id: null,
+    loan_kind: 'mortgage',
+  } as Account
+
+  const tx = transferLegFixture('pair-1160', { source: 'sync', transfer_pair_id: null, date: '2026-10-05' })
+  const { user } = renderWithProviders(
+    <TransactionDialog
+      open
+      onClose={vi.fn()}
+      transaction={tx}
+      categories={[]}
+      categoryGroups={[]}
+      accounts={[...accountFixtures, mortgageLoan]}
+      onSave={vi.fn()}
+      loading={false}
+      error={null}
+    />,
+  )
+
+  await user.click(await screen.findByRole('button', { name: t('transactions.mortgageAllocation') }))
+  const breakdownSection = screen
+    .getByRole('button', { name: t('transactions.mortgageAllocation') })
+    .closest('section')!
+
+  // Matched installment #1 (2026-10-05) is displayed
+  expect(await within(breakdownSection).findByText(/#1 \(2026-10-05\)/)).toBeInTheDocument()
+
+  // Pre-populated with scheduled principal (180.00), interest (50.00), and additive excess fees (20.00)
+  expect(within(breakdownSection).getByLabelText(t('transactions.mortgagePrincipal'))).toHaveValue(180)
+  expect(within(breakdownSection).getByLabelText(t('transactions.mortgageInterest'))).toHaveValue(50)
+  const feesInput = within(breakdownSection).getByLabelText(t('transactions.mortgageFees'))
+  expect(feesInput).toHaveValue(20)
+  expect(feesInput).toHaveAttribute('readonly')
+
+  expect(breakdownSection).toHaveTextContent(
+    t('transactions.mortgageSplitPercentagesWithFees', {
+      principal: '72.0',
+      interest: '20.0',
+      fees: '8.0',
+    }),
+  )
+
+  await user.click(within(breakdownSection).getByRole('button', { name: t('transactions.saveMortgageAllocation') }))
+  expect(replaceAllocations).toHaveBeenCalledWith('tx-1160-leg', [
+    { loan_account_id: 'loan-mortgage', principal_amount: 180, interest_amount: 50, fees_amount: 20 },
   ])
 })
 
@@ -1881,4 +1996,131 @@ it('sends Hide from dashboard only when the checkbox changed (#2056)', async () 
   await user.click(screen.getByRole('button', { name: t('common.save') }))
   await vi.waitFor(() => expect(onSave).toHaveBeenCalledTimes(2))
   expect(onSave.mock.calls[1][0].hide_from_dashboard).toBe(false)
+})
+
+it('allows editing fees on a generated/manual loan payment and updates the transaction amount on save', async () => {
+  vi.spyOn(currencies, 'list').mockResolvedValue([])
+  vi.spyOn(payees, 'list').mockResolvedValue([])
+  vi.spyOn(groups, 'list').mockResolvedValue([])
+  vi.spyOn(mortgagePayments, 'get').mockResolvedValue({
+    payment_transaction_id: 'tx-gen-1',
+    payment_amount: 230,
+    currency: 'USD',
+    payment_account_name: 'Zeta Bank',
+    allocations: [
+      {
+        loan_account_id: 'loan-mortgage',
+        loan_name: 'Home Mortgage',
+        principal_amount: 180,
+        interest_amount: 50,
+        fees_amount: 0,
+        payment_amount: 230,
+        principal_percentage: 78.3,
+        interest_percentage: 21.7,
+        fees_percentage: 0,
+        bank_managed: false,
+        historical: false,
+      },
+    ],
+    principal_total: 180,
+    interest_total: 50,
+    fees_total: 0,
+    principal_percentage: 78.3,
+    interest_percentage: 21.7,
+    fees_percentage: 0,
+  })
+  const replaceAllocations = vi.spyOn(mortgagePayments, 'replace').mockResolvedValue({
+    payment_transaction_id: 'tx-gen-1',
+    payment_amount: 250,
+    currency: 'USD',
+    payment_account_name: 'Zeta Bank',
+    allocations: [
+      {
+        loan_account_id: 'loan-mortgage',
+        loan_name: 'Home Mortgage',
+        principal_amount: 180,
+        interest_amount: 50,
+        fees_amount: 20,
+        payment_amount: 250,
+        principal_percentage: 72,
+        interest_percentage: 20,
+        fees_percentage: 8,
+        bank_managed: false,
+        historical: false,
+      },
+    ],
+    principal_total: 180,
+    interest_total: 50,
+    fees_total: 20,
+    principal_percentage: 72,
+    interest_percentage: 20,
+    fees_percentage: 8,
+  })
+  const mortgageLoan = {
+    id: 'loan-mortgage',
+    name: 'Home Mortgage',
+    type: 'loan',
+    currency: 'USD',
+    secured_asset_id: null,
+    loan_kind: 'mortgage',
+  } as Account
+
+  const tx = transferLegFixture('unused', {
+    id: 'tx-gen-1',
+    amount: 230,
+    source: 'loan_generated',
+    transfer_pair_id: null,
+  })
+
+  const { user } = renderWithProviders(
+    <TransactionDialog
+      open
+      onClose={vi.fn()}
+      transaction={tx}
+      categories={[]}
+      categoryGroups={[]}
+      accounts={[...accountFixtures, mortgageLoan]}
+      onSave={vi.fn()}
+      loading={false}
+      error={null}
+    />,
+  )
+
+  const breakdownSection = (await screen.findByRole('button', { name: new RegExp(t('transactions.mortgageAllocation')) }))
+    .closest('section')!
+
+  const feesInput = await within(breakdownSection).findByLabelText(t('transactions.mortgageFees'))
+  expect(feesInput).not.toHaveAttribute('readonly')
+
+  await user.type(feesInput, '20')
+  expect(within(breakdownSection).getByLabelText(t('transactions.mortgagePrincipal'))).toHaveValue(180)
+  expect(within(breakdownSection).getByLabelText(t('transactions.mortgageInterest'))).toHaveValue(50)
+  expect(breakdownSection).toHaveTextContent(
+    t('transactions.mortgagePaymentTotalWillUpdate', {
+      total: '250.00',
+      payment: '230.00',
+      currency: 'USD',
+    }),
+  )
+  expect(breakdownSection).toHaveTextContent(
+    t('transactions.mortgageSplitPercentagesWithFees', {
+      principal: '72.0',
+      interest: '20.0',
+      fees: '8.0',
+    }),
+  )
+
+  const saveBreakdownBtn = within(breakdownSection).getByRole('button', { name: t('transactions.saveMortgageAllocation') })
+  expect(saveBreakdownBtn).not.toBeDisabled()
+  await user.click(saveBreakdownBtn)
+
+  expect(replaceAllocations).toHaveBeenCalledWith(
+    'tx-gen-1',
+    [{ loan_account_id: 'loan-mortgage', principal_amount: 180, interest_amount: 50, fees_amount: 20 }],
+    { updatePaymentAmount: true },
+  )
+  // The main TransactionDialog Amount input updates immediately to reflect the new total (250).
+  await waitFor(() => {
+    expect(screen.getByLabelText(new RegExp(t('transactions.amount')))).toHaveValue('250')
+  })
 })

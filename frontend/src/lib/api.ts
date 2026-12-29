@@ -738,6 +738,7 @@ export const accounts = {
     create_past_payments_account?: boolean
     past_payments_account_name?: string | null
     past_payments_category_id?: string | null
+    past_payments_fees?: number | null
     skip_existing_past_payments?: boolean
     past_payments_resolutions?: LoanPastPaymentResolution[]
     confirm_duplicate_loan?: boolean
@@ -750,6 +751,7 @@ export const accounts = {
     account: Partial<Account> & {
       confirm_duplicate_loan?: boolean
       regenerate_past_payments?: boolean
+      past_payments_fees?: number | null
       past_payments_resolutions?: LoanPastPaymentResolution[]
     },
   ): Promise<Account> => {
@@ -866,8 +868,12 @@ export const mortgagePayments = {
       interest_amount: number
       fees_amount?: number
     }[],
+    options?: { updatePaymentAmount?: boolean },
   ) => {
-    const { data } = await api.put(`/mortgage-payments/${paymentId}`, { allocations })
+    const { data } = await api.put(`/mortgage-payments/${paymentId}`, {
+      allocations,
+      ...(options?.updatePaymentAmount ? { update_payment_amount: true } : {}),
+    })
     return data
   },
   remove: async (paymentId: string): Promise<void> => {

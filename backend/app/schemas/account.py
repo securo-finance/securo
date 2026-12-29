@@ -134,6 +134,12 @@ class AccountCreate(BaseModel):
     create_past_payments_account: bool = False
     past_payments_account_name: Optional[str] = Field(default=None, max_length=255)
     past_payments_category_id: Optional[uuid.UUID] = None
+    past_payments_fees: Optional[Decimal] = Field(
+        default=None,
+        ge=0,
+        le=MAX_MONEY_AMOUNT,
+        allow_inf_nan=False,
+    )
     skip_existing_past_payments: bool = True
     past_payments_resolutions: Optional[list[LoanPastPaymentResolution]] = Field(
         default=None, max_length=1200
@@ -195,6 +201,12 @@ class AccountUpdate(BaseModel):
     loan_readjustments: Optional[list[LoanReadjustment]] = Field(default=None, max_length=600)
     confirm_duplicate_loan: bool = False
     regenerate_past_payments: bool = False
+    past_payments_fees: Optional[Decimal] = Field(
+        default=None,
+        ge=0,
+        le=MAX_MONEY_AMOUNT,
+        allow_inf_nan=False,
+    )
     past_payments_resolutions: Optional[list[LoanPastPaymentResolution]] = Field(
         default=None, max_length=1200
     )
@@ -410,6 +422,7 @@ class LoanPastPaymentsMatchedPayment(BaseModel):
     number: int
     due_date: date
     scheduled_amount: float
+    fees_amount: float = 0.0
     recommended_action: Literal["link", "skip"] = "link"
     candidates: list[LoanPastPaymentCandidate] = []
 
@@ -428,6 +441,12 @@ class LoanPastPaymentsPreviewRequest(BaseModel):
     loan_readjustments: Optional[list[LoanReadjustment]] = Field(default=None, max_length=600)
     past_payments_account_id: Optional[uuid.UUID] = None
     create_past_payments_account: bool = False
+    past_payments_fees: Optional[Decimal] = Field(
+        default=None,
+        ge=0,
+        le=MAX_MONEY_AMOUNT,
+        allow_inf_nan=False,
+    )
 
     _readjustments = field_validator("loan_readjustments")(_check_readjustments)
 

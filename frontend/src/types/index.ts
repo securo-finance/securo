@@ -534,6 +534,7 @@ export interface LoanPastPaymentsMatchedPayment {
   number: number
   due_date: string
   scheduled_amount: number
+  fees_amount?: number
   recommended_action?: 'link' | 'skip'
   candidates: LoanPastPaymentCandidate[]
 }
@@ -552,6 +553,7 @@ export interface LoanPastPaymentsPreviewRequest {
   loan_readjustments?: LoanReadjustment[] | null
   past_payments_account_id?: string | null
   create_past_payments_account?: boolean
+  past_payments_fees?: number | null
 }
 
 export interface LoanPastPaymentsPreview {

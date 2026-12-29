@@ -1279,6 +1279,7 @@ async def _find_matching_payer_transactions(
     paying_account: Account,
     installments: list[loan_schedule.Installment],
     *,
+    fees: Optional[Decimal] = None,
     loan_opening_date: Optional[_Date] = None,
     today: Optional[_Date] = None,
     exclude_tx_ids: Optional[set[uuid.UUID]] = None,
@@ -1306,13 +1307,14 @@ async def _find_matching_payer_transactions(
     candidates = [row for row in installments if row.payment > 0]
     if not candidates:
         return {}
+    fees_amount = (fees or Decimal("0.00")).quantize(Decimal("0.01")) if fees else Decimal("0.00")
     min_date = min(row.due_date for row in candidates) - timedelta(days=_MATCH_DATE_TOLERANCE_DAYS)
     max_date = max(row.due_date for row in candidates) + timedelta(days=_MATCH_DATE_TOLERANCE_DAYS)
     min_amount = max(
         Decimal("0.00"),
         min(row.payment for row in candidates) - _MATCH_AMOUNT_TOLERANCE,
     )
-    max_amount = _match_upper_amount(max(row.payment for row in candidates))
+    max_amount = _match_upper_amount(max(row.payment for row in candidates) + fees_amount)
     alloc_exists_cond = [
         MortgagePaymentAllocation.payment_transaction_id == Transaction.id,
         MortgagePaymentAllocation.workspace_id == workspace_id,
@@ -1367,8 +1369,9 @@ async def _find_matching_payer_transactions(
     pairs: list[tuple[int, int, Decimal, int, int, int, loan_schedule.Installment, Transaction, bool]] = []
     for row in candidates:
         row_amount = Decimal(str(row.payment)).quantize(Decimal("0.01"))
+        target_amount = row_amount + fees_amount
         lower_amount = row_amount - _MATCH_AMOUNT_TOLERANCE
-        upper_amount = _match_upper_amount(row_amount)
+        upper_amount = max(_match_upper_amount(row_amount), _match_upper_amount(target_amount))
         for tx_idx, tx in enumerate(existing):
             days_diff = abs((tx.date - row.due_date).days)
             if days_diff > _MATCH_DATE_TOLERANCE_DAYS:
@@ -1376,8 +1379,12 @@ async def _find_matching_payer_transactions(
             tx_amount = tx_amounts[tx_idx]
             if tx_amount < lower_amount or tx_amount > upper_amount:
                 continue
-            amount_diff = abs(tx_amount - row_amount)
-            within_exact_tolerance = amount_diff <= _MATCH_AMOUNT_TOLERANCE
+            target_diff = abs(tx_amount - target_amount)
+            base_diff = abs(tx_amount - row_amount)
+            amount_diff = target_diff
+            within_exact_tolerance = (
+                target_diff <= _MATCH_AMOUNT_TOLERANCE or base_diff <= _MATCH_AMOUNT_TOLERANCE
+            )
             can_link = (
                 tx.status == "posted"
                 and tx.transfer_pair_id is None
@@ -1704,6 +1711,7 @@ async def preview_past_loan_payments(
     paying_account: Optional[Account] = None
     payer_opening_date: Optional[_Date] = None
     existing_loan: Optional[Account] = None
+    existing_gen_ids: list[uuid.UUID] = []
     preserved_linked_txs: list[Transaction] = []
     preserved_skipped_txs: list[Transaction] = []
     is_dedicated_payer = False
@@ -1832,6 +1840,27 @@ async def preview_past_loan_payments(
         rate=loan_schedule.monthly_rate(data.loan_interest_rate, data.loan_rate_period),
     )
 
+    effective_fees: Optional[Decimal] = (
+        data.past_payments_fees.quantize(Decimal("0.01"))
+        if data.past_payments_fees is not None
+        else None
+    )
+    if effective_fees is None and existing_loan is not None and existing_gen_ids:
+        prev_fees = await session.scalar(
+            select(MortgagePaymentAllocation.fees_amount)
+            .where(
+                MortgagePaymentAllocation.workspace_id == workspace_id,
+                MortgagePaymentAllocation.loan_account_id == existing_loan.id,
+                MortgagePaymentAllocation.payment_transaction_id.in_(existing_gen_ids),
+                MortgagePaymentAllocation.fees_amount.is_not(None),
+                MortgagePaymentAllocation.fees_amount > 0,
+            )
+            .limit(1)
+        )
+        if prev_fees is not None:
+            effective_fees = Decimal(str(prev_fees)).quantize(Decimal("0.01"))
+    fees_amount = effective_fees or Decimal("0.00")
+
     payer_candidates: list[loan_schedule.Installment] = []
     expense_count = 0
     expense_total = Decimal("0.00")
@@ -1846,7 +1875,7 @@ async def preview_past_loan_payments(
             if installment.payment <= 0:
                 continue
             expense_count += 1
-            expense_total += installment.payment
+            expense_total += installment.payment + fees_amount
             if paying_account is not None:
                 payer_candidates.append(installment)
         else:
@@ -1882,6 +1911,7 @@ async def preview_past_loan_payments(
             workspace_id,
             paying_account,
             payer_candidates,
+            fees=fees_amount,
             loan_opening_date=data.balance_date,
             today=today,
             exclude_tx_ids=preserved_ids or None,
@@ -1899,7 +1929,7 @@ async def preview_past_loan_payments(
             existing_tx, can_link = match
             real_amount = Decimal(str(existing_tx.amount)).quantize(Decimal("0.01"))
             matched_total += real_amount
-            matched_scheduled_total += installment.payment
+            matched_scheduled_total += installment.payment + fees_amount
             currently_linked = existing_tx.id in preserved_ids
 
             ordered_cands: list[LoanPastPaymentCandidate] = [
@@ -1933,6 +1963,7 @@ async def preview_past_loan_payments(
                     number=installment.number,
                     due_date=installment.due_date,
                     scheduled_amount=float(installment.payment),
+                    fees_amount=float(fees_amount),
                     recommended_action="link" if can_link else "skip",
                     candidates=ordered_cands,
                 )
@@ -2055,6 +2086,7 @@ async def create_account(
                 create_paying_account=data.create_past_payments_account,
                 paying_account_name=data.past_payments_account_name,
                 category_id=payment_category_id,
+                fees=data.past_payments_fees,
                 skip_existing_payments=data.skip_existing_past_payments,
                 resolutions=data.past_payments_resolutions,
                 language=language,
@@ -2076,6 +2108,7 @@ async def _generate_past_loan_payments(
     create_paying_account: bool = False,
     paying_account_name: Optional[str] = None,
     category_id: Optional[uuid.UUID] = None,
+    fees: Optional[Decimal] = None,
     skip_existing_payments: bool = True,
     preserved_linked_payments: Optional[list[Transaction]] = None,
     preserved_skipped_payments: Optional[list[Transaction]] = None,
@@ -2155,10 +2188,15 @@ async def _generate_past_loan_payments(
         await stamp_primary_amount(session, user_id, adj_tx, allow_fetch=False)
         session.add(adj_tx)
 
+    configured_fees = (
+        (fees or Decimal("0.00")).quantize(Decimal("0.01")) if fees else Decimal("0.00")
+    )
+
     payer_opening_date: Optional[_Date] = None
     if projected and paying_account is None and create_paying_account:
         generated_total = sum(
-            (row.payment for row in projected if row.payment > 0), Decimal("0.00")
+            ((row.payment + configured_fees) for row in projected if row.payment > 0),
+            Decimal("0.00"),
         )
         if generated_total > Decimal("0.00"):
             bounded_conversion(generated_total, "balance")
@@ -2250,6 +2288,7 @@ async def _generate_past_loan_payments(
                         account.workspace_id,
                         paying_account,
                         remaining_candidates,
+                        fees=configured_fees,
                         loan_opening_date=opening_date,
                         today=today,
                         exclude_tx_ids=claimed_tx_ids or None,
@@ -2275,7 +2314,7 @@ async def _generate_past_loan_payments(
         if matched_tx is not None and can_link_matched:
             if installment.payment <= 0:
                 continue
-            principal_amount, interest_amount, fees_amount = _split_payment_for_installment(
+            principal_amount, interest_amount, matched_fees_amount = _split_payment_for_installment(
                 Decimal(str(matched_tx.amount)), installment
             )
             loan_tx_id = None
@@ -2296,7 +2335,7 @@ async def _generate_past_loan_payments(
                     loan_account_id=account.id,
                     principal_amount=principal_amount,
                     interest_amount=interest_amount,
-                    fees_amount=fees_amount,
+                    fees_amount=matched_fees_amount,
                     loan_transaction_id=loan_tx_id,
                     is_generated=True,
                 )
@@ -2309,6 +2348,7 @@ async def _generate_past_loan_payments(
             assert paying_account is not None
             if installment.payment <= 0:
                 continue
+            total_payment = installment.payment + configured_fees
             payment_tx = Transaction(
                 user_id=user_id,
                 workspace_id=account.workspace_id,
@@ -2317,7 +2357,7 @@ async def _generate_past_loan_payments(
                 description=loan_payment_text.installment_description(
                     account.shown_name, installment.number, language
                 ),
-                amount=installment.payment,
+                amount=total_payment,
                 currency=account.currency,
                 date=installment.due_date,
                 type="debit",
@@ -2350,6 +2390,7 @@ async def _generate_past_loan_payments(
                     loan_account_id=account.id,
                     principal_amount=installment.principal,
                     interest_amount=installment.interest,
+                    fees_amount=configured_fees,
                     loan_transaction_id=loan_tx_id,
                     is_generated=True,
                 )
@@ -2415,6 +2456,7 @@ async def _regenerate_past_loan_payments(
     *,
     old_opening_date: Optional[_Date],
     new_opening_date: Optional[_Date],
+    fees: Optional[Decimal] = None,
     resolutions: Optional[list[LoanPastPaymentResolution]] = None,
     language: Optional[str] = None,
 ) -> None:
@@ -2593,6 +2635,24 @@ async def _regenerate_past_loan_payments(
         and payer_opening_tx.date == old_opening_date
     )
 
+    effective_fees: Optional[Decimal] = (
+        fees.quantize(Decimal("0.01")) if fees is not None else None
+    )
+    if effective_fees is None and generated_payment_ids:
+        prev_fees = await session.scalar(
+            select(MortgagePaymentAllocation.fees_amount)
+            .where(
+                MortgagePaymentAllocation.workspace_id == workspace_id,
+                MortgagePaymentAllocation.loan_account_id == account.id,
+                MortgagePaymentAllocation.payment_transaction_id.in_(generated_payment_ids),
+                MortgagePaymentAllocation.fees_amount.is_not(None),
+                MortgagePaymentAllocation.fees_amount > 0,
+            )
+            .limit(1)
+        )
+        if prev_fees is not None:
+            effective_fees = Decimal(str(prev_fees)).quantize(Decimal("0.01"))
+
     # Remove all generated allocations, their principal entries on the loan,
     # the loan's standalone generated rows, and the old generated payer debits.
     alloc_ids = [aid for _lid, aid, _pid, _gen, _source in alloc_rows]
@@ -2666,6 +2726,7 @@ async def _regenerate_past_loan_payments(
             Decimal(str(account.balance)),
             paying_account=paying_account,
             category_id=preserved_category_id,
+            fees=effective_fees,
             skip_existing_payments=not is_dedicated_payer,
             preserved_linked_payments=preserved_linked_txs,
             preserved_skipped_payments=preserved_skipped_txs,
@@ -2717,6 +2778,7 @@ async def update_account(
     balance_date = update_data.pop("balance_date", None)
     confirm_duplicate_loan = bool(update_data.pop("confirm_duplicate_loan", False))
     regenerate_past_payments = bool(update_data.pop("regenerate_past_payments", False))
+    update_data.pop("past_payments_fees", None)
     update_data.pop("past_payments_resolutions", None)
     new_type = update_data.get("type", account.type)
     if account.type == "loan" and new_type != "loan" and await _has_mortgage_allocations(session, account):
@@ -2972,6 +3034,7 @@ async def update_account(
             workspace_id,
             old_opening_date=old_opening_date,
             new_opening_date=new_opening_date,
+            fees=data.past_payments_fees,
             resolutions=data.past_payments_resolutions,
             language=language,
         )
