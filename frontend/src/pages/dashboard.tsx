@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useRef, useContext, type ReactNode } from 'react'
+import { useState, useEffect, useEffectEvent, useMemo, useRef, useContext, type ReactNode } from 'react'
 import { getAccountLabel, getAccountName, hasFxEstimate, sortAccountsByAbsoluteBalance, sumAccountBalances } from '@/lib/account-utils'
 import { goalRemainingAmount, isDebtCleared, isDebtPayoffGoal } from '@/lib/goal-debt'
 import { shiftMonth, monthRange } from '@/lib/month-utils'
@@ -209,9 +209,13 @@ export default function DashboardPage() {
   // An open panel holds the dates and title of the rule it was opened under.
   const ruleKey = JSON.stringify(financialMonth.rule)
   const [drillDownRule, setDrillDownRule] = useState(ruleKey)
+  const [rulePanelCloses, setRulePanelCloses] = useState(0)
   if (ruleKey !== drillDownRule) {
     setDrillDownRule(ruleKey)
-    if (drillDown?.from) setDrillDown(null)
+    if (drillDown?.from) {
+      setDrillDown(null)
+      setRulePanelCloses((n) => n + 1)
+    }
   }
   // Transactions section view, mirroring the transactions page: the choice
   // lives in the URL so the section can be refreshed, bookmarked or shared.
@@ -591,6 +595,14 @@ export default function DashboardPage() {
   // a newly opened dialog busy.
   const [loadingNext, setLoadingNext] = useState(false)
 
+  // A row still being read for a panel the rule closed must not open the editor.
+  // An editor already open keeps its request, so its save can still close it.
+  const dropPendingOpen = useEffectEvent(() => {
+    if (!dialogOpen) openRequest.current++
+  })
+  useEffect(() => {
+    if (rulePanelCloses) dropPendingOpen()
+  }, [rulePanelCloses])
   const closeEditDialog = () => {
     openRequest.current++
     setLoadingNext(false)

@@ -9,6 +9,7 @@ import { useAuth } from '@/contexts/auth-context'
 import { useWorkspace } from '@/contexts/workspace-context'
 import { shiftMonth } from '@/lib/month-utils'
 import { useFinancialMonth } from '@/hooks/use-financial-month'
+import { FinancialMonthError } from '@/components/financial-month-error'
 import { formatCurrency, parseAmountInput } from '@/lib/format'
 import { resolveDateFnsLocale } from '@/lib/date-fns-locale'
 import { extractApiError } from '@/lib/api-errors'
@@ -107,7 +108,7 @@ export function BudgetCopyDialog({ open, onOpenChange, targetMonth, targetBudget
   const { t, i18n } = useTranslation()
   const { mask } = usePrivacyMode()
   const { user } = useAuth()
-  const { current: workspace } = useWorkspace()
+  const { current: workspace, financialMonthFailed, retryFinancialMonth } = useWorkspace()
   const locale = useDisplayLocale()
   const queryClient = useQueryClient()
   // The source read and the copy are pinned to this workspace, so a switch in
@@ -323,6 +324,8 @@ export function BudgetCopyDialog({ open, onOpenChange, targetMonth, targetBudget
             )}
           </div>
         </fieldset>
+        {/* The page's own retry sits under this dialog. */}
+        {financialMonthFailed && <FinancialMonthError onRetry={() => retryFinancialMonth?.()} />}
         <DialogFooter>
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={copyMutation.isPending}>
             {t('common.cancel')}

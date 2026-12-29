@@ -9,6 +9,7 @@ import { useDisplayLocale, useDisplayLocaleSettled } from '@/hooks/use-display-l
 import { readAmountField, type AmountFieldError, type AmountFieldReading } from '@/lib/amount-field'
 import { shiftMonth } from '@/lib/month-utils'
 import { useFinancialMonth } from '@/hooks/use-financial-month'
+import { FinancialMonthError } from '@/components/financial-month-error'
 import { coversKey } from '@/lib/financial-month'
 import { categories as categoriesApi, categoryGroups as groupsApi, budgets as budgetsApi, dashboard } from '@/lib/api'
 import { extractApiError } from '@/lib/api-errors'
@@ -82,7 +83,7 @@ export default function BudgetsPage() {
   const id = useId()
   const { mask, privacyMode } = usePrivacyMode()
   const { user } = useAuth()
-  const { canWrite } = useWorkspace()
+  const { canWrite, financialMonthFailed, retryFinancialMonth } = useWorkspace()
   const { activeAccountIds } = useCollectionFilter()
   const noAccounts = activeAccountIds !== null && activeAccountIds.length === 0
   const { collapsed: sidebarCollapsed } = useSidebarState()
@@ -540,6 +541,8 @@ export default function BudgetsPage() {
               </div>
             )}
           </fieldset>
+          {/* The page's own retry sits under this dialog. */}
+          {financialMonthFailed && <FinancialMonthError onRetry={() => retryFinancialMonth?.()} />}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => setSuggestOpen(false)}>{t('common.cancel')}</Button>
             <Button type="button" disabled={!localeSettled || !financialMonth.ready || suggestionsInvalid || batchMutation.isPending || batchItems.length === 0} onClick={() => batchMutation.mutate()}>{t('budgets.suggestCreate')}</Button>

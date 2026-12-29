@@ -2594,6 +2594,21 @@ async def test_a_later_statement_in_the_month_carries_the_earlier_one(financial_
     assert result.expected_balance == Decimal("350.00")
 
 
+async def test_a_later_statement_carries_an_earlier_cycle_that_was_not_published(
+    financial_month, add, checking, tx, sheet
+):
+    # The month keyed May 2027 runs from 30 April to 31 May.
+    await financial_month(1, shift=True)
+    card = await _due_on_the_31st(add)
+    await tx(card, date(2027, 4, 10), "100.00", effective_date=date(2027, 4, 30))
+    await _published(add, card, date(2027, 5, 31), "150.00")
+
+    result = await sheet(date(2027, 5, 1))
+
+    assert (result.start, result.end) == (date(2027, 4, 30), date(2027, 5, 31))
+    assert result.cards.total == Decimal("150.00")
+
+
 async def test_credit_pays_the_charges_between_the_last_bill_and_the_month(
     financial_month, add, checking, tx, sheet
 ):

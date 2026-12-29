@@ -1373,15 +1373,16 @@ async def _card_windows(
 
 def _leave_to_the_later_statement(bills: list[_Bill]) -> None:
     """A later statement includes what an earlier one left unpaid. When a month
-    holds both, the earlier one counts only what was paid of it."""
+    holds both, the earlier one, published or added up from the card's rows,
+    counts only what was paid of it."""
     later: set[tuple[str, date]] = set()
     for bill in reversed(bills):
-        if bill.from_rows:
-            continue
         month = bill.due.replace(day=1)
         if bill.paid is not None and any(code == bill.currency and other > month for code, other in later):
             bill.total = min(bill.total, bill.paid)
-        later.add((bill.currency, month))
+        # A bill added up from rows is no statement: it carries nothing.
+        if not bill.from_rows:
+            later.add((bill.currency, month))
 
 
 def _take_ahead(cards: Iterable[_CardBills], code: str, wanted: Decimal) -> Decimal:

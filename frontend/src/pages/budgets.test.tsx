@@ -15,6 +15,7 @@ const api = vi.hoisted(() => ({
   locale: 'en-US',
   localeSettled: true,
   canWrite: true,
+  workspaceExtra: {} as object,
   privacyMode: false,
   mask: vi.fn((value: string) => value),
   dashboard: { spendingByCategory: vi.fn(), projectedTransactions: vi.fn() },
@@ -37,7 +38,7 @@ vi.mock('@/hooks/use-timezone', () => ({
 vi.mock('@/contexts/auth-context', () => ({ useAuth: () => ({ user: { preferences: { currency_display: 'USD' } } }) }))
 vi.mock('@/contexts/workspace-context', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/contexts/workspace-context')>()),
-  useWorkspace: () => ({ canWrite: api.canWrite, current: { id: 'ws-1' } }),
+  useWorkspace: () => ({ canWrite: api.canWrite, current: { id: 'ws-1' }, ...api.workspaceExtra }),
 }))
 vi.mock('@/contexts/collection-filter-context', () => ({
   useCollectionFilter: () => ({ activeAccountIds: api.activeAccountIds }),
@@ -84,6 +85,7 @@ const hiddenBudget: Budget = { id: 'b-hidden', user_id: 'u', category_id: 'hidde
 const foodTombstone: Budget = { id: 'b-food-zero', user_id: 'u', category_id: 'food', amount: 0, month: '2026-09-01', is_recurring: true }
 
 beforeEach(() => {
+  api.workspaceExtra = {}
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date(Date.UTC(2026, 9, 10, 12)))
   vi.clearAllMocks()
@@ -813,6 +815,37 @@ describe('A rule changed while the copy dialog is open', () => {
     fireEvent.click(screen.getByText('apply the rule'))
     expect(screen.getByLabelText(t('budgets.copyAdjustment'))).toHaveValue('10')
     expect(screen.getByLabelText(t('budgets.copyAdjustment'))).toBeEnabled()
+  })
+})
+
+describe('A failed reload of the spans with a budget dialog open', () => {
+  it('can be retried from inside the copy dialog', async () => {
+    const retry = vi.fn()
+    const value = (extra: object) => ({
+      current: { id: 'ws-1' }, canWrite: true, hasModule: () => true, ...extra,
+    }) as unknown as React.ContextType<typeof WorkspaceContext>
+    function Page() {
+      const [extra, setExtra] = useState<object>({})
+      return (
+        <WorkspaceContext.Provider value={value(extra)}>
+          <button onClick={() => {
+            const failure = { financialMonthFailed: true, retryFinancialMonth: retry }
+            api.workspaceExtra = failure
+            setExtra(failure)
+          }}>fail</button>
+          <BudgetsPage />
+        </WorkspaceContext.Provider>
+      )
+    }
+    const { user } = renderWithProviders(<Page />)
+    await screen.findByRole('textbox', { name: t('budgets.budgetFor', { category: 'Rent' }) })
+    await user.click(screen.getByRole('button', { name: t('budgets.copyAction') }))
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.click(screen.getByText('fail'))
+
+    await user.click(within(dialog).getByRole('button', { name: t('common.retry') }))
+
+    expect(retry).toHaveBeenCalled()
   })
 })
 

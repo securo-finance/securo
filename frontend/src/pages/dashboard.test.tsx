@@ -2214,3 +2214,33 @@ it('closes a dated drill-down when the financial month rule changes', async () =
   rerender(page(25))
   await waitFor(() => expect(screen.queryByRole('complementary')).not.toBeInTheDocument())
 })
+
+it('does not open a row still being read when the rule change closes its drill-down', async () => {
+  const row = {
+    id: 'late', description: 'Late row', amount: 12, currency: 'USD', type: 'debit', date: '2026-09-01',
+    account_id: 'acc-1', category_id: null, source: 'manual', status: 'posted',
+  }
+  api.transactions.list.mockResolvedValue({ items: [row], total: 1 })
+  let answer: (value: unknown) => void = () => {}
+  api.transactions.get.mockImplementation(() => new Promise((resolve) => { answer = resolve }))
+  const page = (day: number) => (
+    <WorkspaceContext.Provider value={{
+      current: { id: 'ws-1', financial_month_mode: 'fixed_day', financial_month_day: day, timezone: 'UTC' },
+      canWrite: true,
+      hasModule: () => true,
+    } as unknown as React.ContextType<typeof WorkspaceContext>}>
+      <TooltipProvider><DashboardPage /></TooltipProvider>
+    </WorkspaceContext.Provider>
+  )
+  const { user, rerender } = renderWithProviders(page(21))
+  await user.click(await screen.findByRole('button', { name: /Income/ }))
+  const panel = screen.getByRole('complementary')
+  await user.click(await within(panel).findByRole('button', { name: t('dashboard.drillDownOpenTransaction') }))
+  expect(api.transactions.get).toHaveBeenCalled()
+
+  rerender(page(25))
+  await waitFor(() => expect(screen.queryByRole('complementary')).not.toBeInTheDocument())
+  await act(async () => { answer(row) })
+
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+})
