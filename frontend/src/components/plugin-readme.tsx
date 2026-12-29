@@ -60,11 +60,12 @@ function NestedSubheading({ children }: NodeProps) {
 const NESTED_HEADINGS = { h1: NestedHeading, h2: NestedHeading, h3: NestedSubheading, h4: NestedSubheading }
 
 /**
- * A plugin's README, or the notes of one of its releases (`nested`), where
- * raw HTML is left out: GitHub puts comments and `<img>` tags in them. Raw HTML is never rendered. An image loads only from the
- * plugin's own GitHub repository at the commit the catalog pinned (ADR 0074);
- * any other is shown as a link, because loading it would tell its host who
- * opened the plugin.
+ * A plugin's README, or the notes of one of its releases (`nested`). Raw HTML
+ * is never rendered: a README shows it as text, and release notes leave it
+ * out, since GitHub puts comments and `<img>` tags in them. An image loads
+ * only from the plugin's own GitHub repository at the commit the catalog
+ * pinned (ADR 0074); any other is shown as a link, because loading it would
+ * tell its host who opened the plugin.
  */
 export function PluginReadme({
   markdown,
