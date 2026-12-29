@@ -5,16 +5,16 @@ characters, so the kind of a notification and of a preference grows from 32
 to 180. Its dedup key, `plugin:<event|condition>:<connection id>:<kind
 key>:<key>`, is up to 219 characters, so it grows from 160 to 240.
 
-Revision ID: 178
-Revises: 177
+Revision ID: 179
+Revises: 178
 """
 
 import sqlalchemy as sa
 
 from alembic import op
 
-revision = "178"
-down_revision = "177"
+revision = "179"
+down_revision = "178"
 branch_labels = None
 depends_on = None
 
