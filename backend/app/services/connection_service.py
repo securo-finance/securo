@@ -104,6 +104,7 @@ from app.providers.base import (
     prefer_fingerprint,
 )
 from app.providers.market_price import MarketPriceRateLimitedError
+from app.providers.pluggy import transaction_day
 from app.services.provider_settings import ensure_account_unchanged, resolve_settings
 from app.services import asset_service
 from app.services import oauth_state
@@ -6994,12 +6995,14 @@ async def _fold_stored_eb_twins(
 
 
 def _on_previous_day(candidate: Transaction, txn_data) -> bool:
-    """Whether ``candidate`` holds the day an older parser read from the very
-    timestamp ``txn_data`` carries (Pluggy's UTC day, #2717)."""
-    return (
-        txn_data.previous_date is not None
-        and candidate.date == txn_data.previous_date
-        and _raw_of(candidate).get("date") == (txn_data.raw_data or {}).get("date")
+    """Whether ``candidate`` holds the day an older parser gave (Pluggy's UTC
+    day, #2717) to a timestamp on the same day in Brazil as ``txn_data``'s. The
+    time itself may differ: a pending entry can post a few minutes off."""
+    if txn_data.previous_date is None or candidate.date != txn_data.previous_date:
+        return False
+    stored = _raw_of(candidate).get("date")
+    return isinstance(stored, str) and transaction_day(stored) == transaction_day(
+        txn_data.raw_data["date"]
     )
 
 
@@ -7105,13 +7108,15 @@ def _exact_booked_rekey_description(candidate: Transaction, txn_data) -> bool:
 
 def _exact_booked_rekey_timestamp(candidate: Transaction, txn_data) -> bool:
     """Whether both rows carry matching non-empty provider timestamps
-    (`posted` / `transacted_at`, matching Path 3's timestamp identity check)."""
+    (`posted` / `transacted_at`, matching Path 3's timestamp identity check, or
+    Pluggy's `date`)."""
     cand_raw = candidate.raw_data if isinstance(candidate.raw_data, dict) else {}
     inc_raw = txn_data.raw_data if isinstance(txn_data.raw_data, dict) else {}
     posted = inc_raw.get("posted")
     transacted_at = inc_raw.get("transacted_at")
     if posted is None and transacted_at is None:
-        return False
+        when = inc_raw.get("date")
+        return when is not None and cand_raw.get("date") == when
     return (
         cand_raw.get("posted") == posted
         and cand_raw.get("transacted_at") == transacted_at
@@ -7225,7 +7230,7 @@ def _booked_rekey_expansion_key(
         resolved_currency,
         txn_data.payee,
         txn_data.description,
-        # A row stored on the older day matches by its timestamp.
+        # A row stored on the older day matches by its timestamp's day.
         (txn_data.raw_data or {}).get("date") if txn_data.previous_date else None,
     )
 

@@ -6,7 +6,7 @@ it, and must still match when the same entry comes back under another id.
 """
 
 import uuid
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
 import pytest
@@ -86,8 +86,8 @@ async def _stored(session: AsyncSession, user_id, status: str, day: date, when: 
     return account, row
 
 
-async def _twin(session: AsyncSession, account: Account):
-    incoming = _parse(_raw(EVENING))
+async def _twin(session: AsyncSession, account: Account, when: str = EVENING):
+    incoming = _parse(_raw(when))
     return await _find_synced_duplicate(
         session, account.id, incoming, {incoming.external_id},
         incoming_batch=[incoming], provider="pluggy", allow_booked_dedup=True,
@@ -102,6 +102,46 @@ async def test_row_stored_on_the_utc_day_matches_under_a_new_id(
     account, row = await _stored(session, test_user.id, status, date(2026, 12, 26), EVENING)
     match = await _twin(session, account)
     assert match is not None and match.id == row.id
+
+
+@pytest.mark.asyncio
+async def test_pending_row_on_the_utc_day_matches_when_it_posts_at_another_time(
+    session: AsyncSession, test_user,
+):
+    account, row = await _stored(session, test_user.id, "pending", date(2026, 12, 26), EVENING)
+    match = await _twin(session, account, "2026-12-26T01:05:00.000Z")
+    assert match is not None and match.id == row.id
+
+
+@pytest.mark.asyncio
+async def test_equal_purchases_of_one_day_keep_their_rows_in_another_order(
+    session: AsyncSession, test_user,
+):
+    """Under new ids and listed in reverse, each purchase finds its own row by its time."""
+    afternoon = "2026-12-25T18:00:00.000Z"
+    account, first = await _stored(session, test_user.id, "posted", date(2026, 12, 25), afternoon)
+    second = Transaction(
+        id=uuid.uuid4(), user_id=test_user.id, account_id=account.id, external_id="old-id-2",
+        description="PADARIA CENTRAL", original_description="PADARIA CENTRAL",
+        amount=Decimal("25.50"), date=date(2026, 12, 25), type="debit", currency="BRL",
+        source="sync", status="posted", raw_data=_raw(EVENING, external_id="old-id-2"),
+        created_at=first.created_at + timedelta(seconds=1),
+    )
+    session.add(second)
+    await session.commit()
+
+    batch = [
+        _parse(_raw(EVENING, external_id="new-evening")),
+        _parse(_raw(afternoon, external_id="new-afternoon")),
+    ]
+    matched = {}
+    for incoming in batch:
+        match = await _find_synced_duplicate(
+            session, account.id, incoming, {t.external_id for t in batch},
+            incoming_batch=batch, provider="pluggy", allow_booked_dedup=True,
+        )
+        matched[incoming.external_id] = match and match.id
+    assert matched == {"new-evening": second.id, "new-afternoon": first.id}
 
 
 @pytest.mark.asyncio

@@ -356,7 +356,7 @@ def _date_or_none(value) -> Optional[date]:
 _BRAZIL = ZoneInfo("America/Sao_Paulo")
 
 
-def _transaction_day(value: str) -> date:
+def transaction_day(value: str) -> date:
     """The day a transaction happened in Brazil, from Pluggy's UTC timestamp.
 
     A purchase at 22:00 in Brasília arrives as 01:00Z of the next day (#2717).
@@ -2093,7 +2093,7 @@ class PluggyProvider(BankProvider):
         legacy_type = _direction(txn, None)
 
         utc_date = date.fromisoformat(txn["date"][:10])
-        txn_date = _transaction_day(txn["date"])
+        txn_date = transaction_day(txn["date"])
 
         # Pending vs booked status
         status = "pending" if txn.get("status") == "PENDING" else "posted"
