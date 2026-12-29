@@ -1296,3 +1296,188 @@ async def test_an_order_typed_on_the_closed_holding_during_the_import_is_not_add
     assert (summary["imported"], summary["skipped"]) == (0, 1), summary
     await session.refresh(opened)
     assert opened.units == 1
+
+
+# What a broker exports after the closure: the order the closed holding has, two
+# it lacks, the sell that closed it among them, and the buy that opened the next.
+FULL_HISTORY = (
+    OLD_BUY,
+    ("buy", "20", "22", date(2026, 2, 1)),
+    ("sell", "120", "30", date(2026, 2, 28)),
+    ("buy", "1", "20", date(2026, 4, 1)),
+)
+
+
+async def _orders_on(session, asset) -> list[tuple]:
+    return sorted(
+        (row.date, row.kind, row.quantity) for row in await _ledger(session) if row.asset_id == asset.id
+    )
+
+
+async def test_a_full_history_leaves_the_closed_positions_orders_on_it(
+    client, auth_headers, session, market, monkeypatch
+):
+    """The sell that closed the old holding is not one of the new holding."""
+    assert (await _import(session, market, OLD_BUY))["imported"] == 1
+    opened = await _opened_after_the_closure(client, auth_headers, session, market, monkeypatch)
+
+    for preview in (True, False):
+        summary = await _import(session, market, *FULL_HISTORY, dry_run=preview)
+        assert summary["errors"] == []
+        assert (summary["imported"], summary["skipped_rows"]) == (2, [2, 5]), summary
+        assert (summary["holdings_created"], summary["holdings_matched"]) == (0, 1)
+        assert [order.row for order in summary["orders"]] == [3, 4]
+
+    await session.refresh(opened)
+    assert (opened.units, opened.purchase_price, opened.realized_gain) == (1, 20, 0)
+    assert await _orders_on(session, opened) == [(date(2026, 4, 1), "buy", 1)]
+    await session.refresh(market)
+    assert (market.units, market.sell_date) == (100, date(2026, 3, 1))
+    assert market.realized_gain == Decimal("1160")
+
+    again = await _import(session, market, *FULL_HISTORY)
+    assert (again["imported"], again["skipped"]) == (0, 4), again
+
+    # Undoing it takes the two orders off the closed holding alone.
+    log = await session.get(ImportLog, uuid.UUID(summary["import_log_id"]))
+    assert await asset_import_service.undo_import(session, market.workspace_id, log) == 2
+    await session.refresh(opened)
+    await session.refresh(market)
+    assert (opened.units, market.units, market.sell_date) == (1, 100, date(2026, 3, 1))
+    assert await _orders_on(session, market) == [(date(2026, 1, 1), "buy", 100)]
+
+
+async def _kept_by_hand(session, asset, quantity="300", **fields) -> Asset:
+    """A hand-kept holding of the same ticker, next to the synced one."""
+    from app.services import asset_transaction_service
+
+    twin = Asset(
+        id=uuid.uuid4(), user_id=asset.user_id, workspace_id=asset.workspace_id,
+        name="Petrobras", type="stock", valuation_method="market_price", ticker="PETR4.SA",
+        last_price=Decimal("30"), **{"currency": "BRL", **fields},
+    )
+    session.add(twin)
+    await session.flush()
+    await _row(session, twin, quantity=quantity, date=date(2025, 1, 1))
+    await asset_transaction_service.recompute_and_cache(session, twin)
+    await session.commit()
+    return twin
+
+
+async def test_the_sell_of_a_closed_position_leaves_the_hand_kept_holding_alone(
+    session, market
+):
+    await _row(session, market, quantity="100")
+    await _closed_by_the_bank(session, market)
+    by_hand = await _kept_by_hand(session, market)
+
+    closing = ("sell", "100", "30", date(2026, 2, 28))
+    for preview in (True, False):
+        summary = await _import(session, market, OLD_BUY, closing, dry_run=preview)
+        assert (summary["imported"], summary["skipped_rows"], summary["errors"]) == (1, [2], [])
+    await session.refresh(by_hand)
+    await session.refresh(market)
+    assert (by_hand.units, by_hand.realized_gain) == (300, 0)
+    assert (market.units, market.realized_gain) == (100, Decimal("1000"))
+
+
+async def test_only_orders_after_the_closing_day_go_to_the_new_holding(session, market):
+    await _row(session, market, quantity="100")
+    closed_on = await _closed_by_the_bank(session, market)
+    by_hand = await _kept_by_hand(session, market)
+    on_the_day = ("buy", "2", "25", closed_on)
+    after = ("buy", "3", "25", date(2026, 3, 2))
+    summary = await _import(session, market, OLD_BUY, on_the_day, after)
+    assert (summary["imported"], summary["holdings_matched"]) == (2, 2), summary
+    assert (closed_on, "buy", 2) in await _orders_on(session, market)
+    await session.refresh(by_hand)
+    assert by_hand.units == 303
+
+
+async def test_a_file_with_none_of_the_closed_holdings_orders_goes_to_the_other_one(session, market):
+    await _row(session, market, quantity="100")
+    await _closed_by_the_bank(session, market)
+    by_hand = await _kept_by_hand(session, market)
+    summary = await _import(session, market, ("sell", "50", "30", date(2026, 2, 1)))
+    assert summary["imported"] == 1, summary
+    await session.refresh(by_hand)
+    assert by_hand.units == 250
+    assert len(await _orders_on(session, market)) == 1
+
+
+async def test_each_closed_position_takes_the_orders_of_its_own_time(
+    session, market, test_connection
+):
+    await _row(session, market, quantity="100")
+    await _closed_by_the_bank(session, market)
+    second = Asset(
+        id=uuid.uuid4(), user_id=market.user_id, workspace_id=market.workspace_id,
+        name="Petrobras", type="stock", currency="BRL", units=Decimal("10"),
+        valuation_method="market_price", ticker="PETR4.SA", last_price=Decimal("30"),
+        connection_id=test_connection.id, source="test", external_id="holding-2",
+    )
+    session.add(second)
+    await session.flush()
+    await _row(session, second, quantity="10", date=date(2026, 4, 1))
+    await _closed_by_the_bank(session, second, date(2026, 6, 1))
+    by_hand = await _kept_by_hand(session, market)
+
+    summary = await _import(
+        session, market, OLD_BUY, ("sell", "100", "30", date(2026, 2, 28)),
+        ("buy", "10", "20", date(2026, 4, 1)), ("sell", "10", "30", date(2026, 5, 31)),
+    )
+    assert (summary["imported"], summary["skipped"], summary["errors"]) == (2, 2, []), summary
+    assert [o[1:] for o in await _orders_on(session, market)] == [("buy", 100), ("sell", 100)]
+    assert [o[1:] for o in await _orders_on(session, second)] == [("buy", 10), ("sell", 10)]
+    await session.refresh(by_hand)
+    assert by_hand.units == 300
+
+
+async def test_the_closed_holdings_orders_are_read_in_its_own_currency(session, market):
+    """The other holding is priced in dollars; the closed one's rows are not converted."""
+    await _row(session, market, quantity="100")
+    await _closed_by_the_bank(session, market)
+    by_hand = await _kept_by_hand(session, market, currency="USD")
+
+    from app.schemas.asset_import import AssetOrderImport
+
+    orders = [
+        AssetOrderImport(
+            row=row, ticker="PETR4.SA", kind=kind, date=day, currency="BRL",
+            quantity=Decimal(100), price=Decimal(price),
+        )
+        for row, kind, price, day in (
+            (2, "buy", "20", date(2026, 1, 1)), (3, "sell", "30", date(2026, 2, 28)),
+        )
+    ]
+    summary = await asset_import_service.import_orders(
+        session, market.workspace_id, market.user_id, orders,
+    )
+    assert (summary["imported"], summary["skipped_rows"], summary["errors"]) == (1, [2], []), summary
+    [sold] = [row for row in await _ledger(session) if row.kind == "sell"]
+    assert (sold.asset_id, sold.price, sold.source_currency) == (market.id, 30, None)
+    await session.refresh(by_hand)
+    assert by_hand.units == 300
+
+
+async def test_a_holding_the_bank_reopens_during_the_import_takes_none_of_its_rows(
+    session, market, monkeypatch
+):
+    await _row(session, market, quantity="100")
+    await _closed_by_the_bank(session, market)
+    by_hand = await _kept_by_hand(session, market)
+    recheck = asset_import_service._recheck_before_write
+
+    async def reopened_meanwhile(*args, **kwargs):
+        await session.execute(
+            update(Asset).where(Asset.id == market.id).values(sell_date=None)
+            .execution_options(synchronize_session=False)
+        )
+        return await recheck(*args, **kwargs)
+
+    monkeypatch.setattr(asset_import_service, "_recheck_before_write", reopened_meanwhile)
+    summary = await _import(session, market, OLD_BUY, ("sell", "100", "30", date(2026, 2, 28)))
+    assert summary["imported"] == 0
+    assert [(e.row, e.reason) for e in summary["errors"]] == [(3, "holding_moved")]
+    await session.refresh(by_hand)
+    assert by_hand.units == 300
