@@ -1485,7 +1485,7 @@ async def _read_rows(
     if billed and due < today:
         # The bank publishes this card's bills, but not this one. Nothing says
         # how it was paid.
-        state.bills.append(_Bill(due, total, None, code))
+        state.bills.append(_Bill(due, total, None, code, from_rows=True))
         return
     is_open = due >= today and (closes is None or closes > today)
     state.bills.append(_Bill(due, total, ZERO, code, is_open, from_rows=True))

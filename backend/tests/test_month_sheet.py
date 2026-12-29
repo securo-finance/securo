@@ -2609,6 +2609,22 @@ async def test_a_later_statement_carries_an_earlier_cycle_that_was_not_published
     assert result.cards.total == Decimal("150.00")
 
 
+async def test_a_past_cycle_added_up_from_rows_is_no_later_statement(
+    financial_month, add, checking, tx, sheet, monkeypatch
+):
+    await financial_month(1, shift=True)
+    card = await _due_on_the_31st(add)
+    await _published(add, card, date(2026, 10, 31), "100.00")
+    await tx(card, date(2026, 11, 10), "50.00", effective_date=date(2026, 11, 30))
+    _set_today(monkeypatch, date(2026, 12, 5))
+
+    result = await sheet()
+
+    assert [(row.date, row.amount) for row in result.cards.rows] == [
+        (date(2026, 10, 31), Decimal("100.00")), (date(2026, 11, 30), Decimal("50.00")),
+    ]
+
+
 async def test_credit_pays_the_charges_between_the_last_bill_and_the_month(
     financial_month, add, checking, tx, sheet
 ):
