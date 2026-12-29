@@ -85,3 +85,39 @@ describe('detected recurring records (ADR 0077)', () => {
     expect(notificationTarget(detected(2, true))).toBe('/recurring?source=detected')
   })
 })
+
+describe("a plugin's own notification (ADR 0098)", () => {
+  const item = (data: Record<string, unknown> = {}) =>
+    ({
+      id: 'n',
+      notified_at: '2026-12-20T10:00:00Z',
+      read_at: null,
+      resolved_at: null,
+      kind: 'plugin:acme/wise:needs-review',
+      data: {
+        plugin_id: 'acme/wise',
+        plugin: { en: 'Wise', 'pt-BR': 'Wise (BR)' },
+        connection_id: 'c1',
+        connection: 'Main account',
+        text: { en: 'A payment needs you', 'pt-BR': 'Um pagamento precisa de você' },
+        ...data,
+      },
+    }) as AppNotification
+  const t = ((key: string) => key) as TFunction
+  const text = (lang?: string) => describeNotification(item(), { t, date: (iso) => iso, money: (a) => a, lang })
+
+  it("says the plugin's words in the person's language, beside the plugin's name", () => {
+    expect(text('pt-BR')).toEqual({ title: 'Um pagamento precisa de você', detail: 'Wise (BR) · Main account' })
+    // A language the plugin didn't write in reads its English.
+    expect(text('de')).toEqual({ title: 'A payment needs you', detail: 'Wise · Main account' })
+    expect(text()).toEqual({ title: 'A payment needs you', detail: 'Wise · Main account' })
+    const unnamed = describeNotification(item({ connection: '' }), { t, date: (iso) => iso, money: (a) => a })
+    expect(unnamed.detail).toBe('Wise')
+  })
+
+  it('leads to what the connection synced, else to the plugin', () => {
+    expect(notificationTarget(item({ transaction_id: 't1' }))).toBe('/transactions?open=t1')
+    expect(notificationTarget(item({ account_id: 'a1' }))).toBe('/accounts/a1')
+    expect(notificationTarget(item())).toBe('/plugins/acme/wise')
+  })
+})
