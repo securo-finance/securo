@@ -36,13 +36,13 @@ from __future__ import annotations
 import asyncio
 import logging
 from abc import ABC, abstractmethod
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any, NamedTuple, Optional
 
 from app.providers import market_data_guard
 from app.providers.favicon import favicon_url_for
-from app.schemas.asset import MarketSymbolMatch, MarketSymbolQuote
+from app.schemas.asset import MarketSymbolMatch, MarketSymbolQuote, QuoteActivity
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +55,7 @@ class LatestClose(NamedTuple):
 
     price: Decimal
     on: Optional[date]
+    activity: QuoteActivity = QuoteActivity()
 
 
 # Yahoo Finance occasionally reports prices in minor units (pence, cents).
@@ -69,8 +70,13 @@ _MINOR_UNIT_CURRENCIES: dict[str, tuple[str, float]] = {
 # Exchange suffixes whose tickers Yahoo may quote in one of the minor units above.
 _MINOR_UNIT_SUFFIXES = (".L", ".JO", ".TA")
 
-# Entries under "close" may still contain TASE closes in agorot.
-_CLOSE_CACHE_KIND = "close_v2"
+# Entries under older kinds may still contain TASE closes in agorot, or say
+# nothing about whether the quote still moves.
+_CLOSE_CACHE_KIND = "close_v4"
+_QUOTE_CACHE_KIND = "price_v3"
+
+# Complete sessions without a trade or a price change that make a quote stalled.
+STALLED_SESSIONS = 5
 
 
 class DailyCloses(NamedTuple):
@@ -130,7 +136,25 @@ def _daily_closes_from_cache(raw: object) -> Optional[DailyCloses]:
 
 
 def _close_to_cache(close: LatestClose) -> dict:
-    return {"price": str(close.price), "on": close.on.isoformat() if close.on else None}
+    return {
+        "price": str(close.price),
+        "on": close.on.isoformat() if close.on else None,
+        **_activity_to_cache(close.activity),
+    }
+
+
+def _activity_to_cache(activity: QuoteActivity) -> dict:
+    since = activity.stalled_since
+    return {"stalled_since": since.isoformat() if since else None, "traded": activity.traded}
+
+
+def _activity_from_cache(raw: dict) -> QuoteActivity:
+    """The cached activity, unknown when it can't be read."""
+    try:
+        since = date.fromisoformat(raw["stalled_since"]) if raw.get("stalled_since") else None
+    except (TypeError, ValueError):
+        return QuoteActivity()
+    return QuoteActivity(since, raw.get("traded") is True)
 
 
 def _close_from_cache(raw: object) -> Optional[LatestClose]:
@@ -144,7 +168,7 @@ def _close_from_cache(raw: object) -> Optional[LatestClose]:
         return None
     if not price.is_finite():
         return None
-    return LatestClose(price, on)
+    return LatestClose(price, on, _activity_from_cache(raw))
 
 
 def _normalize_currency_and_price(currency: str, price: float) -> tuple[str, float]:
@@ -473,7 +497,7 @@ class YFinanceProvider(MarketPriceProvider):
         if not sym:
             return None
         raw = await market_data_guard.cached(
-            "price",
+            _QUOTE_CACHE_KIND,
             sym,
             market_data_guard.PRICE_TTL_SECONDS,
             lambda: self._price_for_cache(sym),
@@ -508,6 +532,7 @@ class YFinanceProvider(MarketPriceProvider):
             price=normalized_price,
             quote_type=quote_type,
             logo_url=_logo_url_for(info.get("website")),
+            activity=_activity_from_cache(raw),
         )
 
     async def get_daily_closes(self, symbol: str, start: date, end: date) -> Optional[DailyCloses]:
@@ -623,10 +648,11 @@ class YFinanceProvider(MarketPriceProvider):
         """Run ``yf.download`` and extract the last close per symbol, with its day.
 
         ``yf.download`` returns a pandas DataFrame with (symbol, field)
-        MultiIndex columns, one symbol or many. Period is
-        ``"5d"`` so we span weekends and market holidays while still
-        getting today's close once the market has ticked. Before the market
-        opens, the last row is the previous trading day.
+        MultiIndex columns, one symbol or many. The last
+        row is today's once the market has ticked, and the previous trading
+        day before it opens. The period is a year, in the same request per
+        ticker, so a quote that stopped moving is dated from the same rows
+        `_price_sync` reads.
 
         The boolean says whether the batch recorded a Yahoo rate limit for
         any of its tickers. It is a return value and not an exception
@@ -646,7 +672,7 @@ class YFinanceProvider(MarketPriceProvider):
         try:
             df = yf.download(
                 tickers=symbols,
-                period="5d",
+                period="1y",
                 interval="1d",
                 progress=False,
                 # We're already inside asyncio.to_thread; disable yfinance's
@@ -679,7 +705,7 @@ class YFinanceProvider(MarketPriceProvider):
         # Flat columns are still read, for a yfinance that drops the level.
         if not isinstance(df.columns, pd.MultiIndex):
             if len(symbols) == 1 and "Close" in df.columns:
-                out[symbols[0]] = _last_decimal_close(df["Close"])
+                out[symbols[0]] = _latest_close(df)
             return out, rate_limited
 
         level0 = set(df.columns.get_level_values(0))
@@ -690,8 +716,7 @@ class YFinanceProvider(MarketPriceProvider):
                 sym_df = df[sym]
             except KeyError:
                 continue
-            close_series = sym_df.get("Close") if "Close" in getattr(sym_df, "columns", []) else None
-            out[sym] = _last_decimal_close(close_series)
+            out[sym] = _latest_close(sym_df)
         return out, rate_limited
 
     @staticmethod
@@ -792,6 +817,7 @@ class YFinanceProvider(MarketPriceProvider):
                 "exchange": str(exchange) if exchange else None,
                 "price": float(price) if price is not None else None,
                 "quote_type": str(quote_type).upper() if quote_type else None,
+                **_activity_to_cache(_fast_info_activity(fast)),
             }
         except _rate_limit_exception_types():
             raise MarketPriceRateLimitedError(
@@ -890,6 +916,69 @@ def _last_decimal_close(series) -> Optional[LatestClose]:
     except (TypeError, ValueError):
         return None
     return LatestClose(price, _trading_day(cleaned.index[-1]))
+
+
+def _latest_close(frame) -> Optional[LatestClose]:
+    """The last close of one symbol's daily rows, and whether it still moves."""
+    close = _last_decimal_close(frame["Close"] if "Close" in getattr(frame, "columns", []) else None)
+    return close._replace(activity=_activity_of(frame)) if close is not None else None
+
+
+def _activity_of(frame) -> QuoteActivity:
+    """Whether a symbol still trades, from its daily closes and volumes.
+
+    A session counts as complete once its date is over in UTC, which no
+    market is still trading by. A later row, today's, can show a trade but
+    never adds to the sessions without one. A volume that is missing is not
+    zero: some listings never report any, and their quote is left alone.
+    """
+    import pandas as pd
+
+    if "Close" not in frame.columns or "Volume" not in frame.columns:
+        return QuoteActivity()
+    today = datetime.now(timezone.utc).date()
+    rows: list[tuple[date, float, Optional[float]]] = []
+    for label, close, volume in zip(frame.index, frame["Close"], frame["Volume"], strict=True):
+        day = _trading_day(label)
+        # A day without a close is another market's session, or a holiday.
+        if day is None or pd.isna(close):
+            continue
+        rows.append((day, round(float(close), 6), None if pd.isna(volume) else float(volume)))
+    complete = [row for row in rows if row[0] < today]
+    if len(complete) < STALLED_SESSIONS:
+        return QuoteActivity()
+    recent = rows[len(complete) - STALLED_SESSIONS :]
+    price = recent[0][1]
+    if any(volume or close != price for _, close, volume in recent):
+        return QuoteActivity(traded=True)
+    if any(volume is None for _, _, volume in recent[:STALLED_SESSIONS]):
+        return QuoteActivity()
+
+    first = len(complete) - STALLED_SESSIONS
+    while first > 0 and complete[first - 1][1] == price and complete[first - 1][2] == 0:
+        first -= 1
+    # The session before the run is the last one that traded, when it closed
+    # at this same price.
+    if first > 0 and complete[first - 1][1] == price:
+        first -= 1
+    return QuoteActivity(stalled_since=complete[first][0])
+
+
+def _fast_info_activity(fast_info) -> QuoteActivity:
+    """The same, from the year of daily rows ``fast_info`` took its price from.
+
+    yfinance keeps them behind a private method, already fetched by the time
+    the price is read. Without them the activity is unknown, and the quote is
+    used as it is.
+    """
+    import pandas as pd
+
+    try:
+        frame = fast_info._get_1y_prices()
+        return _activity_of(frame) if isinstance(frame, pd.DataFrame) else QuoteActivity()
+    except Exception as e:
+        logger.warning("yfinance daily rows unavailable: %s", type(e).__name__)
+        return QuoteActivity()
 
 
 def _trading_day(label) -> Optional[date]:

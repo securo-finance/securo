@@ -2561,6 +2561,10 @@
     "splitNewUnits": "Unità dopo",
     "splitHint": "Inserisci le unità che avevi prima del frazionamento e in quante sono diventate: un frazionamento 100 a 1 è 1 → 100, un raggruppamento 1 a 10 è 10 → 1. Usa come data il primo giorno in cui il titolo viene negoziato al nuovo prezzo.",
     "splitInvalid": "Inserisci due numeri interi diversi da 1 a 1.000.000.",
+    "stalledQuote": {
+      "title": "In uso il valore del tuo broker del {{date}}",
+      "body": "La quotazione di mercato di {{ticker}} ({{price}}) è ferma dal {{since}}. Questo asset tornerà al prezzo di mercato quando sarà di nuovo scambiato."
+    },
     "splitSuggestion": {
       "title": "Possibile frazionamento {{ratio}} il {{date}}",
       "units": "Unità {{before}} → {{after}}",

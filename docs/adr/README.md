@@ -115,3 +115,4 @@ Each file here records one decision about how Securo is built: what we chose, wh
 | [0100](0100-returns-count-payouts.md) | Returns count what a holding paid out, on its ex-date and before tax |
 | [0102](0102-a-read-can-ask-for-the-other-card-accounting-mode.md) | A read can ask for the other card accounting mode |
 | [0103](0103-splits-suggested-from-price-jumps.md) | A price jump a split explains is suggested to the person, and never applied by itself |
+| [0107](0107-a-stalled-quote-gives-way-to-the-brokers-value.md) | A synced holding whose quote stopped moving takes its broker's value |

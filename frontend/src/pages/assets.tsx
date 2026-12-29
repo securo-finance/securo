@@ -129,6 +129,7 @@ import { formatTransactionTotal, getTransactionTotalCurrency } from '@/lib/asset
 import { canRecordSplit, formatSplitRatio, parseSplitUnits } from '@/lib/asset-split'
 import { SplitFields } from '@/components/split-fields'
 import { SplitSuggestionNotice } from '@/components/asset-split-suggestion'
+import { StalledQuoteNotice } from '@/components/asset-stalled-quote-notice'
 import { useSplitSuggestions } from '@/hooks/use-split-suggestions'
 import {
   compactTickStep,
@@ -1970,6 +1971,9 @@ export default function AssetsPage() {
               locale={locale}
               mask={mask}
             />
+          )}
+          {isMarketPriced && (
+            <StalledQuoteNotice asset={asset} locale={locale} dateLocale={dateLocale} mask={mask} />
           )}
           {isMarketPriced && (
             <SplitSuggestionNotice

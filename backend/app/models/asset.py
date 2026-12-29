@@ -40,6 +40,12 @@ PROVIDER_SELL_DATE_METADATA_KEY = "_securo_provider_sell_date"
 # holding. A holding priced from a linked ticker shows units x quote instead,
 # so unlinking the ticker restores today's point from this figure.
 PROVIDER_VALUE_METADATA_KEY = "_securo_provider_value"
+# external_metadata key for that figure per unit, with its currency and date,
+# present only when it could stand in for a stalled quote (ADR 0107).
+PROVIDER_UNIT_VALUE_METADATA_KEY = "_securo_provider_unit_value"
+# external_metadata key for the stalled quote of a linked ticker and, while it
+# is the price in use, the broker's value (`app/services/stalled_quote.py`).
+STALLED_QUOTE_METADATA_KEY = "_securo_stalled_quote"
 # Asset.external_id prefix of a reserve synced as an asset (ADR 0093).
 RESERVE_ASSET_EXTERNAL_ID_PREFIX = "reserved:"
 # external_metadata key set on a reserve asset the sync archived (the reserve

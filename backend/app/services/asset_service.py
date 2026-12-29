@@ -46,10 +46,12 @@ from app.schemas.asset import (
     AssetRead,
     AssetValueRead,
     MarketSymbolMatch,
+    QuoteActivity,
+    StalledQuoteRead,
 )
 from app.services.loan_schedule import add_months
 from app.services.ordering import place_in_order
-from app.services import asset_split_detection
+from app.services import asset_split_detection, stalled_quote
 from app.services.asset_group_service import ensure_group_in_workspace
 from app.services.fx_rate_service import (
     DatedRateBook,
@@ -221,6 +223,13 @@ def _provider_value_date(
         return None
 
 
+def _stalled_quote_read(asset: Asset) -> Optional[StalledQuoteRead]:
+    held = stalled_quote.in_use(asset)
+    if held is None or held.broker is None or is_sold(asset):
+        return None
+    return StalledQuoteRead(price=float(held.quote), since=held.since, value_date=held.broker.on)
+
+
 def _asset_to_read(
     asset: Asset,
     latest_value: Optional[AssetValue],
@@ -280,6 +289,7 @@ def _asset_to_read(
         last_price_at=asset.last_price_at,
         logo_url=asset.logo_url,
         provider_value_date=_provider_value_date(asset, latest_value),
+        stalled_quote=_stalled_quote_read(asset),
         average_price=float(asset.average_price) if asset.average_price is not None else None,
         total_invested=total_invested,
         realized_gain=float(asset.realized_gain) if asset.realized_gain is not None else None,
@@ -2544,15 +2554,24 @@ async def get_asset_values_at(
 
 
 async def _apply_price_to_asset(
-    session: AsyncSession, asset: Asset, new_price: Decimal, *, value_date: date | None = None
+    session: AsyncSession,
+    asset: Asset,
+    quote: Decimal,
+    *,
+    activity: QuoteActivity = QuoteActivity(),
+    value_date: date | None = None,
 ) -> None:
     """Update the cached price and upsert today's AssetValue.
+
+    The price is the quote's, or the broker's for a synced holding whose
+    quote stopped moving (ADR 0107).
 
     Shared by the single-asset and batch refresh paths so both behave
     identically: price + timestamp get stamped; today's value gets
     inserted or overwritten so running the task multiple times per day
     doesn't pile up duplicate rows.
     """
+    new_price = stalled_quote.price_in_use(asset, quote, activity)
     asset.last_price = new_price
     asset.last_price_at = datetime.now(timezone.utc)
     await upsert_today_value(session, asset, new_price, value_date=value_date)
@@ -2681,12 +2700,15 @@ async def link_market_ticker(
         )
 
     await _retain_provider_value(session, asset)
+    stalled_quote.retain_unit_value(asset)
+    if asset.valuation_method != "market_price" or asset.ticker != symbol:
+        stalled_quote.clear(asset)
     asset.ticker = symbol
     asset.ticker_exchange = quote.exchange
     asset.valuation_method = "market_price"
     # A re-link to another symbol must not keep the previous company's logo.
     asset.logo_url = quote.logo_url
-    await _apply_price_to_asset(session, asset, Decimal(str(quote.price)))
+    await _apply_price_to_asset(session, asset, Decimal(str(quote.price)), activity=quote.activity)
     await session.flush()
 
 
@@ -2739,6 +2761,7 @@ async def unlink_market_ticker(session: AsyncSession, asset: Asset) -> None:
     if asset.valuation_method != "market_price":
         return
     asset.valuation_method = "manual"
+    stalled_quote.clear(asset)
     asset.last_price = None
     asset.last_price_at = None
 
@@ -2854,6 +2877,7 @@ async def refresh_market_price_asset(
     # day on, as the batch refresh does.
     split_on = (await _last_split_dates(session, [asset.id])).get(asset.id)
     price = Decimal(str(quote.price))
+    activity = quote.activity
     price_on: Optional[date] = None
     if split_on is not None and quote_may_predate_split(asset.last_price_at, split_on):
         try:
@@ -2870,6 +2894,7 @@ async def refresh_market_price_asset(
         # belongs to it. Keeping the live quote's price here would pair an
         # undated, possibly pre-split quote with a post-split close date.
         price = close.price
+        activity = close.activity
         price_on = close.on
 
     # Before the lock: a split suggestion needs the symbol's history, and the
@@ -2886,7 +2911,7 @@ async def refresh_market_price_asset(
         return False
     if quote.currency == asset.currency:
         await asset_split_detection.record_jump(session, asset, price, price_on, history)
-    await _apply_price_to_asset(session, asset, price)
+    await _apply_price_to_asset(session, asset, price, activity=activity)
     # Opportunistic logo backfill: assets created before Brandfetch was
     # configured have no logo_url. On the next single-asset refresh (which
     # goes through the full get_quote → website lookup), stamp it in.
@@ -3022,6 +3047,7 @@ async def refresh_all_market_prices(
     fallback_quotes: dict[str, Decimal] = {}
     fallback_currencies: dict[str, str] = {}
     fallback_logos: dict[str, Optional[str]] = {}
+    fallback_activity: dict[str, QuoteActivity] = {}
     attempted: set[str] = set()
     rate_limited = False
 
@@ -3048,6 +3074,7 @@ async def refresh_all_market_prices(
         fallback_quotes[ticker] = Decimal(str(quote.price))
         fallback_currencies[ticker] = quote.currency
         fallback_logos[ticker] = quote.logo_url
+        fallback_activity[ticker] = quote.activity
 
     # A price that jumps may be a split (ADR 0103): the symbol's history is
     # asked for now, before anything is locked. A quote in another currency
@@ -3157,7 +3184,12 @@ async def refresh_all_market_prices(
                 close.on if close is not None else None,
                 histories.get(current.ticker.upper()) if current.ticker else None,
             )
-        await _apply_price_to_asset(session, current, price)
+        activity = (
+            close.activity
+            if close is not None
+            else fallback_activity.get(current.ticker or "", QuoteActivity())
+        )
+        await _apply_price_to_asset(session, current, price, activity=activity)
         if logo_url and not current.logo_url:
             current.logo_url = logo_url
         refreshed += 1

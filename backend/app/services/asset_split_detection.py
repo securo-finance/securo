@@ -35,6 +35,7 @@ from app.models.asset_split_suggestion import AssetSplitSuggestion
 from app.models.asset_transaction import AssetTransaction
 from app.models.asset_value import AssetValue
 from app.providers.market_price import _MINOR_UNIT_SUFFIXES, DailyCloses, MarketPriceProvider
+from app.services import stalled_quote
 
 logger = logging.getLogger(__name__)
 
@@ -238,6 +239,9 @@ def _basic(asset: Asset) -> bool:
         and asset.last_price is not None
         and asset.last_price > 0
         and asset.last_price_at is not None
+        # A broker's value in place of a stalled quote (ADR 0107) is no quote:
+        # the market coming back from it is not a split.
+        and stalled_quote.in_use(asset) is None
     )
 
 

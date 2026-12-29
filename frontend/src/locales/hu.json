@@ -2555,6 +2555,10 @@
     "splitNewUnits": "Egységek a split után",
     "splitHint": "Add meg, hány egységed volt a split előtt, és mennyi lett belőlük utána: a 100:1 arányú split 1 → 100, az 1:10 arányú fordított split pedig 10 → 1. Dátumnak azt az első napot add meg, amikor az eszközzel már az új áron kereskednek.",
     "splitInvalid": "Adj meg két különböző egész számot 1 és 1 000 000 között.",
+    "stalledQuote": {
+      "title": "A brókere által megadott érték van használatban ({{date}})",
+      "body": "A(z) {{ticker}} piaci árfolyama ({{price}}) nem változott ezóta: {{since}}. Ez a befektetés visszatér a piaci árra, amint újra kereskednek vele."
+    },
     "splitSuggestion": {
       "title": "Lehetséges split {{ratio}} ({{date}})",
       "units": "Egységek {{before}} → {{after}}",

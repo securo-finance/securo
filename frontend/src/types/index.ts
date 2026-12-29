@@ -2036,6 +2036,9 @@ export interface Asset {
   // Date the sync provider says current_value refers to (YYYY-MM-DD), when it
   // reports one. A stale date is the sign that a position stopped updating.
   provider_value_date: string | null
+  // Set while the broker's value replaces a market quote that stopped moving:
+  // that quote, its last day, and the day the broker's value refers to.
+  stalled_quote?: { price: number; since: string; value_date: string } | null
   // Ledger-derived (issue #235): weighted-average cost per unit (preço médio),
   // cost basis of held units, cumulative realized gain, and whether the holding
   // is driven by the transactions ledger.

@@ -31,7 +31,9 @@ from app.core.money import (
 from app.models.asset import (
     PROVIDER_SELL_DATE_METADATA_KEY,
     PROVIDER_VALUE_DATE_METADATA_KEY,
+    PROVIDER_UNIT_VALUE_METADATA_KEY,
     PROVIDER_VALUE_METADATA_KEY,
+    STALLED_QUOTE_METADATA_KEY,
     RESERVE_ARCHIVED_BY_SYNC_METADATA_KEY,
     RESERVE_ASSET_EXTERNAL_ID_PREFIX,
     RESERVE_KEPT_SALE_DATE_METADATA_KEY,
@@ -114,6 +116,7 @@ from app.services import admin_service
 from app.services import quota_service
 from app.services import asset_income_service, category_line_service, notification_service, reconciliation_service, recurring_match_service
 from app.services import recurring_detection_service
+from app.services import stalled_quote
 from app.services.card_credits import (
     bill_closing_date,
     compute_bill_close_date,
@@ -2116,7 +2119,7 @@ async def _sync_holdings(
             withdrawn_metadata = dict(_provider_metadata(holding) or {})
             if provider_sell_date is not None:
                 withdrawn_metadata[_PROVIDER_SELL_DATE_METADATA_KEY] = provider_sell_date
-            existing.external_metadata = withdrawn_metadata or None
+            existing.external_metadata = _with_stalled_quote(withdrawn_metadata or None, existing)
             existing.connection_id = connection.id
             synced_assets[holding.external_id] = existing
             continue
@@ -2185,6 +2188,7 @@ async def _sync_holdings(
         # months ago, and a zero dated today would read as its last value.
         if asset.sell_date is None and not holding.is_withdrawn:
             await ticker_linker.link(session, asset, holding)
+            stalled_quote.reprice_after_sync(asset)
             await _store_todays_snapshot(session, asset, holding, today)
 
     for ext_id, asset in archive_candidates.items():
@@ -2755,6 +2759,16 @@ async def _import_holding_trades(
         }
 
 
+_SECURO_METADATA_KEYS = frozenset(
+    {
+        PROVIDER_VALUE_DATE_METADATA_KEY,
+        PROVIDER_VALUE_METADATA_KEY,
+        PROVIDER_UNIT_VALUE_METADATA_KEY,
+        STALLED_QUOTE_METADATA_KEY,
+    }
+)
+
+
 def _provider_metadata(holding: HoldingData) -> Optional[dict]:
     """The provider's metadata snapshot, without the keys Securo owns.
 
@@ -2764,7 +2778,7 @@ def _provider_metadata(holding: HoldingData) -> Optional[dict]:
     return {
         key: value
         for key, value in (holding.metadata or {}).items()
-        if key not in (PROVIDER_VALUE_DATE_METADATA_KEY, PROVIDER_VALUE_METADATA_KEY)
+        if key not in _SECURO_METADATA_KEYS
     } or None
 
 
@@ -2782,7 +2796,21 @@ def _holding_metadata(holding: HoldingData) -> Optional[dict]:
         # Kept so unlinking a ticker can put the provider's figure back at once
         # (asset_service.unlink_market_ticker) instead of waiting for a sync.
         metadata[PROVIDER_VALUE_METADATA_KEY] = str(holding.current_value)
+    unit_value = stalled_quote.unit_value_entry(
+        holding.current_value, holding.quantity, holding.currency, holding.value_date
+    )
+    if unit_value is not None:
+        metadata[PROVIDER_UNIT_VALUE_METADATA_KEY] = unit_value
     return metadata or None
+
+
+def _with_stalled_quote(metadata: Optional[dict], asset: Asset) -> Optional[dict]:
+    """A new snapshot, keeping what is known of the holding's stalled quote.
+
+    It belongs to the linked ticker, not to the provider's payload.
+    """
+    held = (asset.external_metadata or {}).get(STALLED_QUOTE_METADATA_KEY)
+    return metadata if held is None else {**(metadata or {}), STALLED_QUOTE_METADATA_KEY: held}
 
 
 class _QuotableTickerLinker:
@@ -2929,7 +2957,7 @@ async def _upsert_asset_from_holding(
     # A sale date the sync set keeps its marker, so the ledger replay that
     # may follow does not take it for one the user entered.
     previous_marker = (asset.external_metadata or {}).get(_PROVIDER_SELL_DATE_METADATA_KEY)
-    asset.external_metadata = _holding_metadata(holding)
+    asset.external_metadata = _with_stalled_quote(_holding_metadata(holding), asset)
     if asset.sell_date is not None and previous_marker == asset.sell_date.isoformat():
         asset.external_metadata = {
             **(asset.external_metadata or {}),
