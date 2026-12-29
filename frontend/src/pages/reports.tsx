@@ -861,7 +861,7 @@ export default function ReportsPage() {
   }
 
   const displayedWindow = compact && !isCashFlow
-    ? explicitWindow(periodPreset, todayInTimezone(timeZone), periodOffsetInUse, { from: customFrom, to: customTo })
+    ? explicitWindow(periodPreset, todayInTimezone(timeZone), periodOffsetInUse, { from: customFrom, to: customTo }, periodRule)
     : null
   const datePicker = (variant: 'segment' | 'icon') => (
     <DateRangePicker

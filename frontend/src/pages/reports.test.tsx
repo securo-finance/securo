@@ -1215,6 +1215,28 @@ describe('Reports page controls on a phone', () => {
     expect(within(interval).queryByRole('option', { name: t('assets.yearly') })).not.toBeInTheDocument()
   })
 
+  it('names the stepped window by the financial month dates it asks for', async () => {
+    const workspace = {
+      current: { id: 'ws-1', financial_month_mode: 'fixed_day', financial_month_day: 21 },
+      canWrite: true,
+      hasModule: () => true,
+    }
+    const { user } = renderWithProviders(
+      <WorkspaceContext.Provider value={workspace as unknown as ContextType<typeof WorkspaceContext>}>
+        <ReportsPage />
+      </WorkspaceContext.Provider>,
+    )
+    await user.click(screen.getByRole('button', { name: t('reports.periodPrev') }))
+    await waitFor(() => expect(api.reports.netWorth.mock.lastCall?.[6]).toBeDefined())
+    const [start, end] = api.reports.netWorth.mock.lastCall!.slice(5, 7) as string[]
+    const written = (day: string) =>
+      new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(`${day}T00:00:00`))
+    const label = screen.getByTestId('reports-period-label')
+    expect(end.slice(-2)).toBe('20')
+    expect(label).toHaveTextContent(written(start))
+    expect(label).toHaveTextContent(written(end))
+  })
+
   it('moves the change below a long negative value instead of past the card, and keeps the sign on the value', async () => {
     api.reports.netWorth.mockResolvedValue({
       ...emptyReport('net_worth'),
