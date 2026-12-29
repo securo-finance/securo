@@ -4995,7 +4995,8 @@
       "agent_tools": "Инструменты агента",
       "integrations": "Интеграции",
       "themes": "Темы",
-      "mcp_servers": "MCP-серверы"
+      "mcp_servers": "MCP-серверы",
+      "notifications": "Уведомления"
     },
     "detail": {
       "overview": "Обзор",
@@ -5022,7 +5023,11 @@
       "newerNeedsSecuro": "Для версии {{version}} нужен Securo {{securo}} или новее.",
       "releases": "Версии",
       "whatsNew": "Что нового",
-      "noReleaseNotes": "Для этой версии нет описания изменений."
+      "noReleaseNotes": "Для этой версии нет описания изменений.",
+      "notificationMode": {
+        "event": "Однократно",
+        "condition": "Пока актуально"
+      }
     },
     "installedFailed": "Не удалось загрузить установленные плагины.",
     "planRecordOnly": {

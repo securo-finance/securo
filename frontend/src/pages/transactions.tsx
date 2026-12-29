@@ -1,10 +1,10 @@
-import { useState, useMemo, useEffect, useRef } from 'react'
+import { useState, useMemo, useEffect, useEffectEvent, useRef } from 'react'
 import { useRegisterPageChatContext } from '@/lib/page-chat-context'
 import { getAccountName } from '@/lib/account-utils'
 import { AccountIcon } from '@/components/account-icon'
 import { currentMonth, monthRange, monthFromRange } from '@/lib/month-utils'
 import { loadRange, saveRange } from '@/lib/remembered-range'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { PaybackBadge } from '@/components/payback-badge'
 import { useDisplayLocale, useDateLocale } from '@/hooks/use-display-locale'
@@ -1205,15 +1205,55 @@ export default function TransactionsPage() {
     setDialogOpen(true)
   }
 
-  const handleOpenCalendarTransaction = async (id: string, returnFocusTo?: HTMLButtonElement) => {
+  // Read one transaction and open it. `isCurrent` drops the answer, and its
+  // error, once whoever asked has moved on.
+  const fetchAndOpen = async (
+    id: string,
+    { returnFocusTo, isCurrent = () => true }: { returnFocusTo?: HTMLButtonElement; isCurrent?: () => boolean } = {},
+  ) => {
     try {
       const tx = await transactions.get(id)
+      if (!isCurrent()) return
       setDuplicateDraft(null)
       openTransaction(tx, returnFocusTo)
     } catch {
+      if (!isCurrent()) return
       if (returnFocusTo?.isConnected) returnFocusTo.focus({ preventScroll: true })
       toast.error(t('common.error'))
     }
+  }
+
+  // A link that names one transaction (`?open=<id>`, from a plugin's
+  // notification, ADR 0098) opens it wherever its row is: the range and the
+  // page in view may not hold it. Once per navigation: following the link
+  // again opens it again, and nothing else on the page does. While it loads,
+  // whatever the person does next wins: another navigation, leaving the page,
+  // opening or closing a dialog, or switching workspace drops the link for
+  // good, so its late answer (or error) never shows.
+  const location = useLocation()
+  const openId = searchParams.get('open')
+  const pendingLink = useRef<symbol | null>(null)
+  const openLinked = useEffectEvent((id: string, link: symbol) =>
+    fetchAndOpen(id, { isCurrent: () => pendingLink.current === link }),
+  )
+  // Before the effect that starts a link: on the first render both run, and
+  // this one must not drop the link the other has just started.
+  useEffect(() => {
+    pendingLink.current = null
+  }, [dialogOpen, editingTx, currentWorkspace?.id])
+  useEffect(() => {
+    if (!openId) return
+    const link = Symbol(openId)
+    pendingLink.current = link
+    void openLinked(openId, link)
+    return () => {
+      if (pendingLink.current === link) pendingLink.current = null
+    }
+  }, [openId, location.key])
+
+  const handleOpenCalendarTransaction = (id: string, returnFocusTo?: HTMLButtonElement) => {
+    pendingLink.current = null
+    return fetchAndOpen(id, { returnFocusTo })
   }
 
   // Flags are something to come back to and the review queue holds whatever

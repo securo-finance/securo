@@ -4920,7 +4920,8 @@
       "agent_tools": "Agenttools",
       "integrations": "Integraties",
       "themes": "Thema's",
-      "mcp_servers": "MCP-servers"
+      "mcp_servers": "MCP-servers",
+      "notifications": "Meldingen"
     },
     "detail": {
       "overview": "Overzicht",
@@ -4947,7 +4948,11 @@
       "newerNeedsSecuro": "Versie {{version}} vereist Securo {{securo}} of nieuwer.",
       "releases": "Versies",
       "whatsNew": "Wat is er nieuw",
-      "noReleaseNotes": "Geen notities bij deze versie."
+      "noReleaseNotes": "Geen notities bij deze versie.",
+      "notificationMode": {
+        "event": "Eenmalig",
+        "condition": "Zolang het geldt"
+      }
     },
     "installedFailed": "De geïnstalleerde plugins konden niet worden geladen.",
     "planRecordOnly": {

@@ -4918,7 +4918,8 @@
       "agent_tools": "智能體工具",
       "integrations": "集成",
       "themes": "主題",
-      "mcp_servers": "MCP 伺服器"
+      "mcp_servers": "MCP 伺服器",
+      "notifications": "通知"
     },
     "detail": {
       "overview": "概覽",
@@ -4945,7 +4946,11 @@
       "newerNeedsSecuro": "版本 {{version}} 需要 Securo {{securo}} 或更新版本。",
       "releases": "版本記錄",
       "whatsNew": "更新內容",
-      "noReleaseNotes": "此版本沒有更新說明。"
+      "noReleaseNotes": "此版本沒有更新說明。",
+      "notificationMode": {
+        "event": "只此一次",
+        "condition": "持續期間"
+      }
     },
     "installedFailed": "無法載入已安裝的外掛程式。",
     "planRecordOnly": {

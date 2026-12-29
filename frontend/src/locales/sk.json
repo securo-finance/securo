@@ -5110,7 +5110,8 @@
       "agent_tools": "Nástroje agenta",
       "integrations": "Integrácie",
       "themes": "Motívy",
-      "mcp_servers": "Servery MCP"
+      "mcp_servers": "Servery MCP",
+      "notifications": "Oznámenia"
     },
     "detail": {
       "overview": "Prehľad",
@@ -5137,7 +5138,11 @@
       "newerNeedsSecuro": "Verzia {{version}} vyžaduje Securo {{securo}} alebo novšie.",
       "releases": "Verzie",
       "whatsNew": "Čo je nové",
-      "noReleaseNotes": "K tejto verzii nie sú žiadne poznámky."
+      "noReleaseNotes": "K tejto verzii nie sú žiadne poznámky.",
+      "notificationMode": {
+        "event": "Raz",
+        "condition": "Kým trvá"
+      }
     },
     "installedFailed": "Nainštalované pluginy sa nepodarilo načítať.",
     "planRecordOnly": {

@@ -4918,7 +4918,8 @@
       "agent_tools": "Ügynökeszközök",
       "integrations": "Integrációk",
       "themes": "Témák",
-      "mcp_servers": "MCP-szerverek"
+      "mcp_servers": "MCP-szerverek",
+      "notifications": "Értesítések"
     },
     "detail": {
       "overview": "Áttekintés",
@@ -4945,7 +4946,11 @@
       "newerNeedsSecuro": "A(z) {{version}} verzióhoz Securo {{securo}} vagy újabb kell.",
       "releases": "Verziók",
       "whatsNew": "Újdonságok",
-      "noReleaseNotes": "Ehhez a verzióhoz nincs leírás."
+      "noReleaseNotes": "Ehhez a verzióhoz nincs leírás.",
+      "notificationMode": {
+        "event": "Egyszer",
+        "condition": "Amíg fennáll"
+      }
     },
     "installedFailed": "Nem sikerült betölteni a telepített bővítményeket.",
     "planRecordOnly": {

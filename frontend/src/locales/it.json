@@ -4937,7 +4937,8 @@
       "agent_tools": "Strumenti dell'agente",
       "integrations": "Integrazioni",
       "themes": "Temi",
-      "mcp_servers": "Server MCP"
+      "mcp_servers": "Server MCP",
+      "notifications": "Notifiche"
     },
     "detail": {
       "overview": "Panoramica",
@@ -4964,7 +4965,11 @@
       "newerNeedsSecuro": "La versione {{version}} richiede Securo {{securo}} o successivo.",
       "releases": "Versioni",
       "whatsNew": "Novità",
-      "noReleaseNotes": "Nessuna nota per questa versione."
+      "noReleaseNotes": "Nessuna nota per questa versione.",
+      "notificationMode": {
+        "event": "Una volta",
+        "condition": "Finché dura"
+      }
     },
     "installedFailed": "Impossibile caricare i plugin installati.",
     "planRecordOnly": {

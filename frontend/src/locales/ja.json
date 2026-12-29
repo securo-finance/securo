@@ -4918,7 +4918,8 @@
       "agent_tools": "エージェントツール",
       "integrations": "連携",
       "themes": "テーマ",
-      "mcp_servers": "MCP サーバー"
+      "mcp_servers": "MCP サーバー",
+      "notifications": "通知"
     },
     "detail": {
       "overview": "概要",
@@ -4945,7 +4946,11 @@
       "newerNeedsSecuro": "バージョン {{version}} には Securo {{securo}} 以降が必要です。",
       "releases": "リリース",
       "whatsNew": "更新内容",
-      "noReleaseNotes": "このリリースの説明はありません。"
+      "noReleaseNotes": "このリリースの説明はありません。",
+      "notificationMode": {
+        "event": "1回のみ",
+        "condition": "状況が続く間"
+      }
     },
     "installedFailed": "インストール済みのプラグインを読み込めませんでした。",
     "planRecordOnly": {

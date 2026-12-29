@@ -4918,7 +4918,8 @@
       "agent_tools": "Agent tools",
       "integrations": "Integrations",
       "themes": "Themes",
-      "mcp_servers": "MCP servers"
+      "mcp_servers": "MCP servers",
+      "notifications": "Notifications"
     },
     "detail": {
       "overview": "Overview",
@@ -4945,7 +4946,11 @@
       "newerNeedsSecuro": "Version {{version}} needs Securo {{securo}} or newer.",
       "releases": "Releases",
       "whatsNew": "What's new",
-      "noReleaseNotes": "No notes for this release."
+      "noReleaseNotes": "No notes for this release.",
+      "notificationMode": {
+        "event": "Told once",
+        "condition": "While it lasts"
+      }
     },
     "installedFailed": "Couldn't load the installed plugins.",
     "planRecordOnly": {
