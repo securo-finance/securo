@@ -1481,3 +1481,132 @@ async def test_a_holding_the_bank_reopens_during_the_import_takes_none_of_its_ro
     assert [(e.row, e.reason) for e in summary["errors"]] == [(3, "holding_moved")]
     await session.refresh(by_hand)
     assert by_hand.units == 300
+
+
+async def _import_as_the_page_does(client, auth_headers, *orders) -> tuple[dict, dict]:
+    """Preview a CSV and confirm it with the rows the preview returned, which
+    leave out the ones already recorded."""
+    lines = ["ticker,date,quantity,price,kind"]
+    lines += [f"PETR4.SA,{day},{quantity},{price},{kind}" for kind, quantity, price, day in orders]
+    preview = await client.post(
+        "/api/assets/import/preview", headers=auth_headers,
+        files={"file": ("orders.csv", "\n".join(lines).encode(), "text/csv")},
+    )
+    assert preview.status_code == 200, preview.text
+    done = await client.post(
+        "/api/assets/import", headers=auth_headers, json={"orders": preview.json()["orders"]},
+    )
+    assert done.status_code == 200, done.text
+    return preview.json(), done.json()
+
+
+CLOSING_SELL = ("sell", "100", "30", date(2026, 2, 28))
+
+
+async def test_the_page_puts_the_closing_sell_on_the_closed_holding(
+    client, auth_headers, session, market
+):
+    await _row(session, market, quantity="100")
+    await _closed_by_the_bank(session, market)
+    by_hand = await _kept_by_hand(session, market)
+
+    preview, done = await _import_as_the_page_does(client, auth_headers, OLD_BUY, CLOSING_SELL)
+    assert ([o["row"] for o in preview["orders"]], preview["skipped"]) == ([3], 1), preview
+    assert (done["imported"], done["errors"]) == (1, []), done
+    await session.refresh(by_hand)
+    await session.refresh(market)
+    assert (by_hand.units, by_hand.realized_gain) == (300, 0)
+    assert (market.units, market.realized_gain) == (100, Decimal("1000"))
+
+    preview, done = await _import_as_the_page_does(client, auth_headers, OLD_BUY, CLOSING_SELL)
+    assert (preview["orders"], preview["skipped"], done["imported"]) == ([], 2, 0)
+
+
+async def test_the_page_splits_a_full_history_between_the_two_holdings(
+    client, auth_headers, session, market, monkeypatch
+):
+    assert (await _import(session, market, OLD_BUY))["imported"] == 1
+    opened = await _opened_after_the_closure(client, auth_headers, session, market, monkeypatch)
+
+    preview, done = await _import_as_the_page_does(client, auth_headers, *FULL_HISTORY)
+    assert ([o["row"] for o in preview["orders"]], preview["errors"]) == ([3, 4], [])
+    assert (done["imported"], done["errors"]) == (2, []), done
+    await session.refresh(opened)
+    assert (opened.units, opened.purchase_price, opened.realized_gain) == (1, 20, 0)
+
+    preview, done = await _import_as_the_page_does(client, auth_headers, *FULL_HISTORY)
+    assert (preview["skipped"], done["imported"]) == (4, 0)
+
+
+async def test_a_rebuy_before_the_sync_saw_the_closure_goes_to_the_new_holding(
+    client, auth_headers, session, market
+):
+    await _row(session, market, quantity="100")
+    await _closed_by_the_bank(session, market, date(2026, 3, 10))
+    by_hand = await _kept_by_hand(session, market, quantity="5")
+    rebuy = ("buy", "5", "25", date(2026, 3, 4))
+
+    _, done = await _import_as_the_page_does(client, auth_headers, OLD_BUY, CLOSING_SELL, rebuy)
+    assert (done["imported"], done["errors"]) == (2, []), done
+    await session.refresh(by_hand)
+    assert by_hand.units == 10
+    assert [o[1:] for o in await _orders_on(session, market)] == [("buy", 100), ("sell", 100)]
+
+    # Again, with a second rebuy: the sell is recorded by now.
+    later = ("buy", "2", "25", date(2026, 3, 5))
+    _, done = await _import_as_the_page_does(client, auth_headers, OLD_BUY, CLOSING_SELL, rebuy, later)
+    assert (done["imported"], done["skipped"]) == (1, 0), done
+    await session.refresh(by_hand)
+    assert by_hand.units == 12
+
+
+async def test_a_rebuy_on_the_day_of_the_sell_goes_to_the_new_holding(session, market):
+    """The file's order within a day tells the sell's own buys from the rebuy."""
+    await _row(session, market, quantity="100")
+    sold_on = CLOSING_SELL[3]
+    await _row(session, market, kind="sell", quantity="120", price=Decimal("30"), date=sold_on)
+    await _closed_by_the_bank(session, market)
+    by_hand = await _kept_by_hand(session, market)
+
+    summary = await _import(
+        session, market, OLD_BUY, ("buy", "20", "22", sold_on),
+        ("sell", "120", "30", sold_on), ("buy", "7", "25", sold_on),
+    )
+    await session.refresh(by_hand)
+    assert by_hand.units == 307, summary
+
+
+async def test_an_earlier_sell_out_does_not_end_a_position_bought_again(session, market):
+    """The closed holding has orders after it was once sold out: it went on."""
+    await _row(session, market, quantity="50", date=date(2025, 6, 1))
+    await _row(session, market, kind="sell", quantity="50", date=date(2025, 7, 1))
+    await _row(session, market, quantity="100")
+    await _closed_by_the_bank(session, market)
+    by_hand = await _kept_by_hand(session, market)
+
+    summary = await _import(session, market, OLD_BUY, ("sell", "40", "30", date(2026, 2, 1)))
+    assert (summary["imported"], summary["errors"]) == (1, []), summary
+    await session.refresh(by_hand)
+    assert by_hand.units == 300
+
+
+async def test_a_confirmed_row_whose_closed_holding_is_gone_is_refused(
+    client, auth_headers, session, market
+):
+    await _row(session, market, quantity="100")
+    await _closed_by_the_bank(session, market)
+    by_hand = await _kept_by_hand(session, market)
+    preview = await _import(session, market, OLD_BUY, CLOSING_SELL, dry_run=True)
+    [order] = preview["orders"]
+    assert order.holding_id == market.id
+
+    market.is_archived = True
+    await session.commit()
+    done = await client.post(
+        "/api/assets/import", headers=auth_headers,
+        json={"orders": [order.model_dump(mode="json")]},
+    )
+    assert done.json()["imported"] == 0
+    assert [(e["row"], e["reason"]) for e in done.json()["errors"]] == [(3, "holding_moved")]
+    await session.refresh(by_hand)
+    assert by_hand.units == 300

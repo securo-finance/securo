@@ -2051,6 +2051,9 @@ export interface AssetOrderImport {
   converted_price?: number | null
   converted_fee?: number | null
   converted_currency?: string | null
+  /** The closed holding the preview put this row on. The import reads it back,
+   *  so it has to be sent as it came. */
+  holding_id?: string | null
 }
 
 export interface AssetImportRowError {
