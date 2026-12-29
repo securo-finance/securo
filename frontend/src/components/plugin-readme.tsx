@@ -62,10 +62,10 @@ const NESTED_HEADINGS = { h1: NestedHeading, h2: NestedHeading, h3: NestedSubhea
 /**
  * A plugin's README, or the notes of one of its releases (`nested`). Raw HTML
  * is never rendered: a README shows it as text, and release notes leave it
- * out, since GitHub puts comments and `<img>` tags in them. A README's image
- * loads only from the plugin's own GitHub repository at the commit the catalog
- * pinned (ADR 0074); any other, and every one in release notes, is shown as a
- * link, because loading it would tell its host who opened the plugin.
+ * out, since GitHub puts comments and `<img>` tags in them. An image loads
+ * only from the plugin's own GitHub repository at the commit the catalog
+ * pinned (ADR 0074, 0105); any other is shown as a link, because loading it
+ * would tell its host who opened the plugin.
  */
 export function PluginReadme({
   markdown,
@@ -112,7 +112,7 @@ export function PluginReadme({
             </a>
           ),
           img: ({ src, alt }: { src?: unknown; alt?: string }) => {
-            const allowed = nested ? null : readmeImageSrc(src, repository, commit)
+            const allowed = readmeImageSrc(src, repository, commit)
             return allowed ? (
               <ReadmeImage src={allowed} alt={alt ?? ''} />
             ) : (

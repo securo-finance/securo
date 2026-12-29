@@ -36,6 +36,14 @@ describe('PluginWhatsNew', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   })
 
+  it('loads no image before it is opened', () => {
+    show([{ ...RELEASES[0], notes: '![New rule](docs/rule.png)' }])
+    expect(document.querySelector('img')).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: "What's new" }))
+    expect(document.querySelector('img')?.src).toBe(`https://raw.githubusercontent.com/maria/casa/${'b'.repeat(40)}/docs/rule.png`)
+  })
+
   it('is not there without anything to tell', () => {
     show([])
 

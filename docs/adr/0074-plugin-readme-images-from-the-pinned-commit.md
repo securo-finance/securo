@@ -4,6 +4,7 @@
 - Date: 2026-12-05
 - Origin: #2190 (render images in plugin READMEs)
 - Extends: [0016](0016-outbound-calls-and-no-telemetry.md), [0021](0021-plugin-icons.md)
+- Extended by [0105](0105-release-notes-show-the-plugin-repositorys-images.md): a plugin's release notes show images by the same rules.
 
 ## Context
 

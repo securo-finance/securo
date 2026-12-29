@@ -51,7 +51,7 @@ describe('PluginReleases', () => {
     expect(screen.getByRole('link', { name: 'https://acme.example/pull/3' })).toBeInTheDocument()
   })
 
-  it('shows every image as a link, and leaves raw HTML out', () => {
+  it('loads only images of the repository at the pinned commit, and leaves raw HTML out', () => {
     const { container } = show(
       release(
         '0.6.0',
@@ -59,10 +59,13 @@ describe('PluginReleases', () => {
       ),
     )
 
-    expect(container.querySelector('img')).toBeNull()
+    const images = container.querySelectorAll('img')
+    expect([...images].map((image) => image.src)).toEqual([
+      `https://raw.githubusercontent.com/maria/casa/${'b'.repeat(40)}/docs/rule.png`,
+    ])
+    expect(images[0]).toHaveAttribute('referrerpolicy', 'no-referrer')
     expect(container).toHaveTextContent('The end.')
     expect(container).not.toHaveTextContent(/<img|<!--/) // nor its source, as text
     expect(screen.getByRole('link', { name: 'Tracked' })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'New rule' })).toHaveAttribute('href', `${REPO}/blob/${'b'.repeat(40)}/docs/rule.png`)
   })
 })

@@ -1,5 +1,5 @@
 /**
- * Which README images a plugin page loads (ADR 0074).
+ * Which images of a plugin's README and release notes load (ADR 0074, 0105).
  *
  * Only a file of the plugin's own GitHub repository, at the commit the catalog
  * pinned, and always from raw.githubusercontent.com: GitHub gives repository
