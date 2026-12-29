@@ -4944,6 +4944,9 @@
       "workspaces": "Χώροι εργασίας",
       "anyWorkspace": "Προσωπικοί και επαγγελματικοί",
       "newerNeedsSecuro": "Η έκδοση {{version}} χρειάζεται Securo {{securo}} ή νεότερο.",
+      "releases": "Εκδόσεις",
+      "whatsNew": "Τι νέο υπάρχει",
+      "noReleaseNotes": "Δεν υπάρχουν σημειώσεις για αυτή την έκδοση.",
       "notificationMode": {
         "event": "Μία φορά",
         "condition": "Όσο ισχύει"

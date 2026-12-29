@@ -5152,6 +5152,9 @@
       "workspaces": "Pracovní prostory",
       "anyWorkspace": "Osobní i firemní",
       "newerNeedsSecuro": "Verze {{version}} vyžaduje Securo {{securo}} nebo novější.",
+      "releases": "Verze",
+      "whatsNew": "Co je nového",
+      "noReleaseNotes": "K této verzi nejsou žádné poznámky.",
       "notificationMode": {
         "event": "Jednou",
         "condition": "Dokud trvá"

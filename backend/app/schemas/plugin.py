@@ -193,12 +193,25 @@ class PluginContentsRead(BaseModel):
     )
 
 
+class PluginReleaseNotesRead(BaseModel):
+    """What one release of a plugin changed."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    version: str
+    release: str = Field(description="The release's tag.")
+    published_at: datetime | None
+    notes: str = Field(description="Markdown, from the catalog's verified copy; empty when the author wrote none.")
+
+
 class PluginDetailRead(BaseModel):
     """One plugin opened from the catalog."""
 
     plugin: PluginCatalogRead
     readme: str | None = Field(description="Markdown, from the catalog's verified copy.")
     contents: PluginContentsRead | None = Field(description="Null when this Securo can't read what it contains.")
+    releases: list[PluginReleaseNotesRead] = Field(description="Every release with its notes, newest first.")
+    whats_new: list[str] = Field(description="The versions among them that an update would bring.")
 
 
 class PluginItemRead(BaseModel):
@@ -231,6 +244,10 @@ class PluginPlanRead(BaseModel):
     themes: "PluginThemeChangesRead | None" = Field(
         default=None, description="Themes the action adds to the library and takes out of it."
     )
+    whats_new: list[PluginReleaseNotesRead] = Field(
+        default=[], description="The releases it brings, newest first; on an install, only the one installed."
+    )
+    repository: str | None = Field(default=None, description="The plugin's GitHub repository, in the preview of an install or update.")
 
 
 class PluginThemeNameRead(BaseModel):

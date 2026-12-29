@@ -4986,6 +4986,9 @@
       "workspaces": "סביבות עבודה",
       "anyWorkspace": "אישי ועסקי",
       "newerNeedsSecuro": "גרסה {{version}} דורשת Securo {{securo}} ומעלה.",
+      "releases": "גרסאות",
+      "whatsNew": "מה חדש",
+      "noReleaseNotes": "אין הערות לגרסה זו.",
       "notificationMode": {
         "event": "פעם אחת",
         "condition": "כל עוד זה בתוקף"

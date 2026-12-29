@@ -4963,6 +4963,9 @@
       "workspaces": "Workspaces",
       "anyWorkspace": "Pessoal e negócios",
       "newerNeedsSecuro": "A versão {{version}} precisa do Securo {{securo}} ou mais recente.",
+      "releases": "Versões",
+      "whatsNew": "Novidades",
+      "noReleaseNotes": "Esta versão não tem notas.",
       "notificationMode": {
         "event": "Uma vez",
         "condition": "Enquanto durar"

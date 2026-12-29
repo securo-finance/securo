@@ -4944,6 +4944,9 @@
       "workspaces": "वर्कस्पेस",
       "anyWorkspace": "व्यक्तिगत और व्यावसायिक",
       "newerNeedsSecuro": "संस्करण {{version}} के लिए Securo {{securo}} या नया चाहिए।",
+      "releases": "संस्करण",
+      "whatsNew": "नया क्या है",
+      "noReleaseNotes": "इस संस्करण के लिए कोई नोट नहीं है।",
       "notificationMode": {
         "event": "एक बार",
         "condition": "जब तक लागू है"

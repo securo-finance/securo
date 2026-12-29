@@ -49,7 +49,7 @@ vi.mock('@/contexts/workspace-context', () => ({
 }))
 vi.mock('@/lib/api', () => ({
   plugins: {
-    details: vi.fn(async () => ({ plugin: ENTRY, readme: null, contents: CONTENTS })),
+    details: vi.fn(async () => ({ plugin: ENTRY, readme: null, releases: [], whats_new: [], contents: CONTENTS })),
     installed: vi.fn(async () => []),
   },
 }))

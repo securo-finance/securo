@@ -5021,6 +5021,9 @@
       "workspaces": "Робочі простори",
       "anyWorkspace": "Особисті та бізнес",
       "newerNeedsSecuro": "Для версії {{version}} потрібен Securo {{securo}} або новіший.",
+      "releases": "Версії",
+      "whatsNew": "Що нового",
+      "noReleaseNotes": "Для цієї версії немає опису змін.",
       "notificationMode": {
         "event": "Одноразово",
         "condition": "Поки актуально"

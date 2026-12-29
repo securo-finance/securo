@@ -4944,6 +4944,9 @@
       "workspaces": "ワークスペース",
       "anyWorkspace": "個人用とビジネス用",
       "newerNeedsSecuro": "バージョン {{version}} には Securo {{securo}} 以降が必要です。",
+      "releases": "リリース",
+      "whatsNew": "更新内容",
+      "noReleaseNotes": "このリリースの説明はありません。",
       "notificationMode": {
         "event": "1回のみ",
         "condition": "状況が続く間"

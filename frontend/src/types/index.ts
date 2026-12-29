@@ -1360,6 +1360,16 @@ export interface PluginNotificationDefinition {
   mode: 'event' | 'condition'
 }
 
+/** What one release of a plugin changed, in its author's words. */
+export interface PluginReleaseNotes {
+  version: string
+  /** The release's tag on GitHub. */
+  release: string
+  published_at: string | null
+  /** Markdown; empty when the author wrote none. */
+  notes: string
+}
+
 /** One plugin opened from the catalog. */
 export interface PluginDetail {
   plugin: PluginCatalogEntry
@@ -1367,6 +1377,10 @@ export interface PluginDetail {
   readme: string | null
   /** Null when this Securo can't read what the plugin contains. */
   contents: PluginContents | null
+  /** Every release the catalog has notes of, newest first. */
+  releases: PluginReleaseNotes[]
+  /** The versions among them that an update would bring. */
+  whats_new: string[]
 }
 
 export interface PluginItem {
@@ -1397,6 +1411,10 @@ export interface PluginPlan {
   code?: PluginCodeConsent | null
   /** Themes it adds to the library and takes out of it (members using one go back to Securo's own). */
   themes?: { added: { key: string; name: LocalizedText }[]; removed: { key: string; name: LocalizedText }[] } | null
+  /** The releases it brings, newest first; on an install, only the one installed. */
+  whats_new?: PluginReleaseNotes[]
+  /** The plugin's GitHub repository, which its id doesn't have to match; set in the preview of an install or update. */
+  repository?: string | null
 }
 
 export interface RuleExportPayload {

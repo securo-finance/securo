@@ -4944,6 +4944,9 @@
       "workspaces": "Workspaces",
       "anyWorkspace": "Personal and business",
       "newerNeedsSecuro": "Version {{version}} needs Securo {{securo}} or newer.",
+      "releases": "Releases",
+      "whatsNew": "What's new",
+      "noReleaseNotes": "No notes for this release.",
       "notificationMode": {
         "event": "Told once",
         "condition": "While it lasts"

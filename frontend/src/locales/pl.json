@@ -5104,6 +5104,9 @@
       "workspaces": "Obszary robocze",
       "anyWorkspace": "Osobiste i firmowe",
       "newerNeedsSecuro": "Wersja {{version}} wymaga Securo {{securo}} lub nowszego.",
+      "releases": "Wersje",
+      "whatsNew": "Co nowego",
+      "noReleaseNotes": "Brak informacji o zmianach w tej wersji.",
       "notificationMode": {
         "event": "Jednorazowo",
         "condition": "Dopóki trwa"

@@ -4944,6 +4944,9 @@
       "workspaces": "Munkaterületek",
       "anyWorkspace": "Személyes és üzleti",
       "newerNeedsSecuro": "A(z) {{version}} verzióhoz Securo {{securo}} vagy újabb kell.",
+      "releases": "Verziók",
+      "whatsNew": "Újdonságok",
+      "noReleaseNotes": "Ehhez a verzióhoz nincs leírás.",
       "notificationMode": {
         "event": "Egyszer",
         "condition": "Amíg fennáll"
