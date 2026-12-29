@@ -210,6 +210,7 @@ def closed_position(
     cost = proceeds - realized
     price = Decimal(1).scaleb(-ASSET_PRICE_DECIMALS)
     return {
+        "sold_units": sold_units,
         "average_buy_price": (pos["sold_cost"] / sold_units).quantize(price, rounding=ROUND_HALF_UP),
         "average_sell_price": (pos["gross_sales"] / sold_units).quantize(
             price, rounding=ROUND_HALF_UP

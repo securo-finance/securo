@@ -1061,7 +1061,8 @@ async def _fill_sale_results(
 
     A ledger-backed holding is read from its transactions (one query for all
     of them), whether the position closed or a sale left units behind. One
-    sold by hand is read from its purchase and sell prices.
+    sold by hand is read from its purchase and sell prices. A sale the person
+    confirmed on units the ledger still holds (ADR 0106) adds the two up.
     """
     # Local import: asset_transaction_service imports this module.
     from app.services import asset_transaction_service
@@ -1103,13 +1104,22 @@ async def _fill_sale_results(
             position = asset_transaction_service.closed_position(
                 by_asset.get(asset.id, []), asset.realized_gain
             )
-            if position is None:
+            if position is not None:
+                read.average_buy_price = float(position["average_buy_price"])
+                read.average_sell_price = float(position["average_sell_price"])
+                read.sold_cost = float(position["sold_cost"])
+                read.sale_proceeds = float(position["sale_proceeds"])
+            if asset.average_price is None or not is_sold(asset, today):
                 continue
-            read.average_buy_price = float(position["average_buy_price"])
-            read.average_sell_price = float(position["average_sell_price"])
-            read.sold_cost = float(position["sold_cost"])
-            read.sale_proceeds = float(position["sale_proceeds"])
-            continue
+            if position is not None:
+                _add_confirmed_sale(asset, read, position)
+                continue
+            # The ledger's gain of zero says only that it knows of no sale.
+            read.realized_gain = (
+                float(asset.sell_price - asset.purchase_price)
+                if asset.sell_price is not None and asset.purchase_price is not None
+                else None
+            )
         if not is_sold(asset, today):
             continue
         cost, proceeds = asset.purchase_price, asset.sell_price
@@ -1124,6 +1134,31 @@ async def _fill_sale_results(
                 read.average_sell_price = float(
                     (proceeds / asset.units).quantize(price_quantum, rounding=ROUND_HALF_UP)
                 )
+
+
+def _add_confirmed_sale(asset: Asset, read: AssetRead, position: dict[str, Decimal]) -> None:
+    """Add the sale of the units still in the ledger to the sales it records.
+
+    Without an amount there is nothing to add, and the recorded sales stand.
+    """
+    cost, proceeds = asset.purchase_price, asset.sell_price
+    if cost is None or proceeds is None or not asset.units:
+        return
+    price_quantum = Decimal(1).scaleb(-ASSET_PRICE_DECIMALS)
+    sold = position["sold_units"]
+    units = sold + asset.units
+
+    def average(recorded: Decimal, added: Decimal) -> float:
+        total = recorded * sold + added
+        return float((total / units).quantize(price_quantum, rounding=ROUND_HALF_UP))
+
+    read.average_buy_price = average(position["average_buy_price"], cost)
+    read.average_sell_price = average(position["average_sell_price"], proceeds)
+    read.sold_cost = float(position["sold_cost"] + cost)
+    read.sale_proceeds = float(position["sale_proceeds"] + proceeds)
+    read.realized_gain = float(
+        position["sale_proceeds"] - position["sold_cost"] + proceeds - cost
+    )
 
 
 async def _fill_payouts(

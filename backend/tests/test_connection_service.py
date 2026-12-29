@@ -7936,6 +7936,13 @@ async def test_reconnecting_with_an_unconfirmed_withdrawal_keeps_the_deduction(
             date=app_today() - timedelta(days=3), source="sync",
         )
     )
+    # A value entered for a later day is not what the holding is worth now.
+    session.add(
+        AssetValue(
+            asset_id=asset.id, workspace_id=test_workspace.id, amount=Decimal("900"),
+            date=app_today() + timedelta(days=30), source="manual",
+        )
+    )
     await session.commit()
 
     account = await _oauth_auto_invested_account(

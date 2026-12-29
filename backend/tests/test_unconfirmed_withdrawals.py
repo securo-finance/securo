@@ -338,6 +338,116 @@ async def test_a_balance_held_as_one_unit_closes_when_the_money_covers_it(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("price", ["45", "505"])
+async def test_a_single_share_sold_at_any_price_closes(session, connection, price):
+    """One share is one share: unlike a balance, its sale is the whole exit."""
+    share = {"type": "EQUITY", "subtype": "STOCK"}
+    await _sync(session, connection, _active(balance=500, quantity=1, **share))
+    await _age_values(session, await _asset(session), 5)
+    _Provider.trades = {"h-1": [_trade("sell", 2, "1", price)]}
+    await _sync(session, connection, _withdrawn(**share))
+
+    assert (await _asset(session)).sell_date == app_today() - timedelta(days=2)
+
+
+@pytest.mark.asyncio
+async def test_selling_down_to_a_single_share_does_not_close(session, connection):
+    """Nine of ten were sold and read as 1 left: they don't cover the last one."""
+    share = {"type": "EQUITY", "subtype": "STOCK"}
+    await _sync(session, connection, _active(balance=500, quantity=10, **share))
+    await _age_values(session, await _asset(session), 5)
+    await _sync(session, connection, _active(balance=50, quantity=1, **share))
+    _Provider.trades = {"h-1": [_trade("sell", 2, "9", "56")]}
+    await _sync(session, connection, _withdrawn(**share))
+
+    assert (await _asset(session)).sell_date is None
+
+
+async def _store_trades(session, asset: Asset, *trades: HoldingTradeData) -> None:
+    for trade in trades:
+        session.add(
+            AssetTransaction(
+                asset_id=asset.id,
+                workspace_id=asset.workspace_id,
+                source=SOURCE,
+                external_id=trade.external_id,
+                kind=trade.kind,
+                quantity=trade.quantity,
+                price=trade.price,
+                date=trade.date,
+            )
+        )
+    await session.commit()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("buys_reported", [True, False])
+async def test_an_old_exit_does_not_close_a_position_bought_again(
+    session, connection, buys_reported
+):
+    """The provider's answer stops before the purchase the ledger already has."""
+    await _sync(session, connection, _active())
+    asset = await _asset(session)
+    await _age_values(session, asset, 100)
+    await _sync(session, connection, _active())
+    first = [_trade("buy", 90, "10"), _trade("sell", 60, "10")]
+    await _store_trades(session, asset, *first, _trade("buy", 30, "10"))
+    _Provider.trades = {"h-1": first if buys_reported else first[1:]}
+    await _sync(session, connection, _withdrawn())
+
+    asset = await _asset(session)
+    assert asset.sell_date is None
+    assert await _is_unconfirmed(session, asset)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("earlier_sale", "sell_price", "expected"),
+    [
+        # cost, proceeds, average buy, average sell, gain
+        (False, "490", (400.0, 490.0, 40.0, 49.0, 90.0)),
+        (False, None, (400.0, None, 40.0, None, None)),
+        # 5 sold at 50 before the 10 confirmed now.
+        (True, "490", (600.0, 740.0, 40.0, 49.333333, 140.0)),
+        (True, None, (200.0, 250.0, 40.0, 50.0, 50.0)),
+    ],
+)
+async def test_a_confirmed_sale_on_a_ledger_shows_its_result(
+    session, connection, earlier_sale, sell_price, expected
+):
+    """The ledger has no record of this sale, so its result is what was entered."""
+    await _sync(session, connection, _active())
+    asset = await _asset(session)
+    trades = [_trade("buy", 90, "15" if earlier_sale else "10", "40")]
+    if earlier_sale:
+        trades.append(_trade("sell", 60, "5", "50"))
+    await _store_trades(session, asset, *trades)
+    asset.average_price = Decimal("40")
+    asset.purchase_price = Decimal("400")
+    asset.realized_gain = Decimal("50") if earlier_sale else Decimal("0")
+    await session.commit()
+    await _sync(session, connection, _withdrawn())
+
+    await update_asset(
+        session,
+        asset.id,
+        asset.workspace_id,
+        asset.user_id,
+        AssetUpdate(sell_date=app_today(), sell_price=sell_price and Decimal(sell_price)),
+    )
+    read = await get_asset(session, asset.id, asset.workspace_id)
+
+    assert read is not None
+    assert (
+        read.sold_cost,
+        read.sale_proceeds,
+        read.average_buy_price,
+        read.average_sell_price,
+        read.realized_gain,
+    ) == expected
+
+
+@pytest.mark.asyncio
 async def test_failed_trade_request_proves_nothing(session, connection):
     await _sync(session, connection, _active(), _active("b"))
     _Provider.trades_error = RuntimeError("unavailable")

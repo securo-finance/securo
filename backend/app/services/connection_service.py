@@ -2366,15 +2366,17 @@ def _reconciled_trades(
 async def _latest_reported_value(
     session: AsyncSession, asset: Asset, *, before: Optional[date] = None
 ) -> Optional[AssetValue]:
-    """The asset's latest reported value, or the latest one before a day."""
-    query = select(AssetValue).where(AssetValue.asset_id == asset.id, reported_values())
+    """The asset's latest reported value up to today, or before a day."""
+    query = select(AssetValue).where(
+        AssetValue.asset_id == asset.id, reported_values(), AssetValue.date <= app_today()
+    )
     if before is not None:
         query = query.where(AssetValue.date < before)
     return await session.scalar(query.order_by(AssetValue.date.desc()).limit(1))
 
 
 async def _sold_out_on(
-    session: AsyncSession, asset: Asset, trades: list[HoldingTradeData]
+    session: AsyncSession, asset: Asset, trades: list[HoldingTradeData], *, is_balance: bool
 ) -> Optional[date]:
     """The day `trades` sold everything the asset held, without its full history.
 
@@ -2384,6 +2386,10 @@ async def _sold_out_on(
     quantity, and not the latest one, keeps a partial sale the quantity already
     reflects from passing for a sale of the rest. A quantity that can't be
     known proves nothing.
+
+    `is_balance` says the holding is a whole balance reported as one unit. A
+    partial redemption can be reported as one unit too, so the money has to
+    cover the balance as well.
     """
     unique = list({(t.kind, t.date, t.quantity, t.price, t.fee): t for t in trades}.values())
     newest = await _latest_reported_value(session, asset)
@@ -2393,7 +2399,7 @@ async def _sold_out_on(
         held = await _latest_reported_value(session, asset, before=day)
         if held is None:
             return None
-        if held.id == newest.id or asset.units == 1:
+        if held.id == newest.id or is_balance:
             units = asset.units
         elif held.price:
             units = Decimal(str(held.amount)) / Decimal(str(held.price))
@@ -2405,9 +2411,7 @@ async def _sold_out_on(
         net = sum((t.quantity if t.kind == "sell" else -t.quantity for t in since), Decimal("0"))
         if net < units - max(Decimal("0.0001"), units * Decimal("0.000001")):
             continue
-        if units == 1:
-            # One unit is usually a whole balance, which a partial redemption
-            # can report as one unit too: the money has to cover it.
+        if is_balance:
             paid = sum(
                 (
                     t.quantity * t.price if t.kind == "sell" else -t.quantity * t.price
@@ -2487,6 +2491,16 @@ async def _with_sale_proof(
         if not any(t.kind == "sell" for t in trades):
             continue
         asset = existing[holding.external_id]
+        # The answer can also stop before trades the ledger already has: a
+        # later purchase would make an old exit pass for the sale of today's
+        # position.
+        returned = {t.external_id for t in trades}
+        latest = max(t.date for t in trades)
+        trades += [
+            _trade_from_row(tx)
+            for tx in stored[asset.id]
+            if latest <= tx.date <= today and tx.external_id not in returned
+        ]
         # The provider may only return recent history: stored trades fill in
         # what is older, as in _import_holding_trades.
         earliest = min(t.date for t in trades)
@@ -2497,7 +2511,12 @@ async def _with_sale_proof(
         sold_on = (
             max(t.date for t in reconciled if t.kind == "sell")
             if reconciled
-            else await _sold_out_on(session, asset, trades)
+            else await _sold_out_on(
+                session,
+                asset,
+                trades,
+                is_balance=asset.units == 1 and not _is_exchange_traded(holding),
+            )
         )
         if sold_on is not None:
             closed[holding.external_id] = sold_on
