@@ -203,7 +203,7 @@ class ReleaseNotes(BaseModel):
 
     model_config = ConfigDict(extra="ignore", frozen=True)
 
-    version: str = Field(pattern=VERSION_PATTERN)
+    version: str = Field(pattern=VERSION_PATTERN, max_length=32)
     release: str = Field(min_length=1, max_length=255, description="The release's tag.")
     published_at: datetime | None = None
     notes: str = Field(description="Markdown; empty when the author wrote none.")
@@ -359,7 +359,7 @@ async def fetch_release_notes(client: httpx.AsyncClient, entry: IndexEntry) -> l
         raise PluginIndexError(f"{entry.id}: the release notes don't match the catalog's checksum")
     try:
         listed = json.loads(body)
-    except ValueError as exc:
+    except (ValueError, RecursionError) as exc:
         raise PluginIndexError(f"{entry.id}: the release notes aren't JSON") from exc
     if not isinstance(listed, list):
         raise PluginIndexError(f"{entry.id}: the release notes aren't a list")

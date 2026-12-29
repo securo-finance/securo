@@ -79,7 +79,7 @@ class Catalog:
         """Every release the index lists, by commit; None lists only the latest (`commit`)."""
         self.per_release: dict[str, dict] = {}
         """Fields to override on one release's entry, by commit."""
-        self.notes: list | dict | None = None
+        self.notes: list | dict | bytes | None = None
         """What the plugin's release notes file holds; None when the index has none."""
         self.tampered_notes = False
         self.asked: list[str] = []
@@ -99,7 +99,7 @@ class Catalog:
         m = self.manifests[commit]
         notes = {} if self.notes is None else {
             "release_notes": "release-notes/maria--casa.json",
-            "release_notes_sha256": hashlib.sha256(json.dumps(self.notes).encode()).hexdigest(),
+            "release_notes_sha256": hashlib.sha256(self._notes_body()).hexdigest(),
         }
         return notes | {
             "id": PLUGIN, "repository": REPO, "release": f"v{m['version']}", "commit": commit,
@@ -125,10 +125,13 @@ class Catalog:
         if url in {f"https://plugins.usesecuro.com/v1/readmes/{commit}.md" for commit in self.manifests}:
             return httpx.Response(200, content=self.readme + (b" " if self.tampered else b""))
         if url == NOTES_URL and self.notes is not None:
-            return httpx.Response(200, content=json.dumps(self.notes).encode() + (b" " if self.tampered_notes else b""))
+            return httpx.Response(200, content=self._notes_body() + (b" " if self.tampered_notes else b""))
         if url.startswith("https://evil.example.com/"):  # answers, so only the host check can refuse it
             return httpx.Response(200, content=self.readme)
         return httpx.Response(404)
+
+    def _notes_body(self) -> bytes:
+        return self.notes if isinstance(self.notes, bytes) else json.dumps(self.notes).encode()
 
     def publish(self, commit: str, change) -> None:
         manifest = copy.deepcopy(self.manifests[V1])
@@ -855,8 +858,12 @@ async def test_an_invalid_release_is_skipped_and_the_others_shown(client: AsyncC
     {"extra": {"release_notes_sha256": "not a checksum"}},
     {"notes": [_notes("1.10.0", "x" * index._MAX_RELEASE_NOTES_BYTES)]},
     {"notes": [_notes("latest", "Not a version.")]},
+    {"notes": [_notes("9" * 5000 + ".0.0", "More digits than Python reads.")]},
     {"notes": {"1.10.0": "Not a list."}},
-], ids=["checksum", "another-host", "missing", "path-not-text", "long-path", "bad-host", "bad-character", "bad-checksum", "too-large", "bad-version", "bad-shape"])
+    {"notes": b"["},
+    {"notes": b"[" * 200_000},
+], ids=["checksum", "another-host", "missing", "path-not-text", "long-path", "bad-host", "bad-character", "bad-checksum", "too-large", "bad-version", "long-version", "bad-shape",
+        "not-json", "deep-json"])
 async def test_release_notes_that_cant_be_trusted_or_read_cost_only_themselves(
     client: AsyncClient, auth_headers, catalog, broken
 ):

@@ -21,7 +21,7 @@ function show(releases: typeof RELEASES) {
 }
 
 describe('PluginWhatsNew', () => {
-  it('is only a link until it is pressed, then a dialog with every change', async () => {
+  it('is only a button until it is pressed, then a dialog with every change', async () => {
     show(RELEASES)
     expect(screen.queryByText('Adds rules.')).not.toBeInTheDocument()
 
