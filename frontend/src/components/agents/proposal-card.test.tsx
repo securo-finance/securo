@@ -1321,3 +1321,115 @@ describe('ProposalCard transaction and payee edits', () => {
     expect(applyButton()).not.toBeInTheDocument()
   })
 })
+
+describe('ProposalCard refreshes the screens a proposal changes', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    updateTransaction.mockReset()
+    archiveAssetsBatch.mockReset()
+    vi.mocked(toast.success).mockClear()
+  })
+
+  // What a holding feeds: its lists and charts, the Performance and Income
+  // tabs, the payout chips on credits, and the money views.
+  const holdingKeys = [
+    ['assets'],
+    ['asset-groups'],
+    ['asset-values'],
+    ['asset-trend'],
+    ['asset-transactions'],
+    ['portfolio-trend'],
+    ['asset-performance'],
+    ['asset-incomes'],
+    ['asset-income-links'],
+    ['price-history', 'gaps'],
+    ['transactions'],
+    ['dashboard'],
+    ['reports'],
+    ['goals'],
+  ]
+
+  it('refreshes every screen an applied proposal can change', async () => {
+    updateTransaction.mockResolvedValue({ id: 'tx-1' })
+    const queryClient = createTestQueryClient()
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
+    const { user } = renderWithProviders(
+      <ProposalCard
+        toolCallId="call-refresh-credit"
+        data={{
+          kind: 'update_transaction',
+          target: { id: 'tx-1', description: 'Dividend', currency: 'USD' },
+          changes: { amount: 20 },
+        }}
+      />,
+      { queryClient },
+    )
+
+    await user.click(screen.getByRole('button', { name: /Apply/ }))
+
+    await waitFor(() => expect(toast.success).toHaveBeenCalled())
+    for (const queryKey of [
+      ...holdingKeys,
+      ['accounts'],
+      ['budgets'],
+      ['drill-down'],
+      ['card-recurring'],
+      ['categories'],
+      ['categoryGroups'],
+      ['category-groups'],
+      ['payees'],
+      ['recurring'],
+      ['rules'],
+      ['rule-packs'],
+      ['groups'],
+      ['transfer-candidates'],
+      ['reimbursements'],
+      ['reimbursement-candidates'],
+      ['reconciliation-suggestions'],
+      ['reconciliation-history'],
+      ['category-suggestions'],
+      ['agent-routines'],
+    ]) {
+      expect(invalidate).toHaveBeenCalledWith({ queryKey })
+    }
+  })
+
+  const archive = (missing: string[], updated: number) => {
+    archiveAssetsBatch.mockResolvedValueOnce({ updated_count: updated, missing_ids: missing })
+    const queryClient = createTestQueryClient()
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
+    const { user } = renderWithProviders(
+      <ProposalCard
+        toolCallId="call-refresh-archive"
+        data={{
+          kind: 'archive_assets',
+          is_archived: true,
+          asset_ids: ['a1', 'a2'],
+          affected_count: 2,
+          affected: [
+            { id: 'a1', name: 'Fund' },
+            { id: 'a2', name: 'Deleted fund' },
+          ],
+        }}
+      />,
+      { queryClient },
+    )
+    return { user, invalidate }
+  }
+
+  it('refreshes what reads the holdings when only some could be archived', async () => {
+    const { user, invalidate } = archive(['a2'], 1)
+    await user.click(screen.getByRole('button', { name: /Apply/ }))
+    await waitFor(() => expect(screen.getAllByText('stale').length).toBeGreaterThan(0))
+    for (const queryKey of holdingKeys) {
+      expect(invalidate).toHaveBeenCalledWith({ queryKey })
+    }
+  })
+
+  it('refreshes nothing when no holding was archived', async () => {
+    const { user, invalidate } = archive(['a1', 'a2'], 0)
+    await user.click(screen.getByRole('button', { name: /Apply/ }))
+    await waitFor(() => expect(screen.getAllByText('stale').length).toBeGreaterThan(0))
+    expect(invalidate).not.toHaveBeenCalled()
+  })
+})
