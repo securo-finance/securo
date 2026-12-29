@@ -1595,3 +1595,142 @@ async def test_update_payment_amount_when_editing_fees_on_manual_payment(
     )
     assert synced_res.status_code == 400
     assert "synchronized" in synced_res.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_update_payment_amount_restamps_in_payment_owners_primary_currency(
+    client: AsyncClient,
+    session: AsyncSession,
+    test_user: User,
+    test_workspace: Workspace,
+):
+    """When another workspace editor updates a payment's amount via the mortgage
+    breakdown, `amount_primary` and `amount_account` are restamped in the payment
+    owner's primary currency (ADR 0032), not the editor's."""
+    from app.models.fx_rate import FxRate
+
+    # Owner displays BRL; account is BRL; payment and loan are EUR.
+    # 1 USD = 0.50 EUR (1 EUR = 2.00 USD) and 1 USD = 3.00 BRL (1 EUR = 6.00 BRL).
+    # For EUR 110: owner's BRL stamp is 660.00, while editor's USD would be 220.00.
+    test_user.preferences = {**(test_user.preferences or {}), "currency_display": "BRL"}
+    pay_date = date(2026, 6, 15)
+    session.add_all(
+        [
+            FxRate(
+                id=uuid.uuid4(),
+                base_currency="USD",
+                quote_currency="EUR",
+                rate=Decimal("0.5"),
+                date=pay_date,
+                source="test",
+            ),
+            FxRate(
+                id=uuid.uuid4(),
+                base_currency="USD",
+                quote_currency="BRL",
+                rate=Decimal("3.0"),
+                date=pay_date,
+                source="test",
+            ),
+        ]
+    )
+
+    checking = Account(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="BRL Checking",
+        type="checking",
+        balance=Decimal("10000.00"),
+        currency="BRL",
+    )
+    loan = Account(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="EUR Loan",
+        type="loan",
+        balance=Decimal("50000.00"),
+        currency="EUR",
+    )
+    payment = Transaction(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=checking.id,
+        description="EUR Mortgage",
+        amount=Decimal("100.00"),
+        amount_primary=Decimal("600.00"),
+        amount_account=Decimal("600.00"),
+        fx_rate_used=Decimal("6.0"),
+        currency="EUR",
+        date=pay_date,
+        type="debit",
+        status="posted",
+        source="manual",
+    )
+    session.add_all([checking, loan, payment])
+    await session.commit()
+
+    # Register a second user who displays USD and add them as a workspace editor.
+    editor_email = f"usd-editor-{uuid.uuid4().hex[:8]}@example.com"
+    reg = await client.post(
+        "/api/auth/register",
+        json={"email": editor_email, "password": "editorpassword12"},
+    )
+    assert reg.status_code in (200, 201), reg.text
+    editor = (
+        await session.execute(select(User).where(User.email == editor_email))
+    ).scalar_one()
+    editor.preferences = {"currency_display": "USD"}
+    session.add(
+        WorkspaceMember(
+            id=uuid.uuid4(),
+            workspace_id=test_workspace.id,
+            user_id=editor.id,
+            role="editor",
+        )
+    )
+    await session.commit()
+
+    login = await client.post(
+        "/api/auth/login",
+        data={"username": editor_email, "password": "editorpassword12"},
+        headers={"Content-Type": "application/x-www-form-urlencoded"},
+    )
+    assert login.status_code == 200, login.text
+    editor_headers = {
+        "Authorization": f"Bearer {login.json()['access_token']}",
+        "X-Workspace-Id": str(test_workspace.id),
+    }
+
+    res = await client.put(
+        f"/api/mortgage-payments/{payment.id}",
+        headers=editor_headers,
+        json={
+            "allocations": [
+                {
+                    "loan_account_id": str(loan.id),
+                    "principal_amount": 70.00,
+                    "interest_amount": 30.00,
+                    "fees_amount": 10.00,
+                }
+            ],
+            "update_payment_amount": True,
+        },
+    )
+    assert res.status_code == 200, res.text
+
+    await session.refresh(payment)
+    assert payment.amount == Decimal("110.00")
+    # Stamped in owner's BRL (110 * 6 = 660.00), NOT editor's USD (110 * 2 = 220.00).
+    assert payment.amount_primary == Decimal("660.00")
+    assert payment.amount_account == Decimal("660.00")
+    assert payment.fx_rate_used == Decimal("6")
+
+    # The loan's principal entry is also owned by and stamped in the owner's BRL (70 * 6 = 420.00).
+    entry = await _principal_entry(session, payment)
+    assert entry.user_id == test_user.id
+    assert entry.amount == Decimal("70.00")
+    assert entry.amount_primary == Decimal("420.00")
+    assert entry.fx_rate_used == Decimal("6")

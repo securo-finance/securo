@@ -4695,3 +4695,134 @@ async def test_delete_loan_with_dedicated_payer_preserves_account_when_undo_off_
         )
     ).json()["items"]
     assert [tx["id"] for tx in txs2] == [manual_tx["id"]]
+
+
+@pytest.mark.asyncio
+async def test_preview_rejects_mismatched_currency_and_regenerate_keeps_owner_language(
+    client: AsyncClient,
+    session: AsyncSession,
+    auth_headers,
+    test_user: User,
+    test_workspace: Workspace,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Preview enforces matching loan/payer currency, and regenerating past
+    payments as another workspace member keeps the loan owner's language."""
+    from sqlalchemy import select
+
+    _freeze_today(monkeypatch, date(2026, 3, 20))
+    test_user.preferences = {**(test_user.preferences or {}), "language": "pt-BR"}
+    await session.commit()
+
+    eur_checking = (
+        await client.post(
+            "/api/accounts",
+            headers=auth_headers,
+            json={
+                "name": "EUR Checking",
+                "type": "checking",
+                "balance": 5000,
+                "balance_date": "2025-12-01",
+                "currency": "EUR",
+            },
+        )
+    ).json()
+
+    mismatch = await client.post(
+        "/api/accounts/loan-past-payments-preview",
+        headers=auth_headers,
+        json={
+            "balance": "100000.00",
+            "balance_date": "2025-12-15",
+            "currency": "USD",
+            "loan_original_amount": "100000.00",
+            "loan_interest_rate": "8",
+            "loan_rate_period": "yearly_nominal",
+            "loan_term_months": 240,
+            "loan_first_payment_date": "2026-01-10",
+            "loan_amortization": "price",
+            "past_payments_account_id": eur_checking["id"],
+        },
+    )
+    assert mismatch.status_code == 400
+    assert "currency" in mismatch.json()["detail"].lower()
+
+    usd_checking = (
+        await client.post(
+            "/api/accounts",
+            headers=auth_headers,
+            json={
+                "name": "USD Checking",
+                "type": "checking",
+                "balance": 20000,
+                "balance_date": "2025-12-01",
+                "currency": "USD",
+            },
+        )
+    ).json()
+
+    loan = await _loan(
+        client,
+        auth_headers,
+        name="Casa",
+        balance=100000,
+        balance_date="2025-12-15",
+        currency="USD",
+        loan_original_amount=100000,
+        loan_interest_rate=8,
+        loan_rate_period="yearly_nominal",
+        loan_term_months=240,
+        loan_amortization="price",
+        loan_first_payment_date="2026-01-10",
+        generate_past_payments=True,
+        past_payments_account_id=usd_checking["id"],
+    )
+
+    # Register an English-speaking editor in the same workspace and regenerate.
+    editor_email = f"en-editor-{uuid.uuid4().hex[:8]}@example.com"
+    reg = await client.post(
+        "/api/auth/register",
+        json={"email": editor_email, "password": "editorpassword12"},
+    )
+    assert reg.status_code in (200, 201), reg.text
+    editor = (await session.execute(select(User).where(User.email == editor_email))).scalar_one()
+    editor.preferences = {"language": "en"}
+    session.add(
+        WorkspaceMember(
+            id=uuid.uuid4(),
+            workspace_id=test_workspace.id,
+            user_id=editor.id,
+            role="editor",
+        )
+    )
+    await session.commit()
+
+    login = await client.post(
+        "/api/auth/login",
+        data={"username": editor_email, "password": "editorpassword12"},
+        headers={"Content-Type": "application/x-www-form-urlencoded"},
+    )
+    assert login.status_code == 200, login.text
+    editor_headers = {
+        "Authorization": f"Bearer {login.json()['access_token']}",
+        "X-Workspace-Id": str(test_workspace.id),
+    }
+
+    regen = await client.patch(
+        f"/api/accounts/{loan['id']}",
+        headers=editor_headers,
+        json={"loan_interest_rate": 8.5, "regenerate_past_payments": True},
+    )
+    assert regen.status_code == 200, regen.text
+
+    txs = (
+        await client.get(
+            "/api/transactions",
+            headers=auth_headers,
+            params={"account_id": usd_checking["id"], "limit": 20},
+        )
+    ).json()["items"]
+    gen_descs = [tx["description"] for tx in txs if tx["source"] == "loan_generated"]
+    assert gen_descs
+    # Descriptions remain in the loan owner's pt-BR ("Parcela"), not the editor's en ("Installment").
+    assert all("Parcela" in d for d in gen_descs)

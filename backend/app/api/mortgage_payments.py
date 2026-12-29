@@ -20,6 +20,7 @@ from app.models.mortgage_payment_allocation import (
     MortgagePaymentAllocation,
 )
 from app.models.transaction import Transaction
+from app.models.user import User
 from app.services import mortgage_service
 from app.services.fx_rate_service import _resolve_rate, stamp_primary_amount
 
@@ -258,10 +259,20 @@ async def replace_mortgage_payment_allocations(
     )
     initial_currency, initial_date = payment.currency, payment.date
     initial_account_currency = payment_account.currency
+    owner_user = (
+        await session.get(User, payment.user_id)
+        if payment.user_id and payment.user_id != user_id
+        else None
+    )
+    owner_primary_currency = (
+        owner_user.primary_currency if owner_user is not None else primary_currency
+    )
     if initial_currency != primary_currency:
         # Pre-warm FX rates outside the FOR UPDATE transaction because
         # sync_rates commits its session even when zero rates are synced.
         await _resolve_rate(session, initial_currency, primary_currency, initial_date)
+    if initial_currency != owner_primary_currency and owner_primary_currency != primary_currency:
+        await _resolve_rate(session, initial_currency, owner_primary_currency, initial_date)
     if data.update_payment_amount and initial_currency != initial_account_currency:
         await _resolve_rate(session, initial_currency, initial_account_currency, initial_date)
     # End any open pre-warm read transaction cleanly before acquiring FOR UPDATE.
@@ -276,6 +287,9 @@ async def replace_mortgage_payment_allocations(
         session, workspace_id, payment, payment_account, data
     )
 
+    # Stamp both the payment (when resized) and its principal entry in the
+    # payment owner's display currency (ADR 0032), not the editor's.
+    stamp_user_id = payment.user_id or user_id
     total = sum(
         (row.principal_amount + row.interest_amount + row.fees_amount for row in data.allocations),
         Decimal("0.00"),
@@ -283,7 +297,7 @@ async def replace_mortgage_payment_allocations(
     if data.update_payment_amount and total != payment.amount:
         payment.amount = total
         await stamp_primary_amount(
-            session, user_id, payment, allow_fetch=False, restamp_account=True
+            session, stamp_user_id, payment, allow_fetch=False, restamp_account=True
         )
 
     await _delete_allocations(session, payment_id, workspace_id)
@@ -299,7 +313,7 @@ async def replace_mortgage_payment_allocations(
             loan_tx = await mortgage_service.create_principal_entry(
                 session,
                 loan,
-                user_id,
+                stamp_user_id,
                 payment,
                 item.principal_amount,
                 allow_fetch=False,

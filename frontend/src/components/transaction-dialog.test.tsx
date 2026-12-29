@@ -1733,7 +1733,7 @@ it('shows live fees percentage and saves fees_amount when fees are entered in a 
 
   // Fees is read-only and computed as the additive excess on top of the mortgage installment (250 - 225 = 25)
   const feesInput = within(breakdownSection).getByLabelText(t('transactions.mortgageFees'))
-  expect(feesInput).toHaveValue(25)
+  expect(feesInput).toHaveValue('25.00')
   expect(feesInput).toHaveAttribute('readonly')
 
   expect(breakdownSection).toHaveTextContent(
@@ -1837,14 +1837,14 @@ it('pre-populates scheduled principal and interest from loan schedule and comput
     .getByRole('button', { name: t('transactions.mortgageAllocation') })
     .closest('section')!
 
-  // Matched installment #1 (2026-10-05) is displayed
-  expect(await within(breakdownSection).findByText(/#1 \(2026-10-05\)/)).toBeInTheDocument()
+  // Matched installment #1 is displayed with the user's date locale
+  expect(await within(breakdownSection).findByText(/#1 \(10\/5\/2026\)/)).toBeInTheDocument()
 
   // Pre-populated with scheduled principal (180.00), interest (50.00), and additive excess fees (20.00)
-  expect(within(breakdownSection).getByLabelText(t('transactions.mortgagePrincipal'))).toHaveValue(180)
-  expect(within(breakdownSection).getByLabelText(t('transactions.mortgageInterest'))).toHaveValue(50)
+  expect(within(breakdownSection).getByLabelText(t('transactions.mortgagePrincipal'))).toHaveValue('180.00')
+  expect(within(breakdownSection).getByLabelText(t('transactions.mortgageInterest'))).toHaveValue('50.00')
   const feesInput = within(breakdownSection).getByLabelText(t('transactions.mortgageFees'))
-  expect(feesInput).toHaveValue(20)
+  expect(feesInput).toHaveValue('20.00')
   expect(feesInput).toHaveAttribute('readonly')
 
   expect(breakdownSection).toHaveTextContent(
@@ -2093,8 +2093,8 @@ it('allows editing fees on a generated/manual loan payment and updates the trans
   expect(feesInput).not.toHaveAttribute('readonly')
 
   await user.type(feesInput, '20')
-  expect(within(breakdownSection).getByLabelText(t('transactions.mortgagePrincipal'))).toHaveValue(180)
-  expect(within(breakdownSection).getByLabelText(t('transactions.mortgageInterest'))).toHaveValue(50)
+  expect(within(breakdownSection).getByLabelText(t('transactions.mortgagePrincipal'))).toHaveValue('180.00')
+  expect(within(breakdownSection).getByLabelText(t('transactions.mortgageInterest'))).toHaveValue('50.00')
   expect(breakdownSection).toHaveTextContent(
     t('transactions.mortgagePaymentTotalWillUpdate', {
       total: '250.00',

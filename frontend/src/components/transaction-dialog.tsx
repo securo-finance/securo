@@ -4,7 +4,8 @@ import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 import { useDateLocale, useDisplayLocale } from '@/hooks/use-display-locale'
 import { formatAmountInput, formatCurrency, parseAmountInput } from '@/lib/format'
-import { amountToCents, parseCents } from '@/lib/mortgage-split'
+import { relocaleAmount } from '@/lib/amount-bounds'
+import { amountToCents } from '@/lib/mortgage-split'
 import { useMutation, useQuery, useQueries, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '@/contexts/auth-context'
 import { WorkspaceContext, useHasModule } from '@/contexts/workspace-context'
@@ -2232,7 +2233,7 @@ function TransactionForm({
         />
       )}
 
-      {!isCreating && !splitByCategory && !transaction?.has_category_lines && transaction?.type === 'debit' && transaction.status === 'posted' && !transaction.is_ignored && !transaction.transfer_pair_id && !transaction.category?.is_ignored && Number(transaction.amount) > 0 && accounts.find(a => a.id === transaction.account_id)?.type !== 'loan' && accounts.some(a => a.type === 'loan' && Boolean(transaction.currency) && a.currency === transaction.currency) && (
+      {!isCreating && !splitByCategory && !transaction?.has_category_lines && transaction?.type === 'debit' && transaction.status === 'posted' && !transaction.is_ignored && !transaction.transfer_pair_id && !transaction.category?.is_ignored && Number(transaction.amount) > 0 && accounts.find(a => a.id === transaction.account_id)?.type !== 'loan' && accounts.some(a => a.type === 'loan' && Boolean(transaction.currency) && a.currency?.toUpperCase() === transaction.currency.toUpperCase()) && (
         <MortgagePaymentEditor
           transaction={transaction}
           accounts={accounts}
@@ -2636,6 +2637,15 @@ function findMatchingInstallment(
   return minDiff <= MAX_DIFF_MS ? closest : null
 }
 
+function parseBreakdownCents(value: string, locale: string): number | null {
+  const trimmed = value.trim()
+  if (trimmed === '') return 0
+  const parsed = parseAmountInput(trimmed, locale)
+  if (parsed === null || parsed < 0) return null
+  if (Number(parsed.toFixed(2)) !== parsed) return null
+  return Math.round(parsed * 100)
+}
+
 function MortgagePaymentEditor({
   transaction,
   accounts,
@@ -2648,10 +2658,12 @@ function MortgagePaymentEditor({
   onPaymentAmountUpdated?: (newAmount: number) => void
 }) {
   const { t } = useTranslation()
+  const displayLocale = useDisplayLocale()
+  const dateLocale = useDateLocale()
   const id = useId()
   const queryClient = useQueryClient()
   const loans = useMemo(
-    () => accounts.filter(account => account.type === 'loan' && Boolean(transaction.currency) && account.currency === transaction.currency),
+    () => accounts.filter(account => account.type === 'loan' && Boolean(transaction.currency) && account.currency?.toUpperCase() === transaction.currency.toUpperCase()),
     [accounts, transaction.currency],
   )
   const account = accounts.find(item => item.id === transaction.account_id)
@@ -2674,6 +2686,21 @@ function MortgagePaymentEditor({
   })
 
   const [draftAmounts, setDraftAmounts] = useState<Record<string, { principal: string; interest: string; fees?: string }> | null>(null)
+  const [draftLocale, setDraftLocale] = useState(displayLocale)
+  if (draftLocale !== displayLocale) {
+    setDraftLocale(displayLocale)
+    if (draftAmounts) {
+      const next: Record<string, { principal: string; interest: string; fees?: string }> = {}
+      for (const [loanId, val] of Object.entries(draftAmounts)) {
+        next[loanId] = {
+          principal: relocaleAmount(val.principal, draftLocale, displayLocale, 2),
+          interest: relocaleAmount(val.interest, draftLocale, displayLocale, 2),
+          fees: val.fees ? relocaleAmount(val.fees, draftLocale, displayLocale, 2) : '',
+        }
+      }
+      setDraftAmounts(next)
+    }
+  }
   const [expandedOverride, setExpandedOverride] = useState<boolean | null>(null)
   const isExpanded = expandedOverride ?? !!data?.allocations.length
 
@@ -2684,9 +2711,9 @@ function MortgagePaymentEditor({
       const saved = data?.allocations.find(row => row.loan_account_id === loan.id)
       if (saved) {
         result[loan.id] = {
-          principal: String(saved.principal_amount),
-          interest: String(saved.interest_amount),
-          fees: saved.fees_amount ? String(saved.fees_amount) : '',
+          principal: formatAmountInput(Number(saved.principal_amount), displayLocale, 2, 2),
+          interest: formatAmountInput(Number(saved.interest_amount), displayLocale, 2, 2),
+          fees: saved.fees_amount ? formatAmountInput(Number(saved.fees_amount), displayLocale, 2, 2) : '',
         }
         return
       }
@@ -2702,17 +2729,17 @@ function MortgagePaymentEditor({
           if (paymentCents >= instTotalCents) {
             const excessCents = paymentCents - instTotalCents
             result[loan.id] = {
-              principal: Number(inst.principal).toFixed(2),
-              interest: Number(inst.interest).toFixed(2),
-              fees: excessCents > 0 ? (excessCents / 100).toFixed(2) : '',
+              principal: formatAmountInput(Number(inst.principal), displayLocale, 2, 2),
+              interest: formatAmountInput(Number(inst.interest), displayLocale, 2, 2),
+              fees: excessCents > 0 ? formatAmountInput(excessCents / 100, displayLocale, 2, 2) : '',
             }
             return
           } else {
             const pCents = Math.min(instPrincipalCents, paymentCents)
             const iCents = Math.min(instInterestCents, Math.max(0, paymentCents - pCents))
             result[loan.id] = {
-              principal: (pCents / 100).toFixed(2),
-              interest: (iCents / 100).toFixed(2),
+              principal: formatAmountInput(pCents / 100, displayLocale, 2, 2),
+              interest: formatAmountInput(iCents / 100, displayLocale, 2, 2),
               fees: '',
             }
             return
@@ -2724,7 +2751,7 @@ function MortgagePaymentEditor({
     })
 
     return result
-  }, [loans, data?.allocations, scheduleQueries, paymentCents, transaction.date])
+  }, [loans, data?.allocations, scheduleQueries, paymentCents, transaction.date, displayLocale])
 
   const amounts = draftAmounts ?? defaultAmounts
 
@@ -2744,13 +2771,13 @@ function MortgagePaymentEditor({
     const current = amounts[loanId] ?? { principal: '', interest: '', fees: '' }
     let nextFees = current.fees ?? ''
     if (isFixedPaymentAmount) {
-      const pCents = parseCents(val)
-      const iCents = parseCents(current.interest)
+      const pCents = parseBreakdownCents(val, displayLocale)
+      const iCents = parseBreakdownCents(current.interest, displayLocale)
       nextFees = ''
       if (val.trim() !== '' && current.interest.trim() !== '' && pCents !== null && iCents !== null && pCents >= 0 && iCents >= 0) {
         const excessCents = paymentCents - (pCents + iCents)
         if (excessCents > 0) {
-          nextFees = (excessCents / 100).toFixed(2)
+          nextFees = formatAmountInput(excessCents / 100, displayLocale, 2, 2)
         }
       }
     }
@@ -2768,13 +2795,13 @@ function MortgagePaymentEditor({
     const current = amounts[loanId] ?? { principal: '', interest: '', fees: '' }
     let nextFees = current.fees ?? ''
     if (isFixedPaymentAmount) {
-      const pCents = parseCents(current.principal)
-      const iCents = parseCents(val)
+      const pCents = parseBreakdownCents(current.principal, displayLocale)
+      const iCents = parseBreakdownCents(val, displayLocale)
       nextFees = ''
       if (current.principal.trim() !== '' && val.trim() !== '' && pCents !== null && iCents !== null && pCents >= 0 && iCents >= 0) {
         const excessCents = paymentCents - (pCents + iCents)
         if (excessCents > 0) {
-          nextFees = (excessCents / 100).toFixed(2)
+          nextFees = formatAmountInput(excessCents / 100, displayLocale, 2, 2)
         }
       }
     }
@@ -2818,7 +2845,11 @@ function MortgagePaymentEditor({
   const parts = loans.flatMap(item => {
     const value = amounts[item.id]
     return value
-      ? [parseCents(value.principal), parseCents(value.interest), parseCents(value.fees ?? '')]
+      ? [
+          parseBreakdownCents(value.principal, displayLocale),
+          parseBreakdownCents(value.interest, displayLocale),
+          parseBreakdownCents(value.fees ?? '', displayLocale),
+        ]
       : []
   })
   const partsValid = parts.every(cents => cents !== null)
@@ -2830,11 +2861,11 @@ function MortgagePaymentEditor({
       const payload = loans
         .filter(item => amounts[item.id])
         .map(item => {
-          const feesCents = parseCents(amounts[item.id].fees ?? '') ?? 0
+          const feesCents = parseBreakdownCents(amounts[item.id].fees ?? '', displayLocale) ?? 0
           return {
             loan_account_id: item.id,
-            principal_amount: (parseCents(amounts[item.id].principal) ?? 0) / 100,
-            interest_amount: (parseCents(amounts[item.id].interest) ?? 0) / 100,
+            principal_amount: (parseBreakdownCents(amounts[item.id].principal, displayLocale) ?? 0) / 100,
+            interest_amount: (parseBreakdownCents(amounts[item.id].interest, displayLocale) ?? 0) / 100,
             ...(feesCents > 0 && { fees_amount: feesCents / 100 }),
           }
         })
@@ -2869,7 +2900,18 @@ function MortgagePaymentEditor({
   // "payment split", and while the parts are still short of the payment a
   // denominator of their own sum reads as 100% of a payment half allocated.
   const effectivePaymentAmount = willUpdatePaymentAmount && totalCents > 0 ? total : paymentAmount
-  const percentage = (value: string, totalAmount: number) => totalAmount ? (Number(value || 0) / totalAmount * 100).toFixed(1) : '0.0'
+  const formatMoney = (value: number) =>
+    new Intl.NumberFormat(displayLocale, { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value)
+  const formatPct = (value: number) =>
+    new Intl.NumberFormat(displayLocale, { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(value)
+  const formatDueDate = (isoDate: string) => {
+    const parsed = new Date(`${isoDate}T00:00:00`)
+    return Number.isNaN(parsed.getTime()) ? isoDate : parsed.toLocaleDateString(dateLocale)
+  }
+  const percentage = (value: string, totalAmount: number) => {
+    const cents = parseBreakdownCents(value, displayLocale) ?? 0
+    return formatPct(totalAmount ? (cents / 100) / totalAmount * 100 : 0)
+  }
   return (
     <section className="rounded-lg border border-border p-3 space-y-3">
       <button type="button" className="w-full text-start text-sm font-medium" onClick={() => setExpandedOverride(!isExpanded)}>
@@ -2899,24 +2941,23 @@ function MortgagePaymentEditor({
               ) : null}
               {installmentInfo ? (
                 <span className="text-xs font-normal text-muted-foreground">
-                  · #{installmentInfo.number} ({installmentInfo.due_date})
+                  · #{installmentInfo.number} ({formatDueDate(installmentInfo.due_date)})
                 </span>
               ) : null}
             </div>
             <div className="grid grid-cols-1 gap-3 min-[370px]:grid-cols-3">
               <label htmlFor={`${id}-${loan.id}-principal`} className="text-xs text-muted-foreground">{t('transactions.mortgagePrincipal')}
-              <Input id={`${id}-${loan.id}-principal`} type="number" min="0" step="0.01" value={value.principal} onKeyDown={e => { if (e.key === 'Enter') e.preventDefault() }} onChange={e => handlePrincipalChange(loan.id, e.target.value)} />
+              <Input id={`${id}-${loan.id}-principal`} type="text" inputMode="decimal" value={value.principal} onKeyDown={e => { if (e.key === 'Enter') e.preventDefault() }} onChange={e => handlePrincipalChange(loan.id, e.target.value)} />
               </label>
               <label htmlFor={`${id}-${loan.id}-interest`} className="text-xs text-muted-foreground">{t('transactions.mortgageInterest')}
-              <Input id={`${id}-${loan.id}-interest`} type="number" min="0" step="0.01" value={value.interest} onKeyDown={e => { if (e.key === 'Enter') e.preventDefault() }} onChange={e => handleInterestChange(loan.id, e.target.value)} />
+              <Input id={`${id}-${loan.id}-interest`} type="text" inputMode="decimal" value={value.interest} onKeyDown={e => { if (e.key === 'Enter') e.preventDefault() }} onChange={e => handleInterestChange(loan.id, e.target.value)} />
               </label>
               <label htmlFor={`${id}-${loan.id}-fees`} className="text-xs text-muted-foreground">{t('transactions.mortgageFees')}
               <Input
                 id={`${id}-${loan.id}-fees`}
-                type="number"
-                min="0"
-                step="0.01"
-                placeholder="0.00"
+                type="text"
+                inputMode="decimal"
+                placeholder={formatAmountInput(0, displayLocale, 2, 2)}
                 value={value.fees ?? ''}
                 readOnly={isFixedPaymentAmount}
                 tabIndex={isFixedPaymentAmount ? -1 : undefined}
@@ -2927,7 +2968,7 @@ function MortgagePaymentEditor({
               </label>
             </div>
             <p className="text-xs text-muted-foreground">
-              {(parseCents(value.fees ?? '') ?? 0) > 0
+              {(parseBreakdownCents(value.fees ?? '', displayLocale) ?? 0) > 0
                 ? t('transactions.mortgageSplitPercentagesWithFees', {
                     principal: percentage(value.principal, effectivePaymentAmount),
                     interest: percentage(value.interest, effectivePaymentAmount),
@@ -2943,8 +2984,8 @@ function MortgagePaymentEditor({
       })}
       <p className="text-xs text-muted-foreground">
         {willUpdatePaymentAmount && totalCents > 0
-          ? t('transactions.mortgagePaymentTotalWillUpdate', { total: total.toFixed(2), payment: paymentAmount.toFixed(2), currency: transaction.currency })
-          : t('transactions.mortgagePaymentTotal', { total: total.toFixed(2), payment: paymentAmount.toFixed(2), currency: transaction.currency })}
+          ? t('transactions.mortgagePaymentTotalWillUpdate', { total: formatMoney(total), payment: formatMoney(paymentAmount), currency: transaction.currency })
+          : t('transactions.mortgagePaymentTotal', { total: formatMoney(total), payment: formatMoney(paymentAmount), currency: transaction.currency })}
       </p>
       <Button type="button" size="sm" variant="outline" disabled={save.isPending || !partsValid || totalCents <= 0 || (!canAdjustPaymentAmount && totalCents !== paymentCents)} onClick={() => save.mutate()}>
         {save.isPending ? t('common.saving') : t('transactions.saveMortgageAllocation')}
@@ -2954,20 +2995,20 @@ function MortgagePaymentEditor({
         <p className="text-xs text-muted-foreground">
           {(data.fees_total ?? 0) > 0
             ? t('transactions.mortgageSavedSummaryWithFees', {
-                principal: data.principal_total.toFixed(2),
-                interest: data.interest_total.toFixed(2),
-                fees: (data.fees_total ?? 0).toFixed(2),
+                principal: formatMoney(data.principal_total),
+                interest: formatMoney(data.interest_total),
+                fees: formatMoney(data.fees_total ?? 0),
                 currency: data.currency,
-                principalPercentage: data.principal_percentage.toFixed(1),
-                interestPercentage: data.interest_percentage.toFixed(1),
-                feesPercentage: (data.fees_percentage ?? 0).toFixed(1),
+                principalPercentage: formatPct(data.principal_percentage),
+                interestPercentage: formatPct(data.interest_percentage),
+                feesPercentage: formatPct(data.fees_percentage ?? 0),
               })
             : t('transactions.mortgageSavedSummary', {
-                principal: data.principal_total.toFixed(2),
-                interest: data.interest_total.toFixed(2),
+                principal: formatMoney(data.principal_total),
+                interest: formatMoney(data.interest_total),
                 currency: data.currency,
-                principalPercentage: data.principal_percentage.toFixed(1),
-                interestPercentage: data.interest_percentage.toFixed(1),
+                principalPercentage: formatPct(data.principal_percentage),
+                interestPercentage: formatPct(data.interest_percentage),
               })}
         </p>
       ) : null}

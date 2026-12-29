@@ -1436,7 +1436,7 @@ async def _find_matching_payer_transactions(
         Transaction.workspace_id == workspace_id,
         Transaction.account_id == paying_account.id,
         Transaction.type == "debit",
-        Transaction.currency == paying_account.currency,
+        func.upper(Transaction.currency) == paying_account.currency.upper(),
         Transaction.source != "opening_balance",
         Transaction.source != LOAN_GENERATED_PAYMENT_SOURCE,
         Transaction.is_ignored.is_(False),
@@ -1927,6 +1927,8 @@ async def preview_past_loan_payments(
         )
         if paying_account is None:
             raise ValueError("Paying account not found")
+        if data.currency and paying_account.currency.upper() != data.currency.upper():
+            raise ValueError("Paying account must use the same currency as the loan")
         payer_opening_date = await mortgage_service.opening_balance_date(session, paying_account)
 
     readjustments = [
@@ -2829,6 +2831,12 @@ async def _regenerate_past_loan_payments(
             await session.flush()
 
     if can_generate and new_opening_date is not None:
+        from app.models.user import User
+
+        owner = await session.get(User, account.user_id)
+        owner_language = (
+            (owner.preferences or {}).get("language") if owner is not None else None
+        )
         await _generate_past_loan_payments(
             session,
             account,
@@ -2842,7 +2850,7 @@ async def _regenerate_past_loan_payments(
             preserved_linked_payments=preserved_linked_txs,
             preserved_skipped_payments=preserved_skipped_txs,
             resolutions=resolutions,
-            language=language,
+            language=owner_language or language,
         )
         await session.flush()
 

@@ -1387,6 +1387,11 @@ function decodeResolutionValue(number: number, value: string): LoanPastPaymentRe
   return { number, action: 'generate' }
 }
 
+function formatIsoDate(isoDate: string, dateLocale: string): string {
+  const parsed = new Date(`${isoDate}T00:00:00`)
+  return Number.isNaN(parsed.getTime()) ? isoDate : parsed.toLocaleDateString(dateLocale)
+}
+
 function PastPaymentsReviewPanel({
   preview,
   isError,
@@ -1394,6 +1399,7 @@ function PastPaymentsReviewPanel({
   onRetry,
   currency,
   locale,
+  dateLocale,
   overrides,
   onChangeResolution,
   onLinkAllSuggested,
@@ -1406,6 +1412,7 @@ function PastPaymentsReviewPanel({
   onRetry: () => void
   currency: string
   locale: string
+  dateLocale: string
   overrides: Record<number, LoanPastPaymentResolution>
   onChangeResolution: (resolution: LoanPastPaymentResolution) => void
   onLinkAllSuggested: () => void
@@ -1552,7 +1559,7 @@ function PastPaymentsReviewPanel({
                           <span className="font-medium truncate">
                             {t('accounts.loanPastPaymentsInstallmentLabel', {
                               number: match.number,
-                              date: match.due_date,
+                              date: formatIsoDate(match.due_date, dateLocale),
                             })}
                           </span>
                           {cands[0]?.currently_linked && (
@@ -1586,15 +1593,16 @@ function PastPaymentsReviewPanel({
                               : `skip:${cand.transaction_id}`
                             const optDesc = cand.description || t('accounts.payments')
                             const optAmount = formatCurrency(cand.amount, currency, locale)
+                            const optDate = formatIsoDate(cand.date, dateLocale)
                             const optLabel = cand.can_link
                               ? t('accounts.loanPastPaymentsActionLink', {
                                   description: optDesc,
-                                  date: cand.date,
+                                  date: optDate,
                                   amount: optAmount,
                                 })
                               : t('accounts.loanPastPaymentsActionKeepExisting', {
                                   description: optDesc,
-                                  date: cand.date,
+                                  date: optDate,
                                   amount: optAmount,
                                 })
                             return (
@@ -1719,6 +1727,7 @@ export function AccountDialog({
   const timeZone = useEffectiveTimezone()
   const hasModule = useHasModule()
   const locale = useDisplayLocale()
+  const dateLocale = useDateLocale()
   // Typed numbers are read in the workspace's format: until it loads, the
   // number fields and Save wait, or "1.000" typed under the fallback would
   // be read as another amount once it lands (#2518).
@@ -2488,6 +2497,7 @@ export function AccountDialog({
                         onRetry={() => void refetchPastPaymentsPreview()}
                         currency={effectiveCurrency}
                         locale={locale}
+                        dateLocale={dateLocale}
                         overrides={resolutionOverrides}
                         onChangeResolution={(resolution) =>
                           setResolutionOverrides((prev) => ({
@@ -2756,6 +2766,7 @@ export function AccountDialog({
                     onRetry={() => void refetchEditPastPaymentsPreview()}
                     currency={effectiveCurrency}
                     locale={locale}
+                    dateLocale={dateLocale}
                     overrides={resolutionOverrides}
                     onChangeResolution={(resolution) =>
                       setResolutionOverrides((prev) => ({
