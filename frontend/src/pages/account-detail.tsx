@@ -35,6 +35,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { Hint } from '@/components/ui/tooltip'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { useAuth } from '@/contexts/auth-context'
@@ -2047,7 +2048,16 @@ export default function AccountDetailPage() {
                           ) : tx.category ? (
                             <span className="flex items-center gap-1.5 whitespace-nowrap">
                               <CategoryIcon icon={tx.category.icon} color={tx.category.color} size="sm" />
-                              <span className="text-sm text-muted-foreground whitespace-nowrap">{tx.category.name}</span>
+                              {/* A long custom name stays on one line, capped so the
+                                  description and Balance columns keep their room. */}
+                              <Hint label={tx.category.name}>
+                                <span
+                                  tabIndex={0}
+                                  className="max-w-40 min-w-0 truncate rounded-sm text-sm text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                >
+                                  {tx.category.name}
+                                </span>
+                              </Hint>
                             </span>
                           ) : (
                             <span className="text-muted-foreground">—</span>
