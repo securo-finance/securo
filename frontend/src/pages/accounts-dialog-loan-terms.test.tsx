@@ -1,4 +1,4 @@
-import { fireEvent, screen, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 import { renderWithProviders, t } from '@/test/utils'
 import type { Account } from '@/types'
@@ -1132,4 +1132,230 @@ it('shows optional fees/insurance input when regenerating past payments on edit'
       past_payments_fees: 50,
     }),
   )
+})
+
+it('clears stale resolution overrides when moving first-payment date from February to March', async () => {
+  const { accounts: accountsApi } = await import('@/lib/api')
+  vi.mocked(accountsApi.list).mockResolvedValue([
+    {
+      id: 'chk-1',
+      name: 'Main Checking',
+      display_name: null,
+      type: 'checking',
+      currency: 'USD',
+      is_closed: false,
+      connection_id: null,
+      balance_date: '2026-01-01',
+    } as never,
+  ])
+  vi.mocked(accountsApi.previewLoanPastPayments).mockImplementation(async (payload) => {
+    const isMarch = payload.loan_first_payment_date === '2026-03-10'
+    return {
+      total_count: isMarch ? 1 : 2,
+      expense_count: isMarch ? 1 : 2,
+      expense_total: isMarch ? 836.44 : 1672.88,
+      principal_only_count: 0,
+      principal_only_total: 0,
+      matched_count: 1,
+      matched_total: 836.44,
+      unmatched_expense_total: isMarch ? 0 : 836.44,
+      matched_payments: [
+        {
+          number: 1,
+          due_date: isMarch ? '2026-03-10' : '2026-02-10',
+          scheduled_amount: 836.44,
+          recommended_action: 'link',
+          candidates: [
+            {
+              transaction_id: isMarch ? 'tx-mar-1' : 'tx-feb-1',
+              date: isMarch ? '2026-03-10' : '2026-02-10',
+              amount: 836.44,
+              description: isMarch ? 'March debit' : 'February debit',
+              can_link: true,
+            },
+            ...(!isMarch
+              ? [
+                  {
+                    transaction_id: 'tx-feb-2',
+                    date: '2026-02-11',
+                    amount: 836.44,
+                    description: 'February alt',
+                    can_link: true,
+                  },
+                ]
+              : []),
+          ],
+        },
+      ],
+      stop_reason: null,
+    }
+  })
+
+  const onSave = vi.fn()
+  renderWithProviders(<AccountDialog open onClose={vi.fn()} account={null} onSave={onSave} loading={false} />)
+
+  fireEvent.change(screen.getByLabelText(t('accounts.accountName')), { target: { value: 'Shifted mortgage' } })
+  fireEvent.change(screen.getByLabelText(t('accounts.accountType')), { target: { value: 'loan' } })
+  fireEvent.change(screen.getByLabelText(t('accounts.balanceLoan')), { target: { value: '100000' } })
+  fireEvent.change(screen.getByLabelText(t('accounts.balanceDate')), { target: { value: '2026-01-15' } })
+  fireEvent.change(within(termsSection()).getByLabelText(t('accounts.loanOriginalAmount')), { target: { value: '100000' } })
+  fireEvent.change(within(termsSection()).getByLabelText(t('accounts.loanInterestRate')), { target: { value: '8' } })
+  fireEvent.change(within(termsSection()).getByLabelText(t('accounts.loanTermMonths')), { target: { value: '240' } })
+  fireEvent.change(within(termsSection()).getByLabelText(t('accounts.loanFirstPayment')), { target: { value: '2026-02-10' } })
+
+  fireEvent.click(screen.getByRole('switch', { name: t('accounts.loanGeneratePastPayments') }))
+  const payerTrigger = await screen.findByRole('combobox', { name: t('accounts.loanPastPaymentsAccount') })
+  fireEvent.click(payerTrigger)
+  fireEvent.click(await screen.findByRole('option', { name: 'Main Checking' }))
+
+  // Pick the alternate February debit for installment #1.
+  const rowTrigger = await screen.findByRole('combobox', {
+    name: t('accounts.loanPastPaymentsRowActionLabel', { number: 1 }),
+  })
+  fireEvent.click(rowTrigger)
+  fireEvent.click(await screen.findByRole('option', { name: /February alt/ }))
+
+  // Move first-payment date to March; preview refreshes with tx-mar-1.
+  fireEvent.change(within(termsSection()).getByLabelText(t('accounts.loanFirstPayment')), {
+    target: { value: '2026-03-10' },
+  })
+  await waitFor(() => {
+    expect(
+      screen.getByRole('combobox', {
+        name: t('accounts.loanPastPaymentsRowActionLabel', { number: 1 }),
+      }),
+    ).toHaveTextContent(/March debit/)
+  })
+
+  fireEvent.click(screen.getByRole('button', { name: t('common.save') }))
+  expect(onSave).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      past_payments_resolutions: [
+        { number: 1, action: 'link', transaction_id: 'tx-mar-1' },
+      ],
+    }),
+  )
+})
+
+it('reports skipped installments separately from linked payments in the preview summary', async () => {
+  const { accounts: accountsApi } = await import('@/lib/api')
+  vi.mocked(accountsApi.list).mockResolvedValue([
+    {
+      id: 'chk-1',
+      name: 'Main Checking',
+      display_name: null,
+      type: 'checking',
+      currency: 'USD',
+      is_closed: false,
+      connection_id: null,
+      balance_date: '2026-01-01',
+    } as never,
+  ])
+  vi.mocked(accountsApi.previewLoanPastPayments).mockResolvedValue({
+    total_count: 1,
+    expense_count: 1,
+    expense_total: 836.44,
+    principal_only_count: 0,
+    principal_only_total: 0,
+    matched_count: 1,
+    matched_total: 836.44,
+    unmatched_expense_total: 0,
+    matched_payments: [
+      {
+        number: 1,
+        due_date: '2026-02-10',
+        scheduled_amount: 836.44,
+        recommended_action: 'link',
+        candidates: [
+          {
+            transaction_id: 'tx-feb-1',
+            date: '2026-02-10',
+            amount: 836.44,
+            description: 'February debit',
+            can_link: true,
+          },
+        ],
+      },
+    ],
+    stop_reason: null,
+  })
+
+  renderWithProviders(<AccountDialog open onClose={vi.fn()} account={null} onSave={vi.fn()} loading={false} />)
+
+  fireEvent.change(screen.getByLabelText(t('accounts.accountName')), { target: { value: 'Skip summary loan' } })
+  fireEvent.change(screen.getByLabelText(t('accounts.accountType')), { target: { value: 'loan' } })
+  fireEvent.change(screen.getByLabelText(t('accounts.balanceLoan')), { target: { value: '100000' } })
+  fireEvent.change(screen.getByLabelText(t('accounts.balanceDate')), { target: { value: '2026-01-15' } })
+  fireEvent.change(within(termsSection()).getByLabelText(t('accounts.loanOriginalAmount')), { target: { value: '100000' } })
+  fireEvent.change(within(termsSection()).getByLabelText(t('accounts.loanInterestRate')), { target: { value: '8' } })
+  fireEvent.change(within(termsSection()).getByLabelText(t('accounts.loanTermMonths')), { target: { value: '240' } })
+  fireEvent.change(within(termsSection()).getByLabelText(t('accounts.loanFirstPayment')), { target: { value: '2026-02-10' } })
+
+  fireEvent.click(screen.getByRole('switch', { name: t('accounts.loanGeneratePastPayments') }))
+  const payerTrigger = await screen.findByRole('combobox', { name: t('accounts.loanPastPaymentsAccount') })
+  fireEvent.click(payerTrigger)
+  fireEvent.click(await screen.findByRole('option', { name: 'Main Checking' }))
+
+  const rowTrigger = await screen.findByRole('combobox', {
+    name: t('accounts.loanPastPaymentsRowActionLabel', { number: 1 }),
+  })
+  fireEvent.click(rowTrigger)
+  fireEvent.click(await screen.findByRole('option', { name: t('accounts.loanPastPaymentsActionSkip') }))
+
+  const preview = await screen.findByTestId('past-payments-preview')
+  expect(preview).toHaveTextContent(
+    t('accounts.loanPastPaymentsPreviewAllSkippedOnly', { skippedCount: 1 }),
+  )
+  expect(preview).not.toHaveTextContent(/will link them to the loan/i)
+})
+
+it('prompts to regenerate standalone principal-only generated entries without showing fees', async () => {
+  const { accounts: accountsApi } = await import('@/lib/api')
+  vi.mocked(accountsApi.previewLoanPastPayments).mockResolvedValue({
+    total_count: 3,
+    expense_count: 0,
+    expense_total: 0,
+    principal_only_count: 3,
+    principal_only_total: 500,
+    matched_count: 0,
+    matched_total: 0,
+    matched_payments: [],
+    stop_reason: null,
+  })
+
+  const principalOnlyLoan = {
+    ...loan,
+    id: 'loan-principal-only',
+    name: 'Principal Only Loan',
+    balance: 100000,
+    balance_date: '2025-12-15',
+    currency: 'USD',
+    is_closed: false,
+    generated_past_payments_count: 0,
+    can_undo_generated_past_payments: false,
+    generated_standalone_payments_count: 3,
+    can_regenerate_past_payments: true,
+  } as Account
+
+  const onSave = vi.fn()
+  renderWithProviders(
+    <AccountDialog open onClose={vi.fn()} account={principalOnlyLoan} onSave={onSave} loading={false} />,
+  )
+
+  fireEvent.change(within(termsSection()).getByLabelText(t('accounts.loanInterestRate')), { target: { value: '8.5' } })
+  const prompt = screen.getByTestId('regenerate-past-payments-prompt')
+  expect(prompt).toHaveTextContent(
+    t('accounts.regeneratePastPaymentsPrincipalLabel', { count: 3 }),
+  )
+
+  fireEvent.click(within(prompt).getByRole('switch'))
+  expect(within(prompt).queryByLabelText(t('accounts.loanPastPaymentsFees'))).not.toBeInTheDocument()
+
+  fireEvent.click(screen.getByRole('button', { name: t('common.save') }))
+  expect(onSave).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      regenerate_past_payments: true,
+    }),
+  )
+  expect(onSave.mock.calls.at(-1)?.[0]).not.toHaveProperty('past_payments_fees')
 })

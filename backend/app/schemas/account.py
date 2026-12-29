@@ -296,6 +296,12 @@ class AccountRead(AccountBase):
     # (True only when generated rows exist and no non-generated breakdown exists).
     generated_past_payments_count: int = 0
     can_undo_generated_past_payments: bool = False
+    # Loan accounts only: count of standalone `loan_generated` rows posted
+    # directly on the loan (principal-only credits or readjustments), and
+    # whether past payments can be regenerated on edit (True when generated
+    # payer rows or standalone rows exist and no hand-entered breakdown exists).
+    generated_standalone_payments_count: int = 0
+    can_regenerate_past_payments: bool = False
     shared_balance_group: Optional[str] = None
     # What a card pays on its next due date, in the account's currency: the
     # newest closed bill while it is still to pay, else the cycle due next

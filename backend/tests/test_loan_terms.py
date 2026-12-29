@@ -2548,6 +2548,30 @@ async def test_moving_opening_snapshot_reconciles_generated_loan_rows_and_keeps_
     fetched = (await client.get(f"/api/accounts/{loan['id']}", headers=auth_headers)).json()
     assert fetched["current_balance"] == -850.0
 
+    # Moving the opening snapshot back earlier to Dec 15, 2025 with the original
+    # balance 1,200 restores Jan 10 and Feb 10 generated principal-only credits.
+    restored = await client.patch(
+        f"/api/accounts/{loan['id']}",
+        headers=auth_headers,
+        json={"balance": 1200, "balance_date": "2025-12-15"},
+    )
+    assert restored.status_code == 200, restored.text
+    restored_txs = (
+        await client.get(
+            "/api/transactions",
+            headers=auth_headers,
+            params={"account_id": loan["id"], "limit": 50},
+        )
+    ).json()["items"]
+    assert sorted(tx["date"] for tx in restored_txs if tx["source"] == "loan_generated") == [
+        "2026-01-10",
+        "2026-02-10",
+        "2026-03-10",
+    ]
+    assert (
+        await client.get(f"/api/accounts/{loan['id']}", headers=auth_headers)
+    ).json()["current_balance"] == -850.0  # 1,200 - 300 generated - 50 manual
+
     # Case 2: Indexed loan with paying account — readjustments on or before the
     # new snapshot date are removed while later readjustments and payer-account
     # generated debits stay intact.
@@ -4826,3 +4850,149 @@ async def test_preview_rejects_mismatched_currency_and_regenerate_keeps_owner_la
     assert gen_descs
     # Descriptions remain in the loan owner's pt-BR ("Parcela"), not the editor's en ("Installment").
     assert all("Parcela" in d for d in gen_descs)
+
+
+@pytest.mark.asyncio
+async def test_explicit_resolution_rejects_mismatched_installment_date(
+    client: AsyncClient, auth_headers, monkeypatch: pytest.MonkeyPatch
+):
+    """Linking February's debit to March's installment #1 is rejected by the backend."""
+    _freeze_today(monkeypatch, date(2026, 4, 20))
+    checking = (
+        await client.post(
+            "/api/accounts",
+            headers=auth_headers,
+            json={
+                "name": "Checking Date Check",
+                "type": "checking",
+                "balance": 10000,
+                "balance_date": "2026-01-01",
+                "currency": "USD",
+            },
+        )
+    ).json()
+    feb_tx = (
+        await client.post(
+            "/api/transactions",
+            headers=auth_headers,
+            json={
+                "account_id": checking["id"],
+                "description": "February debit",
+                "amount": "836.44",
+                "currency": "USD",
+                "date": "2026-02-10",
+                "type": "debit",
+                "status": "posted",
+            },
+        )
+    ).json()
+
+    resp = await client.post(
+        "/api/accounts",
+        headers=auth_headers,
+        json={
+            "name": "Shifted Loan",
+            "type": "loan",
+            "balance": "100000.00",
+            "balance_date": "2026-01-15",
+            "currency": "USD",
+            "loan_original_amount": "100000.00",
+            "loan_interest_rate": "8",
+            "loan_rate_period": "yearly_nominal",
+            "loan_term_months": 240,
+            "loan_amortization": "price",
+            "loan_first_payment_date": "2026-03-10",
+            "generate_past_payments": True,
+            "past_payments_account_id": checking["id"],
+            "past_payments_resolutions": [
+                {"number": 1, "action": "link", "transaction_id": feb_tx["id"]},
+            ],
+        },
+    )
+    assert resp.status_code == 400
+    assert "date" in resp.json()["detail"].lower()
+
+
+@pytest.mark.asyncio
+async def test_principal_only_loan_exposes_and_supports_regeneration(
+    client: AsyncClient, auth_headers, monkeypatch: pytest.MonkeyPatch
+):
+    """A principal-only loan (no paying account) keeps delete-undo count at 0,
+    reports standalone generated rows for regeneration, and replaces them on
+    term changes without touching manual entries."""
+    _freeze_today(monkeypatch, date(2026, 3, 25))
+    loan = await _loan(
+        client,
+        auth_headers,
+        name="Principal Only Regen",
+        balance=100000,
+        balance_date="2025-12-15",
+        currency="USD",
+        loan_original_amount=100000,
+        loan_interest_rate=8,
+        loan_rate_period="yearly_nominal",
+        loan_term_months=240,
+        loan_amortization="price",
+        loan_first_payment_date="2026-01-10",
+        generate_past_payments=True,
+    )
+    manual = (
+        await client.post(
+            "/api/transactions",
+            headers=auth_headers,
+            json={
+                "account_id": loan["id"],
+                "description": "Extra principal payment",
+                "amount": "500.00",
+                "currency": "USD",
+                "date": "2026-02-01",
+                "type": "credit",
+                "status": "posted",
+            },
+        )
+    ).json()
+
+    info = (await client.get(f"/api/accounts/{loan['id']}", headers=auth_headers)).json()
+    assert info["generated_past_payments_count"] == 0
+    assert info["can_undo_generated_past_payments"] is False
+    assert info["generated_standalone_payments_count"] == 3
+    assert info["can_regenerate_past_payments"] is True
+
+    txs_before = (
+        await client.get(
+            "/api/transactions",
+            headers=auth_headers,
+            params={"account_id": loan["id"], "limit": 50},
+        )
+    ).json()["items"]
+    amounts_before = sorted(
+        (tx["date"], Decimal(tx["amount"]))
+        for tx in txs_before
+        if tx["source"] == "loan_generated"
+    )
+    assert len(amounts_before) == 3
+
+    # Change rate to 8.5% and regenerate -> standalone principal credits update.
+    regen = await client.patch(
+        f"/api/accounts/{loan['id']}",
+        headers=auth_headers,
+        json={"loan_interest_rate": 8.5, "regenerate_past_payments": True},
+    )
+    assert regen.status_code == 200, regen.text
+
+    txs_after = (
+        await client.get(
+            "/api/transactions",
+            headers=auth_headers,
+            params={"account_id": loan["id"], "limit": 50},
+        )
+    ).json()["items"]
+    amounts_after = sorted(
+        (tx["date"], Decimal(tx["amount"]))
+        for tx in txs_after
+        if tx["source"] == "loan_generated"
+    )
+    assert len(amounts_after) == 3
+    assert amounts_after != amounts_before
+    assert any(tx["id"] == manual["id"] for tx in txs_after)
+    assert all(tx["date"] in {"2026-01-10", "2026-02-10", "2026-03-10"} for tx in txs_after if tx["source"] == "loan_generated")

@@ -443,6 +443,8 @@ export interface Account {
   // whether deleting this loan can undo them (false when non-generated breakdowns exist).
   generated_past_payments_count?: number
   can_undo_generated_past_payments?: boolean
+  generated_standalone_payments_count?: number
+  can_regenerate_past_payments?: boolean
   balance: number
   // Provider balance as reported; reserves are a separate display-only breakdown.
   current_balance: number

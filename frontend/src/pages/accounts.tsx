@@ -1368,6 +1368,20 @@ function defaultResolutionForMatch(match: LoanPastPaymentsMatchedPayment): LoanP
   }
 }
 
+function effectiveResolutionForMatch(
+  match: LoanPastPaymentsMatchedPayment,
+  overrides: Record<number, LoanPastPaymentResolution>,
+): LoanPastPaymentResolution {
+  const override = overrides[match.number]
+  if (!override) return defaultResolutionForMatch(match)
+  if (override.action === 'generate') return override
+  if (override.action === 'skip' && !override.transaction_id) return override
+  const candidate = match.candidates.find((c) => c.transaction_id === override.transaction_id)
+  if (!candidate) return defaultResolutionForMatch(match)
+  if (override.action === 'link' && !candidate.can_link) return defaultResolutionForMatch(match)
+  return override
+}
+
 function encodeResolutionValue(res: LoanPastPaymentResolution): string {
   if (res.action === 'generate') return 'generate'
   if (res.action === 'link' && res.transaction_id) return `link:${res.transaction_id}`
@@ -1451,10 +1465,11 @@ function PastPaymentsReviewPanel({
 
   const effectiveByNumber = new Map<number, LoanPastPaymentResolution>()
   for (const match of matches) {
-    effectiveByNumber.set(match.number, overrides[match.number] ?? defaultResolutionForMatch(match))
+    effectiveByNumber.set(match.number, effectiveResolutionForMatch(match, overrides))
   }
 
-  let linkedOrSkippedCount = 0
+  let linkedCount = 0
+  let skippedCount = 0
   let duplicateGenerateCount = 0
   let extraGenerateTotal = 0
   for (const match of matches) {
@@ -1462,10 +1477,13 @@ function PastPaymentsReviewPanel({
     if (res.action === 'generate') {
       duplicateGenerateCount += 1
       extraGenerateTotal += match.scheduled_amount + (match.fees_amount ?? 0)
+    } else if (res.action === 'link') {
+      linkedCount += 1
     } else {
-      linkedOrSkippedCount += 1
+      skippedCount += 1
     }
   }
+  const linkedOrSkippedCount = linkedCount + skippedCount
 
   const newExpenseCount = hasMatches
     ? Math.max(0, preview.expense_count - linkedOrSkippedCount)
@@ -1642,14 +1660,36 @@ function PastPaymentsReviewPanel({
           <p className="tabular-nums">
             {hasMatches && linkedOrSkippedCount > 0
               ? newExpenseCount > 0
-                ? t('accounts.loanPastPaymentsPreviewAfterSkip', {
-                    expenseCount: newExpenseCount,
-                    expenseTotal: formatCurrency(newExpenseTotal, currency, locale),
-                    skippedCount: linkedOrSkippedCount,
-                  })
-                : t('accounts.loanPastPaymentsPreviewAllSkipped', {
-                    skippedCount: linkedOrSkippedCount,
-                  })
+                ? linkedCount > 0 && skippedCount > 0
+                  ? t('accounts.loanPastPaymentsPreviewAfterLinkAndSkip', {
+                      expenseCount: newExpenseCount,
+                      expenseTotal: formatCurrency(newExpenseTotal, currency, locale),
+                      linkedCount,
+                      skippedCount,
+                    })
+                  : skippedCount > 0
+                    ? t('accounts.loanPastPaymentsPreviewAfterSkipOnly', {
+                        expenseCount: newExpenseCount,
+                        expenseTotal: formatCurrency(newExpenseTotal, currency, locale),
+                        skippedCount,
+                      })
+                    : t('accounts.loanPastPaymentsPreviewAfterSkip', {
+                        expenseCount: newExpenseCount,
+                        expenseTotal: formatCurrency(newExpenseTotal, currency, locale),
+                        skippedCount: linkedCount,
+                      })
+                : linkedCount > 0 && skippedCount > 0
+                  ? t('accounts.loanPastPaymentsPreviewAllLinkedAndSkipped', {
+                      linkedCount,
+                      skippedCount,
+                    })
+                  : skippedCount > 0
+                    ? t('accounts.loanPastPaymentsPreviewAllSkippedOnly', {
+                        skippedCount,
+                      })
+                    : t('accounts.loanPastPaymentsPreviewAllSkipped', {
+                        skippedCount: linkedCount,
+                      })
               : preview.expense_count > 0 && preview.principal_only_count > 0
                 ? t('accounts.loanPastPaymentsPreviewMixed', {
                     expenseCount: preview.expense_count,
@@ -1777,6 +1817,7 @@ export function AccountDialog({
   const staleReadjustment = (index: number, percent: string) => isStale(`readjustment:${index}`, percent)
   const setLoanTerm = <K extends keyof LoanTermsForm>(key: K, value: LoanTermsForm[K]) => {
     setLoanTerms((prev) => ({ ...prev, [key]: value }))
+    setResolutionOverrides({})
     setConfirmDuplicateLoan(false)
     onClearServerDuplicate?.()
     if (key === 'readjustments') setReadjustmentError(null)
@@ -2032,6 +2073,13 @@ export function AccountDialog({
     return null
   })()
   const isDuplicateLoan = duplicateLoanName !== null
+  const hasPayerGeneratedOnEdit =
+    Boolean(account?.can_undo_generated_past_payments)
+    && (account?.generated_past_payments_count ?? 0) > 0
+  const hasStandaloneGeneratedOnEdit =
+    !hasPayerGeneratedOnEdit
+    && Boolean(account?.can_regenerate_past_payments)
+    && (account?.generated_standalone_payments_count ?? 0) > 0
   const canRegeneratePastPaymentsOnEdit = (() => {
     if (
       !account
@@ -2039,8 +2087,7 @@ export function AccountDialog({
       || account.is_closed
       || account.type !== 'loan'
       || type !== 'loan'
-      || !account.can_undo_generated_past_payments
-      || (account.generated_past_payments_count ?? 0) <= 0
+      || (!hasPayerGeneratedOnEdit && !hasStandaloneGeneratedOnEdit)
     ) {
       return false
     }
@@ -2124,7 +2171,7 @@ export function AccountDialog({
   ): LoanPastPaymentResolution[] | undefined => {
     if (!preview?.matched_payments.length) return undefined
     return preview.matched_payments.map(
-      (match) => resolutionOverrides[match.number] ?? defaultResolutionForMatch(match),
+      (match) => effectiveResolutionForMatch(match, resolutionOverrides),
     )
   }
   const expenseCategories = (categoryList ?? []).filter((cat) => !cat.is_ignored)
@@ -2166,7 +2213,7 @@ export function AccountDialog({
             // Each field already says when its text doesn't read as an amount.
             const showingPastPaymentsFees =
               (canGeneratePastPayments && generatePastPayments && recordsPastPaymentExpenses)
-              || (canRegeneratePastPaymentsOnEdit && regeneratePastPayments)
+              || (canRegeneratePastPaymentsOnEdit && regeneratePastPayments && hasPayerGeneratedOnEdit)
             if (
               (!isConnected && (isStale('balance', balance) || unreadableAmount(balance, locale, { min: balanceMin })))
               || (type === 'credit_card' && (isStale('creditLimit', creditLimit) || unreadableAmount(creditLimit, locale, { min: 0 })))
@@ -2212,7 +2259,7 @@ export function AccountDialog({
                   const editResolutions = buildPastPaymentsResolutions(editPastPaymentsPreview)
                   return {
                     regenerate_past_payments: true,
-                    ...(parsedPastPaymentsFees != null && {
+                    ...(hasPayerGeneratedOnEdit && parsedPastPaymentsFees != null && {
                       past_payments_fees: parsedPastPaymentsFees,
                     }),
                     ...(editResolutions && { past_payments_resolutions: editResolutions }),
@@ -2321,6 +2368,7 @@ export function AccountDialog({
                     value={effectiveCurrency}
                     onChange={(e) => {
                       setCurrency(e.target.value)
+                      setResolutionOverrides({})
                       setConfirmDuplicateLoan(false)
                       onClearServerDuplicate?.()
                     }}
@@ -2341,7 +2389,10 @@ export function AccountDialog({
                         : t('accounts.balance')}
                     value={balance}
                     stale={isStale('balance', balance)}
-                    onChange={setBalance}
+                    onChange={(value) => {
+                      setBalance(value)
+                      setResolutionOverrides({})
+                    }}
                     locale={locale}
                     bounds={{ min: balanceMin }}
                     disabled={!localeSettled}
@@ -2356,6 +2407,7 @@ export function AccountDialog({
                     onChange={(date) => {
                       setBalanceDate(date)
                       setBalanceDatePicked(true)
+                      setResolutionOverrides({})
                     }}
                     className="w-full justify-start"
                   />
@@ -2478,7 +2530,10 @@ export function AccountDialog({
                               label={t('accounts.loanPastPaymentsFees')}
                               value={pastPaymentsFees}
                               stale={isStale('pastPaymentsFees', pastPaymentsFees)}
-                              onChange={setPastPaymentsFees}
+                              onChange={(value) => {
+                                setPastPaymentsFees(value)
+                                setResolutionOverrides({})
+                              }}
                               locale={locale}
                               bounds={{ min: 0 }}
                               placeholder={formatAmountInput(0, locale)}
@@ -2726,9 +2781,13 @@ export function AccountDialog({
                     htmlFor={`${formId}-regenerate-past-payments`}
                     className="cursor-pointer font-normal text-xs leading-snug"
                   >
-                    {t('accounts.regeneratePastPaymentsLabel', {
-                      count: account?.generated_past_payments_count ?? 0,
-                    })}
+                    {hasPayerGeneratedOnEdit
+                      ? t('accounts.regeneratePastPaymentsLabel', {
+                          count: account?.generated_past_payments_count ?? 0,
+                        })
+                      : t('accounts.regeneratePastPaymentsPrincipalLabel', {
+                          count: account?.generated_standalone_payments_count ?? 0,
+                        })}
                   </Label>
                   <p className="text-muted-foreground">
                     {t('accounts.regeneratePastPaymentsHint')}
@@ -2743,22 +2802,27 @@ export function AccountDialog({
               </div>
               {regeneratePastPayments && (
                 <>
-                  <div className="space-y-1.5 border-t border-border pt-2">
-                    <AmountField
-                      label={t('accounts.loanPastPaymentsFees')}
-                      value={pastPaymentsFees}
-                      stale={isStale('pastPaymentsFees', pastPaymentsFees)}
-                      onChange={setPastPaymentsFees}
-                      locale={locale}
-                      bounds={{ min: 0 }}
-                      placeholder={formatAmountInput(0, locale)}
-                      disabled={!localeSettled}
-                      className="bg-background"
-                    />
-                    <p className="text-xs text-muted-foreground">
-                      {t('accounts.loanPastPaymentsFeesHint')}
-                    </p>
-                  </div>
+                  {hasPayerGeneratedOnEdit && (
+                    <div className="space-y-1.5 border-t border-border pt-2">
+                      <AmountField
+                        label={t('accounts.loanPastPaymentsFees')}
+                        value={pastPaymentsFees}
+                        stale={isStale('pastPaymentsFees', pastPaymentsFees)}
+                        onChange={(value) => {
+                          setPastPaymentsFees(value)
+                          setResolutionOverrides({})
+                        }}
+                        locale={locale}
+                        bounds={{ min: 0 }}
+                        placeholder={formatAmountInput(0, locale)}
+                        disabled={!localeSettled}
+                        className="bg-background"
+                      />
+                      <p className="text-xs text-muted-foreground">
+                        {t('accounts.loanPastPaymentsFeesHint')}
+                      </p>
+                    </div>
+                  )}
                   <PastPaymentsReviewPanel
                     preview={editPastPaymentsPreview}
                     isError={editPastPaymentsPreviewError}
