@@ -1,16 +1,16 @@
 """remember which trading day a holding's last price is from, and since when a
 market prices a synced holding (issue #2675, ADR 0104)
 
-Revision ID: 179
-Revises: 178
+Revision ID: 180
+Revises: 179
 """
 
 import sqlalchemy as sa
 
 from alembic import op
 
-revision = "179"
-down_revision = "178"
+revision = "180"
+down_revision = "179"
 branch_labels = None
 depends_on = None
 
