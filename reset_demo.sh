@@ -21,13 +21,24 @@ DEMO_PASSWORD="${DEMO_PASSWORD:-DemoSecuro1!}"
 DEMO_MONTHS="${DEMO_MONTHS:-6}"
 
 echo "[$(date -Is)] demo reset start"
-if ! out=$("${compose[@]}" exec -T backend python scripts/seed_demo.py \
-      --email "$DEMO_EMAIL" \
-      --password "$DEMO_PASSWORD" \
-      --months "$DEMO_MONTHS" 2>&1); then
+seed() {
+  "${compose[@]}" exec -T backend python scripts/seed_demo.py \
+    --email "$DEMO_EMAIL" \
+    --password "$DEMO_PASSWORD" \
+    --months "$DEMO_MONTHS" 2>&1
+}
+# A failed run is tried once more: a write that lands between two of the
+# wipe's deletes can break it, and the visitors would keep a half-empty app
+# until the next hour.
+if ! out=$(seed); then
   printf '%s\n' "$out" | tail -20
-  echo "[$(date -Is)] demo reset FAILED"
-  exit 1
+  echo "[$(date -Is)] demo reset failed, trying again"
+  sleep 5
+  if ! out=$(seed); then
+    printf '%s\n' "$out" | tail -20
+    echo "[$(date -Is)] demo reset FAILED"
+    exit 1
+  fi
 fi
 printf '%s\n' "$out" | grep -v 'UserWarning\|warnings.warn' || true
 

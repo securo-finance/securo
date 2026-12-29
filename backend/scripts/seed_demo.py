@@ -31,6 +31,7 @@ from app.core.auth import UserManager
 from app.core.database import async_session_maker
 from app.models.account import Account
 from app.models.asset import Asset
+from app.models.asset_income import AssetIncome
 from app.models.asset_value import AssetValue
 from app.models.budget import Budget
 from app.models.category import Category
@@ -509,6 +510,7 @@ async def seed(email: str, password: str, months: int) -> None:
 
         # Market-priced (real tickers). Demo mode skips the refresh task so
         # last_price stays at the seeded value — that's intentional.
+        asset_by_payee: dict[str, Asset] = {}
         for tmpl in TICKER_ASSETS:
             base_total = (tmpl["last_price"] * tmpl["units"]) / (
                 Decimal("1") + tmpl["daily_pct"] * n_days
@@ -530,6 +532,7 @@ async def seed(email: str, password: str, months: int) -> None:
             )
             session.add(asset)
             await session.flush()
+            asset_by_payee[f"Dividendo {tmpl['ticker'].removesuffix('.SA')}"] = asset
 
             value_rows = []
             v = base_total
@@ -547,6 +550,37 @@ async def seed(email: str, password: str, months: int) -> None:
                 v = v * (Decimal("1") + tmpl["daily_pct"])
             for i in range(0, len(value_rows), 2000):
                 await session.execute(pg_insert(AssetValue).values(value_rows[i : i + 2000]))
+
+        # Payouts, so the Income tab opens with data: every dividend credit
+        # already in the ledger is linked to the stock that paid it, and Apple
+        # pays two of its own, with the tax withheld in the US.
+        incomes = 0
+        for row in tx_rows:
+            asset = asset_by_payee.get(row["payee"])
+            if asset is None:
+                continue
+            session.add(AssetIncome(
+                workspace_id=wsid,
+                asset_id=asset.id,
+                income_type="dividend",
+                currency=asset.currency,
+                amount=row["amount"],
+                cash_transaction_id=row["id"],
+                cash_amount=row["amount"],
+            ))
+            incomes += 1
+        for days_ago in (110, 20):
+            session.add(AssetIncome(
+                workspace_id=wsid,
+                asset_id=asset_by_payee["Dividendo AAPL"].id,
+                income_type="dividend",
+                currency="USD",
+                amount=Decimal("0.78"),
+                tax_withheld=Decimal("0.23"),
+                date=today - timedelta(days=days_ago),
+            ))
+            incomes += 1
+        print(f"  {incomes} payouts from holdings")
 
         # Manual assets (real estate, etc.)
         for tmpl in MANUAL_ASSETS:
