@@ -2576,9 +2576,19 @@ def _is_older_close(asset: Asset, close: LatestClose) -> bool:
 
     A source can drop a day it had already given. Such a price changes
     nothing, and a move back to it is not a jump to look for a split in.
+
+    A close from before the market opened on a split's day counts as that day's
+    (`LatestClose.split_on`), but not over another price the day already has:
+    the two refreshes cache their prices apart, so one can still have it after
+    the other stored the day's own.
     """
     on, known_on = close.units_on, asset.last_price_on
-    return on is not None and known_on is not None and on < known_on
+    if on is None or known_on is None:
+        return False
+    if on != known_on or close.split_on is None or asset.last_price is None:
+        return on < known_on
+    # The stored price is rounded, the source's is not.
+    return round(close.price, ASSET_PRICE_DECIMALS) != round(asset.last_price, ASSET_PRICE_DECIMALS)
 
 
 async def _apply_price_to_asset(
@@ -3072,7 +3082,7 @@ async def refresh_market_price_asset(
     close = LatestClose(Decimal(str(quote.price)), quote.price_on, quote.split_on)
     if split_on is not None and close.on is not None:
         if close.on < split_on:
-            return False
+            return await _has_price_since(session, asset, ticker, split_on)
     elif split_on is not None and quote_may_predate_split(asset.last_price_at, split_on):
         try:
             closes = await provider.get_latest_closes([asset.ticker])
@@ -3082,8 +3092,10 @@ async def refresh_market_price_asset(
             logger.warning("Latest close lookup failed for %s: %s", asset.ticker, e)
             return False
         dated = closes.get(asset.ticker.upper())
-        if dated is None or dated.on is None or dated.on < split_on:
+        if dated is None or dated.on is None:
             return False
+        if dated.on < split_on:
+            return await _has_price_since(session, asset, ticker, split_on)
         # The validated close carries both the trading day and the price that
         # belongs to it. Keeping the live quote's price here would pair an
         # undated, possibly pre-split quote with a post-split close date.
@@ -3117,6 +3129,18 @@ async def refresh_market_price_asset(
         asset.logo_url = quote.logo_url
     await session.flush()
     return True
+
+
+async def _has_price_since(session: AsyncSession, asset: Asset, ticker: str, split_on: date) -> bool:
+    """Whether the holding already has a price from its split's day on.
+
+    An older quote then has nothing to update, and nothing failed. The row is
+    read again: it can have changed during the lookup.
+    """
+    await _reload_locked(session, asset)
+    if asset.valuation_method != "market_price" or asset.ticker != ticker:
+        return False
+    return asset.last_price_on is not None and asset.last_price_on >= split_on
 
 
 def quote_may_predate_split(last_price_at: Optional[datetime], split_on: Optional[date]) -> bool:

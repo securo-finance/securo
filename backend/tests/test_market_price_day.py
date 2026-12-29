@@ -826,6 +826,63 @@ async def test_refreshing_a_holding_that_has_a_newer_price_is_no_failure(session
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("way", ["all", "one"])
+async def test_the_close_before_a_split_never_replaces_the_split_days_own(session, holding, way):
+    # The two refreshes cache their prices apart, so one can still have the
+    # close from before the open after the other stored today's price.
+    await sweep(session, close("110", app_today()))
+    before = LatestClose(Decimal("100"), ago(1), split_on=app_today())
+
+    if way == "all":
+        await refresh_all_market_prices(session, market_provider=Feed(before))
+    else:
+        feed = quote(100, ago(1))
+        assert feed.quote is not None
+        feed.quote = feed.quote.model_copy(update={"split_on": app_today()})
+        assert await refresh_market_price_asset(session, holding, market_provider=feed) is True
+
+    assert (await stored(session, holding))[app_today()] == (1100, 110)
+    assert holding.last_price == Decimal("110")
+
+
+@pytest.mark.asyncio
+async def test_the_same_close_before_a_split_can_be_stored_again(session, holding):
+    # The stored price is rounded to 6 decimals, the source's is not.
+    before = Feed(LatestClose(Decimal("100.123456789"), ago(1), split_on=app_today()))
+    await sweep(session, before)
+    await session.refresh(holding)
+
+    await sweep(session, before)
+
+    assert float(holding.last_price) == pytest.approx(100.123457)
+
+
+@pytest.mark.asyncio
+async def test_the_split_days_own_close_replaces_the_one_before_it(session, holding):
+    await sweep(session, Feed(LatestClose(Decimal("100"), ago(1), split_on=app_today())))
+    await sweep(session, close("110", app_today()))
+
+    assert (await stored(session, holding))[app_today()] == (1100, 110)
+    assert holding.last_price == Decimal("110")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("dated", [True, False])
+async def test_a_quote_from_before_a_split_is_no_failure_once_the_split_day_has_a_price(session, holding, dated):
+    trade(session, holding, "split", app_today(), old=1, new=2)
+    holding.units = Decimal("20")
+    await session.commit()
+    await sweep(session, close("55", app_today()))
+
+    # A quote with no day asks for the latest close's.
+    feed = quote(110, ago(1) if dated else None)
+    feed.close = LatestClose(Decimal("110"), ago(1))
+    assert await refresh_market_price_asset(session, holding, market_provider=feed) is True
+
+    assert (await stored(session, holding))[app_today()] == (1100, 55)
+
+
+@pytest.mark.asyncio
 async def test_linking_a_ticker_records_its_days_and_unlinking_clears_them(session, holding, test_user):
     await _synced(session, holding, test_user)
     # Another symbol's price, from a later day than the new one's.
