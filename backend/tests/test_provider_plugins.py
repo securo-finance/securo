@@ -104,6 +104,7 @@ from app.services import account_service  # noqa: E402
 from app.plugins.provider import PluginPayloadProvider, provider_name  # noqa: E402
 from app.providers.base import ProviderNotConfiguredError  # noqa: E402
 from app.services import connection_service  # noqa: E402
+from app.services.transaction_service import delete_transaction  # noqa: E402
 
 ALL_KINDS = ["accounts", "transactions", "holdings", "trades"]
 
@@ -251,6 +252,37 @@ async def test_a_users_notes_stay_and_the_providers_join_them(session: AsyncSess
     await _pipeline(session, bank_connection, _account_txns(_txn("p1", notes="Ihr Einkauf")), test_user)
     row = await _only_row(session, bank_connection)
     assert row.notes == "split with Alex Ihr Einkauf"
+
+
+@pytest.mark.asyncio
+async def test_a_numeric_entry_reference_syncs_and_can_be_deleted(
+    session: AsyncSession, bank_connection, test_user
+):
+    """A plugin's `raw_data` is free-form: an `entry_reference` that is a
+    number must not stop the sync, nor the deletion of the row."""
+    kept = {**_txn("n1"), "raw_data": {"entry_reference": 123}}
+    gone = {**_txn("n2", amount="99.00"), "raw_data": {"entry_reference": 456}}
+    await _pipeline(session, bank_connection, _account_txns(kept, gone), test_user)
+    (account,) = await _rows(session, Account, connection_id=bank_connection.id)
+    (row,) = await _rows(session, Transaction, account_id=account.id, external_id="n2")
+    assert await delete_transaction(session, row.id, bank_connection.workspace_id)
+
+    _, _, outcome = await _pipeline(session, bank_connection, _account_txns(kept, gone), test_user)
+    assert outcome == "refreshed"
+    assert (await _only_row(session, bank_connection)).external_id == "n1"
+
+
+@pytest.mark.asyncio
+async def test_a_pending_row_with_a_numeric_entry_reference_posts_under_a_new_id(
+    session: AsyncSession, bank_connection, test_user
+):
+    raw = {"entry_reference": 123}
+    await _pipeline(
+        session, bank_connection, _account_txns({**_txn("p1", status="pending"), "raw_data": raw}), test_user
+    )
+    await _pipeline(session, bank_connection, _account_txns({**_txn("p2"), "raw_data": raw}), test_user)
+    row = await _only_row(session, bank_connection)
+    assert (row.external_id, row.status) == ("p2", "posted")
 
 
 async def _complete_feed_sync(session, connection, data, user):

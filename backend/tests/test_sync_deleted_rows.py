@@ -603,3 +603,13 @@ async def test_a_deleted_entry_keeps_its_settled_hold_out_after_a_reauthorisatio
 
     kept = await without_deleted(session, account.id, feed)
     assert [item.description for item in kept] == ["BAKERY"]
+
+
+@pytest.mark.parametrize("reference", [123, 12.5, True, ["r"]])
+def test_a_reference_that_is_not_text_gives_no_uid_scoped_id(reference):
+    """Any provider's payload reaches these two, so neither may assume text."""
+    from app.providers.enable_banking import fingerprint_fields, rekeyed_txn_id
+
+    raw = {"entry_reference": reference, "booking_date": "2026-11-20"}
+    assert rekeyed_txn_id("uid-old", "", "ext-1", raw) is None
+    assert fingerprint_fields(raw) == {}

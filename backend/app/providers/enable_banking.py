@@ -432,6 +432,14 @@ def is_account_txn_id(account_uid: str, external_id: Optional[str], raw: Any) ->
 
 
 
+def _has_entry_reference(raw: dict) -> bool:
+    """Whether the entry in `raw` has a reference; "0" is one a bank left out.
+
+    `raw` can be any provider's payload, a plugin's included, so the value
+    may not be a string: a number counts as a reference too."""
+    return str(raw.get("entry_reference") or "").strip() not in ("", "0")
+
+
 def rekeyed_txn_id(
     old_uid: str, new_uid: str, external_id: Optional[str], raw: Any
 ) -> Optional[str]:
@@ -445,8 +453,7 @@ def rekeyed_txn_id(
     """
     if not isinstance(raw, dict) or not external_id:
         return None
-    entry_ref = (raw.get("entry_reference") or "").strip()
-    if entry_ref and entry_ref != "0":
+    if _has_entry_reference(raw):
         return None
     old_id = _txn_fingerprint(old_uid, raw)
     new_id = _txn_fingerprint(new_uid, raw)
@@ -473,8 +480,7 @@ def fingerprint_fields(raw: Any) -> dict:
     again under another account uid once the rest of the payload is gone."""
     if not isinstance(raw, dict):
         return {}
-    entry_ref = (raw.get("entry_reference") or "").strip()
-    if entry_ref and entry_ref != "0":
+    if _has_entry_reference(raw):
         return {}
     return {key: raw[key] for key in _FINGERPRINT_KEYS if raw.get(key) is not None}
 
