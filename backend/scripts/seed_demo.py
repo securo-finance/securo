@@ -31,10 +31,12 @@ from app.core.auth import UserManager
 from app.core.database import async_session_maker
 from app.models.account import Account
 from app.models.asset import Asset
+from app.models.asset_group import AssetGroup
 from app.models.asset_income import AssetIncome
 from app.models.asset_value import AssetValue
 from app.models.budget import Budget
 from app.models.category import Category
+from app.models.collection import Collection
 from app.models.fx_rate import FxRate
 from app.models.goal import Goal
 from app.models.group import Group, GroupMember
@@ -174,6 +176,10 @@ async def _wipe(session, user_id: uuid.UUID) -> None:
         )
     )
     await session.execute(delete(Asset).where(Asset.user_id == user_id))
+    # Wallets and collections are never seeded: every one of them was typed
+    # by a visitor, and the next visitor must not read those names.
+    await session.execute(delete(Collection).where(Collection.user_id == user_id))
+    await session.execute(delete(AssetGroup).where(AssetGroup.user_id == user_id))
     # TransactionSplit + Transaction first (FK from splits → transactions).
     # Splits cascade on transaction delete, so deleting transactions is
     # enough — but groups + members need to go before transactions in

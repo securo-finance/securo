@@ -408,22 +408,21 @@ export function AppLayout() {
   }
 
   return (
-    // On desktop the banner is fixed at the top of the viewport — the
-    // sidebar is already offset via `top-7`, but the main content area
-    // is in normal flow, so without this padding it would scroll under
-    // the banner and clip the page headers. The mobile header gets the
-    // same offset via its own conditional `top-7` below.
+    // The demo banner is fixed at the top of the viewport (two lines on
+    // phones, one on desktop). The sidebar and the mobile header are offset
+    // by its height below; the page is in normal flow, so it needs the same
+    // height as padding or its first rows start under the banner.
     <>
     {conversation}
     <AssistantContext.Provider value={assistant}>
     <LibraryProvider>
-    <div className={cn('min-h-dvh bg-background', demoMode && 'lg:pt-7')}>
+    <div className={cn('min-h-dvh bg-background', demoMode && 'pt-10 lg:pt-7')}>
       {/* Mobile header */}
       <header
         inert={mobileMenuOpen}
         className={cn(
           'sticky z-40 flex h-14 items-center gap-3 bg-sidebar border-b border-sidebar-border px-4 lg:hidden',
-          demoMode ? 'top-7' : 'top-0',
+          demoMode ? 'top-10 lg:top-7' : 'top-0',
         )}
       >
         <button
@@ -526,7 +525,7 @@ export function AppLayout() {
           data-collapsed={desktopSidebarCollapsed}
           className={cn(
             'group/sidebar fixed start-0 bottom-0 z-50 w-60 bg-sidebar border-e border-sidebar-border flex flex-col transform transition-[transform,width] duration-300 ease-in-out motion-reduce:transition-none lg:translate-x-0 shrink-0',
-            demoMode ? 'top-7' : 'top-0',
+            demoMode ? 'top-10 lg:top-7' : 'top-0',
             mobileMenuOpen ? 'translate-x-0' : 'max-lg:invisible max-lg:-translate-x-full max-lg:rtl:translate-x-full',
             desktopSidebarCollapsed ? 'lg:w-16' : 'lg:w-60',
           )}
