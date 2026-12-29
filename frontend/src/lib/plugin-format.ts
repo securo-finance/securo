@@ -9,6 +9,14 @@ export const TYPE_ICON: Record<PluginType, LucideIcon> = {
   agents: Bot,
 }
 
+/** A link to the plugin's own repository, written as GitHub writes it: `#12`, or `v1.0.0...v1.1.0` for a comparison. */
+export function repositoryLinkLabel(href: string, repository: string): string | null {
+  if (!href.toLowerCase().startsWith(`${repository.toLowerCase()}/`)) return null
+  const path = href.slice(repository.length + 1)
+  const number = /^(?:pull|issues)\/(\d+)$/.exec(path)
+  return number ? `#${number[1]}` : (/^compare\/([^/?#]+)$/.exec(path)?.[1] ?? null)
+}
+
 /** "3 days ago" in the UI language. */
 export function relativeDate(iso: string, lang: string): string {
   const days = Math.round((Date.parse(iso) - Date.now()) / 86_400_000)

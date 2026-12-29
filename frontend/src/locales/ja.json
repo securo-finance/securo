@@ -4943,7 +4943,8 @@
       "workspaces": "ワークスペース",
       "anyWorkspace": "個人用とビジネス用",
       "newerNeedsSecuro": "バージョン {{version}} には Securo {{securo}} 以降が必要です。",
-      "whatsNew": "バージョン {{version}} 以降の変更点",
+      "releases": "リリース",
+      "whatsNew": "更新内容",
       "noReleaseNotes": "このリリースの説明はありません。"
     },
     "installedFailed": "インストール済みのプラグインを読み込めませんでした。",

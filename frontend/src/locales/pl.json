@@ -5103,7 +5103,8 @@
       "workspaces": "Obszary robocze",
       "anyWorkspace": "Osobiste i firmowe",
       "newerNeedsSecuro": "Wersja {{version}} wymaga Securo {{securo}} lub nowszego.",
-      "whatsNew": "Co nowego od wersji {{version}}",
+      "releases": "Wersje",
+      "whatsNew": "Co nowego",
       "noReleaseNotes": "Brak informacji o zmianach w tej wersji."
     },
     "installedFailed": "Nie udało się wczytać zainstalowanych wtyczek.",

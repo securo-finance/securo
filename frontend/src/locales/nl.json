@@ -4945,7 +4945,8 @@
       "workspaces": "Workspaces",
       "anyWorkspace": "Persoonlijk en zakelijk",
       "newerNeedsSecuro": "Versie {{version}} vereist Securo {{securo}} of nieuwer.",
-      "whatsNew": "Nieuw sinds versie {{version}}",
+      "releases": "Versies",
+      "whatsNew": "Wat is er nieuw",
       "noReleaseNotes": "Geen notities bij deze versie."
     },
     "installedFailed": "De geïnstalleerde plugins konden niet worden geladen.",

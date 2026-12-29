@@ -4943,7 +4943,8 @@
       "workspaces": "वर्कस्पेस",
       "anyWorkspace": "व्यक्तिगत और व्यावसायिक",
       "newerNeedsSecuro": "संस्करण {{version}} के लिए Securo {{securo}} या नया चाहिए।",
-      "whatsNew": "संस्करण {{version}} के बाद नया क्या है",
+      "releases": "संस्करण",
+      "whatsNew": "नया क्या है",
       "noReleaseNotes": "इस संस्करण के लिए कोई नोट नहीं है।"
     },
     "installedFailed": "इंस्टॉल किए गए प्लगइन लोड नहीं हो सके।",

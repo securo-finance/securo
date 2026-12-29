@@ -4943,7 +4943,8 @@
       "workspaces": "适用工作区",
       "anyWorkspace": "个人与企业",
       "newerNeedsSecuro": "版本 {{version}} 需要 Securo {{securo}} 或更高版本。",
-      "whatsNew": "自版本 {{version}} 以来的更新内容",
+      "releases": "版本记录",
+      "whatsNew": "更新内容",
       "noReleaseNotes": "此版本没有更新说明。"
     },
     "installedFailed": "无法加载已安装的插件。",

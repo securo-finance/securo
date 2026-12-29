@@ -81,6 +81,7 @@ class Catalog:
         """Fields to override on one release's entry, by commit."""
         self.notes: list | dict | None = None
         """What the plugin's release notes file holds; None when the index has none."""
+        self.tampered_notes = False
         self.asked: list[str] = []
 
     def _body(self, commit: str) -> bytes:
@@ -124,7 +125,7 @@ class Catalog:
         if url in {f"https://plugins.usesecuro.com/v1/readmes/{commit}.md" for commit in self.manifests}:
             return httpx.Response(200, content=self.readme + (b" " if self.tampered else b""))
         if url == NOTES_URL and self.notes is not None:
-            return httpx.Response(200, content=json.dumps(self.notes).encode() + (b" " if self.tampered else b""))
+            return httpx.Response(200, content=json.dumps(self.notes).encode() + (b" " if self.tampered_notes else b""))
         if url.startswith("https://evil.example.com/"):  # answers, so only the host check can refuse it
             return httpx.Response(200, content=self.readme)
         return httpx.Response(404)
@@ -767,74 +768,106 @@ async def _with_an_update(client: AsyncClient, auth_headers: dict, catalog: Cata
                      _notes("1.0.0", "Installed."), _notes("1.9.0", "Fixes a crash."), _notes("0.9.0", "Old.")]
 
 
+async def _details(client: AsyncClient, auth_headers: dict) -> dict:
+    response = await client.get(f"/api/plugins/{PLUGIN}", headers=auth_headers)
+    assert response.status_code == 200
+    return response.json()
+
+
+async def _plan(client: AsyncClient, auth_headers: dict, action: str) -> dict:
+    response = await client.get(f"/api/plugins/{PLUGIN}/plan?action={action}", headers=auth_headers)
+    assert response.status_code == 200
+    return response.json()
+
+
 @pytest.mark.asyncio
-async def test_details_show_the_notes_of_every_release_an_update_brings(client: AsyncClient, auth_headers, catalog):
+async def test_details_list_every_release_and_which_an_update_brings(client: AsyncClient, auth_headers, catalog):
     await _with_an_update(client, auth_headers, catalog)
-    body = (await client.get(f"/api/plugins/{PLUGIN}", headers=auth_headers)).json()
-    assert [r["version"] for r in body["whats_new"]] == ["1.10.0", "1.9.0", "1.2.0"]  # by version, not as text
-    newest = body["whats_new"][0]
-    assert (newest["release"], newest["notes"]) == ("v1.10.0", "Adds **rules**.")
-    assert newest["published_at"].startswith("2026-12-01T10:00:00")
+    body = await _details(client, auth_headers)
+    # By version, not as text; the one that isn't offered (it needs a newer Securo, say) is no news.
+    assert [r["version"] for r in body["releases"]] == ["1.11.0", "1.10.0", "1.9.0", "1.2.0", "1.0.0", "0.9.0"]
+    assert body["whats_new"] == ["1.10.0", "1.9.0", "1.2.0"]
+    offered = body["releases"][1]
+    assert (offered["release"], offered["notes"]) == ("v1.10.0", "Adds **rules**.")
+    assert offered["published_at"].startswith("2026-12-01T10:00:00")
     assert not {"release_notes", "release_notes_sha256"} & set(body["plugin"])
 
 
 @pytest.mark.asyncio
-async def test_release_notes_are_read_only_to_show_an_update(client: AsyncClient, auth_headers, catalog):
+async def test_a_plugin_not_installed_lists_its_releases_with_nothing_new(client: AsyncClient, auth_headers, catalog):
     catalog.notes = [_notes("1.0.0", "First.")]
-    body = (await client.get(f"/api/plugins/{PLUGIN}", headers=auth_headers)).json()  # not installed
-    assert body["whats_new"] == [] and NOTES_URL not in catalog.asked
+    body = await _details(client, auth_headers)
+    assert [r["version"] for r in body["releases"]] == ["1.0.0"] and body["whats_new"] == []
+
+
+@pytest.mark.asyncio
+async def test_the_preview_of_an_install_or_update_says_whats_new(client: AsyncClient, auth_headers, catalog):
+    catalog.notes = [_notes("1.0.0", "First."), _notes("0.9.0", "Old.")]
+    install = await _plan(client, auth_headers, "install")
+    assert [r["version"] for r in install["whats_new"]] == ["1.0.0"]  # only the release being installed
+
     await _with_an_update(client, auth_headers, catalog)
-    await client.get("/api/plugins/catalog", headers=auth_headers)  # nor when only listing the catalog
+    update = await _plan(client, auth_headers, "update")
+    assert [(r["version"], r["notes"]) for r in update["whats_new"]] == [
+        ("1.10.0", "Adds **rules**."), ("1.9.0", "Fixes a crash."), ("1.2.0", ""),
+    ]
+    assert (await _plan(client, auth_headers, "remove"))["whats_new"] == []
+
+
+@pytest.mark.asyncio
+async def test_release_notes_are_not_read_to_list_the_catalog_or_remove(client: AsyncClient, auth_headers, catalog):
+    await _with_an_update(client, auth_headers, catalog)
+    catalog.asked.clear()
+    await client.get("/api/plugins/catalog", headers=auth_headers)
+    await _plan(client, auth_headers, "remove")
     assert NOTES_URL not in catalog.asked
-    await client.get(f"/api/plugins/{PLUGIN}", headers=auth_headers)
-    assert NOTES_URL in catalog.asked
 
 
 @pytest.mark.asyncio
 async def test_releases_that_say_nothing_are_no_news(client: AsyncClient, auth_headers, catalog):
     await _with_an_update(client, auth_headers, catalog)
     catalog.notes = [_notes("1.10.0", ""), _notes("1.0.0", "Installed.")]
-    body = (await client.get(f"/api/plugins/{PLUGIN}", headers=auth_headers)).json()
-    assert body["plugin"]["update_available"] is True and body["whats_new"] == []
+    body = await _details(client, auth_headers)
+    assert body["plugin"]["update_available"] is True
+    assert len(body["releases"]) == 2 and body["whats_new"] == []
+    assert (await _plan(client, auth_headers, "update"))["whats_new"] == []
 
 
 @pytest.mark.asyncio
 async def test_an_invalid_release_is_skipped_and_the_others_shown(client: AsyncClient, auth_headers, catalog):
     await _with_an_update(client, auth_headers, catalog)
-    catalog.notes = [_notes("1.10.0", "Adds rules."), _notes("1.9.0\n", "Broken."), "1.8.0"]
-    body = (await client.get(f"/api/plugins/{PLUGIN}", headers=auth_headers)).json()
-    assert [r["version"] for r in body["whats_new"]] == ["1.10.0"]
-
-
-@pytest.mark.asyncio
-async def test_a_revoked_plugins_update_shows_no_news(client: AsyncClient, auth_headers, catalog):
-    await _with_an_update(client, auth_headers, catalog)
-    catalog.extra = {"revoked": True, "revoked_reason": "stole tokens"}
-    body = (await client.get(f"/api/plugins/{PLUGIN}", headers=auth_headers)).json()
-    assert body["whats_new"] == [] and NOTES_URL not in catalog.asked
+    catalog.notes = [_notes("1.10.0", "Adds rules."), _notes("1.9.0\n", "Broken."), "1.8.0",
+                     _notes("1.10.0", "A second copy.")]
+    assert [(r["version"], r["notes"]) for r in (await _details(client, auth_headers))["releases"]] == [
+        ("1.10.0", "Adds rules."),
+    ]
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("broken", [
-    {"tampered": True},
+    {"tampered_notes": True},
     {"extra": {"release_notes": "https://evil.example.com/notes.json"}},
     {"extra": {"release_notes": "release-notes/gone.json"}},
     {"extra": {"release_notes": {"1.10.0": "Adds rules."}}},
     {"extra": {"release_notes": "x" * 513}},
+    {"extra": {"release_notes": "//[x"}},
+    {"extra": {"release_notes": "release-notes/\x01.json"}},
     {"extra": {"release_notes_sha256": "not a checksum"}},
     {"notes": [_notes("1.10.0", "x" * index._MAX_RELEASE_NOTES_BYTES)]},
     {"notes": [_notes("latest", "Not a version.")]},
     {"notes": {"1.10.0": "Not a list."}},
-], ids=["checksum", "another-host", "missing", "path-not-text", "long-path", "bad-checksum", "too-large", "bad-version", "bad-shape"])
+], ids=["checksum", "another-host", "missing", "path-not-text", "long-path", "bad-host", "bad-character", "bad-checksum", "too-large", "bad-version", "bad-shape"])
 async def test_release_notes_that_cant_be_trusted_or_read_cost_only_themselves(
     client: AsyncClient, auth_headers, catalog, broken
 ):
     await _with_an_update(client, auth_headers, catalog)
+    index._release_notes.clear()
     for field, value in broken.items():
         setattr(catalog, field, value)
-    response = await client.get(f"/api/plugins/{PLUGIN}", headers=auth_headers)
-    assert response.status_code == 200
-    assert response.json()["whats_new"] == [] and response.json()["plugin"]["update_available"] is True
+    body = await _details(client, auth_headers)
+    assert body["releases"] == [] and body["whats_new"] == []
+    assert body["readme"] and body["contents"] and body["plugin"]["update_available"] is True
+    assert (await _plan(client, auth_headers, "update"))["whats_new"] == []  # and the update still goes ahead
     assert not [url for url in catalog.asked if "evil" in url]
 
 

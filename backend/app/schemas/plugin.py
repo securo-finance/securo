@@ -198,9 +198,8 @@ class PluginDetailRead(BaseModel):
     plugin: PluginCatalogRead
     readme: str | None = Field(description="Markdown, from the catalog's verified copy.")
     contents: PluginContentsRead | None = Field(description="Null when this Securo can't read what it contains.")
-    whats_new: list[PluginReleaseNotesRead] = Field(
-        description="Every release after the installed one, up to the one offered, newest first."
-    )
+    releases: list[PluginReleaseNotesRead] = Field(description="Every release with its notes, newest first.")
+    whats_new: list[str] = Field(description="The versions among them that an update would bring.")
 
 
 class PluginItemRead(BaseModel):
@@ -232,6 +231,9 @@ class PluginPlanRead(BaseModel):
     )
     themes: "PluginThemeChangesRead | None" = Field(
         default=None, description="Themes the action adds to the library and takes out of it."
+    )
+    whats_new: list[PluginReleaseNotesRead] = Field(
+        default=[], description="The releases it brings, newest first; on an install, only the one installed."
     )
 
 

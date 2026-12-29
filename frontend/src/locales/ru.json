@@ -5020,7 +5020,8 @@
       "workspaces": "Рабочие пространства",
       "anyWorkspace": "Личные и бизнес",
       "newerNeedsSecuro": "Для версии {{version}} нужен Securo {{securo}} или новее.",
-      "whatsNew": "Что нового после версии {{version}}",
+      "releases": "Версии",
+      "whatsNew": "Что нового",
       "noReleaseNotes": "Для этой версии нет описания изменений."
     },
     "installedFailed": "Не удалось загрузить установленные плагины.",

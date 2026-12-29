@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { ImageOff } from 'lucide-react'
+import { repositoryLinkLabel } from '@/lib/plugin-format'
 import { readmeImageSrc } from '@/lib/plugin-readme-images'
 
 type NodeProps = { children?: ReactNode }
@@ -48,11 +49,11 @@ const README_HEADINGS = {
 }
 
 function NestedHeading({ children }: NodeProps) {
-  return <h4 className="mb-1.5 mt-4 text-sm font-semibold text-foreground">{children}</h4>
+  return <h4 className="mb-2 mt-5 text-[13px] font-medium text-muted-foreground">{children}</h4>
 }
 
 function NestedSubheading({ children }: NodeProps) {
-  return <h5 className="mb-1 mt-3 text-sm font-medium text-foreground">{children}</h5>
+  return <h5 className="mb-1.5 mt-4 text-[13px] font-medium text-muted-foreground">{children}</h5>
 }
 
 /** The headings inside one release's notes, under its version (an `h3`). */
@@ -105,7 +106,8 @@ export function PluginReadme({
           ),
           a: ({ href, children }: NodeProps & { href?: string }) => (
             <a href={resolve(href)} target="_blank" rel="noopener noreferrer nofollow" className="text-primary underline underline-offset-2 hover:opacity-80">
-              {children}
+              {/* A bare address, as GitHub's generated notes have on every line. */}
+              {(nested && href && children === href && repositoryLinkLabel(href, repository)) || children}
             </a>
           ),
           img: ({ src, alt }: { src?: unknown; alt?: string }) => {

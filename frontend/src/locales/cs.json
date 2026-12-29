@@ -5151,7 +5151,8 @@
       "workspaces": "Pracovní prostory",
       "anyWorkspace": "Osobní i firemní",
       "newerNeedsSecuro": "Verze {{version}} vyžaduje Securo {{securo}} nebo novější.",
-      "whatsNew": "Co je nového od verze {{version}}",
+      "releases": "Verze",
+      "whatsNew": "Co je nového",
       "noReleaseNotes": "K této verzi nejsou žádné poznámky."
     },
     "installedFailed": "Nainstalované pluginy se nepodařilo načíst.",

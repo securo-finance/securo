@@ -4962,7 +4962,8 @@
       "workspaces": "Espacios de trabajo",
       "anyWorkspace": "Personal y negocios",
       "newerNeedsSecuro": "La versión {{version}} necesita Securo {{securo}} o posterior.",
-      "whatsNew": "Novedades desde la {{version}}",
+      "releases": "Versiones",
+      "whatsNew": "Novedades",
       "noReleaseNotes": "Esta versión no tiene notas."
     },
     "installedFailed": "No se pudieron cargar los plugins instalados.",

@@ -4943,7 +4943,8 @@
       "workspaces": "Workspaces",
       "anyWorkspace": "Personal and business",
       "newerNeedsSecuro": "Version {{version}} needs Securo {{securo}} or newer.",
-      "whatsNew": "What's new since {{version}}",
+      "releases": "Releases",
+      "whatsNew": "What's new",
       "noReleaseNotes": "No notes for this release."
     },
     "installedFailed": "Couldn't load the installed plugins.",

@@ -11,7 +11,7 @@ catalog is that one request; a manifest is fetched only to plan an install
 or update, from the index's own host, and is refused unless its sha256
 matches. A plugin's README is copied there too and fetched, on the same
 terms, only when someone opens that plugin; so are the notes of its releases,
-when the one installed can be updated. Its icon, when it has one, is
+also read to plan an install or update. Its icon, when it has one, is
 copied there under its sha256 (`icons/<sha256>.png`) and fetched when a
 browser asks Securo for it by that name: the content must hash to the name.
 A few are kept in memory by that name, as READMEs are.
@@ -224,7 +224,7 @@ async def _get(client: httpx.AsyncClient, url: str, limit: int) -> bytes:
                 body += chunk
                 if len(body) > limit:
                     raise PluginIndexError(f"{url} is larger than {limit} bytes")
-    except httpx.HTTPError as exc:
+    except (httpx.HTTPError, httpx.InvalidURL) as exc:
         raise PluginIndexError(f"{url} couldn't be fetched: {exc.__class__.__name__}") from exc
     return bytes(body)
 
@@ -289,8 +289,11 @@ _release_notes: dict[str, list[ReleaseNotes]] = {}
 def _on_index_host(entry: IndexEntry, path: str, what: str) -> str:
     """The URL of a copy the index points at: on the index's own host, nowhere else."""
     index_url = get_settings().plugins_index_url
-    url = urljoin(index_url, path)
-    index, target = urlsplit(index_url), urlsplit(url)
+    try:
+        url = urljoin(index_url, path)
+        index, target = urlsplit(index_url), urlsplit(url)
+    except ValueError as exc:
+        raise PluginIndexError(f"{entry.id}: its {what} has no usable address") from exc
     if (target.scheme, target.netloc) != (index.scheme, index.netloc):
         raise PluginIndexError(f"{entry.id}: its {what} isn't on the catalog's host")
     return url
@@ -345,7 +348,7 @@ async def fetch_readme(client: httpx.AsyncClient, entry: IndexEntry) -> str | No
 async def fetch_release_notes(client: httpx.AsyncClient, entry: IndexEntry) -> list[ReleaseNotes]:
     """What each release of the plugin changed, if the index has it; its sha256 must match.
 
-    A release that isn't valid is skipped, as an index entry is."""
+    A release that isn't valid is skipped, and the first copy of a version wins, as with index entries."""
     if not entry.release_notes or not entry.release_notes_sha256:
         return []
     if entry.release_notes_sha256 in _release_notes:
@@ -360,12 +363,15 @@ async def fetch_release_notes(client: httpx.AsyncClient, entry: IndexEntry) -> l
         raise PluginIndexError(f"{entry.id}: the release notes aren't JSON") from exc
     if not isinstance(listed, list):
         raise PluginIndexError(f"{entry.id}: the release notes aren't a list")
-    notes = []
+    by_version: dict[str, ReleaseNotes] = {}
     for raw in listed:
         try:
-            notes.append(ReleaseNotes.model_validate(raw))
+            release = ReleaseNotes.model_validate(raw)
         except ValidationError:
             logger.warning("%s: skipping an invalid release's notes: %s", entry.id, str(raw)[:200])
+            continue
+        by_version.setdefault(release.version, release)
+    notes = list(by_version.values())
     _remember(_release_notes, entry.release_notes_sha256, notes)
     return notes
 

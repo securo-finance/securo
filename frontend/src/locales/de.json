@@ -4944,7 +4944,8 @@
       "workspaces": "Workspaces",
       "anyWorkspace": "Persönlich und geschäftlich",
       "newerNeedsSecuro": "Version {{version}} benötigt Securo {{securo}} oder neuer.",
-      "whatsNew": "Neu seit Version {{version}}",
+      "releases": "Versionen",
+      "whatsNew": "Neuigkeiten",
       "noReleaseNotes": "Keine Versionshinweise vorhanden."
     },
     "installedFailed": "Die installierten Plugins konnten nicht geladen werden.",
