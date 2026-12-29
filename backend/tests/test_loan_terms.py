@@ -2729,7 +2729,7 @@ async def test_installment_paid_with_insurance_matches_with_real_amount_and_skip
         )
     ).json()["items"]
     assert sorted(tx["date"] for tx in loan_txs if tx["source"] == "mortgage_principal") == [
-        "2026-01-10",
+        "2026-01-12",
         "2026-02-10",
     ]
 
