@@ -56,6 +56,7 @@ import {
   MobileTransactionsFilterMenu,
   type MobileFilterView,
 } from '@/components/mobile-transactions-filter-menu'
+import { TransactionsAmountRange } from '@/components/transactions-amount-range'
 import type { Account, AccountCard, Category, CategoryGroup, Group, Payee } from '@/types'
 
 interface TransactionsFilterBarProps {
@@ -177,8 +178,6 @@ export function TransactionsFilterBar({
   const [draftFrom, setDraftFrom] = useState<string>(filterFrom)
   const [draftTo, setDraftTo] = useState<string>(filterTo)
   const [amountSubOpen, setAmountSubOpen] = useState(false)
-  const [draftMinAmount, setDraftMinAmount] = useState<string>(filterMinAmount)
-  const [draftMaxAmount, setDraftMaxAmount] = useState<string>(filterMaxAmount)
   const [mobileFilterView, setMobileFilterView] = useState<MobileFilterView>('root')
   const searchRef = useRef<HTMLInputElement>(null)
   const sortedAccounts = useMemo(() => sortAccountsByDisplayName(accounts), [accounts])
@@ -342,29 +341,10 @@ export function TransactionsFilterBar({
     return `≤ ${fmt(filterMaxAmount)}`
   }, [filterMinAmount, filterMaxAmount, locale])
 
-  const applyAmountRange = () => {
-    const normalize = (raw: string) => raw.trim().replace(',', '.')
-    const min = normalize(draftMinAmount)
-    const max = normalize(draftMaxAmount)
-    const minOk = min === '' || (Number.isFinite(Number(min)) && Number(min) >= 0)
-    const maxOk = max === '' || (Number.isFinite(Number(max)) && Number(max) >= 0)
-    if (!minOk || !maxOk) return
-    // Swap if user inverted the range so the filter still makes sense.
-    if (min && max && Number(min) > Number(max)) {
-      onAmountRangeChange(max, min)
-    } else {
-      onAmountRangeChange(min, max)
-    }
+  const applyAmountRange = (min: string, max: string) => {
+    onAmountRangeChange(min, max)
     setAmountSubOpen(false)
     setMenuOpen(false)
-  }
-
-  const handleAmountSubOpenChange = (open: boolean) => {
-    if (open) {
-      setDraftMinAmount(filterMinAmount)
-      setDraftMaxAmount(filterMaxAmount)
-    }
-    setAmountSubOpen(open)
   }
 
   const datePresets = useMemo(() => {
@@ -520,12 +500,8 @@ export function TransactionsFilterBar({
                 type={filterType}
                 from={filterFrom}
                 to={filterTo}
-                minAmount={draftMinAmount}
-                maxAmount={draftMaxAmount}
-                appliedMinAmount={filterMinAmount}
-                appliedMaxAmount={filterMaxAmount}
-                setMinAmount={setDraftMinAmount}
-                setMaxAmount={setDraftMaxAmount}
+                minAmount={filterMinAmount}
+                maxAmount={filterMaxAmount}
                 summaries={{
                   account: accountSummary,
                   card: linkedCardSummary,
@@ -1185,7 +1161,7 @@ export function TransactionsFilterBar({
                 {/* Amount range submenu — exact match by setting min=max */}
                 <DropdownMenuSub
                   open={amountSubOpen}
-                  onOpenChange={handleAmountSubOpenChange}
+                  onOpenChange={setAmountSubOpen}
                 >
                   <DropdownMenuSubTrigger className="gap-2 text-[13px]">
                     <Coins size={14} className="text-muted-foreground" />
@@ -1203,76 +1179,12 @@ export function TransactionsFilterBar({
                       sideOffset={8}
                       className="w-[260px] p-2"
                     >
-                      <div className="flex items-center gap-2">
-                        <div className="flex-1">
-                          <label className="block px-1 pb-1 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-muted-foreground/80">
-                            {t('transactions.filtersBar.amountMinLabel')}
-                          </label>
-                          <input
-                            type="number"
-                            inputMode="decimal"
-                            min={0}
-                            step="0.01"
-                            placeholder="0.00"
-                            value={draftMinAmount}
-                            onChange={(e) => setDraftMinAmount(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter') {
-                                e.preventDefault()
-                                applyAmountRange()
-                              }
-                            }}
-                            className="h-8 w-full rounded-md border border-border bg-card px-2 text-[13px] outline-none focus:border-primary/60 focus:ring-[2px] focus:ring-primary/15"
-                          />
-                        </div>
-                        <div className="flex-1">
-                          <label className="block px-1 pb-1 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-muted-foreground/80">
-                            {t('transactions.filtersBar.amountMaxLabel')}
-                          </label>
-                          <input
-                            type="number"
-                            inputMode="decimal"
-                            min={0}
-                            step="0.01"
-                            placeholder="0.00"
-                            value={draftMaxAmount}
-                            onChange={(e) => setDraftMaxAmount(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter') {
-                                e.preventDefault()
-                                applyAmountRange()
-                              }
-                            }}
-                            className="h-8 w-full rounded-md border border-border bg-card px-2 text-[13px] outline-none focus:border-primary/60 focus:ring-[2px] focus:ring-primary/15"
-                          />
-                        </div>
-                      </div>
-                      <p className="mt-2 text-[10.5px] leading-snug text-muted-foreground/80">
-                        {t('transactions.filtersBar.amountHint')}
-                      </p>
-                      <div className="mt-2 flex items-center justify-between gap-2">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setDraftMinAmount('')
-                            setDraftMaxAmount('')
-                            onAmountRangeChange('', '')
-                            setAmountSubOpen(false)
-                            setMenuOpen(false)
-                          }}
-                          className="text-[12px] font-medium text-muted-foreground transition-colors hover:text-foreground"
-                        >
-                          {t('transactions.filtersBar.reset')}
-                        </button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          disabled={!draftMinAmount && !draftMaxAmount}
-                          onClick={applyAmountRange}
-                        >
-                          {t('transactions.filtersBar.apply')}
-                        </Button>
-                      </div>
+                      <TransactionsAmountRange
+                        min={filterMinAmount}
+                        max={filterMaxAmount}
+                        onApply={applyAmountRange}
+                        onReset={() => applyAmountRange('', '')}
+                      />
                     </DropdownMenuSubContent>
                   </DropdownMenuPortal>
                 </DropdownMenuSub>

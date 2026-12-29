@@ -1225,7 +1225,7 @@ export interface PluginReportDefinition {
   description?: LocalizedText | null
   /** Computed by the plugin's code, which returns a view; otherwise a query Securo runs. */
   code?: boolean
-  inputs?: ('transactions' | 'accounts' | 'categories' | 'goals')[]
+  inputs?: ('transactions' | 'accounts' | 'categories' | 'goals' | 'assets' | 'asset_transactions')[]
   measure: 'expenses' | 'income' | 'net'
   group_by?: 'category' | 'category_group' | 'payee' | 'account' | 'month' | null
   chart: 'bar' | 'line' | 'area' | 'pie' | 'table'
@@ -2020,6 +2020,10 @@ export interface Asset {
   average_sell_price?: number | null
   sold_cost?: number | null
   sale_proceeds?: number | null
+  /** Everything the holding paid out that its return counts, before tax, in its own currency. */
+  payout_total?: number | null
+  /** Income of the last twelve months over what the units held cost, as a percentage. */
+  yield_on_cost?: number | null
 }
 
 /** One order read from a broker CSV, before it reaches a holding. */
@@ -2096,6 +2100,25 @@ export interface AssetTransaction {
   ticker: string | null
   currency: string | null
   logo_url: string | null
+}
+
+/** A split the server thinks a holding had, from a price that fell or rose
+ * by a whole ratio (a 100-for-1 split is old_units 1, new_units 100). It is
+ * only applied once the user confirms it. */
+export interface AssetSplitSuggestion {
+  id: string
+  asset_id: string
+  date: string
+  old_units: number
+  new_units: number
+  /** 'listed': the market source lists the split. 'estimated': inferred from the price change. */
+  source: 'listed' | 'estimated'
+  price_before: number
+  price_after: number
+  units_before: number | null
+  units_after: number | null
+  average_price_before: number | null
+  average_price_after: number | null
 }
 
 export type AssetIncomeType =
@@ -2387,6 +2410,8 @@ export interface PortfolioPerformance {
   holdings?: HoldingPerformance[]
   money_weighted?: MoneyWeightedSeries | null
   risk?: PortfolioRisk | null
+  /** Payouts in these currencies are left out: no exchange rate converts them. */
+  unconverted_payout_currencies?: string[]
 }
 
 export interface AssetPriceRefreshResult {
@@ -3398,6 +3423,20 @@ export interface LoanBalanceAdjustment {
   transaction_id: string | null
 }
 
+/** A manual account's real balance today; on a card, the amount owed. */
+export interface AccountBalanceUpdate {
+  balance: number
+  description: string
+  exclude_from_pnl?: boolean
+}
+
+/** What the backend recorded: the signed change of the balance, 0 when it already matched. */
+export interface AccountBalanceAdjustment {
+  adjustment: number
+  current_balance: number
+  transaction_id: string | null
+}
+
 /** A loan's payment schedule, computed by the backend from its contract terms. */
 export interface LoanSchedule {
   account_id: string
@@ -3575,4 +3614,57 @@ export interface AppNotificationList {
   items: AppNotification[]
   total: number
   unread_count: number
+}
+
+/** A line of the month sheet widget. */
+export interface MonthSheetRow {
+  kind: 'income' | 'fixed' | 'card' | 'variable'
+  transaction_id: string | null
+  recurring_id: string | null
+  account_id: string | null
+  description: string
+  detail: string | null
+  date: string
+  amount: string
+  settled_amount: string
+  /** The part of a card bill's `settled_amount` that did not leave the chosen
+   * accounts in this month. */
+  paid_outside_month: string
+  remaining: string
+  status: 'settled' | 'partial' | 'waiting' | 'planned' | 'open'
+  can_settle: boolean
+  /** The currency the amounts are in when no rate brings them to the sheet's;
+   * the row is then out of every total. */
+  unconverted_currency?: string | null
+}
+
+export interface MonthSheetSection {
+  rows: MonthSheetRow[]
+  total: string
+}
+
+export interface MonthSheetOutside {
+  name: string | null
+  category: string | null
+  date: string | null
+  amount: string
+}
+
+export interface MonthSheet {
+  month: string
+  today: string
+  currency: string
+  income: MonthSheetSection
+  fixed: MonthSheetSection
+  cards: MonthSheetSection
+  variable: MonthSheetSection
+  opening_balance: string | null
+  result: string
+  outside: string
+  outside_items: MonthSheetOutside[]
+  /** Still to happen, and neither income nor spending: a loan payment. */
+  outside_ahead: MonthSheetOutside[]
+  days: { date: string; balance: string }[]
+  balance: string | null
+  expected_balance: string | null
 }
