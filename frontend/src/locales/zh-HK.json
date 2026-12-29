@@ -4918,7 +4918,8 @@
       "agent_tools": "智能體工具",
       "integrations": "集成",
       "themes": "主題",
-      "mcp_servers": "MCP 伺服器"
+      "mcp_servers": "MCP 伺服器",
+      "notifications": "通知"
     },
     "detail": {
       "overview": "概覽",
@@ -4942,7 +4943,11 @@
       "codeNote": "安裝前會展示它可能訪問的網絡目標和工作區權限，確認後才會運行。",
       "workspaces": "適用工作區",
       "anyWorkspace": "個人與企業",
-      "newerNeedsSecuro": "版本 {{version}} 需要 Securo {{securo}} 或更新版本。"
+      "newerNeedsSecuro": "版本 {{version}} 需要 Securo {{securo}} 或更新版本。",
+      "notificationMode": {
+        "event": "只此一次",
+        "condition": "持續期間"
+      }
     },
     "installedFailed": "無法載入已安裝的外掛程式。",
     "planRecordOnly": {
@@ -5796,6 +5801,16 @@
     "overBy": "超出交易 {{amount}}",
     "duplicate": "每個持倉只可出現一次。",
     "unlink": "全部取消連結",
+    "bulkTitle_one": "將 {{count}} 筆入帳連結至持倉",
+    "bulkTitle_other": "將 {{count}} 筆入帳連結至持倉",
+    "bulkNote": "每筆入帳都會按全額及自身日期記為一筆獨立的收入。分類保持不變。",
+    "bulkWillSkip": "將跳過 {{skipped}} 筆：已連結，或不屬於收入（支出、轉帳、已忽略的交易）。",
+    "bulkLinked_one": "已連結 {{count}} 筆入帳",
+    "bulkLinked_other": "已連結 {{count}} 筆入帳",
+    "bulkLinkedPartial": "已連結 {{linked}} 筆，跳過 {{skipped}} 筆（已連結或無法連結）",
+    "bulkNoneLinked": "所選交易均無法連結。",
+    "bulkGrossBasis": "這些入帳是稅前金額（稅款另行記賬）",
+    "bulkNoRate": "{{skipped}} 筆在交易日沒有匯率。請逐筆連結並輸入金額。",
     "linkSaved": "連結已儲存",
     "unlinked": "已取消連結",
     "notLinked": "此交易未連結任何持倉。",

@@ -5110,7 +5110,8 @@
       "agent_tools": "Nástroje agenta",
       "integrations": "Integrácie",
       "themes": "Motívy",
-      "mcp_servers": "Servery MCP"
+      "mcp_servers": "Servery MCP",
+      "notifications": "Oznámenia"
     },
     "detail": {
       "overview": "Prehľad",
@@ -5134,7 +5135,11 @@
       "codeNote": "Inštalácia ukáže, k čomu sa môže pripojiť a čo môže meniť, ešte predtým, ako sa čokoľvek spustí.",
       "workspaces": "Pracovné priestory",
       "anyWorkspace": "Osobné aj firemné",
-      "newerNeedsSecuro": "Verzia {{version}} vyžaduje Securo {{securo}} alebo novšie."
+      "newerNeedsSecuro": "Verzia {{version}} vyžaduje Securo {{securo}} alebo novšie.",
+      "notificationMode": {
+        "event": "Raz",
+        "condition": "Kým trvá"
+      }
     },
     "installedFailed": "Nainštalované pluginy sa nepodarilo načítať.",
     "planRecordOnly": {
@@ -6012,6 +6017,20 @@
     "overBy": "O {{amount}} viac ako transakcia",
     "duplicate": "Každá pozícia môže byť uvedená len raz.",
     "unlink": "Zrušiť všetky prepojenia",
+    "bulkTitle_one": "Prepojiť {{count}} prichádzajúcu platbu s pozíciou",
+    "bulkTitle_few": "Prepojiť {{count}} prichádzajúce platby s pozíciou",
+    "bulkTitle_many": "Prepojiť {{count}} prichádzajúcej platby s pozíciou",
+    "bulkTitle_other": "Prepojiť {{count}} prichádzajúcich platieb s pozíciou",
+    "bulkNote": "Každá prichádzajúca platba sa zapíše ako samostatný príjem, v plnej výške a k svojmu dátumu. Kategórie sa nemenia.",
+    "bulkWillSkip": "Preskočí sa: {{skipped}}. Už prepojené alebo nejde o príjem (výdavky, prevody, ignorované transakcie).",
+    "bulkLinked_one": "Prepojená {{count}} prichádzajúca platba",
+    "bulkLinked_few": "Prepojené {{count}} prichádzajúce platby",
+    "bulkLinked_many": "Prepojené {{count}} prichádzajúcej platby",
+    "bulkLinked_other": "Prepojených {{count}} prichádzajúcich platieb",
+    "bulkLinkedPartial": "Prepojené: {{linked}}, preskočené: {{skipped}} (už prepojené alebo ich nemožno prepojiť)",
+    "bulkNoneLinked": "Žiadnu z vybraných transakcií sa nepodarilo prepojiť.",
+    "bulkGrossBasis": "Tieto prichádzajúce platby sú pred zdanením (daň bola zaúčtovaná zvlášť)",
+    "bulkNoRate": "Chýba výmenný kurz ku dňu transakcie: {{skipped}}. Prepojte ich po jednej a zadajte sumu.",
     "linkSaved": "Prepojenie uložené",
     "unlinked": "Prepojenie zrušené",
     "notLinked": "Táto transakcia nie je prepojená so žiadnou pozíciou.",

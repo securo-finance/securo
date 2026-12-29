@@ -42,11 +42,12 @@ from app.models.access_token import AccessToken
 from app.models.bank_connection import LAST_SYNC_FAILURE_KEY, BankConnection
 from app.models.plugin_connection import PluginConnection, PluginConnectionRoutine
 from app.models.workspace_plugin import WorkspacePlugin
-from app.plugins import logos, runner, vault
+from app.plugins import logos, notifications, runner, vault
 from app.plugins.contract import PayloadError, parse_payload
 from app.plugins.manifest import FormField, Integration, Manifest, localized, parse_manifest
 from app.plugins.provider import PluginPayloadProvider, provider_name
 from app.services import access_token_service, notification_service, oauth_state, quota_service
+from app.services.workspace_status_service import hold_active
 
 logger = logging.getLogger(__name__)
 
@@ -641,6 +642,7 @@ async def sync(session: AsyncSession, connection: PluginConnection) -> PluginCon
                 await _recheck_quota(session, connection, result, secrets)
                 _keep(connection, result, secrets)
                 _succeeded(connection)
+                await notifications.raise_from(session, connection, manifest, "sync", result)
             else:
                 await _write_payload(
                     session,
@@ -812,6 +814,8 @@ async def _write_payload(
         await _recheck_quota(session, connection, reply, secrets)
     _keep(connection, {"state": reply.get("state")}, secrets)
     _succeeded(connection)
+    # Once its records are written, so a notification can lead to one of them.
+    await notifications.raise_from(session, connection, manifest, "sync", reply)
 
 
 async def _recheck_quota(session: AsyncSession, connection: PluginConnection, result: Any, secrets: dict[str, Any]) -> None:
@@ -984,7 +988,8 @@ async def run_routine(
     tries again on its next round.
 
     The plugin's `routine` method gets the routine's key and its own state, and
-    returns `{"state": ..., "secrets": ...}` as `sync` does (both optional).
+    returns `{"state": ..., "secrets": ..., "notifications": ...}` as `sync`
+    does (all optional; ADR 0098 for the last).
     Signing in again (NeedsAuth) stops the whole connection; any other failure
     is the routine's own and backs it off.
     """
@@ -1033,6 +1038,7 @@ async def run_routine(
             # A connection with no sync of its own is working once a routine ran.
             if connection.status == "pending" and integration.sync_minutes is None:
                 connection.status = "active"
+            await notifications.raise_from(session, connection, manifest, f"routine:{routine.routine}", result)
         await session.commit()
         return "ran"
     finally:
@@ -1052,14 +1058,31 @@ def _routine_failed(routine: PluginConnectionRoutine, message: str) -> None:
     routine.last_run_at = _now()
 
 
-async def delete(session: AsyncSession, connection: PluginConnection, *, keep_records: bool = True) -> None:
-    """Remove a connection; `keep_records=False` also deletes the accounts and transactions it synced."""
+async def delete(session: AsyncSession, connection: PluginConnection, *, keep_records: bool = True) -> bool:
+    """Remove a connection; `keep_records=False` also deletes the accounts and transactions it synced.
+
+    False when it was already gone, with nothing deleted."""
+    # The workspace, then the connection, then what hangs off it: a call that
+    # reports and the hourly run lock in this order too, and any other order
+    # deadlocks with them. A change to the plugin holds the workspace alone.
+    await hold_active(session, [connection.workspace_id])
+    # Read again: a change to the plugin this waited for may have given it
+    # another token or bank connection, or removed it.
+    locked = await session.scalar(
+        select(PluginConnection)
+        .where(PluginConnection.id == connection.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if locked is None:
+        return False
     await _drop_bank(session, connection, keep_records=keep_records)
     await _revoke_token(session, connection)
     await _drop_routines(session, connection)
     await notification_service.connection_changed(session, connection, removed=True)
     await session.delete(connection)
     await session.commit()
+    return True
 
 
 async def delete_all(session: AsyncSession, workspace_id: uuid.UUID, plugin_id: str) -> int:

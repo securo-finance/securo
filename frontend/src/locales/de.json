@@ -4919,7 +4919,8 @@
       "agent_tools": "Agent-Werkzeuge",
       "integrations": "Integrationen",
       "themes": "Themes",
-      "mcp_servers": "MCP-Server"
+      "mcp_servers": "MCP-Server",
+      "notifications": "Benachrichtigungen"
     },
     "detail": {
       "overview": "Übersicht",
@@ -4943,7 +4944,11 @@
       "codeNote": "Die Installation zeigt, was es erreichen und ändern darf, bevor etwas läuft.",
       "workspaces": "Workspaces",
       "anyWorkspace": "Persönlich und geschäftlich",
-      "newerNeedsSecuro": "Version {{version}} benötigt Securo {{securo}} oder neuer."
+      "newerNeedsSecuro": "Version {{version}} benötigt Securo {{securo}} oder neuer.",
+      "notificationMode": {
+        "event": "Einmalig",
+        "condition": "Solange es gilt"
+      }
     },
     "installedFailed": "Die installierten Plugins konnten nicht geladen werden.",
     "planRecordOnly": {
@@ -5797,6 +5802,16 @@
     "overBy": "{{amount}} mehr als die Buchung",
     "duplicate": "Jede Position darf nur einmal vorkommen.",
     "unlink": "Alle Verknüpfungen lösen",
+    "bulkTitle_one": "{{count}} Gutschrift mit einer Position verknüpfen",
+    "bulkTitle_other": "{{count}} Gutschriften mit einer Position verknüpfen",
+    "bulkNote": "Jede Gutschrift wird ein eigener Ertrag, mit ihrem vollen Betrag und ihrem eigenen Datum. Die Kategorien bleiben gleich.",
+    "bulkWillSkip": "Wird übersprungen: {{skipped}}. Bereits verknüpft oder kein Ertrag (Ausgaben, Umbuchungen, ignorierte Buchungen).",
+    "bulkLinked_one": "{{count}} Gutschrift verknüpft",
+    "bulkLinked_other": "{{count}} Gutschriften verknüpft",
+    "bulkLinkedPartial": "Verknüpft: {{linked}}, übersprungen: {{skipped}} (bereits verknüpft oder nicht verknüpfbar)",
+    "bulkNoneLinked": "Keine der ausgewählten Buchungen konnte verknüpft werden.",
+    "bulkGrossBasis": "Diese Gutschriften sind vor Steuern (die Steuer wurde separat gebucht)",
+    "bulkNoRate": "Kein Wechselkurs am Buchungsdatum: {{skipped}}. Verknüpfe diese einzeln und gib den Betrag ein.",
     "linkSaved": "Verknüpfung gespeichert",
     "unlinked": "Verknüpfung gelöst",
     "notLinked": "Diese Buchung ist mit keiner Position verknüpft.",

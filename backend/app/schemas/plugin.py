@@ -166,6 +166,15 @@ class PluginRuleRead(BaseModel):
     actions: list[PluginRuleActionRead]
 
 
+class PluginNotificationRead(BaseModel):
+    key: str
+    name: dict[str, str]
+    description: dict[str, str] | None = None
+    mode: Literal["event", "condition"] = Field(
+        description="event: told once, done once read. condition: holds while the plugin keeps returning it."
+    )
+
+
 class PluginContentsRead(BaseModel):
     category_groups: list[PluginGroupRead]
     categories: list[PluginCategoryRead]
@@ -179,6 +188,9 @@ class PluginContentsRead(BaseModel):
     themes: list[PluginThemeRead] = []
     reports: list[PluginReportDefinitionRead] = []
     widgets: list[PluginWidgetDefinitionRead] = []
+    notifications: list[PluginNotificationRead] = Field(
+        default=[], description="Notifications its integrations can raise (ADR 0098)."
+    )
 
 
 class PluginDetailRead(BaseModel):

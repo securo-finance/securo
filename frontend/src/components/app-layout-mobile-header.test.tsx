@@ -45,6 +45,8 @@ vi.mock('@/lib/api', () => ({
   workspaces: { create: vi.fn() },
   info: { get: async () => ({ features: { agents: true, managed: false } }) },
   notifications: { list: async () => ({ items: [], total: 0, unread_count: 2 }) },
+  // A plugin's notification shows its icon from the catalog.
+  plugins: { catalog: async () => [] },
 }))
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 vi.mock('@/components/collection-selector', () => ({ CollectionSelector: () => null }))

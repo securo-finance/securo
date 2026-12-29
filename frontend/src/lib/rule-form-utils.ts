@@ -72,12 +72,17 @@ export function assetLinkValue(action: RuleAction): AssetLinkAction | null {
     : null
 }
 
+export const NEW_ASSET_LINK: AssetLinkAction = { asset_id: '', income_type: 'dividend', cash_basis: 'net' }
+
+/** A link with no holding chosen yet, or a rate the field could not read. */
+export function isInvalidAssetLink(value: AssetLinkAction | null): boolean {
+  return !value?.asset_id || Number.isNaN(Number(value.withholding_rate ?? 0))
+}
+
 /** A `link_to_asset` action with no holding chosen yet, or a rate the field
  * could not read. */
 export function isInvalidAssetLinkAction(action: RuleAction): boolean {
-  if (action.op !== 'link_to_asset') return false
-  const value = assetLinkValue(action)
-  return !value?.asset_id || Number.isNaN(Number(value.withholding_rate ?? 0))
+  return action.op === 'link_to_asset' && isInvalidAssetLink(assetLinkValue(action))
 }
 
 /** An `add_to_group` action with no group yet, or percentages that miss 100. */

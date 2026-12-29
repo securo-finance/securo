@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { AlertCircle, Check, ChevronDown, ChevronRight, Loader2, Sparkles } from 'lucide-react'
 import { toast } from 'sonner'
@@ -9,7 +9,7 @@ import { extractApiError } from '@/lib/api-errors'
 import { cn } from '@/lib/utils'
 import { formatDate } from '@/lib/date-range-format'
 import { formatCurrency } from '@/lib/format'
-import { invalidateCategoryQueries } from '@/lib/invalidate-queries'
+import { invalidateCategoryQueries, invalidateFinancialQueries } from '@/lib/invalidate-queries'
 import { payeeErrorCodeMessage, payeeErrorMessage } from '@/lib/payee-error-message'
 import { useDateLocale, useDisplayLocale } from '@/hooks/use-display-locale'
 import {
@@ -66,6 +66,24 @@ class StaleArchiveProposalError extends Error {
   }
 }
 
+// The money views (with the holdings list and the Performance and Income tabs
+// of the Assets page), plus the holdings' wallets, values, trades and charts.
+function refreshHoldingViews(qc: QueryClient) {
+  invalidateFinancialQueries(qc)
+  for (const key of [
+    'asset-groups',
+    'asset-values',
+    'asset-trend',
+    'asset-transactions',
+    'portfolio-trend',
+  ]) {
+    qc.invalidateQueries({ queryKey: [key] })
+  }
+  // Only the gaps: a proposal does not change the symbol searches or the
+  // answers kept for the session under the same prefix.
+  qc.invalidateQueries({ queryKey: ['price-history', 'gaps'] })
+}
+
 export function ProposalCard({ toolCallId, data, showRaw = true }: Props) {
   const { t } = useTranslation()
   const dateLocale = useDateLocale()
@@ -84,24 +102,24 @@ export function ProposalCard({ toolCallId, data, showRaw = true }: Props) {
       setAppliedAt(Date.now())
       toast.success(t('agents.proposal.applied'))
       // Invalidate the broad surface that proposals may have changed.
+      refreshHoldingViews(qc)
       invalidateCategoryQueries(qc)
-      ;[
-        'transactions',
+      for (const key of [
         'payees',
-        'accounts',
-        'recurring-transactions',
-        'budgets',
+        'recurring',
         'rules',
-        'goals',
-        'dashboard',
-        'reports',
-        'assets',
-        'asset-groups',
-        'portfolio-trend',
-        'asset-values',
-        'asset-trend',
+        'rule-packs',
+        'groups',
+        'transfer-candidates',
+        'reimbursements',
+        'reimbursement-candidates',
+        'reconciliation-suggestions',
+        'reconciliation-history',
+        'category-suggestions',
         'agent-routines',
-      ].forEach((key) => qc.invalidateQueries({ queryKey: [key] }))
+      ]) {
+        qc.invalidateQueries({ queryKey: [key] })
+      }
     },
     onError: (err: unknown) => {
       if (err instanceof StaleArchiveProposalError) {
@@ -114,17 +132,7 @@ export function ProposalCard({ toolCallId, data, showRaw = true }: Props) {
             : t('agents.proposal.staleTargets', { count: err.missingCount })
         setStaleMessage(msg)
         toast.error(msg)
-        if (err.updatedCount > 0) {
-          ;[
-            'dashboard',
-            'reports',
-            'assets',
-            'asset-groups',
-            'portfolio-trend',
-            'asset-values',
-            'asset-trend',
-          ].forEach((key) => qc.invalidateQueries({ queryKey: [key] }))
-        }
+        if (err.updatedCount > 0) refreshHoldingViews(qc)
         return
       }
       toast.error(payeeErrorMessage(err, t) ?? extractApiError(err, t('agents.proposal.applyFailed')))

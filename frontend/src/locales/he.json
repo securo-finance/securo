@@ -4960,7 +4960,8 @@
       "agent_tools": "כלי סוכנים",
       "integrations": "אינטגרציות",
       "themes": "ערכות נושא",
-      "mcp_servers": "שרתי MCP"
+      "mcp_servers": "שרתי MCP",
+      "notifications": "התראות"
     },
     "detail": {
       "overview": "סקירה",
@@ -4984,7 +4985,11 @@
       "codeNote": "ההתקנה מציגה למה הוא עשוי לגשת ומה לשנות לפני שמשהו רץ.",
       "workspaces": "סביבות עבודה",
       "anyWorkspace": "אישי ועסקי",
-      "newerNeedsSecuro": "גרסה {{version}} דורשת Securo {{securo}} ומעלה."
+      "newerNeedsSecuro": "גרסה {{version}} דורשת Securo {{securo}} ומעלה.",
+      "notificationMode": {
+        "event": "פעם אחת",
+        "condition": "כל עוד זה בתוקף"
+      }
     },
     "installedFailed": "לא ניתן לטעון את התוספים המותקנים.",
     "planRecordOnly": {
@@ -5850,6 +5855,18 @@
     "overBy": "{{amount}} יותר מהעסקה",
     "duplicate": "כל אחזקה יכולה להופיע פעם אחת בלבד.",
     "unlink": "ביטול כל הקישורים",
+    "bulkTitle_one": "קישור זיכוי {{count}} לאחזקה",
+    "bulkTitle_two": "קישור {{count}} זיכויים לאחזקה",
+    "bulkTitle_other": "קישור {{count}} זיכויים לאחזקה",
+    "bulkNote": "כל זיכוי נרשם כהכנסה נפרדת, במלוא הסכום ובתאריך שלו. הקטגוריות לא משתנות.",
+    "bulkWillSkip": "ידולגו: {{skipped}}. כבר מקושרות או שאינן הכנסה (הוצאות, העברות, עסקאות שמתעלמים מהן).",
+    "bulkLinked_one": "זיכוי {{count}} קושר",
+    "bulkLinked_two": "{{count}} זיכויים קושרו",
+    "bulkLinked_other": "{{count}} זיכויים קושרו",
+    "bulkLinkedPartial": "קושרו: {{linked}}, דולגו: {{skipped}} (כבר מקושרות או שלא ניתן לקשר אותן)",
+    "bulkNoneLinked": "לא ניתן היה לקשר אף אחת מהעסקאות שנבחרו.",
+    "bulkGrossBasis": "הזיכויים האלה הם לפני מס (המס נרשם בנפרד)",
+    "bulkNoRate": "אין שער חליפין בתאריך העסקה: {{skipped}}. קשרו אותן אחת אחת והזינו את הסכום.",
     "linkSaved": "הקישור נשמר",
     "unlinked": "הקישור בוטל",
     "notLinked": "העסקה הזו לא מקושרת לאף אחזקה.",

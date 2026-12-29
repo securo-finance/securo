@@ -79,6 +79,7 @@ from app.providers.enable_banking import (
     booking_date,
     dated_by_booking_only,
     entry_date,
+    fingerprint_fields,
     is_account_txn_id,
     transaction_date as eb_transaction_date,
     rekeyed_txn_id,
@@ -104,7 +105,9 @@ from app.providers.base import (
     prefer_fingerprint,
 )
 from app.providers.market_price import MarketPriceRateLimitedError
+from app.providers.pluggy import transaction_day
 from app.services.provider_settings import ensure_account_unchanged, resolve_settings
+from app.services.deleted_synced_service import is_deleted, without_deleted
 from app.services import asset_service
 from app.services import oauth_state
 from app.services import admin_service
@@ -4511,6 +4514,8 @@ async def _run_first_import(
             await provider.get_transactions(credentials, acc_data.external_id, None),
             holder=acc_data.holder,
         )
+        # Entries the person deleted from this account stay deleted (#2277).
+        transactions_data = await without_deleted(session, account.id, transactions_data)
         incoming_external_ids = {txn.external_id for txn in transactions_data}
         live_ids = set(incoming_external_ids)
         cancelled = getattr(provider, "cancelled_transaction_ids", None)
@@ -6585,16 +6590,30 @@ def _remember_previous_version(transaction: Transaction, new_external_id: Option
     if not old or not new_external_id or old == new_external_id:
         return
     raw = transaction.raw_data if isinstance(transaction.raw_data, dict) else {}
-    _record_version(transaction, old, raw.get("remittance_information"))
+    _record_version(transaction, old, raw.get("remittance_information"), raw)
 
 
-def _record_version(transaction: Transaction, external_id: str, remittance: Any) -> None:
+#: In a version, what an Enable Banking id without a reference was made of.
+_VERSION_FINGERPRINT_KEY = "fingerprint"
+
+
+def _record_version(
+    transaction: Transaction, external_id: str, remittance: Any, payload: Any = None
+) -> None:
     """Add an id the bank may still list for `transaction`, with its text,
-    to the row's `PREVIOUS_VERSIONS_KEY`."""
+    to the row's `PREVIOUS_VERSIONS_KEY`.
+
+    An Enable Banking id without a reference is a fingerprint of the account
+    uid, so the fields it was made of (from `payload`, the entry it came with)
+    are kept with it: a reauthorisation gives the entry a new id, and a
+    delete records the uid-free form of it."""
     raw = transaction.raw_data if isinstance(transaction.raw_data, dict) else {}
     earlier = raw.get(PREVIOUS_VERSIONS_KEY)
     versions = [v for v in earlier if isinstance(v, dict)] if isinstance(earlier, list) else []
-    versions.append({"external_id": external_id, "remittance": remittance})
+    version: dict[str, Any] = {"external_id": external_id, "remittance": remittance}
+    if fields := fingerprint_fields(payload):
+        version[_VERSION_FINGERPRINT_KEY] = fields
+    versions.append(version)
     transaction.raw_data = {**raw, PREVIOUS_VERSIONS_KEY: versions[-_PREVIOUS_VERSIONS_KEPT:]}
 
 
@@ -6606,6 +6625,20 @@ def _previous_external_ids(raw: Any) -> set[str]:
         for version in raw[PREVIOUS_VERSIONS_KEY]
         if isinstance(version, dict) and isinstance(version.get("external_id"), str)
     }
+
+
+def _previous_fingerprints(raw: Any) -> list[tuple[str, dict]]:
+    """The earlier ids of a row that came with the fields of an Enable
+    Banking fingerprint, each with them."""
+    if not isinstance(raw, dict) or not isinstance(raw.get(PREVIOUS_VERSIONS_KEY), list):
+        return []
+    return [
+        (version["external_id"], version[_VERSION_FINGERPRINT_KEY])
+        for version in raw[PREVIOUS_VERSIONS_KEY]
+        if isinstance(version, dict)
+        and isinstance(version.get("external_id"), str)
+        and isinstance(version.get(_VERSION_FINGERPRINT_KEY), dict)
+    ]
 
 
 def _eb_reference(raw: dict) -> Optional[str]:
@@ -6982,7 +7015,8 @@ async def _fold_stored_eb_twins(
         if drop.hide_from_dashboard:
             # So is hiding the row from the dashboard (#2056).
             keep.hide_from_dashboard = True
-        dropped_id, dropped_text = drop.external_id, _raw_of(drop).get("remittance_information")
+        dropped_raw = _raw_of(drop)
+        dropped_id, dropped_text = drop.external_id, dropped_raw.get("remittance_information")
         await session.delete(drop)
         await session.flush()
         if keep is not live:
@@ -6990,7 +7024,30 @@ async def _fold_stored_eb_twins(
         elif dropped_id:
             # The bank may still list the twin (Nordea lists a hold after
             # booking it): the kept row answers for its id from now on.
-            _record_version(keep, dropped_id, dropped_text)
+            _record_version(keep, dropped_id, dropped_text, dropped_raw)
+
+
+def _on_previous_day(candidate: Transaction, txn_data) -> bool:
+    """Whether ``candidate`` holds the day an older parser gave (Pluggy's UTC
+    day, #2717) to a timestamp on the same day in Brazil as ``txn_data``'s. The
+    time itself may differ: a pending entry can post a few minutes off."""
+    if txn_data.previous_date is None or candidate.date != txn_data.previous_date:
+        return False
+    stored = _raw_of(candidate).get("date")
+    return isinstance(stored, str) and transaction_day(stored) == transaction_day(
+        txn_data.raw_data["date"]
+    )
+
+
+def _timestamp_gap(candidate: Transaction, txn_data) -> float:
+    """Seconds between the `date` timestamps of both payloads, or infinity
+    without two readable ones."""
+    try:
+        stored = datetime.fromisoformat(_raw_of(candidate)["date"])
+        incoming = datetime.fromisoformat((txn_data.raw_data or {})["date"])
+        return abs((stored - incoming).total_seconds())
+    except (KeyError, TypeError, ValueError):
+        return float("inf")
 
 
 def _booked_rekey_matches_candidate(
@@ -7039,7 +7096,7 @@ def _booked_rekey_matches_candidate(
         elif candidate.date != txn_data.date:
             return False
     else:
-        if candidate.date != txn_data.date:
+        if candidate.date != txn_data.date and not _on_previous_day(candidate, txn_data):
             return False
         if (
             txn_data.payee
@@ -7095,13 +7152,15 @@ def _exact_booked_rekey_description(candidate: Transaction, txn_data) -> bool:
 
 def _exact_booked_rekey_timestamp(candidate: Transaction, txn_data) -> bool:
     """Whether both rows carry matching non-empty provider timestamps
-    (`posted` / `transacted_at`, matching Path 3's timestamp identity check)."""
+    (`posted` / `transacted_at`, matching Path 3's timestamp identity check, or
+    Pluggy's `date`)."""
     cand_raw = candidate.raw_data if isinstance(candidate.raw_data, dict) else {}
     inc_raw = txn_data.raw_data if isinstance(txn_data.raw_data, dict) else {}
     posted = inc_raw.get("posted")
     transacted_at = inc_raw.get("transacted_at")
     if posted is None and transacted_at is None:
-        return False
+        when = inc_raw.get("date")
+        return when is not None and cand_raw.get("date") == when
     return (
         cand_raw.get("posted") == posted
         and cand_raw.get("transacted_at") == transacted_at
@@ -7215,6 +7274,8 @@ def _booked_rekey_expansion_key(
         resolved_currency,
         txn_data.payee,
         txn_data.description,
+        # A row stored on the older day matches by its timestamp's day.
+        (txn_data.raw_data or {}).get("date") if txn_data.previous_date else None,
     )
 
 
@@ -7539,7 +7600,11 @@ async def _find_booked_rekey_candidates(
         if is_eb
         else txn_data.date
     )
-    date_upper = txn_data.date + timedelta(days=1) if is_eb else txn_data.date
+    date_upper = (
+        txn_data.date + timedelta(days=1)
+        if is_eb
+        else txn_data.previous_date or txn_data.date
+    )
     stmt = select(Transaction).where(
         Transaction.account_id == account_id,
         Transaction.source == "sync",
@@ -7829,6 +7894,8 @@ async def _find_synced_duplicate(
         same_date = Transaction.date.between(
             txn_data.date - MAX_VALUE_DATE_LEAD, txn_data.date + MAX_VALUE_DATE_LEAD,
         )
+    elif txn_data.previous_date is not None:
+        same_date = Transaction.date.in_((txn_data.date, txn_data.previous_date))
     path2_stmt = select(Transaction).where(
         Transaction.account_id == account_id,
         Transaction.source == "sync",
@@ -7840,7 +7907,10 @@ async def _find_synced_duplicate(
     if resolved_currency is not None:
         path2_stmt = path2_stmt.where(Transaction.currency == resolved_currency)
     result = await session.execute(path2_stmt)
-    for candidate in result.scalars():
+    # Of equal purchases on one day, the one nearest in time comes first.
+    for candidate in sorted(
+        result.scalars(), key=lambda row: _timestamp_gap(row, txn_data)
+    ):
         if (
             candidate.external_id == txn_data.external_id
             and _tx_matches_feed(
@@ -7855,7 +7925,9 @@ async def _find_synced_duplicate(
         # by its payload dates. A fetch cut short can't tell, so it is
         # matched. A posted row stays posted, so a pending copy can still
         # fold into it while the bank lists both.
-        if candidate.date != txn_data.date and not (
+        if candidate.date != txn_data.date and not _on_previous_day(
+            candidate, txn_data
+        ) and not (
             (
                 candidate.status != "pending"
                 or live_external_ids is None
@@ -9134,6 +9206,9 @@ async def _sync_bill_finance_charges(
             existing.effective_date = bill.due_date
             existing.bill_id = bill.id
             existing.raw_data = raw
+        elif await is_deleted(session, account.id, external_id):
+            # The person deleted this charge: it stays deleted (#2277).
+            continue
         else:
             tx = Transaction(
                 user_id=user_id,
@@ -10769,6 +10844,11 @@ async def _sync_connection(
             }
             if not import_pending:
                 transactions_data = [t for t in transactions_data if t.status != "pending"]
+            # Entries the person deleted from this account stay deleted (#2277),
+            # but the scheduled-payment cleanup below still counts them as
+            # possible payers: hiding one must not make another debit certain.
+            listed_posted_evidence = [t for t in transactions_data if t.status == "posted"]
+            transactions_data = await without_deleted(session, account.id, transactions_data)
 
             incoming_txn_external_ids = {txn.external_id for txn in transactions_data}
             # A booked entry can claim the pending hold it settles only on an
@@ -11351,6 +11431,10 @@ async def _sync_connection(
                     logger.warning(
                         "Skipping pending re-read for account %s: %s", account.id, e
                     )
+            # The re-read promotes and rekeys rows: an entry the person
+            # deleted from this account must not come back that way (#2277).
+            reread_evidence = reread
+            reread = await without_deleted(session, account.id, reread)
             if reread:
                 # Not added to live_txn_external_ids: a read from an arbitrary date can
                 # return one twin of a pair that straddles it, and the phantom cleanup
@@ -11397,11 +11481,12 @@ async def _sync_connection(
             # A pending row the re-read no longer returns left the provider:
             # paid by a posted debit under a new id, or cancelled (#1735).
             if reread_read and reread_from is not None:
-                reread_ids = {t.external_id for t in reread}
+                reread_ids = {t.external_id for t in reread_evidence}
                 # Only a debit the provider calls posted now can be the payer:
                 # one stored as posted may be listed as pending again, even
-                # by one of this sync's two reads.
-                returned = (*transactions_data, *reread)
+                # by one of this sync's two reads. Debits the person deleted
+                # are not imported, but they still count toward ambiguity.
+                returned = (*transactions_data, *listed_posted_evidence, *reread_evidence)
                 still_pending = listed_pending_ids | {
                     t.external_id for t in returned if t.status != "posted"
                 }

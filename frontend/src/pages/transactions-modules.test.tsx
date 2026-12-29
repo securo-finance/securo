@@ -120,8 +120,8 @@ describe('transactions with modules off', () => {
     await screen.findByText('Bakery')
     fireEvent.click(screen.getAllByRole('checkbox')[1])
     await screen.findByText('selected')
-    expect(screen.getByTitle(t('transactions.addToGroup'))).toBeInTheDocument()
-    expect(screen.getByTitle(t('transactions.createRule'))).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: t('transactions.addToGroup') })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: t('transactions.createRule') })).toBeInTheDocument()
   })
 
   it('leaves them out when groups and rules are off', async () => {
@@ -131,8 +131,8 @@ describe('transactions with modules off', () => {
     await screen.findByText('Bakery')
     fireEvent.click(screen.getAllByRole('checkbox')[1])
     await screen.findByText('selected')
-    expect(screen.queryByTitle(t('transactions.addToGroup'))).not.toBeInTheDocument()
-    expect(screen.queryByTitle(t('transactions.createRule'))).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: t('transactions.addToGroup') })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: t('transactions.createRule') })).not.toBeInTheDocument()
   })
 
   // "Make recurring" saves through the recurring routes.
