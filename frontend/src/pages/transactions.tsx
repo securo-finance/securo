@@ -96,7 +96,6 @@ import { isTransferTransaction } from '@/lib/transaction-transfer'
 import { readCalendarDateBasis } from '@/lib/transaction-calendar'
 import { ReportingDateBadge } from '@/components/reporting-date-badge'
 import { listDate } from '@/lib/list-date'
-import { Hint } from '@/components/ui/tooltip'
 
 type TransactionUpdatePayload = TransactionEditPayload & {
   apply_to_transfer_pair?: boolean
