@@ -40,7 +40,7 @@ export function PluginWhatsNew({
           <DialogDescription>{name}</DialogDescription>
         </DialogHeader>
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6">
-          <PluginReleases releases={releases} repository={repository} commit={commit} />
+          <PluginReleases releases={releases} repository={repository} commit={commit} cards />
         </div>
       </DialogContent>
     </Dialog>
