@@ -4708,17 +4708,81 @@ async def test_delete_loan_with_dedicated_payer_preserves_account_when_undo_off_
         params={"undo_generated_payments": "true"},
     )
     assert del2.status_code == 204, del2.text
-    assert (
-        await client.get(f"/api/accounts/{dedicated2['id']}", headers=auth_headers)
-    ).status_code == 200
+    dedicated2_after = await client.get(f"/api/accounts/{dedicated2['id']}", headers=auth_headers)
+    assert dedicated2_after.status_code == 200
+    # Generated opening balance was removed along with the generated debits,
+    # leaving only the user's -42.00 grocery transaction.
+    assert dedicated2_after.json()["current_balance"] == pytest.approx(-42.00)
+    assert Decimal(dedicated2_after.json()["balance"]) == Decimal("0.00")
     txs2 = (
         await client.get(
             "/api/transactions",
             headers=auth_headers,
-            params={"account_id": dedicated2["id"], "limit": 50},
+            params={"account_id": dedicated2["id"], "include_opening_balance": "true", "limit": 50},
         )
     ).json()["items"]
     assert [tx["id"] for tx in txs2] == [manual_tx["id"]]
+
+    # Case 3: user added a 500.00 credit to the dedicated checking account ->
+    # deleting the loan with undo_generated_payments=true removes both the
+    # generated debits and the generated opening balance, leaving 500.00.
+    loan3 = await _loan(
+        client,
+        auth_headers,
+        name="Credit Dedicated Loan",
+        balance=100000,
+        balance_date="2025-12-15",
+        currency="USD",
+        loan_original_amount=100000,
+        loan_interest_rate=8,
+        loan_rate_period="yearly_nominal",
+        loan_term_months=240,
+        loan_amortization="price",
+        loan_first_payment_date="2026-01-10",
+        generate_past_payments=True,
+        create_past_payments_account=True,
+        past_payments_account_name="Credit Dedicated Checking",
+    )
+    accounts3 = (await client.get("/api/accounts", headers=auth_headers)).json()
+    dedicated3 = next(a for a in accounts3 if a["name"] == "Credit Dedicated Checking")
+    credit_tx = (
+        await client.post(
+            "/api/transactions",
+            headers=auth_headers,
+            json={
+                "account_id": dedicated3["id"],
+                "description": "Deposit",
+                "amount": "500.00",
+                "currency": "USD",
+                "date": "2026-02-01",
+                "type": "credit",
+                "status": "posted",
+            },
+        )
+    ).json()
+    assert (
+        await client.get(f"/api/accounts/{dedicated3['id']}", headers=auth_headers)
+    ).json()["current_balance"] == pytest.approx(500.00)
+
+    del3 = await client.delete(
+        f"/api/accounts/{loan3['id']}",
+        headers=auth_headers,
+        params={"undo_generated_payments": "true"},
+    )
+    assert del3.status_code == 204, del3.text
+    dedicated3_after = (
+        await client.get(f"/api/accounts/{dedicated3['id']}", headers=auth_headers)
+    ).json()
+    assert dedicated3_after["current_balance"] == pytest.approx(500.00)
+    assert Decimal(dedicated3_after["balance"]) == Decimal("0.00")
+    txs3 = (
+        await client.get(
+            "/api/transactions",
+            headers=auth_headers,
+            params={"account_id": dedicated3["id"], "include_opening_balance": "true", "limit": 50},
+        )
+    ).json()["items"]
+    assert [tx["id"] for tx in txs3] == [credit_tx["id"]]
 
 
 @pytest.mark.asyncio
