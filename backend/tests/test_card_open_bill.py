@@ -304,6 +304,69 @@ async def test_single_card_line_keeps_overdue_bill_before_next_cycle(
 
 
 @pytest.mark.asyncio
+async def test_single_active_card_with_closed_sibling_does_not_recover_overdue_bill(
+    client, auth_headers, session, card
+):
+    card.shared_balance_group = "consolidated-test"
+    card.statement_close_day, card.payment_due_day = 1, 8
+    closed = Account(
+        id=uuid.uuid4(), user_id=card.user_id, workspace_id=card.workspace_id,
+        name="Closed Card", type="credit_card", balance=Decimal("0"), currency="BRL",
+        shared_balance_group=card.shared_balance_group, is_closed=True,
+        statement_close_day=1, payment_due_day=8,
+    )
+    session.add(closed)
+    session.add(CreditCardBill(
+        user_id=card.user_id, workspace_id=card.workspace_id, account_id=card.id,
+        external_id="overdue-bill", due_date=date(2026, 12, 8),
+        total_amount=Decimal("1000.00"), currency="BRL",
+    ))
+    await session.commit()
+    await _row(session, card, "1000.00", date(2026, 11, 20),
+               effective_date=date(2026, 12, 8))
+    # The line's payment landed on the other card before it was closed.
+    await _row(session, closed, "1000.00", date(2026, 12, 4), type="credit",
+               card_credit_kind=CARD_PAYMENT, effective_date=date(2027, 1, 8))
+    await _row(session, card, "300.00", date(2026, 12, 5),
+               effective_date=date(2027, 1, 8))
+
+    row = await _listed(client, auth_headers, card)
+
+    assert row["current_bill"] is None
+    assert row["open_bill_total"] == pytest.approx(300.00)
+    assert row["line_open_bill_total"] == pytest.approx(300.00)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("shared", [False, True])
+async def test_old_published_bill_does_not_hide_next_cycle(
+    client, auth_headers, session, card, shared
+):
+    if shared:
+        card.shared_balance_group = "consolidated-test"
+    card.statement_close_day, card.payment_due_day = 1, 8
+    session.add(CreditCardBill(
+        user_id=card.user_id, workspace_id=card.workspace_id, account_id=card.id,
+        external_id="old-bill", due_date=date(2026, 3, 8),
+        total_amount=Decimal("1000.00"), currency="BRL",
+    ))
+    await session.commit()
+    await _row(session, card, "1000.00", date(2026, 2, 20),
+               effective_date=date(2026, 3, 8))
+    await _row(session, card, "300.00", date(2026, 12, 5),
+               effective_date=date(2027, 1, 8))
+
+    row = await _listed(client, auth_headers, card)
+
+    assert row["current_bill"] is None
+    assert row["open_bill_total"] == pytest.approx(300.00)
+    if shared:
+        assert row["line_open_bill_total"] == pytest.approx(300.00)
+    else:
+        assert row["line_open_bill_total"] is None
+
+
+@pytest.mark.asyncio
 async def test_single_card_line_with_published_bill_preserves_line_settlement(
     client, auth_headers, session, card
 ):

@@ -60,6 +60,7 @@ from app.services._query_filters import (
 )
 from app.services import loan_schedule, mortgage_service
 from app.services.card_bill_status_service import (
+    _RECENT_BILL_DAYS,
     Settlement,
     get_bill_settlements,
     get_current_settlements,
@@ -425,39 +426,46 @@ def _cycle_to_pay(
 
 async def _single_card_lines_without_open_bill(
     session: AsyncSession, workspace_id: uuid.UUID, cards: list[Account], today: _Date,
-) -> set[uuid.UUID]:
-    """Shared lines with one visible active card and no published upcoming bill.
+) -> tuple[set[uuid.UUID], set[uuid.UUID]]:
+    """Return cycle-fallback and overdue-recovery eligible card IDs.
 
-    Count across the workspace, not just the requested cards: the detail route
-    passes one card even when other cards share its credit line (ADR 0002).
+    Both require one active card and no published upcoming bill. Recovering
+    an overdue statement also requires no closed sibling: its payment may
+    have landed on that sibling. Count across the workspace, not just the
+    requested cards (ADR 0002).
     """
     shared = [
         card for card in cards
         if card.type == "credit_card" and not card.is_closed and card.shared_balance_group
     ]
     if not shared:
-        return set()
-    in_scope = await _account_ids_in_scope(session, workspace_id, include_closed=False)
-    single_groups = set(await session.scalars(
-        select(Account.shared_balance_group)
+        return set(), set()
+    in_scope = await _account_ids_in_scope(session, workspace_id, include_closed=True)
+    single_groups = dict((await session.execute(
+        select(Account.shared_balance_group, func.count(Account.id))
         .where(
             Account.id.in_(in_scope),
             Account.type == "credit_card",
             Account.shared_balance_group.in_([card.shared_balance_group for card in shared]),
         )
         .group_by(Account.shared_balance_group)
-        .having(func.count(Account.id) == 1)
-    ))
+        .having(func.count(Account.id).filter(Account.is_closed.is_(False)) == 1)
+    )).all())
     single_ids = {card.id for card in shared if card.shared_balance_group in single_groups}
     if not single_ids:
-        return set()
+        return set(), set()
     published = set(await session.scalars(
         select(CreditCardBill.account_id).where(
             CreditCardBill.account_id.in_(single_ids),
             CreditCardBill.due_date >= today,
         )
     ))
-    return single_ids - published
+    fallback_ids = single_ids - published
+    overdue_ids = {
+        card.id for card in shared
+        if card.id in fallback_ids and single_groups[card.shared_balance_group] == 1
+    }
+    return fallback_ids, overdue_ids
 
 
 async def _latest_overdue_settlement(
@@ -471,7 +479,11 @@ async def _latest_overdue_settlement(
     """
     latest_due = (
         select(func.max(CreditCardBill.due_date))
-        .where(CreditCardBill.account_id == card.id, CreditCardBill.due_date < today)
+        .where(
+            CreditCardBill.account_id == card.id,
+            CreditCardBill.due_date >= today - timedelta(days=_RECENT_BILL_DAYS),
+            CreditCardBill.due_date < today,
+        )
         .correlate(None)
         .scalar_subquery()
     )
@@ -505,11 +517,12 @@ async def _open_bill_totals(
     on that cycle's window, less the credit carried into it when the card has
     no bills from the bank). A card without cycle days has neither.
     A consolidated line with only one card can use this same fallback when
-    no upcoming bill has been published: no other card shares its payments.
+    no upcoming bill has been published. Recover overdue statements only
+    when there is no other card, active or closed, on the line.
     When a hidden overdue settlement is recovered, record it in current_bills
     too, so the serialized amount and due date describe the same statement."""
     today = app_today()
-    single_cards = await _single_card_lines_without_open_bill(
+    single_cards, overdue_cards = await _single_card_lines_without_open_bill(
         session, workspace_id, cards, today,
     )
     totals: dict[uuid.UUID, Decimal] = {}
@@ -520,7 +533,7 @@ async def _open_bill_totals(
         if card.shared_balance_group and card.id not in single_cards:
             continue
         bill = current_bills.get(card.id)
-        if bill is None and card.id in single_cards:
+        if bill is None and card.id in overdue_cards:
             overdue = await _latest_overdue_settlement(session, card, today)
             if overdue is not None and not _settlement_covered(overdue):
                 bill = overdue
