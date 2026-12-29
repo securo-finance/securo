@@ -1389,7 +1389,9 @@
     "reimbursementLinked": "Propojené s náhradami",
     "reimbursementAnchor": "Má náhrady",
     "reimbursementCounterpart": "Je náhradou",
-    "reimbursementUnlinked": "Nepropojené"
+    "reimbursementUnlinked": "Nepropojené",
+    "mortgageFees": "Poplatky / pojištění",
+    "mortgageSavedSummaryWithFees": "Uložené součty: {{currency}} {{principal}} jistina ({{principalPercentage}} %), {{currency}} {{interest}} úroky ({{interestPercentage}} %) a {{currency}} {{fees}} poplatky ({{feesPercentage}} %)"
   },
   "accounts": {
     "title": "Účty",
@@ -1706,7 +1708,17 @@
     "confirmJointAccount": "Propojit jako společný",
     "keepSeparateAccount": "Ponechat odděleně",
     "jointAccountConfirmed": "Účty propojeny jako společný účet",
-    "jointAccountKeptSeparate": "Ponecháno jako oddělené účty"
+    "jointAccountKeptSeparate": "Ponecháno jako oddělené účty",
+    "loanPastPaymentsLinkAllSuggested": "Propojit všechny navrhované",
+    "loanPastPaymentsGenerateAll": "Vygenerovat vše",
+    "loanPastPaymentsInstallmentLabel": "#{{number}} · {{date}}",
+    "loanPastPaymentsAlreadyLinkedBadge": "Propojeno",
+    "loanPastPaymentsRowActionLabel": "Akce pro splátku #{{number}}",
+    "loanPastPaymentsActionLink": "Propojit: {{description}} ({{date}} · {{amount}})",
+    "loanPastPaymentsActionKeepExisting": "Ponechat existující: {{description}} ({{date}} · {{amount}})",
+    "loanPastPaymentsActionGenerate": "Vygenerovat novou ({{amount}})",
+    "loanPastPaymentsActionSkip": "Přeskočit (pouze jistina na úvěru)",
+    "loanPastPaymentsFeesNote": "Zahrnuje {{amount}} jako poplatky / pojištění"
   },
   "loans": {
     "title": "Úvěrová smlouva",

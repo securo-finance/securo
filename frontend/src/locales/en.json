@@ -1319,7 +1319,9 @@
     "reimbursementLinked": "Linked to reimbursements",
     "reimbursementAnchor": "Has reimbursements",
     "reimbursementCounterpart": "Is a reimbursement",
-    "reimbursementUnlinked": "Not linked"
+    "reimbursementUnlinked": "Not linked",
+    "mortgageFees": "Fees / insurance",
+    "mortgageSavedSummaryWithFees": "Saved totals: {{currency}} {{principal}} principal ({{principalPercentage}}%), {{currency}} {{interest}} interest ({{interestPercentage}}%), and {{currency}} {{fees}} fees ({{feesPercentage}}%)"
   },
   "accounts": {
     "title": "Accounts",
@@ -1624,7 +1626,17 @@
     "confirmJointAccount": "Link as joint account",
     "keepSeparateAccount": "Keep separate",
     "jointAccountConfirmed": "Accounts linked as a joint account",
-    "jointAccountKeptSeparate": "Kept as separate accounts"
+    "jointAccountKeptSeparate": "Kept as separate accounts",
+    "loanPastPaymentsLinkAllSuggested": "Link all suggested",
+    "loanPastPaymentsGenerateAll": "Generate all",
+    "loanPastPaymentsInstallmentLabel": "#{{number}} · {{date}}",
+    "loanPastPaymentsAlreadyLinkedBadge": "Linked",
+    "loanPastPaymentsRowActionLabel": "Action for installment #{{number}}",
+    "loanPastPaymentsActionLink": "Link: {{description}} ({{date}} · {{amount}})",
+    "loanPastPaymentsActionKeepExisting": "Keep existing: {{description}} ({{date}} · {{amount}})",
+    "loanPastPaymentsActionGenerate": "Generate new ({{amount}})",
+    "loanPastPaymentsActionSkip": "Skip (principal only on loan)",
+    "loanPastPaymentsFeesNote": "Includes {{amount}} as fees / insurance"
   },
   "loans": {
     "title": "Loan contract",

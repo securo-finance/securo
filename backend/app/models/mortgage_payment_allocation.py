@@ -27,6 +27,7 @@ class MortgagePaymentAllocation(Base):
         ),
         CheckConstraint("principal_amount >= 0", name="ck_mortgage_payment_principal_nonnegative"),
         CheckConstraint("interest_amount >= 0", name="ck_mortgage_payment_interest_nonnegative"),
+        CheckConstraint("fees_amount >= 0", name="ck_mortgage_payment_fees_nonnegative"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -43,6 +44,13 @@ class MortgagePaymentAllocation(Base):
     )
     principal_amount: Mapped[Decimal] = mapped_column(Numeric(15, 2))
     interest_amount: Mapped[Decimal] = mapped_column(Numeric(15, 2))
+    # Bundled escrow, insurance, or lender fees included in the bank debit
+    # beyond principal and interest, so linking a bundled payment keeps
+    # principal + interest + fees == payment.amount without misclassifying
+    # insurance/fees as mortgage interest.
+    fees_amount: Mapped[Decimal] = mapped_column(
+        Numeric(15, 2), default=Decimal("0.00"), server_default="0"
+    )
     loan_transaction_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("transactions.id", ondelete="CASCADE"),

@@ -1322,7 +1322,9 @@
     "reimbursementLinked": "Associadas a reembolsos",
     "reimbursementAnchor": "Tem reembolsos",
     "reimbursementCounterpart": "É um reembolso",
-    "reimbursementUnlinked": "Sem associação"
+    "reimbursementUnlinked": "Sem associação",
+    "mortgageFees": "Taxas / seguro",
+    "mortgageSavedSummaryWithFees": "Totais guardados: {{currency}} {{principal}} capital ({{principalPercentage}}%), {{currency}} {{interest}} juros ({{interestPercentage}}%) e {{currency}} {{fees}} taxas ({{feesPercentage}}%)"
   },
   "accounts": {
     "title": "Contas",
@@ -1631,7 +1633,17 @@
     "confirmJointAccount": "Associar como conta conjunta",
     "keepSeparateAccount": "Manter separada",
     "jointAccountConfirmed": "Contas associadas como conta conjunta",
-    "jointAccountKeptSeparate": "Mantidas como contas separadas"
+    "jointAccountKeptSeparate": "Mantidas como contas separadas",
+    "loanPastPaymentsLinkAllSuggested": "Associar todas sugeridas",
+    "loanPastPaymentsGenerateAll": "Gerar todas",
+    "loanPastPaymentsInstallmentLabel": "#{{number}} · {{date}}",
+    "loanPastPaymentsAlreadyLinkedBadge": "Associada",
+    "loanPastPaymentsRowActionLabel": "Ação para a prestação #{{number}}",
+    "loanPastPaymentsActionLink": "Associar: {{description}} ({{date}} · {{amount}})",
+    "loanPastPaymentsActionKeepExisting": "Manter existente: {{description}} ({{date}} · {{amount}})",
+    "loanPastPaymentsActionGenerate": "Gerar nova ({{amount}})",
+    "loanPastPaymentsActionSkip": "Ignorar (apenas capital no empréstimo)",
+    "loanPastPaymentsFeesNote": "Inclui {{amount}} como taxas / seguro"
   },
   "loans": {
     "title": "Contrato do empréstimo",

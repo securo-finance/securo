@@ -520,13 +520,10 @@ it('shows matching existing payments and lets the user choose skip or include', 
   fireEvent.click(payerTrigger)
   fireEvent.click(await screen.findByRole('option', { name: 'Main Checking' }))
 
-  // Matched existing payments are shown and Skip is selected by default.
+  // Matched existing payments are shown and suggested to link by default.
   const matches = await screen.findByTestId('past-payments-matches')
   expect(matches).toHaveTextContent('Mortgage Jan')
   expect(matches).toHaveTextContent('Mortgage Feb')
-  const skipRadio = screen.getByRole('radio', { name: t('accounts.loanPastPaymentsSkipExisting') })
-  const includeRadio = screen.getByRole('radio', { name: t('accounts.loanPastPaymentsIncludeExisting') })
-  expect(skipRadio).toBeChecked()
   expect(screen.getByTestId('past-payments-preview')).toHaveTextContent('10')
 
   fireEvent.click(screen.getByRole('button', { name: t('common.save') }))
@@ -534,11 +531,15 @@ it('shows matching existing payments and lets the user choose skip or include', 
     expect.objectContaining({
       past_payments_account_id: 'chk-1',
       skip_existing_past_payments: true,
+      past_payments_resolutions: [
+        { number: 1, action: 'link', transaction_id: 'tx-1' },
+        { number: 2, action: 'link', transaction_id: 'tx-2' },
+      ],
     }),
   )
 
-  // Switching to Include warns about duplicates and sends skip_existing_past_payments: false.
-  fireEvent.click(includeRadio)
+  // Switching all flagged rows to Generate warns about duplicates and sends generate resolutions.
+  fireEvent.click(screen.getByRole('button', { name: t('accounts.loanPastPaymentsGenerateAll') }))
   expect(screen.getByTestId('past-payments-preview')).toHaveTextContent(
     t('accounts.loanPastPaymentsIncludeWarning', { count: 2 }),
   )
@@ -547,6 +548,29 @@ it('shows matching existing payments and lets the user choose skip or include', 
     expect.objectContaining({
       past_payments_account_id: 'chk-1',
       skip_existing_past_payments: false,
+      past_payments_resolutions: [
+        { number: 1, action: 'generate' },
+        { number: 2, action: 'generate' },
+      ],
+    }),
+  )
+
+  // Switching a single installment back via the per-row Select allows mixed link + generate choices.
+  fireEvent.click(screen.getByRole('button', { name: t('accounts.loanPastPaymentsLinkAllSuggested') }))
+  const row2Trigger = screen.getByRole('combobox', {
+    name: t('accounts.loanPastPaymentsRowActionLabel', { number: 2 }),
+  })
+  fireEvent.click(row2Trigger)
+  fireEvent.click(await screen.findByRole('option', { name: /Generate new/ }))
+  fireEvent.click(screen.getByRole('button', { name: t('common.save') }))
+  expect(onSave).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      past_payments_account_id: 'chk-1',
+      skip_existing_past_payments: true,
+      past_payments_resolutions: [
+        { number: 1, action: 'link', transaction_id: 'tx-1' },
+        { number: 2, action: 'generate' },
+      ],
     }),
   )
 
@@ -904,4 +928,82 @@ it('prompts to regenerate generated past payments only when editing schedule-aff
   )
   fireEvent.change(within(termsSection()).getByLabelText(t('accounts.loanInterestRate')), { target: { value: '0.8' } })
   expect(screen.queryByTestId('regenerate-past-payments-prompt')).not.toBeInTheDocument()
+})
+
+it('shows per-installment suggest-and-link review when regenerating on edit and sends past_payments_resolutions', async () => {
+  const { accounts: accountsApi } = await import('@/lib/api')
+  vi.mocked(accountsApi.previewLoanPastPayments).mockResolvedValue({
+    total_count: 13,
+    expense_count: 13,
+    expense_total: 11281.66,
+    principal_only_count: 0,
+    principal_only_total: 0,
+    matched_count: 1,
+    matched_total: 850,
+    unmatched_expense_total: 10413.84,
+    matched_payments: [
+      {
+        number: 1,
+        due_date: '2025-03-10',
+        amount: 850,
+        scheduled_amount: 836.44,
+        existing_transaction_id: 'tx-bundled-1',
+        existing_description: 'Mortgage + insurance Mar',
+        existing_date: '2025-03-10',
+        can_link: true,
+        currently_linked: true,
+        recommended_action: 'link',
+        candidates: [
+          {
+            transaction_id: 'tx-bundled-1',
+            date: '2025-03-10',
+            amount: 850,
+            description: 'Mortgage + insurance Mar',
+            can_link: true,
+            currently_linked: true,
+          },
+        ],
+      },
+    ],
+    stop_reason: null,
+  })
+
+  const editableLoan = {
+    ...loan,
+    id: 'loan-edit-link',
+    name: 'Bundled Mortgage',
+    balance: 100000,
+    balance_date: '2025-02-15',
+    currency: 'USD',
+    is_closed: false,
+    generated_past_payments_count: 7,
+    can_undo_generated_past_payments: true,
+  } as Account
+
+  const onSave = vi.fn()
+  renderWithProviders(
+    <AccountDialog open onClose={vi.fn()} account={editableLoan} onSave={onSave} loading={false} />,
+  )
+
+  fireEvent.change(within(termsSection()).getByLabelText(t('accounts.loanInterestRate')), { target: { value: '8.5' } })
+  const prompt = screen.getByTestId('regenerate-past-payments-prompt')
+  fireEvent.click(within(prompt).getByRole('checkbox'))
+
+  const matches = await screen.findByTestId('regenerate-past-payments-matches')
+  expect(matches).toHaveTextContent('Mortgage + insurance Mar')
+  expect(matches).toHaveTextContent(t('accounts.loanPastPaymentsAlreadyLinkedBadge'))
+  expect(matches).toHaveTextContent('13.56')
+  expect(accountsApi.previewLoanPastPayments).toHaveBeenCalledWith(
+    expect.objectContaining({ account_id: 'loan-edit-link' }),
+  )
+
+  fireEvent.click(screen.getByRole('button', { name: t('common.save') }))
+  expect(onSave).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      regenerate_past_payments: true,
+      past_payments_resolutions: [
+        { number: 1, action: 'link', transaction_id: 'tx-bundled-1' },
+      ],
+    }),
+  )
 })

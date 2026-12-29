@@ -1323,7 +1323,9 @@
     "reimbursementLinked": "Collegate a rimborsi",
     "reimbursementAnchor": "Ha rimborsi",
     "reimbursementCounterpart": "È un rimborso",
-    "reimbursementUnlinked": "Non collegate"
+    "reimbursementUnlinked": "Non collegate",
+    "mortgageFees": "Spese / assicurazione",
+    "mortgageSavedSummaryWithFees": "Totali salvati: {{currency}} {{principal}} capitale ({{principalPercentage}}%), {{currency}} {{interest}} interessi ({{interestPercentage}}%) e {{currency}} {{fees}} spese ({{feesPercentage}}%)"
   },
   "accounts": {
     "title": "Conti",
@@ -1632,7 +1634,17 @@
     "confirmJointAccount": "Collega come conto cointestato",
     "keepSeparateAccount": "Mantieni separato",
     "jointAccountConfirmed": "Conti collegati come conto cointestato",
-    "jointAccountKeptSeparate": "Mantenuti come conti separati"
+    "jointAccountKeptSeparate": "Mantenuti come conti separati",
+    "loanPastPaymentsLinkAllSuggested": "Collega tutti i suggeriti",
+    "loanPastPaymentsGenerateAll": "Genera tutti",
+    "loanPastPaymentsInstallmentLabel": "#{{number}} · {{date}}",
+    "loanPastPaymentsAlreadyLinkedBadge": "Collegata",
+    "loanPastPaymentsRowActionLabel": "Azione per la rata #{{number}}",
+    "loanPastPaymentsActionLink": "Collega: {{description}} ({{date}} · {{amount}})",
+    "loanPastPaymentsActionKeepExisting": "Mantieni esistente: {{description}} ({{date}} · {{amount}})",
+    "loanPastPaymentsActionGenerate": "Genera nuova ({{amount}})",
+    "loanPastPaymentsActionSkip": "Salta (solo capitale sul prestito)",
+    "loanPastPaymentsFeesNote": "Include {{amount}} come spese / assicurazione"
   },
   "loans": {
     "title": "Contratto del prestito",

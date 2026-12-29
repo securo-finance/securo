@@ -1339,7 +1339,9 @@
     "reimbursementLinked": "Связанные с возмещениями",
     "reimbursementAnchor": "Есть возмещения",
     "reimbursementCounterpart": "Является возмещением",
-    "reimbursementUnlinked": "Не связаны"
+    "reimbursementUnlinked": "Не связаны",
+    "mortgageFees": "Комиссии / страховка",
+    "mortgageSavedSummaryWithFees": "Сохранённые итоги: {{currency}} {{principal}} основной долг ({{principalPercentage}}%), {{currency}} {{interest}} проценты ({{interestPercentage}}%) и {{currency}} {{fees}} комиссии ({{feesPercentage}}%)"
   },
   "accounts": {
     "title": "Счета",
@@ -1651,7 +1653,17 @@
     "confirmJointAccount": "Объединить как совместный",
     "keepSeparateAccount": "Оставить отдельно",
     "jointAccountConfirmed": "Счета объединены как совместный счёт",
-    "jointAccountKeptSeparate": "Сохранены как отдельные счета"
+    "jointAccountKeptSeparate": "Сохранены как отдельные счета",
+    "loanPastPaymentsLinkAllSuggested": "Связать все предложенные",
+    "loanPastPaymentsGenerateAll": "Создать все",
+    "loanPastPaymentsInstallmentLabel": "#{{number}} · {{date}}",
+    "loanPastPaymentsAlreadyLinkedBadge": "Связано",
+    "loanPastPaymentsRowActionLabel": "Действие для платежа #{{number}}",
+    "loanPastPaymentsActionLink": "Связать: {{description}} ({{date}} · {{amount}})",
+    "loanPastPaymentsActionKeepExisting": "Оставить существующий: {{description}} ({{date}} · {{amount}})",
+    "loanPastPaymentsActionGenerate": "Создать новый ({{amount}})",
+    "loanPastPaymentsActionSkip": "Пропустить (только основной долг по кредиту)",
+    "loanPastPaymentsFeesNote": "Включает {{amount}} как комиссии / страховку"
   },
   "loans": {
     "title": "Кредитный договор",

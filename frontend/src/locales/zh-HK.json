@@ -1319,7 +1319,9 @@
     "reimbursementLinked": "已關聯報銷",
     "reimbursementAnchor": "有報銷",
     "reimbursementCounterpart": "是報銷",
-    "reimbursementUnlinked": "未關聯"
+    "reimbursementUnlinked": "未關聯",
+    "mortgageFees": "費用 / 保險",
+    "mortgageSavedSummaryWithFees": "已儲存合計：{{currency}} {{principal}} 本金 ({{principalPercentage}}%)、{{currency}} {{interest}} 利息 ({{interestPercentage}}%)、{{currency}} {{fees}} 費用 ({{feesPercentage}}%)"
   },
   "accounts": {
     "title": "帳戶",
@@ -1624,7 +1626,17 @@
     "confirmJointAccount": "關聯為聯名帳戶",
     "keepSeparateAccount": "保持獨立",
     "jointAccountConfirmed": "已將帳戶關聯為聯名帳戶",
-    "jointAccountKeptSeparate": "已保持為獨立帳戶"
+    "jointAccountKeptSeparate": "已保持為獨立帳戶",
+    "loanPastPaymentsLinkAllSuggested": "關聯全部建議項目",
+    "loanPastPaymentsGenerateAll": "全部產生",
+    "loanPastPaymentsInstallmentLabel": "#{{number}} · {{date}}",
+    "loanPastPaymentsAlreadyLinkedBadge": "已關聯",
+    "loanPastPaymentsRowActionLabel": "第 #{{number}} 期的操作",
+    "loanPastPaymentsActionLink": "關聯：{{description}} ({{date}} · {{amount}})",
+    "loanPastPaymentsActionKeepExisting": "保留現有：{{description}} ({{date}} · {{amount}})",
+    "loanPastPaymentsActionGenerate": "新產生 ({{amount}})",
+    "loanPastPaymentsActionSkip": "略過（僅記錄貸款本金）",
+    "loanPastPaymentsFeesNote": "包含 {{amount}} 費用 / 保險"
   },
   "loans": {
     "title": "貸款合約",

@@ -515,15 +515,37 @@ export interface CreditCardBill {
   settlement?: BillSettlement | null
 }
 
+export interface LoanPastPaymentCandidate {
+  transaction_id: string
+  date: string
+  amount: number
+  description: string
+  can_link: boolean
+  currently_linked?: boolean
+}
+
+export interface LoanPastPaymentResolution {
+  number: number
+  action: 'link' | 'generate' | 'skip'
+  transaction_id?: string | null
+}
+
 export interface LoanPastPaymentsMatchedPayment {
   number: number
   due_date: string
   amount: number
+  scheduled_amount?: number
   existing_transaction_id: string
   existing_description: string
+  existing_date?: string | null
+  can_link?: boolean
+  currently_linked?: boolean
+  recommended_action?: 'link' | 'skip'
+  candidates?: LoanPastPaymentCandidate[]
 }
 
 export interface LoanPastPaymentsPreviewRequest {
+  account_id?: string | null
   balance: number
   balance_date: string
   currency?: string

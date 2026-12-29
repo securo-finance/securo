@@ -1339,7 +1339,9 @@
     "reimbursementLinked": "Пов'язані з відшкодуваннями",
     "reimbursementAnchor": "Має відшкодування",
     "reimbursementCounterpart": "Є відшкодуванням",
-    "reimbursementUnlinked": "Не пов'язані"
+    "reimbursementUnlinked": "Не пов'язані",
+    "mortgageFees": "Комісії / страхування",
+    "mortgageSavedSummaryWithFees": "Збережені підсумки: {{currency}} {{principal}} тіло кредиту ({{principalPercentage}}%), {{currency}} {{interest}} відсотки ({{interestPercentage}}%) і {{currency}} {{fees}} комісії ({{feesPercentage}}%)"
   },
   "accounts": {
     "title": "Рахунки",
@@ -1651,7 +1653,17 @@
     "confirmJointAccount": "Об’єднати як спільний",
     "keepSeparateAccount": "Залишити окремо",
     "jointAccountConfirmed": "Рахунки об’єднано як спільний рахунок",
-    "jointAccountKeptSeparate": "Збережено як окремі рахунки"
+    "jointAccountKeptSeparate": "Збережено як окремі рахунки",
+    "loanPastPaymentsLinkAllSuggested": "Пов'язати всі запропоновані",
+    "loanPastPaymentsGenerateAll": "Створити всі",
+    "loanPastPaymentsInstallmentLabel": "#{{number}} · {{date}}",
+    "loanPastPaymentsAlreadyLinkedBadge": "Пов'язано",
+    "loanPastPaymentsRowActionLabel": "Дія для платежу #{{number}}",
+    "loanPastPaymentsActionLink": "Пов'язати: {{description}} ({{date}} · {{amount}})",
+    "loanPastPaymentsActionKeepExisting": "Залишити наявний: {{description}} ({{date}} · {{amount}})",
+    "loanPastPaymentsActionGenerate": "Створити новий ({{amount}})",
+    "loanPastPaymentsActionSkip": "Пропустити (лише тіло кредиту)",
+    "loanPastPaymentsFeesNote": "Містить {{amount}} як комісії / страхування"
   },
   "loans": {
     "title": "Кредитний договір",

@@ -2356,12 +2356,14 @@ async def test_preview_and_default_skip_matches_non_linkable_and_fuzzy_existing_
     assert len(generated_txs) == 1
     assert generated_txs[0]["date"] == "2026-05-10"
 
-    # Jun fuzzy payment was linked with principal=100.00 and interest=0.02 (summing to 100.02).
+    # Jun fuzzy payment (100.02 on a 0%-interest 100.00 installment) is linked
+    # with principal=100.00, interest=0.00, and fees=0.02 (summing to 100.02).
     fuzzy_bd = (
         await client.get(f"/api/mortgage-payments/{fuzzy_tx['id']}", headers=auth_headers)
     ).json()
     assert fuzzy_bd["principal_total"] == 100.0
-    assert fuzzy_bd["interest_total"] == 0.02
+    assert fuzzy_bd["interest_total"] == 0.0
+    assert fuzzy_bd["fees_total"] == 0.02
     assert fuzzy_bd["allocations"][0]["loan_account_id"] == loan["id"]
 
     # Loan debt drops by all 6 installments (1,200 - 600 = 600).
@@ -2707,15 +2709,18 @@ async def test_installment_paid_with_insurance_matches_with_real_amount_and_skip
     assert generated[0]["date"] == "2026-02-10"
     assert generated[0]["amount"] == "1434.71"
 
-    # The 1,500.00 payment is NOT auto-linked as a mortgage breakdown so the
-    # bundled insurance (65.29) is never misclassified as mortgage interest.
+    # The 1,500.00 payment is linked with the extra 65.29 recorded in fees_amount
+    # so bundled insurance is never misclassified as mortgage interest.
     bd = (
         await client.get(f"/api/mortgage-payments/{insurance_tx['id']}", headers=auth_headers)
     ).json()
-    assert bd["allocations"] == []
+    assert len(bd["allocations"]) == 1
+    assert bd["allocations"][0]["loan_account_id"] == loan["id"]
+    assert bd["principal_total"] == pytest.approx(238.22)
+    assert bd["interest_total"] == pytest.approx(1196.49)
+    assert bd["fees_total"] == pytest.approx(65.29)
 
-    # The loan ledger still reflects BOTH installments' scheduled principal
-    # (Jan via standalone loan_generated credit, Feb via mortgage_principal).
+    # The loan ledger reflects BOTH installments' scheduled principal via mortgage_principal.
     loan_txs = (
         await client.get(
             "/api/transactions",
@@ -2723,8 +2728,10 @@ async def test_installment_paid_with_insurance_matches_with_real_amount_and_skip
             params={"account_id": loan["id"], "limit": 50},
         )
     ).json()["items"]
-    assert [tx["date"] for tx in loan_txs if tx["source"] == "loan_generated"] == ["2026-01-10"]
-    assert [tx["date"] for tx in loan_txs if tx["source"] == "mortgage_principal"] == ["2026-02-10"]
+    assert sorted(tx["date"] for tx in loan_txs if tx["source"] == "mortgage_principal") == [
+        "2026-01-10",
+        "2026-02-10",
+    ]
 
     # Deleting with undo removes Feb's generated debit and preserves Jan's 1,500.00 debit.
     deleted = await client.delete(
@@ -3849,3 +3856,479 @@ async def test_regenerating_after_rate_change_keeps_previously_linked_manual_pay
         await client.get(f"/api/accounts/{checking['id']}", headers=auth_headers)
     ).json()
     assert checking_after_delete["current_balance"] == pytest.approx(50000.00 - 6 * 819.15)
+
+
+@pytest.mark.asyncio
+async def test_regenerating_keeps_previously_skipped_bundled_manual_payments_paid(
+    client: AsyncClient, auth_headers, monkeypatch: pytest.MonkeyPatch
+):
+    _freeze_today(monkeypatch, date(2026, 3, 25))
+    balance_date = date(2025, 2, 15)
+    first_payment = date(2025, 3, 10)
+
+    checking = (
+        await client.post(
+            "/api/accounts",
+            headers=auth_headers,
+            json={
+                "name": "Bundled Payments Checking",
+                "type": "checking",
+                "balance": 50000,
+                "balance_date": balance_date.isoformat(),
+                "currency": "USD",
+            },
+        )
+    ).json()
+
+    # 100,000 over 240m at 8% yearly_nominal Price => 836.44/mo.
+    # Enter 6 monthly payments of 850.00 by hand (bundled with insurance/fees,
+    # so they are matched and skipped without linking rather than allocated).
+    manual_dates = [
+        "2025-03-10",
+        "2025-04-10",
+        "2025-05-10",
+        "2025-06-10",
+        "2025-07-10",
+        "2025-08-10",
+    ]
+    manual_ids: list[str] = []
+    for pay_date in manual_dates:
+        tx = (
+            await client.post(
+                "/api/transactions",
+                headers=auth_headers,
+                json={
+                    "account_id": checking["id"],
+                    "description": f"Mortgage + insurance {pay_date}",
+                    "amount": "850.00",
+                    "currency": "USD",
+                    "date": pay_date,
+                    "type": "debit",
+                },
+            )
+        ).json()
+        manual_ids.append(tx["id"])
+
+    # 13 installments in (2025-02-15, 2026-03-25]: 6 skipped + 7 generated.
+    loan = await _loan(
+        client,
+        auth_headers,
+        name="Bundled Rate Change Loan",
+        balance=100000,
+        balance_date=balance_date.isoformat(),
+        currency="USD",
+        loan_original_amount=100000,
+        loan_interest_rate=8,
+        loan_rate_period="yearly_nominal",
+        loan_term_months=240,
+        loan_amortization="price",
+        loan_first_payment_date=first_payment.isoformat(),
+        generate_past_payments=True,
+        past_payments_account_id=checking["id"],
+    )
+
+    txs_initial = (
+        await client.get(
+            "/api/transactions",
+            headers=auth_headers,
+            params={"account_id": checking["id"], "limit": 50},
+        )
+    ).json()["items"]
+    assert len(txs_initial) == 13
+    gen_initial = [tx for tx in txs_initial if tx["source"] == "loan_generated"]
+    assert len(gen_initial) == 7
+    assert all(tx["amount"] == "836.44" for tx in gen_initial)
+    for mid in manual_ids:
+        alloc_data = (
+            await client.get(f"/api/mortgage-payments/{mid}", headers=auth_headers)
+        ).json()
+        assert len(alloc_data["allocations"]) == 1
+        assert alloc_data["allocations"][0]["loan_account_id"] == loan["id"]
+        assert alloc_data["fees_total"] == pytest.approx(13.56)
+        assert (
+            alloc_data["principal_total"]
+            + alloc_data["interest_total"]
+            + alloc_data["fees_total"]
+        ) == pytest.approx(850.00)
+
+    # Change rate to 8.5% (867.82/mo) and regenerate: the 6 hand-entered 850.00
+    # months stay linked without duplicate debits; only the other 7 are generated.
+    regen_85 = await client.patch(
+        f"/api/accounts/{loan['id']}",
+        headers=auth_headers,
+        json={"loan_interest_rate": 8.5, "regenerate_past_payments": True},
+    )
+    assert regen_85.status_code == 200, regen_85.text
+
+    txs_85 = (
+        await client.get(
+            "/api/transactions",
+            headers=auth_headers,
+            params={"account_id": checking["id"], "limit": 50},
+        )
+    ).json()["items"]
+    assert len(txs_85) == 13
+    assert len({tx["date"] for tx in txs_85}) == 13
+    gen_85 = [tx for tx in txs_85 if tx["source"] == "loan_generated"]
+    assert len(gen_85) == 7
+    assert all(tx["amount"] == "867.82" for tx in gen_85)
+    assert {tx["id"] for tx in txs_85 if tx["source"] != "loan_generated"} == set(manual_ids)
+    # Bundled payments remain linked with valid breakdowns summing to 850.00.
+    for mid in manual_ids:
+        alloc_data = (
+            await client.get(f"/api/mortgage-payments/{mid}", headers=auth_headers)
+        ).json()
+        assert len(alloc_data["allocations"]) == 1
+        assert alloc_data["allocations"][0]["loan_account_id"] == loan["id"]
+        assert (
+            alloc_data["principal_total"]
+            + alloc_data["interest_total"]
+            + alloc_data["fees_total"]
+        ) == pytest.approx(850.00)
+
+    checking_85 = (
+        await client.get(f"/api/accounts/{checking['id']}", headers=auth_headers)
+    ).json()
+    assert checking_85["current_balance"] == pytest.approx(
+        50000.00 - 6 * 850.00 - 7 * 867.82
+    )
+    schedule_85 = (
+        await client.get(f"/api/accounts/{loan['id']}/loan-schedule", headers=auth_headers)
+    ).json()
+    assert schedule_85["current_debt"] == schedule_85["installments"][12]["balance"]
+
+    # Regenerate again with a steep rate jump (15%, 1316.79/mo) and a shorter
+    # term (120m at 8%, 1213.28/mo): those 6 months still stay paid with zero duplicates.
+    regen_15 = await client.patch(
+        f"/api/accounts/{loan['id']}",
+        headers=auth_headers,
+        json={"loan_interest_rate": 15, "regenerate_past_payments": True},
+    )
+    assert regen_15.status_code == 200, regen_15.text
+    txs_15 = (
+        await client.get(
+            "/api/transactions",
+            headers=auth_headers,
+            params={"account_id": checking["id"], "limit": 50},
+        )
+    ).json()["items"]
+    assert len(txs_15) == 13
+    gen_15 = [tx for tx in txs_15 if tx["source"] == "loan_generated"]
+    assert len(gen_15) == 7
+    assert all(tx["amount"] == "1316.79" for tx in gen_15)
+
+    regen_120m = await client.patch(
+        f"/api/accounts/{loan['id']}",
+        headers=auth_headers,
+        json={"loan_interest_rate": 8, "loan_term_months": 120, "regenerate_past_payments": True},
+    )
+    assert regen_120m.status_code == 200, regen_120m.text
+    txs_120m = (
+        await client.get(
+            "/api/transactions",
+            headers=auth_headers,
+            params={"account_id": checking["id"], "limit": 50},
+        )
+    ).json()["items"]
+    assert len(txs_120m) == 13
+    gen_120m = [tx for tx in txs_120m if tx["source"] == "loan_generated"]
+    assert len(gen_120m) == 7
+    assert all(tx["amount"] == "1213.28" for tx in gen_120m)
+    checking_120m = (
+        await client.get(f"/api/accounts/{checking['id']}", headers=auth_headers)
+    ).json()
+    assert checking_120m["current_balance"] == pytest.approx(
+        50000.00 - 6 * 850.00 - 7 * 1213.28
+    )
+
+    # Deleting the loan with undo_generated_payments=true removes only the 7
+    # generated payments and leaves the 6 manual 850.00 payments untouched.
+    delete_resp = await client.delete(
+        f"/api/accounts/{loan['id']}",
+        headers=auth_headers,
+        params={"undo_generated_payments": "true"},
+    )
+    assert delete_resp.status_code == 204, delete_resp.text
+    txs_after_delete = (
+        await client.get(
+            "/api/transactions",
+            headers=auth_headers,
+            params={"account_id": checking["id"], "limit": 50},
+        )
+    ).json()["items"]
+    assert {tx["id"] for tx in txs_after_delete} == set(manual_ids)
+    checking_after_delete = (
+        await client.get(f"/api/accounts/{checking['id']}", headers=auth_headers)
+    ).json()
+    assert checking_after_delete["current_balance"] == pytest.approx(50000.00 - 6 * 850.00)
+
+
+@pytest.mark.asyncio
+async def test_per_installment_suggest_and_link_on_create_and_edit_preview(
+    client: AsyncClient, auth_headers, monkeypatch: pytest.MonkeyPatch
+):
+    _freeze_today(monkeypatch, date(2026, 4, 25))
+    balance_date = date(2025, 12, 15)
+    first_payment = date(2026, 1, 10)
+
+    checking = (
+        await client.post(
+            "/api/accounts",
+            headers=auth_headers,
+            json={
+                "name": "Suggest Link Checking",
+                "type": "checking",
+                "balance": 20000,
+                "balance_date": balance_date.isoformat(),
+                "currency": "USD",
+            },
+        )
+    ).json()
+
+    # 100,000 over 240m @ 8% yearly_nominal Price => 836.44/mo (Jan, Feb, Mar, Apr).
+    # Jan has TWO candidate debits near Jan 10 (user can pick the bundled 850.00 one!).
+    jan_wrong = (
+        await client.post(
+            "/api/transactions",
+            headers=auth_headers,
+            json={
+                "account_id": checking["id"],
+                "description": "Unrelated bill Jan",
+                "amount": "836.44",
+                "currency": "USD",
+                "date": "2026-01-10",
+                "type": "debit",
+            },
+        )
+    ).json()
+    jan_real = (
+        await client.post(
+            "/api/transactions",
+            headers=auth_headers,
+            json={
+                "account_id": checking["id"],
+                "description": "Real mortgage + insurance Jan",
+                "amount": "850.00",
+                "currency": "USD",
+                "date": "2026-01-11",
+                "type": "debit",
+            },
+        )
+    ).json()
+    # Feb has a candidate debit that the user will explicitly choose "generate" instead.
+    feb_unrelated = (
+        await client.post(
+            "/api/transactions",
+            headers=auth_headers,
+            json={
+                "account_id": checking["id"],
+                "description": "Contractor Feb",
+                "amount": "840.00",
+                "currency": "USD",
+                "date": "2026-02-10",
+                "type": "debit",
+            },
+        )
+    ).json()
+    # Mar has a pending payment (non-linkable -> recommended_action == "skip").
+    mar_pending = (
+        await client.post(
+            "/api/transactions",
+            headers=auth_headers,
+            json={
+                "account_id": checking["id"],
+                "description": "Pending mortgage Mar",
+                "amount": "836.44",
+                "currency": "USD",
+                "date": "2026-03-10",
+                "type": "debit",
+                "status": "pending",
+            },
+        )
+    ).json()
+
+    preview = await client.post(
+        "/api/accounts/loan-past-payments-preview",
+        headers=auth_headers,
+        json={
+            "balance": "100000.00",
+            "balance_date": balance_date.isoformat(),
+            "currency": "USD",
+            "loan_original_amount": "100000.00",
+            "loan_interest_rate": "8",
+            "loan_rate_period": "yearly_nominal",
+            "loan_term_months": 240,
+            "loan_first_payment_date": first_payment.isoformat(),
+            "loan_amortization": "price",
+            "past_payments_account_id": checking["id"],
+        },
+    )
+    assert preview.status_code == 200, preview.text
+    pdata = preview.json()
+    by_num = {row["number"]: row for row in pdata["matched_payments"]}
+    assert set(by_num) == {1, 2, 3}
+    # Installment #1 exposes BOTH candidates so the user can pick jan_real instead of jan_wrong.
+    assert {c["transaction_id"] for c in by_num[1]["candidates"]} == {
+        jan_wrong["id"],
+        jan_real["id"],
+    }
+    assert by_num[1]["recommended_action"] == "link"
+    assert by_num[1]["scheduled_amount"] == pytest.approx(836.44)
+    assert by_num[2]["recommended_action"] == "link"
+    assert by_num[3]["recommended_action"] == "skip"
+    assert by_num[3]["can_link"] is False
+
+    # Reject linking a pending transaction explicitly.
+    bad_link = await client.post(
+        "/api/accounts",
+        headers=auth_headers,
+        json={
+            "name": "Bad Link Loan",
+            "type": "loan",
+            "balance": 100000,
+            "balance_date": balance_date.isoformat(),
+            "currency": "USD",
+            "loan_original_amount": 100000,
+            "loan_interest_rate": 8,
+            "loan_rate_period": "yearly_nominal",
+            "loan_term_months": 240,
+            "loan_amortization": "price",
+            "loan_first_payment_date": first_payment.isoformat(),
+            "generate_past_payments": True,
+            "past_payments_account_id": checking["id"],
+            "past_payments_resolutions": [
+                {"number": 3, "action": "link", "transaction_id": mar_pending["id"]},
+            ],
+        },
+    )
+    assert bad_link.status_code == 400
+
+    # Create the loan with explicit per-installment resolutions:
+    # - #1: link to jan_real (850.00 -> 13.56 fees)
+    # - #2: generate new 836.44 (leaving feb_unrelated untouched)
+    # - #3: skip with mar_pending recorded
+    # - #4: unmatched -> generated 836.44
+    loan = await _loan(
+        client,
+        auth_headers,
+        name="Explicit Resolutions Loan",
+        balance=100000,
+        balance_date=balance_date.isoformat(),
+        currency="USD",
+        loan_original_amount=100000,
+        loan_interest_rate=8,
+        loan_rate_period="yearly_nominal",
+        loan_term_months=240,
+        loan_amortization="price",
+        loan_first_payment_date=first_payment.isoformat(),
+        generate_past_payments=True,
+        past_payments_account_id=checking["id"],
+        past_payments_resolutions=[
+            {"number": 1, "action": "link", "transaction_id": jan_real["id"]},
+            {"number": 2, "action": "generate"},
+            {"number": 3, "action": "skip", "transaction_id": mar_pending["id"]},
+        ],
+    )
+
+    # jan_real is linked with fees=13.56; jan_wrong and feb_unrelated are untouched.
+    jan_real_bd = (
+        await client.get(f"/api/mortgage-payments/{jan_real['id']}", headers=auth_headers)
+    ).json()
+    assert len(jan_real_bd["allocations"]) == 1
+    assert jan_real_bd["principal_total"] == pytest.approx(169.77)
+    assert jan_real_bd["interest_total"] == pytest.approx(666.67)
+    assert jan_real_bd["fees_total"] == pytest.approx(13.56)
+
+    assert (
+        await client.get(f"/api/mortgage-payments/{jan_wrong['id']}", headers=auth_headers)
+    ).json()["allocations"] == []
+    assert (
+        await client.get(f"/api/mortgage-payments/{feb_unrelated['id']}", headers=auth_headers)
+    ).json()["allocations"] == []
+
+    checking_txs = (
+        await client.get(
+            "/api/transactions",
+            headers=auth_headers,
+            params={"account_id": checking["id"], "limit": 50},
+        )
+    ).json()["items"]
+    gen_dates = sorted(tx["date"] for tx in checking_txs if tx["source"] == "loan_generated")
+    assert gen_dates == ["2026-02-10", "2026-04-10"]
+
+    # Edit preview with account_id and a new rate (8.5%, 867.82/mo) flags BOTH
+    # jan_real (currently_linked=True, can_link=True) and mar_pending (currently_linked=True, can_link=False)!
+    edit_preview = await client.post(
+        "/api/accounts/loan-past-payments-preview",
+        headers=auth_headers,
+        json={
+            "account_id": loan["id"],
+            "balance": "100000.00",
+            "balance_date": balance_date.isoformat(),
+            "currency": "USD",
+            "loan_original_amount": "100000.00",
+            "loan_interest_rate": "8.5",
+            "loan_rate_period": "yearly_nominal",
+            "loan_term_months": 240,
+            "loan_first_payment_date": first_payment.isoformat(),
+            "loan_amortization": "price",
+        },
+    )
+    assert edit_preview.status_code == 200, edit_preview.text
+    ep_by_num = {row["number"]: row for row in edit_preview.json()["matched_payments"]}
+    assert ep_by_num[1]["existing_transaction_id"] == jan_real["id"]
+    assert ep_by_num[1]["currently_linked"] is True
+    assert ep_by_num[1]["recommended_action"] == "link"
+    assert ep_by_num[3]["existing_transaction_id"] == mar_pending["id"]
+    assert ep_by_num[3]["currently_linked"] is True
+    assert ep_by_num[3]["recommended_action"] == "skip"
+    assert edit_preview.json()["duplicate_loan_detected"] is False
+
+    # Regenerate with explicit resolutions keeping #1 linked, #2 generated, #3 skipped.
+    regen = await client.patch(
+        f"/api/accounts/{loan['id']}",
+        headers=auth_headers,
+        json={
+            "loan_interest_rate": 8.5,
+            "regenerate_past_payments": True,
+            "past_payments_resolutions": [
+                {"number": 1, "action": "link", "transaction_id": jan_real["id"]},
+                {"number": 2, "action": "generate"},
+                {"number": 3, "action": "skip", "transaction_id": mar_pending["id"]},
+            ],
+        },
+    )
+    assert regen.status_code == 200, regen.text
+    checking_after_regen = (
+        await client.get(
+            "/api/transactions",
+            headers=auth_headers,
+            params={"account_id": checking["id"], "limit": 50},
+        )
+    ).json()["items"]
+    gen_after_regen = [tx for tx in checking_after_regen if tx["source"] == "loan_generated"]
+    assert sorted((tx["date"], tx["amount"]) for tx in gen_after_regen) == [
+        ("2026-02-10", "867.82"),
+        ("2026-04-10", "867.82"),
+    ]
+
+    # Direct PUT /api/mortgage-payments/{id} also supports fees_amount.
+    manual_fees_put = await client.put(
+        f"/api/mortgage-payments/{feb_unrelated['id']}",
+        headers=auth_headers,
+        json={
+            "allocations": [
+                {
+                    "loan_account_id": loan["id"],
+                    "principal_amount": "200.00",
+                    "interest_amount": "600.00",
+                    "fees_amount": "40.00",
+                }
+            ]
+        },
+    )
+    assert manual_fees_put.status_code == 200, manual_fees_put.text
+    mf_data = manual_fees_put.json()
+    assert mf_data["principal_total"] == pytest.approx(200.0)
+    assert mf_data["interest_total"] == pytest.approx(600.0)
+    assert mf_data["fees_total"] == pytest.approx(40.0)

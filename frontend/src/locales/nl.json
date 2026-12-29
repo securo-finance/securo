@@ -1319,7 +1319,9 @@
     "reimbursementLinked": "Gekoppeld aan terugbetalingen",
     "reimbursementAnchor": "Heeft terugbetalingen",
     "reimbursementCounterpart": "Is een terugbetaling",
-    "reimbursementUnlinked": "Niet gekoppeld"
+    "reimbursementUnlinked": "Niet gekoppeld",
+    "mortgageFees": "Kosten / verzekering",
+    "mortgageSavedSummaryWithFees": "Opgeslagen totalen: {{currency}} {{principal}} aflossing ({{principalPercentage}}%), {{currency}} {{interest}} rente ({{interestPercentage}}%) en {{currency}} {{fees}} kosten ({{feesPercentage}}%)"
   },
   "accounts": {
     "title": "Rekeningen",
@@ -1626,7 +1628,17 @@
     "confirmJointAccount": "Koppelen als gezamenlijke rekening",
     "keepSeparateAccount": "Apart houden",
     "jointAccountConfirmed": "Rekeningen gekoppeld als gezamenlijke rekening",
-    "jointAccountKeptSeparate": "Als aparte rekeningen behouden"
+    "jointAccountKeptSeparate": "Als aparte rekeningen behouden",
+    "loanPastPaymentsLinkAllSuggested": "Alle voorstellen koppelen",
+    "loanPastPaymentsGenerateAll": "Alles genereren",
+    "loanPastPaymentsInstallmentLabel": "#{{number}} · {{date}}",
+    "loanPastPaymentsAlreadyLinkedBadge": "Gekoppeld",
+    "loanPastPaymentsRowActionLabel": "Actie voor termijn #{{number}}",
+    "loanPastPaymentsActionLink": "Koppelen: {{description}} ({{date}} · {{amount}})",
+    "loanPastPaymentsActionKeepExisting": "Bestaande behouden: {{description}} ({{date}} · {{amount}})",
+    "loanPastPaymentsActionGenerate": "Nieuwe genereren ({{amount}})",
+    "loanPastPaymentsActionSkip": "Overslaan (alleen aflossing op lening)",
+    "loanPastPaymentsFeesNote": "Inclusief {{amount}} als kosten / verzekering"
   },
   "loans": {
     "title": "Leningcontract",

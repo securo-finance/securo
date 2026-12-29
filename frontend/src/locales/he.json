@@ -1334,7 +1334,9 @@
     "reimbursementLinked": "מקושרות להחזרים",
     "reimbursementAnchor": "יש לה החזרים",
     "reimbursementCounterpart": "היא החזר",
-    "reimbursementUnlinked": "לא מקושרות"
+    "reimbursementUnlinked": "לא מקושרות",
+    "mortgageFees": "עמלות / ביטוח",
+    "mortgageSavedSummaryWithFees": "סכומים שנשמרו: {{currency}} {{principal}} קרן ({{principalPercentage}}%), {{currency}} {{interest}} ריבית ({{interestPercentage}}%) ו-{{currency}} {{fees}} עמלות ({{feesPercentage}}%)"
   },
   "accounts": {
     "title": "חשבונות",
@@ -1641,7 +1643,17 @@
     "confirmJointAccount": "קשר כחשבון משותף",
     "keepSeparateAccount": "שמור בנפרד",
     "jointAccountConfirmed": "החשבונות קושרו כחשבון משותף",
-    "jointAccountKeptSeparate": "נשמרו כחשבונות נפרדים"
+    "jointAccountKeptSeparate": "נשמרו כחשבונות נפרדים",
+    "loanPastPaymentsLinkAllSuggested": "קשר את כל ההצעות",
+    "loanPastPaymentsGenerateAll": "צור הכל",
+    "loanPastPaymentsInstallmentLabel": "#{{number}} · {{date}}",
+    "loanPastPaymentsAlreadyLinkedBadge": "מקושר",
+    "loanPastPaymentsRowActionLabel": "פעולה עבור תשלום #{{number}}",
+    "loanPastPaymentsActionLink": "קשר: {{description}} ({{date}} · {{amount}})",
+    "loanPastPaymentsActionKeepExisting": "שמור קיים: {{description}} ({{date}} · {{amount}})",
+    "loanPastPaymentsActionGenerate": "צור חדש ({{amount}})",
+    "loanPastPaymentsActionSkip": "דלג (קרן בלבד בהלוואה)",
+    "loanPastPaymentsFeesNote": "כולל {{amount}} כעמלות / ביטוח"
   },
   "loans": {
     "title": "חוזה ההלוואה",

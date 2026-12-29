@@ -32,6 +32,7 @@ import type {
   ConnectionSettings,
   SyncResult,
   Account,
+  LoanPastPaymentResolution,
   LoanPastPaymentsPreview,
   LoanPastPaymentsPreviewRequest,
   AccountCard,
@@ -738,6 +739,7 @@ export const accounts = {
     past_payments_account_name?: string | null
     past_payments_category_id?: string | null
     skip_existing_past_payments?: boolean
+    past_payments_resolutions?: LoanPastPaymentResolution[]
     confirm_duplicate_loan?: boolean
   }): Promise<Account> => {
     const { data } = await api.post('/accounts', account)
@@ -748,6 +750,7 @@ export const accounts = {
     account: Partial<Account> & {
       confirm_duplicate_loan?: boolean
       regenerate_past_payments?: boolean
+      past_payments_resolutions?: LoanPastPaymentResolution[]
     },
   ): Promise<Account> => {
     const { data } = await api.patch(`/accounts/${id}`, account)
@@ -829,9 +832,11 @@ export interface MortgagePaymentAllocation {
   loan_name: string
   principal_amount: number
   interest_amount: number
+  fees_amount?: number
   payment_amount: number
   principal_percentage: number
   interest_percentage: number
+  fees_percentage?: number
   historical: boolean
   bank_managed: boolean
 }
@@ -845,8 +850,10 @@ export const mortgagePayments = {
     allocations: MortgagePaymentAllocation[]
     principal_total: number
     interest_total: number
+    fees_total?: number
     principal_percentage: number
     interest_percentage: number
+    fees_percentage?: number
   }> => {
     const { data } = await api.get(`/mortgage-payments/${paymentId}`)
     return data
@@ -857,6 +864,7 @@ export const mortgagePayments = {
       loan_account_id: string
       principal_amount: number
       interest_amount: number
+      fees_amount?: number
     }[],
   ) => {
     const { data } = await api.put(`/mortgage-payments/${paymentId}`, { allocations })

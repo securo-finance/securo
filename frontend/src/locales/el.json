@@ -1259,7 +1259,17 @@
     "confirmJointAccount": "Σύνδεση ως κοινός",
     "keepSeparateAccount": "Διατήρηση χωριστά",
     "jointAccountConfirmed": "Οι λογαριασμοί συνδέθηκαν ως κοινός λογαριασμός",
-    "jointAccountKeptSeparate": "Διατηρήθηκαν ως χωριστοί λογαριασμοί"
+    "jointAccountKeptSeparate": "Διατηρήθηκαν ως χωριστοί λογαριασμοί",
+    "loanPastPaymentsLinkAllSuggested": "Σύνδεση όλων των προτεινόμενων",
+    "loanPastPaymentsGenerateAll": "Δημιουργία όλων",
+    "loanPastPaymentsInstallmentLabel": "#{{number}} · {{date}}",
+    "loanPastPaymentsAlreadyLinkedBadge": "Συνδεδεμένη",
+    "loanPastPaymentsRowActionLabel": "Ενέργεια για τη δόση #{{number}}",
+    "loanPastPaymentsActionLink": "Σύνδεση: {{description}} ({{date}} · {{amount}})",
+    "loanPastPaymentsActionKeepExisting": "Διατήρηση υπάρχουσας: {{description}} ({{date}} · {{amount}})",
+    "loanPastPaymentsActionGenerate": "Δημιουργία νέας ({{amount}})",
+    "loanPastPaymentsActionSkip": "Παράλειψη (μόνο κεφάλαιο στο δάνειο)",
+    "loanPastPaymentsFeesNote": "Περιλαμβάνει {{amount}} ως έξοδα / ασφάλιση"
   },
   "loans": {
     "title": "Σύμβαση δανείου",
@@ -1701,7 +1711,9 @@
     "reimbursementLinked": "Συνδεδεμένες με αποζημιώσεις",
     "reimbursementAnchor": "Έχει αποζημιώσεις",
     "reimbursementCounterpart": "Είναι αποζημίωση",
-    "reimbursementUnlinked": "Χωρίς σύνδεση"
+    "reimbursementUnlinked": "Χωρίς σύνδεση",
+    "mortgageFees": "Έξοδα / ασφάλιση",
+    "mortgageSavedSummaryWithFees": "Αποθηκευμένα σύνολα: {{currency}} {{principal}} κεφάλαιο ({{principalPercentage}}%), {{currency}} {{interest}} τόκοι ({{interestPercentage}}%) και {{currency}} {{fees}} έξοδα ({{feesPercentage}}%)"
   },
   "budgets": {
     "spending": "Δαπάνες",

@@ -29,6 +29,7 @@ class AllocationInput(BaseModel):
     loan_account_id: uuid.UUID
     principal_amount: Decimal = Field(ge=0, decimal_places=2)
     interest_amount: Decimal = Field(ge=0, decimal_places=2)
+    fees_amount: Decimal = Field(default=Decimal("0.00"), ge=0, decimal_places=2)
 
 
 class AllocationReplace(BaseModel):
@@ -47,16 +48,19 @@ def _percentage(part: Decimal, total: Decimal) -> float:
 
 
 def _allocation_read(row: MortgagePaymentAllocation, loan: Account) -> dict:
-    total = row.principal_amount + row.interest_amount
+    fees = row.fees_amount or Decimal("0.00")
+    total = row.principal_amount + row.interest_amount + fees
     bank_managed = loan.connection_id is not None
     return {
         "loan_account_id": row.loan_account_id,
         "loan_name": loan.shown_name,
         "principal_amount": float(row.principal_amount),
         "interest_amount": float(row.interest_amount),
+        "fees_amount": float(fees),
         "payment_amount": float(total),
         "principal_percentage": _percentage(row.principal_amount, total),
         "interest_percentage": _percentage(row.interest_amount, total),
+        "fees_percentage": _percentage(fees, total),
         # The bank reports a connected loan's balance itself, so its principal
         # is never posted here; that is not the same as a pre-snapshot payment.
         "bank_managed": bank_managed,
@@ -73,6 +77,7 @@ def _payment_read(
 ) -> dict:
     principal_total = sum((row.principal_amount for row, _ in rows), Decimal("0.00"))
     interest_total = sum((row.interest_amount for row, _ in rows), Decimal("0.00"))
+    fees_total = sum((row.fees_amount or Decimal("0.00") for row, _ in rows), Decimal("0.00"))
     return {
         "payment_transaction_id": payment.id,
         "payment_amount": float(payment.amount),
@@ -81,8 +86,10 @@ def _payment_read(
         "allocations": [_allocation_read(row, loan) for row, loan in rows],
         "principal_total": float(principal_total),
         "interest_total": float(interest_total),
+        "fees_total": float(fees_total),
         "principal_percentage": _percentage(principal_total, payment.amount),
         "interest_percentage": _percentage(interest_total, payment.amount),
+        "fees_percentage": _percentage(fees_total, payment.amount),
     }
 
 
@@ -183,11 +190,13 @@ async def _validate_payment_and_allocations(
             400, "Undo the split across categories before adding a mortgage breakdown"
         )
     total = sum(
-        (row.principal_amount + row.interest_amount for row in data.allocations),
+        (row.principal_amount + row.interest_amount + row.fees_amount for row in data.allocations),
         Decimal("0.00"),
     )
     if total != payment.amount:
-        raise HTTPException(400, "Principal and interest must add up to the payment amount")
+        raise HTTPException(
+            400, "Principal, interest, and fees must add up to the payment amount"
+        )
 
     ids = [row.loan_account_id for row in data.allocations]
     result = await session.execute(
@@ -268,6 +277,7 @@ async def replace_mortgage_payment_allocations(
             loan_account_id=loan.id,
             principal_amount=item.principal_amount,
             interest_amount=item.interest_amount,
+            fees_amount=item.fees_amount,
             loan_transaction_id=loan_tx_id,
         )
         session.add(allocation)

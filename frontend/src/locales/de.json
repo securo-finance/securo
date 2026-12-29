@@ -1319,7 +1319,9 @@
     "reimbursementLinked": "Mit Erstattungen verknüpft",
     "reimbursementAnchor": "Hat Erstattungen",
     "reimbursementCounterpart": "Ist eine Erstattung",
-    "reimbursementUnlinked": "Nicht verknüpft"
+    "reimbursementUnlinked": "Nicht verknüpft",
+    "mortgageFees": "Gebühren / Versicherung",
+    "mortgageSavedSummaryWithFees": "Gespeicherte Summen: {{currency}} {{principal}} Tilgung ({{principalPercentage}} %), {{currency}} {{interest}} Zinsen ({{interestPercentage}} %) und {{currency}} {{fees}} Gebühren ({{feesPercentage}} %)"
   },
   "accounts": {
     "title": "Konten",
@@ -1625,7 +1627,17 @@
     "confirmJointAccount": "Als Gemeinschaftskonto verknüpfen",
     "keepSeparateAccount": "Getrennt halten",
     "jointAccountConfirmed": "Konten als Gemeinschaftskonto verknüpft",
-    "jointAccountKeptSeparate": "Als getrennte Konten behalten"
+    "jointAccountKeptSeparate": "Als getrennte Konten behalten",
+    "loanPastPaymentsLinkAllSuggested": "Alle Vorschläge verknüpfen",
+    "loanPastPaymentsGenerateAll": "Alle erstellen",
+    "loanPastPaymentsInstallmentLabel": "#{{number}} · {{date}}",
+    "loanPastPaymentsAlreadyLinkedBadge": "Verknüpft",
+    "loanPastPaymentsRowActionLabel": "Aktion für Rate #{{number}}",
+    "loanPastPaymentsActionLink": "Verknüpfen: {{description}} ({{date}} · {{amount}})",
+    "loanPastPaymentsActionKeepExisting": "Vorhandene behalten: {{description}} ({{date}} · {{amount}})",
+    "loanPastPaymentsActionGenerate": "Neu erstellen ({{amount}})",
+    "loanPastPaymentsActionSkip": "Überspringen (nur Tilgung im Kredit)",
+    "loanPastPaymentsFeesNote": "Enthält {{amount}} als Gebühren / Versicherung"
   },
   "loans": {
     "title": "Kreditvertrag",

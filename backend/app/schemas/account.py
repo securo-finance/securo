@@ -3,7 +3,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.core.currency import parse_supported_currency
 from app.core.money import MAX_MONEY_AMOUNT
@@ -21,6 +21,40 @@ class LoanReadjustment(BaseModel):
     # A deflation index can correct the contract down, so a negative percent
     # is allowed; -100 would wipe the debt out and is not a correction.
     percent: Decimal = Field(gt=-100, le=100, max_digits=9, decimal_places=6)
+
+
+class LoanPastPaymentResolution(BaseModel):
+    """Per-installment user choice when generating or regenerating past loan payments."""
+
+    number: int = Field(ge=1, le=1200)
+    action: Literal["link", "generate", "skip"]
+    transaction_id: Optional[uuid.UUID] = None
+
+    @model_validator(mode="after")
+    def _validate_target(self) -> "LoanPastPaymentResolution":
+        if self.action == "link" and self.transaction_id is None:
+            raise ValueError("Linking an installment requires a transaction_id")
+        if self.action == "generate" and self.transaction_id is not None:
+            raise ValueError("Generating a new payment cannot include a transaction_id")
+        return self
+
+
+def _check_resolutions(
+    value: Optional[list[LoanPastPaymentResolution]],
+) -> Optional[list[LoanPastPaymentResolution]]:
+    if not value:
+        return value
+    seen_numbers: set[int] = set()
+    seen_linked_txs: set[uuid.UUID] = set()
+    for row in value:
+        if row.number in seen_numbers:
+            raise ValueError("Each installment number may appear at most once")
+        seen_numbers.add(row.number)
+        if row.action == "link" and row.transaction_id is not None:
+            if row.transaction_id in seen_linked_txs:
+                raise ValueError("A transaction can only be linked to one installment")
+            seen_linked_txs.add(row.transaction_id)
+    return value
 
 
 class LoanReadjustmentRead(BaseModel):
@@ -101,9 +135,13 @@ class AccountCreate(BaseModel):
     past_payments_account_name: Optional[str] = Field(default=None, max_length=255)
     past_payments_category_id: Optional[uuid.UUID] = None
     skip_existing_past_payments: bool = True
+    past_payments_resolutions: Optional[list[LoanPastPaymentResolution]] = Field(
+        default=None, max_length=1200
+    )
     confirm_duplicate_loan: bool = False
 
     _readjustments = field_validator("loan_readjustments")(_check_readjustments)
+    _resolutions = field_validator("past_payments_resolutions")(_check_resolutions)
 
     @field_validator("currency", mode="before")
     @classmethod
@@ -157,8 +195,12 @@ class AccountUpdate(BaseModel):
     loan_readjustments: Optional[list[LoanReadjustment]] = Field(default=None, max_length=600)
     confirm_duplicate_loan: bool = False
     regenerate_past_payments: bool = False
+    past_payments_resolutions: Optional[list[LoanPastPaymentResolution]] = Field(
+        default=None, max_length=1200
+    )
 
     _readjustments = field_validator("loan_readjustments")(_check_readjustments)
+    _resolutions = field_validator("past_payments_resolutions")(_check_resolutions)
 
 
 class AccountReservedBalanceRead(BaseModel):
@@ -355,15 +397,31 @@ class LoanInstallmentRead(BaseModel):
     readjusted_by: Optional[float] = None
 
 
+class LoanPastPaymentCandidate(BaseModel):
+    transaction_id: uuid.UUID
+    date: date
+    amount: float
+    description: str
+    can_link: bool
+    currently_linked: bool = False
+
+
 class LoanPastPaymentsMatchedPayment(BaseModel):
     number: int
     due_date: date
     amount: float
+    scheduled_amount: float = 0.0
     existing_transaction_id: uuid.UUID
     existing_description: str
+    existing_date: Optional[date] = None
+    can_link: bool = True
+    currently_linked: bool = False
+    recommended_action: Literal["link", "skip"] = "link"
+    candidates: list[LoanPastPaymentCandidate] = []
 
 
 class LoanPastPaymentsPreviewRequest(BaseModel):
+    account_id: Optional[uuid.UUID] = None
     balance: Decimal = Field(gt=0, le=MAX_MONEY_AMOUNT, allow_inf_nan=False)
     balance_date: date
     currency: Optional[str] = None

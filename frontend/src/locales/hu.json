@@ -1319,7 +1319,9 @@
     "reimbursementLinked": "Visszatérítésekhez kapcsolva",
     "reimbursementAnchor": "Vannak visszatérítései",
     "reimbursementCounterpart": "Visszatérítés",
-    "reimbursementUnlinked": "Nincs kapcsolva"
+    "reimbursementUnlinked": "Nincs kapcsolva",
+    "mortgageFees": "Díjak / biztosítás",
+    "mortgageSavedSummaryWithFees": "Mentett összegek: {{currency}} {{principal}} tőke ({{principalPercentage}}%), {{currency}} {{interest}} kamat ({{interestPercentage}}%) és {{currency}} {{fees}} díjak ({{feesPercentage}}%)"
   },
   "accounts": {
     "title": "Számlák",
@@ -1624,7 +1626,17 @@
     "confirmJointAccount": "Összekapcsolás közösként",
     "keepSeparateAccount": "Külön tartás",
     "jointAccountConfirmed": "Számlák összekapcsolva közös számlaként",
-    "jointAccountKeptSeparate": "Külön számlaként megtartva"
+    "jointAccountKeptSeparate": "Külön számlaként megtartva",
+    "loanPastPaymentsLinkAllSuggested": "Összes javasolt összekapcsolása",
+    "loanPastPaymentsGenerateAll": "Összes létrehozása",
+    "loanPastPaymentsInstallmentLabel": "#{{number}} · {{date}}",
+    "loanPastPaymentsAlreadyLinkedBadge": "Összekapcsolva",
+    "loanPastPaymentsRowActionLabel": "Művelet a(z) #{{number}} törlesztőrészlethez",
+    "loanPastPaymentsActionLink": "Összekapcsolás: {{description}} ({{date}} · {{amount}})",
+    "loanPastPaymentsActionKeepExisting": "Meglévő megtartása: {{description}} ({{date}} · {{amount}})",
+    "loanPastPaymentsActionGenerate": "Új létrehozása ({{amount}})",
+    "loanPastPaymentsActionSkip": "Kihagyás (csak tőke a hitelen)",
+    "loanPastPaymentsFeesNote": "{{amount}} díjat / biztosítást tartalmaz"
   },
   "loans": {
     "title": "Hitelszerződés",
