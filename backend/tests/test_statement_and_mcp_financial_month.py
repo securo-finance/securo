@@ -6,6 +6,7 @@ from decimal import Decimal
 import pytest
 from sqlalchemy import select
 
+from app.models.account import Account
 from app.models.budget import Budget
 from app.models.notification import Notification
 from app.models.transaction import Transaction
@@ -165,3 +166,26 @@ async def test_mcp_month_groups_of_an_empty_ledger_are_empty_for_any_dates(
     )
 
     assert grouped["items"] == []
+
+
+@pytest.mark.asyncio
+async def test_mcp_month_groups_take_their_bounds_from_the_rows_asked_for(
+    session, test_user, test_workspace, test_account
+):
+    await _day21(session, test_workspace)
+    other = Account(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id, name="Old",
+        type="checking", balance=Decimal("0"), currency=test_account.currency,
+    )
+    session.add(other)
+    await session.commit()
+    # A date no financial month can be named for, on an account left out.
+    await _spend(session, test_user, other, date(1, 1, 1), "1", None)
+    await _spend(session, test_user, test_account, date(2026, 10, 21), "7", None)
+    ctx = CallContext(user_id=test_user.id, workspace_id=test_workspace.id)
+
+    grouped = await aggregate_tool.aggregate(
+        session=session, ctx=ctx, group_by="month", account_ids=[str(test_account.id)]
+    )
+
+    assert [(row["bucket"], row["value"]) for row in grouped["items"]] == [("2026-11", 7.0)]

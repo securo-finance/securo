@@ -273,5 +273,7 @@ describe('an account under a financial month (ADR 0105)', () => {
     await waitFor(() => expect(api.transactions.list).toHaveBeenCalledWith(
       expect.objectContaining({ from: '2026-08-21', to: '2026-09-20' }),
     ))
+    expect(screen.getByRole('button', { name: /8\/21\/2026/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /9\/20\/2026/ })).toBeInTheDocument()
   })
 })

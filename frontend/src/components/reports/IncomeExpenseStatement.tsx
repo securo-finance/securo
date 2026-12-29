@@ -172,6 +172,14 @@ export function IncomeExpenseStatement({ accountIds, month, settings }: IncomeEx
   const { user } = useAuth()
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set())
   const [drillDown, setDrillDown] = useState<DrillDownFilter | null>(null)
+  const financialMonth = useFinancialMonth()
+  // An open panel holds the dates and title of the rule it was opened under.
+  const ruleKey = JSON.stringify(financialMonth.rule)
+  const [drillDownRule, setDrillDownRule] = useState(ruleKey)
+  if (ruleKey !== drillDownRule) {
+    setDrillDownRule(ruleKey)
+    if (drillDown) setDrillDown(null)
+  }
 
   // One extra month so the oldest visible column still has a change to show.
   const fetchMonths = settings.columns + 1
@@ -214,7 +222,6 @@ export function IncomeExpenseStatement({ accountIds, month, settings }: IncomeEx
       : (row.label ?? '')
 
   const today = todayInTimezone(useEffectiveTimezone())
-  const financialMonth = useFinancialMonth()
   const openDrillDown = (row: CategoryStatementRow, ym: string) => {
     const { from, to } = financialMonth.range(ym)
     setDrillDown({
