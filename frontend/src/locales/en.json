@@ -4942,7 +4942,9 @@
       "codeNote": "Installing shows what it may reach and change before anything runs.",
       "workspaces": "Workspaces",
       "anyWorkspace": "Personal and business",
-      "newerNeedsSecuro": "Version {{version}} needs Securo {{securo}} or newer."
+      "newerNeedsSecuro": "Version {{version}} needs Securo {{securo}} or newer.",
+      "whatsNew": "What's new since {{version}}",
+      "noReleaseNotes": "No notes for this release."
     },
     "installedFailed": "Couldn't load the installed plugins.",
     "planRecordOnly": {

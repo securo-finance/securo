@@ -80,6 +80,8 @@ class PluginDetails:
     readme: str | None
     contents: dict[str, list[dict[str, Any]]] | None
     """What the plugin brings, references resolved; None when it can't be read here."""
+    whats_new: list[index.ReleaseNotes]
+    """The releases an update would bring, newest first; empty when there's no update or no notes."""
 
 
 @dataclass(frozen=True)
@@ -164,7 +166,24 @@ async def details(session: AsyncSession, workspace_id: uuid.UUID, plugin_id: str
         item = CatalogItem(entry, installed, kind, runner_ready)
         readme = await _optional(index.fetch_readme(client, entry))
         manifest = await _optional(index.fetch_manifest(client, entry)) if item.supported else None
-    return PluginDetails(item, readme, contents(manifest) if manifest else None)
+        wanted = item.update_available and not entry.revoked  # a revoked plugin's update can't be taken
+        notes = await _optional(index.fetch_release_notes(client, entry)) if wanted else None
+    return PluginDetails(
+        item, readme, contents(manifest) if manifest else None, _since_installed(notes or [], installed, entry)
+    )
+
+
+def _since_installed(
+    notes: list[index.ReleaseNotes], installed: WorkspacePlugin | None, entry: index.IndexEntry
+) -> list[index.ReleaseNotes]:
+    """The notes of every release after the installed one, up to the one offered, newest first."""
+    if installed is None or not installed.version:
+        return []
+    since, until = version_tuple(installed.version), version_tuple(entry.version)
+    brought = [release for release in notes if since < version_tuple(release.version) <= until]
+    if not any(release.notes.strip() for release in brought):
+        return []
+    return sorted(brought, key=lambda release: version_tuple(release.version), reverse=True)
 
 
 async def _optional(call):

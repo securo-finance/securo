@@ -11,6 +11,7 @@ import { ThemePreview } from '@/components/theme-preview'
 import { PluginStatus, PluginTypes } from '@/components/plugin-meta'
 import { PluginPlanDialog, type PluginTarget } from '@/components/plugin-plan-dialog'
 import { PluginReadme } from '@/components/plugin-readme'
+import { PluginWhatsNew } from '@/components/plugin-whats-new'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useWorkspace } from '@/contexts/workspace-context'
@@ -175,11 +176,14 @@ export default function PluginDetailPage() {
           {tab === 'connections' && installed ? (
             <PluginConnections plugin={installed} />
           ) : tab === 'overview' ? (
-            data.readme ? (
-              <PluginReadme markdown={data.readme} repository={plugin.repository} commit={plugin.commit} />
-            ) : (
-              <p className="rounded-xl border border-dashed px-6 py-10 text-center text-sm text-muted-foreground">{t('plugins.detail.noReadme')}</p>
-            )
+            <div className="space-y-8">
+              <PluginWhatsNew plugin={plugin} releases={data.whats_new} />
+              {data.readme ? (
+                <PluginReadme markdown={data.readme} repository={plugin.repository} commit={plugin.commit} />
+              ) : (
+                <p className="rounded-xl border border-dashed px-6 py-10 text-center text-sm text-muted-foreground">{t('plugins.detail.noReadme')}</p>
+              )}
+            </div>
           ) : data.contents ? (
             <Contents contents={data.contents} />
           ) : (

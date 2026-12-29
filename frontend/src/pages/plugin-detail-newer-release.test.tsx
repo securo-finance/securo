@@ -34,14 +34,14 @@ const ENTRY: PluginCatalogEntry = {
   update_available: false,
 }
 
-const scope = vi.hoisted(() => ({ entry: null as unknown }))
+const scope = vi.hoisted(() => ({ entry: null as unknown, whatsNew: [] as unknown[] }))
 
 vi.mock('@/contexts/workspace-context', () => ({
   useWorkspace: () => ({ canWrite: true, current: { id: 'ws-1' } }),
 }))
 vi.mock('@/lib/api', () => ({
   plugins: {
-    details: vi.fn(async () => ({ plugin: scope.entry, readme: null, contents: null })),
+    details: vi.fn(async () => ({ plugin: scope.entry, readme: null, contents: null, whats_new: scope.whatsNew })),
     installed: vi.fn(async () => []),
   },
 }))
@@ -57,6 +57,14 @@ describe('a plugin whose newest release needs a newer Securo', () => {
 
     expect(await screen.findByRole('button', { name: 'Install' })).toBeEnabled()
     expect(screen.getByText('Version 1.1.0 needs Securo 0.21.0 or newer.')).toBeInTheDocument()
+  })
+
+  it('shows what an update brings above the README', async () => {
+    scope.whatsNew = [{ version: '1.0.0', release: 'v1.0.0', published_at: null, notes: 'Adds rules.' }]
+    open({ ...ENTRY, installed_version: '0.9.0', update_available: true })
+
+    expect(await screen.findByRole('region', { name: "What's new since 0.9.0" })).toHaveTextContent('Adds rules.')
+    scope.whatsNew = []
   })
 
   it('says nothing when the release offered is the newest', async () => {

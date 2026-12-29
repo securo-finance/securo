@@ -1350,6 +1350,16 @@ export interface PluginContents {
   widgets?: PluginWidgetDefinition[]
 }
 
+/** What one release of a plugin changed, in its author's words. */
+export interface PluginReleaseNotes {
+  version: string
+  /** The release's tag on GitHub. */
+  release: string
+  published_at: string | null
+  /** Markdown; empty when the author wrote none. */
+  notes: string
+}
+
 /** One plugin opened from the catalog. */
 export interface PluginDetail {
   plugin: PluginCatalogEntry
@@ -1357,6 +1367,8 @@ export interface PluginDetail {
   readme: string | null
   /** Null when this Securo can't read what the plugin contains. */
   contents: PluginContents | null
+  /** Every release after the installed one, up to the one offered, newest first. */
+  whats_new: PluginReleaseNotes[]
 }
 
 export interface PluginItem {

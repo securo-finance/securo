@@ -4984,7 +4984,9 @@
       "codeNote": "ההתקנה מציגה למה הוא עשוי לגשת ומה לשנות לפני שמשהו רץ.",
       "workspaces": "סביבות עבודה",
       "anyWorkspace": "אישי ועסקי",
-      "newerNeedsSecuro": "גרסה {{version}} דורשת Securo {{securo}} ומעלה."
+      "newerNeedsSecuro": "גרסה {{version}} דורשת Securo {{securo}} ומעלה.",
+      "whatsNew": "מה חדש מאז גרסה {{version}}",
+      "noReleaseNotes": "אין הערות לגרסה זו."
     },
     "installedFailed": "לא ניתן לטעון את התוספים המותקנים.",
     "planRecordOnly": {

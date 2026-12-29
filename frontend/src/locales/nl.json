@@ -4944,7 +4944,9 @@
       "codeNote": "Installeren toont wat de plugin mag bereiken en wijzigen voordat er iets draait.",
       "workspaces": "Workspaces",
       "anyWorkspace": "Persoonlijk en zakelijk",
-      "newerNeedsSecuro": "Versie {{version}} vereist Securo {{securo}} of nieuwer."
+      "newerNeedsSecuro": "Versie {{version}} vereist Securo {{securo}} of nieuwer.",
+      "whatsNew": "Nieuw sinds versie {{version}}",
+      "noReleaseNotes": "Geen notities bij deze versie."
     },
     "installedFailed": "De geïnstalleerde plugins konden niet worden geladen.",
     "planRecordOnly": {

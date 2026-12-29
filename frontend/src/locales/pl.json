@@ -5102,7 +5102,9 @@
       "codeNote": "Instalacja pokazuje, z czym wtyczka może się łączyć i co może zmieniać, zanim cokolwiek się uruchomi.",
       "workspaces": "Obszary robocze",
       "anyWorkspace": "Osobiste i firmowe",
-      "newerNeedsSecuro": "Wersja {{version}} wymaga Securo {{securo}} lub nowszego."
+      "newerNeedsSecuro": "Wersja {{version}} wymaga Securo {{securo}} lub nowszego.",
+      "whatsNew": "Co nowego od wersji {{version}}",
+      "noReleaseNotes": "Brak informacji o zmianach w tej wersji."
     },
     "installedFailed": "Nie udało się wczytać zainstalowanych wtyczek.",
     "planRecordOnly": {

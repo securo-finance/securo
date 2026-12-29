@@ -37,13 +37,45 @@ function ReadmeImage({ src, alt }: { src: string; alt: string }) {
   )
 }
 
+/** A README's headings, under the page's own title. */
+const README_HEADINGS = {
+  h1: ({ children }: NodeProps) => <h2 className="mb-2 mt-6 text-lg font-semibold text-foreground">{children}</h2>,
+  h2: ({ children }: NodeProps) => (
+    <h3 className="mb-2 mt-6 border-b pb-1.5 text-base font-semibold text-foreground">{children}</h3>
+  ),
+  h3: ({ children }: NodeProps) => <h4 className="mb-1.5 mt-4 text-sm font-semibold text-foreground">{children}</h4>,
+  h4: ({ children }: NodeProps) => <h5 className="mb-1 mt-3 text-sm font-semibold text-foreground">{children}</h5>,
+}
+
+function NestedHeading({ children }: NodeProps) {
+  return <h4 className="mb-1.5 mt-4 text-sm font-semibold text-foreground">{children}</h4>
+}
+
+function NestedSubheading({ children }: NodeProps) {
+  return <h5 className="mb-1 mt-3 text-sm font-medium text-foreground">{children}</h5>
+}
+
+/** The headings inside one release's notes, under its version (an `h3`). */
+const NESTED_HEADINGS = { h1: NestedHeading, h2: NestedHeading, h3: NestedSubheading, h4: NestedSubheading }
+
 /**
- * A plugin's README. Raw HTML is never rendered. An image loads only from the
+ * A plugin's README, or the notes of one of its releases (`nested`), where
+ * raw HTML is left out: GitHub puts comments and `<img>` tags in them. Raw HTML is never rendered. An image loads only from the
  * plugin's own GitHub repository at the commit the catalog pinned (ADR 0074);
  * any other is shown as a link, because loading it would tell its host who
  * opened the plugin.
  */
-export function PluginReadme({ markdown, repository, commit }: { markdown: string; repository: string; commit: string }) {
+export function PluginReadme({
+  markdown,
+  repository,
+  commit,
+  nested = false,
+}: {
+  markdown: string
+  repository: string
+  commit: string
+  nested?: boolean
+}) {
   const base = `${repository}/blob/${commit}/`
   /** Relative links point into the repository at the pinned commit, not into Securo. */
   const resolve = (href: unknown): string | undefined => {
@@ -57,16 +89,12 @@ export function PluginReadme({ markdown, repository, commit }: { markdown: strin
     }
   }
   return (
-    <div className="text-sm leading-relaxed text-foreground/90 [&>:first-child]:mt-0 [&>:last-child]:mb-0">
+    <div className="break-words text-sm leading-relaxed text-foreground/90 [&>:first-child]:mt-0 [&>:last-child]:mb-0">
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
+        skipHtml={nested}
         components={{
-          h1: ({ children }: NodeProps) => <h2 className="mb-2 mt-6 text-lg font-semibold text-foreground">{children}</h2>,
-          h2: ({ children }: NodeProps) => (
-            <h3 className="mb-2 mt-6 border-b pb-1.5 text-base font-semibold text-foreground">{children}</h3>
-          ),
-          h3: ({ children }: NodeProps) => <h4 className="mb-1.5 mt-4 text-sm font-semibold text-foreground">{children}</h4>,
-          h4: ({ children }: NodeProps) => <h5 className="mb-1 mt-3 text-sm font-semibold text-foreground">{children}</h5>,
+          ...(nested ? NESTED_HEADINGS : README_HEADINGS),
           p: ({ children }: NodeProps) => <p className="my-3">{children}</p>,
           ul: ({ children }: NodeProps) => <ul className="my-3 list-disc space-y-1 ps-5">{children}</ul>,
           ol: ({ children }: NodeProps) => <ol className="my-3 list-decimal space-y-1 ps-5">{children}</ol>,

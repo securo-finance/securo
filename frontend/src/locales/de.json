@@ -4943,7 +4943,9 @@
       "codeNote": "Die Installation zeigt, was es erreichen und ändern darf, bevor etwas läuft.",
       "workspaces": "Workspaces",
       "anyWorkspace": "Persönlich und geschäftlich",
-      "newerNeedsSecuro": "Version {{version}} benötigt Securo {{securo}} oder neuer."
+      "newerNeedsSecuro": "Version {{version}} benötigt Securo {{securo}} oder neuer.",
+      "whatsNew": "Neu seit Version {{version}}",
+      "noReleaseNotes": "Keine Versionshinweise vorhanden."
     },
     "installedFailed": "Die installierten Plugins konnten nicht geladen werden.",
     "planRecordOnly": {

@@ -10,7 +10,8 @@ plugin, where a copy of its manifest is and that copy's sha256. Listing the
 catalog is that one request; a manifest is fetched only to plan an install
 or update, from the index's own host, and is refused unless its sha256
 matches. A plugin's README is copied there too and fetched, on the same
-terms, only when someone opens that plugin. Its icon, when it has one, is
+terms, only when someone opens that plugin; so are the notes of its releases,
+when the one installed can be updated. Its icon, when it has one, is
 copied there under its sha256 (`icons/<sha256>.png`) and fetched when a
 browser asks Securo for it by that name: the content must hash to the name.
 A few are kept in memory by that name, as READMEs are.
@@ -27,7 +28,7 @@ from datetime import datetime
 from urllib.parse import urljoin, urlsplit
 
 import httpx
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, ValidatorFunctionWrapHandler, field_validator
 
 from app.models.workspace import WORKSPACE_KINDS
 from app.core.app_version import securo_version
@@ -53,6 +54,7 @@ _TIMEOUT = 10.0
 _MAX_INDEX_BYTES = 4 << 20
 _MAX_MANIFEST_BYTES = 2 << 20
 _MAX_README_BYTES = 256 << 10
+_MAX_RELEASE_NOTES_BYTES = 256 << 10
 _MAX_ARCHIVE_BYTES = 20 << 20
 MAX_ICON_BYTES = 64 << 10
 _MANIFEST_CACHE_SIZE = 256
@@ -96,6 +98,10 @@ class IndexEntry(BaseModel):
     manifest_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     readme: str | None = Field(default=None, max_length=512, description="The README copy, relative to the index.")
     readme_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    release_notes: str | None = Field(
+        default=None, max_length=512, description="What each of the plugin's releases changed, relative to the index."
+    )
+    release_notes_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     icon: str | None = Field(default=None, max_length=_ICON_PATH_MAX, description="The icon copy, relative to the index.")
     archive: str | None = Field(
         default=None, max_length=512, description="The release's source tarball, relative to the index (plugins with code)."
@@ -136,6 +142,18 @@ class IndexEntry(BaseModel):
             return value
         logger.warning("Ignoring an unusable icon in a plugin index entry: %s", str(value)[:200])
         return None
+
+    @field_validator("release_notes", "release_notes_sha256", mode="wrap")
+    @classmethod
+    def _unusable_release_notes_cost_the_notes_only(
+        cls, value: object, handler: ValidatorFunctionWrapHandler
+    ) -> str | None:
+        """Read since #2455, and ignored before: as with an icon, a value that can't be used hides no plugin."""
+        try:
+            return handler(value)
+        except ValidationError:
+            logger.warning("Ignoring unusable release notes in a plugin index entry: %s", str(value)[:200])
+            return None
 
     @property
     def owner(self) -> str:
@@ -178,6 +196,17 @@ class IndexEntry(BaseModel):
     def fits(self, workspace_kind: str) -> bool:
         """It's meant for workspaces of this type."""
         return workspace_kind in self.workspaces
+
+
+class ReleaseNotes(BaseModel):
+    """What one release of a plugin changed, in its author's words."""
+
+    model_config = ConfigDict(extra="ignore", frozen=True)
+
+    version: str = Field(pattern=VERSION_PATTERN)
+    release: str = Field(min_length=1, max_length=255, description="The release's tag.")
+    published_at: datetime | None = None
+    notes: str = Field(description="Markdown; empty when the author wrote none.")
 
 
 def http_client() -> httpx.AsyncClient:
@@ -254,6 +283,7 @@ async def fetch_index(client: httpx.AsyncClient) -> list[IndexEntry]:
 
 _manifests: dict[str, Manifest] = {}
 _readmes: dict[str, str] = {}
+_release_notes: dict[str, list[ReleaseNotes]] = {}
 
 
 def _on_index_host(entry: IndexEntry, path: str, what: str) -> str:
@@ -310,6 +340,34 @@ async def fetch_readme(client: httpx.AsyncClient, entry: IndexEntry) -> str | No
         raise PluginIndexError(f"{entry.id}: the README isn't UTF-8") from exc
     _remember(_readmes, entry.readme_sha256, readme)
     return readme
+
+
+async def fetch_release_notes(client: httpx.AsyncClient, entry: IndexEntry) -> list[ReleaseNotes]:
+    """What each release of the plugin changed, if the index has it; its sha256 must match.
+
+    A release that isn't valid is skipped, as an index entry is."""
+    if not entry.release_notes or not entry.release_notes_sha256:
+        return []
+    if entry.release_notes_sha256 in _release_notes:
+        return _release_notes[entry.release_notes_sha256]
+    url = _on_index_host(entry, entry.release_notes, "release notes")
+    body = await _get(client, url, _MAX_RELEASE_NOTES_BYTES)
+    if hashlib.sha256(body).hexdigest() != entry.release_notes_sha256:
+        raise PluginIndexError(f"{entry.id}: the release notes don't match the catalog's checksum")
+    try:
+        listed = json.loads(body)
+    except ValueError as exc:
+        raise PluginIndexError(f"{entry.id}: the release notes aren't JSON") from exc
+    if not isinstance(listed, list):
+        raise PluginIndexError(f"{entry.id}: the release notes aren't a list")
+    notes = []
+    for raw in listed:
+        try:
+            notes.append(ReleaseNotes.model_validate(raw))
+        except ValidationError:
+            logger.warning("%s: skipping an invalid release's notes: %s", entry.id, str(raw)[:200])
+    _remember(_release_notes, entry.release_notes_sha256, notes)
+    return notes
 
 
 @dataclass(frozen=True)

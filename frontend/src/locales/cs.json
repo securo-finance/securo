@@ -5150,7 +5150,9 @@
       "codeNote": "Instalace ukáže, k čemu se může připojit a co může měnit, ještě než se cokoli spustí.",
       "workspaces": "Pracovní prostory",
       "anyWorkspace": "Osobní i firemní",
-      "newerNeedsSecuro": "Verze {{version}} vyžaduje Securo {{securo}} nebo novější."
+      "newerNeedsSecuro": "Verze {{version}} vyžaduje Securo {{securo}} nebo novější.",
+      "whatsNew": "Co je nového od verze {{version}}",
+      "noReleaseNotes": "K této verzi nejsou žádné poznámky."
     },
     "installedFailed": "Nainstalované pluginy se nepodařilo načíst.",
     "planRecordOnly": {
