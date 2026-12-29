@@ -365,7 +365,10 @@ def transaction_day(value: str) -> date:
     day = date.fromisoformat(value[:10])
     if len(value) <= 10:
         return day
-    moment = datetime.fromisoformat(value)
+    try:
+        moment = datetime.fromisoformat(value)
+    except ValueError:
+        return day
     if moment.tzinfo is None or moment.time().replace(microsecond=0) == datetime.min.time():
         return day
     return moment.astimezone(_BRAZIL).date()

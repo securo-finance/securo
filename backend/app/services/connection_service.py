@@ -7006,6 +7006,17 @@ def _on_previous_day(candidate: Transaction, txn_data) -> bool:
     )
 
 
+def _timestamp_gap(candidate: Transaction, txn_data) -> float:
+    """Seconds between the `date` timestamps of both payloads, or infinity
+    without two readable ones."""
+    try:
+        stored = datetime.fromisoformat(_raw_of(candidate)["date"])
+        incoming = datetime.fromisoformat((txn_data.raw_data or {})["date"])
+        return abs((stored - incoming).total_seconds())
+    except (KeyError, TypeError, ValueError):
+        return float("inf")
+
+
 def _booked_rekey_matches_candidate(
     candidate: Transaction,
     txn_data,
@@ -7863,7 +7874,10 @@ async def _find_synced_duplicate(
     if resolved_currency is not None:
         path2_stmt = path2_stmt.where(Transaction.currency == resolved_currency)
     result = await session.execute(path2_stmt)
-    for candidate in result.scalars():
+    # Of equal purchases on one day, the one nearest in time comes first.
+    for candidate in sorted(
+        result.scalars(), key=lambda row: _timestamp_gap(row, txn_data)
+    ):
         if (
             candidate.external_id == txn_data.external_id
             and _tx_matches_feed(

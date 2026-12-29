@@ -45,6 +45,7 @@ def _parse(raw: dict):
         ("2026-12-26T00:00:00.000Z", date(2026, 12, 26)),
         ("2026-12-26T00:00:00.001Z", date(2026, 12, 26)),
         ("2026-12-26", date(2026, 12, 26)),
+        ("2026-12-26Tinvalid", date(2026, 12, 26)),
     ],
 )
 def test_transaction_is_dated_on_its_day_in_brazil(when, day):
@@ -111,6 +112,25 @@ async def test_pending_row_on_the_utc_day_matches_when_it_posts_at_another_time(
     account, row = await _stored(session, test_user.id, "pending", date(2026, 12, 26), EVENING)
     match = await _twin(session, account, "2026-12-26T01:05:00.000Z")
     assert match is not None and match.id == row.id
+
+
+@pytest.mark.asyncio
+async def test_evening_purchase_posts_onto_its_own_pending_row(session: AsyncSession, test_user):
+    """An equal purchase of the same afternoon, stored first, is left alone."""
+    account, _ = await _stored(
+        session, test_user.id, "pending", date(2026, 12, 25), "2026-12-25T18:00:00.000Z",
+    )
+    evening = Transaction(
+        id=uuid.uuid4(), user_id=test_user.id, account_id=account.id, external_id="old-id-2",
+        description="PADARIA CENTRAL", original_description="PADARIA CENTRAL",
+        amount=Decimal("25.50"), date=date(2026, 12, 26), type="debit", currency="BRL",
+        source="sync", status="pending", raw_data=_raw(EVENING, external_id="old-id-2"),
+        created_at=datetime.now(timezone.utc),
+    )
+    session.add(evening)
+    await session.commit()
+    match = await _twin(session, account, "2026-12-26T01:05:00.000Z")
+    assert match is not None and match.id == evening.id
 
 
 @pytest.mark.asyncio
