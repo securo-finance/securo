@@ -1,7 +1,7 @@
 /**
- * A long payee name truncates inside its column instead of running over the
- * amount, and a hint shows the full name, also to a viewer who cannot open
- * the row.
+ * Long payee names and descriptions truncate inside their columns instead of
+ * running over the next one, and a hint shows the full text, also to a viewer
+ * who cannot open the row.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { screen } from '@testing-library/react'
@@ -66,10 +66,11 @@ vi.mock('@/contexts/collection-filter-context', () => ({
 }))
 
 const longPayee = 'AMAZON EU S.A R.L., NIEDERLASSUNG DEUTSCHLAND'
+const longDescription = '303-1588213-6475504 Amazon.de 2WRYV4HN1ZM7SIXM'
 
 const purchase: Transaction = {
   id: 'tx-amazon', user_id: 'user-1', account_id: 'acc-1',
-  description: 'Order 303-1588213-6475504',
+  description: longDescription,
   category_id: null, category: null,
   external_id: null, original_description: null, amount: 24.99, currency: 'BRL',
   date: '2026-10-08', type: 'debit', source: 'sync', status: 'posted',
@@ -129,5 +130,16 @@ describe('the payee cell', () => {
     while (document.activeElement !== payee) await user.tab()
 
     expect(await screen.findByRole('tooltip')).toHaveTextContent(longPayee)
+  })
+
+  it('shows a long description in full in a hint, also from the keyboard', async () => {
+    const { user } = renderWithProviders(<TransactionsPage />, { route: '/transactions', path: '/transactions' })
+
+    const description = await screen.findByText(longDescription)
+    expect(description.className).toContain('truncate')
+    await user.tab()
+    while (document.activeElement !== description) await user.tab()
+
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(longDescription)
   })
 })
