@@ -51,6 +51,23 @@ describe('FinancialMonthRoute', () => {
     expect(screen.getByLabelText('draft').closest('[inert]')).toBeNull()
   })
 
+  it('keeps a draft through a failed reload of the spans', () => {
+    const route = (value: object) => (
+      <WorkspaceContext.Provider value={value as never}>
+        <FinancialMonthRoute>
+          <input aria-label="draft" />
+        </FinancialMonthRoute>
+      </WorkspaceContext.Provider>
+    )
+    const { rerender } = renderWithProviders(route({}))
+    fireEvent.change(screen.getByLabelText('draft'), { target: { value: 'unsaved' } })
+    rerender(route({ financialMonthFailed: true }))
+    expect(screen.getByRole('button')).toBeInTheDocument()
+    expect(screen.getByLabelText('draft').closest('.hidden')).not.toBeNull()
+    rerender(route({}))
+    expect(screen.getByLabelText('draft')).toHaveValue('unsaved')
+  })
+
   it('offers a retry in place of the page when they could not be loaded', () => {
     const retry = vi.fn()
     renderWith({ financialMonthFailed: true, retryFinancialMonth: retry })

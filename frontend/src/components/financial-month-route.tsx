@@ -1,4 +1,4 @@
-import { useContext } from 'react'
+import { useContext, useState } from 'react'
 
 import { FinancialMonthError } from '@/components/financial-month-error'
 import { WorkspaceContext } from '@/contexts/workspace-context'
@@ -15,17 +15,16 @@ export function FinancialMonthRoute({ children }: { children: React.ReactNode })
   // timezone does "today" may be the wrong one. Anything clicked meanwhile
   // would keep them.
   const pending = !!context?.financialMonthPending
-  if (context?.isLoading || (!isDefault && !ready && !pending && !context?.financialMonthFailed)) {
+  const failed = !!context?.financialMonthFailed
+  const waiting = !!context?.isLoading || (!isDefault && !ready && !pending && !failed)
+  // Once the page has been shown it is only hidden or blocked: unmounting it
+  // would lose what is being typed.
+  const [shown, setShown] = useState(false)
+  if (!shown && !waiting && !failed) setShown(true)
+  if (context?.isLoading || (waiting && !shown)) {
     return (
       <div className="flex items-center justify-center min-h-screen">
         <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
-      </div>
-    )
-  }
-  if (context?.financialMonthFailed) {
-    return (
-      <div className="p-6">
-        <FinancialMonthError onRetry={() => context.retryFinancialMonth?.()} />
       </div>
     )
   }
@@ -34,7 +33,14 @@ export function FinancialMonthRoute({ children }: { children: React.ReactNode })
   // only now would remount the page.
   return (
     <>
-      <div className="contents" inert={pending}>{children}</div>
+      {failed && (
+        <div className="p-6">
+          <FinancialMonthError onRetry={() => context?.retryFinancialMonth?.()} />
+        </div>
+      )}
+      <div className={failed ? 'hidden' : 'contents'} inert={pending || failed}>
+        {shown || !failed ? children : null}
+      </div>
       {pending && (
         <div className="fixed inset-0 z-40 flex items-center justify-center bg-background/60">
           <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />

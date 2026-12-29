@@ -7,6 +7,7 @@ import type { ModuleId } from '@/lib/modules'
 import { refetchFinancialMonthQueries } from '@/lib/invalidate-queries'
 import { ruleFor } from '@/lib/financial-month'
 import { reconnectDelay } from '@/lib/reconnect-delay'
+import { DATA_CHANGED_KEY } from '@/lib/data-changed'
 import { useFinancialMonthTable } from '@/hooks/use-financial-month-table'
 import type { Workspace } from '@/types'
 import { WorkspaceContext } from '@/contexts/workspace-context'
@@ -192,6 +193,21 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       document.removeEventListener('visibilitychange', refreshIfStale)
     }
   }, [user, token, loadFailed, loadWorkspaces])
+
+  // A change saved in another tab can be to the workspace itself, its financial
+  // month rule among them. `useCrossTabRefresh` reloads the queries at once, so
+  // the list has to come with them, or new totals sit under old dates. Not when
+  // that tab has switched to another workspace: the focus refresh handles that.
+  useEffect(() => {
+    if (!user || !token || loadFailed) return
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== DATA_CHANGED_KEY) return
+      if (localStorage.getItem(WORKSPACE_STORAGE_KEY) !== currentId) return
+      void loadWorkspaces({ background: true })
+    }
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
+  }, [user, token, loadFailed, currentId, loadWorkspaces])
 
   const switchWorkspace = useCallback(
     async (id: string) => {

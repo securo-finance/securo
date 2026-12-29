@@ -98,9 +98,14 @@ export default function BudgetsPage() {
   const [monthOverride, setMonthOverride] = useState<string | null>(() => validRequestedMonth)
   const financialMonth = useFinancialMonth()
   // A link to a month outside the spans would show one set of dates and total another.
-  const selectedMonth = monthOverride && (financialMonth.isDefault || coversKey(financialMonth.table, monthOverride))
+  const namedMonth = monthOverride && (financialMonth.isDefault || coversKey(financialMonth.table, monthOverride))
     ? monthOverride
     : financialMonth.currentKey
+  // While a changed rule loads its spans the months read as calendar ones: the
+  // last settled month is kept, so an open dialog or draft stays on it.
+  const [settledMonth, setSettledMonth] = useState(namedMonth)
+  if (financialMonth.ready && settledMonth !== namedMonth) setSettledMonth(namedMonth)
+  const selectedMonth = financialMonth.ready ? namedMonth : settledMonth
   const [monthCalOpen, setMonthCalOpen] = useState(false)
   const [drillDownCategoryId, setDrillDownCategoryId] = useState<string | null>(null)
   const [focusedCategoryId, setFocusedCategoryId] = useState<string | null>(null)
@@ -535,7 +540,7 @@ export default function BudgetsPage() {
           </div>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => setSuggestOpen(false)}>{t('common.cancel')}</Button>
-            <Button type="button" disabled={!localeSettled || suggestionsInvalid || batchMutation.isPending || batchItems.length === 0} onClick={() => batchMutation.mutate()}>{t('budgets.suggestCreate')}</Button>
+            <Button type="button" disabled={!localeSettled || !financialMonth.ready || suggestionsInvalid || batchMutation.isPending || batchItems.length === 0} onClick={() => batchMutation.mutate()}>{t('budgets.suggestCreate')}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -547,7 +552,8 @@ export default function BudgetsPage() {
         onOpenChange={setCopyOpen}
         targetMonth={selectedMonth}
         targetBudgets={budgetsList ?? []}
-        targetRefreshing={budgetsFetching}
+        // The dialog is outside what the route blocks while spans load.
+        targetRefreshing={budgetsFetching || !financialMonth.ready}
       />
 
       {/* Save bar: same fixed placement as the transactions bulk-action bar, so it

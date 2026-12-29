@@ -219,6 +219,27 @@ describe('loading', () => {
     }
   })
 
+  it('reloads the list when another tab saves a change to this workspace', async () => {
+    workspacesApi.list
+      .mockResolvedValueOnce([makeWorkspace({ name: 'Before' })])
+      .mockResolvedValueOnce([makeWorkspace({ name: 'After' })])
+    const { result } = await renderWorkspace()
+
+    act(() => { window.dispatchEvent(new StorageEvent('storage', { key: 'securo.data-changed' })) })
+
+    await waitFor(() => expect(result.current.current?.name).toBe('After'))
+  })
+
+  it('leaves the list alone when the other tab is in another workspace', async () => {
+    workspacesApi.list.mockResolvedValue([makeWorkspace()])
+    await renderWorkspace()
+    localStorage.setItem('workspace_id', 'ws-2')
+
+    act(() => { window.dispatchEvent(new StorageEvent('storage', { key: 'securo.data-changed' })) })
+
+    expect(workspacesApi.list).toHaveBeenCalledTimes(1)
+  })
+
   it('picks up a status changed elsewhere when the tab comes back into view', async () => {
     // Another administrator reactivates the workspace while the tab is in the
     // background. The cached list still says suspended, so writes stay

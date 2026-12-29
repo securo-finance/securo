@@ -1,9 +1,11 @@
+import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { Toaster } from 'sonner'
 
 import { monthLabel, monthRange } from '@/lib/month-utils'
 
+import { WorkspaceContext } from '@/contexts/workspace-context'
 import BudgetsPage from '@/pages/budgets'
 import { renderWithProviders, t } from '@/test/utils'
 import type { Budget, BudgetVsActual, Category } from '@/types'
@@ -767,6 +769,38 @@ describe('Budget spending in the inline editor', () => {
     expect(budgetRow().getByText('$0.00')).toBeInTheDocument()
     expect(budgetRow().getByRole('progressbar')).toHaveAttribute('aria-valuenow', '0')
     expect(api.dashboard.spendingByCategory).toHaveBeenCalledTimes(calls)
+  })
+})
+
+describe('A rule changed while the copy dialog is open', () => {
+  it('keeps the dialog on its month, unable to copy, until the new spans arrive', async () => {
+    // Past the 21st, so the month keyed November, not the calendar October.
+    vi.setSystemTime(new Date(Date.UTC(2026, 9, 25, 12)))
+    const workspace = { current: { id: 'ws-1', financial_month_mode: 'fixed_day', financial_month_day: 21 } }
+    const value = (extra: object) => ({ ...workspace, ...extra }) as unknown as React.ContextType<typeof WorkspaceContext>
+    // No spans yet: the current month would read as the calendar's.
+    const loading = { financialMonthPending: true, financialMonthTable: { rule: { mode: 'fixed_day', day: 21 }, spans: [] } }
+    function Page() {
+      const [extra, setExtra] = useState<object>({})
+      return (
+        <WorkspaceContext.Provider value={value(extra)}>
+          <button onClick={() => setExtra(loading)}>change the rule</button>
+          <BudgetsPage />
+        </WorkspaceContext.Provider>
+      )
+    }
+    const { user } = renderWithProviders(<Page />)
+    await screen.findByRole('textbox', { name: t('budgets.budgetFor', { category: 'Rent' }) })
+    await user.click(screen.getByRole('button', { name: t('budgets.copyAction') }))
+    await screen.findByRole('dialog')
+    api.budgets.list.mockClear()
+
+    // The dialog covers the button, so it is clicked past the pointer check.
+    fireEvent.click(screen.getByText('change the rule'))
+
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    // Still November, copying from October.
+    expect(api.budgets.list).not.toHaveBeenCalledWith('2026-09-01', 'ws-1', '2026-10-01')
   })
 })
 

@@ -2536,5 +2536,61 @@ async def test_two_due_dates_in_one_month_are_both_its_bills(financial_month, ad
     result = await sheet()
 
     assert (result.start, result.end) == (date(2026, 10, 30), date(2026, 11, 30))
-    assert [row.amount for row in result.cards.rows] == [Decimal("150.00")]
+    assert [row.amount for row in result.cards.rows] == [Decimal("100.00"), Decimal("50.00")]
     assert result.outside_ahead == []
+
+
+async def _due_on_the_31st(add):
+    return await add(
+        Account, name="Card", type="credit_card", balance=Decimal("0"), currency="BRL",
+        statement_close_day=20, payment_due_day=31,
+    )
+
+
+def _published(add, card, due, total):
+    return add(
+        CreditCardBill, account_id=card.id, external_id=due.isoformat(), due_date=due,
+        total_amount=Decimal(total), currency="BRL",
+    )
+
+
+async def test_an_unpublished_cycle_joins_the_months_published_bill(financial_month, add, checking, tx, sheet):
+    await financial_month(1, shift=True)
+    card = await _due_on_the_31st(add)
+    await _published(add, card, date(2026, 10, 31), "100.00")
+    await tx(card, date(2026, 11, 10), "50.00", effective_date=date(2026, 11, 30))
+
+    result = await sheet()
+
+    assert [(row.date, row.amount) for row in result.cards.rows] == [
+        (date(2026, 10, 31), Decimal("100.00")), (date(2026, 11, 30), Decimal("50.00")),
+    ]
+
+
+async def test_a_later_statement_in_the_month_carries_the_earlier_one(financial_month, add, checking, sheet):
+    await financial_month(1, shift=True)
+    card = await _due_on_the_31st(add)
+    await _published(add, card, date(2026, 10, 31), "100.00")
+    await _published(add, card, date(2026, 11, 30), "150.00")
+
+    result = await sheet()
+
+    assert result.cards.total == Decimal("150.00")
+    assert result.expected_balance == Decimal("350.00")
+
+
+async def test_credit_pays_the_charges_between_the_last_bill_and_the_month(
+    financial_month, add, checking, tx, sheet
+):
+    await financial_month(1, shift=True)
+    card = await _due_on_the_31st(add)
+    await _published(add, card, date(2026, 10, 31), "100.00")
+    await tx(card, date(2026, 10, 25), "200.00", "credit", card_credit_kind="payment",
+             description="Payment", effective_date=date(2026, 11, 30))
+    # Due 30 November, in the month before the one asked for.
+    await tx(card, date(2026, 11, 10), "50.00", effective_date=date(2026, 11, 30))
+    await tx(card, date(2026, 12, 10), "80.00", effective_date=date(2026, 12, 31))
+
+    result = await sheet(DECEMBER)
+
+    assert [(row.amount, row.remaining) for row in result.cards.rows] == [(Decimal("80.00"), Decimal("30.00"))]

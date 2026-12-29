@@ -2176,6 +2176,9 @@ describe('Dashboard opened before the workspace has loaded', () => {
 
 describe('Dashboard link to a month the spans do not cover', () => {
   it('shows the current financial month instead', async () => {
+    // Past the 21st, so the month keyed November, not the calendar October.
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-10-25T12:00:00Z'))
     const workspace = {
       current: { id: 'ws-1', financial_month_mode: 'fixed_day', financial_month_day: 21, timezone: 'UTC' },
       canWrite: true,
@@ -2189,7 +2192,8 @@ describe('Dashboard link to a month the spans do not cover', () => {
     )
 
     await waitFor(() => expect(api.dashboard.summary).toHaveBeenCalled())
-    expect(api.dashboard.summary.mock.calls[0][0]).not.toBe('1899-11-01')
+    expect(api.dashboard.summary.mock.calls[0][0]).toBe('2026-11-01')
+    vi.useRealTimers()
   })
 })
 
