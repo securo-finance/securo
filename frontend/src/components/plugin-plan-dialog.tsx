@@ -196,7 +196,8 @@ export function PluginPlanDialog({ target, onClose }: { target: PluginTarget; on
             // A plugin's id is where it lives on GitHub.
             repository={`https://github.com/${target.id}`}
             commit={shown?.commit ?? ''}
-            className="sm:-ms-3 sm:me-auto"
+            // The footer stacks from the bottom up on a phone: last there is on top.
+            className="max-sm:order-last sm:-ms-3 sm:me-auto"
           />
           <Button variant="outline" onClick={onClose} disabled={pending}>
             {t('common.cancel')}
