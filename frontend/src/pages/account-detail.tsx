@@ -1947,7 +1947,7 @@ export default function AccountDetailPage() {
                   <tr className="border-b">
                     <th className="px-2 sm:px-4 py-3 text-start font-medium whitespace-nowrap">{t('transactions.date')}</th>
                     <th className="px-2 sm:px-4 py-3 text-start font-medium">{t('transactions.description')}</th>
-                    <th className="px-2 sm:px-4 py-3 text-start font-medium hidden md:table-cell">{t('transactions.category')}</th>
+                    <th className="px-2 sm:px-4 py-3 text-start font-medium hidden md:table-cell whitespace-nowrap">{t('transactions.category')}</th>
                     <th className="px-2 sm:px-4 py-3 text-end font-medium whitespace-nowrap">{t('transactions.amount')}</th>
                     <th className="px-2 sm:px-4 py-3 text-end font-medium hidden sm:table-cell whitespace-nowrap">{t('accounts.runningBalance')}</th>
                   </tr>
@@ -2038,16 +2038,16 @@ export default function AccountDetailPage() {
                             <p className="text-xs text-muted-foreground mt-0.5 truncate">{tx.payee_name || tx.payee}</p>
                           )}
                         </td>
-                        <td className="px-4 py-3 hidden md:table-cell">
+                        <td className="px-4 py-3 hidden md:table-cell whitespace-nowrap">
                           {isSplitByCategory(tx) ? (
-                            <span className="flex items-center gap-1.5">
+                            <span className="flex items-center gap-1.5 whitespace-nowrap">
                               <TransactionCategoryIcon tx={tx} size="sm" />
                               <CategorySplitBadge tx={tx} />
                             </span>
                           ) : tx.category ? (
-                            <span className="flex items-center gap-1.5">
+                            <span className="flex items-center gap-1.5 whitespace-nowrap">
                               <CategoryIcon icon={tx.category.icon} color={tx.category.color} size="sm" />
-                              <span className="text-sm text-muted-foreground">{tx.category.name}</span>
+                              <span className="text-sm text-muted-foreground whitespace-nowrap">{tx.category.name}</span>
                             </span>
                           ) : (
                             <span className="text-muted-foreground">—</span>
