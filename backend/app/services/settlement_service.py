@@ -11,6 +11,7 @@ from app.models.group import Group, GroupMember
 from app.models.group_settlement import GroupSettlement
 from app.models.transaction import Transaction
 from app.models.transaction_split import TransactionSplit
+from app.models.user import User
 from app.schemas.group_settlement import (
     GroupSettlementCreate,
     GroupSettlementUpdate,
@@ -408,6 +409,23 @@ async def list_settlements(
     return list(result.scalars().all())
 
 
+#: The word that opens the description of a transaction a settlement creates,
+#: in the language of the person whose books it lands in. Any other language
+#: reads the English word.
+_SETTLEMENT_LABELS = {
+    "pt": "Acerto",
+    "de": "Ausgleich",
+    "es": "Liquidación",
+    "fr": "Règlement",
+}
+
+
+async def _settlement_label(session: AsyncSession, user_id: uuid.UUID) -> str:
+    preferences = await session.scalar(select(User.preferences).where(User.id == user_id))
+    language = str((preferences or {}).get("language") or "").lower()
+    return _SETTLEMENT_LABELS.get(language.split("-")[0], "Settlement")
+
+
 async def create_settlement(
     session: AsyncSession,
     group_id: uuid.UUID,
@@ -486,7 +504,9 @@ async def create_settlement(
                 "Pass either account_id (to create a transaction) or "
                 "transaction_id (to link an existing one), not both"
             )
-        auto_desc = description or f"Acerto · {group.name} · {to_name}"
+        auto_desc = description or (
+            f"{await _settlement_label(session, user_id)} · {group.name} · {to_name}"
+        )
         tx = await _create_payment_transaction(
             session,
             user_id,
@@ -504,7 +524,9 @@ async def create_settlement(
     # so their books reflect the actual money received. Not when the
     # receiver linked the transaction that really arrived.
     if receiver_tx_id is None and receiver_user_id is not None:
-        receiver_desc = description or f"Acerto · {group.name} · {from_name}"
+        receiver_desc = description or (
+            f"{await _settlement_label(session, receiver_user_id)} · {group.name} · {from_name}"
+        )
         receiver_tx = await _create_receiver_credit(
             session,
             receiver_user_id,

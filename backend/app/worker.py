@@ -115,7 +115,7 @@ if feature_flag("AGENTS_ENABLED"):
     }
 
 if settings.fiscal_documents_enabled:
-    # Fiscal documents (ADR 0103): only what is processing, or whose answer was
+    # Fiscal documents (ADR 0104): only what is processing, or whose answer was
     # lost, is asked about. With none waiting, one read of an empty index.
     celery_app.conf.beat_schedule["resolve-fiscal-documents"] = {
         "task": "app.tasks.fiscal_document_tasks.resolve_fiscal_documents",

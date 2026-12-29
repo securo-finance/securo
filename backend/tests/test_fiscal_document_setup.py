@@ -1,6 +1,7 @@
-"""What issuing needs saved, and what must never leave once it is (ADR 0103)."""
+"""What issuing needs saved, and what must never leave once it is (ADR 0104)."""
 import base64
 import io
+import json
 import logging
 import uuid
 import zipfile
@@ -755,7 +756,9 @@ async def test_an_archive_from_before_leaves_the_documents_there(
                 continue
             content = source.read(name)
             if name == "metadata.json":
-                content = content.replace(b'"format_version": "1.4"', b'"format_version": "1.3"')
+                metadata = json.loads(content)
+                assert metadata["format_version"] == backup_service.FORMAT_VERSION
+                content = json.dumps({**metadata, "format_version": "1.5"}).encode()
             target.writestr(name, content)
     document_id, invoice_id = issued.id, issued.invoice_id
 

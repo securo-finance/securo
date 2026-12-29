@@ -1,6 +1,6 @@
 """Fiscal documents issued from invoices, and what issuing them needs.
 
-Nothing here names a country or an issuer (ADR 0103). The tables exist on every
+Nothing here names a country or an issuer (ADR 0104). The tables exist on every
 install; with `FISCAL_DOCUMENTS_ENABLED` off nothing writes to them.
 """
 import uuid

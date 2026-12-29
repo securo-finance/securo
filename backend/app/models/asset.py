@@ -10,8 +10,10 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.core.database import Base
 
 if TYPE_CHECKING:
+    from app.models.asset_class import AssetClass
     from app.models.asset_group import AssetGroup
     from app.models.asset_income import AssetIncome
+    from app.models.asset_split_suggestion import AssetSplitSuggestion
     from app.models.asset_transaction import AssetTransaction
     from app.models.asset_value import AssetValue
 
@@ -116,6 +118,17 @@ class Asset(Base):
     group_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         UUID(as_uuid=True), ForeignKey("asset_groups.id", ondelete="SET NULL"), nullable=True
     )
+    asset_class_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("asset_classes.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    # Null means provider-managed/no explicit choice. "manual" preserves an
+    # explicit class choice, including choosing no class.
+    asset_class_source: Mapped[Optional[str]] = mapped_column(
+        String(128), nullable=True
+    )
 
     # Market-priced assets (valuation_method="market_price"). `ticker` is the
     # Yahoo Finance symbol (AAPL, BTC-USD, PETR4.SA). `last_price` is the
@@ -148,7 +161,9 @@ class Asset(Base):
         back_populates="asset", cascade="all, delete-orphan"
     )
     incomes: Mapped[list["AssetIncome"]] = relationship(cascade="all, delete-orphan")
+    split_suggestions: Mapped[list["AssetSplitSuggestion"]] = relationship(cascade="all, delete-orphan")
     group: Mapped[Optional["AssetGroup"]] = relationship(back_populates="assets")
+    asset_class: Mapped[Optional["AssetClass"]] = relationship(back_populates="assets")
 
     @property
     def display_label(self) -> str:

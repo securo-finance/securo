@@ -1,4 +1,4 @@
-"""Which invoices generate a fiscal document, and those issued by themselves (ADR 0103)."""
+"""Which invoices generate a fiscal document, and those issued by themselves (ADR 0104)."""
 from __future__ import annotations
 
 import uuid

@@ -1,4 +1,4 @@
-"""What every fiscal issuer has to do, whoever wrote it (ADR 0103).
+"""What every fiscal issuer has to do, whoever wrote it (ADR 0104).
 
 Subclass `IssuerContract` in a test module and give it an `issuer`, an
 `account` and a `document`. The issuer must be one a test can talk to: a fake,

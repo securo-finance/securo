@@ -1,4 +1,4 @@
-"""Setting up an issuer for a workspace, and filing what it issues (ADR 0103).
+"""Setting up an issuer for a workspace, and filing what it issues (ADR 0104).
 
 Imported only with FISCAL_DOCUMENTS_ENABLED on (ADR 0004). Nothing here knows
 a country: what an issuer asks for is in its spec, and what it accepts is its

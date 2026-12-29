@@ -1,8 +1,8 @@
-# 0105. How an invoice becomes a DPS
+# 0106. How an invoice becomes a DPS
 
 - Status: Accepted
 - Date: 2026-12-27
-- Extends: [0103](0103-fiscal-documents-through-an-issuer-interface.md)
+- Extends: [0104](0104-fiscal-documents-through-an-issuer-interface.md)
 
 ## Context
 

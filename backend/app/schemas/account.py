@@ -186,8 +186,9 @@ class AccountRead(AccountBase):
     # newest closed bill while it is still to pay, else the cycle due next
     # (issue #2519). A card on a shared credit line reports its own open bill
     # (earliest due_date on or after today), which the sidebar leads with so
-    # every card stops repeating the contract-wide balance (#684). Null for
-    # other accounts and for a card with neither.
+    # every card stops repeating the contract-wide balance (#684). On a line
+    # with one card and no upcoming published bill, use the cycle fallback.
+    # Null for other accounts and for a card with neither.
     open_bill_total: Optional[float] = None
     # Same bill converted to the user's primary currency. None when the
     # account is already in it or no real FX rate is available.
@@ -195,7 +196,8 @@ class AccountRead(AccountBase):
     # On a shared credit line, what the line still owes on its cards' open
     # bills, its payments counted: a line's payment lands on one card, so
     # each card's own bill can't say it was paid. The same on every card of
-    # the line; null off a shared line or when a card's bill is unknown.
+    # the line; a single-card line can use the computed cycle fallback.
+    # Null off a shared line or when the line's bill is unknown.
     line_open_bill_total: Optional[float] = None
     line_open_bill_total_primary: Optional[float] = None
     is_closed: bool = False
@@ -342,4 +344,22 @@ class LoanBalanceAdjustment(BaseModel):
     # ledger already matched and nothing was recorded.
     adjustment: float
     current_debt: float
+    transaction_id: Optional[uuid.UUID] = None
+
+
+class AccountBalanceUpdate(BaseModel):
+    """The real balance of a manual account today, to bring the ledger in line."""
+
+    # On a credit card this is what is owed, as a positive amount.
+    balance: Decimal = Field(max_digits=15, decimal_places=2)
+    description: str = Field(min_length=1, max_length=500)
+    exclude_from_pnl: bool = False
+
+
+class AccountBalanceAdjustment(BaseModel):
+    # Signed change of the balance: positive is a credit, zero when the ledger
+    # already matched and nothing was recorded.
+    adjustment: float
+    # As on the account, so a card's debt is negative.
+    current_balance: float
     transaction_id: Optional[uuid.UUID] = None

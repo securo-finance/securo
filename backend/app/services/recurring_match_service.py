@@ -372,6 +372,15 @@ async def occurrence_reach(
     )
 
 
+async def late_reach(session: AsyncSession, recurring: RecurringTransaction) -> int:
+    """The most days after an occurrence of this bill a charge may still pay it,
+    the bill's own grace included: how late ``find_real_tx_for_occurrence`` looks."""
+    resolved = await reconciliation_rule_service.resolve_recurring(
+        session, recurring.workspace_id, recurring.frequency
+    )
+    return _date_reach(_bill_policy(resolved, recurring))[1]
+
+
 async def find_real_tx_for_occurrence(
     session: AsyncSession,
     recurring: RecurringTransaction,

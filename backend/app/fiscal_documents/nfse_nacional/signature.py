@@ -2,7 +2,7 @@
 
 RSA with SHA-256 and inclusive canonicalization. The layout only says where
 the signature goes, not the algorithm, so this choice and what is still to be
-confirmed about it are in ADR 0105.
+confirmed about it are in ADR 0106.
 """
 from __future__ import annotations
 

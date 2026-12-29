@@ -2,7 +2,7 @@
 
 Sefin has no queue: the answer to a DPS is the note or the reasons there is
 none. It never makes two notes from one DPS (E0014), and tells which note came
-from a DPS, so a lost answer is always recovered by asking (ADR 0104).
+from a DPS, so a lost answer is always recovered by asking (ADR 0105).
 """
 from __future__ import annotations
 

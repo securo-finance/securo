@@ -193,13 +193,14 @@ function CollectionDialog({
         <DialogHeader>
           <DialogTitle>{collection ? t('collections.edit') : t('collections.add')}</DialogTitle>
         </DialogHeader>
+        {/* DialogContent is a grid: min-w-0 stops this form growing to its widest row. */}
         <form
           onSubmit={(e) => {
             e.preventDefault()
             if (!name.trim()) return
             onSave({ name: name.trim(), color, account_ids: [...selected], wallet_ids: [...selectedWallets] })
           }}
-          className="space-y-4"
+          className="space-y-4 min-w-0"
         >
           <div className="space-y-1.5">
             <Label>{t('collections.name')}</Label>

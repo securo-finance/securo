@@ -34,6 +34,12 @@
       "allowedVersions": "<8.73.0"
     },
     {
+      "description": "fastapi-users-db-sqlalchemy (pulled in by fastapi-users) requires sqlalchemy <2.1.0, so an update to 2.1 has no resolution and leaves the whole backend group without a uv.lock. Held below 2.1 here and in backend/pyproject.toml until that package accepts it.",
+      "matchDatasources": ["pypi"],
+      "matchPackageNames": ["sqlalchemy"],
+      "allowedVersions": "<2.1.0"
+    },
+    {
       "matchManagers": ["github-actions"],
       "matchUpdateTypes": ["minor", "patch"],
       "groupName": "GitHub Actions (non-major)"

@@ -1227,7 +1227,7 @@ export interface PluginReportDefinition {
   description?: LocalizedText | null
   /** Computed by the plugin's code, which returns a view; otherwise a query Securo runs. */
   code?: boolean
-  inputs?: ('transactions' | 'accounts' | 'categories' | 'goals')[]
+  inputs?: ('transactions' | 'accounts' | 'categories' | 'goals' | 'assets' | 'asset_transactions')[]
   measure: 'expenses' | 'income' | 'net'
   group_by?: 'category' | 'category_group' | 'payee' | 'account' | 'month' | null
   chart: 'bar' | 'line' | 'area' | 'pie' | 'table'
@@ -1350,6 +1350,26 @@ export interface PluginContents {
   themes?: PluginTheme[]
   reports?: PluginReportDefinition[]
   widgets?: PluginWidgetDefinition[]
+  /** Notifications its integrations can raise (ADR 0098). */
+  notifications?: PluginNotificationDefinition[]
+}
+
+export interface PluginNotificationDefinition {
+  key: string
+  name: LocalizedText
+  description: LocalizedText | null
+  /** `event`: told once. `condition`: stays while the plugin keeps saying it. */
+  mode: 'event' | 'condition'
+}
+
+/** What one release of a plugin changed, in its author's words. */
+export interface PluginReleaseNotes {
+  version: string
+  /** The release's tag on GitHub. */
+  release: string
+  published_at: string | null
+  /** Markdown; empty when the author wrote none. */
+  notes: string
 }
 
 /** One plugin opened from the catalog. */
@@ -1359,6 +1379,10 @@ export interface PluginDetail {
   readme: string | null
   /** Null when this Securo can't read what the plugin contains. */
   contents: PluginContents | null
+  /** Every release the catalog has notes of, newest first. */
+  releases: PluginReleaseNotes[]
+  /** The versions among them that an update would bring. */
+  whats_new: string[]
 }
 
 export interface PluginItem {
@@ -1389,6 +1413,10 @@ export interface PluginPlan {
   code?: PluginCodeConsent | null
   /** Themes it adds to the library and takes out of it (members using one go back to Securo's own). */
   themes?: { added: { key: string; name: LocalizedText }[]; removed: { key: string; name: LocalizedText }[] } | null
+  /** The releases it brings, newest first; on an install, only the one installed. */
+  whats_new?: PluginReleaseNotes[]
+  /** The plugin's GitHub repository, which its id doesn't have to match; set in the preview of an install or update. */
+  repository?: string | null
 }
 
 export interface RuleExportPayload {
@@ -2102,6 +2130,25 @@ export interface AssetTransaction {
   ticker: string | null
   currency: string | null
   logo_url: string | null
+}
+
+/** A split the server thinks a holding had, from a price that fell or rose
+ * by a whole ratio (a 100-for-1 split is old_units 1, new_units 100). It is
+ * only applied once the user confirms it. */
+export interface AssetSplitSuggestion {
+  id: string
+  asset_id: string
+  date: string
+  old_units: number
+  new_units: number
+  /** 'listed': the market source lists the split. 'estimated': inferred from the price change. */
+  source: 'listed' | 'estimated'
+  price_before: number
+  price_after: number
+  units_before: number | null
+  units_after: number | null
+  average_price_before: number | null
+  average_price_after: number | null
 }
 
 export type AssetIncomeType =
@@ -3629,6 +3676,20 @@ export interface LoanBalanceAdjustment {
   transaction_id: string | null
 }
 
+/** A manual account's real balance today; on a card, the amount owed. */
+export interface AccountBalanceUpdate {
+  balance: number
+  description: string
+  exclude_from_pnl?: boolean
+}
+
+/** What the backend recorded: the signed change of the balance, 0 when it already matched. */
+export interface AccountBalanceAdjustment {
+  adjustment: number
+  current_balance: number
+  transaction_id: string | null
+}
+
 /** A loan's payment schedule, computed by the backend from its contract terms. */
 export interface LoanSchedule {
   account_id: string
@@ -3714,6 +3775,9 @@ export type AppNotificationKind =
   | 'agent_routine'
   | 'recurring_detected'
 
+/** A notification a plugin declares, as `plugin:<plugin id>:<key>` (ADR 0098). */
+export type PluginNotificationKind = `plugin:${string}`
+
 export type QuotaCounter =
   | 'max_personal_workspaces'
   | 'max_business_workspaces'
@@ -3728,9 +3792,14 @@ export interface QuotaCounterExcess {
 }
 
 export interface NotificationPreference {
-  kind: AppNotificationKind
+  kind: AppNotificationKind | PluginNotificationKind
   /** Each channel that reaches the person: `in_app`, and any other set up. */
   channels: Record<string, boolean>
+  /** For a plugin's own kind: the plugin that declares it, and its words for it per language. */
+  plugin_id?: string | null
+  plugin?: LocalizedText | null
+  name?: LocalizedText | null
+  description?: LocalizedText | null
 }
 
 /** A notification of the current workspace: facts, the text is the client's. */
@@ -3800,7 +3869,24 @@ export type AppNotification = {
       kind: 'recurring_detected'
       data: { count: number; recurring_ids: string[]; trigger: 'sync' | 'first_sync' | 'import'; assistant: boolean }
     }
+  | PluginNotification
 )
+
+/** What a plugin said, in its own words per language (ADR 0098), and what Securo knows of where it leads. */
+export interface PluginNotification {
+  kind: PluginNotificationKind
+  data: {
+    plugin_id: string
+    plugin: LocalizedText
+    connection_id: string
+    connection: string
+    text: LocalizedText
+    /** An account the connection synced. */
+    account_id?: string
+    /** A transaction the connection synced. */
+    transaction_id?: string
+  }
+}
 
 export interface AppNotificationList {
   items: AppNotification[]

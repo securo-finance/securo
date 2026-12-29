@@ -1,7 +1,7 @@
 """Whether an invoice needs a fiscal document, and which. The one place that says.
 
 The button, the issue that runs by itself, the preview and the list of invoices
-with no document all come here (ADR 0103). It knows no country and no issuer,
+with no document all come here (ADR 0104). It knows no country and no issuer,
 and imports none, so the ledger may call it with FISCAL_DOCUMENTS_ENABLED off.
 """
 from __future__ import annotations

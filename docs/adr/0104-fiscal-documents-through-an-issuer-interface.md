@@ -1,4 +1,4 @@
-# 0103. Fiscal documents are issued through an interface any issuer can implement
+# 0104. Fiscal documents are issued through an interface any issuer can implement
 
 - Status: Accepted
 - Date: 2026-12-27

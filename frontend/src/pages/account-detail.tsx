@@ -18,7 +18,7 @@ import type { AccountCard, BillSettlement, CreditCardBill, ProjectedTransaction,
 import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Button } from '@/components/ui/button'
-import { ArrowLeft, ArrowLeftRight, CalendarClock, ChevronLeft, ChevronRight, Clock, CreditCard, EyeClosed, HelpCircle, Paperclip, Pencil, Plus, Users, X } from 'lucide-react'
+import { ArrowLeft, ArrowLeftRight, CalendarClock, ChevronLeft, ChevronRight, Clock, CreditCard, EyeClosed, HelpCircle, Paperclip, Pencil, Plus, Scale, Users, X } from 'lucide-react'
 import { MobileTransactionRow } from '@/components/mobile-transaction-row'
 import { transactionDescription } from '@/lib/transaction-description'
 import { ReportingDateBadge } from '@/components/reporting-date-badge'
@@ -43,6 +43,7 @@ import { useCreateTransaction } from '@/hooks/use-create-transaction'
 import { resolveDateFnsLocale } from '@/lib/date-fns-locale'
 import { formatAmountInput, formatCompactCurrency, formatCurrency, formatPercent } from '@/lib/format'
 import { AmountField } from '@/components/amount-field'
+import { BalanceAdjustmentDialog } from '@/components/balance-adjustment-dialog'
 import { amountText, readAmount, relocaleDraft, unreadableAmount } from '@/lib/amount-bounds'
 import { LoanScheduleCard } from '@/components/loan-schedule-card'
 import {
@@ -233,6 +234,12 @@ function creditCardCycleLabel(
  * between two bills that the provider sent no bill for (`missingMonth`). */
 type TimelineCycle = { start: string; end: string; bill?: CreditCardBill; missingMonth?: string }
 
+/** A published statement is authoritative once closed (or already due when
+ * its close is unknown). An open cycle still needs the sum of its rows. */
+function closedPublishedBill(bill: CreditCardBill | null | undefined, today: string): CreditCardBill | null {
+  return bill && (bill.settlement || bill.due_date <= today) ? bill : null
+}
+
 /** Build the [start, end] range a credit-card transaction would belong to
  * when the cycle is anchored on a real bill (issue #92). The bill's due_date
  * is the period end; the start is the day after the previous bill's due_date,
@@ -343,6 +350,7 @@ export default function AccountDetailPage() {
   const editorReturnFocus = useRef<HTMLButtonElement | null>(null)
   const [editingTx, setEditingTx] = useState<Transaction | null>(null)
   const [transferDialogOpen, setTransferDialogOpen] = useState(false)
+  const [adjustBalanceOpen, setAdjustBalanceOpen] = useState(false)
   const {
     mutation: createMutation,
     create: createTransaction,
@@ -1113,7 +1121,13 @@ export default function AccountDetailPage() {
             </div>
           </div>
           {!account.is_closed && canWrite && (
-            <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 sm:shrink-0 sm:justify-end">
+              {!account.connection_id && account.type !== 'loan' && (
+                <Button variant="outline" size="sm" onClick={() => setAdjustBalanceOpen(true)}>
+                  <Scale className="h-4 w-4 me-1" />
+                  {t('accounts.adjustBalance')}
+                </Button>
+              )}
               <Button
                 variant="outline"
                 size="sm"
@@ -1267,20 +1281,25 @@ export default function AccountDetailPage() {
       {/* Bill timeline (last 6 cycles) — only for CC with cycle metadata */}
       {isCreditCard && timelineCycles.length > 0 && (() => {
         const dfLocale = resolveDateFnsLocale(i18n.resolvedLanguage ?? i18n.language)
+        const today = format(new Date(), 'yyyy-MM-dd')
         const totals = timelineQueries.map((q, i) => {
           const c = timelineCycles[i]
-          // Single source of truth: live debit sum from the summary endpoint,
-          // filtered by bill_id when the cycle has a bill (handles dynamic
-          // close days) or by [start, end] otherwise. Same number whether
-          // the bar is active or not — clicking doesn't shift the value.
-          const total = Number(q.data?.projected_expenses ?? q.data?.monthly_expenses ?? 0)
+          // As in the bill headline (#2557), a closed statement includes
+          // advance payments, discounts and other adjustments that the rows'
+          // sum may not capture. Keep the cycle forecast for open statements.
+          const published = closedPublishedBill(c.bill, today)
+          const total = Number(published?.total_amount ?? q.data?.projected_expenses ?? q.data?.monthly_expenses ?? 0)
           return {
             ...c,
             total,
-            loading: q.isLoading,
+            currency: published?.currency ?? account.currency,
+            loading: !published && q.isLoading,
           }
         })
         const max = Math.max(1, ...totals.map(c => c.total))
+        // Different currencies have no common scale without an FX rate for
+        // the published totals. Keep the labels but don't compare heights.
+        const comparable = new Set(totals.filter(c => !c.missingMonth && !c.loading).map(c => c.currency.toUpperCase())).size <= 1
         return (
           <div className="bg-card rounded-xl border border-border shadow-sm p-3 sm:p-4 mb-6">
             <div className="flex items-end gap-2 sm:gap-3 overflow-x-auto pb-1">
@@ -1306,7 +1325,7 @@ export default function AccountDetailPage() {
                   )
                 }
                 const isCurrent = c.start === filterFrom && c.end === filterTo
-                const heightPct = c.total > 0 ? Math.max(8, (c.total / max) * 100) : 4
+                const heightPct = c.total > 0 ? (comparable ? Math.max(8, (c.total / max) * 100) : 50) : 4
                 // When a bill anchors this cycle, label by the bill's actual
                 // month (handles dynamic close days). Otherwise fall back to
                 // the cycle-math label that maps close → due → month.
@@ -1338,7 +1357,7 @@ export default function AccountDetailPage() {
                       {label}
                     </p>
                     <p className={`text-[10px] sm:text-xs font-semibold tabular-nums ${isCurrent ? 'text-foreground' : 'text-muted-foreground'}`}>
-                      {c.loading ? '—' : mask(formatCurrency(c.total, account.currency, locale))}
+                      {c.loading ? '—' : mask(formatCurrency(c.total, c.currency, locale))}
                     </p>
                   </button>
                 )
@@ -1359,9 +1378,7 @@ export default function AccountDetailPage() {
         // it. A bill still open for purchases, and a card without published
         // bills, show the rows' sum. A bill has a settlement once its close is
         // known and past; without a known close, one already due is closed too.
-        const publishedBill = activeBill && (
-          activeBill.settlement || activeBill.due_date <= format(new Date(), 'yyyy-MM-dd')
-        ) ? activeBill : null
+        const publishedBill = closedPublishedBill(activeBill, format(new Date(), 'yyyy-MM-dd'))
         // A card without bills from the bank takes off the credit earlier
         // cycles left on it, so the bill matches the card's balance (#2345).
         // Only a credit carries over: older debt is paid on its own bill.
@@ -2111,6 +2128,11 @@ export default function AccountDetailPage() {
         loading={transferMutation.isPending}
         defaultFromAccountId={id}
       />
+
+      {/* Mounted only while open, so every opening starts empty. */}
+      {adjustBalanceOpen && (
+        <BalanceAdjustmentDialog open onClose={() => setAdjustBalanceOpen(false)} account={account} />
+      )}
 
       {account && (
         <CreditCardSettingsDialog

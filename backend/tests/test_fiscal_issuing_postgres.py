@@ -1,4 +1,4 @@
-"""Issuing fiscal documents at the same moment, against real PostgreSQL (ADR 0103).
+"""Issuing fiscal documents at the same moment, against real PostgreSQL (ADR 0104).
 
 SQLite runs one write at a time and ignores FOR UPDATE, so it can't show what
 two clicks, two tabs or a click and the recovery job do to each other.

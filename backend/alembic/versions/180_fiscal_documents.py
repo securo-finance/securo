@@ -1,7 +1,7 @@
 """fiscal documents: what each workspace, product and invoice asks for, and the documents
 
-Revision ID: 176
-Revises: 175
+Revision ID: 180
+Revises: 179
 """
 
 import sqlalchemy as sa
@@ -9,8 +9,8 @@ from sqlalchemy.dialects import postgresql
 
 from alembic import op
 
-revision = "176"
-down_revision = "175"
+revision = "180"
+down_revision = "179"
 branch_labels = None
 depends_on = None
 

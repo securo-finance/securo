@@ -37,6 +37,8 @@ from app.services.portfolio_performance_service import (
     get_portfolio_performance,
     get_portfolio_performance_multi,
     period_start,
+    _unit_price_falls,
+    snapshot_balance_flows,
     snapshot_ledger_flows,
     snapshot_position_flows,
     time_weighted_returns,
@@ -1356,6 +1358,130 @@ async def test_synced_fixed_income_rebalance_is_not_performance(
 
 
 @pytest.mark.asyncio
+async def test_synced_bond_price_falls_before_it_had_unit_prices_are_not_redemptions(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    """#2668: a Treasury bond bought once and never sold. Its older synced
+    values carry no unit price; the newer ones do, and show ten units. The
+    falls among the older values are the bond's price moving, so the return
+    is the one from the first value to the last."""
+    end = date.today()
+    start = end - timedelta(days=60)
+    bond = Asset(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Tesouro RendA+ 2065",
+        type="investment",
+        currency="BRL",
+        valuation_method="manual",
+        source="pluggy",
+        external_metadata={"type": "FIXED_INCOME", "status": "ACTIVE"},
+        purchase_date=start,
+        purchase_price=Decimal("1000"),
+    )
+    session.add(bond)
+    await session.flush()
+    history = [
+        # (days after the purchase, balance, unit price)
+        (0, "1000.00", None),
+        (10, "950.00", None),
+        (20, "1000.00", None),
+        (30, "940.00", None),
+        (40, "1020.00", None),
+        (45, "1050.00", "105.00"),
+        (50, "1030.00", "103.00"),
+        (60, "1108.30", "110.83"),
+    ]
+    session.add_all(
+        AssetValue(
+            asset_id=bond.id,
+            workspace_id=test_workspace.id,
+            amount=Decimal(amount),
+            price=Decimal(price) if price else None,
+            date=start + timedelta(days=days),
+            source="sync",
+        )
+        for days, amount, price in history
+    )
+    await session.commit()
+
+    provider = FakeHistoryProvider(
+        [BenchmarkHistoryPoint(start, 100.0), BenchmarkHistoryPoint(end, 100.0)]
+    )
+    result = await get_portfolio_performance(
+        session,
+        test_workspace.id,
+        test_user.id,
+        "BRL",
+        "yahoo",
+        "^FLAT",
+        "3m",
+        end_date=end,
+        provider=provider,  # type: ignore[arg-type]
+    )
+    assert result.portfolio_return == pytest.approx(10.83)
+
+
+@pytest.mark.asyncio
+async def test_a_small_dip_does_not_turn_a_cdb_s_old_redemption_into_a_loss(
+    session: AsyncSession, test_user: User, test_workspace
+):
+    """200 redeemed from a CDB before its unit price was kept, then a single
+    0.03% dip of that price: still a redemption, so it returned 838 / 800."""
+    end = date.today()
+    start = end - timedelta(days=60)
+    cdb = Asset(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="CDB",
+        type="investment",
+        currency="BRL",
+        valuation_method="manual",
+        source="pluggy",
+        external_metadata={"type": "FIXED_INCOME", "status": "ACTIVE"},
+        purchase_date=start,
+        purchase_price=Decimal("1000"),
+    )
+    session.add(cdb)
+    await session.flush()
+    session.add_all(
+        AssetValue(
+            asset_id=cdb.id,
+            workspace_id=test_workspace.id,
+            amount=Decimal(amount),
+            price=Decimal(price) if price else None,
+            date=start + timedelta(days=days),
+            source="sync",
+        )
+        for days, amount, price in [
+            (0, "1000.00", None),
+            (10, "800.00", None),
+            (40, "820.00", "102.5"),
+            (50, "819.75", "102.46875"),
+            (60, "838.00", "104.75"),
+        ]
+    )
+    await session.commit()
+
+    result = await get_portfolio_performance(
+        session,
+        test_workspace.id,
+        test_user.id,
+        "BRL",
+        "yahoo",
+        "^FLAT",
+        "3m",
+        end_date=end,
+        provider=FakeHistoryProvider(  # type: ignore[arg-type]
+            [BenchmarkHistoryPoint(start, 100.0), BenchmarkHistoryPoint(end, 100.0)]
+        ),
+    )
+    assert result.portfolio_return == pytest.approx(4.75)
+
+
+@pytest.mark.asyncio
 async def test_synced_equity_decline_remains_negative_performance(
     session: AsyncSession, test_user: User, test_workspace
 ):
@@ -1432,6 +1558,117 @@ def test_snapshot_flows_ignore_splits():
         [(start, 1000.0, 10.0), (start + timedelta(days=1), 1010.0, 20.0)]
     )
     assert flows == []
+
+
+def balance_flows(points):
+    """The flows of a holding classified by its own snapshots' unit prices."""
+    prices = [Decimal(str(value / qty)) for _, value, qty in points if qty]
+    return snapshot_balance_flows(points, marked_to_market=_unit_price_falls(prices))
+
+
+@pytest.mark.parametrize(
+    "prices, falls",
+    [
+        ([], False),
+        ([100.0], False),
+        ([100.0, 101.0, 102.0], False),
+        # A CDB's dip: 0.03%.
+        ([102.5, 102.469, 104.75], False),
+        ([100.0, 99.6], False),
+        ([100.0, 99.4], True),
+        # Exactly 0.5%.
+        ([100.002, 99.50199], True),
+        # No step reaches 0.5%, the decline does.
+        ([100.0, 99.8, 99.6, 99.4], True),
+        # Measured from the highest price, not from the first.
+        ([100.0, 105.0, 104.0], True),
+        # Splits, one each way: the highest price starts over.
+        ([100.0, 50.0, 50.1], False),
+        ([100.0, 1000.0, 1001.0], False),
+        ([100.0, 50.0, 49.5], True),
+    ],
+)
+def test_unit_price_falls_only_as_far_as_a_market_price_does(prices, falls):
+    assert _unit_price_falls([Decimal(str(price)) for price in prices]) is falls
+
+
+def test_balance_flows_take_a_decrease_as_a_redemption_without_any_share_count():
+    """A holding that never reports a share count is a balance: it only
+    falls when money leaves."""
+    start = date(2026, 9, 1)
+    flows = balance_flows(
+        [
+            (start, 1000.0, None),
+            (start + timedelta(days=1), 950.0, None),
+            (start + timedelta(days=2), 1000.0, None),
+        ]
+    )
+    assert flows == [(start + timedelta(days=1), pytest.approx(-50.0))]
+
+
+def test_balance_flows_read_a_fall_as_a_price_move_on_a_holding_marked_to_market():
+    """#2668: snapshots stored before the unit price was kept, on a holding
+    whose later snapshots show its unit price falling. The fall and the
+    recovery are the price; the purchase date's placeholder counts like any
+    other."""
+    start = date(2026, 9, 1)
+    flows = balance_flows(
+        [
+            (start, 1000.0, None),
+            (start + timedelta(days=1), 950.0, None),
+            (start + timedelta(days=2), 1000.0, None),
+            # The last value without a count is above the first one with it.
+            (start + timedelta(days=3), 990.0, 10.0),
+            (start + timedelta(days=4), 970.0, 10.0),
+        ]
+    )
+    assert flows == []
+
+
+def test_balance_flows_keep_the_redemption_where_the_unit_price_only_grows():
+    """A CDB reported in units: its unit price never falls, so a lower
+    balance before the unit price was kept is still money leaving."""
+    start = date(2026, 9, 1)
+    flows = balance_flows(
+        [
+            (start, 5000.0, None),
+            (start + timedelta(days=1), 4000.0, None),
+            (start + timedelta(days=2), 4002.0, 4.0),
+            (start + timedelta(days=3), 4004.0, 4.0),
+            # Stored to 6 decimals: the same price, not a fall.
+            (start + timedelta(days=4), 4003.99, 4.0),
+        ]
+    )
+    assert flows == [(start + timedelta(days=1), pytest.approx(-1000.0))]
+
+
+def test_balance_flows_still_see_a_large_decrease_as_a_redemption():
+    """Further than a price moves between two snapshots: money left, also on
+    a holding marked to market."""
+    start = date(2026, 9, 1)
+    flows = balance_flows(
+        [
+            (start, 7116.87, None),
+            (start + timedelta(days=1), 2116.96, None),
+            (start + timedelta(days=2), 2120.00, 20.0),
+            (start + timedelta(days=3), 2080.00, 20.0),
+        ]
+    )
+    assert flows == [(start + timedelta(days=1), pytest.approx(2116.96 - 7116.87))]
+
+
+def test_balance_flows_follow_the_share_count_where_both_snapshots_have_one():
+    start = date(2026, 9, 1)
+    flows = balance_flows(
+        [
+            (start, 1000.0, 10.0),
+            # Same units, lower price: no money moved.
+            (start + timedelta(days=1), 900.0, 10.0),
+            # Half the units redeemed at 95 each.
+            (start + timedelta(days=2), 475.0, 5.0),
+        ]
+    )
+    assert flows == [(start + timedelta(days=2), pytest.approx(-475.0))]
 
 
 def test_snapshot_flows_never_infer_a_purchase_from_value_alone():

@@ -1,7 +1,7 @@
 """invoice_deductions: the fiscal document a deduction came from
 
-Revision ID: 178
-Revises: 177
+Revision ID: 182
+Revises: 181
 """
 
 import sqlalchemy as sa
@@ -9,8 +9,8 @@ from sqlalchemy.dialects import postgresql
 
 from alembic import op
 
-revision = "178"
-down_revision = "177"
+revision = "182"
+down_revision = "181"
 branch_labels = None
 depends_on = None
 

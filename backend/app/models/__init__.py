@@ -21,11 +21,14 @@ from app.models.plugin_logo import PluginLogo
 from app.models.ui_layout import UiLayout
 from app.models.recurring_transaction import RecurringTransaction
 from app.models.recurring_detection import RecurringDetectionState, RecurringDismissal
+from app.models.deleted_synced_transaction import DeletedSyncedTransaction
 from app.models.budget import Budget
 from app.models.import_log import ImportLog
 from app.models.asset import Asset
 from app.models.asset_group import AssetGroup
+from app.models.asset_class import AssetClass
 from app.models.asset_income import AssetIncome
+from app.models.asset_split_suggestion import AssetSplitSuggestion
 from app.models.asset_transaction import AssetTransaction
 from app.models.asset_value import AssetValue
 from app.models.custom_benchmark import CustomBenchmark, CustomBenchmarkComponent
@@ -114,11 +117,14 @@ __all__ = [
     "RecurringTransaction",
     "RecurringDetectionState",
     "RecurringDismissal",
+    "DeletedSyncedTransaction",
     "Budget",
     "ImportLog",
     "Asset",
     "AssetGroup",
+    "AssetClass",
     "AssetIncome",
+    "AssetSplitSuggestion",
     "AssetTransaction",
     "AssetValue",
     "CustomBenchmark",
