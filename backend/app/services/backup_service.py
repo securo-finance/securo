@@ -1690,6 +1690,7 @@ async def _clear_workspace_entities(
     stale_storage_keys: list[str] = []
     preserved_references: list[PreservedReference] = []
     preserved_attachment_keys: dict[tuple[str, str], str] = {}
+    preserved_rows: list[tuple[Any, list[dict[str, Any]]]] = []
     attachment_models: list[tuple[str, Any]] = []
     if "transaction_attachments" in name_set:
         attachment_models.append(("transaction_attachments", TransactionAttachment))
@@ -1775,20 +1776,45 @@ async def _clear_workspace_entities(
                     )
                 )
 
-    # An archive from before 1.4 brings the invoices back and says nothing of
-    # their fiscal documents: those stay, each with its invoice.
+    # An archive from before 1.6 brings the invoices back and says nothing of
+    # their fiscal documents: those stay, each with its invoice and its files.
     if "invoices" in name_set and "fiscal_documents" not in name_set:
         result = await session.execute(
-            select(FiscalDocument.id, FiscalDocument.invoice_id).where(
+            select(FiscalDocument).where(
                 FiscalDocument.workspace_id == workspace_id,
                 FiscalDocument.invoice_id.is_not(None),
             )
         )
+        kept = [each for each in result.scalars() if str(each.invoice_id) in archived_ids]
         preserved_references.extend(
-            PreservedReference(FiscalDocument, document_id, {"invoice_id": invoice_id})
-            for document_id, invoice_id in result.all()
-            if str(invoice_id) in archived_ids
+            PreservedReference(FiscalDocument, each.id, {"invoice_id": each.invoice_id})
+            for each in kept
         )
+        owners = {(each.issuer, str(each.request_id)) for each in kept}
+        result = await session.execute(
+            select(InvoiceAttachment).where(
+                InvoiceAttachment.workspace_id == workspace_id,
+                InvoiceAttachment.source.is_not(None),
+                InvoiceAttachment.external_id.is_not(None),
+            )
+        )
+        files = [
+            {column.key: getattr(file, column.key) for column in InvoiceAttachment.__table__.columns}
+            # The archive says which file is the invoice.
+            | {"is_primary": False}
+            for file in result.scalars()
+            if (file.source, (file.external_id or "").partition(":")[0]) in owners
+            and str(file.id) not in archived_ids
+        ]
+        if files:
+            preserved_rows.append((InvoiceAttachment, files))
+            in_storage = {file["storage_key"] for file in files}
+            stale_storage_keys = [key for key in stale_storage_keys if key not in in_storage]
+            await session.execute(
+                delete(InvoiceAttachment).where(
+                    InvoiceAttachment.id.in_([file["id"] for file in files])
+                )
+            )
         await session.execute(
             update(FiscalDocument)
             .where(FiscalDocument.workspace_id == workspace_id)
@@ -1878,7 +1904,6 @@ async def _clear_workspace_entities(
     # bills) lifts their lines out first and puts them back afterwards. A line
     # whose category is not in the archive would be left dangling: refuse the
     # restore instead, which rolls everything back.
-    preserved_rows: list[tuple[Any, list[dict[str, Any]]]] = []
     if "categories" in name_set:
         line_owners = (
             (TransactionCategoryLine, "transactions"),

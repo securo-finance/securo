@@ -198,12 +198,25 @@ async def test_sending_again_after_all_gives_back_the_first_note(issuer, account
 
 
 async def test_a_number_used_by_another_document_is_a_refusal(issuer, account, simulator):
-    await issuer.issue(account, make_request())
+    await issuer.issue(account, replace(make_request(), request_id="another"))
     with pytest.raises(Refused) as raised:
         await issuer.issue(account, make_request(discount="10"))
     assert raised.value.refusals[0].code == "E0014"
     assert raised.value.number_taken
     assert len(simulator.notes) == 1
+
+
+async def test_a_corrected_request_whose_first_note_was_made_gives_back_that_note(
+    issuer, account, simulator
+):
+    """The answer was lost, Sefin said it had no such note, and the person changed the text."""
+    simulator.fail("POST", "/nfse$", Fault(done=True))
+    with pytest.raises(UnknownOutcome):
+        await issuer.issue(account, make_request())
+    [made] = simulator.notes
+    state = await issuer.issue(account, make_request(details={"description": "Corrected"}))
+    assert (state.status, state.external_id) == (DocumentStatus.ISSUED, made)
+    assert list(simulator.notes) == [made]
 
 
 async def test_the_same_document_asked_for_twice_is_two_documents(issuer, account, simulator):

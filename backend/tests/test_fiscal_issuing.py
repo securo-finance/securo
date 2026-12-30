@@ -407,6 +407,33 @@ async def test_a_test_document_leaves_room_for_the_real_one(session, business, i
 # --- Refused ----------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize("discount", ["0", "10"])
+async def test_an_invoice_with_no_lines_declares_its_total(
+    client, auth_headers, business, issuer, discount
+):
+    """One that lost its lines while a draft, and one that never had any."""
+    line = {"description": "Work", "quantity": 1, "unit_price": 300}
+    new = {"currency": "BRL", "as_draft": True, "discount": discount}
+    made = await client.post("/api/invoices", headers=auth_headers, json={**new, "lines": [line]})
+    draft = f"/api/invoices/{made.json()['id']}"
+    changed = await client.patch(draft, headers=auth_headers, json={"lines": [], "total": 150})
+    assert changed.status_code == 200, changed.text
+    bare = await client.post("/api/invoices", headers=auth_headers, json={**new, "total": 150})
+    for invoice_id in (made.json()["id"], bare.json()["id"]):
+        issued = await client.post(f"/api/invoices/{invoice_id}/issue", headers=auth_headers)
+        assert issued.status_code == 200, issued.text
+        sent = await client.post(
+            URL,
+            headers=auth_headers,
+            json={"invoice_id": invoice_id, "environment": "production"},
+        )
+        assert sent.status_code == 201, sent.text
+        document = issuer.sent[-1].document
+        assert document.total == Decimal(150)
+        assert document.discount == Decimal(discount)
+        assert document.subtotal == Decimal(150) + Decimal(discount)
+
+
 async def test_a_refusal_is_corrected_with_the_same_number(session, business, invoice, issuer):
     issuer.issue_script = [(NO, False)]
     refused = await issue(session, business, invoice, details={"code": "old"})

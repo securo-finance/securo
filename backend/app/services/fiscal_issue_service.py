@@ -194,6 +194,10 @@ async def document_data(
             address=frozen.get("address"),
             details=dict(customer),
         )
+    subtotal = invoice.subtotal
+    if not invoice.lines:
+        # Only the total is kept up to date on an invoice without lines.
+        subtotal = invoice.total + (invoice.discount or 0) - (invoice.tax_total or 0)
     return DocumentData(
         issuer=await _issuer_party(session, workspace),
         counterparty=client,
@@ -209,7 +213,7 @@ async def document_data(
             for line in invoice.lines
         ),
         currency=invoice.currency,
-        subtotal=invoice.subtotal,
+        subtotal=subtotal,
         discount=invoice.discount,
         tax_total=invoice.tax_total,
         total=invoice.total,

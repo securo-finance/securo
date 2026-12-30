@@ -40,6 +40,7 @@ from app.models.fiscal_document import (
 from app.models.invoice import Invoice
 from app.models.invoice_attachment import InvoiceAttachment
 from app.models.workspace import Workspace, WorkspaceMember, WorkspaceTaxId
+from app.providers import get_storage_provider
 from app.services import backup_service, invoice_attachment_service
 from app.services import fiscal_document_service as service
 from tests.fiscal_certificates import (
@@ -745,9 +746,8 @@ async def test_a_restore_brings_the_documents_and_not_the_credentials(
         await invoice_attachment_service.delete(session, xml.id, result.workspace_id)
 
 
-async def test_an_archive_from_before_leaves_the_documents_there(
-    session, business, issued, test_user
-):
+async def _backup_from_before(session, business) -> bytes:
+    """As 1.5 wrote it, which knew nothing of fiscal documents."""
     data = await backup_service.build_backup_zip(session, business)
     old = io.BytesIO()
     with zipfile.ZipFile(io.BytesIO(data)) as source, zipfile.ZipFile(old, "w") as target:
@@ -760,13 +760,42 @@ async def test_an_archive_from_before_leaves_the_documents_there(
                 assert metadata["format_version"] == backup_service.FORMAT_VERSION
                 content = json.dumps({**metadata, "format_version": "1.5"}).encode()
             target.writestr(name, content)
+    return old.getvalue()
+
+
+async def test_an_archive_from_before_leaves_the_documents_there(
+    session, business, issued, test_user
+):
+    mine = await invoice_attachment_service.upload(
+        session, business.id, None, issued.invoice_id, "scan.pdf", PDF.content, is_primary=True
+    )
+    old = await _backup_from_before(session, business)
+    [xml, pdf] = await service.file_documents(session, issued, [XML, PDF])
+    late = await invoice_attachment_service.upload(
+        session, business.id, None, issued.invoice_id, "late.pdf", PDF.content
+    )
+    await invoice_attachment_service.update(
+        session, pdf.id, business.id, {"is_primary": True}
+    )
+    await session.commit()
     document_id, invoice_id = issued.id, issued.invoice_id
+    kept, gone = {xml.id: XML.content, pdf.id: PDF.content}, late.storage_key
+    mine_id = mine.id
 
     await _restore(
-        session, business, test_user, old.getvalue(),
+        session, business, test_user, old,
         backup_service.BackupRestoreMode.current_workspace,
     )
     session.expire_all()
     document = await session.get(FiscalDocument, document_id)
     assert document is not None
     assert document.invoice_id == invoice_id
+    # Its files come back with it. One nobody filed for a document does not.
+    files = {row.id: row for row in await session.scalars(select(InvoiceAttachment))}
+    assert set(files) == {mine_id, *kept}
+    for file_id, content in kept.items():
+        assert await invoice_attachment_service.read_bytes(session, files[file_id]) == content
+    # The archive says which file is the invoice, and there is only one.
+    assert [row.id for row in files.values() if row.is_primary] == [mine_id]
+    with pytest.raises(FileNotFoundError):
+        await get_storage_provider().download(gone)

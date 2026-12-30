@@ -468,6 +468,28 @@ async def test_one_made_recurring_keeps_what_was_said(client, auth_headers, auto
     assert (await need(client, auth_headers, later))["document_type"] is None
 
 
+async def test_a_mixed_one_made_recurring_stays_mixed(
+    client, auth_headers, automatic, session, issuer  # noqa: F811
+):
+    nothing = await make_product(client, auth_headers, fiscal_document_type="none")
+    invoice = await charge(client, auth_headers, None, nothing, fiscal_document_type="service")
+    assert (await need(client, auth_headers, invoice))["mixed"] is True
+    response = await client.post(
+        f"/api/invoices/{invoice['id']}/make-recurring",
+        headers=auth_headers,
+        json={"frequency": "monthly", "start_date": invoice["issue_date"]},
+    )
+    assert response.status_code == 201, response.text
+    generated = await client.post(
+        f"/api/invoice-schedules/{response.json()['id']}/generate", headers=auth_headers
+    )
+    [later] = generated.json()
+    found = await need(client, auth_headers, later)
+    assert (found["mixed"], found["document_type"]) == (True, None)
+    await run_job()
+    assert issuer.sent == []
+
+
 async def test_old_invoices_are_left_alone(client, auth_headers, session, business, issuer):  # noqa: F811
     old = await charge(client, auth_headers, None)
     await turn_automatic(client, auth_headers, confirmed=True)

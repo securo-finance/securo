@@ -248,14 +248,6 @@ def _event_time(content: bytes, key: str) -> datetime:
     return _moment(info.findtext(f"{{{NAMESPACE}}}dhProc"))
 
 
-def _declared(info: etree._Element) -> bytes:
-    """What a DPS says and which request it is, apart from when it was written."""
-    alone = etree.fromstring(etree.tostring(info, with_tail=False), parser())
-    for moment in alone.findall(f"{{{NAMESPACE}}}dhEmi"):
-        alone.remove(moment)
-    return etree.tostring(alone, method="c14n")
-
-
 class NfseNacional(FiscalIssuer):
     spec: ClassVar[IssuerSpec] = IssuerSpec(
         key="nfse-nacional",
@@ -338,7 +330,9 @@ class NfseNacional(FiscalIssuer):
                 if _ALREADY_ISSUED not in {each.code for each in refused.refusals}:
                     raise
                 # An attempt that did arrive, or a number someone else used.
-                state = await self._made_from(client, dps[0], account.environment)
+                state = await self._made_from(
+                    client, dps[0], account.environment, request.request_id
+                )
                 if state is None:
                     raise Refused(refused.refusals, number_taken=True) from None
                 return state
@@ -562,13 +556,17 @@ class NfseNacional(FiscalIssuer):
         return None
 
     async def _made_from(
-        self, client: Client, declared: etree._Element, environment: Environment
+        self, client: Client, declared: etree._Element, environment: Environment, request_id: str
     ) -> DocumentState | None:
-        """The note a DPS already made. None if that one says something else."""
+        """The note already made with a DPS's number. None if another request made it.
+
+        This request's own note counts even if it reads differently: its text may
+        have been corrected since, and one invoice never gets two notes.
+        """
         reference = DocumentReference("", "", 0, locator=declared.get("Id"))
         try:
             note = await self._read(client, await self._key(client, reference))
-            if note.dps is None or _declared(note.dps) != _declared(declared):
+            if not note.is_from(request_id):
                 return None
             return await self._standing(client, note, environment)
         except (NotFound, Unavailable, InvalidCredential, Refused) as error:
