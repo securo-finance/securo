@@ -72,6 +72,7 @@ describe("The broker's value behind an info icon on the row", () => {
     const { user } = renderWithProviders(<AssetsPage />)
 
     await user.click(await screen.findByRole('button', { name: TITLE }))
+    expect(screen.queryByTestId('asset-detail-panel')).not.toBeInTheDocument()
     await user.click(await screen.findByText(BODY))
     expect(screen.queryByTestId('asset-detail-panel')).not.toBeInTheDocument()
 
