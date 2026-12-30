@@ -20,6 +20,7 @@ Volume 0 alone doesn't mean the quote is wrong: some listed funds never report v
 - The linked ticker doesn't change. The stalled quote, its last day and the broker value in use live in `external_metadata` under a key Securo owns: stripped from provider payloads, carried across syncs, cleared by unlinking or by linking another ticker.
 - The volumes come from the requests already made. The batch download asks for a year of daily rows instead of five days, in the same request per ticker, because five days hold only four complete sessions while today's is open, and because the day the quote stopped is then the same as the one read from the rows behind a single quote. The result is cached with the quote.
 - A holding on its broker's value takes no split suggestion (ADR 0103): going to or from that value is not a price jump.
+- The holding's row shows an info icon that explains the source on hover, focus or tap, not a warning: nothing is wrong, and there is nothing for the person to do.
 - Points already stored are not rewritten. The chart shows the change on the day the price source changes.
 
 ## Consequences
@@ -31,4 +32,4 @@ Volume 0 alone doesn't mean the quote is wrong: some listed funds never report v
 
 ## Enforced by
 
-`backend/tests/test_stalled_quote.py` and `frontend/src/components/asset-stalled-quote-notice.test.tsx`.
+`backend/tests/test_stalled_quote.py` and `frontend/src/components/asset-stalled-quote-hint.test.tsx`.

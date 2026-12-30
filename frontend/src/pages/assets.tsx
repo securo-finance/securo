@@ -129,7 +129,7 @@ import { formatTransactionTotal, getTransactionTotalCurrency } from '@/lib/asset
 import { canRecordSplit, formatSplitRatio, parseSplitUnits } from '@/lib/asset-split'
 import { SplitFields } from '@/components/split-fields'
 import { SplitSuggestionNotice } from '@/components/asset-split-suggestion'
-import { StalledQuoteNotice } from '@/components/asset-stalled-quote-notice'
+import { StalledQuoteHint } from '@/components/asset-stalled-quote-hint'
 import { useSplitSuggestions } from '@/hooks/use-split-suggestions'
 import {
   compactTickStep,
@@ -1805,7 +1805,12 @@ export default function AssetsPage() {
                   <Badge variant="outline" className="text-[9px] px-1 py-0 text-rose-600 border-rose-200">{t('assets.sold')}</Badge>
                 )}
                 {isProviderOwned && (
-                  <Badge variant="outline" className="text-[9px] px-1 py-0 text-sky-600 border-sky-200">{t('assets.synced')}</Badge>
+                  <span className="inline-flex shrink-0 items-center gap-1">
+                    <Badge variant="outline" className="text-[9px] px-1 py-0 text-sky-600 border-sky-200">{t('assets.synced')}</Badge>
+                    {isMarketPriced && !asset.is_sold && (
+                      <StalledQuoteHint asset={asset} locale={locale} dateLocale={dateLocale} mask={mask} />
+                    )}
+                  </span>
                 )}
               </div>
               <span className="text-[11px] text-muted-foreground truncate block">{label.secondary ?? t(`assets.type${asset.type.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase()).replace(/^./, c => c.toUpperCase())}`)}</span>
@@ -1971,9 +1976,6 @@ export default function AssetsPage() {
               locale={locale}
               mask={mask}
             />
-          )}
-          {isMarketPriced && (
-            <StalledQuoteNotice asset={asset} locale={locale} dateLocale={dateLocale} mask={mask} />
           )}
           {isMarketPriced && (
             <SplitSuggestionNotice
