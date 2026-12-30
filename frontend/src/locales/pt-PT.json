@@ -6361,6 +6361,7 @@
     },
     "client": {
       "title": "Dados para documentos fiscais",
+      "loadFailed": "Não foi possível carregar os dados guardados deste cliente.",
       "incomplete": "Faltam dados para o documento",
       "complete": "Completar a ficha do cliente"
     }

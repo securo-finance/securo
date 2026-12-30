@@ -194,6 +194,17 @@ async def test_off_still_finds_out_about_one_on_its_way(
     assert fresh.json()["status"] == "issued"
 
 
+async def test_a_default_leaves_the_switch_as_it_is(client, auth_headers, shop):
+    """Changed on a page opened before somebody turned it all off, or on."""
+    for enabled in (False, True):
+        await client.put(f"{URL}/settings", headers=auth_headers, json={"enabled": enabled})
+        saved = await client.put(
+            f"{URL}/settings", headers=auth_headers, json={"service_document": "none"}
+        )
+        assert saved.status_code == 200, saved.text
+        assert (saved.json()["enabled"], saved.json()["service_document"]) == (enabled, "none")
+
+
 async def test_a_country_with_no_issuer_cannot_turn_it_on(
     client, auth_headers, session, test_workspace
 ):

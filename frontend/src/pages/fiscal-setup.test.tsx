@@ -648,6 +648,34 @@ describe('fiscal document setup', () => {
       await waitFor(() => expect(server.environment).toBe('test'))
     })
 
+    // Each save writes the environment too: the later of two would undo the other.
+    it('saves one thing at a time', async () => {
+      server.environment = 'production'
+      const { user } = show()
+      const toTest = () => screen.findByRole('button', { name: t('fiscalDocuments.environment.backToTest') })
+      const saved: (() => void)[] = []
+      const hold = async (_issuer: string, payload: object) => {
+        await new Promise<void>((resolve) => saved.push(resolve))
+        server = { ...server, ...payload, is_active: true }
+        return server
+      }
+      api.fiscalDocuments.saveSetup.mockImplementation(hold)
+
+      await user.click(await stepButton('taxes'))
+      await user.click(saveNext())
+      await waitFor(async () => expect(await toTest()).toBeDisabled())
+      saved.pop()!()
+      await waitFor(async () => expect(await toTest()).toBeEnabled())
+
+      await user.click(await stepButton('taxes'))
+      await user.click(await toTest())
+      await waitFor(() => expect(saveNext()).toBeDisabled())
+      saved.pop()!()
+      await waitFor(() => expect(saveNext()).toBeEnabled())
+      expect(server.environment).toBe('test')
+      expect(api.fiscalDocuments.saveSetup).toHaveBeenCalledTimes(2)
+    })
+
     it('stays in test mode when the check finds a problem, and leads to it', async () => {
       api.fiscalDocuments.check.mockResolvedValue({
         environment: 'production',
@@ -756,7 +784,6 @@ describe('fiscal document setup', () => {
       )
       await waitFor(() =>
         expect(api.fiscalDocuments.saveChoices.mock.calls[0][0]).toEqual({
-          enabled: true,
           service_document: 'none',
         }),
       )
@@ -773,7 +800,6 @@ describe('fiscal document setup', () => {
       await user.click(await screen.findByRole('option', { name: 'Goods note' }))
       await waitFor(() =>
         expect(api.fiscalDocuments.saveChoices.mock.calls[0][0]).toEqual({
-          enabled: true,
           product_document: 'goods',
         }),
       )

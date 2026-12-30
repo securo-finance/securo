@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Navigate, useLocation, useNavigate } from 'react-router-dom'
-import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useIsMutating, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, Check, ChevronDown, TriangleAlert } from 'lucide-react'
 import { toast } from 'sonner'
 
@@ -38,6 +38,7 @@ import {
   outdatedBy,
   percentageText,
   percentageValue,
+  savingSetup,
   settledConfig,
   usualAnswer,
   type FiscalStep,
@@ -280,6 +281,7 @@ function Steps({
   }
 
   const saveStep = useMutation({
+    mutationKey: savingSetup(issuer.key),
     mutationFn: async ({ step, values }: { step: FiscalStep; values: FiscalConfig }) => {
       let ids = taxIds
       const changed = step.taxIds.filter((kind) => taxDraft[kind] !== undefined)
@@ -349,6 +351,7 @@ function Steps({
 
   /** Issue through this one from now on, set up as it already is. */
   const putInUse = useMutation({
+    mutationKey: savingSetup(issuer.key),
     mutationFn: () =>
       fiscalDocuments.saveSetup(issuer.key, {
         environment: setup.environment,
@@ -363,6 +366,7 @@ function Steps({
   })
 
   const saveSealed = useMutation({
+    mutationKey: savingSetup(issuer.key),
     mutationFn: () => fiscalDocuments.saveSealed(issuer.key, sealedDraft),
     onSuccess: (saved) => {
       keep(saved)
@@ -387,6 +391,7 @@ function Steps({
     saveSealed.mutate()
   }
   const removeSealed = useMutation({
+    mutationKey: savingSetup(issuer.key),
     mutationFn: () => fiscalDocuments.removeSealed(issuer.key),
     onSuccess: () => {
       keep({ ...setup, credentials: [] })
@@ -493,6 +498,7 @@ function Steps({
   }
 
   const saving = saveStep.isPending || saveSealed.isPending
+  const busy = useIsMutating({ mutationKey: savingSetup(issuer.key) }) > 0
   return (
     <>
       <p className="text-sm text-muted-foreground">
@@ -584,7 +590,7 @@ function Steps({
                       className="space-y-4 px-4 pb-5 pt-1 sm:ps-15 sm:pe-5"
                       onSubmit={(event) => {
                         event.preventDefault()
-                        if (saving) return
+                        if (busy) return
                         if (step.id === 'certificate') submitSealed()
                         else submitStep(step)
                       }}
@@ -631,7 +637,7 @@ function Steps({
                         ))}
                       {canWrite && !showsCard && (
                         <div className="flex flex-wrap gap-2 pt-1">
-                          <Button type="submit" className="max-sm:h-11" disabled={saving}>
+                          <Button type="submit" className="max-sm:h-11" disabled={busy}>
                             {t(saving ? 'common.saving' : 'fiscalDocuments.setup.saveNext')}
                           </Button>
                           {step.optional && !done && (
@@ -639,7 +645,7 @@ function Steps({
                               type="button"
                               variant="ghost"
                               className="max-sm:h-11"
-                              disabled={saving}
+                              disabled={busy}
                               onClick={() => advance(step.id, setup, taxIds)}
                             >
                               {t('fiscalDocuments.setup.skip')}
@@ -650,7 +656,7 @@ function Steps({
                               type="button"
                               variant="ghost"
                               className="max-sm:h-11"
-                              disabled={saving}
+                              disabled={busy}
                               onClick={() => {
                                 setReplacing(false)
                                 setSealedDraft({})
@@ -693,7 +699,7 @@ function Steps({
                 type="button"
                 size="sm"
                 className="max-sm:h-11"
-                disabled={putInUse.isPending}
+                disabled={busy}
                 onClick={() => putInUse.mutate()}
               >
                 {t('fiscalDocuments.setup.use')}
@@ -730,7 +736,7 @@ function Steps({
         title={t(`fiscalDocuments.certificate.${signs ? 'removeTitle' : 'removeAccessTitle'}`)}
         description={t(`fiscalDocuments.certificate.${signs ? 'removeText' : 'removeAccessText'}`)}
         confirmLabel={t('common.remove')}
-        isPending={removeSealed.isPending}
+        isPending={busy}
         onClose={() => setRemoving(false)}
         onConfirm={() => removeSealed.mutate()}
       />

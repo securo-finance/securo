@@ -6362,6 +6362,7 @@
     },
     "client": {
       "title": "Dados para nota fiscal",
+      "loadFailed": "Não foi possível carregar os dados salvos deste cliente.",
       "incomplete": "Faltam dados para a nota",
       "complete": "Completar cadastro do cliente"
     }

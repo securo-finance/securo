@@ -63,6 +63,20 @@ export function useFiscalInvoice(invoiceId: string) {
     seen.current = files
   }, [files, loaded, invoiceId, queryClient])
 
+  // Issued or cancelled, it may change what is left to receive, and how the lists
+  // show the invoice: what the client withholds is taken off with it.
+  const standing = documents.map((each) => `${each.id}:${each.status}`).sort().join()
+  const stood = useRef<string | null>(null)
+  useEffect(() => {
+    if (!loaded) return
+    if (stood.current !== null && stood.current !== standing) {
+      for (const key of [['invoice', invoiceId], ['invoices'], ['invoice-summary'], ['invoice-facets']]) {
+        void queryClient.invalidateQueries({ queryKey: key })
+      }
+    }
+    stood.current = standing
+  }, [standing, loaded, invoiceId, queryClient])
+
   // Of those that issue what this invoice generates, the one in use.
   const fits = issuers.flatMap((each, index) =>
     !need?.document_type || each.document_type === need.document_type ? [index] : [],

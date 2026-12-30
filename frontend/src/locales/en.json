@@ -6331,6 +6331,7 @@
     },
     "client": {
       "title": "Details for fiscal documents",
+      "loadFailed": "This client's saved details couldn't be loaded.",
       "incomplete": "Missing details for the document",
       "complete": "Complete the client's record"
     }

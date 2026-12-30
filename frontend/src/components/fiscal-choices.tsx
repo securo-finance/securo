@@ -197,7 +197,6 @@ export function FiscalDefaultsCard({
   const save = useMutation({
     mutationFn: ({ kind, type }: { kind: ProductKind; type: string }) =>
       fiscalDocuments.saveChoices({
-        enabled: choices.enabled,
         [kind === 'product' ? 'product_document' : 'service_document']: type,
       }),
     onSuccess: onSaved,

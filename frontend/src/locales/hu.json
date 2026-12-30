@@ -6331,6 +6331,7 @@
     },
     "client": {
       "title": "Adatok az adóügyi bizonylatokhoz",
+      "loadFailed": "Az ügyfél mentett adatait nem sikerült betölteni.",
       "incomplete": "Hiányoznak adatok a bizonylathoz",
       "complete": "Ügyfél adatainak kiegészítése"
     }

@@ -121,6 +121,24 @@ describe('fiscal data on the client record', () => {
     expect(api.payees.update.mock.calls[0][1].fiscal_details).toEqual({ ...HERE, number: '20' })
   })
 
+  it('is not saved over what could not be loaded, until it is', async () => {
+    check = { missing: [], details: HERE }
+    api.fiscalDocuments.client.mockRejectedValueOnce(new Error('down'))
+    const { user } = show()
+    await user.click(await screen.findByRole('button', { name: heading() }))
+    expect(await screen.findByText(t('fiscalDocuments.client.loadFailed'))).toBeVisible()
+    // The rest of the record has nothing to do with it.
+    expect(save()).toBeEnabled()
+    await user.type(screen.getByLabelText(nfse('customer.number')), '20')
+    expect(save()).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: t('common.retry') }))
+    await waitFor(() => expect(save()).toBeEnabled())
+    expect(screen.queryByText(t('fiscalDocuments.client.loadFailed'))).not.toBeInTheDocument()
+    await user.click(save())
+    await waitFor(() => expect(api.payees.update).toHaveBeenCalled())
+    expect(api.payees.update.mock.calls[0][1].fiscal_details).toEqual({ ...HERE, number: '20' })
+  })
+
   it('points at what a document needs until it is filled in', async () => {
     check = {
       missing: [{ field: 'counterparty.details.postal_code', message: 'fiscalDocuments.nfse.missing.postalCode' }],

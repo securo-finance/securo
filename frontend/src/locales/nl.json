@@ -6333,6 +6333,7 @@
     },
     "client": {
       "title": "Gegevens voor fiscale documenten",
+      "loadFailed": "De opgeslagen gegevens van deze klant konden niet worden geladen.",
       "incomplete": "Er ontbreken gegevens voor het document",
       "complete": "Klantgegevens aanvullen"
     }

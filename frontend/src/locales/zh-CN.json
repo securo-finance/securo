@@ -6331,6 +6331,7 @@
     },
     "client": {
       "title": "税务单据所需信息",
+      "loadFailed": "无法加载此客户已保存的信息。",
       "incomplete": "缺少开具单据所需的信息",
       "complete": "完善客户资料"
     }

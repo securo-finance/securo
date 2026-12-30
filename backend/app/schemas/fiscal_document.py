@@ -96,8 +96,8 @@ class FiscalSettingsRead(BaseModel):
 
 
 class FiscalSettingsWrite(BaseModel):
-    enabled: bool
-    #: Left out, as it is.
+    #: What is left out stays as it is.
+    enabled: bool | None = None
     service_document: FiscalDocumentType | None = None
     product_document: FiscalDocumentType | None = None
 

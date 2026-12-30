@@ -507,6 +507,51 @@ describe('issuing from an invoice', () => {
     expect(await screen.findByText(t('fiscalDocuments.nfse.missing.city'))).toBeInTheDocument()
   })
 
+  it('takes back the tax number of a client abroad', async () => {
+    preview = (payload) => ({
+      ...PREVIEW,
+      customer_tax_ids: [{ kind: 'eu_vat', value: 'PT123456789' }],
+      customer: { country: 'PT', city: 'Porto', ...payload.customer },
+    })
+    const { user } = show()
+    await user.click(await action())
+    await user.click(await screen.findByTestId('fiscal-customer-edit'))
+    const number = screen.getByLabelText(t('fiscalDocuments.nfse.customer.foreign_tax_id'))
+    expect(number).toHaveValue('PT123456789')
+    await user.clear(number)
+    expect(number).toHaveValue('')
+    await user.click(
+      screen.getByRole('combobox', { name: t('fiscalDocuments.nfse.customer.no_tax_id_reason') }),
+    )
+    await user.click((await screen.findAllByRole('option'))[1])
+    await user.click(await submit())
+    await waitFor(() => expect(api.fiscalDocuments.issue).toHaveBeenCalledOnce())
+    expect(api.fiscalDocuments.issue.mock.calls[0][0]).toMatchObject({
+      customer: { country: 'PT', foreign_tax_id: '' },
+      customer_tax_ids: [{ kind: 'eu_vat', value: '' }],
+    })
+  })
+
+  it('looks at the invoice again when its document changes on the server', async () => {
+    documents = [made({ status: 'pending', files: [] })]
+    const { queryClient } = show()
+    await waitFor(() => expect(api.fiscalDocuments.ofInvoice).toHaveBeenCalled())
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0))
+    const elsewhere = [['invoices', 'all'], ['invoice-summary', 'receivable'], ['invoice-facets', 2026]]
+    for (const key of elsewhere) {
+      queryClient.setQueryDefaults(key, { gcTime: Infinity })
+      queryClient.setQueryData(key, [])
+    }
+    api.invoices.get.mockClear()
+    // What the client withheld is off the balance now.
+    api.invoices.get.mockResolvedValue({ ...INVOICE, amount_deducted: '92.25', balance: '1407.75' })
+    documents = [made({ files: [] })]
+    await act(() => queryClient.invalidateQueries({ queryKey: ['fiscal-documents'] }))
+    await waitFor(() => expect(api.invoices.get).toHaveBeenCalledOnce())
+    for (const key of elsewhere) expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true)
+    expect((await screen.findAllByText(/1,407\.75/)).length).toBeGreaterThan(0)
+  })
+
   it('asks for the tax class again when the client turns out to be abroad', async () => {
     preview = (payload) => ({
       ...PREVIEW,

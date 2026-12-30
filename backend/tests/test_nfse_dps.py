@@ -269,6 +269,15 @@ def test_names_keep_their_accents_and_lose_what_the_layout_refuses():
     assert text(dps, "toma/xNome") == 'Café "Açaí" - Lódz'
 
 
+@pytest.mark.parametrize(
+    ("written", "sent"),
+    [("1⅓ hour", "1 1/3 hour"), ("⅔ of it", "2/3 of it"), ("1 2⁄3 m²", "1 2/3 m²"), ("1½", "1½")],
+)
+def test_a_fraction_is_still_the_same_number(written, sent):
+    party = replace(COMPANY, name=written)
+    assert text(build(make_account(), make_request(party)), "toma/xNome") == sent
+
+
 def test_characters_xml_cannot_carry_are_dropped():
     party = replace(COMPANY, name="Ana\x01\ud800 & <Filhos>\ufffe")
     assert text(build(make_account(), make_request(party)), "toma/xNome") == "Ana & <Filhos>"

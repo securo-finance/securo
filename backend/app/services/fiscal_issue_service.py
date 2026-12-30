@@ -784,6 +784,13 @@ def _next_check(document: FiscalDocument) -> datetime:
     return _now() + min(max(waited / 4, timedelta(minutes=1)), timedelta(hours=1))
 
 
+_NEVER_SENT = [{"code": Unavailable.code, "message": "It couldn't be sent. Nothing was issued."}]
+
+
+def _waited_too_long(document: FiscalDocument) -> bool:
+    return _now() - _utc(document.requested_at) > GIVE_UP
+
+
 def _refuse(document: FiscalDocument, refusals: list[dict[str, str]]) -> None:
     document.status = "refused"
     document.refusals = refusals
@@ -1160,7 +1167,11 @@ async def resolve(
             logger.exception("Asking about %s failed", document_id)
         document = await _locked(session, document_id)
         if document is not None and was_due is not None and document.sent_at == seen:
-            document.next_check_at = _next_check(document)
+            never_sent = document.status == "pending" and document.sent_at is None
+            if never_sent and _waited_too_long(document):
+                _refuse(document, _NEVER_SENT)
+            else:
+                document.next_check_at = _next_check(document)
         await session.commit()
         return document
 
@@ -1180,11 +1191,8 @@ async def resolve(
     if document.status not in UNSETTLED or document.sent_at != seen:
         await session.commit()
         return document
-    if _now() - _utc(document.requested_at) > GIVE_UP:
-        _refuse(
-            document,
-            [{"code": Unavailable.code, "message": "It couldn't be sent. Nothing was issued."}],
-        )
+    if _waited_too_long(document):
+        _refuse(document, _NEVER_SENT)
         await session.commit()
         return document
     _start(document)

@@ -3797,7 +3797,7 @@ export const fiscalDocuments = {
   },
   /** What is left out stays as it is. */
   saveChoices: async (
-    payload: Pick<FiscalChoices, 'enabled'> & Partial<FiscalChoices>,
+    payload: Partial<FiscalChoices>,
   ): Promise<FiscalChoices> => {
     const { data } = await api.put('/fiscal-documents/settings', payload)
     return data

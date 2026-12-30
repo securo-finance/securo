@@ -221,14 +221,14 @@ async def save_choices(
     session: AsyncSession,
     workspace: Workspace,
     *,
-    enabled: bool,
+    enabled: bool | None = None,
     service_document: str | None = None,
     product_document: str | None = None,
 ) -> Choices:
     """Turn fiscal documents on or off, and say what services and products generate.
 
     Off stops new ones. Those issued stay with their invoices, and those on
-    their way are still followed. `None` leaves a default as it is.
+    their way are still followed. `None` leaves each as it is.
     """
     if enabled and not document_types(workspace):
         raise InvalidConfig("enabled", "Nobody issues fiscal documents for this country yet")
@@ -241,10 +241,11 @@ async def save_choices(
     await _one_at_a_time(session, workspace.id)
     row = await invoice_service.get_settings(session, workspace.id)
     now = _choices(workspace, row)
-    row.fiscal_documents_enabled = enabled
+    if enabled is not None:
+        row.fiscal_documents_enabled = enabled
     row.fiscal_service_document = service_document or now.service_document
     row.fiscal_product_document = product_document or now.product_document
-    if not enabled:
+    if enabled is False:
         # Turning them on again must not issue anything with nobody looking.
         await session.execute(
             update(FiscalIssuerSettings)

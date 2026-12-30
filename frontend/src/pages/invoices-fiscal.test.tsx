@@ -115,7 +115,7 @@ describe('fiscal documents in the invoice list', () => {
     await user.click(await screen.findByRole('button', { name: new RegExp(t('fiscalDocuments.list.withoutOne')) }))
     await waitFor(() =>
       expect(api.invoices.list).toHaveBeenLastCalledWith({
-        direction: 'receivable', year: 2026, fiscal: 'missing', limit: 100, offset: 0,
+        direction: 'receivable', year: new Date().getFullYear(), fiscal: 'missing', limit: 100, offset: 0,
       }),
     )
     expect(screen.queryByText('Client n100')).not.toBeInTheDocument()

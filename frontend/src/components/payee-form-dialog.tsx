@@ -105,6 +105,8 @@ export function PayeeFormDialog({
   const country = fiscalDetails.country
   const isAbroad = abroadChoice ?? (!!country && country !== 'BR')
   const fiscalChanged = Object.keys(fiscalChanges).length > 0
+  // Saved before it is known, a change would take away what the record had.
+  const lacksSaved = !!payee && !payee.fiscal_details && !check.data
   const forDocument = !!issuer && documentType !== undefined
 
   // Labels, masks and ordering come from the server: the jurisdiction that
@@ -435,6 +437,21 @@ export function PayeeFormDialog({
           forced={forDocument || Object.values(savedFiscal).some(Boolean)}
           label={t('fiscalDocuments.client.title')}
         >
+          {check.isError && lacksSaved && (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <FieldError>{t('fiscalDocuments.client.loadFailed')}</FieldError>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="max-sm:h-11"
+                disabled={check.isFetching}
+                onClick={() => void check.refetch()}
+              >
+                {t('common.retry')}
+              </Button>
+            </div>
+          )}
           <FiscalClientFields
             issuer={issuer}
             details={fiscalDetails}
@@ -500,8 +517,7 @@ export function PayeeFormDialog({
                 !formName.trim() ||
                 createMutation.isPending ||
                 updateMutation.isPending ||
-                // Saved now, it would take away what the record had.
-                (fiscalChanged && !!payee && !payee.fiscal_details && check.isPending)
+                (fiscalChanged && lacksSaved)
               }
             >
               {t('common.save')}

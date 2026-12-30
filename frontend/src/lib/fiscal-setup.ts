@@ -11,6 +11,12 @@ import type {
 } from '@/types'
 
 /**
+ * Every save of an issuer's setup, wherever on the page. Each one writes the
+ * whole of it, environment included, so they go one at a time.
+ */
+export const savingSetup = (issuer: string) => ['saving-fiscal-setup', issuer]
+
+/**
  * What the setup page asks for, and in which order.
  *
  * An issuer says which settings it takes; a layout here says how to ask a

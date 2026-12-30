@@ -51,6 +51,8 @@ const OTHER_SIDE: FiscalConfig = { tax_class: '' }
 /** What says the service by code, after the service itself. */
 const CODES_OF_THE_SERVICE = ['nbs', 'tax_class', 'operation_code']
 const NUMBERS = ['iss_rate', 'exchange_rate']
+/** Any other kind is of a client abroad. */
+const BRAZILIAN_IDS = ['cpf', 'cnpj', 'im', 'ie']
 
 const PAUSE = 400
 
@@ -161,8 +163,14 @@ export function FiscalIssueForm({
   }
   if (Object.keys(changes.customer).length > 0) payload.customer = customer
   if (changes.name !== undefined) payload.customer_name = changes.name
-  if (changes.taxId !== undefined) {
-    payload.customer_tax_ids = splitTaxId(changes.taxId, Object.keys(saved))
+  // The number of a client abroad may be on their record: erased here, it goes from there.
+  const recorded = start.customer_tax_ids.filter((each) => !BRAZILIAN_IDS.includes(each.kind))
+  const erased = abroad && changes.customer.foreign_tax_id === '' ? recorded : []
+  if (changes.taxId !== undefined || erased.length > 0) {
+    payload.customer_tax_ids = [
+      ...(changes.taxId !== undefined ? splitTaxId(changes.taxId, Object.keys(saved)) : []),
+      ...erased.map(({ kind }) => ({ kind, value: '' })),
+    ]
   }
   const written = JSON.stringify(payload)
   const changed = Object.keys(payload).length > 1
@@ -324,8 +332,9 @@ export function FiscalIssueForm({
     abroad || isCompany || hasAddress || withAddress || customerKeys.some((key) => key.startsWith(ADDRESS))
   const city = useFiscalOptionLabel(issuer.key, 'municipality', text(customer.municipality), {})
   const foreignId =
-    text(customer.foreign_tax_id) ||
-    (start.customer_tax_ids.find((each) => !['cpf', 'cnpj', 'im', 'ie'].includes(each.kind))?.value ?? '')
+    changes.customer.foreign_tax_id === ''
+      ? ''
+      : text(customer.foreign_tax_id) || (recorded[0]?.value ?? '')
   const inShort = [
     abroad ? foreignId : typedTaxId && masked(typedTaxId),
     [text(customer.street), text(customer.number)].filter(Boolean).join(', '),

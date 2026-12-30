@@ -6332,6 +6332,7 @@
     },
     "client": {
       "title": "Angaben für Steuerbelege",
+      "loadFailed": "Die gespeicherten Angaben zu diesem Kunden konnten nicht geladen werden.",
       "incomplete": "Angaben für den Beleg fehlen",
       "complete": "Kundendaten vervollständigen"
     }

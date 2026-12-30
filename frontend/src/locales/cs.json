@@ -6567,6 +6567,7 @@
     },
     "client": {
       "title": "Údaje pro daňové doklady",
+      "loadFailed": "Údaje uložené u tohoto klienta se nepodařilo načíst.",
       "incomplete": "Pro doklad chybí údaje",
       "complete": "Doplnit údaje klienta"
     }

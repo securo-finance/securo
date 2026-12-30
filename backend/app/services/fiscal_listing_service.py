@@ -20,6 +20,7 @@ from sqlalchemy import ColumnElement, and_, case, exists, func, not_, or_, selec
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
+from app.fiscal_documents.contract import FileFormat
 from app.models.fiscal_document import FiscalDocument
 from app.models.invoice import Invoice, InvoiceSettings
 from app.models.invoice_attachment import InvoiceAttachment
@@ -281,7 +282,13 @@ async def files_of(
     """The files each document has, by its id."""
     if not documents:
         return {}
-    by_request = {str(document.request_id): document.id for document in documents}
+    # Anyone who writes here can attach a file and call it fiscal: only what the
+    # issuer's own files are called makes it one of the document's.
+    by_name = {
+        (document.issuer, f"{document.request_id}:{each}"): document.id
+        for document in documents
+        for each in FileFormat
+    }
     rows = await session.scalars(
         select(InvoiceAttachment)
         .where(
@@ -293,14 +300,15 @@ async def files_of(
     )
     found: dict[uuid.UUID, list[InvoiceAttachment]] = {}
     for row in rows:
-        document_id = by_request.get((row.external_id or "").partition(":")[0])
+        document_id = by_name.get((row.source or "", row.external_id or ""))
         if document_id is not None:
             found.setdefault(document_id, []).append(row)
     return found
 
 
-def file_format(file: InvoiceAttachment) -> str:
-    return (file.external_id or "").rpartition(":")[2]
+def file_format(file: InvoiceAttachment) -> FileFormat:
+    """Of one that `files_of` found."""
+    return FileFormat((file.external_id or "").rpartition(":")[2])
 
 
 # --- The archive ----------------------------------------------------------------------
@@ -379,8 +387,7 @@ async def archive(session: AsyncSession, workspace: Workspace, filters: Filters)
                         missing += 1
                         continue
                     kind = file_format(file)
-                    extension = file.filename.rpartition(".")[2].lower()
-                    path = f"{kind.upper()}/{names[document.id]}.{extension}"
+                    path = f"{kind.upper()}/{names[document.id]}.{kind.extension}"
                     await asyncio.to_thread(packed.writestr, path, content)
     except BaseException:
         held.close()

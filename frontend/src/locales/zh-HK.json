@@ -6331,6 +6331,7 @@
     },
     "client": {
       "title": "稅務單據所需資料",
+      "loadFailed": "無法載入此客戶已儲存的資料。",
       "incomplete": "缺少開立單據所需的資料",
       "complete": "完善客戶資料"
     }

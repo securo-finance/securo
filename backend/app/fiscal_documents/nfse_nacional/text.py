@@ -11,6 +11,7 @@ _SAME = str.maketrans(
         **dict.fromkeys("“”„‟″", '"'),
         **dict.fromkeys("•‣◦●▪", "-"),
         "…": "...",
+        "\u2044": "/",
         "€": "EUR",
         "™": "(TM)",
         "Ł": "L",
@@ -47,7 +48,11 @@ def to_latin(value: str) -> tuple[str, bool]:
         elif character.isspace():
             kept.append(" ")
         else:
-            plain = [each for each in unicodedata.normalize("NFKD", character) if _printable(each)]
+            same = unicodedata.normalize("NFKD", character).translate(_SAME)
+            plain = [each for each in same if _printable(each)]
+            # "1⅓" is 1 1/3, and not 11/3.
+            if "/" in plain and kept and kept[-1][-1:].isdigit():
+                kept.append(" ")
             kept += plain
             lost = lost or (not plain and character.isalnum())
     lines = (" ".join(line.split()) for line in "".join(kept).split("\n"))

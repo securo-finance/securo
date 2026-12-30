@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useMutation } from '@tanstack/react-query'
+import { useIsMutating, useMutation } from '@tanstack/react-query'
 import { CircleCheck, FlaskConical, Stamp } from 'lucide-react'
 import { toast } from 'sonner'
 
@@ -17,7 +17,14 @@ import {
 } from '@/components/ui/dialog'
 import type { useFiscalCheck } from '@/hooks/use-fiscal-check'
 import { fiscalDocuments } from '@/lib/api'
-import { fiscalError, issuerSays, stepOfProblem, type FiscalStep, type FiscalStepId } from '@/lib/fiscal-setup'
+import {
+  fiscalError,
+  issuerSays,
+  savingSetup,
+  stepOfProblem,
+  type FiscalStep,
+  type FiscalStepId,
+} from '@/lib/fiscal-setup'
 import type { FiscalEnvironment, FiscalIssuer, FiscalIssuerSetup } from '@/types'
 
 type FiscalCheckMutation = ReturnType<typeof useFiscalCheck>
@@ -54,7 +61,9 @@ export function FiscalEnvironmentCard({
   const heading = useRef<HTMLHeadingElement>(null)
   const real = setup.environment === 'production'
 
+  const saving = useIsMutating({ mutationKey: savingSetup(issuer.key) }) > 0
   const save = useMutation({
+    mutationKey: savingSetup(issuer.key),
     mutationFn: (environment: FiscalEnvironment) =>
       fiscalDocuments.saveSetup(issuer.key, { environment, config: setup.config }),
     onSuccess: (saved) => {
@@ -76,7 +85,7 @@ export function FiscalEnvironmentCard({
     })
   }
 
-  const busy = check.isPending || save.isPending
+  const busy = check.isPending || saving
   const Icon = real ? Stamp : FlaskConical
   return (
     <SectionCard>
@@ -181,7 +190,7 @@ export function FiscalEnvironmentCard({
             <Button
               className="max-sm:h-11"
               onClick={() => save.mutate('production')}
-              disabled={save.isPending}
+              disabled={saving}
             >
               {t('fiscalDocuments.environment.confirm')}
             </Button>

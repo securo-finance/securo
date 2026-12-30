@@ -569,6 +569,21 @@ async def test_after_a_day_it_goes_back_to_the_person(session, business, invoice
     assert (await issue(session, business, invoice)).status == "issued"
 
 
+async def test_one_never_sent_goes_back_after_a_day_even_if_nobody_answers(
+    session, business, invoice, issuer
+):
+    issuer.issue_script = [(Unavailable("down"), False)]
+    document = await issue(session, business, invoice)
+    issuer.consult_script = [Unavailable("down"), InvalidCredential("expired")]
+    await make_due(session, document)
+    assert (await resolve(session, document.id)).status == "pending"
+    document.requested_at -= service.GIVE_UP + timedelta(minutes=1)
+    await make_due(session, document)
+    found = await resolve(session, document.id)
+    assert found.status == "refused" and found.refusals[0]["code"] == "unavailable"
+    assert found.next_check_at is None and len(issuer.sent) == 1
+
+
 async def test_an_unknown_document_is_never_given_up_on(session, business, invoice, issuer):
     issuer.issue_script = [(UnknownOutcome("lost"), True)]
     document = await issue(session, business, invoice)

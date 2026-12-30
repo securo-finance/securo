@@ -70,7 +70,9 @@ async def _void(postgres_sessions, workspace_id, invoice_id):
         loaded = await invoice_service.get_invoice(own, invoice_id, workspace_id)
         assert loaded is not None
         try:
-            return (await invoice_service.void_invoice(own, loaded)).status
+            status = (await invoice_service.void_invoice(own, loaded)).status
+            await own.commit()
+            return status
         except InvoiceError as error:
             return error.code
 

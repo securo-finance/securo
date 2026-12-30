@@ -6519,6 +6519,7 @@
     },
     "client": {
       "title": "Dane do dokumentów fiskalnych",
+      "loadFailed": "Nie udało się wczytać zapisanych danych tego klienta.",
       "incomplete": "Brakuje danych do dokumentu",
       "complete": "Uzupełnij dane klienta"
     }

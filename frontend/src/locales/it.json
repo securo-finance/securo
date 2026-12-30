@@ -6362,6 +6362,7 @@
     },
     "client": {
       "title": "Dati per i documenti fiscali",
+      "loadFailed": "Non è stato possibile caricare i dati salvati di questo cliente.",
       "incomplete": "Mancano dati per il documento",
       "complete": "Completa la scheda del cliente"
     }

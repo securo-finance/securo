@@ -354,6 +354,36 @@ async def test_the_archive_says_when_a_file_is_not_there(client, auth_headers, s
     assert len(found.namelist()) == 3
 
 
+@pytest.mark.parametrize(
+    ("source", "form", "filename"),
+    [
+        (None, "/../../evil", "a.xml"),
+        (None, "xml", "a.xml"),
+        ("somebody-else", "xml", "a.xml"),
+        ("own", "/../../evil", "a.xml"),
+        ("own", "zip", "a.xml"),
+    ],
+)
+async def test_an_upload_does_not_pass_for_the_documents_file(
+    client, auth_headers, session, add, source, form, filename
+):
+    made = await add(customer_name="Ana", document_number="5", external_id="k5")
+    await file(session, made, "pdf")
+    sent = await client.post(
+        f"/api/invoices/{made.invoice_id}/attachments",
+        headers=auth_headers,
+        files={"file": (filename, b"<a/>", "application/xml")},
+        data={
+            "kind": "fiscal",
+            "external_id": f"{made.request_id}:{form}",
+            **({"source": made.issuer if source == "own" else source} if source else {}),
+        },
+    )
+    assert sent.status_code == 201, sent.text
+    _, found = await archive(client, auth_headers)
+    assert found.namelist() == ["PDF/2026-12-01 - 5 - Ana.pdf"]
+
+
 async def test_same_name_twice_keeps_both(client, auth_headers, session, add):
     for series in ("1", "2"):
         made = await add(
