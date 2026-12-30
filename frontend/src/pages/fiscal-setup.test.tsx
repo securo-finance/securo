@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 
 import FiscalSetupPage from '@/pages/fiscal-setup'
@@ -808,6 +808,34 @@ describe('fiscal document setup', () => {
           service_document: 'none',
         }),
       )
+    })
+
+    it('stays off when an earlier change is slow to answer', async () => {
+      const answers: (() => void)[] = []
+      const { user } = show()
+      const service = await pick('service')
+      api.fiscalDocuments.saveChoices.mockImplementation((payload) => {
+        choices = { ...choices, ...payload }
+        const saved = choices
+        return new Promise((resolve) => answers.push(() => resolve(saved)))
+      })
+      await user.click(service)
+      await user.click(
+        await screen.findByRole('option', { name: t('fiscalDocuments.choices.defaults.none') }),
+      )
+      await user.click(await turn())
+      expect(await turn()).not.toBeChecked()
+
+      // The last one asked answers first whenever both are out.
+      while (answers.length > 0) {
+        const last = answers.pop()
+        await act(async () => last?.())
+        expect(await turn()).not.toBeChecked()
+      }
+      expect(api.fiscalDocuments.saveChoices).toHaveBeenCalledTimes(2)
+      expect(choices).toMatchObject({ enabled: false, service_document: 'none' })
+      await waitFor(async () => expect(await turn()).toBeEnabled())
+      expect(await turn()).not.toBeChecked()
     })
 
     it('offers another kind of document as soon as someone issues it', async () => {

@@ -21,6 +21,8 @@ import { defaultDocument, documentTypes, NO_DOCUMENT } from '@/lib/fiscal-choice
 import type { FiscalChoices, FiscalIssuer, FiscalIssuerSetup, ProductKind } from '@/types'
 
 const AT = 'fiscalDocuments.choices.'
+/** One save at a time: an answer that came late would bring back what was changed since. */
+const SAVING = { id: 'fiscal-choices' }
 
 /** Whether this workspace issues fiscal documents at all. */
 export function FiscalSwitchCard({
@@ -34,6 +36,7 @@ export function FiscalSwitchCard({
 }) {
   const { t } = useTranslation()
   const save = useMutation({
+    scope: SAVING,
     mutationFn: (enabled: boolean) => fiscalDocuments.saveChoices({ enabled }),
     onSuccess: onSaved,
     onError: () => toast.error(t('fiscalDocuments.setup.saveFailed')),
@@ -195,6 +198,7 @@ export function FiscalDefaultsCard({
 }) {
   const { t } = useTranslation()
   const save = useMutation({
+    scope: SAVING,
     mutationFn: ({ kind, type }: { kind: ProductKind; type: string }) =>
       fiscalDocuments.saveChoices({
         [kind === 'product' ? 'product_document' : 'service_document']: type,
