@@ -8001,7 +8001,7 @@ async def test_reconnecting_to_an_unproven_withdrawal_counts_its_money_once(
 
     assert await net_worth() == 1000
     assert await delete_connection(session, first.connection_id, test_workspace.id)
-    asset = await session.scalar(query)
+    asset = (await session.scalars(query)).one()
     assert asset.is_archived is True
     asset.connection_id = None  # ON DELETE SET NULL, which SQLite does not apply
     await session.commit()
@@ -8014,8 +8014,9 @@ async def test_reconnecting_to_an_unproven_withdrawal_counts_its_money_once(
         session, test_workspace, test_user, [withdrawn]
     )
     connection = await session.get(BankConnection, account.connection_id)
+    assert connection is not None
     for _ in range(2):
-        asset = await session.scalar(query)
+        asset = (await session.scalars(query)).one()
         assert (asset.is_archived, asset.sell_date) == (False, None)
         assert asset.connection_id == connection.id
         await session.refresh(account)
