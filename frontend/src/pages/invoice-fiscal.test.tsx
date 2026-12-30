@@ -497,6 +497,28 @@ describe('issuing from an invoice', () => {
     )
   })
 
+  it('looks for the usual codes of the service in the regime of the company', async () => {
+    setup = { ...setup, config: { tax_regime: 'simples', simples_regime: '2' } }
+    preview = () => ({
+      ...PREVIEW,
+      applied: { service_code: '010801' },
+      missing: [{ field: 'details.nbs', message: 'fiscalDocuments.nfse.missing.nbs' }],
+    })
+    const { user } = show()
+    await user.click(await action())
+    await submit()
+    await waitFor(() =>
+      expect(api.fiscalDocuments.options).toHaveBeenCalledWith(
+        NFSE.key,
+        expect.objectContaining({
+          field: 'service_code',
+          query: '010801',
+          config: { tax_regime: 'simples', simples_regime: '2', customer_country: '', service_country: '' },
+        }),
+      ),
+    )
+  })
+
   it('asks for the service before the codes that depend on it, and for each once', async () => {
     const codes = ['service_code', 'nbs', 'tax_class']
     preview = (payload) => ({
@@ -585,6 +607,7 @@ describe('issuing from an invoice', () => {
       ['invoice-summary', 'receivable'],
       ['invoice-facets', 2026],
       ['invoice-schedule-invoices', 'schedule-1'],
+      ['invoice-document', INVOICE.id],
     ]
     for (const key of elsewhere) {
       queryClient.setQueryDefaults(key, { gcTime: Infinity })
@@ -1003,6 +1026,28 @@ describe('following the document', () => {
     expect(await action()).toBeInTheDocument()
   })
 
+  it('says a test is one from the moment it is sent', async () => {
+    api.fiscalDocuments.issue.mockReturnValue(new Promise(() => {}))
+    const { user } = show()
+    await user.click(await action())
+    await user.click(await submit())
+    await user.click(screen.getAllByRole('button', { name: t('common.close') })[0])
+    expect(await screen.findByText(t('fiscalDocuments.document.pending'))).toBeInTheDocument()
+    expect(screen.getByTestId('fiscal-document-test')).toBeInTheDocument()
+  })
+
+  it('lets a refused test be sent again beside an older real one', async () => {
+    documents = [
+      made({ id: 'doc-2', status: 'refused', refusals: [{ code: 'E0206', message: 'x' }] }),
+      made({ id: 'doc-3', status: 'refused', refusals: [{ code: 'E0206', message: 'x' }] }),
+      made({ environment: 'production', status: 'cancelled', cancelled_at: '2026-12-20T15:00:00Z' }),
+    ]
+    const { user } = show()
+    await user.click(await screen.findByRole('button', { name: t('fiscalDocuments.document.others') }))
+    await user.click(await screen.findByRole('button', { name: t('fiscalDocuments.document.fixAndIssue') }))
+    expect(await submit()).toBeInTheDocument()
+  })
+
   it('offers another after a cancelled one', async () => {
     documents = [made({ status: 'cancelled', cancelled_at: '2026-12-20T15:00:00Z' })]
     const { user } = show()
@@ -1046,6 +1091,38 @@ describe('what the invoice needs', () => {
     expect(screen.queryByTestId('invoice-fiscal-issue')).not.toBeInTheDocument()
     expect(screen.queryByTestId('fiscal-need')).not.toBeInTheDocument()
     expect(api.fiscalDocuments.need).not.toHaveBeenCalled()
+  })
+
+  it('offers to try again when the settings could not load, and no button that does nothing', async () => {
+    api.fiscalDocuments.setup.mockRejectedValueOnce(new Error('down'))
+    const { user } = show()
+    expect(await screen.findByText(t('fiscalDocuments.setup.loadFailed'))).toBeInTheDocument()
+    expect(screen.queryByTestId('invoice-fiscal-issue')).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: t('common.retry') }))
+    await user.click(await action())
+    expect(await submit()).toBeInTheDocument()
+    expect(screen.queryByText(t('fiscalDocuments.setup.loadFailed'))).not.toBeInTheDocument()
+  })
+
+  it('still issues when only an issuer not in use could not load', async () => {
+    api.fiscalDocuments.issuers.mockResolvedValue([NFSE, { ...NFSE, key: 'other' }])
+    api.fiscalDocuments.setup.mockImplementation(async (key: string) => {
+      if (key === 'other') throw new Error('down')
+      return setup
+    })
+    show()
+    expect(await action()).toBeInTheDocument()
+    expect(screen.queryByText(t('fiscalDocuments.setup.loadFailed'))).not.toBeInTheDocument()
+  })
+
+  it('says nothing about settings that could not load on a draft', async () => {
+    api.invoices.get.mockImplementation(async () => ({ ...INVOICE, status: 'draft', state: 'draft' }))
+    api.fiscalDocuments.setup.mockRejectedValue(new Error('down'))
+    const { queryClient } = show()
+    await waitFor(() => expect(api.fiscalDocuments.setup).toHaveBeenCalled())
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0))
+    expect(screen.queryByText(t('fiscalDocuments.setup.loadFailed'))).not.toBeInTheDocument()
   })
 
   it('keeps what was issued before it was turned off, to download and cancel', async () => {
@@ -1118,6 +1195,22 @@ describe('what the invoice needs', () => {
     expect(api.payees.update.mock.calls[0][1].fiscal_details).toEqual({ street: 'Rua Um' })
   })
 
+  it('says the client could not be read, and reads it again when asked', async () => {
+    const problem = { field: 'counterparty.details.street', message: 'fiscalDocuments.nfse.missing.street' }
+    need.automatic = { status: 'blocked', environment: 'test', code: 'missing_data', missing: [problem] }
+    api.payees.get.mockRejectedValueOnce(new Error('down')).mockResolvedValue({
+      id: 'p-1', name: 'Bistrô Central', type: 'company', address: null, tax_ids: [], fiscal_details: null,
+    })
+    api.fiscalDocuments.client.mockResolvedValue({ missing: [problem], details: {} })
+    const { user } = show()
+    const card = await stands()
+    const complete = () => within(card).getByRole('button', { name: t('fiscalDocuments.client.complete') })
+    await user.click(complete())
+    expect(await within(card).findByRole('alert')).toHaveTextContent(t('fiscalDocuments.client.loadFailed'))
+    await user.click(complete())
+    expect(await screen.findByLabelText(t('fiscalDocuments.nfse.customer.street'))).toBeInTheDocument()
+  })
+
   it('never offers to issue one with different documents in it', async () => {
     need = { ...need, document_type: null, mixed: true }
     api.fiscalDocuments.saveNeed.mockImplementation(async () => {
@@ -1156,5 +1249,23 @@ describe('what the invoice needs', () => {
     need = { ...need, document_type: null, mixed: true }
     show()
     expect(within(await stands()).queryByRole('button')).not.toBeInTheDocument()
+  })
+})
+
+describe('installments of an invoice whose tax is withheld', () => {
+  const row = (id: string, settled: string, withheld: string, state: string) => ({
+    id, position: 0, label: null, due_date: '2026-12-31', amount: '500.00', settled, withheld, state,
+  })
+
+  it('says only what arrived was received', async () => {
+    api.invoices.get.mockResolvedValue({
+      ...INVOICE,
+      installments: [row('i-1', '130.75', '30.75', 'partial'), row('i-2', '30.75', '30.75', 'open')],
+    } as unknown as Invoice)
+    show()
+    const [first, second] = await screen.findAllByTestId('invoice-installment-row')
+    expect(first).toHaveTextContent('100.00')
+    expect(first).not.toHaveTextContent('130.75')
+    expect(second).not.toHaveTextContent('30.75')
   })
 })

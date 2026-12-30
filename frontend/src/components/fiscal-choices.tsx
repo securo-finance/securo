@@ -16,11 +16,14 @@ import {
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
+import { useWorkspace } from '@/contexts/workspace-context'
 import { fiscalDocuments } from '@/lib/api'
 import { defaultDocument, documentTypes, NO_DOCUMENT } from '@/lib/fiscal-choices'
 import type { FiscalChoices, FiscalIssuer, FiscalIssuerSetup, ProductKind } from '@/types'
 
 const AT = 'fiscalDocuments.choices.'
+/** One save at a time: an answer that came late would bring back what was changed since. */
+const SAVING = { id: 'fiscal-choices' }
 
 /** Whether this workspace issues fiscal documents at all. */
 export function FiscalSwitchCard({
@@ -30,12 +33,15 @@ export function FiscalSwitchCard({
 }: {
   choices: FiscalChoices
   canWrite: boolean
-  onSaved: (choices: FiscalChoices) => void
+  onSaved: (choices: FiscalChoices, workspaceId?: string) => void
 }) {
   const { t } = useTranslation()
+  const workspaceId = useWorkspace().current?.id
   const save = useMutation({
-    mutationFn: (enabled: boolean) => fiscalDocuments.saveChoices({ enabled }),
-    onSuccess: onSaved,
+    scope: SAVING,
+    mutationFn: (change: { enabled: boolean; workspaceId?: string }) =>
+      fiscalDocuments.saveChoices({ enabled: change.enabled }, change.workspaceId),
+    onSuccess: (saved, change) => onSaved(saved, change.workspaceId),
     onError: () => toast.error(t('fiscalDocuments.setup.saveFailed')),
   })
   return (
@@ -51,9 +57,9 @@ export function FiscalSwitchCard({
         </div>
         <Switch
           className="mt-0.5"
-          checked={save.isPending ? !!save.variables : choices.enabled}
+          checked={save.isPending ? save.variables.enabled : choices.enabled}
           disabled={!canWrite || save.isPending}
-          onCheckedChange={(enabled) => save.mutate(enabled)}
+          onCheckedChange={(enabled) => save.mutate({ enabled, workspaceId })}
           aria-labelledby="fiscal-switch"
         />
       </div>
@@ -191,15 +197,18 @@ export function FiscalDefaultsCard({
   issuers: FiscalIssuer[]
   choices: FiscalChoices
   canWrite: boolean
-  onSaved: (choices: FiscalChoices) => void
+  onSaved: (choices: FiscalChoices, workspaceId?: string) => void
 }) {
   const { t } = useTranslation()
+  const workspaceId = useWorkspace().current?.id
   const save = useMutation({
-    mutationFn: ({ kind, type }: { kind: ProductKind; type: string }) =>
-      fiscalDocuments.saveChoices({
-        [kind === 'product' ? 'product_document' : 'service_document']: type,
-      }),
-    onSuccess: onSaved,
+    scope: SAVING,
+    mutationFn: (change: { kind: ProductKind; type: string; workspaceId?: string }) =>
+      fiscalDocuments.saveChoices(
+        { [change.kind === 'product' ? 'product_document' : 'service_document']: change.type },
+        change.workspaceId,
+      ),
+    onSuccess: (saved, change) => onSaved(saved, change.workspaceId),
     onError: () => toast.error(t('fiscalDocuments.setup.saveFailed')),
   })
   return (
@@ -232,7 +241,7 @@ export function FiscalDefaultsCard({
                 <Label htmlFor={id}>{t(`${AT}defaults.${kind}`)}</Label>
                 <Select
                   value={value}
-                  onValueChange={(type) => save.mutate({ kind, type })}
+                  onValueChange={(type) => save.mutate({ kind, type, workspaceId })}
                   disabled={!canWrite || save.isPending}
                 >
                   <SelectTrigger id={id} className="w-full max-sm:h-11!">

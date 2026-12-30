@@ -1038,6 +1038,22 @@ async def test_the_preview_says_what_is_missing_and_saves_nothing(
     assert issuer.sent == [] and await rows(session) == []
 
 
+async def test_a_tax_id_longer_than_a_client_can_keep_is_refused(
+    client, auth_headers, invoice, issuer
+):
+    response = await client.post(
+        URL,
+        headers=auth_headers,
+        json={
+            "invoice_id": str(invoice.id),
+            "environment": "test",
+            "customer_tax_ids": [{"kind": "other", "value": "X" * 61}],
+        },
+    )
+    assert response.status_code == 422, response.text
+    assert issuer.sent == []
+
+
 async def test_what_was_filled_in_is_there_next_time(
     session, business, test_user, client_payee, invoice, issuer
 ):

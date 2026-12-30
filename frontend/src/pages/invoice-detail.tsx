@@ -40,7 +40,7 @@ import { FiscalCancelDialog } from '@/components/fiscal-cancel-dialog'
 import { FiscalDocumentCard } from '@/components/fiscal-document-card'
 import { FiscalDocumentSelect } from '@/components/fiscal-document-select'
 import { FiscalIssueDialog } from '@/components/fiscal-issue-dialog'
-import { FiscalNeedCard } from '@/components/fiscal-need-card'
+import { FiscalNeedCard, FiscalSettingsFailedCard } from '@/components/fiscal-need-card'
 import { ClientField } from '@/components/client-field'
 import { InvoiceSuggestions } from '@/components/invoice-suggestions'
 import {
@@ -330,12 +330,12 @@ export default function InvoiceDetailPage() {
     : null
   // The document says what was charged, so only an issued charge of ours has one.
   const need = fiscal.need
-  const mayHaveFiscal =
-    fiscal.ready &&
+  const takesFiscal =
     invoice.direction === 'receivable' &&
     invoice.document_type === 'invoice' &&
     invoice.status !== 'draft' &&
     invoice.status !== 'void'
+  const mayHaveFiscal = fiscal.ready && takesFiscal
   const canIssueFiscal = canWrite && mayHaveFiscal && !!need?.document_type
   const canChangeNeed = canWrite && mayHaveFiscal && !!need?.can_change
   const fiscalTypes = documentTypes(fiscal.issuers)
@@ -658,6 +658,9 @@ export default function InvoiceDetailPage() {
           setTab('document')
         }}
       />
+      {takesFiscal && fiscal.settingsFailed && (
+        <FiscalSettingsFailedCard onRetry={fiscal.retrySettings} />
+      )}
       {showsNeed && need && (
         <FiscalNeedCard
           need={need}
@@ -859,9 +862,9 @@ export default function InvoiceDetailPage() {
                       <td className="py-2.5 text-xs text-muted-foreground tabular-nums">{showDate(row.due_date)}</td>
                       <td className="py-2.5 text-end text-sm tabular-nums">
                         {money(row.amount)}
-                        {Number(row.settled) > 0 && Number(row.settled) < Number(row.amount) && (
+                        {Number(row.settled) > Number(row.withheld) && Number(row.settled) < Number(row.amount) && (
                           <span className="ms-1.5 text-[11px] text-muted-foreground">
-                            {t('invoices.field.paid').toLowerCase()} {money(row.settled)}
+                            {t('invoices.field.paid').toLowerCase()} {money((Number(row.settled) - Number(row.withheld)).toFixed(2))}
                           </span>
                         )}
                       </td>
@@ -973,18 +976,18 @@ export default function InvoiceDetailPage() {
                   {invoice.deductions.map((deduction) => (
                     <tr key={deduction.id} data-testid="invoice-deduction" className="border-b border-border last:border-0 bg-muted/20">
                       <td className="py-3 ps-4 sm:ps-5">
-                        <div className="text-sm font-medium text-foreground truncate">
-                          {t(`invoices.deductions.kind.${deduction.kind}`)}
+                        <div className="text-sm font-medium text-foreground wrap-anywhere">
+                          <span className="me-1.5">{t(`invoices.deductions.kind.${deduction.kind}`)}</span>
                           {deduction.tax_kind && (
-                            <span className="ms-1.5 text-xs uppercase text-muted-foreground">{deduction.tax_kind}</span>
+                            <span className="inline-block text-xs uppercase text-muted-foreground">{deduction.tax_kind}</span>
                           )}
                         </div>
-                        <div className="text-xs text-muted-foreground truncate">
+                        <div className="text-xs text-muted-foreground wrap-anywhere">
                           {t('invoices.deductions.settledWithout')}
                           {deduction.note ? ` · ${deduction.note}` : ''}
                         </div>
                       </td>
-                      <td className="py-3 text-end text-sm font-bold tabular-nums text-muted-foreground">
+                      <td className="py-3 ps-3 text-end text-sm font-bold tabular-nums whitespace-nowrap text-muted-foreground">
                         {money(deduction.amount)}
                       </td>
                       <td className="py-3 pe-4 sm:pe-5 text-end w-16">

@@ -132,9 +132,10 @@ export function FiscalIssueForm({
     service_country: workedAbroad ? text(changes.details.service_country ?? start.details.service_country) || 'ZZ' : '',
   }
   const lacksCodes = CODES_OF_THE_SERVICE.some((key) => asked.includes(DETAILS + key))
+  const usualFor = { ...across, tax_regime: regime, simples_regime: simplesRegime }
   const usual = useQuery({
-    queryKey: ['fiscal-usual-codes', issuer.key, service, abroad || workedAbroad],
-    queryFn: () => fiscalDocuments.options(issuer.key, { field: 'service_code', query: service, config: across }),
+    queryKey: ['fiscal-usual-codes', issuer.key, service, usualFor],
+    queryFn: () => fiscalDocuments.options(issuer.key, { field: 'service_code', query: service, config: usualFor }),
     enabled: nfse && !!service && lacksCodes && changes.details.service_code === undefined,
     staleTime: Infinity,
   })

@@ -1,6 +1,7 @@
 """Text in the characters the layout takes: printable Latin-1 (`TSString`)."""
 from __future__ import annotations
 
+import re
 import unicodedata
 
 #: Written differently in Latin-1, and what an editor or a phone types by itself.
@@ -28,6 +29,20 @@ _SAME = str.maketrans(
     }
 )
 
+#: Raised digits and signs, what they stand on, and the slash of a fraction.
+_RAISED = re.compile(r"((?:(?![¹²³⁰⁴-⁹])[\w)\]])?)([¹²³⁰⁴-⁹⁺⁻]+)(\u2044?)")
+
+
+def _lower(raised: re.Match[str]) -> str:
+    """Raised numbers on the line without joining the one before: "10⁴" is not 104."""
+    base, number, slash = raised.groups()
+    if not slash and all(map(_printable, number)):
+        return raised[0]
+    plain = unicodedata.normalize("NFKD", number).translate(_SAME)
+    if slash:
+        return f"{base}{' ' if base.isdigit() else ''}{plain}{slash}"
+    return f"{base}{'^' if base else ''}{plain}"
+
 
 def _printable(character: str) -> bool:
     return " " <= character <= "~" or "\xa1" <= character <= "ÿ" and character != "\xad"
@@ -41,7 +56,8 @@ def to_latin(value: str) -> tuple[str, bool]:
     """
     kept: list[str] = []
     lost = False
-    value = unicodedata.normalize("NFC", value.replace("\r\n", "\n")).translate(_SAME)
+    value = unicodedata.normalize("NFC", value.replace("\r\n", "\n"))
+    value = _RAISED.sub(_lower, value).translate(_SAME)
     for character in value:
         if _printable(character) or character == "\n":
             kept.append(character)

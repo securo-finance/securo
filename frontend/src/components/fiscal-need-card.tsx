@@ -41,11 +41,16 @@ export function FiscalNeedCard({
 }) {
   const { t } = useTranslation()
   const [clientOpen, setClientOpen] = useState(false)
-  const { data: client } = useQuery({
+  const { data: client, isFetching, isError, refetch } = useQuery({
     queryKey: ['payees', payeeId],
     queryFn: () => payeesApi.get(payeeId ?? ''),
     enabled: clientOpen && !!payeeId,
+    retry: false,
   })
+  const completeClient = () => {
+    setClientOpen(true)
+    if (isError) void refetch()
+  }
 
   if (need.automatic?.status === 'queued') {
     return (
@@ -72,9 +77,20 @@ export function FiscalNeedCard({
           </Problem>
         )}
         {onIssue && (
-          <Button id="fiscal-issue-action" size="sm" className="max-sm:h-11" onClick={isTheClient ? () => setClientOpen(true) : onIssue}>
+          <Button
+            id="fiscal-issue-action"
+            size="sm"
+            className="max-sm:h-11"
+            disabled={isTheClient && clientOpen && isFetching && !client}
+            onClick={isTheClient ? completeClient : onIssue}
+          >
             {t(isTheClient ? 'fiscalDocuments.client.complete' : `${AT}complete`)}
           </Button>
+        )}
+        {isTheClient && isError && !client && !isFetching && (
+          <p role="alert" className="text-sm text-rose-700 dark:text-rose-400">
+            {t('fiscalDocuments.client.loadFailed')}
+          </p>
         )}
         {onIssue && isTheClient && client && (
           <PayeeFormDialog
@@ -124,6 +140,23 @@ export function FiscalNeedCard({
           ))}
         </div>
       )}
+    </Shell>
+  )
+}
+
+/** In the place of what the invoice needs, while who issues can't be told. */
+export function FiscalSettingsFailedCard({ onRetry }: { onRetry: () => void }) {
+  const { t } = useTranslation()
+  return (
+    <Shell
+      Icon={TriangleAlert}
+      tone="text-amber-700 dark:text-amber-400"
+      title={t('fiscalDocuments.setup.title')}
+      text={t('fiscalDocuments.setup.loadFailed')}
+    >
+      <Button size="sm" variant="outline" className="max-sm:h-11" onClick={onRetry}>
+        {t('common.retry')}
+      </Button>
     </Shell>
   )
 }
