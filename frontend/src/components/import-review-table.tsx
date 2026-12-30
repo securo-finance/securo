@@ -62,7 +62,7 @@ function ExpandableDescription({ text }: { text: string }) {
         type="button"
         aria-expanded={expanded}
         onClick={() => setExpanded(!expanded)}
-        className={`block w-full rounded-sm text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${expanded ? 'whitespace-normal break-words' : 'truncate'}`}
+        className={`block w-full rounded-sm text-start max-sm:min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${expanded ? 'whitespace-normal break-words' : 'truncate'}`}
       >
         {text}
       </button>
@@ -263,7 +263,7 @@ export function ImportReviewTable({
                   <TableCell className="py-2.5 text-xs text-muted-foreground whitespace-nowrap">
                     {formatLocalDate(tx.date, dateLocale)}
                   </TableCell>
-                  <TableCell className={`max-w-0 py-2.5 text-sm ${tx.excluded ? 'line-through text-muted-foreground' : 'text-foreground'}`}>
+                  <TableCell className={`max-w-0 py-2.5 max-sm:py-1.5 text-sm ${tx.excluded ? 'line-through text-muted-foreground' : 'text-foreground'}`}>
                     <ExpandableDescription text={tx.description} />
                   </TableCell>
                   <TableCell className={`py-2.5 text-end text-sm font-bold tabular-nums ${tx.type === 'credit' ? 'text-emerald-600' : 'text-rose-500'}`}>

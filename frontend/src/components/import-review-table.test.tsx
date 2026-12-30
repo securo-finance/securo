@@ -58,6 +58,7 @@ describe('ImportReviewTable', () => {
     const { user } = renderTable()
     const description = screen.getByRole('button', { name: longDescription })
     expect(description).toHaveAttribute('aria-expanded', 'false')
+    expect(description).toHaveClass('max-sm:min-h-11')
 
     await user.pointer({ keys: '[TouchA]', target: description })
     expect(description).toHaveAttribute('aria-expanded', 'true')
