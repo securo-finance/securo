@@ -2841,7 +2841,15 @@ def _units_held_on(
         # exact: today's count is, when the point agrees with it.
         units = Decimal(str(asset.units))
         rounding = Decimal(1).scaleb(-ASSET_PRICE_DECIMALS) * (units + 1) / 2
-        if abs(before.amount - before.price * units) <= rounding:
+
+        def held_then(point: AssetValue) -> bool:
+            return point.price is not None and abs(point.amount - point.price * units) <= rounding
+
+        # A day with no point also needs every later one to agree: units that
+        # changed and came back leave it unknown.
+        if held_then(before) and (
+            before.date == day or all(held_then(p) for p in priced if p.date > day)
+        ):
             return units
         if (
             before.date == day

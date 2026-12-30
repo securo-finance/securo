@@ -302,6 +302,23 @@ async def test_without_trades_a_change_of_units_leaves_the_missing_day_out(sessi
     assert await stored(session, holding) == {ago(2): (1000, 100), app_today(): (2200, 110)}
 
 
+@pytest.mark.asyncio
+async def test_without_trades_units_that_changed_and_came_back_leave_the_missing_day_out(session, holding):
+    await without_trades(session, holding)
+    for point in (await session.execute(
+        select(AssetValue).where(AssetValue.asset_id == holding.id)
+    )).scalars():
+        point.date = ago(3)
+    value(session, holding, ago(1), "2000", "100")
+    value(session, holding, app_today(), "1000", "100")
+    await session.commit()
+
+    await sweep(session, close("110", ago(2)))
+
+    # 10, then 20, then 10 again: nothing says which the missing day held.
+    assert ago(2) not in await stored(session, holding)
+
+
 async def _synced(session, asset, user) -> None:
     from app.models.bank_connection import BankConnection
 
