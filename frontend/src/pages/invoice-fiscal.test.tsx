@@ -1206,7 +1206,7 @@ describe('what the invoice needs', () => {
     const card = await stands()
     const complete = () => within(card).getByRole('button', { name: t('fiscalDocuments.client.complete') })
     await user.click(complete())
-    expect(await within(card).findByRole('alert')).toHaveTextContent(t('common.error'))
+    expect(await within(card).findByRole('alert')).toHaveTextContent(t('fiscalDocuments.client.loadFailed'))
     await user.click(complete())
     expect(await screen.findByLabelText(t('fiscalDocuments.nfse.customer.street'))).toBeInTheDocument()
   })
