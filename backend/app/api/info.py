@@ -44,6 +44,8 @@ async def get_app_info():
             # a managed instance, where the operator sets them.
             "category_fallback": category_fallback_available(),
             "category_fallback_settings": category_fallback_configurable(),
+            # Fiscal documents issued from invoices (ADR 0109).
+            "fiscal_documents": settings.fiscal_documents_enabled,
             # A hosted instance (ADR 0045): the shell hides what only a
             # self-hoster acts on, such as update checks and server docs.
             "managed": get_settings().managed_instance,

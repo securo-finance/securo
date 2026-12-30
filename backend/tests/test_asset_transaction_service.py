@@ -115,6 +115,7 @@ def test_closed_position_of_a_single_round_trip():
         _tx("sell", "10", "120", date(2026, 2, 1), fee="3"),
     ])
     assert pos == {
+        "sold_units": Decimal("10"),
         "average_buy_price": Decimal("100.5"),
         "average_sell_price": Decimal("120"),
         "sold_cost": Decimal("1005.00"),

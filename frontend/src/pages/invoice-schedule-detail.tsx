@@ -33,17 +33,19 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { FormDialogBody, FormDialogContent, FormField } from '@/components/form-dialog'
 import { PageHeader } from '@/components/page-header'
 import { IconAction, SectionCard, SectionHeader, StateBadge, TH } from '@/components/invoice-ui'
 import { EndConditionFields, ScheduleBadge } from '@/components/invoice-schedule-ui'
 import { InvoiceLineEditor } from '@/components/invoice-line-editor'
+import { ClientField } from '@/components/client-field'
 import { cn } from '@/lib/utils'
-import { formatCurrency, toCents } from '@/lib/format'
+import { formatAmountInput, formatCurrency, toCents } from '@/lib/format'
 import { useDisplayLocale, useDateLocale } from '@/hooks/use-display-locale'
 import { useAmountNotation } from '@/hooks/use-amount-reader'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { useWorkspace } from '@/contexts/workspace-context'
-import { invoiceSchedules as schedulesApi, invoices as invoicesApi, payees as payeesApi } from '@/lib/api'
+import { invoiceSchedules as schedulesApi, invoices as invoicesApi } from '@/lib/api'
 import { amountText, displayNumber, invoiceErrorKey, lineDraft, linesPayload, linesTotal } from '@/lib/invoice-utils'
 import {
   FREQUENCIES,
@@ -510,11 +512,6 @@ function EditScheduleDialog({
 }) {
   const { t } = useTranslation()
   const onError = useScheduleError()
-  const { data: clients = [] } = useQuery({
-    queryKey: ['payees', 'for-invoice'],
-    queryFn: () => payeesApi.list({}),
-    enabled: open,
-  })
   const [name, setName] = useState(schedule.name)
   const [payeeId, setPayeeId] = useState(schedule.payee_id ?? '')
   const [frequency, setFrequency] = useState<InvoiceScheduleFrequency>(schedule.frequency)
@@ -550,7 +547,7 @@ function EditScheduleDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex flex-col max-h-[calc(100dvh-2rem)] overflow-hidden sm:max-w-lg">
+      <FormDialogContent className="sm:max-w-lg">
         <DialogHeader className="shrink-0">
           <DialogTitle>{t('invoices.schedules.editTitle')}</DialogTitle>
           <DialogDescription>
@@ -559,31 +556,25 @@ function EditScheduleDialog({
               : t('invoices.schedules.editDescription')}
           </DialogDescription>
         </DialogHeader>
-        {/* The body scrolls and the footer stays, so Save is reachable on a short
-            screen; min-w-0 keeps a long client name from widening it. */}
-        <div className="min-h-0 min-w-0 flex-1 overflow-y-auto -mx-1 px-1 space-y-4" data-testid="edit-schedule-body">
+        <FormDialogBody data-testid="edit-schedule-body">
           <div className="space-y-1.5">
             <Label htmlFor="edit-schedule-name">{t('invoices.schedules.field.name')}</Label>
             <Input id="edit-schedule-name" data-testid="edit-schedule-name" value={name} onChange={(e) => setName(e.target.value)} />
           </div>
-          <div className="space-y-1.5">
-            <Label>{t('invoices.field.client')}</Label>
-            <Select value={payeeId} onValueChange={setPayeeId}>
-              <SelectTrigger className="w-full min-w-0" data-testid="edit-schedule-client">
-                <SelectValue placeholder={t('invoices.field.clientPlaceholder')} />
-              </SelectTrigger>
-              <SelectContent>
-                {clients.map((client) => (
-                  <SelectItem key={client.id} value={client.id}>{client.name}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
+          <ClientField
+            id="edit-schedule-client"
+            label={t('invoices.field.client')}
+            testId="edit-schedule-client"
+            value={payeeId}
+            onChange={setPayeeId}
+            documentType={null}
+            placeholder={t('invoices.field.clientPlaceholder')}
+          />
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-            <div className="space-y-1.5">
-              <Label>{t('invoices.schedules.field.frequency')}</Label>
+            <div className="min-w-0 space-y-1.5">
+              <Label htmlFor="edit-schedule-frequency">{t('invoices.schedules.field.frequency')}</Label>
               <Select value={frequency} onValueChange={(v) => setFrequency(v as InvoiceScheduleFrequency)} disabled={calendarLocked}>
-                <SelectTrigger className="w-full" data-testid="edit-schedule-frequency"><SelectValue /></SelectTrigger>
+                <SelectTrigger id="edit-schedule-frequency" className="w-full min-w-0" data-testid="edit-schedule-frequency"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {FREQUENCIES.map((value) => (
                     <SelectItem key={value} value={value}>{t(`invoices.schedules.frequency.${value}`)}</SelectItem>
@@ -591,11 +582,11 @@ function EditScheduleDialog({
                 </SelectContent>
               </Select>
             </div>
-            <div className="space-y-1.5">
+            <div className="min-w-0 space-y-1.5">
               <Label htmlFor="edit-schedule-start">{t('invoices.schedules.field.startDate')}</Label>
               <Input id="edit-schedule-start" type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} disabled={calendarLocked} />
             </div>
-            <div className="space-y-1.5">
+            <div className="min-w-0 space-y-1.5">
               <Label htmlFor="edit-schedule-terms">{t('invoices.schedules.field.paymentTerms')}</Label>
               <Input id="edit-schedule-terms" type="number" min={0} value={paymentTerms} onChange={(e) => setPaymentTerms(e.target.value)} />
             </div>
@@ -611,14 +602,14 @@ function EditScheduleDialog({
             <Label htmlFor="edit-schedule-notes">{t('invoices.field.notes')}</Label>
             <Input id="edit-schedule-notes" value={notes} onChange={(e) => setNotes(e.target.value)} />
           </div>
-        </div>
+        </FormDialogBody>
         <DialogFooter className="shrink-0 gap-2">
           <Button variant="ghost" onClick={() => onOpenChange(false)}>{t('common.cancel')}</Button>
           <Button onClick={() => mutation.mutate()} disabled={!name.trim() || mutation.isPending} data-testid="edit-schedule-save">
             {t('common.save')}
           </Button>
         </DialogFooter>
-      </DialogContent>
+      </FormDialogContent>
     </Dialog>
   )
 }
@@ -659,10 +650,10 @@ function EndScheduleDialog({
           <DialogDescription>{t('invoices.schedules.endDescription')}</DialogDescription>
         </DialogHeader>
         <div className="grid grid-cols-2 gap-3">
-          <div className="space-y-1.5">
-            <Label>{t('invoices.schedules.field.endReason')}</Label>
+          <div className="min-w-0 space-y-1.5">
+            <Label htmlFor="end-schedule-reason">{t('invoices.schedules.field.endReason')}</Label>
             <Select value={reason} onValueChange={(v) => setReason(v as InvoiceScheduleEndReason)}>
-              <SelectTrigger className="w-full" data-testid="end-schedule-reason"><SelectValue /></SelectTrigger>
+              <SelectTrigger id="end-schedule-reason" className="w-full min-w-0" data-testid="end-schedule-reason"><SelectValue /></SelectTrigger>
               <SelectContent>
                 {END_REASONS.map((value) => (
                   <SelectItem key={value} value={value}>{t(`invoices.schedules.endReason.${value}`)}</SelectItem>
@@ -670,7 +661,7 @@ function EndScheduleDialog({
               </SelectContent>
             </Select>
           </div>
-          <div className="space-y-1.5">
+          <div className="min-w-0 space-y-1.5">
             <Label htmlFor="end-schedule-date">{t('invoices.schedules.field.endedAt')}</Label>
             <Input id="end-schedule-date" data-testid="end-schedule-date" type="date" value={endedAt} onChange={(e) => setEndedAt(e.target.value)} />
           </div>
@@ -752,7 +743,7 @@ function TermDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex flex-col max-h-[calc(100dvh-2rem)] overflow-hidden sm:max-w-3xl">
+      <FormDialogContent steady className="sm:max-w-3xl">
         <DialogHeader className="shrink-0">
           <DialogTitle>
             {term ? t('invoices.schedules.terms.editTitle') : t('invoices.schedules.action.changePrice')}
@@ -764,23 +755,49 @@ function TermDialog({
           <DialogDescription>{t('invoices.schedules.terms.changeDescription')}</DialogDescription>
         </DialogHeader>
         {/* Scrolls on a phone so Save stays on screen as lines are added. */}
-        <div className="min-h-0 flex-1 overflow-y-auto -mx-1 px-1 space-y-4" data-testid="term-dialog-body">
+        <FormDialogBody data-testid="term-dialog-body">
           <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <Label htmlFor="term-from">{t('invoices.schedules.terms.effectiveFrom')}</Label>
-              <Input id="term-from" data-testid="term-from-input" type="date" value={effectiveFrom} onChange={(e) => setEffectiveFrom(e.target.value)} />
-              {schedule.next_period_start && (
-                <p className="text-[11px] text-muted-foreground">
-                  {t('invoices.schedules.terms.nextPeriodHint', {
-                    date: new Date(`${schedule.next_period_start}T00:00:00`).toLocaleDateString(dateLocale),
-                  })}
-                </p>
-              )}
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="term-discount">{t('invoices.schedules.terms.discount')}</Label>
-              <Input id="term-discount" data-testid="term-discount-input" inputMode="decimal" value={discount} onChange={(e) => setDiscount(e.target.value)} placeholder="0.00" />
-            </div>
+            <FormField
+              id="term-from"
+              label={t('invoices.schedules.terms.effectiveFrom')}
+              hint={
+                schedule.next_period_start
+                  ? t('invoices.schedules.terms.nextPeriodHint', {
+                      date: new Date(`${schedule.next_period_start}T00:00:00`).toLocaleDateString(dateLocale),
+                    })
+                  : ''
+              }
+            >
+              <Input
+                id="term-from"
+                data-testid="term-from-input"
+                type="date"
+                value={effectiveFrom}
+                onChange={(e) => setEffectiveFrom(e.target.value)}
+                aria-describedby="term-from-note"
+              />
+            </FormField>
+            <FormField
+              id="term-discount"
+              label={t('invoices.schedules.terms.discount')}
+              hint=""
+              error={
+                sentDiscount === null
+                  ? t('common.invalidAmount', { example: formatAmountInput(1234.56, notation.locale, 2, 2) })
+                  : undefined
+              }
+            >
+              <Input
+                id="term-discount"
+                data-testid="term-discount-input"
+                inputMode="decimal"
+                value={discount}
+                onChange={(e) => setDiscount(e.target.value)}
+                placeholder={formatAmountInput(0, notation.locale, 2, 2)}
+                aria-invalid={sentDiscount === null || undefined}
+                aria-describedby="term-discount-note"
+              />
+            </FormField>
           </div>
           <InvoiceLineEditor
             lines={lines}
@@ -796,14 +813,14 @@ function TermDialog({
               monthly: formatCurrency(monthlyEquivalent(perPeriod, schedule.frequency), schedule.currency, locale),
             })}
           </p>
-        </div>
+        </FormDialogBody>
         <DialogFooter className="shrink-0 gap-2">
           <Button variant="ghost" onClick={() => onOpenChange(false)}>{t('common.cancel')}</Button>
           <Button onClick={() => mutation.mutate()} disabled={unreadable || perPeriod <= 0 || !effectiveFrom || mutation.isPending} data-testid="term-save">
             {t('common.save')}
           </Button>
         </DialogFooter>
-      </DialogContent>
+      </FormDialogContent>
     </Dialog>
   )
 }

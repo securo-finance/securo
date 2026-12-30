@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { FileText, Image as ImageIcon, Plus, Star, Trash2 } from 'lucide-react'
+import { Download, FileCode2, FileText, Image as ImageIcon, Plus, Star, Trash2 } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
+import { FiscalStatusBadge, FiscalTestBadge } from '@/components/fiscal-status'
 import { IconAction, SectionCard } from '@/components/invoice-ui'
 import {
   Select,
@@ -19,9 +20,11 @@ import {
   ISSUED_BY_US,
   previewKind,
 } from '@/lib/invoice-utils'
+import { downloadKey, shelve, titleKey, type FiscalEntry } from '@/lib/fiscal-files'
+import { useFiscalFileDownload } from '@/hooks/use-fiscal-file-download'
 import { useDateLocale } from '@/hooks/use-display-locale'
 import { cn } from '@/lib/utils'
-import type { InvoiceAttachment, InvoiceAttachmentKind } from '@/types'
+import type { FiscalDocument, InvoiceAttachment, InvoiceAttachmentKind } from '@/types'
 
 /**
  * Everything that stands as this invoice's paperwork, in one place.
@@ -43,6 +46,12 @@ const KINDS: InvoiceAttachmentKind[] = ['bill', 'fiscal', 'receipt', 'contract',
  *  single string instead of a union the whole component has to narrow. */
 const OUR_PAGE = 'our-page'
 
+const PdfPages = lazy(() => import('@/components/pdf-pages'))
+/** Asks the browser's reader for the page's whole width, without the strip of
+ *  thumbnails that would leave a one-page document too small to read. */
+const WHOLE_WIDTH = '#navpanes=0&pagemode=none&view=FitH'
+const NO_DOCUMENTS: FiscalDocument[] = []
+
 export function InvoiceDocumentBrowser({
   invoiceId,
   origin,
@@ -50,6 +59,8 @@ export function InvoiceDocumentBrowser({
   ourPageLabel,
   ourPageDate,
   ourPage,
+  documents = NO_DOCUMENTS,
+  reading,
   onChanged,
 }: {
   invoiceId: string
@@ -64,6 +75,10 @@ export function InvoiceDocumentBrowser({
   /** The rendered invoice. Passed in so this component never learns how a
    *  document is drawn — only that one exists. */
   ourPage: React.ReactNode | null
+  /** The invoice's fiscal documents, whose files go by their number. */
+  documents?: FiscalDocument[]
+  /** The file to open on, brought into view. To open another, mount again. */
+  reading?: string
   onChanged?: () => void
 }) {
   const { t } = useTranslation()
@@ -72,12 +87,20 @@ export function InvoiceDocumentBrowser({
   const fileInput = useRef<HTMLInputElement>(null)
   const [kind, setKind] = useState<InvoiceAttachmentKind>('bill')
   const [error, setError] = useState<string | null>(null)
-  const [selected, setSelected] = useState<string | null>(null)
+  const [selected, setSelected] = useState<string | null>(reading ?? null)
+  const surface = useRef<HTMLDivElement>(null)
 
-  const { data: attachments = [] } = useQuery({
+  const { data: attachments = [], isPending } = useQuery({
     queryKey: ['invoice-attachments', invoiceId],
     queryFn: () => invoicesApi.attachments.list(invoiceId),
   })
+
+  useEffect(() => {
+    // Only once the file has its place: before that there is nothing to scroll to.
+    if (!reading || isPending) return
+    surface.current?.focus({ preventScroll: true })
+    surface.current?.scrollIntoView({ block: 'start' })
+  }, [reading, isPending])
 
   // Issuing files the page as it read at that moment, and that file is
   // the document from then on. Listing the live render beside it shows
@@ -152,8 +175,19 @@ export function InvoiceDocumentBrowser({
    *  27th for anybody west of Greenwich. */
   const showPlainDate = (value: string) => longDate(new Date(`${value}T00:00:00`))
 
-  const activeAttachment =
-    active && active !== OUR_PAGE ? attachments.find((a) => a.id === active) : undefined
+  const entries = shelve(attachments, documents)
+  const activeEntry =
+    active && active !== OUR_PAGE ? entries.find((e) => e.attachment.id === active) : undefined
+  /** A fiscal document by its number, never by the key its file is named after. */
+  const titleOf = ({ attachment, of }: FiscalEntry) => {
+    if (!of) return attachment.filename
+    const number = of.document.document_number
+    return number
+      ? t(titleKey(of.file.format), { number })
+      : [t('invoices.documents.kind.fiscal'), of.file.format === 'pdf' ? '' : 'XML']
+          .filter(Boolean)
+          .join(' · ')
+  }
   const anyPrimary = attachments.some((a) => a.is_primary)
 
   return (
@@ -226,7 +260,7 @@ export function InvoiceDocumentBrowser({
               </li>
             )}
 
-            {attachments.map((attachment) => (
+            {entries.map(({ attachment, of }) => (
               <li key={attachment.id}>
                 <ShelfItem
                   active={active === attachment.id}
@@ -234,20 +268,26 @@ export function InvoiceDocumentBrowser({
                   icon={
                     previewKind(attachment.content_type) === 'image' ? (
                       <ImageIcon className="h-4 w-4" />
+                    ) : of && of.file.format !== 'pdf' ? (
+                      <FileCode2 className="h-4 w-4" />
                     ) : (
                       <FileText className="h-4 w-4" />
                     )
                   }
-                  title={attachment.filename}
+                  title={titleOf({ attachment, of })}
+                  marks={of && <Marks document={of.document} />}
                   subtitle={[
-                    t(`invoices.documents.kind.${attachment.kind}`),
-                    formatFileSize(attachment.size),
+                    of && of.file.format !== 'pdf'
+                      ? t('fiscalDocuments.files.accountant')
+                      : t(`invoices.documents.kind.${attachment.kind}`),
+                    of ? null : formatFileSize(attachment.size),
                     attachment.issued_at ? showPlainDate(attachment.issued_at) : null,
                   ]
                     .filter(Boolean)
                     .join(' · ')}
-                  reference={attachment.document_number}
+                  reference={of ? undefined : attachment.document_number}
                   provenance={(() => {
+                    if (of) return undefined
                     const from = documentProvenance(attachment.source)
                     const arrived = showArrival(attachment.created_at)
                     if (from.kind === 'ours') {
@@ -264,7 +304,7 @@ export function InvoiceDocumentBrowser({
                   actions={
                     canWrite ? (
                       <>
-                        {!attachment.is_primary && (
+                        {!attachment.is_primary && (!of || of.file.format === 'pdf') && (
                           <IconAction
                             onClick={() => primaryMutation.mutate(attachment.id)}
                             label={t('invoices.documents.makePrimary')}
@@ -272,13 +312,15 @@ export function InvoiceDocumentBrowser({
                             <Star className="h-3.5 w-3.5" />
                           </IconAction>
                         )}
-                        <IconAction
-                          onClick={() => removeMutation.mutate(attachment.id)}
-                          label={t('invoices.documents.remove')}
-                          destructive
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </IconAction>
+                        {!of && (
+                          <IconAction
+                            onClick={() => removeMutation.mutate(attachment.id)}
+                            label={t('invoices.documents.remove')}
+                            destructive
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </IconAction>
+                        )}
                       </>
                     ) : undefined
                   }
@@ -298,16 +340,24 @@ export function InvoiceDocumentBrowser({
         </div>
 
         {/* The reading surface */}
-        <div className="flex-1 min-w-0 bg-muted/40 p-3 sm:p-6 overflow-x-auto">
-          {active === OUR_PAGE ? (
+        <div
+          ref={surface}
+          role={activeEntry?.of ? 'region' : undefined}
+          aria-label={activeEntry?.of ? titleOf(activeEntry) : undefined}
+          tabIndex={reading ? -1 : undefined}
+          className="flex-1 min-w-0 scroll-mt-16 bg-muted/40 p-3 outline-none sm:p-6 overflow-x-auto"
+        >
+          {reading && selected === reading && isPending ? null : active === OUR_PAGE ? (
             ourPage
-          ) : activeAttachment ? (
+          ) : activeEntry ? (
             // Keyed by file: selecting another one remounts rather than
             // reusing a component still holding the previous blob URL.
             <AttachmentView
-              key={activeAttachment.id}
+              key={activeEntry.attachment.id}
               invoiceId={invoiceId}
-              attachment={activeAttachment}
+              attachment={activeEntry.attachment}
+              title={titleOf(activeEntry)}
+              of={activeEntry.of}
             />
           ) : (
             <div className="py-20 text-center" data-testid="invoice-missing-source">
@@ -326,11 +376,22 @@ export function InvoiceDocumentBrowser({
   )
 }
 
+/** What keeps a fiscal document from being taken for a good one. */
+function Marks({ document }: { document: FiscalDocument }) {
+  return (
+    <>
+      {document.environment === 'test' && <FiscalTestBadge />}
+      {document.status === 'cancelled' && <FiscalStatusBadge status="cancelled" />}
+    </>
+  )
+}
+
 function ShelfItem({
   active,
   onSelect,
   icon,
   title,
+  marks,
   subtitle,
   reference,
   provenance,
@@ -341,6 +402,7 @@ function ShelfItem({
   onSelect: () => void
   icon: React.ReactNode
   title: string
+  marks?: React.ReactNode
   subtitle: string
   reference?: string | null
   /** Which system delivered the file and when it arrived. Absent on our
@@ -367,6 +429,7 @@ function ShelfItem({
         </span>
         <span className="min-w-0">
           <span className="block text-sm font-medium text-foreground truncate">{title}</span>
+          {marks && <span className="my-0.5 flex flex-wrap gap-1 empty:hidden">{marks}</span>}
           <span className="block text-xs text-muted-foreground truncate mt-0.5">{subtitle}</span>
           {reference && (
             <span className="block text-[11px] text-muted-foreground/80 truncate mt-0.5 tabular-nums">
@@ -401,11 +464,16 @@ function ShelfItem({
 function AttachmentView({
   invoiceId,
   attachment,
+  title,
+  of,
 }: {
   invoiceId: string
   attachment: InvoiceAttachment
+  title: string
+  of: FiscalEntry['of']
 }) {
   const { t } = useTranslation()
+  const download = useFiscalFileDownload(invoiceId)
   const [url, setUrl] = useState<string | null>(null)
 
   useEffect(() => {
@@ -429,16 +497,36 @@ function AttachmentView({
 
   return (
     <div className="mx-auto max-w-[794px]" data-testid="invoice-source-document">
+      {of && (
+        <div className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-2">
+          <p className="text-sm font-semibold">{title}</p>
+          <Marks document={of.document} />
+          <Button
+            size="sm"
+            variant="outline"
+            className="ms-auto max-sm:h-11"
+            disabled={download.isPending}
+            onClick={() => download.mutate(of.file)}
+          >
+            <Download className="me-1.5 size-4" />
+            {t(downloadKey(of.file.format))}
+          </Button>
+        </div>
+      )}
       <div className="rounded-sm bg-white shadow-[0_1px_2px_rgba(0,0,0,0.08),0_12px_32px_-10px_rgba(0,0,0,0.22)] overflow-hidden">
         {!url ? (
-          <div className="h-[560px]" />
+          <div className={of ? 'h-[1123px] max-h-[78vh]' : 'h-[560px]'} />
+        ) : preview === 'pdf' && of && !navigator.pdfViewerEnabled ? (
+          <Suspense fallback={<div className="h-[1123px] max-h-[78vh]" />}>
+            <PdfPages url={url} title={title} />
+          </Suspense>
         ) : preview === 'pdf' ? (
           // An <iframe>, not an <object>: both hand the file to Chrome's
           // PDF viewer, but the object element is replaced content the
           // plugin resizes past its box, taking the page layout with it.
           <iframe
-            src={url}
-            title={attachment.filename}
+            src={of ? url + WHOLE_WIDTH : url}
+            title={title}
             className="w-full h-[1123px] max-h-[78vh] border-0 block"
           />
         ) : preview === 'image' ? (
@@ -446,12 +534,12 @@ function AttachmentView({
         ) : (
           <div className="p-10 text-center">
             <p className="text-sm text-muted-foreground">
-              {t('invoices.documents.cannotPreview')}
+              {t(of ? 'fiscalDocuments.files.accountantHint' : 'invoices.documents.cannotPreview')}
             </p>
           </div>
         )}
       </div>
-      {url && (
+      {url && !of && (
         <div className="mt-3 text-center">
           <Button size="sm" variant="outline" onClick={() => window.open(url, '_blank', 'noopener')}>
             <FileText className="h-3.5 w-3.5 me-1.5" />

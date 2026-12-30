@@ -195,4 +195,15 @@ describe('CurrencySelect', () => {
 
     expect(screen.getByLabelText('Currency')).toBeInTheDocument()
   })
+
+  it('does not open while disabled', async () => {
+    const { user } = renderWithProviders(
+      <CurrencySelect value="USD" onChange={vi.fn()} disabled />,
+    )
+
+    const trigger = screen.getByRole('combobox')
+    expect(trigger).toBeDisabled()
+    await user.click(trigger)
+    expect(screen.queryByPlaceholderText(t('common.searchCurrency'))).not.toBeInTheDocument()
+  })
 })

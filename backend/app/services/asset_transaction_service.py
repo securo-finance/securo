@@ -210,6 +210,7 @@ def closed_position(
     cost = proceeds - realized
     price = Decimal(1).scaleb(-ASSET_PRICE_DECIMALS)
     return {
+        "sold_units": sold_units,
         "average_buy_price": (pos["sold_cost"] / sold_units).quantize(price, rounding=ROUND_HALF_UP),
         "average_sell_price": (pos["gross_sales"] / sold_units).quantize(
             price, rounding=ROUND_HALF_UP
@@ -399,6 +400,7 @@ def _quote_predates_a_split(asset: Asset, transactions: list[AssetTransaction]) 
     too, unless it was stored after the split was recorded: every refresh path
     then made sure it came from the split day's session, while a
     quote stored earlier that day may still be the previous session's close.
+    A price known to be from the split's day or later never does (ADR 0104).
     """
     quoted_at = asset.last_price_at
     if quoted_at is None:
@@ -408,6 +410,8 @@ def _quote_predates_a_split(asset: Asset, transactions: list[AssetTransaction]) 
     quoted_on = quoted_at.astimezone(app_timezone()).date()
     for tx in transactions:
         if tx.kind != "split" or tx.date < quoted_on:
+            continue
+        if asset.last_price_on is not None and tx.date <= asset.last_price_on:
             continue
         if tx.date > quoted_on:
             return True
@@ -797,10 +801,16 @@ async def update_transaction(
             fields.pop(key, None)
     elif edited.quantity != tx.quantity:
         tx.legacy_quantity_precision = False
+    # A note says nothing about the position, and replaying the ledger would
+    # drop a sale the person told (ADR 0106).
+    moves_position = any(
+        getattr(tx, key) != value for key, value in fields.items() if key != "notes"
+    )
     for key, value in fields.items():
         setattr(tx, key, value)
     await session.flush()
-    await recompute_and_cache(session, asset)
+    if moves_position:
+        await recompute_and_cache(session, asset)
     await session.commit()
     return await asset_service.get_asset(session, asset.id, workspace_id)
 
@@ -926,6 +936,7 @@ async def buy_into_holding(
             ticker_exchange=quote.exchange,
             last_price=Decimal(str(quote.price)),
             last_price_at=datetime.now(timezone.utc),
+            last_price_on=quote.units_on,
             logo_url=quote.logo_url,
             source="yfinance",
         )

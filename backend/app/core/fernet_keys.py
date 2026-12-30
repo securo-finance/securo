@@ -16,6 +16,8 @@ from cryptography.fernet import Fernet
 CREDENTIALS_SALT = b"securo-agents-llm-keys-v1"
 # Plugin connection secrets.
 PLUGIN_SECRETS_SALT = b"securo-plugin-secrets-v1"
+# Certificates, passwords and keys of fiscal document issuers.
+FISCAL_CREDENTIALS_SALT = b"securo-fiscal-credentials-v1"
 
 
 @lru_cache(maxsize=16)
@@ -30,3 +32,7 @@ def credentials_fernet(secret_key: str) -> Fernet:
 
 def plugin_secrets_fernet(secret_key: str) -> Fernet:
     return derive(secret_key, PLUGIN_SECRETS_SALT)
+
+
+def fiscal_credentials_fernet(secret_key: str) -> Fernet:
+    return derive(secret_key, FISCAL_CREDENTIALS_SALT)

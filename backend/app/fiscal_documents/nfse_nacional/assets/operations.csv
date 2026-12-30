@@ -1,0 +1,35 @@
+010101,local da entrega ou da disponibilização
+010102,local da entrega ou da disponibilização
+010103,local da entrega ou da disponibilização
+010106,domicílio principal do adquirente (estabelecimento matriz)
+020101,"Operação com bem imóvel, bem imaterial, inclusive direito, relacionada a bem imóvel: localidade do imóvel"
+020102,local do imóvel
+020201,Serviço prestado fisicamente sobre bem imóvel: localidade do imóvel
+020202,local do imóvel
+020301,Serviço de administração e intermediação de bem imóvel: localidade do imóvel
+020401,local do imóvel
+030101,Serviço prestado fisicamente sobre a pessoa ou fruído presencialmente por pessoa física: estabelecimento do fornecedor
+030102,Serviço prestado fisicamente sobre a pessoa ou fruído presencialmente por pessoa física: endereço do adquirente
+030103,Serviço prestado fisicamente sobre a pessoa ou fruído presencialmente por pessoa física: endereço do destinatário
+030104,"Serviço prestado fisicamente sobre a pessoa ou fruído presencialmente por pessoa física: endereço diverso do fornecedor, adquirente ou destinatário"
+040101,"Serviço de planejamento, organização e administração de feiras, exposições, congressos, espetáculos, exibições e congêneres: local do Evento"
+050101,Serviço prestado fisicamente sobre bem móvel material: estabelecimento do fornecedor
+050102,Serviço prestado fisicamente sobre bem móvel material: endereço do adquirente
+050103,Serviço prestado fisicamente sobre bem móvel material: endereço do destinatário
+050104,"Serviço prestado fisicamente sobre bem móvel material: endereço diverso do fornecedor, adquirente ou destinatário"
+050201,Serviços portuários: local da prestação
+060101,Serviço de transporte de passageiros: local de início do transporte
+070101,Serviço de transporte de carga: endereço fornecido para entrega
+070102,Serviço de transporte de carga: local da retirada
+080101,"Serviço de exploração de via: local da prestação, correspondente à extensão da via explorada e proporcional ao território dos entes tributantes"
+100101,"Cessão de espaço para prestação de serviços publicitários, em operações onerosas: local do domicílio principal do adquirente"
+100102,"Cessão de espaço para prestação de serviços publicitários, em operações onerosas: local do domicílio do destinatário, nos casos de adquirente residente ou domiciliado no exterior"
+100201,"Cessão de espaço para prestação de serviços publicitários, em operações não onerosas: local do domicílio principal do destinatário"
+100301,"Demais serviços, em operações onerosas: local do domicílio principal do adquirente"
+100302,"Demais serviços, em operações onerosas: local do domicílio do destinatário, nos casos de adquirente residente ou domiciliado no exterior"
+100401,"Demais serviços, em operações não onerosas: local do domicílio principal do destinatário"
+100501,"Demais bens móveis imateriais, inclusive direitos, em operações onerosas: local do domicílio principal do adquirente"
+100502,"Demais bens móveis imateriais, inclusive direitos, em operações onerosas: local do domicílio do destinatário, nos casos de adquirente residente ou domiciliado no exterior"
+100601,"Demais bens móveis imateriais, inclusive direitos, em operações não onerosas: local do domicílio principal do destinatário"
+130101,Local do estabelecimento principal do fornecedor (gás natural)
+130201,Local do estabelecimento principal do adquirente (gás natural)

@@ -48,7 +48,9 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { CategorySelect } from '@/components/category-select'
+import { CurrencySelect } from '@/components/currency-select'
 import { PayeeSelect } from '@/components/payee-select'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { PayeeFormDialog } from '@/components/payee-form-dialog'
 import { RuleDialog, type RuleDialogInitialData } from '@/components/rule-dialog'
 import { TransactionAttachments } from '@/components/transaction-attachments'
@@ -118,6 +120,7 @@ function samePayee(a: Payee, b: Payee): boolean {
     p.is_favorite,
     p.transaction_count,
     p.tax_ids.map((taxId) => `${taxId.kind}:${taxId.value}`).join('|'),
+    JSON.stringify(p.fiscal_details ?? null),
   ]
   const left = fields(a)
   const right = fields(b)
@@ -281,12 +284,12 @@ export function TransactionDialog({
 
   const handleDelete = onDelete
     ? () => {
-      if (transaction && isManualInstallmentSeriesRow(transaction)) {
-        setPendingInstallmentDelete(true)
-        return
+        if (transaction && isManualInstallmentSeriesRow(transaction)) {
+          setPendingInstallmentDelete(true)
+          return
+        }
+        onDelete('this')
       }
-      onDelete('this')
-    }
     : undefined
 
   const submitInstallmentDelete = (scope: TransactionApplyScope) => {
@@ -297,245 +300,245 @@ export function TransactionDialog({
 
   return (
     <>
-      <Dialog open={open} onOpenChange={handleClose}>
-        <DialogContent onCloseAutoFocus={(event) => {
-          if (!returnFocusRef) return
-          const target = returnFocusRef.current
-          returnFocusRef.current = null
-          if (!target?.isConnected) return
-          event.preventDefault()
-          target.focus({ preventScroll: true })
-        }} className={cn(
-          // Bound the dialog to the viewport (dvh accounts for mobile browser
-          // chrome) and make it a flex column so the inner scroll region works
-          // on small screens, not just at the sm: breakpoint (issue #286).
-          'flex max-h-[calc(100dvh-1rem)] max-w-[calc(100%-1rem)] flex-col overflow-hidden p-4 transition-[max-width] duration-300 sm:max-h-[calc(100dvh-2rem)] sm:p-6',
-          hasPreview ? 'sm:max-w-5xl' : 'sm:max-w-2xl'
-        )}>
+    <Dialog open={open} onOpenChange={handleClose}>
+      <DialogContent onCloseAutoFocus={(event) => {
+        if (!returnFocusRef) return
+        const target = returnFocusRef.current
+        returnFocusRef.current = null
+        if (!target?.isConnected) return
+        event.preventDefault()
+        target.focus({ preventScroll: true })
+      }} className={cn(
+        // Bound the dialog to the viewport (dvh accounts for mobile browser
+        // chrome) and make it a flex column so the inner scroll region works
+        // on small screens, not just at the sm: breakpoint (issue #286).
+        'flex max-h-[calc(100dvh-1rem)] max-w-[calc(100%-1rem)] flex-col overflow-hidden p-4 transition-[max-width] duration-300 sm:max-h-[calc(100dvh-2rem)] sm:p-6',
+        hasPreview ? 'sm:max-w-5xl' : 'sm:max-w-2xl'
+      )}>
+        <div className={isEditing
+          ? 'flex flex-col min-h-0 flex-1 sm:flex-row sm:flex-none sm:gap-0 sm:h-[80vh]'
+          : 'flex flex-col min-h-0 flex-1'}>
+          {/* Left column: form */}
           <div className={isEditing
-            ? 'flex flex-col min-h-0 flex-1 sm:flex-row sm:flex-none sm:gap-0 sm:h-[80vh]'
+            ? cn('flex flex-col min-w-0 min-h-0 flex-1', hasPreview && 'overflow-hidden sm:pe-6')
             : 'flex flex-col min-h-0 flex-1'}>
-            {/* Left column: form */}
-            <div className={isEditing
-              ? cn('flex flex-col min-w-0 min-h-0 flex-1', hasPreview && 'overflow-hidden sm:pe-6')
-              : 'flex flex-col min-h-0 flex-1'}>
-              <DialogHeader className="mb-4 pe-8 text-start sm:pe-0">
-                <DialogTitle>
-                  {transaction ? t('common.edit') : t('transactions.addManual')}
-                </DialogTitle>
-              </DialogHeader>
-              <TransactionForm
-                key={transaction?.id ?? `new-${formResetKey}`}
-                transaction={transaction}
-                duplicateDraft={duplicateDraft}
-                defaultAccountId={defaultAccountId}
-                categories={categories}
-                categoryGroups={categoryGroups}
-                accounts={accounts}
-                recurringMatch={recurringMatch}
-                onSave={handleSave}
-                onDelete={handleDelete}
-                onUnlinkTransfer={onUnlinkTransfer}
-                onIgnoreChanged={onIgnoreChanged}
-                onCreateRule={onCreateRule}
-                onMarkUnread={onMarkUnread}
-                markUnreadDisabled={markUnreadDisabled}
-                onCancel={handleClose}
-                loading={loading}
-                error={error}
-                isSynced={isSynced}
-                onPreviewChange={handlePreviewChange}
-                activePreviewId={preview?.attachmentId ?? null}
-                hasPreview={hasPreview}
-                hasNext={hasNext}
-              />
-            </div>
-
-            {/* Desktop: side panel */}
-            <div
-              className={cn(
-                'hidden sm:flex shrink-0 border-s flex-col overflow-hidden transition-[width] duration-300 ease-in-out',
-                hasPreview ? 'w-[420px]' : 'w-0 border-s-0'
-              )}
-            >
-              {preview && (
-                <>
-                  <div className="flex-1 overflow-hidden">
-                    {preview.contentType === 'application/pdf' ? (
-                      <iframe
-                        src={`${preview.url}#toolbar=0&navpanes=0`}
-                        title={preview.filename}
-                        className="w-full h-full border-0 bg-white"
-                      />
-                    ) : isImageType(preview.contentType) ? (
-                      <div className="flex items-center justify-center h-full p-4 bg-muted/30">
-                        <img
-                          src={preview.url}
-                          alt={preview.filename}
-                          className="max-h-full max-w-full rounded object-contain"
-                        />
-                      </div>
-                    ) : (
-                      <p className="flex h-full items-center justify-center p-6 text-center text-sm text-muted-foreground">
-                        {t('transactions.attachmentNoPreview')}
-                      </p>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-2 px-4 py-3 border-t text-sm shrink-0">
-                    <button
-                      type="button"
-                      className="p-1 rounded hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer"
-                      onClick={() => handlePreviewChange(null)}
-                      title={t('common.closePreview')}
-                    >
-                      <ChevronLeft size={16} />
-                    </button>
-                    <span className="flex-1 truncate font-medium">{preview.filename}</span>
-                    <button
-                      type="button"
-                      className="p-1 rounded hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer"
-                      onClick={handleDownloadPreview}
-                      title={t('common.download')}
-                    >
-                      <Download size={14} />
-                    </button>
-                  </div>
-                </>
-              )}
-            </div>
+            <DialogHeader className="mb-4 pe-8 text-start sm:pe-0">
+              <DialogTitle>
+                {transaction ? t('common.edit') : t('transactions.addManual')}
+              </DialogTitle>
+            </DialogHeader>
+            <TransactionForm
+              key={transaction?.id ?? `new-${formResetKey}`}
+              transaction={transaction}
+              duplicateDraft={duplicateDraft}
+              defaultAccountId={defaultAccountId}
+              categories={categories}
+              categoryGroups={categoryGroups}
+              accounts={accounts}
+              recurringMatch={recurringMatch}
+              onSave={handleSave}
+              onDelete={handleDelete}
+              onUnlinkTransfer={onUnlinkTransfer}
+              onIgnoreChanged={onIgnoreChanged}
+              onCreateRule={onCreateRule}
+              onMarkUnread={onMarkUnread}
+              markUnreadDisabled={markUnreadDisabled}
+              onCancel={handleClose}
+              loading={loading}
+              error={error}
+              isSynced={isSynced}
+              onPreviewChange={handlePreviewChange}
+              activePreviewId={preview?.attachmentId ?? null}
+              hasPreview={hasPreview}
+              hasNext={hasNext}
+            />
           </div>
 
-          {/* Mobile: full-screen overlay */}
-          {hasPreview && (
-            <div className="sm:hidden fixed inset-0 z-[100] bg-background flex flex-col animate-in slide-in-from-right rtl:slide-in-from-left duration-200">
-              <div className="flex-1 overflow-hidden">
-                {preview.contentType === 'application/pdf' ? (
-                  <iframe
-                    src={`${preview.url}#toolbar=0&navpanes=0`}
-                    title={preview.filename}
-                    className="w-full h-full border-0 bg-white"
-                  />
-                ) : isImageType(preview.contentType) ? (
-                  <div className="flex items-center justify-center h-full p-4 bg-muted/30">
-                    <img
-                      src={preview.url}
-                      alt={preview.filename}
-                      className="max-h-full max-w-full rounded object-contain"
+          {/* Desktop: side panel */}
+          <div
+            className={cn(
+              'hidden sm:flex shrink-0 border-s flex-col overflow-hidden transition-[width] duration-300 ease-in-out',
+              hasPreview ? 'w-[420px]' : 'w-0 border-s-0'
+            )}
+          >
+            {preview && (
+              <>
+                <div className="flex-1 overflow-hidden">
+                  {preview.contentType === 'application/pdf' ? (
+                    <iframe
+                      src={`${preview.url}#toolbar=0&navpanes=0`}
+                      title={preview.filename}
+                      className="w-full h-full border-0 bg-white"
                     />
-                  </div>
-                ) : (
-                  <p className="flex h-full items-center justify-center p-6 text-center text-sm text-muted-foreground">
-                    {t('transactions.attachmentNoPreview')}
-                  </p>
-                )}
-              </div>
-              <div className="flex items-center gap-2 px-4 py-3 border-t text-sm shrink-0">
-                <button
-                  type="button"
-                  className="p-1 rounded hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer"
-                  onClick={() => handlePreviewChange(null)}
-                  title={t('common.closePreview')}
-                >
-                  <ChevronLeft size={18} />
-                </button>
-                <span className="flex-1 truncate font-medium">{preview.filename}</span>
-                <button
-                  type="button"
-                  className="p-1 rounded hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer"
-                  onClick={handleDownloadPreview}
-                  title={t('common.download')}
-                >
-                  <Download size={16} />
-                </button>
-              </div>
+                  ) : isImageType(preview.contentType) ? (
+                    <div className="flex items-center justify-center h-full p-4 bg-muted/30">
+                      <img
+                        src={preview.url}
+                        alt={preview.filename}
+                        className="max-h-full max-w-full rounded object-contain"
+                      />
+                    </div>
+                  ) : (
+                    <p className="flex h-full items-center justify-center p-6 text-center text-sm text-muted-foreground">
+                      {t('transactions.attachmentNoPreview')}
+                    </p>
+                  )}
+                </div>
+                <div className="flex items-center gap-2 px-4 py-3 border-t text-sm shrink-0">
+                  <button
+                    type="button"
+                    className="p-1 rounded hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer"
+                    onClick={() => handlePreviewChange(null)}
+                    title={t('common.closePreview')}
+                  >
+                    <ChevronLeft size={16} />
+                  </button>
+                  <span className="flex-1 truncate font-medium">{preview.filename}</span>
+                  <button
+                    type="button"
+                    className="p-1 rounded hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer"
+                    onClick={handleDownloadPreview}
+                    title={t('common.download')}
+                  >
+                    <Download size={14} />
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+
+        {/* Mobile: full-screen overlay */}
+        {hasPreview && (
+          <div className="sm:hidden fixed inset-0 z-[100] bg-background flex flex-col animate-in slide-in-from-right rtl:slide-in-from-left duration-200">
+            <div className="flex-1 overflow-hidden">
+              {preview.contentType === 'application/pdf' ? (
+                <iframe
+                  src={`${preview.url}#toolbar=0&navpanes=0`}
+                  title={preview.filename}
+                  className="w-full h-full border-0 bg-white"
+                />
+              ) : isImageType(preview.contentType) ? (
+                <div className="flex items-center justify-center h-full p-4 bg-muted/30">
+                  <img
+                    src={preview.url}
+                    alt={preview.filename}
+                    className="max-h-full max-w-full rounded object-contain"
+                  />
+                </div>
+              ) : (
+                <p className="flex h-full items-center justify-center p-6 text-center text-sm text-muted-foreground">
+                  {t('transactions.attachmentNoPreview')}
+                </p>
+              )}
             </div>
-          )}
-        </DialogContent>
-      </Dialog>
+            <div className="flex items-center gap-2 px-4 py-3 border-t text-sm shrink-0">
+              <button
+                type="button"
+                className="p-1 rounded hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer"
+                onClick={() => handlePreviewChange(null)}
+                title={t('common.closePreview')}
+              >
+                <ChevronLeft size={18} />
+              </button>
+              <span className="flex-1 truncate font-medium">{preview.filename}</span>
+              <button
+                type="button"
+                className="p-1 rounded hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer"
+                onClick={handleDownloadPreview}
+                title={t('common.download')}
+              >
+                <Download size={16} />
+              </button>
+            </div>
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
 
-      <Dialog
-        open={!!pendingInstallmentEdit}
-        onOpenChange={(scopeOpen) => {
-          if (!scopeOpen) setPendingInstallmentEdit(null)
-        }}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{t('transactions.installmentScopeTitle')}</DialogTitle>
-          </DialogHeader>
-          <p className="text-sm text-muted-foreground">
-            {t('transactions.installmentScopeEditDesc')}
-          </p>
-          <DialogFooter className="flex-col sm:flex-row sm:justify-end gap-2">
-            <Button
-              autoFocus
-              onClick={() => submitInstallmentEdit('this')}
-              disabled={loading}
-              className="justify-center"
-            >
-              {loading ? t('common.loading') : t('transactions.installmentScopeThis')}
-            </Button>
-            <Button
-              variant="outline"
-              onClick={() => submitInstallmentEdit('future')}
-              disabled={loading}
-              className="justify-center"
-            >
-              {t('transactions.installmentScopeFuture')}
-            </Button>
-            <Button
-              variant="outline"
-              onClick={() => submitInstallmentEdit('all')}
-              disabled={loading}
-              className="justify-center"
-            >
-              {t('transactions.installmentScopeAll')}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+    <Dialog
+      open={!!pendingInstallmentEdit}
+      onOpenChange={(scopeOpen) => {
+        if (!scopeOpen) setPendingInstallmentEdit(null)
+      }}
+    >
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{t('transactions.installmentScopeTitle')}</DialogTitle>
+        </DialogHeader>
+        <p className="text-sm text-muted-foreground">
+          {t('transactions.installmentScopeEditDesc')}
+        </p>
+        <DialogFooter className="flex-col sm:flex-row sm:justify-end gap-2">
+          <Button
+            autoFocus
+            onClick={() => submitInstallmentEdit('this')}
+            disabled={loading}
+            className="justify-center"
+          >
+            {loading ? t('common.loading') : t('transactions.installmentScopeThis')}
+          </Button>
+          <Button
+            variant="outline"
+            onClick={() => submitInstallmentEdit('future')}
+            disabled={loading}
+            className="justify-center"
+          >
+            {t('transactions.installmentScopeFuture')}
+          </Button>
+          <Button
+            variant="outline"
+            onClick={() => submitInstallmentEdit('all')}
+            disabled={loading}
+            className="justify-center"
+          >
+            {t('transactions.installmentScopeAll')}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
 
-      <Dialog
-        open={pendingInstallmentDelete}
-        onOpenChange={(scopeOpen) => {
-          if (!scopeOpen) setPendingInstallmentDelete(false)
-        }}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{t('transactions.installmentScopeTitle')}</DialogTitle>
-            <DialogDescription>
-              {t('transactions.installmentScopeDeleteDesc')}
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter className="flex-col sm:flex-row sm:justify-end gap-2">
-            <Button
-              autoFocus
-              onClick={() => submitInstallmentDelete('this')}
-              disabled={loading}
-              className="justify-center"
-            >
-              {loading ? t('common.loading') : t('transactions.installmentScopeThis')}
-            </Button>
-            <Button
-              variant="outline"
-              onClick={() => submitInstallmentDelete('future')}
-              disabled={loading}
-              className="justify-center"
-            >
-              {t('transactions.installmentScopeFuture')}
-            </Button>
-            <Button
-              variant="outline"
-              onClick={() => submitInstallmentDelete('all')}
-              disabled={loading}
-              className="justify-center"
-            >
-              {t('transactions.installmentScopeAll')}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+    <Dialog
+      open={pendingInstallmentDelete}
+      onOpenChange={(scopeOpen) => {
+        if (!scopeOpen) setPendingInstallmentDelete(false)
+      }}
+    >
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{t('transactions.installmentScopeTitle')}</DialogTitle>
+          <DialogDescription>
+            {t('transactions.installmentScopeDeleteDesc')}
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter className="flex-col sm:flex-row sm:justify-end gap-2">
+          <Button
+            autoFocus
+            onClick={() => submitInstallmentDelete('this')}
+            disabled={loading}
+            className="justify-center"
+          >
+            {loading ? t('common.loading') : t('transactions.installmentScopeThis')}
+          </Button>
+          <Button
+            variant="outline"
+            onClick={() => submitInstallmentDelete('future')}
+            disabled={loading}
+            className="justify-center"
+          >
+            {t('transactions.installmentScopeFuture')}
+          </Button>
+          <Button
+            variant="outline"
+            onClick={() => submitInstallmentDelete('all')}
+            disabled={loading}
+            className="justify-center"
+          >
+            {t('transactions.installmentScopeAll')}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
     </>
   )
 }
@@ -559,6 +562,36 @@ function useScrollbarWidth() {
     return () => observer.disconnect()
   }, [])
   return [ref, width] as const
+}
+
+/** Form value picker: the shared Select, full width, labelled by its field. */
+function FormSelect({
+  id,
+  value,
+  onValueChange,
+  disabled,
+  required,
+  placeholder,
+  className,
+  children,
+}: {
+  id: string
+  value?: string
+  onValueChange: (value: string) => void
+  disabled?: boolean
+  required?: boolean
+  placeholder?: string
+  className?: string
+  children: React.ReactNode
+}) {
+  return (
+    <Select value={value ?? ''} onValueChange={onValueChange} disabled={disabled} required={required}>
+      <SelectTrigger id={id} className={cn('w-full', className)}>
+        <SelectValue placeholder={placeholder} />
+      </SelectTrigger>
+      <SelectContent>{children}</SelectContent>
+    </Select>
+  )
 }
 
 /**
@@ -741,9 +774,19 @@ function TransactionForm({
   // Opened from an account page, start in that account's currency.
   const [currency, setCurrency] = useState(
     seed?.currency
-    ?? (defaultAccountId ? accounts.find(a => a.id === defaultAccountId)?.currency : undefined)
-    ?? userCurrency
+      ?? (defaultAccountId ? accounts.find(a => a.id === defaultAccountId)?.currency : undefined)
+      ?? userCurrency
   )
+  // The selector always shows the currency Save submits: a transaction in a
+  // currency the list does not carry (or before it loads) keeps its option.
+  const currencyOptions = useMemo(() => {
+    const list = supportedCurrencies?.length
+      ? supportedCurrencies
+      : [{ code: userCurrency, symbol: userCurrency, name: userCurrency, flag: '' }]
+    return list.some((option) => option.code === currency)
+      ? list
+      : [{ code: currency, symbol: currency, name: currency, flag: '' }, ...list]
+  }, [supportedCurrencies, userCurrency, currency])
   const [categoryId, setCategoryId] = useState(seed?.category_id ?? '')
   const [accountId, setAccountId] = useState(seed?.account_id ?? defaultAccountId ?? '')
   const [notes, setNotes] = useState(seed?.notes ?? '')
@@ -932,7 +975,7 @@ function TransactionForm({
         else if (extraction.status === 'failed') toast.error(documentErrorMessage(t, extraction.error_code, extraction.error))
       }
       // The file is attached on save; the read was only for the fields.
-      documentAi.remove(extraction.id).catch(() => { })
+      documentAi.remove(extraction.id).catch(() => {})
     } catch (error) {
       if (!readCancelled.current) toast.error(errorFromResponse(t, error))
     } finally {
@@ -1417,66 +1460,66 @@ function TransactionForm({
           : {}
         const pnlExclusionPayload = transaction
           ? {
-            exclude_from_pnl: excludeFromReports,
-            ...(hideFromDashboardEdit !== null ? { hide_from_dashboard: hideFromDashboardEdit } : {}),
-          }
+              exclude_from_pnl: excludeFromReports,
+              ...(hideFromDashboardEdit !== null ? { hide_from_dashboard: hideFromDashboardEdit } : {}),
+            }
           : {}
         const txData = isSynced
           ? {
-            ...(description !== transaction?.description ? { description } : {}),
-            category_id: categoryId || null,
-            payee_id: payeeId || null,
-            notes: notes.trim() || null,
-            is_ignored: isIgnored,
-            ...pnlExclusionPayload,
-            ...overridePayload,
-            ...splitsPayload,
-            ...paybackPayload,
-            ...categoryLinesPayload,
-          } as TransactionEditPayload
+              ...(description !== transaction?.description ? { description } : {}),
+              category_id: categoryId || null,
+              payee_id: payeeId || null,
+              notes: notes.trim() || null,
+              is_ignored: isIgnored,
+              ...pnlExclusionPayload,
+              ...overridePayload,
+              ...splitsPayload,
+              ...paybackPayload,
+              ...categoryLinesPayload,
+            } as TransactionEditPayload
           : {
-            description,
-            amount: parsedAmount ?? undefined,
-            date,
-            type,
-            currency,
-            category_id: categoryId || null,
-            payee_id: payeeId || null,
-            account_id: accountId || undefined,
-            notes: notes.trim() || null,
-            is_ignored: isIgnored,
-            ...pnlExclusionPayload,
-            // Creation defaults to "posted" server-side; the user can
-            // override to "pending" right in the form (date & status row).
-            status,
-            ...fxFields,
-            ...overridePayload,
-            ...splitsPayload,
-            ...paybackPayload,
-            ...categoryLinesPayload,
-          } as TransactionEditPayload
+              description,
+              amount: parsedAmount ?? undefined,
+              date,
+              type,
+              currency,
+              category_id: categoryId || null,
+              payee_id: payeeId || null,
+              account_id: accountId || undefined,
+              notes: notes.trim() || null,
+              is_ignored: isIgnored,
+              ...pnlExclusionPayload,
+              // Creation defaults to "posted" server-side; the user can
+              // override to "pending" right in the form (date & status row).
+              status,
+              ...fxFields,
+              ...overridePayload,
+              ...splitsPayload,
+              ...paybackPayload,
+              ...categoryLinesPayload,
+            } as TransactionEditPayload
         const recurringData = isCreating && isRecurring && recurringOn
           ? { frequency, end_date: endDate || undefined }
           : undefined
         const installmentData = isCreating && isInstallment && !isSynced && parsedAmount != null
           ? buildInstallmentSeriesInput({
-            accountId,
-            categoryId,
-            payeeId,
-            description,
-            amount: parsedAmount,
-            date,
-            type,
-            currency,
-            notes,
-            fxFields,
-            splits,
-            categoryLines: lineRows ? buildLinesPayload(lineRows, lineShareType, displayLocale) : null,
-            installmentCount,
-            installmentFrequency,
-            status,
-            installmentsStatus: postAllInstallments && !selectedAccount?.connection_id ? 'posted' : 'pending',
-          })
+              accountId,
+              categoryId,
+              payeeId,
+              description,
+              amount: parsedAmount,
+              date,
+              type,
+              currency,
+              notes,
+              fxFields,
+              splits,
+              categoryLines: lineRows ? buildLinesPayload(lineRows, lineShareType, displayLocale) : null,
+              installmentCount,
+              installmentFrequency,
+              status,
+              installmentsStatus: postAllInstallments && !selectedAccount?.connection_id ? 'posted' : 'pending',
+            })
           : undefined
         onSave(txData, recurringData, installmentData, isCreating && pendingFiles.length > 0 ? pendingFiles : undefined, action)
       }}
@@ -1489,703 +1532,698 @@ function TransactionForm({
     >
       {/* The scroll region reaches into the dialog's 24px end padding and gives
           back whatever the scrollbar does not take, so the fields end on the
-          footer's line with a classic bar and with an overlay one (0px). */}
+          footer's line with a classic bar and with an overlay one (0px).
+          A start inset keeps a focused field's ring from being clipped. */}
       <div
         ref={scrollRef}
         data-testid="transaction-form-scroll"
         style={{ '--scrollbar-w': `${scrollbarWidth}px` } as React.CSSProperties}
-        className="-me-4 min-h-0 flex-1 space-y-4 overflow-y-auto pb-2 pe-[max(0px,calc(1rem_-_var(--scrollbar-w)))] [scrollbar-width:thin] sm:-me-6 sm:pe-[max(0px,calc(1.5rem_-_var(--scrollbar-w)))]"
+        className="-ms-1 -mt-1 -me-4 min-h-0 flex-1 space-y-4 overflow-y-auto pb-2 ps-1 pt-1 pe-[max(0px,calc(1rem_-_var(--scrollbar-w)))] [scrollbar-width:thin] sm:-me-6 sm:pe-[max(0px,calc(1.5rem_-_var(--scrollbar-w)))]"
       >
-        {error && (
-          <div className="p-3 text-sm text-destructive bg-destructive/10 rounded-md">
-            {error}
-          </div>
-        )}
-        {isSynced && (
-          <div className="flex items-center gap-2 p-3 text-sm bg-amber-50 border border-amber-200 rounded-md text-amber-700">
-            {t('transactions.syncedInfo')}
-          </div>
-        )}
-        {!!transaction?.transfer_pair_id && (
-          <div className="p-3 text-sm bg-blue-50 dark:bg-blue-950 border border-blue-200 dark:border-blue-800 rounded-md text-blue-700 dark:text-blue-300 space-y-2">
-            <div className="flex flex-col items-start justify-between gap-3 sm:flex-row">
-              <div className="space-y-1 min-w-0 w-full sm:w-auto">
-                <p>{t('transactions.transferInfo')}</p>
-                {transferPair && (() => {
-                  const pairAccount = accounts.find(a => a.id === transferPair.account_id)
-                  const sign = transferPair.type === 'debit' ? '−' : '+'
-                  return (
-                    <p className="text-xs text-blue-600 dark:text-blue-300 truncate">
-                      <span className="font-medium">{t('transactions.transferLinkedTo')}</span>{' '}
-                      {pairAccount ? (
-                        <Link
-                          to={`/accounts/${pairAccount.id}`}
-                          onClick={(e) => {
-                            // A modified click opens a new tab; keep the dialog and its edits.
-                            if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
-                            onCancel()
-                          }}
-                          title={t('transactions.transferOpenAccount', { account: getAccountName(pairAccount) })}
-                          className="underline underline-offset-2 hover:text-blue-800 dark:hover:text-blue-100"
-                        >
-                          {getAccountName(pairAccount)}
-                        </Link>
-                      ) : '—'}
-                      {' · '}
-                      {new Date(transferPair.date + 'T00:00:00').toLocaleDateString(dateLocale)}
-                      {' · '}
-                      <span dir="ltr">
-                        {sign}
-                        {formatCurrency(
-                          Math.abs(Number(transferPair.amount)),
-                          transferPair.currency ?? undefined,
-                          displayLocale,
-                        )}
-                      </span>
-                    </p>
-                  )
-                })()}
-                <p className="text-xs text-blue-500 dark:text-blue-400">{t('transactions.transferTooltip')}</p>
-              </div>
-              {onUnlinkTransfer && transaction?.transfer_pair_id && (
-                <>
-                  <button
-                    type="button"
-                    disabled={loading}
-                    onClick={() => setUnlinkConfirmOpen(true)}
-                    className="shrink-0 inline-flex items-center gap-1.5 rounded-md border border-blue-200 dark:border-blue-800 bg-white/60 dark:bg-blue-900/40 px-2.5 py-1.5 text-xs font-medium text-blue-700 dark:text-blue-200 hover:bg-white dark:hover:bg-blue-900/70 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-                  >
-                    <Unlink size={12} />
-                    {t('transactions.unlinkTransfer')}
-                  </button>
-                  {/* Confirms the unlink: dropping the pair link re-reports the
-                    other leg, which changes reported totals (issue #1160). */}
-                  <Dialog open={unlinkConfirmOpen} onOpenChange={setUnlinkConfirmOpen}>
-                    <DialogContent
-                      className="sm:max-w-md"
-                      aria-describedby="unlink-transfer-confirm unlink-transfer-report-warning"
-                    >
-                      <DialogHeader>
-                        <DialogTitle>{t('transactions.unlinkTransfer')}</DialogTitle>
-                        <DialogDescription id="unlink-transfer-confirm">
-                          {t('transactions.unlinkTransferConfirm')}
-                        </DialogDescription>
-                      </DialogHeader>
-                      <div
-                        id="unlink-transfer-report-warning"
-                        className="flex items-start gap-2 p-2 rounded-md bg-amber-50 dark:bg-amber-950/30 text-amber-700 dark:text-amber-400"
-                      >
-                        <AlertTriangle size={14} className="mt-0.5 shrink-0" />
-                        <span className="text-xs">{t('transactions.unlinkTransferReportWarning')}</span>
-                      </div>
-                      <DialogFooter>
-                        <Button type="button" variant="outline" onClick={() => setUnlinkConfirmOpen(false)}>
-                          {t('common.cancel')}
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="destructive"
-                          onClick={() => {
-                            setUnlinkConfirmOpen(false)
-                            if (transaction?.transfer_pair_id) {
-                              onUnlinkTransfer(transaction.transfer_pair_id)
-                            }
-                          }}
-                        >
-                          {t('transactions.unlinkTransfer')}
-                        </Button>
-                      </DialogFooter>
-                    </DialogContent>
-                  </Dialog>
-                </>
-              )}
-            </div>
-          </div>
-        )}
-        {recurringMatch && (
-          <div className="flex items-center gap-2 p-3 text-sm bg-blue-50 dark:bg-blue-950 border border-blue-200 dark:border-blue-800 rounded-md">
-            <span>{t('transactions.recurringInfo', {
-              frequency: t(`recurring.${recurringMatch.frequency}`),
-              next: new Date((recurringMatch.next_due_date ?? recurringMatch.next_occurrence) + 'T00:00:00').toLocaleDateString(dateLocale),
-            })}</span>
-          </div>
-        )}
-        {recurringLinked && !isCreating && (
-          <div className="flex items-center justify-between gap-2 p-3 text-sm bg-muted/50 border border-border rounded-md">
-            <span className="text-muted-foreground">{t('transactions.recurringLinkedInfo')}</span>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="gap-1.5 shrink-0"
-              onClick={handleUnlinkRecurring}
-              disabled={unlinkingRecurring}
-            >
-              <Unlink size={14} />
-              {t('transactions.recurringUnlinkAction')}
-            </Button>
-          </div>
-        )}
-        {(accountCollections.length > 0 || isSynced) && (
-          <dl className="space-y-2">
-            {accountCollections.length > 0 && (
-              <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
-                <dt className="text-xs text-muted-foreground">{t('collections.title')}</dt>
-                <dd className="flex min-w-0 max-w-full flex-wrap gap-1.5">
-                  {accountCollections.map((collection) => (
-                    <Badge key={collection.id} variant="outline" className={originBadgeClass}>
-                      <span aria-hidden="true" className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: collection.color }} />
-                      <span className="min-w-0 wrap-anywhere">{collection.name}</span>
-                    </Badge>
-                  ))}
-                </dd>
-              </div>
-            )}
-            {isSynced && (
-              <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
-                <dt className="text-xs text-muted-foreground">{t('transactions.account')}</dt>
-                <Badge asChild variant="outline" className={originBadgeClass}>
-                  <dd>
-                    {sourceAccount ? (
-                      <>
-                        <AccountIcon
-                          account={{ type: sourceAccount.type ?? 'other', institution_logo_url: sourceAccount.institution_logo_url }}
-                          size="xs"
-                          className="size-4 rounded-md"
-                        />
-                        <span className="min-w-0 wrap-anywhere">
-                          <span>{getAccountLabel(sourceAccount)}</span>
-                          {sourceAccount.institution_name && sourceAccount.institution_name !== getAccountName(sourceAccount) && (
-                            <>
-                              <span aria-hidden="true" className="text-muted-foreground"> · </span>
-                              <span className="text-muted-foreground">{sourceAccount.institution_name}</span>
-                            </>
-                          )}
-                        </span>
-                      </>
-                    ) : (
-                      <span className="ms-1 text-muted-foreground">
-                        {t(fetchingSourceAccount ? 'common.loading' : 'accounts.notFound')}
-                      </span>
-                    )}
-                  </dd>
-                </Badge>
-              </div>
-            )}
-          </dl>
-        )}
-        <div className="space-y-2">
-          <Label htmlFor={`${id}-description`}>{t('transactions.description')}</Label>
-          {isSynced ? (
-            <textarea
-              id={`${id}-description`}
-              ref={descriptionRef}
-              className="w-full border border-input rounded-md px-3 py-2 text-sm bg-card dark:bg-input/30 shadow-xs resize-none overflow-hidden outline-none transition-[color,box-shadow] focus-visible:border-ring focus-visible:ring-ring/30 focus-visible:ring-[2px]"
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              // Descriptions are single-line; Enter saves like the Input does.
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-                  e.preventDefault()
-                  formRef.current?.requestSubmit()
-                }
-              }}
-              required
-              rows={1}
-            />
-          ) : (
-            <DescriptionInput
-              id={`${id}-description`}
-              value={description}
-              onChange={setDescription}
-              // Prefill what was last filed under this description, without
-              // overwriting anything the user already chose (issue #1127).
-              onPick={(suggestion) => {
-                if (!categoryId && !splitByCategory && suggestion.category_id) setCategoryId(suggestion.category_id)
-                if (!payeeId && suggestion.payee_id) setPayeeId(suggestion.payee_id)
-              }}
-              required
-              className="bg-card"
-            />
-          )}
-          {transaction?.original_description &&
-            transaction.original_description !== description && (
-              <div className="flex items-start justify-between gap-3 text-xs text-muted-foreground">
-                <p>
-                  {t('transactions.originalDescription')}: {transaction.original_description}
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setDescription(transaction.original_description ?? '')}
-                  className="shrink-0 underline underline-offset-2 hover:text-foreground transition-colors cursor-pointer"
-                >
-                  {t('transactions.restoreOriginalDescription')}
-                </button>
-              </div>
-            )}
-          {/* Rows that pre-date the original_description column have no
-            provenance to show, so the raw payee stays the only hint at what
-            the bank actually sent. */}
-          {isSynced && transaction?.payee && transaction.payee !== transaction.description && (
-            <p className="text-xs text-muted-foreground">{transaction.payee}</p>
-          )}
-          {/* The bank's own category label, untranslated. Rules match this exact
-            text, so the row shows it where the user edits the transaction. */}
-          {transaction?.provider_category && (
-            <p className="text-xs text-muted-foreground">
-              {t('transactions.providerCategory')}: {transaction.provider_category}
-            </p>
-          )}
+      {error && (
+        <div className="p-3 text-sm text-destructive bg-destructive/10 rounded-md">
+          {error}
         </div>
-        <div className="grid grid-cols-2 gap-3 sm:gap-4">
-          <div className="space-y-2">
-            <div className="flex items-center justify-between min-h-5">
-              <Label htmlFor={`${id}-amount`}>{t('transactions.amount')}</Label>
-              {canHideAmounts && (
+      )}
+      {isSynced && (
+        <div className="flex items-center gap-2 p-3 text-sm bg-amber-50 border border-amber-200 rounded-md text-amber-700">
+          {t('transactions.syncedInfo')}
+        </div>
+      )}
+      {!!transaction?.transfer_pair_id && (
+        <div className="p-3 text-sm bg-blue-50 dark:bg-blue-950 border border-blue-200 dark:border-blue-800 rounded-md text-blue-700 dark:text-blue-300 space-y-2">
+          <div className="flex flex-col items-start justify-between gap-3 sm:flex-row">
+            <div className="space-y-1 min-w-0 w-full sm:w-auto">
+              <p>{t('transactions.transferInfo')}</p>
+              {transferPair && (() => {
+                const pairAccount = accounts.find(a => a.id === transferPair.account_id)
+                const sign = transferPair.type === 'debit' ? '−' : '+'
+                return (
+                  <p className="text-xs text-blue-600 dark:text-blue-300 truncate">
+                    <span className="font-medium">{t('transactions.transferLinkedTo')}</span>{' '}
+                    {pairAccount ? (
+                      <Link
+                        to={`/accounts/${pairAccount.id}`}
+                        onClick={(e) => {
+                          // A modified click opens a new tab; keep the dialog and its edits.
+                          if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+                          onCancel()
+                        }}
+                        title={t('transactions.transferOpenAccount', { account: getAccountName(pairAccount) })}
+                        className="underline underline-offset-2 hover:text-blue-800 dark:hover:text-blue-100"
+                      >
+                        {getAccountName(pairAccount)}
+                      </Link>
+                    ) : '—'}
+                    {' · '}
+                    {new Date(transferPair.date + 'T00:00:00').toLocaleDateString(dateLocale)}
+                    {' · '}
+                    <span dir="ltr">
+                      {sign}
+                      {formatCurrency(
+                        Math.abs(Number(transferPair.amount)),
+                        transferPair.currency ?? undefined,
+                        displayLocale,
+                      )}
+                    </span>
+                  </p>
+                )
+              })()}
+              <p className="text-xs text-blue-500 dark:text-blue-400">{t('transactions.transferTooltip')}</p>
+            </div>
+            {onUnlinkTransfer && transaction?.transfer_pair_id && (
+              <>
                 <button
                   type="button"
-                  onClick={() => setRevealAmounts((v) => !v)}
-                  className="text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
-                  title={revealAmounts ? t('privacy.hide') : t('privacy.show')}
-                  aria-label={revealAmounts ? t('privacy.hide') : t('privacy.show')}
+                  disabled={loading}
+                  onClick={() => setUnlinkConfirmOpen(true)}
+                  className="shrink-0 inline-flex items-center gap-1.5 rounded-md border border-blue-200 dark:border-blue-800 bg-white/60 dark:bg-blue-900/40 px-2.5 py-1.5 text-xs font-medium text-blue-700 dark:text-blue-200 hover:bg-white dark:hover:bg-blue-900/70 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                 >
-                  {revealAmounts ? <EyeClosed size={14} /> : <Eye size={14} />}
+                  <Unlink size={12} />
+                  {t('transactions.unlinkTransfer')}
                 </button>
-              )}
-            </div>
-            {hideAmounts ? (
-              <Input
-                id={`${id}-amount`}
-                type="text"
-                value={MASK}
-                readOnly
-                tabIndex={-1}
-                className="bg-muted/40 text-muted-foreground cursor-default select-none"
-              />
-            ) : (
-              <>
-                <Input
-                  id={`${id}-amount`}
-                  type="text"
-                  inputMode="decimal"
-                  value={amount}
-                  onChange={(e) => handleAmountChange(e.target.value)}
-                  required
-                  disabled={isSynced}
-                  aria-invalid={amountInvalid}
-                  aria-describedby={amountInvalid ? 'transaction-amount-error' : undefined}
-                  className="bg-card"
-                />
-                {amountInvalid && (
-                  <p id="transaction-amount-error" role="alert" className="text-xs text-destructive">
-                    {t('common.invalidAmount', { example: formatAmountInput(1234.56, displayLocale) })}
-                  </p>
-                )}
+                {/* Confirms the unlink: dropping the pair link re-reports the
+                    other leg, which changes reported totals (issue #1160). */}
+                <Dialog open={unlinkConfirmOpen} onOpenChange={setUnlinkConfirmOpen}>
+                  <DialogContent
+                    className="sm:max-w-md"
+                    aria-describedby="unlink-transfer-confirm unlink-transfer-report-warning"
+                  >
+                    <DialogHeader>
+                      <DialogTitle>{t('transactions.unlinkTransfer')}</DialogTitle>
+                      <DialogDescription id="unlink-transfer-confirm">
+                        {t('transactions.unlinkTransferConfirm')}
+                      </DialogDescription>
+                    </DialogHeader>
+                    <div
+                      id="unlink-transfer-report-warning"
+                      className="flex items-start gap-2 p-2 rounded-md bg-amber-50 dark:bg-amber-950/30 text-amber-700 dark:text-amber-400"
+                    >
+                      <AlertTriangle size={14} className="mt-0.5 shrink-0" />
+                      <span className="text-xs">{t('transactions.unlinkTransferReportWarning')}</span>
+                    </div>
+                    <DialogFooter>
+                      <Button type="button" variant="outline" onClick={() => setUnlinkConfirmOpen(false)}>
+                        {t('common.cancel')}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="destructive"
+                        onClick={() => {
+                          setUnlinkConfirmOpen(false)
+                          if (transaction?.transfer_pair_id) {
+                            onUnlinkTransfer(transaction.transfer_pair_id)
+                          }
+                        }}
+                      >
+                        {t('transactions.unlinkTransfer')}
+                      </Button>
+                    </DialogFooter>
+                  </DialogContent>
+                </Dialog>
               </>
             )}
           </div>
-          <div className="space-y-2">
-            <Label htmlFor={`${id}-currency`}>{t('transactions.currency')}</Label>
-            <select
-              id={`${id}-currency`}
-              className="w-full border border-border rounded-md px-3 py-2 text-sm bg-card h-9 disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-ring/30 focus-visible:ring-[2px]"
-              value={currency}
-              onChange={(e) => handleCurrencyChange(e.target.value)}
-              disabled={isSynced}
-            >
-              {(supportedCurrencies ?? [{ code: userCurrency, symbol: userCurrency, name: userCurrency, flag: '' }]).map((c) => (
-                <option key={c.code} value={c.code}>{c.flag} {c.name}</option>
-              ))}
-            </select>
-          </div>
         </div>
-        <div className="grid grid-cols-2 gap-3 sm:gap-4">
-          <div className="space-y-2">
-            <Label htmlFor={`${id}-date`} id={`${id}-date-label`}>{isSynced ? t('transactions.bankDate') : t('transactions.date')}</Label>
+      )}
+      {recurringMatch && (
+        <div className="flex items-center gap-2 p-3 text-sm bg-blue-50 dark:bg-blue-950 border border-blue-200 dark:border-blue-800 rounded-md">
+          <span>{t('transactions.recurringInfo', {
+            frequency: t(`recurring.${recurringMatch.frequency}`),
+            next: new Date((recurringMatch.next_due_date ?? recurringMatch.next_occurrence) + 'T00:00:00').toLocaleDateString(dateLocale),
+          })}</span>
+        </div>
+      )}
+      {recurringLinked && !isCreating && (
+        <div className="flex items-center justify-between gap-2 p-3 text-sm bg-muted/50 border border-border rounded-md">
+          <span className="text-muted-foreground">{t('transactions.recurringLinkedInfo')}</span>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="gap-1.5 shrink-0"
+            onClick={handleUnlinkRecurring}
+            disabled={unlinkingRecurring}
+          >
+            <Unlink size={14} />
+            {t('transactions.recurringUnlinkAction')}
+          </Button>
+        </div>
+      )}
+      {(accountCollections.length > 0 || isSynced) && (
+        <dl className="space-y-2">
+          {accountCollections.length > 0 && (
+            <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
+              <dt className="text-xs text-muted-foreground">{t('collections.title')}</dt>
+              <dd className="flex min-w-0 max-w-full flex-wrap gap-1.5">
+                {accountCollections.map((collection) => (
+                  <Badge key={collection.id} variant="outline" className={originBadgeClass}>
+                    <span aria-hidden="true" className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: collection.color }} />
+                    <span className="min-w-0 wrap-anywhere">{collection.name}</span>
+                  </Badge>
+                ))}
+              </dd>
+            </div>
+          )}
+          {isSynced && (
+            <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
+              <dt className="text-xs text-muted-foreground">{t('transactions.account')}</dt>
+              <Badge asChild variant="outline" className={originBadgeClass}>
+                <dd>
+                  {sourceAccount ? (
+                    <>
+                      <AccountIcon
+                        account={{ type: sourceAccount.type ?? 'other', institution_logo_url: sourceAccount.institution_logo_url }}
+                        size="xs"
+                        className="size-4 rounded-md"
+                      />
+                      <span className="min-w-0 wrap-anywhere">
+                        <span>{getAccountLabel(sourceAccount)}</span>
+                        {sourceAccount.institution_name && sourceAccount.institution_name !== getAccountName(sourceAccount) && (
+                          <>
+                            <span aria-hidden="true" className="text-muted-foreground"> · </span>
+                            <span className="text-muted-foreground">{sourceAccount.institution_name}</span>
+                          </>
+                        )}
+                      </span>
+                    </>
+                  ) : (
+                    <span className="ms-1 text-muted-foreground">
+                      {t(fetchingSourceAccount ? 'common.loading' : 'accounts.notFound')}
+                    </span>
+                  )}
+                </dd>
+              </Badge>
+            </div>
+          )}
+        </dl>
+      )}
+      <div className="space-y-2">
+        <Label htmlFor={`${id}-description`}>{t('transactions.description')}</Label>
+        {isSynced ? (
+          <textarea
+            id={`${id}-description`}
+            ref={descriptionRef}
+            className="w-full border border-input rounded-md px-3 py-2 text-sm bg-card dark:bg-input/30 shadow-xs resize-none overflow-hidden outline-none transition-[color,box-shadow] focus-visible:border-ring focus-visible:ring-ring/30 focus-visible:ring-[2px]"
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            // Descriptions are single-line; Enter saves like the Input does.
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                e.preventDefault()
+                formRef.current?.requestSubmit()
+              }
+            }}
+            required
+            rows={1}
+          />
+        ) : (
+          <DescriptionInput
+            id={`${id}-description`}
+            value={description}
+            onChange={setDescription}
+            // Prefill what was last filed under this description, without
+            // overwriting anything the user already chose (issue #1127).
+            onPick={(suggestion) => {
+              if (!categoryId && !splitByCategory && suggestion.category_id) setCategoryId(suggestion.category_id)
+              if (!payeeId && suggestion.payee_id) setPayeeId(suggestion.payee_id)
+            }}
+            required
+            className="bg-card"
+          />
+        )}
+        {transaction?.original_description &&
+          transaction.original_description !== description && (
+            <div className="flex items-start justify-between gap-3 text-xs text-muted-foreground">
+              <p>
+                {t('transactions.originalDescription')}: {transaction.original_description}
+              </p>
+              <button
+                type="button"
+                onClick={() => setDescription(transaction.original_description ?? '')}
+                className="shrink-0 underline underline-offset-2 hover:text-foreground transition-colors cursor-pointer"
+              >
+                {t('transactions.restoreOriginalDescription')}
+              </button>
+            </div>
+          )}
+        {/* Rows that pre-date the original_description column have no
+            provenance to show, so the raw payee stays the only hint at what
+            the bank actually sent. */}
+        {isSynced && transaction?.payee && transaction.payee !== transaction.description && (
+          <p className="text-xs text-muted-foreground">{transaction.payee}</p>
+        )}
+        {/* The bank's own category label, untranslated. Rules match this exact
+            text, so the row shows it where the user edits the transaction. */}
+        {transaction?.provider_category && (
+          <p className="text-xs text-muted-foreground">
+            {t('transactions.providerCategory')}: {transaction.provider_category}
+          </p>
+        )}
+      </div>
+      <div className="grid grid-cols-2 gap-3 sm:gap-4">
+        <div className="space-y-2">
+          <div className="flex items-center justify-between min-h-5">
+            <Label htmlFor={`${id}-amount`}>{t('transactions.amount')}</Label>
+            {canHideAmounts && (
+              <button
+                type="button"
+                onClick={() => setRevealAmounts((v) => !v)}
+                className="text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+                title={revealAmounts ? t('privacy.hide') : t('privacy.show')}
+                aria-label={revealAmounts ? t('privacy.hide') : t('privacy.show')}
+              >
+                {revealAmounts ? <EyeClosed size={14} /> : <Eye size={14} />}
+              </button>
+            )}
+          </div>
+          {hideAmounts ? (
+            <Input
+              id={`${id}-amount`}
+              type="text"
+              value={MASK}
+              readOnly
+              tabIndex={-1}
+              className="bg-muted/40 text-muted-foreground cursor-default select-none"
+            />
+          ) : (
+            <>
+              <Input
+                id={`${id}-amount`}
+                type="text"
+                inputMode="decimal"
+                value={amount}
+                onChange={(e) => handleAmountChange(e.target.value)}
+                required
+                disabled={isSynced}
+                aria-invalid={amountInvalid}
+                aria-describedby={amountInvalid ? 'transaction-amount-error' : undefined}
+                className="bg-card"
+              />
+              {amountInvalid && (
+                <p id="transaction-amount-error" role="alert" className="text-xs text-destructive">
+                  {t('common.invalidAmount', { example: formatAmountInput(1234.56, displayLocale) })}
+                </p>
+              )}
+            </>
+          )}
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor={`${id}-currency`}>{t('transactions.currency')}</Label>
+          <CurrencySelect
+            id={`${id}-currency`}
+            value={currency}
+            onChange={handleCurrencyChange}
+            options={currencyOptions}
+            disabled={isSynced}
+          />
+        </div>
+      </div>
+      <div className="grid grid-cols-2 gap-3 sm:gap-4">
+        <div className="space-y-2">
+          <Label htmlFor={`${id}-date`} id={`${id}-date-label`}>{isSynced ? t('transactions.bankDate') : t('transactions.date')}</Label>
+          <DatePickerInput
+            id={`${id}-date`}
+            labelledBy={`${id}-date-label`}
+            value={date}
+            onChange={setDate}
+            disabled={isSynced}
+            className="w-full justify-start"
+          />
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="transaction-status">{t('transactions.colStatus')}</Label>
+          <FormSelect
+            id="transaction-status"
+            value={status}
+            onValueChange={(value) => setStatus(value as 'posted' | 'pending')}
+            disabled={isSynced}
+          >
+            <SelectItem value="posted">{t('transactions.statusPosted')}</SelectItem>
+            <SelectItem value="pending">{t('transactions.statusPending')}</SelectItem>
+          </FormSelect>
+        </div>
+      </div>
+      {showReportingDateOverride && (
+        <div className="space-y-2">
+          <Label htmlFor={`${id}-reporting-date`} id={`${id}-reporting-date-label`}>{t('transactions.reportingDate')}</Label>
+          <div className="flex items-center gap-1">
             <DatePickerInput
-              id={`${id}-date`}
-              labelledBy={`${id}-date-label`}
-              value={date}
-              onChange={setDate}
-              disabled={isSynced}
+              id={`${id}-reporting-date`}
+              labelledBy={`${id}-reporting-date-label`}
+              value={reportingDateOverride}
+              onChange={setReportingDateOverride}
+              placeholder={t('transactions.reportingDatePlaceholder')}
               className="w-full justify-start"
             />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="transaction-status">{t('transactions.colStatus')}</Label>
-            <select
-              id="transaction-status"
-              className="w-full border border-border rounded-md px-3 py-2 text-sm bg-card h-9 disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-ring/30 focus-visible:ring-[2px]"
-              value={status}
-              onChange={(e) => setStatus(e.target.value as 'posted' | 'pending')}
-              disabled={isSynced}
-            >
-              <option value="posted">{t('transactions.statusPosted')}</option>
-              <option value="pending">{t('transactions.statusPending')}</option>
-            </select>
-          </div>
-        </div>
-        {showReportingDateOverride && (
-          <div className="space-y-2">
-            <Label htmlFor={`${id}-reporting-date`} id={`${id}-reporting-date-label`}>{t('transactions.reportingDate')}</Label>
-            <div className="flex items-center gap-1">
-              <DatePickerInput
-                id={`${id}-reporting-date`}
-                labelledBy={`${id}-reporting-date-label`}
-                value={reportingDateOverride}
-                onChange={setReportingDateOverride}
-                placeholder={t('transactions.reportingDatePlaceholder')}
-                className="w-full justify-start"
-              />
-              {reportingDateOverride && (
-                <button
-                  type="button"
-                  className="h-9 w-9 inline-flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-colors shrink-0"
-                  onClick={() => setReportingDateOverride('')}
-                  title={t('transactions.clearReportingDate')}
-                  aria-label={t('transactions.clearReportingDate')}
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              )}
-            </div>
-            <p className="text-xs text-muted-foreground">
-              {t('transactions.reportingDateHint')}
-            </p>
-          </div>
-        )}
-        {showConversion && (
-          <div className="border border-border rounded-md p-3 space-y-2">
-            {transaction?.fx_fallback && (
-              <div className="flex items-start gap-2 p-2 rounded-md bg-amber-50 dark:bg-amber-950/30 text-amber-700 dark:text-amber-400">
-                <AlertTriangle size={14} className="mt-0.5 shrink-0" />
-                <span className="text-xs">{t('transactions.fxFallbackBanner')}</span>
-              </div>
+            {reportingDateOverride && (
+              <button
+                type="button"
+                className="h-9 w-9 inline-flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-colors shrink-0"
+                onClick={() => setReportingDateOverride('')}
+                title={t('transactions.clearReportingDate')}
+                aria-label={t('transactions.clearReportingDate')}
+              >
+                <X className="h-4 w-4" />
+              </button>
             )}
-            <div>
-              <span className="text-sm font-medium">{t('transactions.conversion')}</span>
-              <span className="text-xs text-muted-foreground ms-2">({t('transactions.conversionHint')})</span>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {t('transactions.reportingDateHint')}
+          </p>
+        </div>
+      )}
+      {showConversion && (
+        <div className="border border-border rounded-md p-3 space-y-2">
+          {transaction?.fx_fallback && (
+            <div className="flex items-start gap-2 p-2 rounded-md bg-amber-50 dark:bg-amber-950/30 text-amber-700 dark:text-amber-400">
+              <AlertTriangle size={14} className="mt-0.5 shrink-0" />
+              <span className="text-xs">{t('transactions.fxFallbackBanner')}</span>
             </div>
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-1">
-                <Label htmlFor={`${id}-converted-amount`} className="text-xs">{t('transactions.convertedAmount', { currency: userCurrency })}</Label>
-                {hideAmounts ? (
-                  <Input
-                    id={`${id}-converted-amount`}
-                    type="text"
-                    value={MASK}
-                    readOnly
-                    tabIndex={-1}
-                    className="bg-muted/40 text-muted-foreground cursor-default select-none"
-                  />
-                ) : (
-                  <Input
-                    id={`${id}-converted-amount`}
-                    type="text"
-                    inputMode="decimal"
-                    value={conversionStale ? '' : convertedAmount}
-                    onChange={(e) => handleConvertedAmountChange(e.target.value)}
-                    placeholder={t('transactions.autoCalculated')}
-                    className="bg-card"
-                  />
-                )}
-              </div>
-              <div className="space-y-1">
-                <Label htmlFor={`${id}-exchange-rate`} className="text-xs">{t('transactions.exchangeRate')}</Label>
+          )}
+          <div>
+            <span className="text-sm font-medium">{t('transactions.conversion')}</span>
+            <span className="text-xs text-muted-foreground ms-2">({t('transactions.conversionHint')})</span>
+          </div>
+          <div className="grid grid-cols-2 gap-4">
+            <div className="space-y-1">
+              <Label htmlFor={`${id}-converted-amount`} className="text-xs">{t('transactions.convertedAmount', { currency: userCurrency })}</Label>
+              {hideAmounts ? (
                 <Input
-                  id={`${id}-exchange-rate`}
+                  id={`${id}-converted-amount`}
+                  type="text"
+                  value={MASK}
+                  readOnly
+                  tabIndex={-1}
+                  className="bg-muted/40 text-muted-foreground cursor-default select-none"
+                />
+              ) : (
+                <Input
+                  id={`${id}-converted-amount`}
                   type="text"
                   inputMode="decimal"
-                  value={conversionStale ? '' : fxRate}
-                  onChange={(e) => handleFxRateChange(e.target.value)}
+                  value={conversionStale ? '' : convertedAmount}
+                  onChange={(e) => handleConvertedAmountChange(e.target.value)}
                   placeholder={t('transactions.autoCalculated')}
                   className="bg-card"
                 />
-              </div>
-            </div>
-          </div>
-        )}
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div className="space-y-2">
-            <Label htmlFor={`${id}-type`}>{t('transactions.type')}</Label>
-            <select
-              id={`${id}-type`}
-              className="w-full border border-border rounded-md px-3 py-2 text-sm bg-card disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-ring/30 focus-visible:ring-[2px]"
-              value={type}
-              onChange={(e) => setType(e.target.value as 'debit' | 'credit')}
-              disabled={isSynced}
-            >
-              <option value="debit">{t('transactions.expense')}</option>
-              <option value="credit">{t('transactions.income')}</option>
-            </select>
-          </div>
-          <div className="space-y-2">
-            <div className="flex min-h-5 flex-wrap items-center justify-between gap-x-2">
-              <Label htmlFor={`${id}-category`} id={`${id}-category-label`}>{t('transactions.category')}</Label>
-              {canSplitByCategory && !splitByCategory && (
-                <button
-                  type="button"
-                  onClick={startCategorySplit}
-                  className="min-h-8 text-xs font-medium text-primary hover:underline sm:min-h-0"
-                >
-                  {t('categoryLines.start')}
-                </button>
               )}
             </div>
-            {splitByCategory ? (
-              <div className="h-9 flex items-center px-3 rounded-md border border-dashed border-violet-300 dark:border-violet-800 text-sm text-violet-700 dark:text-violet-300">
-                {t('categoryLines.badge', { count: lineRows.length })}
-              </div>
-            ) : (
-              <CategorySelect
-                id={`${id}-category`}
-                labelledBy={`${id}-category-label`}
-                value={categoryId}
-                onChange={setCategoryId}
-                categories={displayCategories}
-                groups={displayCategoryGroups}
-                currentCategory={seed?.category}
-                allowNone={true}
-                creatable
-                className="bg-card max-sm:min-h-10"
+            <div className="space-y-1">
+              <Label htmlFor={`${id}-exchange-rate`} className="text-xs">{t('transactions.exchangeRate')}</Label>
+              <Input
+                id={`${id}-exchange-rate`}
+                type="text"
+                inputMode="decimal"
+                value={conversionStale ? '' : fxRate}
+                onChange={(e) => handleFxRateChange(e.target.value)}
+                placeholder={t('transactions.autoCalculated')}
+                className="bg-card"
               />
-            )}
-          </div>
-        </div>
-        {transaction?.card_masked_number && (
-          <div className="space-y-2">
-            {/* Not a <label>: the value below is text, there is no field to name. */}
-            <span className="text-sm font-medium">{t('transactions.card')}</span>
-            {/* Read-only text rather than a disabled input, so a long label
-              wraps and never pushes the ending out of view. */}
-            <div className="flex min-h-9 items-center gap-2 rounded-md border border-input bg-muted/40 px-3 py-1.5 text-sm text-muted-foreground">
-              {linkedCardLabel && <span className="min-w-0 break-words">{linkedCardLabel}</span>}
-              {linkedCardLabel && <span aria-hidden="true">·</span>}
-              <span className="shrink-0 tabular-nums">•••• {transaction.card_masked_number}</span>
             </div>
           </div>
-        )}
-        {splitByCategory && (
-          <TransactionCategoryLinesSection
-            amount={parseAmountInput(amount, displayLocale) ?? 0}
-            currency={currency}
-            rows={lineRows}
-            shareType={lineShareType}
-            onChange={(rows, shareType) => {
-              setLineRows(rows)
-              setLineShareType(shareType)
-            }}
-            onUndo={undoCategorySplit}
-            categories={displayCategories}
-            groups={displayCategoryGroups}
-            hideAmounts={hideAmounts}
-          />
-        )}
-        <div className={cn("grid grid-cols-1 gap-4", !isSynced && showPayees && "sm:grid-cols-2")}>
-          {showPayees && (
-            <div className="space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <Label htmlFor={`${id}-payee`} id={`${id}-payee-label`}>{t('payees.payee')}</Label>
-                {/* Creating and editing the record without leaving the form
+        </div>
+      )}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div className="space-y-2">
+          <Label htmlFor={`${id}-type`}>{t('transactions.type')}</Label>
+          <FormSelect
+            id={`${id}-type`}
+            value={type}
+            onValueChange={(value) => setType(value as 'debit' | 'credit')}
+            disabled={isSynced}
+          >
+            <SelectItem value="debit">{t('transactions.expense')}</SelectItem>
+            <SelectItem value="credit">{t('transactions.income')}</SelectItem>
+          </FormSelect>
+        </div>
+        <div className="space-y-2">
+          <div className="flex min-h-5 flex-wrap items-center justify-between gap-x-2">
+            <Label htmlFor={`${id}-category`} id={`${id}-category-label`}>{t('transactions.category')}</Label>
+            {canSplitByCategory && !splitByCategory && (
+              <button
+                type="button"
+                onClick={startCategorySplit}
+                className="min-h-8 text-xs font-medium text-primary hover:underline sm:min-h-0"
+              >
+                {t('categoryLines.start')}
+              </button>
+            )}
+          </div>
+          {splitByCategory ? (
+            <div className="h-9 flex items-center px-3 rounded-md border border-dashed border-violet-300 dark:border-violet-800 text-sm text-violet-700 dark:text-violet-300">
+              {t('categoryLines.badge', { count: lineRows.length })}
+            </div>
+          ) : (
+            <CategorySelect
+              id={`${id}-category`}
+              labelledBy={`${id}-category-label`}
+              value={categoryId}
+              onChange={setCategoryId}
+              categories={displayCategories}
+              groups={displayCategoryGroups}
+              currentCategory={seed?.category}
+              allowNone={true}
+              creatable
+              className="bg-card max-sm:min-h-10"
+            />
+          )}
+        </div>
+      </div>
+      {transaction?.card_masked_number && (
+        <div className="space-y-2">
+          {/* Not a <label>: the value below is text, there is no field to name. */}
+          <span className="text-sm font-medium">{t('transactions.card')}</span>
+          {/* Read-only text rather than a disabled input, so a long label
+              wraps and never pushes the ending out of view. */}
+          <div className="flex min-h-9 items-center gap-2 rounded-md border border-input bg-muted/40 px-3 py-1.5 text-sm text-muted-foreground">
+            {linkedCardLabel && <span className="min-w-0 break-words">{linkedCardLabel}</span>}
+            {linkedCardLabel && <span aria-hidden="true">·</span>}
+            <span className="shrink-0 tabular-nums">•••• {transaction.card_masked_number}</span>
+          </div>
+        </div>
+      )}
+      {splitByCategory && (
+        <TransactionCategoryLinesSection
+          amount={parseAmountInput(amount, displayLocale) ?? 0}
+          currency={currency}
+          rows={lineRows}
+          shareType={lineShareType}
+          onChange={(rows, shareType) => {
+            setLineRows(rows)
+            setLineShareType(shareType)
+          }}
+          onUndo={undoCategorySplit}
+          categories={displayCategories}
+          groups={displayCategoryGroups}
+          hideAmounts={hideAmounts}
+        />
+      )}
+      <div className={cn("grid grid-cols-1 gap-4", !isSynced && showPayees && "sm:grid-cols-2")}>
+        {showPayees && (
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <Label htmlFor={`${id}-payee`} id={`${id}-payee-label`}>{t('payees.payee')}</Label>
+              {/* Creating and editing the record without leaving the form
                   (#1069): the payees page owns the full form, so it is the
                   same one, opened on this transaction's payee. */}
-                {canWrite && (
-                  <div className="flex items-center gap-0.5">
-                    {selectedPayee && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        className="size-9 sm:size-7"
-                        aria-label={t('payees.edit')}
-                        title={t('payees.edit')}
-                        onClick={() => {
-                          setPayeeFormTarget(selectedPayee)
-                          setPayeeFormOpen(true)
-                        }}
-                      >
-                        <Pencil size={13} />
-                      </Button>
-                    )}
+              {canWrite && (
+                <div className="flex items-center gap-0.5">
+                  {selectedPayee && (
                     <Button
                       type="button"
                       variant="ghost"
                       size="icon"
                       className="size-9 sm:size-7"
-                      aria-label={t('payees.add')}
-                      title={t('payees.add')}
+                      aria-label={t('payees.edit')}
+                      title={t('payees.edit')}
                       onClick={() => {
-                        setPayeeFormTarget(null)
+                        setPayeeFormTarget(selectedPayee)
                         setPayeeFormOpen(true)
                       }}
                     >
-                      <Plus size={13} />
+                      <Pencil size={13} />
                     </Button>
-                  </div>
-                )}
-              </div>
-              <PayeeSelect
-                id={`${id}-payee`}
-                labelledBy={`${id}-payee-label`}
-                value={payeeId}
-                onChange={setPayeeId}
-                payees={selectablePayees}
-                creatable
-              />
-              {isSynced && transaction?.payee && (
-                <p className="text-xs text-muted-foreground">{t('payees.rawPayee')}: {transaction.payee}</p>
+                  )}
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="size-9 sm:size-7"
+                    aria-label={t('payees.add')}
+                    title={t('payees.add')}
+                    onClick={() => {
+                      setPayeeFormTarget(null)
+                      setPayeeFormOpen(true)
+                    }}
+                  >
+                    <Plus size={13} />
+                  </Button>
+                </div>
               )}
             </div>
-          )}
-          {!isSynced && (
-            <div className="space-y-2">
-              <Label htmlFor={`${id}-account`}>{t('transactions.account')}</Label>
-              <select
-                id={`${id}-account`}
-                className="w-full rounded-md border border-border bg-card px-3 py-2 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/30 max-sm:min-h-10"
-                value={accountId}
-                onChange={(e) => setAccountId(e.target.value)}
-                required
-              >
-                {!accountId && <option value="" disabled hidden>{t('transactions.createCounterpartSelectAccount')}</option>}
-                {sortedAccounts.map((acc) => (
-                  <option key={acc.id} value={acc.id}>{getAccountLabel(acc)}</option>
-                ))}
-              </select>
-            </div>
-          )}
-        </div>
-
-        {seed?.id && isFlagged && (
-          <div
-            ref={flagReminderRef}
-            className="space-y-3 rounded-lg border border-amber-500/30 bg-amber-500/[0.04] p-3"
-            data-testid="flag-reminder"
-          >
-            <div className="flex items-center gap-2 text-sm font-medium">
-              <Flag size={14} className="fill-current text-amber-600 dark:text-amber-400" />
-              {t('transactions.flagReminder')}
-              <span className="text-xs font-normal text-muted-foreground">{t('transactions.flagReminderHint')}</span>
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor={`${id}-flag-due-date`} id={`${id}-flag-due-date-label`} className="text-xs">{t('transactions.flagRemindOn')}</Label>
-              <div className="flex flex-wrap items-center gap-1.5">
-                {flagDuePresets().map((preset) => (
-                  <Button
-                    key={preset.key}
-                    type="button"
-                    size="sm"
-                    variant={flagDueDate === preset.date ? 'secondary' : 'outline'}
-                    className="h-8 text-xs"
-                    onClick={() => saveFlagReminder({ flag_due_date: preset.date })}
-                  >
-                    {t(`transactions.flagPreset.${preset.key}`)}
-                  </Button>
-                ))}
-                <div className="flex min-w-[150px] flex-1 items-center gap-1">
-                  <DatePickerInput
-                    id={`${id}-flag-due-date`}
-                    labelledBy={`${id}-flag-due-date-label`}
-                    value={flagDueDate}
-                    onChange={(value) => saveFlagReminder({ flag_due_date: value || null })}
-                    placeholder={t('transactions.flagPickDate')}
-                    className="h-8 w-full justify-start text-xs"
-                  />
-                  {flagDueDate && (
-                    <button
-                      type="button"
-                      className="h-8 w-8 inline-flex shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                      onClick={() => saveFlagReminder({ flag_due_date: null })}
-                      title={t('transactions.flagClearDate')}
-                      aria-label={t('transactions.flagClearDate')}
-                    >
-                      <X className="h-4 w-4" />
-                    </button>
-                  )}
-                </div>
-              </div>
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="flag-note" className="text-xs">{t('transactions.flagNote')}</Label>
-              <Input
-                id="flag-note"
-                value={flagNote}
-                maxLength={500}
-                onChange={(e) => setFlagNote(e.target.value)}
-                onBlur={() => {
-                  if (flagNote.trim() !== savedFlagNote.trim()) saveFlagReminder({ flag_note: flagNote })
-                }}
-                onKeyDown={(e) => {
-                  // Enter saves the note instead of submitting the whole form.
-                  if (e.key === 'Enter') {
-                    e.preventDefault()
-                    e.currentTarget.blur()
-                  }
-                }}
-                placeholder={t('transactions.flagNotePlaceholder')}
-                className="h-8 text-sm"
-              />
-            </div>
+            <PayeeSelect
+              id={`${id}-payee`}
+              labelledBy={`${id}-payee-label`}
+              value={payeeId}
+              onChange={setPayeeId}
+              payees={selectablePayees}
+              creatable
+            />
+            {isSynced && transaction?.payee && (
+              <p className="text-xs text-muted-foreground">{t('payees.rawPayee')}: {transaction.payee}</p>
+            )}
           </div>
         )}
+        {!isSynced && (
+          <div className="space-y-2">
+            <Label htmlFor={`${id}-account`}>{t('transactions.account')}</Label>
+            <FormSelect
+              id={`${id}-account`}
+              value={accountId}
+              onValueChange={setAccountId}
+              required
+              placeholder={t('transactions.createCounterpartSelectAccount')}
+              className="max-sm:min-h-10"
+            >
+              {sortedAccounts.map((acc) => (
+                <SelectItem key={acc.id} value={acc.id}>{getAccountLabel(acc)}</SelectItem>
+              ))}
+            </FormSelect>
+          </div>
+        )}
+      </div>
 
-        <div className="space-y-2">
-          <Label htmlFor={`${id}-notes`}>{t('transactions.notes')} <span className="text-muted-foreground font-normal text-xs">({t('transactions.notesHint')})</span></Label>
-          <textarea
-            id={`${id}-notes`}
-            className="w-full border border-input rounded-md px-3 py-2 text-sm bg-card resize-none focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-0"
-            rows={2}
-            value={notes}
-            onChange={(e) => setNotes(e.target.value)}
-            placeholder={t('transactions.notesPlaceholder')}
-          />
+      {seed?.id && isFlagged && (
+        <div
+          ref={flagReminderRef}
+          className="space-y-3 rounded-lg border border-amber-500/30 bg-amber-500/[0.04] p-3"
+          data-testid="flag-reminder"
+        >
+          <div className="flex items-center gap-2 text-sm font-medium">
+            <Flag size={14} className="fill-current text-amber-600 dark:text-amber-400" />
+            {t('transactions.flagReminder')}
+            <span className="text-xs font-normal text-muted-foreground">{t('transactions.flagReminderHint')}</span>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor={`${id}-flag-due-date`} id={`${id}-flag-due-date-label`} className="text-xs">{t('transactions.flagRemindOn')}</Label>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {flagDuePresets().map((preset) => (
+                <Button
+                  key={preset.key}
+                  type="button"
+                  size="sm"
+                  variant={flagDueDate === preset.date ? 'secondary' : 'outline'}
+                  className="h-8 text-xs"
+                  onClick={() => saveFlagReminder({ flag_due_date: preset.date })}
+                >
+                  {t(`transactions.flagPreset.${preset.key}`)}
+                </Button>
+              ))}
+              <div className="flex min-w-[150px] flex-1 items-center gap-1">
+                <DatePickerInput
+                  id={`${id}-flag-due-date`}
+                  labelledBy={`${id}-flag-due-date-label`}
+                  value={flagDueDate}
+                  onChange={(value) => saveFlagReminder({ flag_due_date: value || null })}
+                  placeholder={t('transactions.flagPickDate')}
+                  className="h-8 w-full justify-start text-xs"
+                />
+                {flagDueDate && (
+                  <button
+                    type="button"
+                    className="h-8 w-8 inline-flex shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    onClick={() => saveFlagReminder({ flag_due_date: null })}
+                    title={t('transactions.flagClearDate')}
+                    aria-label={t('transactions.flagClearDate')}
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="flag-note" className="text-xs">{t('transactions.flagNote')}</Label>
+            <Input
+              id="flag-note"
+              value={flagNote}
+              maxLength={500}
+              onChange={(e) => setFlagNote(e.target.value)}
+              onBlur={() => {
+                if (flagNote.trim() !== savedFlagNote.trim()) saveFlagReminder({ flag_note: flagNote })
+              }}
+              onKeyDown={(e) => {
+                // Enter saves the note instead of submitting the whole form.
+                if (e.key === 'Enter') {
+                  e.preventDefault()
+                  e.currentTarget.blur()
+                }
+              }}
+              placeholder={t('transactions.flagNotePlaceholder')}
+              className="h-8 text-sm"
+            />
+          </div>
         </div>
+      )}
 
-        {transaction && (
-          <label htmlFor={`${id}-exclude-from-reports`} className="flex cursor-pointer items-start gap-3 rounded-lg border border-border p-3">
-            <input
-              id={`${id}-exclude-from-reports`}
-              type="checkbox"
-              className="mt-0.5 h-4 w-4 rounded border-border accent-primary"
-              checked={excludeFromReports}
-              onChange={(event) => setExcludeFromReports(event.target.checked)}
-            />
-            <span>
-              <span className="block text-sm font-medium">
-                {t('transactions.excludeFromReports')}
-              </span>
-              <span className="block text-xs text-muted-foreground">
-                {t('transactions.excludeFromReportsHint')}
-              </span>
+      <div className="space-y-2">
+        <Label htmlFor={`${id}-notes`}>{t('transactions.notes')} <span className="text-muted-foreground font-normal text-xs">({t('transactions.notesHint')})</span></Label>
+        <textarea
+          id={`${id}-notes`}
+          className="w-full border border-input rounded-md px-3 py-2 text-sm bg-card resize-none focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-0"
+          rows={2}
+          value={notes}
+          onChange={(e) => setNotes(e.target.value)}
+          placeholder={t('transactions.notesPlaceholder')}
+        />
+      </div>
+
+      {transaction && (
+        <label htmlFor={`${id}-exclude-from-reports`} className="flex cursor-pointer items-start gap-3 rounded-lg border border-border p-3">
+          <input
+            id={`${id}-exclude-from-reports`}
+            type="checkbox"
+            className="mt-0.5 h-4 w-4 rounded border-border accent-primary"
+            checked={excludeFromReports}
+            onChange={(event) => setExcludeFromReports(event.target.checked)}
+          />
+          <span>
+            <span className="block text-sm font-medium">
+              {t('transactions.excludeFromReports')}
             </span>
-          </label>
-        )}
-
-        {transaction && (
-          <label htmlFor={`${id}-hide-from-dashboard`} className="flex cursor-pointer items-start gap-3 rounded-lg border border-border p-3">
-            <input
-              id={`${id}-hide-from-dashboard`}
-              type="checkbox"
-              className="mt-0.5 h-4 w-4 rounded border-border accent-primary"
-              checked={hideFromDashboard}
-              onChange={(event) => setHideFromDashboardEdit(event.target.checked)}
-            />
-            <span>
-              <span className="block text-sm font-medium">
-                {t('transactions.hideFromDashboard')}
-              </span>
-              <span className="block text-xs text-muted-foreground">
-                {t('transactions.hideFromDashboardHint')}
-              </span>
+            <span className="block text-xs text-muted-foreground">
+              {t('transactions.excludeFromReportsHint')}
             </span>
-          </label>
-        )}
+          </span>
+        </label>
+      )}
 
-        {/* Manual bill-cycle override (issue #92). CC accounts only. Empty
+      {transaction && (
+        <label htmlFor={`${id}-hide-from-dashboard`} className="flex cursor-pointer items-start gap-3 rounded-lg border border-border p-3">
+          <input
+            id={`${id}-hide-from-dashboard`}
+            type="checkbox"
+            className="mt-0.5 h-4 w-4 rounded border-border accent-primary"
+            checked={hideFromDashboard}
+            onChange={(event) => setHideFromDashboardEdit(event.target.checked)}
+          />
+          <span>
+            <span className="block text-sm font-medium">
+              {t('transactions.hideFromDashboard')}
+            </span>
+            <span className="block text-xs text-muted-foreground">
+              {t('transactions.hideFromDashboardHint')}
+            </span>
+          </span>
+        </label>
+      )}
+
+      {/* Manual bill-cycle override (issue #92). CC accounts only. Empty
           input = use auto bucketing (Pluggy bill_id when available, cycle
           math otherwise). Setting the date forces this tx into the bill
           whose due_date matches. */}
-        {isCreditCardSelected && (
+      {isCreditCardSelected && (
           <div className="space-y-2">
             <Label htmlFor={`${id}-effective-bill-date`} id={`${id}-effective-bill-date-label`}>
               {t('transactions.effectiveBillDate', 'Effective bill date')}{' '}
@@ -2213,194 +2251,192 @@ function TransactionForm({
               )}
             </div>
           </div>
-        )}
+      )}
 
-        {/* A settlement-sourced transaction *is* the movement clearing a
+      {/* A settlement-sourced transaction *is* the movement clearing a
           group debt; splitting it would create circular accounting
           (the share would settle a debt that this debit is already
           settling). Hide the section entirely in that case. */}
-        {/* The split reads and saves groups, so it needs that module. */}
-        {transaction?.source !== 'settlement' && !splitByCategory && hasModule('split_groups') && (
-          <TransactionSplitsSection
-            amount={parseAmountInput(amount, displayLocale) ?? 0}
-            currency={currency}
-            value={splits}
-            onChange={setSplits}
-            onValidityChange={setSplitsValid}
-            // A payback spread over several groups is managed from the group pages.
-            settledBy={singleGroupPayback ? transaction?.settled_by : undefined}
-            onSettle={transaction?.type === 'credit' && singleGroupPayback ? setSettle : undefined}
-          />
-        )}
+      {/* The split reads and saves groups, so it needs that module. */}
+      {transaction?.source !== 'settlement' && !splitByCategory && hasModule('split_groups') && (
+        <TransactionSplitsSection
+          amount={parseAmountInput(amount, displayLocale) ?? 0}
+          currency={currency}
+          value={splits}
+          onChange={setSplits}
+          onValidityChange={setSplitsValid}
+          // A payback spread over several groups is managed from the group pages.
+          settledBy={singleGroupPayback ? transaction?.settled_by : undefined}
+          onSettle={transaction?.type === 'credit' && singleGroupPayback ? setSettle : undefined}
+        />
+      )}
 
-        {!isCreating && !splitByCategory && !transaction?.has_category_lines && transaction?.type === 'debit' && transaction.status === 'posted' && !transaction.is_ignored && !transaction.transfer_pair_id && !transaction.category?.is_ignored && Number(transaction.amount) > 0 && accounts.find(a => a.id === transaction.account_id)?.type !== 'loan' && accounts.some(a => a.type === 'loan' && Boolean(transaction.currency) && a.currency?.toUpperCase() === transaction.currency.toUpperCase()) && (
-          <MortgagePaymentEditor
-            transaction={transaction}
-            accounts={accounts}
-            isSynced={isSynced}
-            onPaymentAmountUpdated={(newAmount) => setAmount(formatAmountInput(newAmount, displayLocale, 8))}
-          />
-        )}
+      {!isCreating && !splitByCategory && !transaction?.has_category_lines && transaction?.type === 'debit' && transaction.status === 'posted' && !transaction.is_ignored && !transaction.transfer_pair_id && !transaction.category?.is_ignored && Number(transaction.amount) > 0 && accounts.find(a => a.id === transaction.account_id)?.type !== 'loan' && accounts.some(a => a.type === 'loan' && Boolean(transaction.currency) && a.currency?.toUpperCase() === transaction.currency.toUpperCase()) && (
+        <MortgagePaymentEditor
+          transaction={transaction}
+          accounts={accounts}
+          isSynced={isSynced}
+          onPaymentAmountUpdated={(newAmount) => setAmount(formatAmountInput(newAmount, displayLocale, 8))}
+        />
+      )}
 
-        {/* Rows reports already leave out, or net another way (settlements,
+      {/* Rows reports already leave out, or net another way (settlements,
           splits among people), cannot be linked. Nor can a transfer, which
           the section says itself. */}
-        {!isCreating && transaction && !transaction.is_shared
-          && !transaction.is_ignored && !transaction.exclude_from_pnl
-          && transaction.source !== 'settlement' && transaction.source !== 'opening_balance'
-          && !splits?.splits.length && (
-            <TransactionReimbursementsSection transaction={transaction} accounts={accounts} hideAmounts={hideAmounts} />
-          )}
+      {!isCreating && transaction && !transaction.is_shared
+        && !transaction.is_ignored && !transaction.exclude_from_pnl
+        && transaction.source !== 'settlement' && transaction.source !== 'opening_balance'
+        && !splits?.splits.length && (
+        <TransactionReimbursementsSection transaction={transaction} accounts={accounts} hideAmounts={hideAmounts} />
+      )}
 
-        {/* A payout comes in as a credit the server would accept (#2457);
+      {/* A payout comes in as a credit the server would accept (#2457);
           existing links stay visible so they can be edited or removed. */}
-        {!isCreating && transaction && hasModule('assets')
-          && (canLinkAsPayout(transaction) || (transaction.asset_links?.length ?? 0) > 0) && (
-            <TransactionAssetIncomeSection transaction={transaction} />
-          )}
+      {!isCreating && transaction && hasModule('assets')
+        && (canLinkAsPayout(transaction) || (transaction.asset_links?.length ?? 0) > 0) && (
+        <TransactionAssetIncomeSection transaction={transaction} />
+      )}
 
-        {!isCreating && transaction ? (
-          <TransactionAttachments
-            transactionId={transaction.id}
-            onPreviewChange={onPreviewChange}
-            activePreviewId={activePreviewId}
-          />
-        ) : isCreating && (
-          <PendingAttachmentsSection
-            files={pendingFiles}
-            dragOver={pendingDragOver}
-            maxAttachments={maxAttachments}
-            allowedExtensions={allowedExtensions}
-            fileInputRef={pendingFileInputRef}
-            onDragOver={() => setPendingDragOver(true)}
-            onDragLeave={() => setPendingDragOver(false)}
-            onDrop={(e) => { e.preventDefault(); setPendingDragOver(false); if (e.dataTransfer.files?.length) addPendingFilesAndRead(e.dataTransfer.files) }}
-            onFileChange={(e) => { if (e.target.files?.length) { addPendingFilesAndRead(e.target.files); e.target.value = '' } }}
-            onRemove={removePendingFile}
-            canRead={canReadFile}
-            onRead={(file) => void readFile(file)}
-            reading={readingFile}
-          />
-        )}
+      {!isCreating && transaction ? (
+        <TransactionAttachments
+          transactionId={transaction.id}
+          onPreviewChange={onPreviewChange}
+          activePreviewId={activePreviewId}
+        />
+      ) : isCreating && (
+        <PendingAttachmentsSection
+          files={pendingFiles}
+          dragOver={pendingDragOver}
+          maxAttachments={maxAttachments}
+          allowedExtensions={allowedExtensions}
+          fileInputRef={pendingFileInputRef}
+          onDragOver={() => setPendingDragOver(true)}
+          onDragLeave={() => setPendingDragOver(false)}
+          onDrop={(e) => { e.preventDefault(); setPendingDragOver(false); if (e.dataTransfer.files?.length) addPendingFilesAndRead(e.dataTransfer.files) }}
+          onFileChange={(e) => { if (e.target.files?.length) { addPendingFilesAndRead(e.target.files); e.target.value = '' } }}
+          onRemove={removePendingFile}
+          canRead={canReadFile}
+          onRead={(file) => void readFile(file)}
+          reading={readingFile}
+        />
+      )}
 
-        {/* Create options — recurring and installment toggles share one row
+      {/* Create options — recurring and installment toggles share one row
           when creating non-synced transactions. "Repeat as installments"
           mirrors the transaction N times for debits and receivables. */}
-        {isCreating && !isSynced && (
-          <div className="space-y-3 border rounded-md p-3">
-            <div className="flex items-center gap-6">
-              {recurringOn && (
-                <label htmlFor={`${id}-recurring`} className="flex items-center gap-2 cursor-pointer">
-                  <input
-                    id={`${id}-recurring`}
-                    type="checkbox"
-                    checked={isRecurring}
-                    onChange={(e) => {
-                      setIsRecurring(e.target.checked)
-                      if (e.target.checked) setIsInstallment(false)
-                    }}
-                    className="rounded border-gray-300"
-                  />
-                  <span className="text-sm font-medium">{t('transactions.makeRecurring')}</span>
-                </label>
-              )}
-              <label htmlFor={`${id}-installment`} className="flex items-center gap-2 cursor-pointer">
+      {isCreating && !isSynced && (
+        <div className="space-y-3 border rounded-md p-3">
+          <div className="flex items-center gap-6">
+            {recurringOn && (
+              <label htmlFor={`${id}-recurring`} className="flex items-center gap-2 cursor-pointer">
                 <input
-                  id={`${id}-installment`}
+                  id={`${id}-recurring`}
                   type="checkbox"
-                  checked={isInstallment}
+                  checked={isRecurring}
                   onChange={(e) => {
-                    setIsInstallment(e.target.checked)
-                    if (e.target.checked) setIsRecurring(false)
+                    setIsRecurring(e.target.checked)
+                    if (e.target.checked) setIsInstallment(false)
                   }}
                   className="rounded border-gray-300"
                 />
-                <span className="text-sm font-medium">{t('transactions.makeInstallment')}</span>
+                <span className="text-sm font-medium">{t('transactions.makeRecurring')}</span>
               </label>
-            </div>
-            {isRecurring && recurringOn && (
-              <div className="grid grid-cols-2 gap-4 pt-1">
-                <div className="space-y-2">
-                  <Label htmlFor={`${id}-frequency`}>{t('recurring.frequency')}</Label>
-                  <select
-                    id={`${id}-frequency`}
-                    className="w-full border border-border rounded-md px-3 py-2 text-sm bg-card focus:outline-none focus-visible:ring-ring/30 focus-visible:ring-[2px]"
-                    value={frequency}
-                    onChange={(e) => setFrequency(e.target.value as RecurringTransaction['frequency'])}
-                  >
-                    <option value="monthly">{t('recurring.monthly')}</option>
-                    <option value="quarterly">{t('recurring.quarterly')}</option>
-                    <option value="semiannual">{t('recurring.semiannual')}</option>
-                    <option value="weekly">{t('recurring.weekly')}</option>
-                    <option value="biweekly">{t('recurring.biweekly')}</option>
-                    <option value="fourweekly">{t('recurring.fourweekly')}</option>
-                    <option value="yearly">{t('recurring.yearly')}</option>
-                    <option value="biennial">{t('recurring.biennial')}</option>
-                    <option value="triennial">{t('recurring.triennial')}</option>
-                  </select>
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor={`${id}-end-date`} id={`${id}-end-date-label`}>{t('recurring.endDate')}</Label>
-                  <DatePickerInput
-                    id={`${id}-end-date`}
-                    labelledBy={`${id}-end-date-label`}
-                    value={endDate}
-                    onChange={setEndDate}
-                    placeholder={t('recurring.endDate')}
-                    className="w-full justify-start"
-                  />
-                </div>
-              </div>
             )}
-            {isInstallment && (
-              <div className="grid grid-cols-2 gap-4 pt-1">
-                <div className="space-y-2">
-                  <Label htmlFor={`${id}-installment-frequency`}>{t('transactions.installmentFrequency')}</Label>
-                  <select
-                    id={`${id}-installment-frequency`}
-                    className="w-full border border-border rounded-md px-3 py-2 text-sm bg-card focus:outline-none focus-visible:ring-ring/30 focus-visible:ring-[2px]"
-                    value={installmentFrequency}
-                    onChange={(e) => setInstallmentFrequency(e.target.value as NonNullable<InstallmentSeriesInput['frequency']>)}
-                  >
-                    <option value="monthly">{t('recurring.monthly')}</option>
-                    <option value="quarterly">{t('recurring.quarterly')}</option>
-                    <option value="semiannual">{t('recurring.semiannual')}</option>
-                    <option value="weekly">{t('recurring.weekly')}</option>
-                    <option value="biweekly">{t('recurring.biweekly')}</option>
-                    <option value="yearly">{t('recurring.yearly')}</option>
-                  </select>
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor={`${id}-installment-count`}>{t('transactions.installmentCount')}</Label>
-                  <input
-                    id={`${id}-installment-count`}
-                    type="number"
-                    min={2}
-                    max={360}
-                    className="w-full border border-border rounded-md px-3 py-2 text-sm bg-card focus:outline-none focus-visible:ring-ring/30 focus-visible:ring-[2px]"
-                    value={installmentCount}
-                    onChange={(e) => setInstallmentCount(e.target.value)}
-                  />
-                </div>
-                {!selectedAccount?.connection_id && (
-                  <label htmlFor={`${id}-installment-post-all`} className="col-span-2 flex items-start gap-2 cursor-pointer">
-                    <input
-                      id={`${id}-installment-post-all`}
-                      type="checkbox"
-                      checked={postAllInstallments}
-                      onChange={(e) => setPostAllInstallments(e.target.checked)}
-                      className="mt-0.5 rounded border-gray-300"
-                    />
-                    <span className="text-sm">
-                      {t('transactions.installmentPostAll')}
-                      <span className="block text-xs text-muted-foreground">{t('transactions.installmentPostAllHint')}</span>
-                    </span>
-                  </label>
-                )}
-              </div>
-            )}
+            <label htmlFor={`${id}-installment`} className="flex items-center gap-2 cursor-pointer">
+              <input
+                id={`${id}-installment`}
+                type="checkbox"
+                checked={isInstallment}
+                onChange={(e) => {
+                  setIsInstallment(e.target.checked)
+                  if (e.target.checked) setIsRecurring(false)
+                }}
+                className="rounded border-gray-300"
+              />
+              <span className="text-sm font-medium">{t('transactions.makeInstallment')}</span>
+            </label>
           </div>
-        )}
+          {isRecurring && recurringOn && (
+            <div className="grid grid-cols-2 gap-4 pt-1">
+              <div className="space-y-2">
+                <Label htmlFor={`${id}-frequency`}>{t('recurring.frequency')}</Label>
+                <FormSelect
+                  id={`${id}-frequency`}
+                  value={frequency}
+                  onValueChange={(value) => setFrequency(value as RecurringTransaction['frequency'])}
+                >
+                  <SelectItem value="monthly">{t('recurring.monthly')}</SelectItem>
+                  <SelectItem value="quarterly">{t('recurring.quarterly')}</SelectItem>
+                  <SelectItem value="semiannual">{t('recurring.semiannual')}</SelectItem>
+                  <SelectItem value="weekly">{t('recurring.weekly')}</SelectItem>
+                  <SelectItem value="biweekly">{t('recurring.biweekly')}</SelectItem>
+                  <SelectItem value="fourweekly">{t('recurring.fourweekly')}</SelectItem>
+                  <SelectItem value="yearly">{t('recurring.yearly')}</SelectItem>
+                  <SelectItem value="biennial">{t('recurring.biennial')}</SelectItem>
+                  <SelectItem value="triennial">{t('recurring.triennial')}</SelectItem>
+                </FormSelect>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor={`${id}-end-date`} id={`${id}-end-date-label`}>{t('recurring.endDate')}</Label>
+                <DatePickerInput
+                  id={`${id}-end-date`}
+                  labelledBy={`${id}-end-date-label`}
+                  value={endDate}
+                  onChange={setEndDate}
+                  placeholder={t('recurring.endDate')}
+                  className="w-full justify-start"
+                />
+              </div>
+            </div>
+          )}
+          {isInstallment && (
+            <div className="grid grid-cols-2 gap-4 pt-1">
+              <div className="space-y-2">
+                <Label htmlFor={`${id}-installment-frequency`}>{t('transactions.installmentFrequency')}</Label>
+                <FormSelect
+                  id={`${id}-installment-frequency`}
+                  value={installmentFrequency}
+                  onValueChange={(value) => setInstallmentFrequency(value as NonNullable<InstallmentSeriesInput['frequency']>)}
+                >
+                  <SelectItem value="monthly">{t('recurring.monthly')}</SelectItem>
+                  <SelectItem value="quarterly">{t('recurring.quarterly')}</SelectItem>
+                  <SelectItem value="semiannual">{t('recurring.semiannual')}</SelectItem>
+                  <SelectItem value="weekly">{t('recurring.weekly')}</SelectItem>
+                  <SelectItem value="biweekly">{t('recurring.biweekly')}</SelectItem>
+                  <SelectItem value="yearly">{t('recurring.yearly')}</SelectItem>
+                </FormSelect>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor={`${id}-installment-count`}>{t('transactions.installmentCount')}</Label>
+                <input
+                  id={`${id}-installment-count`}
+                  type="number"
+                  min={2}
+                  max={360}
+                  className="w-full border border-border rounded-md px-3 py-2 text-sm bg-card focus:outline-none focus-visible:ring-ring/30 focus-visible:ring-[2px]"
+                  value={installmentCount}
+                  onChange={(e) => setInstallmentCount(e.target.value)}
+                />
+              </div>
+              {!selectedAccount?.connection_id && (
+                <label htmlFor={`${id}-installment-post-all`} className="col-span-2 flex items-start gap-2 cursor-pointer">
+                  <input
+                    id={`${id}-installment-post-all`}
+                    type="checkbox"
+                    checked={postAllInstallments}
+                    onChange={(e) => setPostAllInstallments(e.target.checked)}
+                    className="mt-0.5 rounded border-gray-300"
+                  />
+                  <span className="text-sm">
+                    {t('transactions.installmentPostAll')}
+                    <span className="block text-xs text-muted-foreground">{t('transactions.installmentPostAllHint')}</span>
+                  </span>
+                </label>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       </div>
 
@@ -2409,97 +2445,97 @@ function TransactionForm({
         !(onDelete || seed?.id) ? 'justify-end' : ''
       )}>
         <TooltipProvider>
-          <div className="flex min-w-0 flex-wrap items-center gap-1">
-            {seed?.id && (
-              <>
+        <div className="flex min-w-0 flex-wrap items-center gap-1">
+          {seed?.id && (
+            <>
+              <FooterIconAction
+                label={isIgnored ? t('transactions.unignoreAction') : t('transactions.ignoreAction')}
+                hint={t('transactions.ignoreTransferHint')}
+                active={isIgnored}
+                onClick={handleToggleIgnore}
+                disabled={loading || togglingIgnore}
+              >
+                {isIgnored ? <Eye /> : <EyeClosed />}
+              </FooterIconAction>
+              <FooterIconAction
+                label={isFlagged ? t('transactions.unflagAction') : t('transactions.flagAction')}
+                active={isFlagged}
+                onClick={handleToggleFlag}
+                disabled={loading || togglingFlag}
+              >
+                <Flag className={isFlagged ? 'fill-current text-amber-600 dark:text-amber-400' : undefined} />
+              </FooterIconAction>
+              <FooterIconAction
+                label={isPaid ? t('transactions.markUnpaid') : t('transactions.markPaid')}
+                hint={isPaid ? t('transactions.markUnpaidHint') : t('transactions.markPaidHint')}
+                active={isPaid}
+                onClick={handleTogglePaid}
+                disabled={loading || togglingPaid}
+              >
+                <CircleCheck className={isPaid ? 'text-emerald-600 dark:text-emerald-400' : undefined} />
+              </FooterIconAction>
+              {onMarkUnread && (
                 <FooterIconAction
-                  label={isIgnored ? t('transactions.unignoreAction') : t('transactions.ignoreAction')}
-                  hint={t('transactions.ignoreTransferHint')}
-                  active={isIgnored}
-                  onClick={handleToggleIgnore}
-                  disabled={loading || togglingIgnore}
+                  label={t('transactions.markUnread')}
+                  active={false}
+                  onClick={onMarkUnread}
+                  disabled={loading || markUnreadDisabled}
                 >
-                  {isIgnored ? <Eye /> : <EyeClosed />}
+                  <Mail />
                 </FooterIconAction>
-                <FooterIconAction
-                  label={isFlagged ? t('transactions.unflagAction') : t('transactions.flagAction')}
-                  active={isFlagged}
-                  onClick={handleToggleFlag}
-                  disabled={loading || togglingFlag}
-                >
-                  <Flag className={isFlagged ? 'fill-current text-amber-600 dark:text-amber-400' : undefined} />
-                </FooterIconAction>
-                <FooterIconAction
-                  label={isPaid ? t('transactions.markUnpaid') : t('transactions.markPaid')}
-                  hint={isPaid ? t('transactions.markUnpaidHint') : t('transactions.markPaidHint')}
-                  active={isPaid}
-                  onClick={handleTogglePaid}
-                  disabled={loading || togglingPaid}
-                >
-                  <CircleCheck className={isPaid ? 'text-emerald-600 dark:text-emerald-400' : undefined} />
-                </FooterIconAction>
-                {onMarkUnread && (
-                  <FooterIconAction
-                    label={t('transactions.markUnread')}
-                    active={false}
-                    onClick={onMarkUnread}
-                    disabled={loading || markUnreadDisabled}
+              )}
+            </>
+          )}
+          {transaction && onCreateRule && (
+            <div className="inline-flex items-center">
+              <FooterIconAction
+                label={t('transactions.createRule')}
+                active={false}
+                onClick={() => onCreateRule(transaction)}
+                className="rounded-e-none"
+              >
+                <SlidersHorizontal />
+              </FooterIconAction>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    aria-label={t('transactions.ruleActions')}
+                    className="h-9 w-5 rounded-s-none px-0 text-muted-foreground hover:text-foreground"
+                    disabled={updateRuleMutation.isPending}
                   >
-                    <Mail />
-                  </FooterIconAction>
-                )}
-              </>
-            )}
-            {transaction && onCreateRule && (
-              <div className="inline-flex items-center">
-                <FooterIconAction
-                  label={t('transactions.createRule')}
-                  active={false}
-                  onClick={() => onCreateRule(transaction)}
-                  className="rounded-e-none"
-                >
-                  <SlidersHorizontal />
-                </FooterIconAction>
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      aria-label={t('transactions.ruleActions')}
-                      className="h-9 w-5 rounded-s-none px-0 text-muted-foreground hover:text-foreground"
-                      disabled={updateRuleMutation.isPending}
-                    >
-                      <ChevronDown size={14} />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="start" side="top" className="w-60">
-                    <DropdownMenuItem onSelect={() => onCreateRule(transaction)}>
-                      <SlidersHorizontal size={16} />
-                      {t('transactions.createRule')}
-                    </DropdownMenuItem>
-                    <DropdownMenuItem onSelect={() => setAddToRuleOpen(true)}>
-                      <ListPlus size={16} />
-                      {t('transactions.addToExistingRule')}
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              </div>
-            )}
-            {onDelete && (
-              <>
-                <div aria-hidden="true" className="mx-1 h-5 w-px bg-border" />
-                <FooterIconAction
-                  label={t('common.delete')}
-                  active={false}
-                  onClick={onDelete}
-                  disabled={loading}
-                  className="hover:bg-destructive/10 hover:text-destructive"
-                >
-                  <Trash2 />
-                </FooterIconAction>
-              </>
-            )}
-          </div>
+                    <ChevronDown size={14} />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start" side="top" className="w-60">
+                  <DropdownMenuItem onSelect={() => onCreateRule(transaction)}>
+                    <SlidersHorizontal size={16} />
+                    {t('transactions.createRule')}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => setAddToRuleOpen(true)}>
+                    <ListPlus size={16} />
+                    {t('transactions.addToExistingRule')}
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+          )}
+          {onDelete && (
+            <>
+              <div aria-hidden="true" className="mx-1 h-5 w-px bg-border" />
+              <FooterIconAction
+                label={t('common.delete')}
+                active={false}
+                onClick={onDelete}
+                disabled={loading}
+                className="hover:bg-destructive/10 hover:text-destructive"
+              >
+                <Trash2 />
+              </FooterIconAction>
+            </>
+          )}
+        </div>
         </TooltipProvider>
         <div className="flex flex-wrap gap-2 justify-end ms-auto">
           <Button type="button" variant="outline" onClick={onCancel} className="whitespace-nowrap text-xs sm:text-sm h-8 sm:h-9">
@@ -2842,10 +2878,10 @@ function MortgagePaymentEditor({
     const value = amounts[item.id]
     return value
       ? [
-        parseBreakdownCents(value.principal, displayLocale),
-        parseBreakdownCents(value.interest, displayLocale),
-        parseBreakdownCents(value.fees ?? '', displayLocale),
-      ]
+          parseBreakdownCents(value.principal, displayLocale),
+          parseBreakdownCents(value.interest, displayLocale),
+          parseBreakdownCents(value.fees ?? '', displayLocale),
+        ]
       : []
   })
   const partsValid = parts.every(cents => cents !== null)
@@ -2975,27 +3011,27 @@ function MortgagePaymentEditor({
                     interest: percentage(value.interest, effectivePaymentAmount),
                     fees: percentage(value.fees ?? '', effectivePaymentAmount),
                   })
-                  : t('transactions.mortgageSplitPercentages', {
+                : t('transactions.mortgageSplitPercentages', {
                     principal: percentage(value.principal, effectivePaymentAmount),
                     interest: percentage(value.interest, effectivePaymentAmount),
                   })}
-              </p>
-            </div>
-          )
-        })}
+            </p>
+          </div>
+        )
+      })}
+      <p className="text-xs text-muted-foreground">
+        {willUpdatePaymentAmount && totalCents > 0
+          ? t('transactions.mortgagePaymentTotalWillUpdate', { total: formatMoney(total), payment: formatMoney(paymentAmount), currency: transaction.currency })
+          : t('transactions.mortgagePaymentTotal', { total: formatMoney(total), payment: formatMoney(paymentAmount), currency: transaction.currency })}
+      </p>
+      <Button type="button" size="sm" variant="outline" disabled={save.isPending || !partsValid || totalCents <= 0 || (!canAdjustPaymentAmount && totalCents !== paymentCents)} onClick={() => save.mutate()}>
+        {save.isPending ? t('common.saving') : t('transactions.saveMortgageAllocation')}
+      </Button>
+      {data?.allocations.length ? <Button type="button" size="sm" variant="ghost" disabled={remove.isPending} onClick={() => remove.mutate()}>{t('transactions.removeMortgageAllocation')}</Button> : null}
+      {data?.allocations.length ? (
         <p className="text-xs text-muted-foreground">
-          {willUpdatePaymentAmount && totalCents > 0
-            ? t('transactions.mortgagePaymentTotalWillUpdate', { total: formatMoney(total), payment: formatMoney(paymentAmount), currency: transaction.currency })
-            : t('transactions.mortgagePaymentTotal', { total: formatMoney(total), payment: formatMoney(paymentAmount), currency: transaction.currency })}
-        </p>
-        <Button type="button" size="sm" variant="outline" disabled={save.isPending || !partsValid || totalCents <= 0 || (!canAdjustPaymentAmount && totalCents !== paymentCents)} onClick={() => save.mutate()}>
-          {save.isPending ? t('common.saving') : t('transactions.saveMortgageAllocation')}
-        </Button>
-        {data?.allocations.length ? <Button type="button" size="sm" variant="ghost" disabled={remove.isPending} onClick={() => remove.mutate()}>{t('transactions.removeMortgageAllocation')}</Button> : null}
-        {data?.allocations.length ? (
-          <p className="text-xs text-muted-foreground">
-            {(data.fees_total ?? 0) > 0
-              ? t('transactions.mortgageSavedSummaryWithFees', {
+          {(data.fees_total ?? 0) > 0
+            ? t('transactions.mortgageSavedSummaryWithFees', {
                 principal: formatMoney(data.principal_total),
                 interest: formatMoney(data.interest_total),
                 fees: formatMoney(data.fees_total ?? 0),
@@ -3004,17 +3040,17 @@ function MortgagePaymentEditor({
                 interestPercentage: formatPct(data.interest_percentage),
                 feesPercentage: formatPct(data.fees_percentage ?? 0),
               })
-              : t('transactions.mortgageSavedSummary', {
+            : t('transactions.mortgageSavedSummary', {
                 principal: formatMoney(data.principal_total),
                 interest: formatMoney(data.interest_total),
                 currency: data.currency,
                 principalPercentage: formatPct(data.principal_percentage),
                 interestPercentage: formatPct(data.interest_percentage),
               })}
-          </p>
-        ) : null}
-        {data?.allocations.some(row => row.historical) && <p className="text-xs text-muted-foreground">{t('transactions.mortgageHistoricalNote')}</p>}
-        {data?.allocations.some(row => row.bank_managed) && <p className="text-xs text-muted-foreground">{t('transactions.mortgageBankManagedNote')}</p>}
+        </p>
+      ) : null}
+      {data?.allocations.some(row => row.historical) && <p className="text-xs text-muted-foreground">{t('transactions.mortgageHistoricalNote')}</p>}
+      {data?.allocations.some(row => row.bank_managed) && <p className="text-xs text-muted-foreground">{t('transactions.mortgageBankManagedNote')}</p>}
       </>}
     </section>
   )
@@ -3275,8 +3311,9 @@ function PendingAttachmentsSection({
                       />
                     ) : (
                       <div className="flex flex-col items-center gap-2">
-                        <div className={`w-12 h-14 rounded-lg flex items-center justify-center ${isPdf ? 'bg-red-500/10' : 'bg-muted'
-                          }`}>
+                        <div className={`w-12 h-14 rounded-lg flex items-center justify-center ${
+                          isPdf ? 'bg-red-500/10' : 'bg-muted'
+                        }`}>
                           <FileText size={24} className={isPdf ? 'text-red-500' : 'text-muted-foreground'} />
                         </div>
                         <span className="text-[10px] font-semibold tracking-widest text-muted-foreground/70 uppercase">
@@ -3328,10 +3365,11 @@ function PendingAttachmentsSection({
           {!atMax && (
             <button
               type="button"
-              className={`w-full mt-2 rounded-lg border-2 border-dashed py-3 flex items-center justify-center gap-2 cursor-pointer transition-all duration-200 ${dragOver
+              className={`w-full mt-2 rounded-lg border-2 border-dashed py-3 flex items-center justify-center gap-2 cursor-pointer transition-all duration-200 ${
+                dragOver
                   ? 'border-primary bg-primary/5'
                   : 'border-border hover:border-muted-foreground/40 hover:bg-muted/30'
-                }`}
+              }`}
               onDragOver={(e) => { e.preventDefault(); onDragOver() }}
               onDragLeave={onDragLeave}
               onDrop={onDrop}
@@ -3344,8 +3382,9 @@ function PendingAttachmentsSection({
         </>
       ) : (
         <div
-          className={`rounded-xl border-2 border-dashed py-6 px-4 text-center transition-all cursor-pointer ${dragOver ? 'border-primary bg-primary/5' : 'border-border hover:border-muted-foreground/40'
-            }`}
+          className={`rounded-xl border-2 border-dashed py-6 px-4 text-center transition-all cursor-pointer ${
+            dragOver ? 'border-primary bg-primary/5' : 'border-border hover:border-muted-foreground/40'
+          }`}
           onDragOver={(e) => { e.preventDefault(); onDragOver() }}
           onDragLeave={onDragLeave}
           onDrop={onDrop}

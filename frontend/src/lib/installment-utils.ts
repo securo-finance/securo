@@ -56,14 +56,23 @@ export function installmentsTotal(rows: InstallmentInput[], read: Read = readPla
   return cents / 100
 }
 
+/** What keeps an installment's amount from being sent: text that can't be
+ *  read, or nothing left of it to the cent. Null when it is fine. */
+export function installmentAmountProblem(row: InstallmentInput, read: Read): 'unreadable' | 'not_positive' | null {
+  const cents = installmentCents(row, read)
+  if (cents === null) return 'unreadable'
+  return cents > 0 ? null : 'not_positive'
+}
+
 /** The schedule as the API reads it: each amount ("12,50" in pt-BR) as a
- *  plain decimal. Sending the text was a 422. Null while any amount can't
- *  be read, so the form waits for it to be fixed instead of sending it. */
+ *  plain decimal. Null while any row has no date or an amount the API would
+ *  refuse with a 422, so the form waits for it to be fixed: the editor says
+ *  what is wrong in the row itself. */
 export function installmentsPayload(rows: InstallmentInput[], read: Read): InstallmentInput[] | null {
   const out: InstallmentInput[] = []
   for (const row of rows) {
     const cents = installmentCents(row, read)
-    if (cents === null) return null
+    if (cents === null || cents <= 0 || !row.due_date) return null
     out.push({ ...row, amount: cents.toFixed(2) })
   }
   return out

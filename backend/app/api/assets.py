@@ -397,7 +397,7 @@ async def refresh_asset_price(
 
     Mirrors what the scheduled daily task does for one asset — re-quotes
     the ticker, updates ``last_price`` + ``last_price_at``, and upserts
-    today's ``AssetValue``. Returns the refreshed asset with the same
+    the ``AssetValue`` of the quote's trading day. Returns the refreshed asset with the same
     shape as the list endpoint (including ``current_value_primary``).
     """
     from app.models.asset import Asset as AssetModel
@@ -415,6 +415,11 @@ async def refresh_asset_price(
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="Only externally priced assets can be refreshed via this endpoint",
+        )
+    if asset_service.withdrawal_unconfirmed(asset):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="This holding keeps its last known value until its withdrawal is confirmed",
         )
 
     try:

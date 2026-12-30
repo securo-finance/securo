@@ -115,3 +115,9 @@ Each file here records one decision about how Securo is built: what we chose, wh
 | [0100](0100-returns-count-payouts.md) | Returns count what a holding paid out, on its ex-date and before tax |
 | [0102](0102-a-read-can-ask-for-the-other-card-accounting-mode.md) | A read can ask for the other card accounting mode |
 | [0103](0103-splits-suggested-from-price-jumps.md) | A price jump a split explains is suggested to the person, and never applied by itself |
+| [0104](0104-prices-stored-on-their-trading-day.md) | A market price is stored on the trading day it is from |
+| [0106](0106-a-withdrawal-is-a-sale-only-with-proof.md) | An investment reported as withdrawn is sold only when something proves it |
+| [0108](0108-single-sign-on-returns-to-a-native-app.md) | Single sign-on returns to a native app with a one-time code |
+| [0109](0109-fiscal-documents-through-an-issuer-interface.md) | Fiscal documents are issued through an interface any issuer can implement |
+| [0110](0110-the-national-nfse-system-is-called-only-to-issue.md) | The national NFS-e system is called only for a document someone asked for |
+| [0111](0111-how-an-invoice-becomes-a-dps.md) | How an invoice becomes a DPS |

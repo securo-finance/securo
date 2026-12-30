@@ -14,12 +14,16 @@ const api = vi.hoisted(() => ({
   },
   payees: { list: vi.fn() },
   fiscal: { taxIdKinds: vi.fn() },
+  info: { get: vi.fn() },
+  fiscalDocuments: { issuers: vi.fn(), choices: vi.fn() },
 }))
 
 vi.mock('@/lib/api', () => ({
   invoices: api.invoices,
   payees: api.payees,
   fiscal: api.fiscal,
+  info: api.info,
+  fiscalDocuments: api.fiscalDocuments,
 }))
 
 // A small store, so a test can land the number-format setting while the
@@ -57,7 +61,8 @@ vi.mock('@/contexts/auth-context', () => ({
   useAuth: () => ({ user: { preferences: { currency_display: 'USD' } } }),
 }))
 
-vi.mock('@/contexts/workspace-context', () => ({
+vi.mock('@/contexts/workspace-context', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/contexts/workspace-context')>()),
   useWorkspace: () => ({ canWrite: true }),
 }))
 
@@ -394,5 +399,128 @@ describe('new invoice dialog', () => {
     // A draft would save without the schedule.
     expect(within(dialog).getByTestId('invoice-save-draft')).toBeDisabled()
     expect(within(dialog).getByRole('alert')).toHaveTextContent(t('common.invalidAmount', { example: '1234.56' }))
+  })
+
+  it('holds both buttons while an installment has no date or is worth nothing', async () => {
+    const { user, dialog } = await openWithClient()
+    const create = within(dialog).getByTestId('invoice-create-submit')
+    const draft = within(dialog).getByTestId('invoice-save-draft')
+
+    await user.type(within(dialog).getByTestId('invoice-total-input'), '100')
+    await user.click(within(dialog).getByRole('switch'))
+    expect(create).toBeEnabled()
+
+    const due = within(dialog).getByTestId('installment-due-0')
+    await user.clear(due)
+    expect(create).toBeDisabled()
+    expect(draft).toBeDisabled()
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(t('invoices.errors.installment_due_required'))
+    await user.type(due, '2026-10-01')
+    expect(create).toBeEnabled()
+
+    // Still adds up to the total, so the check below the rows is happy.
+    for (const [index, amount] of [[0, '0'], [1, '100']] as const) {
+      await user.clear(within(dialog).getByTestId(`installment-amount-${index}`))
+      await user.type(within(dialog).getByTestId(`installment-amount-${index}`), amount)
+    }
+    expect(create).toBeDisabled()
+    expect(draft).toBeDisabled()
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(t('invoices.errors.installment_amount_not_positive'))
+    expect(api.invoices.create).not.toHaveBeenCalled()
+  })
+
+  // The size of a form is a promise: filling it must not change it (jsdom has
+  // no layout, so the classes that set the size are compared).
+  it('keeps one size while the client, items and installments change', async () => {
+    const { user, dialog, client } = await openWithClient()
+    const size = dialog.className
+    const field = client.className
+    expect(client).toHaveClass('w-full')
+
+    await user.click(within(dialog).getByTestId('invoice-add-line'))
+    expect(dialog.className).toBe(size)
+    await user.click(within(dialog).getByRole('switch'))
+    expect(dialog.className).toBe(size)
+    await user.click(client)
+    await user.click(await screen.findByRole('option', { name: 'Beta Ltd' }))
+    expect(client.className).toBe(field)
+    await user.click(within(dialog).getByTestId('invoice-remove-line-0'))
+    expect(dialog.className).toBe(size)
+  })
+
+  it('finds a client by typing part of the name', async () => {
+    const { user, dialog } = await openWithClient()
+    const client = within(dialog).getByRole('button', { name: new RegExp(t('invoices.field.client')) })
+
+    await user.click(client)
+    await user.keyboard('bet')
+    expect(screen.queryByRole('option', { name: 'Acme Supplies' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('option', { name: 'Beta Ltd' }))
+
+    expect(client).toHaveTextContent('Beta Ltd')
+  })
+
+  it('says what the items add up to in one place', async () => {
+    const { user, dialog } = await openWithClient()
+
+    await user.click(within(dialog).getByTestId('invoice-add-line'))
+    await user.type(within(dialog).getByTestId('invoice-line-price-0'), '{selectall}12.50')
+
+    expect(within(dialog).getByTestId('invoice-total-input')).toHaveValue('12.50')
+    expect(within(dialog).getByTestId('invoice-total-input')).toHaveAccessibleDescription(t('invoices.field.totalFromLines'))
+    expect(within(dialog).queryByTestId('invoice-lines-total')).not.toBeInTheDocument()
+  })
+
+  it('says why an amount cannot be read, in the room its hint already has', async () => {
+    const { user, dialog } = await openWithClient()
+    const total = within(dialog).getByTestId('invoice-total-input')
+    const note = document.getElementById('invoice-total-note')
+    expect(note).toBeInTheDocument()
+
+    await user.type(total, '12abc')
+
+    expect(document.getElementById('invoice-total-note')).toBe(note)
+    expect(total).toHaveAttribute('aria-invalid', 'true')
+    expect(total).toHaveAccessibleDescription(t('common.invalidAmount', { example: '1234.56' }))
+  })
+
+  // jsdom has no layout, so this checks the classes that make the body the
+  // part that scrolls: without min-h-0 a flex child never shrinks below its
+  // content, and the buttons end up below the bottom of the screen.
+  it('scrolls the body and keeps the title and the buttons outside it', async () => {
+    const { dialog } = await openWithClient()
+    const body = within(dialog).getByTestId('invoice-dialog-body')
+    expect(body).toHaveClass('min-h-0', 'flex-1', 'overflow-y-auto')
+    expect(body.parentElement).toBe(dialog)
+    expect(dialog).toHaveClass('flex', 'flex-col', 'max-h-[calc(100dvh-2rem)]')
+    expect(body).toContainElement(within(dialog).getByTestId('invoice-installments-editor'))
+    expect(body).not.toContainElement(within(dialog).getByRole('heading'))
+    expect(body).not.toContainElement(within(dialog).getByTestId('invoice-create-submit'))
+    expect(body).not.toContainElement(within(dialog).getByTestId('invoice-save-draft'))
+  })
+})
+
+describe('fiscal document setup', () => {
+  beforeEach(() => {
+    api.info.get.mockResolvedValue({ features: { fiscal_documents: true } })
+    api.fiscalDocuments.issuers.mockResolvedValue([{ key: 'nfse-nacional' }])
+    api.fiscalDocuments.choices.mockResolvedValue({ enabled: true })
+  })
+
+  it('is one click away where documents can be issued', async () => {
+    renderWithProviders(<InvoicesPage />)
+    expect(await screen.findByTestId('invoice-fiscal-button')).toHaveTextContent(t('fiscalDocuments.title'))
+  })
+
+  it.each([
+    ['the feature is off', () => api.info.get.mockResolvedValue({ features: {} })],
+    ['nobody issues for this workspace', () => api.fiscalDocuments.issuers.mockResolvedValue([])],
+    ['it cannot be known', () => api.fiscalDocuments.issuers.mockRejectedValue(new Error('down'))],
+  ])('does not show when %s', async (_, arrange) => {
+    arrange()
+    const { queryClient } = renderWithProviders(<InvoicesPage />)
+    expect(await screen.findByTestId('invoice-new-button')).toBeInTheDocument()
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0))
+    expect(screen.queryByTestId('invoice-fiscal-button')).not.toBeInTheDocument()
   })
 })

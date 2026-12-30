@@ -61,6 +61,7 @@ ALLOWLIST: dict[tuple[str, str], str] = {
     ("POST", "/passkeys/authenticate/verify"): "unauthenticated: this is how you log in",
     ("POST", "/passkeys/2fa/options"): "unauthenticated step of login",
     ("POST", "/passkeys/2fa/verify"): "unauthenticated step of login",
+    ("POST", "/api/auth/oidc/app-token"): "unauthenticated step of login: an app redeems its one-time code",
     ("POST", "/login"): "unauthenticated by definition",
     ("POST", "/logout"): "unauthenticated by definition",
     ("POST", "/register"): "unauthenticated by definition",
@@ -99,6 +100,7 @@ ALLOWLIST: dict[tuple[str, str], str] = {
     ("POST", "/api/assets/import/preview"): "parses an upload and returns a preview; writes nothing",
     # And for a rule being written: the draft has to be a body, and the answer
     # is which existing transactions it would match. Reads rules' own scope.
+    ("POST", "/api/fiscal-documents/issuers/{key}/options"): "looks up what a code is called; writes nothing",
     ("POST", "/api/rules/preview"): "evaluates an unsaved rule against transactions; writes nothing",
     # A read that is a POST so a payment's amount and dates stay out of the
     # query string. Same read permission as GET /api/reports/cash-flow.
@@ -181,7 +183,7 @@ PUBLIC_ROUTES = {
         "/login", "/logout", "/register", "/forgot-password", "/reset-password",
         "/2fa/verify", "/passkeys/authenticate/options", "/passkeys/authenticate/verify",
         "/passkeys/2fa/options", "/passkeys/2fa/verify", "/api/setup/create-admin",
-        "/api/invitations/accept-new", "/api/webhooks/pluggy",
+        "/api/invitations/accept-new", "/api/webhooks/pluggy", "/api/auth/oidc/app-token",
     )
 }
 WORKSPACE_READ_ROUTES = {
@@ -189,6 +191,7 @@ WORKSPACE_READ_ROUTES = {
         "/api/transactions/import/preview", "/api/assets/import/preview",
         "/api/rules/preview", "/api/export/backup",
         "/api/reports/cash-flow/scenario",
+        "/api/fiscal-documents/issuers/{key}/options",
     )
 }
 

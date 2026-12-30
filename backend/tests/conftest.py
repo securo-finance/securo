@@ -20,6 +20,9 @@ os.environ["SECRET_KEY"] = "synthetic-test-signing-key-not-for-production"
 # sweeps. tests/test_pluggy_webhook.py checks the app without it.
 os.environ.setdefault("PLUGGY_WEBHOOK_SECRET", "whsec_" + "0" * 64)
 os.environ["CREDENTIALS_DIRECTORY"] = ""
+# Fiscal documents are mounted only when turned on, too;
+# tests/test_fiscal_issuers.py checks the app without them.
+os.environ["FISCAL_DOCUMENTS_ENABLED"] = "true"
 
 # pgvector's Vector type only compiles on PostgreSQL. Tests use SQLite, so
 # we shim it with JSON before any model module imports it. Production runs
@@ -850,6 +853,14 @@ def recurring_detection_queue():
     (ADR 0077). Never on a real broker in tests: this mock stands for it, and
     tests that check the queueing take it by name."""
     with patch("app.tasks.recurring_tasks.detect_recurring_on_new_transactions.delay") as delay:
+        yield delay
+
+
+@pytest.fixture(autouse=True)
+def fiscal_documents_queue():
+    """Issuing an invoice starts on its fiscal document after the commit (ADR
+    0109). Never on a real broker in tests; tests run the job themselves."""
+    with patch("app.tasks.fiscal_document_tasks.resolve_fiscal_documents.delay") as delay:
         yield delay
 
 

@@ -973,6 +973,8 @@ export interface Payee {
   address: string | null
   website: string | null
   tax_ids: PayeeTaxId[]
+  /** What a fiscal document says of it besides its name and tax ids. Null until filled in. */
+  fiscal_details?: FiscalConfig | null
   created_at: string
   transaction_count: number
 }
@@ -2098,6 +2100,11 @@ export interface Asset {
   // Date the sync provider says current_value refers to (YYYY-MM-DD), when it
   // reports one. A stale date is the sign that a position stopped updating.
   provider_value_date: string | null
+  // The provider reports this open holding as withdrawn with no record of a
+  // sale: it is held at its last known value until the user confirms the sale.
+  unconfirmed_withdrawal?: boolean
+  // A synced holding whose sale date the user entered, so they can undo it.
+  sale_can_be_undone?: boolean
   // Ledger-derived (issue #235): weighted-average cost per unit (preço médio),
   // cost basis of held units, cumulative realized gain, and whether the holding
   // is driven by the transactions ledger.
@@ -2787,6 +2794,8 @@ export interface InvoiceLine {
   product_id: string | null
   price_id: string | null
   fiscal_refs: Record<string, string> | null
+  /** The fiscal document it generates, "none", or null for as the product says. */
+  fiscal_document_type: string | null
   description: string
   quantity: string
   unit: string | null
@@ -2811,6 +2820,7 @@ export interface InvoiceLineInput {
   /** Fiscal references for the line. Filled from the product by the
    *  server when omitted. */
   fiscal_refs?: Record<string, string> | null
+  fiscal_document_type?: string | null
 }
 
 // ---------------------------------------------------------------------------
@@ -2859,6 +2869,8 @@ export interface Product {
   /** Fiscal references keyed as the jurisdiction suggests (`ncm`,
    *  `service_code`, `hs_code`...); any key is accepted. */
   fiscal_refs: Record<string, string> | null
+  /** The fiscal document it generates, "none", or null for the workspace's default. */
+  fiscal_document_type: string | null
   prices: ProductPrice[]
   created_at: string
   /** Derived by the server: how many invoices name this product. */
@@ -2971,9 +2983,13 @@ export interface Invoice {
   amount_deducted: string
   balance: string
   days_overdue: number
+  /** In a list, where the workspace issues them. Null where it can't have one. */
+  fiscal_status?: InvoiceFiscalStatus | null
   /** The next date money is late after; null once nothing is owed. */
   next_due_date: string | null
   notes: string | null
+  /** The fiscal document of the whole invoice, "none", or null for as its lines say. */
+  fiscal_document_type: string | null
   internal_notes: string | null
   custom_fields: Record<string, string> | null
   /** Frozen at issuance: issuer, counterparty and labels as they were.
@@ -3223,6 +3239,218 @@ export interface IssuerProfile {
   tax_ids: IssuerTaxId[]
 }
 
+export type FiscalEnvironment = 'test' | 'production'
+
+export type FiscalFieldKind =
+  | 'text'
+  | 'percentage'
+  | 'select'
+  | 'boolean'
+  | 'lookup'
+  | 'certificate'
+  | 'secret'
+
+/** One thing an issuer asks a workspace for before it can issue. */
+export interface FiscalConfigField {
+  key: string
+  /** A translation key, or plain text from an issuer that brings its own. */
+  label: string
+  kind: FiscalFieldKind
+  required: boolean
+  choices: string[]
+}
+
+export interface FiscalIssuer {
+  key: string
+  name: string
+  jurisdiction: string
+  document_type: string
+  /** What people call that document. */
+  document_name: string
+  /** What it documents the sale of. */
+  kinds: ProductKind[]
+  environments: FiscalEnvironment[]
+  config_fields: FiscalConfigField[]
+  can_cancel: boolean
+  can_replace: boolean
+  can_check: boolean
+  /** Settings that say what was sold, kept on each product too. */
+  item_codes: string[]
+}
+
+export type FiscalConfig = Record<string, string | boolean>
+
+/** What a saved certificate is recognized by. The thing itself never comes back. */
+export interface FiscalCredential {
+  key: string
+  holder: string | null
+  tax_id: string | null
+  valid_until: string | null
+}
+
+export interface FiscalIssuerSetup {
+  issuer: string
+  is_active: boolean
+  /** Each invoice asks for its document as it is issued. */
+  automatic: boolean
+  environment: FiscalEnvironment
+  config: FiscalConfig
+  credentials: FiscalCredential[]
+  /** Required fields with nothing saved. */
+  missing: string[]
+}
+
+/** Whether this workspace issues fiscal documents, and what each sale generates
+ *  when the product doesn't say: a document type, or "none". */
+export interface FiscalChoices {
+  enabled: boolean
+  service_document: string
+  product_document: string
+}
+
+/** What an invoice generates. */
+/** What is known of a client for a document, and what is still missing. */
+export interface FiscalClientCheck {
+  missing: FiscalProblem[]
+  details: FiscalConfig
+}
+
+export interface FiscalNeed {
+  /** Said for the whole invoice. Null is as its lines say. */
+  chosen: string | null
+  /** Null for nothing, or when it is mixed. */
+  document_type: string | null
+  /** Its lines go in different documents, so none is issued for the total. */
+  mixed: boolean
+  can_change: boolean
+  /** Being issued by itself, or what stopped it. */
+  automatic: {
+    status: 'queued' | 'blocked'
+    environment: FiscalEnvironment
+    code: string | null
+    missing: FiscalProblem[]
+  } | null
+}
+
+export interface FiscalOption {
+  value: string
+  label: string
+  /** Other settings this choice decides. Empty text clears one. */
+  sets: Record<string, string>
+  /** Of those, the ones filled with the usual answer while there are others. */
+  review: string[]
+}
+
+export interface FiscalProblem {
+  field: string
+  message: string
+}
+
+export interface FiscalCheck {
+  environment: FiscalEnvironment
+  problems: FiscalProblem[]
+}
+
+export interface FiscalTaxId {
+  kind: string
+  value: string
+}
+
+/** What to issue from an invoice. Answers left out are as they were last time;
+ *  given, they replace all of them. */
+export interface FiscalIssuePayload {
+  invoice_id: string
+  details?: FiscalConfig
+  customer?: FiscalConfig
+  customer_name?: string
+  /** An empty value removes that one. */
+  customer_tax_ids?: FiscalTaxId[]
+}
+
+export interface FiscalPreview {
+  issuer: string
+  environment: FiscalEnvironment
+  customer_name: string | null
+  customer_tax_ids: FiscalTaxId[]
+  /** As the client has it, in one text. */
+  customer_address: string | null
+  /** There is a client for the corrections to be saved on. */
+  customer_saved: boolean
+  currency: string
+  subtotal: string
+  discount: string
+  total: string
+  details: FiscalConfig
+  customer: FiscalConfig
+  /** What goes in the document where `details` says nothing. */
+  applied: Record<string, string>
+  /** Where a code given now stays, or null for in this document alone. */
+  codes_kept_in: 'product' | 'settings' | null
+  /** What the client keeps back. A null amount is the issuer's to work out. */
+  withheld: { tax: string; amount: string | null }[]
+  /** Empty when it can be issued. */
+  missing: FiscalProblem[]
+}
+
+export type FiscalDocumentStatus =
+  | 'pending'
+  | 'processing'
+  | 'unknown'
+  | 'issued'
+  | 'refused'
+  | 'cancelled'
+
+export interface FiscalDocument {
+  id: string
+  invoice_id: string | null
+  issuer: string
+  document_type: string
+  /** What people call it. Null once its issuer is gone. */
+  document_name: string | null
+  environment: FiscalEnvironment
+  status: FiscalDocumentStatus
+  series: string
+  number: number
+  /** What the tax authorities know it by: the access key. */
+  external_id: string | null
+  document_number: string | null
+  verification_url: string | null
+  /** In the issuer's own codes and words. */
+  refusals: { code: string; message: string }[]
+  /** Attachments of the invoice, downloaded as any other. */
+  files: { id: string; format: string; filename: string }[]
+  customer_name: string | null
+  currency: string | null
+  total: string | null
+  /** The day the service was delivered, which the month's taxes go by. */
+  competence_date: string | null
+  created_at: string
+  requested_at: string
+  issued_at: string | null
+  cancelled_at: string | null
+  /** Its issuer cancels documents at all. */
+  can_cancel: boolean
+  /** Asked to be cancelled, with the answer still to come. Until then it stands. */
+  cancel_requested_at: string | null
+  cancel_reason: string | null
+  /** Why it wasn't cancelled, the last time it was asked for. */
+  cancel_refusals: { code: string; message: string }[]
+}
+
+/** How an invoice's fiscal document stands. `missing`: it could have one. */
+export type InvoiceFiscalStatus = FiscalDocumentStatus | 'missing'
+
+export type FiscalDocumentGroup = 'refused' | 'waiting' | 'issued' | 'cancelled'
+
+export interface FiscalDocumentFacets {
+  /** Where the workspace issues now. */
+  environment: FiscalEnvironment
+  /** Those with any document. */
+  environments: FiscalEnvironment[]
+  /** `refused` is only what is still to be put right. */
+  counts: Record<'all' | FiscalDocumentGroup, number>
+}
+
 export interface InvoiceShareLink {
   token: string
   /** A path, not a URL: only the browser reliably knows the public origin. */
@@ -3239,6 +3467,8 @@ export interface InvoiceFacets {
     overdue: number
     paid: number
     draft: number
+    /** Without a fiscal document. Null where none is issued. */
+    no_document?: number | null
   }
 }
 
