@@ -38,6 +38,7 @@ from app.providers.pluggy import PluggyProvider, _build_holding_data
 from app.schemas.asset import AssetTransactionUpdate, AssetUpdate, MarketSymbolQuote
 from app.services.asset_service import (
     get_asset,
+    link_market_ticker,
     refresh_all_market_prices,
     refresh_market_price_asset,
     update_asset,
@@ -1016,6 +1017,54 @@ async def test_a_single_refresh_rechecks_the_withdrawal_after_the_quote(session,
 
     assert await refresh_market_price_asset(session, asset, market_provider=market) is False
     assert (await _asset(session)).last_price == Decimal("50")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("marked", ["before", "while-the-quote-is-fetched"])
+@pytest.mark.parametrize("linked", [None, "OLD11.SA"])
+async def test_linking_a_ticker_keeps_the_value_of_an_unconfirmed_withdrawal(
+    session, connection, linked, marked
+):
+    """The link is kept, and prices the holding once the bank reports it again."""
+    await _sync(session, connection, _active())
+    asset = await _asset(session)
+    if linked:
+        asset.ticker, asset.valuation_method = linked, "market_price"
+        asset.last_price = Decimal("50")
+        await session.commit()
+    if marked == "before":
+        await _sync(session, connection, _withdrawn())
+
+    async def quote(*args):
+        if not await _is_unconfirmed(session, asset):
+            await _sync(session, connection, _withdrawn())
+        return MarketSymbolQuote(symbol="TEST11.SA", name="Test", price=80.0, currency="BRL")
+
+    market = MagicMock()
+    market.get_quote = AsyncMock(side_effect=quote)
+    await link_market_ticker(session, asset, "TEST11.SA", market_provider=market)
+    await session.commit()
+
+    async def worth() -> tuple:
+        asset = await _asset(session)
+        read = await get_asset(session, asset.id, asset.workspace_id)
+        assert read is not None
+        values = [v.amount for v in await _values(session, asset)]
+        return read.current_value, values, await _net_worth(session, asset)
+
+    assert (await _asset(session)).ticker == "TEST11.SA"
+    assert await worth() == (500, [Decimal("500")], 500)
+    await _sync(session, connection, _withdrawn())
+    assert await worth() == (500, [Decimal("500")], 500)
+
+    await _sync(session, connection, _active())
+    asset = await _asset(session)
+    market.get_quote = AsyncMock(
+        return_value=MarketSymbolQuote(symbol="TEST11.SA", name="Test", price=80.0, currency="BRL")
+    )
+    market.get_daily_closes = AsyncMock(return_value=None)
+    assert await refresh_market_price_asset(session, asset, market_provider=market) is True
+    assert await worth() == (800, [Decimal("800")], 800)
 
 
 @pytest.mark.asyncio

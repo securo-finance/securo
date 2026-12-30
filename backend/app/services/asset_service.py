@@ -2770,7 +2770,11 @@ async def link_market_ticker(
     asset.valuation_method = "market_price"
     # A re-link to another symbol must not keep the previous company's logo.
     asset.logo_url = quote.logo_url
-    await _apply_price_to_asset(session, asset, Decimal(str(quote.price)))
+    # Its units may be gone, so the quote waits for the bank to report the
+    # holding again (ADR 0106). Read after the lock: a sync can mark it while
+    # the symbol is looked up.
+    if not withdrawal_unconfirmed(asset):
+        await _apply_price_to_asset(session, asset, Decimal(str(quote.price)))
     await session.flush()
 
 
