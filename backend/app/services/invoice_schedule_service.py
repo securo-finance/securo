@@ -444,18 +444,20 @@ class ScheduleFigures:
 def _first_unpaid_due(
     installments: Optional[list[tuple[_date, Decimal]]],
     settled: Decimal,
+    withheld: Decimal,
     total: Decimal,
     due_date: _date,
 ) -> Optional[_date]:
     """`invoice_service.first_unpaid_due` over plain rows instead of a
-    loaded invoice: settled money covers the schedule first to last, and
-    the first installment it does not cover is the one that can be late."""
+    loaded invoice: the first installment still open is the one that can
+    be late."""
     if not installments:
         return due_date if settled < total else None
-    running = ZERO
-    for due, amount in installments:
-        running += amount
-        if running > settled:
+    shares = invoice_service.spread_over_schedule(
+        [amount for _, amount in installments], settled, withheld
+    )
+    for (due, amount), (share, _) in zip(installments, shares):
+        if share < amount:
             return due
     return None
 
@@ -493,6 +495,12 @@ async def figures_for(
         select(
             InvoiceDeduction.invoice_id.label("invoice_id"),
             func.coalesce(func.sum(InvoiceDeduction.amount), 0).label("deducted"),
+            func.coalesce(
+                func.sum(InvoiceDeduction.amount).filter(
+                    InvoiceDeduction.fiscal_document_id.is_not(None)
+                ),
+                0,
+            ).label("withheld"),
         )
         .group_by(InvoiceDeduction.invoice_id)
         .subquery()
@@ -507,6 +515,7 @@ async def figures_for(
                 Invoice.total,
                 func.coalesce(allocated.c.paid, 0).label("paid"),
                 func.coalesce(deducted.c.deducted, 0).label("deducted"),
+                func.coalesce(deducted.c.withheld, 0).label("withheld"),
             )
             .outerjoin(allocated, allocated.c.invoice_id == Invoice.id)
             .outerjoin(deducted, deducted.c.invoice_id == Invoice.id)
@@ -542,7 +551,9 @@ async def figures_for(
         settled = paid + Decimal(str(row.deducted))
         acc["invoiced"] += total
         acc["paid"] += min(paid, total)
-        unpaid_due = _first_unpaid_due(installments.get(row.id), settled, total, row.due_date)
+        unpaid_due = _first_unpaid_due(
+            installments.get(row.id), settled, Decimal(str(row.withheld)), total, row.due_date
+        )
         if unpaid_due is not None and unpaid_due < today:
             acc["past_due"] += 1
 

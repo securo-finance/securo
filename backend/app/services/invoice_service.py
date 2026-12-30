@@ -14,8 +14,9 @@ to remember the state is really two states.
 """
 import secrets
 import uuid
+from collections.abc import Sequence
 from datetime import date as _date, datetime, timedelta, timezone
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Literal, Optional
 
 from sqlalchemy import ColumnElement, Select, func, select
@@ -44,6 +45,7 @@ from app.models.workspace import Workspace, WorkspaceTaxId
 from app.services import fiscal_need_service, fx_rate_service, invoice_attachment_service
 
 ZERO = Decimal("0.00")
+CENT = Decimal("0.01")
 
 
 class InvoiceError(Exception):
@@ -226,37 +228,70 @@ def balance(invoice: Invoice) -> Decimal:
     return (invoice.total or ZERO) - settled_total(invoice)
 
 
+def withheld_by_document(invoice: Invoice) -> Decimal:
+    """What the fiscal document says the client keeps for the tax office."""
+    return sum((d.amount for d in invoice.deductions if d.fiscal_document_id), ZERO)
+
+
+def spread_over_schedule(
+    amounts: Sequence[Decimal], settled: Decimal, withheld: Decimal
+) -> list[tuple[Decimal, Decimal]]:
+    """How much of each installment is closed, and how much of that is tax
+    the fiscal document withholds, first to last.
+
+    `withheld` is part of `settled`. That tax was never going to arrive with
+    any payment, so every installment carries its share of it, in proportion
+    and exact to the cent. The rest covers what is left first to last.
+    """
+    total = sum(amounts, ZERO)
+    kept = min(max(withheld, ZERO), total)
+    covered = max(settled - kept, ZERO)
+    out: list[tuple[Decimal, Decimal]] = []
+    running = carried = ZERO
+    for amount in amounts:
+        # Rounded on the running total, so the shares add up to the tax.
+        running += amount
+        upto = (kept * running / total).quantize(CENT, ROUND_HALF_UP) if kept else ZERO
+        tax = upto - carried
+        carried = upto
+        paid = min(amount - tax, covered)
+        covered -= paid
+        out.append((paid + tax, tax))
+    return out
+
+
+def _schedule_shares(invoice: Invoice) -> list[tuple[InvoiceInstallment, Decimal, Decimal]]:
+    """Each installment with what of it is closed, and the tax in that."""
+    shares = spread_over_schedule(
+        [i.amount for i in invoice.installments],
+        settled_total(invoice),
+        withheld_by_document(invoice),
+    )
+    return [(i, share, tax) for i, (share, tax) in zip(invoice.installments, shares)]
+
+
 def first_unpaid_due(invoice: Invoice) -> Optional[_date]:
     """The date the next money is late after.
 
-    Without installments it is the invoice's own due date. With them,
-    settled money is read first-to-last against the schedule, and the
-    first installment the running total does not cover is the one that
-    can be late. None once nothing is owed.
+    Without installments it is the invoice's own due date. With them, it
+    is the date of the first one `spread_over_schedule` leaves open. None
+    once nothing is owed.
     """
     if not invoice.installments:
         return invoice.due_date if balance(invoice) > ZERO else None
-    covered = settled_total(invoice)
-    running = ZERO
-    for installment in invoice.installments:
-        running += installment.amount
-        if running > covered:
-            return installment.due_date
-    return None
+    remaining = open_installments(invoice)
+    return remaining[0][0] if remaining else None
 
 
 def open_installments(invoice: Invoice) -> list[tuple[_date, Decimal]]:
     """What is still owed on each installment not yet covered, first to
     last, as (due date, remainder). The remainders add up to the balance.
     Empty for an invoice without a schedule, or once it is settled."""
-    covered = settled_total(invoice)
-    out: list[tuple[_date, Decimal]] = []
-    for installment in invoice.installments:
-        share = min(installment.amount, max(covered, ZERO))
-        covered -= share
-        if share < installment.amount:
-            out.append((installment.due_date, installment.amount - share))
-    return out
+    return [
+        (installment.due_date, installment.amount - share)
+        for installment, share, _ in _schedule_shares(invoice)
+        if share < installment.amount
+    ]
 
 
 def installment_states(
@@ -264,18 +299,15 @@ def installment_states(
 ) -> list[dict[str, Any]]:
     """Each installment with how much of it is settled and what it reads as."""
     reference = today or app_today()
-    covered = settled_total(invoice)
     out: list[dict[str, Any]] = []
-    for installment in invoice.installments:
-        share = min(installment.amount, max(covered, ZERO))
-        covered -= share
+    for installment, share, tax in _schedule_shares(invoice):
         if share >= installment.amount:
             state = "paid"
         elif invoice.status in ("void", "uncollectible", "draft"):
             state = invoice.status
         elif installment.due_date < reference:
             state = "overdue"
-        elif share > ZERO:
+        elif share > tax:
             state = "partial"
         else:
             state = "open"
@@ -287,6 +319,7 @@ def installment_states(
                 "due_date": installment.due_date,
                 "amount": installment.amount,
                 "settled": share,
+                "withheld": tax,
                 "state": state,
             }
         )
@@ -330,8 +363,7 @@ def derive_state(invoice: Invoice, today: Optional[_date] = None) -> DerivedStat
         return "overdue"
     # What the fiscal document says is withheld was never going to arrive:
     # with that alone, nobody has paid anything yet.
-    withheld = sum((d.amount for d in invoice.deductions if d.fiscal_document_id), ZERO)
-    return "partial" if settled_total(invoice) > withheld else "open"
+    return "partial" if settled_total(invoice) > withheld_by_document(invoice) else "open"
 
 
 def days_overdue(invoice: Invoice, today: Optional[_date] = None) -> int:

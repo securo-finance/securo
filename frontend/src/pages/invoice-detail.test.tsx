@@ -166,7 +166,7 @@ describe('EditDraftDialog', () => {
   it('shows the installments in the reader\'s notation and sends them as plain decimals', async () => {
     display.locale = 'pt-BR'
     const row = (id: string, due_date: string, amount: string) => ({
-      id, position: 0, label: null, due_date, amount, settled: '0.00', state: 'draft' as const,
+      id, position: 0, label: null, due_date, amount, settled: '0.00', withheld: '0.00', state: 'draft' as const,
     })
     const invoice = draftInvoice({
       total: '3000.00',
@@ -195,7 +195,7 @@ describe('EditDraftDialog', () => {
 
   it('holds Save while an installment has no date or is worth nothing', async () => {
     const row = (id: string, due_date: string, amount: string) => ({
-      id, position: 0, label: null, due_date, amount, settled: '0.00', state: 'draft' as const,
+      id, position: 0, label: null, due_date, amount, settled: '0.00', withheld: '0.00', state: 'draft' as const,
     })
     const invoice = draftInvoice({
       total: '100.00',

@@ -93,6 +93,9 @@ class InstallmentRead(BaseModel):
     #: Derived: how much of this installment the settled money covers,
     #: read first-to-last, and what it reads as. Never stored.
     settled: Decimal = Decimal("0")
+    #: The part of `settled` that is tax the fiscal document withholds:
+    #: money nobody has paid and nobody is waiting for.
+    withheld: Decimal = Decimal("0")
     state: str = "open"
 
 

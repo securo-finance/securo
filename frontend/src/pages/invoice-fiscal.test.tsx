@@ -1251,3 +1251,21 @@ describe('what the invoice needs', () => {
     expect(within(await stands()).queryByRole('button')).not.toBeInTheDocument()
   })
 })
+
+describe('installments of an invoice whose tax is withheld', () => {
+  const row = (id: string, settled: string, withheld: string, state: string) => ({
+    id, position: 0, label: null, due_date: '2026-12-31', amount: '500.00', settled, withheld, state,
+  })
+
+  it('says only what arrived was received', async () => {
+    api.invoices.get.mockResolvedValue({
+      ...INVOICE,
+      installments: [row('i-1', '130.75', '30.75', 'partial'), row('i-2', '30.75', '30.75', 'open')],
+    } as unknown as Invoice)
+    show()
+    const [first, second] = await screen.findAllByTestId('invoice-installment-row')
+    expect(first).toHaveTextContent('100.00')
+    expect(first).not.toHaveTextContent('130.75')
+    expect(second).not.toHaveTextContent('30.75')
+  })
+})

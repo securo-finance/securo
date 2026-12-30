@@ -57,6 +57,7 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.invoice import Invoice, InvoiceAllocation, InvoiceDeduction, InvoiceInstallment
+from app.services import invoice_service
 
 ZERO = Decimal("0")
 
@@ -104,6 +105,12 @@ async def claims_in_range(
         select(
             InvoiceDeduction.invoice_id.label("invoice_id"),
             func.coalesce(func.sum(InvoiceDeduction.amount), 0).label("total"),
+            func.coalesce(
+                func.sum(InvoiceDeduction.amount).filter(
+                    InvoiceDeduction.fiscal_document_id.is_not(None)
+                ),
+                0,
+            ).label("withheld"),
         )
         .group_by(InvoiceDeduction.invoice_id)
         .subquery()
@@ -128,6 +135,7 @@ async def claims_in_range(
             Invoice.currency,
             Invoice.direction,
             (Invoice.total - settled).label("outstanding"),
+            func.coalesce(deducted.c.withheld, 0).label("withheld"),
         )
         .outerjoin(allocated, allocated.c.invoice_id == Invoice.id)
         .outerjoin(deducted, deducted.c.invoice_id == Invoice.id)
@@ -166,12 +174,13 @@ async def claims_in_range(
         if not installments:
             claims.append(Claim(row.due_date, currency, outstanding, row.direction))
             continue
-        # Settled money covers the schedule first-to-last; what is left
-        # of each installment is promised for that installment's date.
-        covered = sum((i.amount for i in installments), Decimal("0")) - outstanding
-        for installment in installments:
-            share = min(installment.amount, max(covered, ZERO))
-            covered -= share
+        # What is left of each installment is promised for that
+        # installment's date, as the invoice itself reads it.
+        amounts = [i.amount for i in installments]
+        shares = invoice_service.spread_over_schedule(
+            amounts, sum(amounts, ZERO) - outstanding, Decimal(str(row.withheld))
+        )
+        for installment, (share, _) in zip(installments, shares):
             left = installment.amount - share
             if left > ZERO and range_start <= installment.due_date < range_end:
                 claims.append(Claim(installment.due_date, currency, left, row.direction))

@@ -2831,6 +2831,8 @@ export interface InvoiceInstallment {
   amount: string
   /** Derived: how much of it the settled money covers, first-to-last. */
   settled: string
+  /** The part of `settled` that is tax the fiscal document withholds. */
+  withheld: string
   state: InstallmentState
 }
 
