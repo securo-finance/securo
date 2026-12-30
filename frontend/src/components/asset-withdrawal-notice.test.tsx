@@ -91,6 +91,21 @@ describe('WithdrawalNotice', () => {
     )
   })
 
+  it('reads the amount in the format it was typed in, even if another loads', async () => {
+    const { rerender } = renderNotice()
+    const dialog = openDialog()
+    fireEvent.change(dialog.getByLabelText(t('assets.unconfirmedWithdrawal.amountReceived')), {
+      target: { value: '1.000' },
+    })
+    display.locale = 'pt-BR'
+    rerender(<WithdrawalNotice asset={{ ...held }} canWrite onChanged={onChanged} />)
+    fireEvent.click(dialog.getByRole('button', { name: confirmLabel }))
+
+    await waitFor(() =>
+      expect(api.assets.update).toHaveBeenCalledWith('asset-1', { sell_date: '2026-12-17', sell_price: 1 }),
+    )
+  })
+
   it.each(['abc', '-5'])('does not send %s as the amount received', (typed) => {
     renderNotice()
     const dialog = openDialog()

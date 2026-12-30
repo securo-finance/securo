@@ -123,10 +123,11 @@ describe('Holding row actions menu', () => {
       name: 'Bank Fund', type: 'fund', ticker: null, valuation_method: 'manual',
       source: 'pluggy', connection_id: 'connection-1',
     })
-    api.assets.list.mockResolvedValue([
-      { ...synced, is_sold: true, sell_date: '2026-01-10', sell_price: 390, sale_can_be_undone: true },
-    ])
-    api.assets.update.mockResolvedValue(synced)
+    let listed: Asset = {
+      ...synced, is_sold: true, sell_date: '2026-01-10', sell_price: 390, sale_can_be_undone: true,
+    }
+    api.assets.list.mockImplementation(async () => [listed])
+    api.assets.update.mockImplementation(async () => (listed = synced))
     renderWithProviders(<AssetsPage />)
     fireEvent.click(await screen.findByRole('button', { name: new RegExp(t('assets.soldAssets')) }))
     await screen.findByText('Bank Fund')
@@ -138,6 +139,10 @@ describe('Holding row actions menu', () => {
       expect(api.assets.update).toHaveBeenCalledWith('asset-1', { sell_date: null, sell_price: null }))
     await waitFor(() =>
       expect(toast.success).toHaveBeenCalledWith(t('assets.unconfirmedWithdrawal.undone')))
+    // Back among the holdings, with nothing left in the sold section.
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: new RegExp(t('assets.soldAssets')) })).not.toBeInTheDocument())
+    expect(screen.getByText('Bank Fund')).toBeVisible()
   })
 
   it('offers no quote refresh while a withdrawal is unconfirmed', async () => {

@@ -1780,10 +1780,13 @@ async def update_asset(
         sell_date_changed
         and asset.sell_date is None
         and (
-            withdrawal_unconfirmed(asset)
+            asset.connection_id is not None
+            or withdrawal_unconfirmed(asset)
             or str(metadata.get("status") or "").upper() == "TOTAL_WITHDRAWAL"
         )
     ):
+        # Also while the bank reports it active: the same trades would
+        # otherwise prove the sale again on the next withdrawn report.
         asset.external_metadata = {
             **(asset.external_metadata or {}),
             SALE_DISMISSED_METADATA_KEY: True,

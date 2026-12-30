@@ -2397,7 +2397,9 @@ async def _sold_out_on(
     What was sold from some day on, less what was bought, has to cover the
     quantity held just before that day. Measuring against that day's quantity,
     and not the latest one, keeps a partial sale the quantity already reflects
-    from passing for a sale of the rest.
+    from passing for a sale of the rest. What was traded between that reading
+    and that day counts too: a purchase the bank never reported in the
+    quantity is still held after a sale of the earlier units.
 
     `complete` says the trades replay to zero from the first one. That alone is
     no proof: they can still add up to less than the bank reported held. They
@@ -2430,6 +2432,12 @@ async def _sold_out_on(
         if not units and not complete:
             continue
         since = [t for t in trades if t.date >= day]
+        between = [t for t in trades if held.date < t.date < day]
+        # A balance is one unit whatever is added to it: there the money tells.
+        if units is not None and not is_balance:
+            units += sum(
+                (t.quantity if t.kind == "buy" else -t.quantity for t in between), Decimal("0")
+            )
         if units is not None:
             net = sum(
                 (t.quantity if t.kind == "sell" else -t.quantity for t in since), Decimal("0")
@@ -2444,7 +2452,14 @@ async def _sold_out_on(
                 ),
                 Decimal("0"),
             )
-            if paid < held.amount * (1 - _AUTO_INVEST_MATCH_RELATIVE):
+            balance = held.amount + sum(
+                (
+                    t.quantity * t.price if t.kind == "buy" else -t.quantity * t.price
+                    for t in between
+                ),
+                Decimal("0"),
+            )
+            if paid < balance * (1 - _AUTO_INVEST_MATCH_RELATIVE):
                 continue
         sold_on = max(t.date for t in since if t.kind == "sell")
         # The bank went on reporting units long after: not the ones sold here.

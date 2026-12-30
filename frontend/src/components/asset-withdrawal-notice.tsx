@@ -11,6 +11,7 @@ import { assetErrorMessage } from '@/lib/asset-error-message'
 import { todayInTimezone } from '@/lib/date-utils'
 import { formatAmountInput, parseAmountInput, roundHalfUp } from '@/lib/format'
 import { useDisplayLocale, useDisplayLocaleSettled } from '@/hooks/use-display-locale'
+import { useDraftLocale } from '@/hooks/use-draft-locale'
 import { useEffectiveTimezone } from '@/hooks/use-timezone'
 import { Button } from '@/components/ui/button'
 import { DatePickerInput } from '@/components/ui/date-picker-input'
@@ -31,12 +32,13 @@ export function WithdrawalNotice({ asset, canWrite, onChanged }: {
   onChanged: () => void
 }) {
   const { t } = useTranslation()
-  const locale = useDisplayLocale()
+  const displayLocale = useDisplayLocale()
   const localeSettled = useDisplayLocaleSettled()
   const timezone = useEffectiveTimezone()
   const today = timezone ? todayInTimezone(timezone) : null
   const ids = useId()
   const [confirming, setConfirming] = useState(false)
+  const locale = useDraftLocale(confirming, displayLocale, localeSettled)
   const [date, setDate] = useState('')
   const [amount, setAmount] = useState('')
   // A second click can land before the button is drawn as disabled.

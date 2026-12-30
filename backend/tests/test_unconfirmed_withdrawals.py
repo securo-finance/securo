@@ -389,6 +389,56 @@ async def test_an_unknown_quantity_closes_when_a_full_history_paid_the_balance(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(("sold", "closes"), [("10", False), ("20", True)])
+async def test_a_purchase_after_the_last_reading_counts_as_held(
+    session, connection, sold, closes
+):
+    await _sync(session, connection, _active())
+    asset = await _asset(session)
+    await _age_values(session, asset, 4)
+    _Provider.trades = {
+        "h-1": [_trade("buy", 90, "10"), _trade("buy", 3, "10"), _trade("sell", 1, sold)]
+    }
+
+    await _sync(session, connection, _withdrawn())
+
+    asset = await _asset(session)
+    assert asset.sell_date == (app_today() - timedelta(days=1) if closes else None)
+    assert await _is_unconfirmed(session, asset) is not closes
+
+
+@pytest.mark.asyncio
+async def test_a_buy_and_sale_after_the_last_reading_leave_the_units_it_had(session, connection):
+    """The trades alone add up to zero, but not against the quantity reported."""
+    await _sync(session, connection, _active())
+    asset = await _asset(session)
+    await _age_values(session, asset, 4)
+    _Provider.trades = {"h-1": [_trade("buy", 3, "10"), _trade("sell", 1, "10")]}
+
+    await _sync(session, connection, _withdrawn())
+
+    asset = await _asset(session)
+    assert asset.sell_date is None
+    assert await _is_unconfirmed(session, asset)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("paid", "closes"), [("500", False), ("600", True)])
+async def test_money_added_to_a_balance_after_the_last_reading_counts(
+    session, connection, paid, closes
+):
+    await _sync(session, connection, _active(quantity=1))
+    asset = await _asset(session)
+    await _age_values(session, asset, 4)
+    _Provider.trades = {"h-1": [_trade("buy", 3, "1", "100"), _trade("sell", 1, "1", paid)]}
+
+    await _sync(session, connection, _withdrawn())
+
+    asset = await _asset(session)
+    assert (asset.sell_date is not None) is closes
+
+
+@pytest.mark.asyncio
 async def test_a_trade_repeated_under_another_id_counts_once(session, connection):
     await _sync(session, connection, _active())
     await _age_values(session, await _asset(session), 5)
@@ -934,6 +984,23 @@ async def test_cleared_sale_date_does_not_come_back(session, connection):
     await _sync(session, connection, _active())
     await _sync(session, connection, _withdrawn())
     assert (await _asset(session)).sell_date == app_today() - timedelta(days=3)
+
+
+@pytest.mark.asyncio
+async def test_a_sale_undone_while_active_is_not_proved_again(session, connection):
+    await _sync(session, connection, _active())
+    await _sync(session, connection, _withdrawn())
+    asset = await _asset(session)
+    await _edit(session, asset, sell_date=app_today() - timedelta(days=3))
+    await _sync(session, connection, _active())
+    await _edit(session, asset, sell_date=None)
+
+    _Provider.trades = {"h-1": [_trade("buy", 90, "10"), _trade("sell", 3, "10")]}
+    await _sync(session, connection, _withdrawn())
+
+    asset = await _asset(session)
+    assert asset.sell_date is None
+    assert await _is_unconfirmed(session, asset)
 
 
 @pytest.mark.asyncio

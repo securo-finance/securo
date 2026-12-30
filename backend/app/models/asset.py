@@ -45,8 +45,8 @@ PROVIDER_VALUE_METADATA_KEY = "_securo_provider_value"
 # back, a proof turns up or the person confirms the sale. Kept once the person
 # confirms, so clearing that date asks the question again.
 UNCONFIRMED_WITHDRAWAL_METADATA_KEY = "_securo_unconfirmed_withdrawal"
-# Set when the person clears the sale date of a withdrawn holding: the sync
-# does not mark it sold again until the provider reports it active.
+# Set when the person clears the sale date of a synced holding: the sync does
+# not mark it sold again until the provider next reports it active.
 SALE_DISMISSED_METADATA_KEY = "_securo_sale_dismissed"
 # Asset.external_id prefix of a reserve synced as an asset (ADR 0093).
 RESERVE_ASSET_EXTERNAL_ID_PREFIX = "reserved:"
