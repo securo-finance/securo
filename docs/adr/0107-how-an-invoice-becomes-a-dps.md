@@ -1,4 +1,4 @@
-# 0106. How an invoice becomes a DPS
+# 0107. How an invoice becomes a DPS
 
 - Status: Accepted
 - Date: 2026-12-27

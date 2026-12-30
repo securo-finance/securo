@@ -2038,6 +2038,11 @@ export interface Asset {
   // Date the sync provider says current_value refers to (YYYY-MM-DD), when it
   // reports one. A stale date is the sign that a position stopped updating.
   provider_value_date: string | null
+  // The provider reports this open holding as withdrawn with no record of a
+  // sale: it is held at its last known value until the user confirms the sale.
+  unconfirmed_withdrawal?: boolean
+  // A synced holding whose sale date the user entered, so they can undo it.
+  sale_can_be_undone?: boolean
   // Ledger-derived (issue #235): weighted-average cost per unit (preço médio),
   // cost basis of held units, cumulative realized gain, and whether the holding
   // is driven by the transactions ledger.

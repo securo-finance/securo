@@ -47,7 +47,9 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { CategorySelect } from '@/components/category-select'
+import { CurrencySelect } from '@/components/currency-select'
 import { PayeeSelect } from '@/components/payee-select'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { PayeeFormDialog } from '@/components/payee-form-dialog'
 import { RuleDialog, type RuleDialogInitialData } from '@/components/rule-dialog'
 import { TransactionAttachments } from '@/components/transaction-attachments'
@@ -561,6 +563,36 @@ function useScrollbarWidth() {
   return [ref, width] as const
 }
 
+/** Form value picker: the shared Select, full width, labelled by its field. */
+function FormSelect({
+  id,
+  value,
+  onValueChange,
+  disabled,
+  required,
+  placeholder,
+  className,
+  children,
+}: {
+  id: string
+  value?: string
+  onValueChange: (value: string) => void
+  disabled?: boolean
+  required?: boolean
+  placeholder?: string
+  className?: string
+  children: React.ReactNode
+}) {
+  return (
+    <Select value={value ?? ''} onValueChange={onValueChange} disabled={disabled} required={required}>
+      <SelectTrigger id={id} className={cn('w-full', className)}>
+        <SelectValue placeholder={placeholder} />
+      </SelectTrigger>
+      <SelectContent>{children}</SelectContent>
+    </Select>
+  )
+}
+
 /**
  * Icon-only footer action. The label names the action for screen readers and
  * shows on hover; it already changes with the state ("Mark as unpaid"), so the
@@ -744,6 +776,16 @@ function TransactionForm({
       ?? (defaultAccountId ? accounts.find(a => a.id === defaultAccountId)?.currency : undefined)
       ?? userCurrency
   )
+  // The selector always shows the currency Save submits: a transaction in a
+  // currency the list does not carry (or before it loads) keeps its option.
+  const currencyOptions = useMemo(() => {
+    const list = supportedCurrencies?.length
+      ? supportedCurrencies
+      : [{ code: userCurrency, symbol: userCurrency, name: userCurrency, flag: '' }]
+    return list.some((option) => option.code === currency)
+      ? list
+      : [{ code: currency, symbol: currency, name: currency, flag: '' }, ...list]
+  }, [supportedCurrencies, userCurrency, currency])
   const [categoryId, setCategoryId] = useState(seed?.category_id ?? '')
   const [accountId, setAccountId] = useState(seed?.account_id ?? defaultAccountId ?? '')
   const [notes, setNotes] = useState(seed?.notes ?? '')
@@ -1489,12 +1531,13 @@ function TransactionForm({
     >
       {/* The scroll region reaches into the dialog's 24px end padding and gives
           back whatever the scrollbar does not take, so the fields end on the
-          footer's line with a classic bar and with an overlay one (0px). */}
+          footer's line with a classic bar and with an overlay one (0px).
+          A start inset keeps a focused field's ring from being clipped. */}
       <div
         ref={scrollRef}
         data-testid="transaction-form-scroll"
         style={{ '--scrollbar-w': `${scrollbarWidth}px` } as React.CSSProperties}
-        className="-me-4 min-h-0 flex-1 space-y-4 overflow-y-auto pb-2 pe-[max(0px,calc(1rem_-_var(--scrollbar-w)))] [scrollbar-width:thin] sm:-me-6 sm:pe-[max(0px,calc(1.5rem_-_var(--scrollbar-w)))]"
+        className="-ms-1 -mt-1 -me-4 min-h-0 flex-1 space-y-4 overflow-y-auto pb-2 ps-1 pt-1 pe-[max(0px,calc(1rem_-_var(--scrollbar-w)))] [scrollbar-width:thin] sm:-me-6 sm:pe-[max(0px,calc(1.5rem_-_var(--scrollbar-w)))]"
       >
       {error && (
         <div className="p-3 text-sm text-destructive bg-destructive/10 rounded-md">
@@ -1786,17 +1829,13 @@ function TransactionForm({
         </div>
         <div className="space-y-2">
           <Label htmlFor={`${id}-currency`}>{t('transactions.currency')}</Label>
-          <select
+          <CurrencySelect
             id={`${id}-currency`}
-            className="w-full border border-border rounded-md px-3 py-2 text-sm bg-card h-9 disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-ring/30 focus-visible:ring-[2px]"
             value={currency}
-            onChange={(e) => handleCurrencyChange(e.target.value)}
+            onChange={handleCurrencyChange}
+            options={currencyOptions}
             disabled={isSynced}
-          >
-            {(supportedCurrencies ?? [{ code: userCurrency, symbol: userCurrency, name: userCurrency, flag: '' }]).map((c) => (
-              <option key={c.code} value={c.code}>{c.flag} {c.name}</option>
-            ))}
-          </select>
+          />
         </div>
       </div>
       <div className="grid grid-cols-2 gap-3 sm:gap-4">
@@ -1813,16 +1852,15 @@ function TransactionForm({
         </div>
         <div className="space-y-2">
           <Label htmlFor="transaction-status">{t('transactions.colStatus')}</Label>
-          <select
+          <FormSelect
             id="transaction-status"
-            className="w-full border border-border rounded-md px-3 py-2 text-sm bg-card h-9 disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-ring/30 focus-visible:ring-[2px]"
             value={status}
-            onChange={(e) => setStatus(e.target.value as 'posted' | 'pending')}
+            onValueChange={(value) => setStatus(value as 'posted' | 'pending')}
             disabled={isSynced}
           >
-            <option value="posted">{t('transactions.statusPosted')}</option>
-            <option value="pending">{t('transactions.statusPending')}</option>
-          </select>
+            <SelectItem value="posted">{t('transactions.statusPosted')}</SelectItem>
+            <SelectItem value="pending">{t('transactions.statusPending')}</SelectItem>
+          </FormSelect>
         </div>
       </div>
       {showReportingDateOverride && (
@@ -1908,16 +1946,15 @@ function TransactionForm({
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div className="space-y-2">
           <Label htmlFor={`${id}-type`}>{t('transactions.type')}</Label>
-          <select
+          <FormSelect
             id={`${id}-type`}
-            className="w-full border border-border rounded-md px-3 py-2 text-sm bg-card disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-ring/30 focus-visible:ring-[2px]"
             value={type}
-            onChange={(e) => setType(e.target.value as 'debit' | 'credit')}
+            onValueChange={(value) => setType(value as 'debit' | 'credit')}
             disabled={isSynced}
           >
-            <option value="debit">{t('transactions.expense')}</option>
-            <option value="credit">{t('transactions.income')}</option>
-          </select>
+            <SelectItem value="debit">{t('transactions.expense')}</SelectItem>
+            <SelectItem value="credit">{t('transactions.income')}</SelectItem>
+          </FormSelect>
         </div>
         <div className="space-y-2">
           <div className="flex min-h-5 flex-wrap items-center justify-between gap-x-2">
@@ -2040,18 +2077,18 @@ function TransactionForm({
         {!isSynced && (
           <div className="space-y-2">
             <Label htmlFor={`${id}-account`}>{t('transactions.account')}</Label>
-            <select
+            <FormSelect
               id={`${id}-account`}
-              className="w-full rounded-md border border-border bg-card px-3 py-2 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/30 max-sm:min-h-10"
               value={accountId}
-              onChange={(e) => setAccountId(e.target.value)}
+              onValueChange={setAccountId}
               required
+              placeholder={t('transactions.createCounterpartSelectAccount')}
+              className="max-sm:min-h-10"
             >
-              {!accountId && <option value="" disabled hidden>{t('transactions.createCounterpartSelectAccount')}</option>}
               {sortedAccounts.map((acc) => (
-                <option key={acc.id} value={acc.id}>{getAccountLabel(acc)}</option>
+                <SelectItem key={acc.id} value={acc.id}>{getAccountLabel(acc)}</SelectItem>
               ))}
-            </select>
+            </FormSelect>
           </div>
         )}
       </div>
@@ -2317,22 +2354,21 @@ function TransactionForm({
             <div className="grid grid-cols-2 gap-4 pt-1">
               <div className="space-y-2">
                 <Label htmlFor={`${id}-frequency`}>{t('recurring.frequency')}</Label>
-                <select
+                <FormSelect
                   id={`${id}-frequency`}
-                  className="w-full border border-border rounded-md px-3 py-2 text-sm bg-card focus:outline-none focus-visible:ring-ring/30 focus-visible:ring-[2px]"
                   value={frequency}
-                  onChange={(e) => setFrequency(e.target.value as RecurringTransaction['frequency'])}
+                  onValueChange={(value) => setFrequency(value as RecurringTransaction['frequency'])}
                 >
-                  <option value="monthly">{t('recurring.monthly')}</option>
-                  <option value="quarterly">{t('recurring.quarterly')}</option>
-                  <option value="semiannual">{t('recurring.semiannual')}</option>
-                  <option value="weekly">{t('recurring.weekly')}</option>
-                  <option value="biweekly">{t('recurring.biweekly')}</option>
-                  <option value="fourweekly">{t('recurring.fourweekly')}</option>
-                  <option value="yearly">{t('recurring.yearly')}</option>
-                  <option value="biennial">{t('recurring.biennial')}</option>
-                  <option value="triennial">{t('recurring.triennial')}</option>
-                </select>
+                  <SelectItem value="monthly">{t('recurring.monthly')}</SelectItem>
+                  <SelectItem value="quarterly">{t('recurring.quarterly')}</SelectItem>
+                  <SelectItem value="semiannual">{t('recurring.semiannual')}</SelectItem>
+                  <SelectItem value="weekly">{t('recurring.weekly')}</SelectItem>
+                  <SelectItem value="biweekly">{t('recurring.biweekly')}</SelectItem>
+                  <SelectItem value="fourweekly">{t('recurring.fourweekly')}</SelectItem>
+                  <SelectItem value="yearly">{t('recurring.yearly')}</SelectItem>
+                  <SelectItem value="biennial">{t('recurring.biennial')}</SelectItem>
+                  <SelectItem value="triennial">{t('recurring.triennial')}</SelectItem>
+                </FormSelect>
               </div>
               <div className="space-y-2">
                 <Label htmlFor={`${id}-end-date`} id={`${id}-end-date-label`}>{t('recurring.endDate')}</Label>
@@ -2351,19 +2387,18 @@ function TransactionForm({
             <div className="grid grid-cols-2 gap-4 pt-1">
               <div className="space-y-2">
                 <Label htmlFor={`${id}-installment-frequency`}>{t('transactions.installmentFrequency')}</Label>
-                <select
+                <FormSelect
                   id={`${id}-installment-frequency`}
-                  className="w-full border border-border rounded-md px-3 py-2 text-sm bg-card focus:outline-none focus-visible:ring-ring/30 focus-visible:ring-[2px]"
                   value={installmentFrequency}
-                  onChange={(e) => setInstallmentFrequency(e.target.value as NonNullable<InstallmentSeriesInput['frequency']>)}
+                  onValueChange={(value) => setInstallmentFrequency(value as NonNullable<InstallmentSeriesInput['frequency']>)}
                 >
-                  <option value="monthly">{t('recurring.monthly')}</option>
-                  <option value="quarterly">{t('recurring.quarterly')}</option>
-                  <option value="semiannual">{t('recurring.semiannual')}</option>
-                  <option value="weekly">{t('recurring.weekly')}</option>
-                  <option value="biweekly">{t('recurring.biweekly')}</option>
-                  <option value="yearly">{t('recurring.yearly')}</option>
-                </select>
+                  <SelectItem value="monthly">{t('recurring.monthly')}</SelectItem>
+                  <SelectItem value="quarterly">{t('recurring.quarterly')}</SelectItem>
+                  <SelectItem value="semiannual">{t('recurring.semiannual')}</SelectItem>
+                  <SelectItem value="weekly">{t('recurring.weekly')}</SelectItem>
+                  <SelectItem value="biweekly">{t('recurring.biweekly')}</SelectItem>
+                  <SelectItem value="yearly">{t('recurring.yearly')}</SelectItem>
+                </FormSelect>
               </div>
               <div className="space-y-2">
                 <Label htmlFor={`${id}-installment-count`}>{t('transactions.installmentCount')}</Label>
