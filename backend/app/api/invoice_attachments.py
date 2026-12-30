@@ -43,6 +43,9 @@ async def upload_attachment(
     session: AsyncSession = Depends(get_async_session),
 ):
     try:
+        await invoice_attachment_service.assert_not_reserved(
+            session, ctx.workspace.id, source, external_id
+        )
         return await invoice_attachment_service.upload(
             session=session,
             workspace_id=ctx.workspace.id,

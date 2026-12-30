@@ -436,6 +436,27 @@ describe('fiscal document setup', () => {
     expect(screen.getByLabelText(label('simples_rate'))).toHaveValue('6,54')
   })
 
+  it('leaves out of another step what was typed in a field no longer there', async () => {
+    shown.locale = 'pt-BR'
+    taxIds = [{ kind: 'cnpj', value: '11222333000181' }]
+    server.config = { ...COMPLETE }
+    const { user } = show()
+    await user.click(await stepButton('taxes'))
+    await user.click(screen.getByRole('radio', { name: /^Simples Nacional/ }))
+    await user.type(screen.getByLabelText(label('simples_rate')), '6,54')
+    await user.click(screen.getByRole('radio', { name: /^MEI/ }))
+    await user.click(await stepButton('service'))
+    await user.click(await screen.findByRole('combobox', { name: label('service_code') }))
+    await user.click(await screen.findByRole('option', { name: /01\.08\.01/ }))
+    await user.click(saveNext())
+    await waitFor(() => expect(server.config.service_code).toBe('010801'))
+    expect(server.config).not.toHaveProperty('simples_rate')
+    // Back to the regime that asks for it, what was typed is still there.
+    await user.click(await stepButton('taxes'))
+    await user.click(screen.getByRole('radio', { name: /^Simples Nacional/ }))
+    expect(screen.getByLabelText(label('simples_rate'))).toHaveValue('6,54')
+  })
+
   it('offers a special regime only where the government takes one', async () => {
     taxIds = [{ kind: 'cnpj', value: '11222333000181' }]
     server.config = {

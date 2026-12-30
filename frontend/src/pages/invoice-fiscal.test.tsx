@@ -323,6 +323,27 @@ describe('federal taxes the client withholds', () => {
     expect(totals()).toContainElement(answer)
   })
 
+  it('shows no amount worked out from the answers before', async () => {
+    toCompany({ federal_withholding: true, irrf_rate: '1.0', social_withheld: false })
+    const { user } = show()
+    await user.click(await action())
+    await within(await screen.findByRole('dialog')).findByRole('switch', { name: withholds() })
+    expect(within(totals()).getByText('R$1,477.50')).toBeInTheDocument()
+    let arrive = () => {}
+    api.fiscalDocuments.preview.mockImplementation(
+      (payload) => new Promise((done) => (arrive = () => done(preview(payload)))),
+    )
+    api.fiscalDocuments.preview.mockClear()
+    await user.click(socialSwitch())
+    expect(within(totals()).queryByText('R$1,477.50')).not.toBeInTheDocument()
+    await waitFor(() => expect(api.fiscalDocuments.preview).toHaveBeenCalled())
+    // Its line stays where it was.
+    expect(within(totals()).getByText(t('fiscalDocuments.issue.netToReceive'))).toBeInTheDocument()
+    expect(within(totals()).queryByText('R$1,477.50')).not.toBeInTheDocument()
+    await act(async () => arrive())
+    expect(await within(totals()).findByText('R$1,407.75')).toBeInTheDocument()
+  })
+
   it('points at the answer that is missing without opening the client', async () => {
     toCompany({ federal_withholding: true })
     const { user } = show()
@@ -537,7 +558,12 @@ describe('issuing from an invoice', () => {
     const { queryClient } = show()
     await waitFor(() => expect(api.fiscalDocuments.ofInvoice).toHaveBeenCalled())
     await waitFor(() => expect(queryClient.isFetching()).toBe(0))
-    const elsewhere = [['invoices', 'all'], ['invoice-summary', 'receivable'], ['invoice-facets', 2026]]
+    const elsewhere = [
+      ['invoices', 'all'],
+      ['invoice-summary', 'receivable'],
+      ['invoice-facets', 2026],
+      ['invoice-schedule-invoices', 'schedule-1'],
+    ]
     for (const key of elsewhere) {
       queryClient.setQueryDefaults(key, { gcTime: Infinity })
       queryClient.setQueryData(key, [])

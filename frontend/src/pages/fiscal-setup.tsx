@@ -305,7 +305,7 @@ function Steps({
       keep(saved)
       // What this step asked for is saved; another step's draft stays.
       setDraft((before) =>
-        Object.fromEntries(Object.entries(before).filter(([key]) => !belongs(step, key))),
+        Object.fromEntries(Object.entries(before).filter(([key]) => isHidden(key) || !belongs(step, key))),
       )
       setTaxDraft((before) =>
         Object.fromEntries(Object.entries(before).filter(([kind]) => !step.taxIds.includes(kind))),
@@ -323,6 +323,10 @@ function Steps({
     return owner ? owner.id === step.id : step.id === 'service'
   }
 
+  /** Typed under an answer changed since, as the rate of a regime no longer chosen. */
+  const isHidden = (key: string) =>
+    isPercentage(key) && !steps.some((each) => each.fields.includes(key) || each.more.includes(key))
+
   const submitStep = (step: FiscalStep) => {
     const found: Record<string, string> = {}
     for (const kind of step.taxIds) {
@@ -331,7 +335,7 @@ function Steps({
       }
     }
     const values: FiscalConfig = { ...setup.config }
-    for (const key of Object.keys(draft)) if (belongs(step, key)) values[key] = draft[key]
+    for (const key of Object.keys(draft)) if (belongs(step, key) && !isHidden(key)) values[key] = draft[key]
     for (const key of [...step.fields, ...step.more]) {
       if (isPercentage(key) && typeof draft[key] === 'string') {
         const value = percentageValue(draft[key], read)

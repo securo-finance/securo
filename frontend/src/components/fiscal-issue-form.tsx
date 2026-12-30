@@ -372,6 +372,8 @@ export function FiscalIssueForm({
     preview.codes_kept_in &&
     issuer.item_codes.some((code) => text(changes.details[code]) || text(comesWith[code]))
   const money = (value: string) => mask(formatCurrency(Number(value), preview.currency, locale))
+  // Worked out from the answers before, it would be wrong for the ones on the screen.
+  const taken = (value: string) => (upToDate ? money(value) : '—')
   const regimeField = issuer.config_fields.find((each) => each.key === 'tax_regime')
 
   // Nobody withholds from a MEI, nor does a person or a client abroad.
@@ -620,14 +622,14 @@ export function FiscalIssueForm({
                 <dd className="text-end tabular-nums">
                   {each.amount === null
                     ? t('fiscalDocuments.issue.withheldUnknown')
-                    : money(String(-Number(each.amount)))}
+                    : taken(String(-Number(each.amount)))}
                 </dd>
               </Fragment>
             ))}
             {preview.withheld.length > 0 && toReceive !== null && (
               <>
                 <dt className="text-muted-foreground">{t('fiscalDocuments.issue.netToReceive')}</dt>
-                <dd className="text-end font-semibold tabular-nums">{money(String(toReceive))}</dd>
+                <dd className="text-end font-semibold tabular-nums">{taken(String(toReceive))}</dd>
               </>
             )}
             {regimeField && regime && (

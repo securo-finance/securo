@@ -360,8 +360,6 @@ async def test_the_archive_says_when_a_file_is_not_there(client, auth_headers, s
         (None, "/../../evil", "a.xml"),
         (None, "xml", "a.xml"),
         ("somebody-else", "xml", "a.xml"),
-        ("own", "/../../evil", "a.xml"),
-        ("own", "zip", "a.xml"),
     ],
 )
 async def test_an_upload_does_not_pass_for_the_documents_file(
@@ -382,6 +380,38 @@ async def test_an_upload_does_not_pass_for_the_documents_file(
     assert sent.status_code == 201, sent.text
     _, found = await archive(client, auth_headers)
     assert found.namelist() == ["PDF/2026-12-01 - 5 - Ana.pdf"]
+
+
+@pytest.mark.parametrize("form", ["cancellation", "pdf", "zip", "/../../evil"])
+async def test_nobody_takes_the_place_of_a_file_still_to_come(
+    client, auth_headers, session, add, form
+):
+    made = await add(customer_name="Ana", document_number="5", external_id="k5")
+    url = f"/api/invoices/{made.invoice_id}/attachments"
+
+    async def upload(**said):
+        return await client.post(
+            url,
+            headers=auth_headers,
+            files={"file": ("a.xml", b"<fake/>", "application/xml")},
+            data={"kind": "fiscal", "external_id": f"{made.request_id}:{form}", **said},
+        )
+
+    assert (await upload(source=made.issuer)).status_code == 400
+    # Nor in two steps: uploaded as nobody's, then said to be the issuer's.
+    other = await upload()
+    assert other.status_code == 201
+    renamed = await client.patch(
+        f"{url}/{other.json()['id']}", headers=auth_headers, json={"source": made.issuer}
+    )
+    assert renamed.status_code == 400
+    await fiscal_document_service.file_documents(
+        session,
+        made,
+        [IssuedFile(FileFormat.CANCELLATION, "k5-c.xml", "application/xml", b"<event/>")],
+    )
+    _, found = await archive(client, auth_headers)
+    assert [found.read(name) for name in found.namelist()] == [b"<event/>"]
 
 
 async def test_same_name_twice_keeps_both(client, auth_headers, session, add):

@@ -24,7 +24,7 @@ from app.services import (
     invoice_service,
 )
 from app.services.fiscal_issue_service import CannotIssue
-from app.services.workspace_status_service import in_active_workspace
+from app.services.workspace_status_service import hold_active, in_active_workspace
 
 logger = logging.getLogger(__name__)
 
@@ -90,7 +90,12 @@ async def process(session: AsyncSession, request_id: uuid.UUID) -> None:
     request = await session.get(FiscalAutomaticRequest, request_id)
     if request is None or request.status != "queued":
         return
-    workspace = await session.get(Workspace, request.workspace_id)
+    workspace_id = request.workspace_id
+    # Held until the commit that saves the document, before it is sent (ADR 0052).
+    if workspace_id not in await hold_active(session, [workspace_id]):
+        await session.commit()
+        return
+    workspace = await session.get(Workspace, workspace_id)
     assert workspace is not None
     if not await _wanted(session, workspace, request):
         await _drop(session, request_id)
@@ -111,6 +116,9 @@ async def process(session: AsyncSession, request_id: uuid.UUID) -> None:
         logger.exception("Issuing the document of invoice %s by itself failed", invoice_id)
         code = "failed"
     await session.rollback()
+    if workspace_id not in await hold_active(session, [workspace_id]):
+        await session.commit()
+        return  # It stays queued.
     if code in _OVER:
         await _drop(session, request_id)
         return

@@ -62,7 +62,7 @@ from app.models.workspace import Workspace, WorkspaceTaxId
 from app.schemas.payee import PayeeUpdate
 from app.services import fiscal_document_service as setup_service
 from app.services import fiscal_need_service, invoice_service, payee_service
-from app.services.workspace_status_service import in_active_workspace
+from app.services.workspace_status_service import hold_active, in_active_workspace
 
 logger = logging.getLogger(__name__)
 
@@ -604,6 +604,15 @@ async def _locked(session: AsyncSession, document_id: uuid.UUID) -> FiscalDocume
     )
 
 
+async def _may_write(session: AsyncSession, document: FiscalDocument) -> bool:
+    """Whether its workspace is active, held so until the next commit (ADR 0052).
+
+    One suspended meanwhile keeps its documents as they are: what was sent stays
+    saved as sent, and `resolve` asks about it once the workspace is back.
+    """
+    return document.workspace_id in await hold_active(session, [document.workspace_id])
+
+
 def _start(document: FiscalDocument) -> None:
     """From here on it may have been sent."""
     document.status = "pending"
@@ -911,6 +920,9 @@ async def _send(
             # A check found it while this answer was on its way.
             await session.commit()
             break
+        if not await _may_write(session, document):
+            await session.commit()
+            return document
         if state is not None:
             await _settle_both(session, document, state)
         elif isinstance(error, Refused) and error.number_taken:
@@ -954,13 +966,16 @@ async def _collect(
     except Exception as exc:
         await session.rollback()
         done = False
-        if isinstance(exc, IssuerError):
+        if isinstance(exc, setup_service.Suspended):
+            logger.info("The files of %s wait for its workspace", document_id)
+        elif isinstance(exc, IssuerError):
             logger.warning("The files of %s didn't come: %s", document_id, exc.code)
         else:
             logger.exception("Filing %s failed", document_id)
     row = await _locked(session, document_id)
     assert row is not None
-    if row.status == status and not _being_cancelled(row):
+    unchanged = row.status == status and not _being_cancelled(row)
+    if unchanged and await _may_write(session, row):
         row.next_check_at = None if done else _next_check(row)
     await session.commit()
     return row
@@ -1055,6 +1070,9 @@ async def _send_cancellation(
         # A check settled it while this answer was on its way.
         await session.commit()
         return document
+    if not await _may_write(session, document):
+        await session.commit()
+        return document
     if state is not None and state.status is DocumentStatus.CANCELLED:
         await _settle_both(session, document, state)
     elif isinstance(error, (Refused, MissingData, InvalidCredential, NotSupported)):
@@ -1144,7 +1162,7 @@ async def resolve(
     being_sent = document.status == "pending" and document.sent_at is not None and not due
     only_files = document.status == "cancelled"
     over = document.status == "refused" or (only_files and not due)
-    if over or being_sent or not (due or asked):
+    if over or being_sent or not (due or asked) or not await _may_write(session, document):
         await session.commit()
         return document
     seen = document.sent_at
@@ -1166,7 +1184,12 @@ async def resolve(
         else:
             logger.exception("Asking about %s failed", document_id)
         document = await _locked(session, document_id)
-        if document is not None and was_due is not None and document.sent_at == seen:
+        if (
+            document is not None
+            and was_due is not None
+            and document.sent_at == seen
+            and await _may_write(session, document)
+        ):
             never_sent = document.status == "pending" and document.sent_at is None
             if never_sent and _waited_too_long(document):
                 _refuse(document, _NEVER_SENT)
@@ -1177,6 +1200,10 @@ async def resolve(
 
     document = await _locked(session, document_id)
     assert document is not None
+    # Held until the commit that comes before anything is sent again.
+    if not await _may_write(session, document):
+        await session.commit()
+        return document
     if _being_cancelled(document) and state.status is not DocumentStatus.CANCELLED:
         if due:
             return await _go_on_cancelling(session, document, issuer, account, state)

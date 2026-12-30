@@ -36,6 +36,7 @@ from app.models.invoice_attachment import InvoiceAttachment
 from app.models.workspace import Workspace, WorkspaceTaxId
 from app.services import invoice_attachment_service, invoice_service
 from app.services.fiscal_need_service import NONE
+from app.services.workspace_status_service import hold_active
 
 MAX_TEXT = 255
 _PERCENTAGE = re.compile(r"(100(\.0{1,2})?|[0-9]{1,2}(\.[0-9]{1,2})?)")
@@ -47,6 +48,10 @@ class InvalidConfig(ValueError):
     def __init__(self, field: str, message: str):
         self.field = field
         super().__init__(message)
+
+
+class Suspended(Exception):
+    """The workspace was suspended meanwhile, and nothing is written into it (ADR 0052)."""
 
 
 def issuer_of(workspace: Workspace, key: str) -> FiscalIssuer:
@@ -442,12 +447,15 @@ async def file_documents(
     """Put what the issuer handed over in the invoice's folder. Safe to repeat.
 
     Once a document is cancelled, the printable form filed when it stood gives
-    way to the one that says so.
+    way to the one that says so. Raises `Suspended`, and what is left comes later.
     """
     if document.invoice_id is None:
         return []
     filed = []
     for file in files:
+        # Held until the commit each file ends with.
+        if document.workspace_id not in await hold_active(session, [document.workspace_id]):
+            raise Suspended
         external_id = f"{document.request_id}:{file.format.value}"
         if document.status == "cancelled" and file.format is FileFormat.PDF:
             before = await invoice_attachment_service.find_by_external_id(

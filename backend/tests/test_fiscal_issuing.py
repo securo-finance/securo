@@ -44,7 +44,7 @@ from app.models.invoice_attachment import InvoiceAttachment
 from app.models.payee import Payee, PayeeTaxId
 from app.models.product import Product
 from app.models.transaction import Transaction
-from app.models.workspace import WorkspaceTaxId
+from app.models.workspace import Workspace, WorkspaceTaxId
 from app.providers import get_storage_provider
 from app.services import fiscal_document_service, invoice_service
 from app.services import fiscal_issue_service as service
@@ -696,6 +696,106 @@ async def test_a_queue_is_followed_to_its_end(session, business, invoice):
             assert document.status == expected
     finally:
         registry.unregister_issuer(queued.spec.key)
+
+
+# --- Suspended on the way (ADR 0052) -------------------------------------------------
+
+
+async def suspend(workspace_id, status="suspended") -> None:
+    async with TestSessionLocal() as own:
+        await own.execute(
+            update(Workspace).where(Workspace.id == workspace_id).values(status=status)
+        )
+        await own.commit()
+
+
+def suspend_during(monkeypatch, issuer, call: str, workspace_id) -> None:
+    """The administrator suspends it while the issuer answers, once."""
+    real = getattr(issuer, call)
+
+    async def answered(*args):
+        monkeypatch.setattr(issuer, call, real)
+        try:
+            return await real(*args)
+        finally:
+            await suspend(workspace_id)
+
+    monkeypatch.setattr(issuer, call, answered)
+
+
+async def test_one_suspended_since_the_list_was_made_is_left_alone(
+    session, business, invoice, issuer
+):
+    issuer.issue_script = [(Unavailable("down"), False)]
+    document = await issue(session, business, invoice)
+    await make_due(session, document)
+    due = document.next_check_at.replace(tzinfo=None)
+    await suspend(business.id)
+    found = await resolve(session, document.id)
+    assert (found.status, found.next_check_at.replace(tzinfo=None)) == ("pending", due)
+    assert len(issuer.sent) == 1 and issuer.consulted == []
+    await suspend(business.id, "active")
+    assert (await resolve(session, document.id)).status == "issued"
+
+
+@pytest.mark.parametrize("answer", [None, Unavailable("down")])
+async def test_suspended_while_asking_nothing_is_sent_or_given_up(
+    session, business, invoice, issuer, monkeypatch, answer
+):
+    issuer.issue_script = [(Unavailable("down"), False)]
+    document = await issue(session, business, invoice)
+    document.requested_at -= service.GIVE_UP - timedelta(minutes=1)
+    await make_due(session, document)
+    issuer.consult_script = [answer] if answer else []
+    suspend_during(monkeypatch, issuer, "consult", business.id)
+    found = await resolve(session, document.id)
+    assert found.status == "pending" and found.next_check_at is not None
+    assert len(issuer.sent) == 1
+    await suspend(business.id, "active")
+    await make_due(session, found)
+    assert (await resolve(session, document.id)).status == "issued"
+
+
+async def test_suspended_while_it_is_sent_it_is_found_later_and_not_sent_again(
+    session, business, invoice, issuer, monkeypatch
+):
+    suspend_during(monkeypatch, issuer, "issue", business.id)
+    document = await issue(session, business, invoice)
+    # Sent and not known to be issued: never one to give up on or to send blindly.
+    assert document.status == "pending" and document.sent_at is not None
+    assert await file_names(session) == []
+    await suspend(business.id, "active")
+    document.requested_at -= timedelta(days=30)
+    await make_due(session, document)
+    assert (await resolve(session, document.id)).status == "issued"
+    assert len(issuer.sent) == 1 and len(await file_names(session)) == 1
+
+
+async def test_suspended_while_it_is_cancelled_it_is_finished_later(
+    session, business, invoice, issuer, monkeypatch
+):
+    issued = await issue(session, business, invoice)
+    suspend_during(monkeypatch, issuer, "cancel", business.id)
+    document = await cancel(session, issued)
+    assert document.status == "issued" and document.cancel_requested_at
+    await suspend(business.id, "active")
+    await make_due(session, document)
+    assert (await resolve(session, document.id)).status == "cancelled"
+    assert len(issuer.cancelled) == 1
+
+
+async def test_suspended_while_its_files_come_they_are_filed_later(
+    session, business, invoice, issuer, monkeypatch
+):
+    workspace_id = business.id
+    suspend_during(monkeypatch, issuer, "files", workspace_id)
+    document = await issue(session, business, invoice)
+    assert document.status == "issued" and document.next_check_at is not None
+    assert await file_names(session) == []
+    await suspend(workspace_id, "active")
+    await make_due(session, document)
+    assert (await resolve(session, document.id)).next_check_at is None
+    assert len(await file_names(session)) == 1
 
 
 # --- Cancelling ------------------------------------------------------------------------

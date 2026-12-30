@@ -219,24 +219,47 @@ async def _get(
     return attachment
 
 
+async def _is_fiscal(
+    session: AsyncSession, workspace_id: uuid.UUID, source: Optional[str], external_id: Optional[str]
+) -> bool:
+    """Whether a file called this is one an issuer hands over for a fiscal document.
+
+    Its external id starts with the document's request id.
+    """
+    if not source or not external_id:
+        return False
+    try:
+        request_id = uuid.UUID(external_id.split(":")[0])
+    except ValueError:
+        return False
+    found = await session.scalar(
+        select(FiscalDocument.id).where(
+            FiscalDocument.workspace_id == workspace_id,
+            FiscalDocument.issuer == source,
+            FiscalDocument.request_id == request_id,
+        )
+    )
+    return found is not None
+
+
+async def assert_not_reserved(
+    session: AsyncSession, workspace_id: uuid.UUID, source: Optional[str], external_id: Optional[str]
+) -> None:
+    """Nobody files under the name of an issuer's own file.
+
+    The real one, still to come, would be taken for already filed.
+    """
+    if await _is_fiscal(session, workspace_id, source, external_id):
+        raise ValueError("Only the issuer files the documents of a fiscal document.")
+
+
 async def _assert_not_fiscal(session: AsyncSession, attachment: InvoiceAttachment) -> None:
     """A file an issuer handed over for a fiscal document stays as it came.
 
-    Its external id starts with the document's request id. A copy somebody
-    uploaded by hand matches no document, and is theirs to remove.
+    A copy somebody uploaded by hand matches no document, and is theirs to remove.
     """
-    if not attachment.source or not attachment.external_id:
-        return
-    try:
-        request_id = uuid.UUID(attachment.external_id.split(":")[0])
-    except ValueError:
-        return
-    if await session.scalar(
-        select(FiscalDocument.id).where(
-            FiscalDocument.workspace_id == attachment.workspace_id,
-            FiscalDocument.issuer == attachment.source,
-            FiscalDocument.request_id == request_id,
-        )
+    if await _is_fiscal(
+        session, attachment.workspace_id, attachment.source, attachment.external_id
     ):
         raise ValueError("This file belongs to a fiscal document and can't be changed or removed.")
 
@@ -270,6 +293,7 @@ async def update(
             raise ValueError(f"Unknown document kind '{data['kind']}'.")
         attachment.kind = data["kind"]
     if "source" in data:
+        await assert_not_reserved(session, workspace_id, data["source"], attachment.external_id)
         attachment.source = data["source"] or None
     if "document_number" in data:
         attachment.document_number = data["document_number"] or None

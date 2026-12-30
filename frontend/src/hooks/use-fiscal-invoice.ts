@@ -70,7 +70,13 @@ export function useFiscalInvoice(invoiceId: string) {
   useEffect(() => {
     if (!loaded) return
     if (stood.current !== null && stood.current !== standing) {
-      for (const key of [['invoice', invoiceId], ['invoices'], ['invoice-summary'], ['invoice-facets']]) {
+      for (const key of [
+        ['invoice', invoiceId],
+        ['invoices'],
+        ['invoice-summary'],
+        ['invoice-facets'],
+        ['invoice-schedule-invoices'],
+      ]) {
         void queryClient.invalidateQueries({ queryKey: key })
       }
     }

@@ -17,6 +17,7 @@ from app.models.fiscal_document import (
     FiscalIssuerSettings,
 )
 from app.models.invoice import Invoice, InvoiceLine, InvoiceSettings
+from app.models.workspace import Workspace
 from app.services import (
     fiscal_automatic_service,
     fiscal_issue_service,
@@ -24,6 +25,7 @@ from app.services import (
 )
 from app.services import fiscal_listing_service as listing
 from app.services import fiscal_need_service as needs
+from app.services.fiscal_issue_service import CannotIssue
 from app.tasks import fiscal_document_tasks, invoice_schedule_tasks
 from tests.conftest import TestSessionLocal
 from tests.fiscal_fakes import GoodsIssuer, turn_on
@@ -577,6 +579,45 @@ async def test_an_unexpected_failure_is_tried_again_and_then_shown(
         await run_job()
     shown = (await need(client, auth_headers, invoice))["automatic"]
     assert (shown["status"], shown["code"]) == ("blocked", "failed")
+
+
+@pytest.mark.parametrize("failing", [False, True])
+async def test_one_of_a_workspace_suspended_since_waits_for_it(
+    client, auth_headers, session, automatic, issuer, monkeypatch, failing  # noqa: F811
+):
+    """Before its turn came, or while it was being asked for."""
+    await charge(client, auth_headers, None)
+    [request_id] = (await session.scalars(select(FiscalAutomaticRequest.id))).all()
+
+    async def become(status):
+        async with TestSessionLocal() as own:
+            await own.execute(
+                update(Workspace).where(Workspace.id == automatic.id).values(status=status)
+            )
+            await own.commit()
+
+    real = fiscal_issue_service.issue
+
+    async def broken(session, *_):
+        await session.rollback()
+        await become("suspended")
+        raise CannotIssue("mixed_documents", "It can't")
+
+    if failing:
+        monkeypatch.setattr(fiscal_issue_service, "issue", broken)
+    else:
+        await become("suspended")
+    async with TestSessionLocal() as own:
+        await fiscal_automatic_service.process(own, request_id)
+    row = await session.scalar(
+        select(FiscalAutomaticRequest).execution_options(populate_existing=True)
+    )
+    assert (row.status, row.attempts) == ("queued", 0) and issuer.sent == []
+
+    monkeypatch.setattr(fiscal_issue_service, "issue", real)
+    await become("active")
+    await run_job()
+    assert len(issuer.sent) == 1 and await queued(session) == 0
 
 
 async def test_a_voided_invoice_asks_for_nothing(
