@@ -7,6 +7,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_async_session
+from app.core.money import MAX_MONEY_AMOUNT, MoneyOutOfRange, bounded_money
 from app.core.workspace_context import (
     WorkspaceContext,
     current_workspace,
@@ -19,20 +20,36 @@ from app.models.mortgage_payment_allocation import (
     MortgagePaymentAllocation,
 )
 from app.models.transaction import Transaction
+from app.models.transaction_split import TransactionSplit
+from app.models.user import User
 from app.services import mortgage_service
-from app.services.fx_rate_service import _resolve_rate
+from app.services.fx_rate_service import _resolve_rate, stamp_primary_amount
 
 router = APIRouter(prefix="/api/mortgage-payments", tags=["mortgage payments"])
 
 
 class AllocationInput(BaseModel):
     loan_account_id: uuid.UUID
-    principal_amount: Decimal = Field(ge=0, decimal_places=2)
-    interest_amount: Decimal = Field(ge=0, decimal_places=2)
+    principal_amount: Decimal = Field(
+        ge=0, le=MAX_MONEY_AMOUNT, decimal_places=2, allow_inf_nan=False
+    )
+    interest_amount: Decimal = Field(
+        ge=0, le=MAX_MONEY_AMOUNT, decimal_places=2, allow_inf_nan=False
+    )
+    fees_amount: Decimal = Field(
+        default=Decimal("0.00"),
+        ge=0,
+        le=MAX_MONEY_AMOUNT,
+        decimal_places=2,
+        allow_inf_nan=False,
+    )
 
 
 class AllocationReplace(BaseModel):
     allocations: list[AllocationInput] = Field(min_length=1)
+    # When True on a manual, unshared payment, updating the breakdown also
+    # updates the payment transaction's amount to match principal + interest + fees.
+    update_payment_amount: bool = False
 
     @model_validator(mode="after")
     def unique_loan_parts(self):
@@ -47,16 +64,19 @@ def _percentage(part: Decimal, total: Decimal) -> float:
 
 
 def _allocation_read(row: MortgagePaymentAllocation, loan: Account) -> dict:
-    total = row.principal_amount + row.interest_amount
+    fees = row.fees_amount or Decimal("0.00")
+    total = row.principal_amount + row.interest_amount + fees
     bank_managed = loan.connection_id is not None
     return {
         "loan_account_id": row.loan_account_id,
         "loan_name": loan.shown_name,
         "principal_amount": float(row.principal_amount),
         "interest_amount": float(row.interest_amount),
+        "fees_amount": float(fees),
         "payment_amount": float(total),
         "principal_percentage": _percentage(row.principal_amount, total),
         "interest_percentage": _percentage(row.interest_amount, total),
+        "fees_percentage": _percentage(fees, total),
         # The bank reports a connected loan's balance itself, so its principal
         # is never posted here; that is not the same as a pre-snapshot payment.
         "bank_managed": bank_managed,
@@ -73,6 +93,7 @@ def _payment_read(
 ) -> dict:
     principal_total = sum((row.principal_amount for row, _ in rows), Decimal("0.00"))
     interest_total = sum((row.interest_amount for row, _ in rows), Decimal("0.00"))
+    fees_total = sum((row.fees_amount or Decimal("0.00") for row, _ in rows), Decimal("0.00"))
     return {
         "payment_transaction_id": payment.id,
         "payment_amount": float(payment.amount),
@@ -81,8 +102,10 @@ def _payment_read(
         "allocations": [_allocation_read(row, loan) for row, loan in rows],
         "principal_total": float(principal_total),
         "interest_total": float(interest_total),
+        "fees_total": float(fees_total),
         "principal_percentage": _percentage(principal_total, payment.amount),
         "interest_percentage": _percentage(interest_total, payment.amount),
+        "fees_percentage": _percentage(fees_total, payment.amount),
     }
 
 
@@ -182,12 +205,42 @@ async def _validate_payment_and_allocations(
         raise HTTPException(
             400, "Undo the split across categories before adding a mortgage breakdown"
         )
+    if any(
+        row.principal_amount + row.interest_amount + row.fees_amount <= 0
+        for row in data.allocations
+    ):
+        raise HTTPException(
+            400, "Principal, interest, and fees must add up to a positive amount"
+        )
     total = sum(
-        (row.principal_amount + row.interest_amount for row in data.allocations),
+        (row.principal_amount + row.interest_amount + row.fees_amount for row in data.allocations),
         Decimal("0.00"),
     )
     if total != payment.amount:
-        raise HTTPException(400, "Principal and interest must add up to the payment amount")
+        if not data.update_payment_amount:
+            raise HTTPException(
+                400, "Principal, interest, and fees must add up to the payment amount"
+            )
+        if payment_account.connection_id is not None or payment.source == "sync":
+            raise HTTPException(
+                400, "Cannot change the amount of a synchronized payment"
+            )
+        has_splits = (
+            await session.scalar(
+                select(TransactionSplit.id)
+                .where(TransactionSplit.transaction_id == payment.id)
+                .limit(1)
+            )
+            is not None
+        )
+        if has_splits:
+            raise HTTPException(
+                400, "Remove shared expense splits before changing this payment amount"
+            )
+        try:
+            bounded_money(total, "amount")
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
 
     ids = [row.loan_account_id for row in data.allocations]
     result = await session.execute(
@@ -227,10 +280,23 @@ async def replace_mortgage_payment_allocations(
         session, workspace_id, payment, payment_account, data
     )
     initial_currency, initial_date = payment.currency, payment.date
+    initial_account_currency = payment_account.currency
+    owner_user = (
+        await session.get(User, payment.user_id)
+        if payment.user_id and payment.user_id != user_id
+        else None
+    )
+    owner_primary_currency = (
+        owner_user.primary_currency if owner_user is not None else primary_currency
+    )
     if initial_currency != primary_currency:
         # Pre-warm FX rates outside the FOR UPDATE transaction because
         # sync_rates commits its session even when zero rates are synced.
         await _resolve_rate(session, initial_currency, primary_currency, initial_date)
+    if initial_currency != owner_primary_currency and owner_primary_currency != primary_currency:
+        await _resolve_rate(session, initial_currency, owner_primary_currency, initial_date)
+    if data.update_payment_amount and initial_currency != initial_account_currency:
+        await _resolve_rate(session, initial_currency, initial_account_currency, initial_date)
     # End any open pre-warm read transaction cleanly before acquiring FOR UPDATE.
     if session.in_transaction():
         await session.rollback()
@@ -243,6 +309,22 @@ async def replace_mortgage_payment_allocations(
         session, workspace_id, payment, payment_account, data
     )
 
+    # Stamp both the payment (when resized) and its principal entry in the
+    # payment owner's display currency (ADR 0032), not the editor's.
+    stamp_user_id = payment.user_id or user_id
+    total = sum(
+        (row.principal_amount + row.interest_amount + row.fees_amount for row in data.allocations),
+        Decimal("0.00"),
+    )
+    if data.update_payment_amount and total != payment.amount:
+        payment.amount = total
+        try:
+            await stamp_primary_amount(
+                session, stamp_user_id, payment, allow_fetch=False, restamp_account=True
+            )
+        except MoneyOutOfRange as exc:
+            raise HTTPException(422, str(exc)) from exc
+
     await _delete_allocations(session, payment_id, workspace_id)
 
     allocation_rows: list[tuple[MortgagePaymentAllocation, Account]] = []
@@ -253,14 +335,17 @@ async def replace_mortgage_payment_allocations(
         if mortgage_service.posts_principal(
             loan, item.principal_amount, payment.date, opening_date
         ):
-            loan_tx = await mortgage_service.create_principal_entry(
-                session,
-                loan,
-                user_id,
-                payment,
-                item.principal_amount,
-                allow_fetch=False,
-            )
+            try:
+                loan_tx = await mortgage_service.create_principal_entry(
+                    session,
+                    loan,
+                    stamp_user_id,
+                    payment,
+                    item.principal_amount,
+                    allow_fetch=False,
+                )
+            except MoneyOutOfRange as exc:
+                raise HTTPException(422, str(exc)) from exc
             loan_tx_id = loan_tx.id
         allocation = MortgagePaymentAllocation(
             workspace_id=workspace_id,
@@ -268,6 +353,7 @@ async def replace_mortgage_payment_allocations(
             loan_account_id=loan.id,
             principal_amount=item.principal_amount,
             interest_amount=item.interest_amount,
+            fees_amount=item.fees_amount,
             loan_transaction_id=loan_tx_id,
         )
         session.add(allocation)

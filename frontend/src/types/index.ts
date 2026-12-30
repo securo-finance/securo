@@ -439,6 +439,12 @@ export interface Account {
   loan_amortization?: LoanAmortization | null
   // Corrections of an indexed contract, oldest first.
   loan_readjustments?: LoanReadjustment[] | null
+  // Count of live auto-generated historical payments linked to this loan, and
+  // whether deleting this loan can undo them (false when non-generated breakdowns exist).
+  generated_past_payments_count?: number
+  can_undo_generated_past_payments?: boolean
+  generated_standalone_payments_count?: number
+  can_regenerate_past_payments?: boolean
   balance: number
   // Provider balance as reported; reserves are a separate display-only breakdown.
   current_balance: number
@@ -509,6 +515,62 @@ export interface CreditCardBill {
   minimum_payment: number | null
   // Null while the bill is still open for purchases.
   settlement?: BillSettlement | null
+}
+
+export interface LoanPastPaymentCandidate {
+  transaction_id: string
+  date: string
+  amount: number
+  description: string
+  can_link: boolean
+  currently_linked?: boolean
+}
+
+export interface LoanPastPaymentResolution {
+  number: number
+  action: 'link' | 'generate' | 'skip'
+  transaction_id?: string | null
+}
+
+export interface LoanPastPaymentsMatchedPayment {
+  number: number
+  due_date: string
+  scheduled_amount: number
+  fees_amount?: number
+  recommended_action?: 'link' | 'skip'
+  candidates: LoanPastPaymentCandidate[]
+}
+
+export interface LoanPastPaymentsPreviewRequest {
+  account_id?: string | null
+  balance: number
+  balance_date: string
+  currency?: string
+  loan_original_amount: number
+  loan_interest_rate: number
+  loan_rate_period: LoanRatePeriod
+  loan_term_months: number
+  loan_first_payment_date: string
+  loan_amortization: LoanAmortization
+  loan_readjustments?: LoanReadjustment[] | null
+  past_payments_account_id?: string | null
+  create_past_payments_account?: boolean
+  past_payments_fees?: number | null
+}
+
+export interface LoanPastPaymentsPreview {
+  total_count: number
+  expense_count: number
+  expense_total: number
+  principal_only_count: number
+  principal_only_total: number
+  matched_count: number
+  matched_total: number
+  unmatched_expense_total?: number
+  matched_payments: LoanPastPaymentsMatchedPayment[]
+  duplicate_loan_detected?: boolean
+  duplicate_loan_name?: string | null
+  stop_reason: 'payment_below_interest' | 'no_due_dates' | null
 }
 
 export interface AccountCard {

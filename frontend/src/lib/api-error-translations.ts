@@ -223,6 +223,7 @@ const KNOWN_CODES: Record<string, string> = {
   // changed (409): `currency_changed` carries `currency`.
   asset_income_links_changed: 'assetIncome.errors.linksChanged',
   asset_income_currency_changed: 'assetIncome.errors.currencyChanged',
+  duplicate_loan_terms: 'accounts.duplicateLoanTermsWarning',
 }
 
 /** Whether the API message is one the app knows and translates, even when

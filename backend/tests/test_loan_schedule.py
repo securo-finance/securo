@@ -7,7 +7,10 @@ from app.services.loan_schedule import (
     Readjustment,
     add_months,
     build_schedule,
+    in_force_readjustments,
     monthly_rate,
+    project_payments_between,
+    readjustment_deltas,
     summarize,
 )
 
@@ -817,3 +820,218 @@ def test_a_paid_off_loan_past_its_term_projects_no_next_payment():
 
     assert summary.next_payment is None
     assert summary.projected_next_payment is None
+
+
+def test_project_payments_between_matches_contract_installments_when_on_schedule():
+    schedule = _price_12()
+    # Start right after installment 1 (due 2026-01-10); installments 2, 3, 4 fall in (2026-01-10, 2026-04-10].
+    rows = project_payments_between(
+        schedule,
+        starting_balance=schedule[0].balance,
+        balance_date=date(2026, 1, 10),
+        today=date(2026, 4, 10),
+        method="price",
+        rate=Decimal("0.01"),
+    )
+
+    assert [row.number for row in rows] == [2, 3, 4]
+    assert [row.principal for row in rows] == [schedule[1].principal, schedule[2].principal, schedule[3].principal]
+    assert rows[-1].balance == schedule[3].balance
+
+
+def test_project_payments_between_projects_from_lower_balance_and_stops_at_zero():
+    schedule = _price_12()
+    # Only 1500 left on 2026-01-01: two installments pay it off before April.
+    rows = project_payments_between(
+        schedule,
+        starting_balance=Decimal("1500"),
+        balance_date=date(2026, 1, 1),
+        today=date(2026, 6, 1),
+        method="price",
+        rate=Decimal("0.01"),
+    )
+
+    assert len(rows) == 2
+    assert rows[0].due_date == date(2026, 1, 10)
+    assert rows[0].interest == Decimal("15.00")
+    assert rows[0].principal == Decimal("873.49")
+    assert rows[1].due_date == date(2026, 2, 10)
+    assert rows[1].balance == Decimal("0.00")
+    assert sum((row.principal for row in rows), Decimal("0")) == Decimal("1500.00")
+
+
+def test_project_payments_between_supports_sac_and_edge_cases():
+    sac = build_schedule(
+        principal=Decimal("12000"),
+        rate_percent=Decimal("1"),
+        rate_period="monthly",
+        term_months=12,
+        first_payment_date=date(2026, 1, 10),
+        method="sac",
+    )
+
+    rows = project_payments_between(
+        sac,
+        starting_balance=Decimal("2500"),
+        balance_date=date(2026, 1, 1),
+        today=date(2026, 5, 1),
+        method="sac",
+        rate=Decimal("0.01"),
+    )
+    assert [row.principal for row in rows] == [Decimal("1000.00"), Decimal("1000.00"), Decimal("500.00")]
+    assert rows[-1].balance == Decimal("0.00")
+
+    # Balance date on or after today, zero balance, or negative amortization yields nothing.
+    assert project_payments_between(
+        sac, starting_balance=Decimal("2500"), balance_date=date(2026, 5, 1), today=date(2026, 5, 1), method="sac", rate=Decimal("0.01")
+    ) == []
+    assert project_payments_between(
+        sac, starting_balance=Decimal("0"), balance_date=date(2026, 1, 1), today=date(2026, 5, 1), method="sac", rate=Decimal("0.01")
+    ) == []
+    assert project_payments_between(
+        _price_12(), starting_balance=Decimal("100000"), balance_date=date(2026, 1, 1), today=date(2026, 5, 1), method="price", rate=Decimal("0.01")
+    ) == []
+
+
+def test_project_payments_between_advances_past_term_installments_beyond_balance_date():
+    schedule = build_schedule(
+        principal=Decimal("1200"),
+        rate_percent=Decimal("0"),
+        rate_period="monthly",
+        term_months=12,
+        first_payment_date=date(2025, 1, 10),
+        method="sac",
+    )
+
+    rows = project_payments_between(
+        schedule,
+        starting_balance=Decimal("250"),
+        balance_date=date(2026, 11, 1),
+        today=date(2026, 12, 27),
+        method="sac",
+        rate=Decimal("0"),
+    )
+
+    assert [row.due_date for row in rows] == [date(2026, 11, 10), date(2026, 12, 10)]
+    assert [row.number for row in rows] == [23, 24]
+    assert [row.principal for row in rows] == [Decimal("100.00"), Decimal("100.00")]
+    assert rows[-1].balance == Decimal("50.00")
+
+    # On the due date itself, only the following month falls strictly after balance_date.
+    after_due = project_payments_between(
+        schedule,
+        starting_balance=Decimal("250"),
+        balance_date=date(2026, 11, 10),
+        today=date(2026, 12, 27),
+        method="sac",
+        rate=Decimal("0"),
+    )
+    assert [row.due_date for row in after_due] == [date(2026, 12, 10)]
+    assert [row.principal for row in after_due] == [Decimal("100.00")]
+    assert after_due[-1].balance == Decimal("150.00")
+
+
+def test_readjustment_deltas_preserve_each_effective_date_and_ending_balance():
+    schedule = build_schedule(
+        principal=Decimal("1200"),
+        rate_percent=Decimal("0"),
+        rate_period="monthly",
+        term_months=12,
+        first_payment_date=date(2026, 1, 10),
+        method="sac",
+        readjustments=[
+            Readjustment(date=date(2026, 1, 15), percent=Decimal("10")),
+            Readjustment(date=date(2026, 1, 20), percent=Decimal("-10")),
+        ],
+    )
+
+    # Through Feb 10: installment 2 carries both readjustments on their own dates.
+    rows = project_payments_between(
+        schedule,
+        starting_balance=Decimal("1200"),
+        balance_date=date(2026, 1, 1),
+        today=date(2026, 2, 10),
+        method="sac",
+        rate=Decimal("0"),
+    )
+    assert [row.due_date for row in rows] == [date(2026, 1, 10), date(2026, 2, 10)]
+    assert readjustment_deltas(rows[1].balance_before, rows[1].readjustments) == [
+        (date(2026, 1, 15), Decimal("110.00")),
+        (date(2026, 1, 20), Decimal("-121.00")),
+    ]
+
+    # Mid-month on Jan 25 (before installment 2): in_force_readjustments also returns both dates.
+    in_force = in_force_readjustments(
+        schedule,
+        balance=Decimal("1100"),
+        balance_date=date(2026, 1, 1),
+        today=date(2026, 1, 25),
+    )
+    assert in_force == [
+        (date(2026, 1, 15), Decimal("110.00")),
+        (date(2026, 1, 20), Decimal("-121.00")),
+    ]
+
+
+def test_projection_distinguishes_coverage_halt_from_projection_limit_and_preserves_readjustments():
+    from app.services.loan_schedule import project_payments_between_with_reason
+
+    # 1. Coverage halt: 10,000 @ 1%/mo Price (~888.49/mo) cannot cover interest on 100,000 (1,000/mo).
+    schedule = build_schedule(
+        principal=Decimal("10000"),
+        rate_percent=Decimal("1"),
+        rate_period="monthly",
+        term_months=12,
+        first_payment_date=date(2026, 1, 10),
+        method="price",
+        readjustments=[
+            Readjustment(date=date(2026, 1, 5), percent=Decimal("10")),
+            Readjustment(date=date(2026, 2, 5), percent=Decimal("-5")),
+            Readjustment(date=date(2026, 3, 20), percent=Decimal("3")),
+        ],
+    )
+    rows, reason = project_payments_between_with_reason(
+        schedule,
+        starting_balance=Decimal("100000"),
+        balance_date=date(2026, 1, 1),
+        today=date(2026, 3, 15),
+        method="price",
+        rate=Decimal("0.01"),
+    )
+    assert rows == []
+    assert reason == "payment_below_interest"
+
+    # Passing after_due_date=balance_date preserves all effective readjustments in (balance_date, today].
+    in_force = in_force_readjustments(
+        schedule,
+        balance=Decimal("100000"),
+        balance_date=date(2026, 1, 1),
+        today=date(2026, 3, 15),
+        after_due_date=date(2026, 1, 1),
+    )
+    assert in_force == [
+        (date(2026, 1, 5), Decimal("10000.00")),
+        (date(2026, 2, 5), Decimal("-5500.00")),
+    ]
+
+    # 2. Projection limit: > _MAX_PROJECTION_MONTHS with remaining balance returns "projection_limit".
+    from app.services.loan_schedule import _MAX_PROJECTION_MONTHS
+
+    long_schedule = build_schedule(
+        principal=Decimal("1200"),
+        rate_percent=Decimal("0"),
+        rate_period="monthly",
+        term_months=12,
+        first_payment_date=date(1900, 1, 10),
+        method="sac",
+    )
+    capped_rows, capped_reason = project_payments_between_with_reason(
+        long_schedule,
+        starting_balance=Decimal("200000"),
+        balance_date=date(1899, 12, 15),
+        today=date(2026, 12, 27),
+        method="sac",
+        rate=Decimal("0"),
+    )
+    assert len(capped_rows) == _MAX_PROJECTION_MONTHS
+    assert capped_reason == "projection_limit"

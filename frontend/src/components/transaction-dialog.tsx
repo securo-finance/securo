@@ -4,8 +4,9 @@ import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 import { useDateLocale, useDisplayLocale } from '@/hooks/use-display-locale'
 import { formatAmountInput, formatCurrency, parseAmountInput } from '@/lib/format'
-import { amountToCents, parseCents } from '@/lib/mortgage-split'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { relocaleAmount } from '@/lib/amount-bounds'
+import { amountToCents } from '@/lib/mortgage-split'
+import { useMutation, useQuery, useQueries, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '@/contexts/auth-context'
 import { WorkspaceContext, useHasModule } from '@/contexts/workspace-context'
 import { CollectionFilterContext } from '@/contexts/collection-filter-context'
@@ -64,7 +65,7 @@ import {
   isManualInstallmentSeriesRow,
 } from '@/lib/installment-series'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
-import type { Account, Transaction, RecurringTransaction, TransactionSplitsInput, TransactionEditPayload, InstallmentSeriesInput, TransactionApplyScope, CategoryGroup, Category, CategoryLineShareType, Rule, RuleCondition, RuleConditionNode, Payee } from '@/types'
+import type { Account, Transaction, RecurringTransaction, TransactionSplitsInput, TransactionEditPayload, InstallmentSeriesInput, TransactionApplyScope, CategoryGroup, Category, CategoryLineShareType, Rule, RuleCondition, RuleConditionNode, Payee, LoanInstallment } from '@/types'
 import { TransactionCategoryLinesSection } from '@/components/transaction-category-lines-section'
 import {
   buildLinesPayload,
@@ -2270,8 +2271,13 @@ function TransactionForm({
         />
       )}
 
-      {!isCreating && !splitByCategory && !transaction?.has_category_lines && transaction?.type === 'debit' && transaction.status === 'posted' && !transaction.is_ignored && !transaction.transfer_pair_id && !transaction.category?.is_ignored && Number(transaction.amount) > 0 && accounts.find(a => a.id === transaction.account_id)?.type !== 'loan' && accounts.some(a => a.type === 'loan' && Boolean(transaction.currency) && a.currency === transaction.currency) && (
-        <MortgagePaymentEditor transaction={transaction} accounts={accounts} />
+      {!isCreating && !splitByCategory && !transaction?.has_category_lines && transaction?.type === 'debit' && transaction.status === 'posted' && !transaction.is_ignored && !transaction.transfer_pair_id && !transaction.category?.is_ignored && Number(transaction.amount) > 0 && accounts.find(a => a.id === transaction.account_id)?.type !== 'loan' && accounts.some(a => a.type === 'loan' && Boolean(transaction.currency) && a.currency?.toUpperCase() === transaction.currency.toUpperCase()) && (
+        <MortgagePaymentEditor
+          transaction={transaction}
+          accounts={accounts}
+          isSynced={isSynced}
+          onPaymentAmountUpdated={(newAmount) => handleAmountChange(formatAmountInput(newAmount, displayLocale, 8))}
+        />
       )}
 
       {/* Rows reports already leave out, or net another way (settlements,
@@ -2636,36 +2642,226 @@ function TransactionForm({
 
 const KNOWN_LOAN_KINDS = new Set(['mortgage', 'auto', 'personal', 'student', 'other'])
 
+function findMatchingInstallment(
+  installments: LoanInstallment[] | undefined | null,
+  txDate: string | null | undefined,
+): LoanInstallment | null {
+  if (!installments?.length || !txDate) return null
+
+  const exact = installments.find(inst => inst.due_date === txDate)
+  if (exact) return exact
+
+  const txYearMonth = txDate.slice(0, 7)
+  const sameMonth = installments.find(inst => inst.due_date.slice(0, 7) === txYearMonth)
+  if (sameMonth) return sameMonth
+
+  const txTime = new Date(txDate).getTime()
+  if (isNaN(txTime)) return null
+
+  let closest = installments[0]
+  let minDiff = Math.abs(new Date(closest.due_date).getTime() - txTime)
+
+  for (let i = 1; i < installments.length; i++) {
+    const diff = Math.abs(new Date(installments[i].due_date).getTime() - txTime)
+    if (diff < minDiff) {
+      minDiff = diff
+      closest = installments[i]
+    }
+  }
+
+  const MAX_DIFF_MS = 45 * 24 * 60 * 60 * 1000
+  return minDiff <= MAX_DIFF_MS ? closest : null
+}
+
+function parseBreakdownCents(value: string, locale: string): number | null {
+  const trimmed = value.trim()
+  if (trimmed === '') return 0
+  const parsed = parseAmountInput(trimmed, locale)
+  if (parsed === null || parsed < 0) return null
+  if (Number(parsed.toFixed(2)) !== parsed) return null
+  return Math.round(parsed * 100)
+}
+
 function MortgagePaymentEditor({
   transaction,
   accounts,
+  isSynced = false,
+  onPaymentAmountUpdated,
 }: {
   transaction: Transaction
-  accounts: { id: string; name: string; display_name?: string | null; type?: string; currency?: string; secured_asset_id?: string | null; loan_kind?: string | null }[]
+  accounts: { id: string; name: string; display_name?: string | null; type?: string; currency?: string; secured_asset_id?: string | null; loan_kind?: string | null; connection_id?: string | null }[]
+  isSynced?: boolean
+  onPaymentAmountUpdated?: (newAmount: number) => void
 }) {
   const { t } = useTranslation()
+  const displayLocale = useDisplayLocale()
+  const dateLocale = useDateLocale()
   const id = useId()
   const queryClient = useQueryClient()
   const loans = useMemo(
-    () => accounts.filter(account => account.type === 'loan' && Boolean(transaction.currency) && account.currency === transaction.currency),
+    () => accounts.filter(account => account.type === 'loan' && Boolean(transaction.currency) && account.currency?.toUpperCase() === transaction.currency.toUpperCase()),
     [accounts, transaction.currency],
   )
   const account = accounts.find(item => item.id === transaction.account_id)
+  const isFixedPaymentAmount = Boolean(isSynced || account?.connection_id || transaction.source === 'sync')
+  const canAdjustPaymentAmount = !isFixedPaymentAmount && !transaction.is_shared
   const hasModule = useHasModule()
   const { data } = useQuery({
     queryKey: ['mortgage-payment', transaction.id],
     queryFn: () => mortgagePaymentsApi.get(transaction.id),
   })
-  const [draftAmounts, setDraftAmounts] = useState<Record<string, { principal: string; interest: string }> | null>(null)
+  const paymentAmount = data?.payment_amount ?? Number(transaction.amount)
+  const paymentCents = amountToCents(paymentAmount)
+  const allocatedLoanIds = useMemo(() => {
+    const rows = data?.allocations ?? []
+    const nonZero = rows.filter(
+      row => Number(row.principal_amount) + Number(row.interest_amount) + Number(row.fees_amount ?? 0) > 0,
+    )
+    const active = nonZero.length > 0 ? nonZero : rows
+    return new Set(active.map(row => row.loan_account_id))
+  }, [data?.allocations])
+  const visibleLoans = useMemo(
+    () => (allocatedLoanIds.size > 0 ? loans.filter(loan => allocatedLoanIds.has(loan.id)) : loans),
+    [loans, allocatedLoanIds],
+  )
+
+  const scheduleQueries = useQueries({
+    queries: visibleLoans.map(loan => ({
+      queryKey: ['accounts', loan.id, 'loan-schedule'],
+      queryFn: () => accountsApi.loanSchedule(loan.id),
+      enabled: data !== undefined,
+      staleTime: 60_000,
+    })),
+  })
+
+  const [draftAmounts, setDraftAmounts] = useState<Record<string, { principal: string; interest: string; fees?: string }> | null>(null)
+  const [draftLocale, setDraftLocale] = useState(displayLocale)
+  if (draftLocale !== displayLocale) {
+    setDraftLocale(displayLocale)
+    if (draftAmounts) {
+      const next: Record<string, { principal: string; interest: string; fees?: string }> = {}
+      for (const [loanId, val] of Object.entries(draftAmounts)) {
+        next[loanId] = {
+          principal: relocaleAmount(val.principal, draftLocale, displayLocale, 2),
+          interest: relocaleAmount(val.interest, draftLocale, displayLocale, 2),
+          fees: val.fees ? relocaleAmount(val.fees, draftLocale, displayLocale, 2) : '',
+        }
+      }
+      setDraftAmounts(next)
+    }
+  }
   const [expandedOverride, setExpandedOverride] = useState<boolean | null>(null)
   const isExpanded = expandedOverride ?? !!data?.allocations.length
-  const amounts = draftAmounts ?? Object.fromEntries((data?.allocations ?? []).map(row => [row.loan_account_id, {
-    principal: String(row.principal_amount), interest: String(row.interest_amount),
-  }]))
+
+  const defaultAmounts = useMemo(() => {
+    const result: Record<string, { principal: string; interest: string; fees?: string }> = {}
+    const canAutoPopulateFromSchedule = allocatedLoanIds.size === 0 && visibleLoans.length === 1
+
+    visibleLoans.forEach((loan, idx) => {
+      const saved = data?.allocations.find(row => row.loan_account_id === loan.id)
+      if (saved) {
+        result[loan.id] = {
+          principal: formatAmountInput(Number(saved.principal_amount), displayLocale, 2, 2),
+          interest: formatAmountInput(Number(saved.interest_amount), displayLocale, 2, 2),
+          fees: saved.fees_amount ? formatAmountInput(Number(saved.fees_amount), displayLocale, 2, 2) : '',
+        }
+        return
+      }
+
+      if (canAutoPopulateFromSchedule) {
+        const schedule = scheduleQueries[idx]?.data
+        if (schedule?.configured && schedule.installments?.length) {
+          const inst = findMatchingInstallment(schedule.installments, transaction.date)
+          if (inst) {
+            const instPrincipalCents = amountToCents(Number(inst.principal))
+            const instInterestCents = amountToCents(Number(inst.interest))
+            const instTotalCents = instPrincipalCents + instInterestCents
+
+            if (paymentCents >= instTotalCents) {
+              const excessCents = paymentCents - instTotalCents
+              result[loan.id] = {
+                principal: formatAmountInput(Number(inst.principal), displayLocale, 2, 2),
+                interest: formatAmountInput(Number(inst.interest), displayLocale, 2, 2),
+                fees: excessCents > 0 ? formatAmountInput(excessCents / 100, displayLocale, 2, 2) : '',
+              }
+              return
+            } else {
+              const pCents = Math.min(instPrincipalCents, paymentCents)
+              const iCents = Math.min(instInterestCents, Math.max(0, paymentCents - pCents))
+              result[loan.id] = {
+                principal: formatAmountInput(pCents / 100, displayLocale, 2, 2),
+                interest: formatAmountInput(iCents / 100, displayLocale, 2, 2),
+                fees: '',
+              }
+              return
+            }
+          }
+        }
+      }
+
+      result[loan.id] = { principal: '', interest: '', fees: '' }
+    })
+
+    return result
+  }, [visibleLoans, allocatedLoanIds.size, data?.allocations, scheduleQueries, paymentCents, transaction.date, displayLocale])
+
+  const amounts = draftAmounts ?? defaultAmounts
+
+  const matchedInstallments = useMemo(() => {
+    const map: Record<string, LoanInstallment> = {}
+    visibleLoans.forEach((loan, idx) => {
+      const schedule = scheduleQueries[idx]?.data
+      if (schedule?.configured && schedule.installments?.length) {
+        const inst = findMatchingInstallment(schedule.installments, transaction.date)
+        if (inst) map[loan.id] = inst
+      }
+    })
+    return map
+  }, [visibleLoans, scheduleQueries, transaction.date])
+
+  const autoDeriveFees = isFixedPaymentAmount && visibleLoans.length === 1
+
+  const handleAmountFieldChange = (loanId: string, field: 'principal' | 'interest', val: string) => {
+    const current = amounts[loanId] ?? { principal: '', interest: '', fees: '' }
+    const nextPrincipal = field === 'principal' ? val : current.principal
+    const nextInterest = field === 'interest' ? val : current.interest
+    let nextFees = current.fees ?? ''
+    if (autoDeriveFees) {
+      const pCents = parseBreakdownCents(nextPrincipal, displayLocale)
+      const iCents = parseBreakdownCents(nextInterest, displayLocale)
+      nextFees = ''
+      if (nextPrincipal.trim() !== '' && nextInterest.trim() !== '' && pCents !== null && iCents !== null && pCents >= 0 && iCents >= 0) {
+        const excessCents = paymentCents - (pCents + iCents)
+        if (excessCents > 0) {
+          nextFees = formatAmountInput(excessCents / 100, displayLocale, 2, 2)
+        }
+      }
+    }
+    setDraftAmounts(prev => ({
+      ...(prev ?? amounts),
+      [loanId]: {
+        ...current,
+        [field]: val,
+        fees: nextFees,
+      },
+    }))
+  }
+
+  const handleFeesChange = (loanId: string, val: string) => {
+    const current = amounts[loanId] ?? { principal: '', interest: '', fees: '' }
+    setDraftAmounts(prev => ({
+      ...(prev ?? amounts),
+      [loanId]: {
+        ...current,
+        fees: val,
+      },
+    }))
+  }
+
   const { data: propertyAssets } = useQuery({
     queryKey: ['assets'],
     queryFn: () => assetsApi.list(),
-    enabled: hasModule('assets') && loans.some(loan => Boolean(loan.secured_asset_id)),
+    enabled: hasModule('assets') && visibleLoans.some(loan => Boolean(loan.secured_asset_id)),
   })
   const refreshMortgageData = async () => {
     invalidateFinancialQueries(queryClient)
@@ -2677,15 +2873,51 @@ function MortgagePaymentEditor({
       queryClient.invalidateQueries({ queryKey: ['reports'] }),
     ])
   }
+  // Compare whole cents: the backend requires two decimals and an exact total.
+  const parts = visibleLoans.flatMap(item => {
+    const value = amounts[item.id]
+    return value
+      ? [
+          parseBreakdownCents(value.principal, displayLocale),
+          parseBreakdownCents(value.interest, displayLocale),
+          parseBreakdownCents(value.fees ?? '', displayLocale),
+        ]
+      : []
+  })
+  const partsValid = parts.every(cents => cents !== null)
+  const totalCents = parts.reduce<number>((sum, cents) => sum + (cents ?? 0), 0)
+  const total = totalCents / 100
+  const willUpdatePaymentAmount = canAdjustPaymentAmount && totalCents !== paymentCents
   const save = useMutation({
-    mutationFn: () => mortgagePaymentsApi.replace(transaction.id, loans
-      .filter(item => amounts[item.id])
-      .map(item => ({
-        loan_account_id: item.id,
-        principal_amount: (parseCents(amounts[item.id].principal) ?? 0) / 100,
-        interest_amount: (parseCents(amounts[item.id].interest) ?? 0) / 100,
-      }))),
-    onSuccess: async () => {
+    mutationFn: () => {
+      const payload = visibleLoans
+        .map(item => {
+          const val = amounts[item.id]
+          if (!val) return null
+          const principalCents = parseBreakdownCents(val.principal, displayLocale) ?? 0
+          const interestCents = parseBreakdownCents(val.interest, displayLocale) ?? 0
+          const feesCents = parseBreakdownCents(val.fees ?? '', displayLocale) ?? 0
+          if (principalCents + interestCents + feesCents <= 0) return null
+          return {
+            loan_account_id: item.id,
+            principal_amount: principalCents / 100,
+            interest_amount: interestCents / 100,
+            ...(feesCents > 0 && { fees_amount: feesCents / 100 }),
+          }
+        })
+        .filter((item): item is NonNullable<typeof item> => item !== null)
+      return willUpdatePaymentAmount
+        ? mortgagePaymentsApi.replace(transaction.id, payload, { updatePaymentAmount: true })
+        : mortgagePaymentsApi.replace(transaction.id, payload)
+    },
+    onSuccess: async (saved) => {
+      if (saved && typeof saved === 'object' && 'payment_amount' in saved) {
+        queryClient.setQueryData(['mortgage-payment', transaction.id], saved)
+        if (typeof saved.payment_amount === 'number' && amountToCents(saved.payment_amount) !== paymentCents) {
+          onPaymentAmountUpdated?.(saved.payment_amount)
+        }
+      }
+      setDraftAmounts(null)
       await refreshMortgageData()
       toast.success(t('transactions.mortgageSaved'))
     },
@@ -2701,19 +2933,22 @@ function MortgagePaymentEditor({
     onError: (error) => toast.error(extractApiError(error, t('transactions.mortgageSaveError'))),
   })
   if (account?.type === 'loan' || loans.length === 0) return null
-  // Compare whole cents: the backend requires two decimals and an exact total.
-  const parts = loans.flatMap(item => {
-    const value = amounts[item.id]
-    return value ? [parseCents(value.principal), parseCents(value.interest)] : []
-  })
-  const partsValid = parts.every(cents => cents !== null)
-  const totalCents = parts.reduce<number>((sum, cents) => sum + (cents ?? 0), 0)
-  const total = totalCents / 100
   // Share of the payment, not of the parts entered so far: the label says
   // "payment split", and while the parts are still short of the payment a
   // denominator of their own sum reads as 100% of a payment half allocated.
-  const paymentAmount = Number(transaction.amount)
-  const percentage = (value: string, totalAmount: number) => totalAmount ? (Number(value || 0) / totalAmount * 100).toFixed(1) : '0.0'
+  const effectivePaymentAmount = willUpdatePaymentAmount && totalCents > 0 ? total : paymentAmount
+  const formatMoney = (value: number) =>
+    new Intl.NumberFormat(displayLocale, { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value)
+  const formatPct = (value: number) =>
+    new Intl.NumberFormat(displayLocale, { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(value)
+  const formatDueDate = (isoDate: string) => {
+    const parsed = new Date(`${isoDate}T00:00:00`)
+    return Number.isNaN(parsed.getTime()) ? isoDate : parsed.toLocaleDateString(dateLocale)
+  }
+  const percentage = (value: string, totalAmount: number) => {
+    const cents = parseBreakdownCents(value, displayLocale) ?? 0
+    return formatPct(totalAmount ? (cents / 100) / totalAmount * 100 : 0)
+  }
   return (
     <section className="rounded-lg border border-border p-3 space-y-3">
       <button type="button" className="w-full text-start text-sm font-medium" onClick={() => setExpandedOverride(!isExpanded)}>
@@ -2722,43 +2957,98 @@ function MortgagePaymentEditor({
       </button>
       {isExpanded && <>
       <p className="text-xs text-muted-foreground">{t('transactions.mortgageCurrencyHint', { currency: transaction.currency })}</p>
-      {loans.map(loan => {
-        const value = amounts[loan.id] ?? { principal: '', interest: '' }
+      {visibleLoans.map(loan => {
+        const value = amounts[loan.id] ?? { principal: '', interest: '', fees: '' }
         const propertyName = propertyAssets?.find(asset => asset.id === loan.secured_asset_id)?.name
         const loanKindLabel =
           !loan.secured_asset_id && loan.loan_kind && KNOWN_LOAN_KINDS.has(loan.loan_kind)
             ? t(`accounts.loanKinds.${loan.loan_kind}`)
             : null
+        const installmentInfo = matchedInstallments[loan.id]
         return (
-          <div key={loan.id} className="rounded-md bg-muted/40 p-3 space-y-2">
-            <div className="flex flex-wrap items-center gap-1.5 text-sm font-medium">
-              <span>{loan.display_name || loan.name}</span>
+          <div key={loan.id} className="min-w-0 rounded-md bg-muted/40 p-3 space-y-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-sm font-medium">
+              <span className="min-w-0 truncate">{getAccountName(loan)}</span>
               {propertyName ? (
-                <span className="text-xs font-normal text-muted-foreground">· {propertyName}</span>
+                <span className="min-w-0 truncate text-xs font-normal text-muted-foreground">· {propertyName}</span>
               ) : loanKindLabel ? (
-                <Badge variant="secondary" className="font-normal">
+                <Badge variant="secondary" className="shrink-0 font-normal">
                   {loanKindLabel}
                 </Badge>
               ) : null}
+              {installmentInfo ? (
+                <span className="shrink-0 text-xs font-normal text-muted-foreground">
+                  · #{installmentInfo.number} ({formatDueDate(installmentInfo.due_date)})
+                </span>
+              ) : null}
             </div>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 min-[370px]:grid-cols-3">
               <label htmlFor={`${id}-${loan.id}-principal`} className="text-xs text-muted-foreground">{t('transactions.mortgagePrincipal')}
-              <Input id={`${id}-${loan.id}-principal`} type="number" min="0" step="0.01" value={value.principal} onKeyDown={e => { if (e.key === 'Enter') e.preventDefault() }} onChange={e => setDraftAmounts(prev => ({ ...(prev ?? amounts), [loan.id]: { ...value, principal: e.target.value } }))} />
+              <Input id={`${id}-${loan.id}-principal`} type="text" inputMode="decimal" value={value.principal} onKeyDown={e => { if (e.key === 'Enter') e.preventDefault() }} onChange={e => handleAmountFieldChange(loan.id, 'principal', e.target.value)} />
               </label>
               <label htmlFor={`${id}-${loan.id}-interest`} className="text-xs text-muted-foreground">{t('transactions.mortgageInterest')}
-              <Input id={`${id}-${loan.id}-interest`} type="number" min="0" step="0.01" value={value.interest} onKeyDown={e => { if (e.key === 'Enter') e.preventDefault() }} onChange={e => setDraftAmounts(prev => ({ ...(prev ?? amounts), [loan.id]: { ...value, interest: e.target.value } }))} />
+              <Input id={`${id}-${loan.id}-interest`} type="text" inputMode="decimal" value={value.interest} onKeyDown={e => { if (e.key === 'Enter') e.preventDefault() }} onChange={e => handleAmountFieldChange(loan.id, 'interest', e.target.value)} />
+              </label>
+              <label htmlFor={`${id}-${loan.id}-fees`} className="text-xs text-muted-foreground">{t('transactions.mortgageFees')}
+              <Input
+                id={`${id}-${loan.id}-fees`}
+                type="text"
+                inputMode="decimal"
+                placeholder={formatAmountInput(0, displayLocale, 2, 2)}
+                value={value.fees ?? ''}
+                readOnly={autoDeriveFees}
+                tabIndex={autoDeriveFees ? -1 : undefined}
+                className={autoDeriveFees ? 'bg-muted text-muted-foreground cursor-default' : undefined}
+                onKeyDown={e => { if (e.key === 'Enter') e.preventDefault() }}
+                onChange={autoDeriveFees ? undefined : (e => handleFeesChange(loan.id, e.target.value))}
+              />
               </label>
             </div>
-            <p className="text-xs text-muted-foreground">{t('transactions.mortgageSplitPercentages', { principal: percentage(value.principal, paymentAmount), interest: percentage(value.interest, paymentAmount) })}</p>
+            <p className="text-xs text-muted-foreground">
+              {(parseBreakdownCents(value.fees ?? '', displayLocale) ?? 0) > 0
+                ? t('transactions.mortgageSplitPercentagesWithFees', {
+                    principal: percentage(value.principal, effectivePaymentAmount),
+                    interest: percentage(value.interest, effectivePaymentAmount),
+                    fees: percentage(value.fees ?? '', effectivePaymentAmount),
+                  })
+                : t('transactions.mortgageSplitPercentages', {
+                    principal: percentage(value.principal, effectivePaymentAmount),
+                    interest: percentage(value.interest, effectivePaymentAmount),
+                  })}
+            </p>
           </div>
         )
       })}
-      <p className="text-xs text-muted-foreground">{t('transactions.mortgagePaymentTotal', { total: total.toFixed(2), payment: Number(transaction.amount).toFixed(2), currency: transaction.currency })}</p>
-      <Button type="button" size="sm" variant="outline" disabled={save.isPending || !partsValid || totalCents <= 0 || totalCents !== amountToCents(Number(transaction.amount))} onClick={() => save.mutate()}>
+      <p className="text-xs text-muted-foreground">
+        {willUpdatePaymentAmount && totalCents > 0
+          ? t('transactions.mortgagePaymentTotalWillUpdate', { total: formatMoney(total), payment: formatMoney(paymentAmount), currency: transaction.currency })
+          : t('transactions.mortgagePaymentTotal', { total: formatMoney(total), payment: formatMoney(paymentAmount), currency: transaction.currency })}
+      </p>
+      <Button type="button" size="sm" variant="outline" disabled={save.isPending || !partsValid || totalCents <= 0 || (!canAdjustPaymentAmount && totalCents !== paymentCents)} onClick={() => save.mutate()}>
         {save.isPending ? t('common.saving') : t('transactions.saveMortgageAllocation')}
       </Button>
       {data?.allocations.length ? <Button type="button" size="sm" variant="ghost" disabled={remove.isPending} onClick={() => remove.mutate()}>{t('transactions.removeMortgageAllocation')}</Button> : null}
-      {data?.allocations.length ? <p className="text-xs text-muted-foreground">{t('transactions.mortgageSavedSummary', { principal: data.principal_total.toFixed(2), interest: data.interest_total.toFixed(2), currency: data.currency, principalPercentage: data.principal_percentage.toFixed(1), interestPercentage: data.interest_percentage.toFixed(1) })}</p> : null}
+      {data?.allocations.length ? (
+        <p className="text-xs text-muted-foreground">
+          {(data.fees_total ?? 0) > 0
+            ? t('transactions.mortgageSavedSummaryWithFees', {
+                principal: formatMoney(data.principal_total),
+                interest: formatMoney(data.interest_total),
+                fees: formatMoney(data.fees_total ?? 0),
+                currency: data.currency,
+                principalPercentage: formatPct(data.principal_percentage),
+                interestPercentage: formatPct(data.interest_percentage),
+                feesPercentage: formatPct(data.fees_percentage ?? 0),
+              })
+            : t('transactions.mortgageSavedSummary', {
+                principal: formatMoney(data.principal_total),
+                interest: formatMoney(data.interest_total),
+                currency: data.currency,
+                principalPercentage: formatPct(data.principal_percentage),
+                interestPercentage: formatPct(data.interest_percentage),
+              })}
+        </p>
+      ) : null}
       {data?.allocations.some(row => row.historical) && <p className="text-xs text-muted-foreground">{t('transactions.mortgageHistoricalNote')}</p>}
       {data?.allocations.some(row => row.bank_managed) && <p className="text-xs text-muted-foreground">{t('transactions.mortgageBankManagedNote')}</p>}
       </>}

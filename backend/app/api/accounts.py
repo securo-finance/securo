@@ -25,6 +25,8 @@ from app.schemas.account import (
     AccountRunningBalancePoint,
     LoanBalanceAdjustment,
     LoanBalanceUpdate,
+    LoanPastPaymentsPreviewRead,
+    LoanPastPaymentsPreviewRequest,
     LoanScheduleRead,
     AccountSummary,
     AccountUpdate,
@@ -81,6 +83,20 @@ async def list_linked_cards(
 ):
     """List provider-discovered card endings for the current workspace."""
     return await account_service.get_workspace_linked_cards(session, ctx.workspace.id)
+
+
+@router.post("/loan-past-payments-preview", response_model=LoanPastPaymentsPreviewRead)
+async def preview_loan_past_payments(
+    data: LoanPastPaymentsPreviewRequest,
+    ctx: WorkspaceContext = Depends(current_writable_workspace),
+    session: AsyncSession = Depends(get_async_session),
+):
+    try:
+        return await account_service.preview_past_loan_payments(session, ctx.workspace.id, data)
+    except MoneyOutOfRange as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
 
 @router.get("/{account_id}/summary", response_model=AccountSummary)
@@ -223,7 +239,10 @@ async def get_loan_schedule(
     ctx: WorkspaceContext = Depends(current_workspace),
     session: AsyncSession = Depends(get_async_session),
 ):
-    schedule = await account_service.get_loan_schedule(session, account_id, ctx.workspace.id)
+    try:
+        schedule = await account_service.get_loan_schedule(session, account_id, ctx.workspace.id)
+    except MoneyOutOfRange as e:
+        raise HTTPException(status_code=422, detail=str(e))
     if schedule is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Loan account not found")
     return schedule
@@ -240,6 +259,8 @@ async def adjust_loan_balance(
         result = await account_service.adjust_loan_balance(
             session, account_id, ctx.workspace.id, ctx.user_id, data
         )
+    except MoneyOutOfRange as e:
+        raise HTTPException(status_code=422, detail=str(e))
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
     if result is None:
@@ -310,6 +331,19 @@ async def get_account(
     return account
 
 
+def _duplicate_loan_http_error(exc: account_service.DuplicateLoanTermsError) -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail={
+            "code": "duplicate_loan_terms",
+            "message": str(exc),
+            "existing_account_id": str(exc.existing_loan_id),
+            "existing_account_name": exc.existing_loan_name,
+            "name": exc.existing_loan_name,
+        },
+    )
+
+
 @router.post("", response_model=AccountRead, status_code=status.HTTP_201_CREATED)
 async def create_account(
     data: AccountCreate,
@@ -317,7 +351,14 @@ async def create_account(
     session: AsyncSession = Depends(get_async_session),
 ):
     try:
-        account = await account_service.create_account(session, ctx.workspace.id, ctx.user_id, data)
+        language = (ctx.user.preferences or {}).get("language")
+        account = await account_service.create_account(
+            session, ctx.workspace.id, ctx.user_id, data, language=language
+        )
+    except account_service.DuplicateLoanTermsError as exc:
+        raise _duplicate_loan_http_error(exc) from exc
+    except MoneyOutOfRange as e:
+        raise HTTPException(status_code=422, detail=str(e))
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
     return account_service.serialize_account(account, None, None)
@@ -331,7 +372,14 @@ async def update_account(
     session: AsyncSession = Depends(get_async_session),
 ):
     try:
-        account = await account_service.update_account(session, account_id, ctx.workspace.id, data)
+        language = (ctx.user.preferences or {}).get("language")
+        account = await account_service.update_account(
+            session, account_id, ctx.workspace.id, data, language=language
+        )
+    except account_service.DuplicateLoanTermsError as exc:
+        raise _duplicate_loan_http_error(exc) from exc
+    except MoneyOutOfRange as e:
+        raise HTTPException(status_code=422, detail=str(e))
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
     if not account:
@@ -347,11 +395,20 @@ async def update_account(
 @router.delete("/{account_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_account(
     account_id: uuid.UUID,
+    undo_generated_payments: bool = Query(
+        False,
+        description="For loan accounts: also remove auto-generated past payments and their breakdowns from paying accounts before deleting the loan.",
+    ),
     ctx: WorkspaceContext = Depends(current_writable_workspace),
     session: AsyncSession = Depends(get_async_session),
 ):
     try:
-        deleted = await account_service.delete_account(session, account_id, ctx.workspace.id)
+        deleted = await account_service.delete_account(
+            session,
+            account_id,
+            ctx.workspace.id,
+            undo_generated_payments=undo_generated_payments,
+        )
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
     if not deleted:
@@ -376,11 +433,22 @@ async def close_account(
 @router.post("/{account_id}/reopen", response_model=AccountRead)
 async def reopen_account(
     account_id: uuid.UUID,
+    confirm_duplicate_loan: bool = Query(
+        False,
+        description="For loan accounts: confirm reopening even when another active loan has the exact same contract terms.",
+    ),
     ctx: WorkspaceContext = Depends(current_writable_workspace),
     session: AsyncSession = Depends(get_async_session),
 ):
     try:
-        account = await account_service.reopen_account(session, account_id, ctx.workspace.id)
+        account = await account_service.reopen_account(
+            session,
+            account_id,
+            ctx.workspace.id,
+            confirm_duplicate_loan=confirm_duplicate_loan,
+        )
+    except account_service.DuplicateLoanTermsError as exc:
+        raise _duplicate_loan_http_error(exc) from exc
     except account_service.AccountConnectionBusyError as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,

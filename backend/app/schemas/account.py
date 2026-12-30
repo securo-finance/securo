@@ -3,9 +3,10 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.core.currency import parse_supported_currency
+from app.core.money import MAX_MONEY_AMOUNT
 from app.schemas.bank_connection import AccountConnectionLinkRead
 
 LoanKind = Literal["mortgage", "auto", "personal", "student", "other"]
@@ -20,6 +21,40 @@ class LoanReadjustment(BaseModel):
     # A deflation index can correct the contract down, so a negative percent
     # is allowed; -100 would wipe the debt out and is not a correction.
     percent: Decimal = Field(gt=-100, le=100, max_digits=9, decimal_places=6)
+
+
+class LoanPastPaymentResolution(BaseModel):
+    """Per-installment user choice when generating or regenerating past loan payments."""
+
+    number: int = Field(ge=1, le=1200)
+    action: Literal["link", "generate", "skip"]
+    transaction_id: Optional[uuid.UUID] = None
+
+    @model_validator(mode="after")
+    def _validate_target(self) -> "LoanPastPaymentResolution":
+        if self.action == "link" and self.transaction_id is None:
+            raise ValueError("Linking an installment requires a transaction_id")
+        if self.action == "generate" and self.transaction_id is not None:
+            raise ValueError("Generating a new payment cannot include a transaction_id")
+        return self
+
+
+def _check_resolutions(
+    value: Optional[list[LoanPastPaymentResolution]],
+) -> Optional[list[LoanPastPaymentResolution]]:
+    if not value:
+        return value
+    seen_numbers: set[int] = set()
+    seen_linked_txs: set[uuid.UUID] = set()
+    for row in value:
+        if row.number in seen_numbers:
+            raise ValueError("Each installment number may appear at most once")
+        seen_numbers.add(row.number)
+        if row.action == "link" and row.transaction_id is not None:
+            if row.transaction_id in seen_linked_txs:
+                raise ValueError("A transaction can only be linked to one installment")
+            seen_linked_txs.add(row.transaction_id)
+    return value
 
 
 class LoanReadjustmentRead(BaseModel):
@@ -47,29 +82,72 @@ class AccountBase(BaseModel):
 class AccountCreate(BaseModel):
     name: str
     type: str
-    balance: Decimal = Decimal("0.00")
+    balance: Decimal = Field(
+        default=Decimal("0.00"),
+        ge=-MAX_MONEY_AMOUNT,
+        le=MAX_MONEY_AMOUNT,
+        allow_inf_nan=False,
+    )
     balance_date: Optional[date] = None
     # `validate_default` so an instance that does not support USD refuses the
     # omitted field too instead of storing it unvalidated.
     currency: str = Field(default="USD", validate_default=True)
     secured_asset_id: Optional[uuid.UUID] = None
-    credit_limit: Optional[Decimal] = None
+    credit_limit: Optional[Decimal] = Field(
+        default=None,
+        ge=-MAX_MONEY_AMOUNT,
+        le=MAX_MONEY_AMOUNT,
+        allow_inf_nan=False,
+    )
     statement_close_day: Optional[int] = None
     payment_due_day: Optional[int] = None
-    minimum_payment: Optional[Decimal] = None
+    minimum_payment: Optional[Decimal] = Field(
+        default=None,
+        ge=-MAX_MONEY_AMOUNT,
+        le=MAX_MONEY_AMOUNT,
+        allow_inf_nan=False,
+    )
     card_brand: Optional[str] = None
     card_level: Optional[str] = None
     # Loan accounts only: contract terms, all optional (see loan_schedule.py).
     loan_kind: Optional[LoanKind] = None
-    loan_original_amount: Optional[Decimal] = Field(default=None, gt=0)
+    loan_original_amount: Optional[Decimal] = Field(
+        default=None,
+        gt=0,
+        le=MAX_MONEY_AMOUNT,
+        allow_inf_nan=False,
+    )
     loan_interest_rate: Optional[Decimal] = Field(default=None, ge=0, le=100)
     loan_rate_period: Optional[LoanRatePeriod] = None
     loan_term_months: Optional[int] = Field(default=None, ge=1, le=600)
     loan_first_payment_date: Optional[date] = None
     loan_amortization: Optional[LoanAmortization] = None
     loan_readjustments: Optional[list[LoanReadjustment]] = Field(default=None, max_length=600)
+    # Loan accounts only: when True and contract terms + a past balance_date
+    # are provided, generate transactions for installments due between
+    # balance_date (exclusive) and today (inclusive). When
+    # past_payments_account_id is set (or create_past_payments_account is True),
+    # full payments are posted as expenses on that account with linked mortgage
+    # breakdowns; otherwise principal-only credits are posted directly on the loan.
+    generate_past_payments: bool = False
+    past_payments_account_id: Optional[uuid.UUID] = None
+    create_past_payments_account: bool = False
+    past_payments_account_name: Optional[str] = Field(default=None, max_length=255)
+    past_payments_category_id: Optional[uuid.UUID] = None
+    past_payments_fees: Optional[Decimal] = Field(
+        default=None,
+        ge=0,
+        le=MAX_MONEY_AMOUNT,
+        allow_inf_nan=False,
+    )
+    skip_existing_past_payments: bool = True
+    past_payments_resolutions: Optional[list[LoanPastPaymentResolution]] = Field(
+        default=None, max_length=1200
+    )
+    confirm_duplicate_loan: bool = False
 
     _readjustments = field_validator("loan_readjustments")(_check_readjustments)
+    _resolutions = field_validator("past_payments_resolutions")(_check_resolutions)
 
     @field_validator("currency", mode="before")
     @classmethod
@@ -84,25 +162,57 @@ class AccountUpdate(BaseModel):
     display_name: Optional[str] = None
     type: Optional[str] = None
     secured_asset_id: Optional[uuid.UUID] = None
-    balance: Optional[Decimal] = None
+    balance: Optional[Decimal] = Field(
+        default=None,
+        ge=-MAX_MONEY_AMOUNT,
+        le=MAX_MONEY_AMOUNT,
+        allow_inf_nan=False,
+    )
     balance_date: Optional[date] = None
-    credit_limit: Optional[Decimal] = None
+    credit_limit: Optional[Decimal] = Field(
+        default=None,
+        ge=-MAX_MONEY_AMOUNT,
+        le=MAX_MONEY_AMOUNT,
+        allow_inf_nan=False,
+    )
     statement_close_day: Optional[int] = None
     payment_due_day: Optional[int] = None
-    minimum_payment: Optional[Decimal] = None
+    minimum_payment: Optional[Decimal] = Field(
+        default=None,
+        ge=-MAX_MONEY_AMOUNT,
+        le=MAX_MONEY_AMOUNT,
+        allow_inf_nan=False,
+    )
     card_brand: Optional[str] = None
     card_level: Optional[str] = None
     # Loan accounts only: contract terms, all optional (see loan_schedule.py).
     loan_kind: Optional[LoanKind] = None
-    loan_original_amount: Optional[Decimal] = Field(default=None, gt=0)
+    loan_original_amount: Optional[Decimal] = Field(
+        default=None,
+        gt=0,
+        le=MAX_MONEY_AMOUNT,
+        allow_inf_nan=False,
+    )
     loan_interest_rate: Optional[Decimal] = Field(default=None, ge=0, le=100)
     loan_rate_period: Optional[LoanRatePeriod] = None
     loan_term_months: Optional[int] = Field(default=None, ge=1, le=600)
     loan_first_payment_date: Optional[date] = None
     loan_amortization: Optional[LoanAmortization] = None
     loan_readjustments: Optional[list[LoanReadjustment]] = Field(default=None, max_length=600)
+    confirm_duplicate_loan: bool = False
+    regenerate_past_payments: bool = False
+    past_payments_fees: Optional[Decimal] = Field(
+        default=None,
+        ge=0,
+        le=MAX_MONEY_AMOUNT,
+        allow_inf_nan=False,
+    )
+    past_payments_resolutions: Optional[list[LoanPastPaymentResolution]] = Field(
+        default=None, max_length=1200
+    )
 
     _readjustments = field_validator("loan_readjustments")(_check_readjustments)
+    _resolutions = field_validator("past_payments_resolutions")(_check_resolutions)
 
 
 class AccountReservedBalanceRead(BaseModel):
@@ -181,6 +291,17 @@ class AccountRead(AccountBase):
     loan_first_payment_date: Optional[date] = None
     loan_amortization: Optional[str] = None
     loan_readjustments: Optional[list[LoanReadjustmentRead]] = None
+    # Loan accounts only: count of live auto-generated past payment breakdowns on
+    # paying accounts, and whether deleting this loan can undo them atomically
+    # (True only when generated rows exist and no non-generated breakdown exists).
+    generated_past_payments_count: int = 0
+    can_undo_generated_past_payments: bool = False
+    # Loan accounts only: count of standalone `loan_generated` rows posted
+    # directly on the loan (principal-only credits or readjustments), and
+    # whether past payments can be regenerated on edit (True when generated
+    # payer rows or standalone rows exist and no hand-entered breakdown exists).
+    generated_standalone_payments_count: int = 0
+    can_regenerate_past_payments: bool = False
     shared_balance_group: Optional[str] = None
     # What a card pays on its next due date, in the account's currency: the
     # newest closed bill while it is still to pay, else the cycle due next
@@ -296,6 +417,68 @@ class LoanInstallmentRead(BaseModel):
     readjusted_by: Optional[float] = None
 
 
+class LoanPastPaymentCandidate(BaseModel):
+    transaction_id: uuid.UUID
+    date: date
+    amount: float
+    description: str
+    can_link: bool
+    currently_linked: bool = False
+
+
+class LoanPastPaymentsMatchedPayment(BaseModel):
+    number: int
+    due_date: date
+    scheduled_amount: float
+    fees_amount: float = 0.0
+    recommended_action: Literal["link", "skip"] = "link"
+    candidates: list[LoanPastPaymentCandidate] = []
+
+
+class LoanPastPaymentsPreviewRequest(BaseModel):
+    account_id: Optional[uuid.UUID] = None
+    balance: Decimal = Field(gt=0, le=MAX_MONEY_AMOUNT, allow_inf_nan=False)
+    balance_date: date
+    currency: Optional[str] = None
+    loan_original_amount: Decimal = Field(gt=0, le=MAX_MONEY_AMOUNT, allow_inf_nan=False)
+    loan_interest_rate: Decimal = Field(ge=0, le=100)
+    loan_rate_period: LoanRatePeriod
+    loan_term_months: int = Field(ge=1, le=600)
+    loan_first_payment_date: date
+    loan_amortization: LoanAmortization
+    loan_readjustments: Optional[list[LoanReadjustment]] = Field(default=None, max_length=600)
+    past_payments_account_id: Optional[uuid.UUID] = None
+    create_past_payments_account: bool = False
+    past_payments_fees: Optional[Decimal] = Field(
+        default=None,
+        ge=0,
+        le=MAX_MONEY_AMOUNT,
+        allow_inf_nan=False,
+    )
+
+    _readjustments = field_validator("loan_readjustments")(_check_readjustments)
+
+    @field_validator("currency", mode="before")
+    @classmethod
+    def check_currency(cls, value: object) -> object:
+        return parse_supported_currency(value) if isinstance(value, str) else value
+
+
+class LoanPastPaymentsPreviewRead(BaseModel):
+    total_count: int
+    expense_count: int
+    expense_total: float
+    principal_only_count: int
+    principal_only_total: float
+    matched_count: int = 0
+    matched_total: float = 0.0
+    unmatched_expense_total: float = 0.0
+    matched_payments: list[LoanPastPaymentsMatchedPayment] = []
+    duplicate_loan_detected: bool = False
+    duplicate_loan_name: Optional[str] = None
+    stop_reason: Optional[Literal["payment_below_interest", "no_due_dates"]] = None
+
+
 class LoanScheduleRead(BaseModel):
     """A loan's payment schedule, computed from its contract terms on read."""
 
@@ -332,7 +515,7 @@ class LoanScheduleRead(BaseModel):
 class LoanBalanceUpdate(BaseModel):
     """What the lender says is owed on a date, to bring the ledger in line."""
 
-    balance: Decimal = Field(ge=0)
+    balance: Decimal = Field(ge=0, le=MAX_MONEY_AMOUNT, allow_inf_nan=False)
     date: date
     description: str = Field(min_length=1, max_length=500)
     # Category of the adjustment when the debt grew (interest, indexation).

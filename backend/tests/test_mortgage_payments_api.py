@@ -1509,3 +1509,478 @@ async def test_invalid_mortgage_allocation_skips_fx_prewarm(
     )
     assert ignored_res.status_code == 400
     assert "ignored" in ignored_res.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_update_payment_amount_when_editing_fees_on_manual_payment(
+    client: AsyncClient,
+    auth_headers,
+    session: AsyncSession,
+    test_user: User,
+    test_workspace: Workspace,
+):
+    """Editing fees on a manual/generated loan payment can atomically update
+    the payment transaction's amount without altering loan principal amortization."""
+    payment, loan = await _make_unsecured_payment_and_loan(
+        session, test_user, test_workspace, snapshot_date=date(2026, 5, 31), currency="USD"
+    )
+    # Initial payment is 232.83 (167.76 principal + 65.07 interest).
+    await _post_breakdown(client, auth_headers, payment, loan)
+
+    # Adding $50.00 in fees with update_payment_amount=True updates payment.amount to 282.83.
+    res = await client.put(
+        f"/api/mortgage-payments/{payment.id}",
+        headers=auth_headers,
+        json={
+            "allocations": [
+                {
+                    "loan_account_id": str(loan.id),
+                    "principal_amount": 167.76,
+                    "interest_amount": 65.07,
+                    "fees_amount": 50.00,
+                }
+            ],
+            "update_payment_amount": True,
+        },
+    )
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["payment_amount"] == pytest.approx(282.83)
+    assert body["principal_total"] == pytest.approx(167.76)
+    assert body["interest_total"] == pytest.approx(65.07)
+    assert body["fees_total"] == pytest.approx(50.00)
+
+    await session.refresh(payment)
+    assert payment.amount == Decimal("282.83")
+    entry = await _principal_entry(session, payment)
+    assert entry.amount == Decimal("167.76")
+
+    # Clearing fees back to 0 shrinks payment.amount back to 232.83.
+    clear_res = await client.put(
+        f"/api/mortgage-payments/{payment.id}",
+        headers=auth_headers,
+        json={
+            "allocations": [
+                {
+                    "loan_account_id": str(loan.id),
+                    "principal_amount": 167.76,
+                    "interest_amount": 65.07,
+                    "fees_amount": 0.00,
+                }
+            ],
+            "update_payment_amount": True,
+        },
+    )
+    assert clear_res.status_code == 200, clear_res.text
+    await session.refresh(payment)
+    assert payment.amount == Decimal("232.83")
+
+    # Bank-synced payments refuse amount updates via update_payment_amount.
+    payment.source = "sync"
+    await session.commit()
+    synced_res = await client.put(
+        f"/api/mortgage-payments/{payment.id}",
+        headers=auth_headers,
+        json={
+            "allocations": [
+                {
+                    "loan_account_id": str(loan.id),
+                    "principal_amount": 167.76,
+                    "interest_amount": 65.07,
+                    "fees_amount": 25.00,
+                }
+            ],
+            "update_payment_amount": True,
+        },
+    )
+    assert synced_res.status_code == 400
+    assert "synchronized" in synced_res.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_update_payment_amount_restamps_in_payment_owners_primary_currency(
+    client: AsyncClient,
+    session: AsyncSession,
+    test_user: User,
+    test_workspace: Workspace,
+):
+    """When another workspace editor updates a payment's amount via the mortgage
+    breakdown, `amount_primary` and `amount_account` are restamped in the payment
+    owner's primary currency (ADR 0032), not the editor's."""
+    from app.models.fx_rate import FxRate
+
+    # Owner displays BRL; account is BRL; payment and loan are EUR.
+    # 1 USD = 0.50 EUR (1 EUR = 2.00 USD) and 1 USD = 3.00 BRL (1 EUR = 6.00 BRL).
+    # For EUR 110: owner's BRL stamp is 660.00, while editor's USD would be 220.00.
+    test_user.preferences = {**(test_user.preferences or {}), "currency_display": "BRL"}
+    pay_date = date(2026, 6, 15)
+    session.add_all(
+        [
+            FxRate(
+                id=uuid.uuid4(),
+                base_currency="USD",
+                quote_currency="EUR",
+                rate=Decimal("0.5"),
+                date=pay_date,
+                source="test",
+            ),
+            FxRate(
+                id=uuid.uuid4(),
+                base_currency="USD",
+                quote_currency="BRL",
+                rate=Decimal("3.0"),
+                date=pay_date,
+                source="test",
+            ),
+        ]
+    )
+
+    checking = Account(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="BRL Checking",
+        type="checking",
+        balance=Decimal("10000.00"),
+        currency="BRL",
+    )
+    loan = Account(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="EUR Loan",
+        type="loan",
+        balance=Decimal("50000.00"),
+        currency="EUR",
+    )
+    payment = Transaction(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=checking.id,
+        description="EUR Mortgage",
+        amount=Decimal("100.00"),
+        amount_primary=Decimal("600.00"),
+        amount_account=Decimal("600.00"),
+        fx_rate_used=Decimal("6.0"),
+        currency="EUR",
+        date=pay_date,
+        type="debit",
+        status="posted",
+        source="manual",
+    )
+    session.add_all([checking, loan, payment])
+    await session.commit()
+
+    # Register a second user who displays USD and add them as a workspace editor.
+    editor_email = f"usd-editor-{uuid.uuid4().hex[:8]}@example.com"
+    reg = await client.post(
+        "/api/auth/register",
+        json={"email": editor_email, "password": "editorpassword12"},
+    )
+    assert reg.status_code in (200, 201), reg.text
+    editor = (
+        await session.execute(select(User).where(User.email == editor_email))
+    ).scalar_one()
+    editor.preferences = {"currency_display": "USD"}
+    session.add(
+        WorkspaceMember(
+            id=uuid.uuid4(),
+            workspace_id=test_workspace.id,
+            user_id=editor.id,
+            role="editor",
+        )
+    )
+    await session.commit()
+
+    login = await client.post(
+        "/api/auth/login",
+        data={"username": editor_email, "password": "editorpassword12"},
+        headers={"Content-Type": "application/x-www-form-urlencoded"},
+    )
+    assert login.status_code == 200, login.text
+    editor_headers = {
+        "Authorization": f"Bearer {login.json()['access_token']}",
+        "X-Workspace-Id": str(test_workspace.id),
+    }
+
+    res = await client.put(
+        f"/api/mortgage-payments/{payment.id}",
+        headers=editor_headers,
+        json={
+            "allocations": [
+                {
+                    "loan_account_id": str(loan.id),
+                    "principal_amount": 70.00,
+                    "interest_amount": 30.00,
+                    "fees_amount": 10.00,
+                }
+            ],
+            "update_payment_amount": True,
+        },
+    )
+    assert res.status_code == 200, res.text
+
+    await session.refresh(payment)
+    assert payment.amount == Decimal("110.00")
+    # Stamped in owner's BRL (110 * 6 = 660.00), NOT editor's USD (110 * 2 = 220.00).
+    assert payment.amount_primary == Decimal("660.00")
+    assert payment.amount_account == Decimal("660.00")
+    assert payment.fx_rate_used == Decimal("6")
+
+    # The loan's principal entry is also owned by and stamped in the owner's BRL (70 * 6 = 420.00).
+    entry = await _principal_entry(session, payment)
+    assert entry.user_id == test_user.id
+    assert entry.amount == Decimal("70.00")
+    assert entry.amount_primary == Decimal("420.00")
+    assert entry.fx_rate_used == Decimal("6")
+
+
+@pytest.mark.asyncio
+async def test_update_payment_amount_rejects_split_payment_to_keep_shares_in_sync(
+    client: AsyncClient,
+    auth_headers,
+    session: AsyncSession,
+    test_user: User,
+    test_workspace: Workspace,
+):
+    """CodeRabbit #2: Raising a split payment from 250 to 275 via the mortgage
+    breakdown must be refused so expense shares cannot go stale at 125 each."""
+    from app.models.group import Group, GroupMember
+    from app.models.transaction_split import TransactionSplit
+
+    group = Group(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Roommates",
+        default_currency="USD",
+    )
+    member_a = GroupMember(id=uuid.uuid4(), group_id=group.id, name="Alice")
+    member_b = GroupMember(id=uuid.uuid4(), group_id=group.id, name="Bob")
+    checking = Account(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Joint Checking",
+        type="checking",
+        balance=Decimal("5000.00"),
+        currency="USD",
+    )
+    loan = Account(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Shared Loan",
+        type="loan",
+        balance=Decimal("50000.00"),
+        currency="USD",
+    )
+    payment = Transaction(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=checking.id,
+        description="Split Mortgage",
+        amount=Decimal("250.00"),
+        currency="USD",
+        date=date(2026, 6, 15),
+        type="debit",
+        status="posted",
+        source="manual",
+    )
+    split_a = TransactionSplit(
+        id=uuid.uuid4(),
+        workspace_id=test_workspace.id,
+        transaction_id=payment.id,
+        group_member_id=member_a.id,
+        share_amount=Decimal("125.00"),
+    )
+    split_b = TransactionSplit(
+        id=uuid.uuid4(),
+        workspace_id=test_workspace.id,
+        transaction_id=payment.id,
+        group_member_id=member_b.id,
+        share_amount=Decimal("125.00"),
+    )
+    session.add_all([group, member_a, member_b, checking, loan, payment, split_a, split_b])
+    await session.commit()
+
+    res = await client.put(
+        f"/api/mortgage-payments/{payment.id}",
+        headers=auth_headers,
+        json={
+            "allocations": [
+                {
+                    "loan_account_id": str(loan.id),
+                    "principal_amount": 180.00,
+                    "interest_amount": 70.00,
+                    "fees_amount": 25.00,
+                }
+            ],
+            "update_payment_amount": True,
+        },
+    )
+    assert res.status_code == 400
+    assert "split" in res.json()["detail"].lower()
+
+    await session.refresh(payment)
+    await session.refresh(split_a)
+    await session.refresh(split_b)
+    assert payment.amount == Decimal("250.00")
+    assert split_a.share_amount == Decimal("125.00")
+    assert split_b.share_amount == Decimal("125.00")
+
+
+@pytest.mark.asyncio
+async def test_mortgage_payment_truncates_long_description_and_rejects_oversized_totals_with_422(
+    client: AsyncClient,
+    auth_headers,
+    session: AsyncSession,
+    test_user: User,
+    test_workspace: Workspace,
+):
+    from app.models.fx_rate import FxRate
+
+    checking = Account(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Long Desc Checking",
+        type="checking",
+        balance=Decimal("5000.00"),
+        currency="EUR",
+    )
+    loan = Account(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Long Desc Loan",
+        type="loan",
+        balance=Decimal("50000.00"),
+        currency="EUR",
+    )
+    payment = Transaction(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=checking.id,
+        description="X" * 500,
+        amount=Decimal("250.00"),
+        currency="EUR",
+        date=date(2026, 6, 15),
+        effective_date=date(2026, 6, 15),
+        type="debit",
+        status="posted",
+        source="manual",
+    )
+    session.add_all([checking, loan, payment])
+    await session.commit()
+
+    ok = await client.put(
+        f"/api/mortgage-payments/{payment.id}",
+        headers=auth_headers,
+        json={
+            "allocations": [
+                {
+                    "loan_account_id": str(loan.id),
+                    "principal_amount": 200.00,
+                    "interest_amount": 50.00,
+                }
+            ]
+        },
+    )
+    assert ok.status_code == 200, ok.text
+    principal = await _principal_entry(session, payment)
+    assert principal is not None
+    assert principal.description.startswith("Principal repayment: ")
+    assert len(principal.description) == 500
+
+    # Oversized allocation total with update_payment_amount=True returns 422, not 500.
+    too_big_sum = await client.put(
+        f"/api/mortgage-payments/{payment.id}",
+        headers=auth_headers,
+        json={
+            "allocations": [
+                {
+                    "loan_account_id": str(loan.id),
+                    "principal_amount": "8000000000000.00",
+                    "interest_amount": "5000000000000.00",
+                    "fees_amount": "0.00",
+                }
+            ],
+            "update_payment_amount": True,
+        },
+    )
+    assert too_big_sum.status_code == 422, too_big_sum.text
+
+    # Converted amount_primary exceeding Numeric(15, 2) also returns 422, not 500.
+    test_user.preferences = {**(test_user.preferences or {}), "currency_display": "BRL"}
+    session.add_all(
+        [
+            FxRate(
+                base_currency="USD",
+                quote_currency="EUR",
+                rate=Decimal("1.00"),
+                date=date(2026, 6, 15),
+                source="test",
+            ),
+            FxRate(
+                base_currency="USD",
+                quote_currency="BRL",
+                rate=Decimal("6.00"),
+                date=date(2026, 6, 15),
+                source="test",
+            ),
+        ]
+    )
+    await session.commit()
+
+    fx_overflow = await client.put(
+        f"/api/mortgage-payments/{payment.id}",
+        headers=auth_headers,
+        json={
+            "allocations": [
+                {
+                    "loan_account_id": str(loan.id),
+                    "principal_amount": "2000000000000.00",
+                    "interest_amount": "0.00",
+                    "fees_amount": "0.00",
+                }
+            ],
+            "update_payment_amount": True,
+        },
+    )
+    assert fx_overflow.status_code == 422, fx_overflow.text
+
+    # Zero-amount allocations for an unrelated second loan are rejected.
+    second_loan = Account(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Other Loan",
+        type="loan",
+        balance=Decimal("20000.00"),
+        currency="EUR",
+    )
+    session.add(second_loan)
+    await session.commit()
+    zero_row = await client.put(
+        f"/api/mortgage-payments/{payment.id}",
+        headers=auth_headers,
+        json={
+            "allocations": [
+                {
+                    "loan_account_id": str(loan.id),
+                    "principal_amount": "200.00",
+                    "interest_amount": "50.00",
+                },
+                {
+                    "loan_account_id": str(second_loan.id),
+                    "principal_amount": "0.00",
+                    "interest_amount": "0.00",
+                },
+            ]
+        },
+    )
+    assert zero_row.status_code == 400, zero_row.text

@@ -13,6 +13,10 @@ from app.core.config import get_settings
 from app.core.currency import same_currency
 from app.models.account import Account
 from app.models.category import Category
+from app.models.mortgage_payment_allocation import (
+    MORTGAGE_PRINCIPAL_SOURCE,
+    MortgagePaymentAllocation,
+)
 from app.models.recurring_transaction import RecurringTransaction
 from app.models.transaction import Transaction
 from app.models.user import User
@@ -141,6 +145,9 @@ async def get_transaction_calendar(
         requested_account_ids,
         activity_date_col,
     )
+    hidden_actual_principals = await _hidden_mortgage_principal_ids(
+        session, workspace_id, actual_rows
+    )
     balance_deltas = await _daily_balance_deltas_by_date(
         session,
         workspace_id,
@@ -157,6 +164,8 @@ async def get_transaction_calendar(
     )).items():
         balance_deltas[effect_date] = balance_deltas.get(effect_date, 0.0) + effect
     for tx in actual_rows:
+        if tx.id in hidden_actual_principals:
+            continue
         activity_date = _activity_date(tx, date_basis, accounting_mode)
         if activity_date not in days:
             continue
@@ -232,6 +241,9 @@ async def get_transaction_calendar(
         if nets_reimbursements
         else {}
     )
+    hidden_forecast_principals = await _hidden_mortgage_principal_ids(
+        session, workspace_id, forecast_rows
+    )
     forecast_deltas: dict[date, float] = {}
     for tx in forecast_rows:
         activity_date = _activity_date(tx, date_basis, accounting_mode)
@@ -264,10 +276,11 @@ async def get_transaction_calendar(
                     day.expense += spent
                     day.projected_expense += spent
                     day.has_expense = True
-        day.projected_count += 1
-        day.items.append(
-            _forecast_item(tx, activity_date, amount_primary, is_transfer, ignored)
-        )
+        if tx.id not in hidden_forecast_principals:
+            day.projected_count += 1
+            day.items.append(
+                _forecast_item(tx, activity_date, amount_primary, is_transfer, ignored)
+            )
 
         # Forecast rows are excluded from actual deltas but included in the
         # projected walk. The seed already contains forecast rows before the
@@ -377,6 +390,34 @@ def _date_range(start: date, end: date):
     while current < end:
         yield current
         current += timedelta(days=1)
+
+
+async def _hidden_mortgage_principal_ids(
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    rows: Sequence[Transaction],
+) -> set[uuid.UUID]:
+    """Return synthetic principal-repayment ids whose linked payer row is visible in `rows`.
+
+    Matching directly against the rows actually loaded into the calendar ensures
+    a principal repayment is hidden only when its payer's payment row is shown
+    alongside it (e.g. an open payer inside the selected accounts and grid). If
+    the payer is excluded—by an account filter or because the payer account is
+    closed—the loan's principal repayment stays visible so ending-balance
+    changes still have a matching transaction row.
+    """
+    principal_ids = [tx.id for tx in rows if tx.source == MORTGAGE_PRINCIPAL_SOURCE]
+    if not principal_ids:
+        return set()
+    visible_tx_ids = {tx.id for tx in rows}
+    result = await session.execute(
+        select(MortgagePaymentAllocation.loan_transaction_id).where(
+            MortgagePaymentAllocation.workspace_id == workspace_id,
+            MortgagePaymentAllocation.loan_transaction_id.in_(principal_ids),
+            MortgagePaymentAllocation.payment_transaction_id.in_(visible_tx_ids),
+        )
+    )
+    return {row[0] for row in result.all() if row[0] is not None}
 
 
 async def _load_actual_transactions(

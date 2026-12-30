@@ -9,8 +9,10 @@ import calendar
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import date
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Optional
+
+from app.core.money import MoneyOutOfRange, quantize_bounded_conversion
 
 LOAN_KINDS = ("mortgage", "auto", "personal", "student", "other")
 # How the contract quotes its rate. Brazilian contracts usually quote a monthly
@@ -29,7 +31,17 @@ _MAX_PROJECTION_MONTHS = 1200
 
 
 def _cents(value: Decimal) -> Decimal:
-    return value.quantize(_CENT, rounding=ROUND_HALF_UP)
+    return quantize_bounded_conversion(value, "amount", rounding=ROUND_HALF_UP)
+
+
+def _readjusted_percent(factor: Decimal) -> Decimal:
+    pct = (factor - 1) * 100
+    if not pct.is_finite():
+        raise MoneyOutOfRange("Calculated loan readjustment must be a finite number")
+    try:
+        return pct.quantize(Decimal("0.000001"))
+    except InvalidOperation as exc:
+        raise MoneyOutOfRange("Calculated loan readjustment exceeds supported range") from exc
 
 
 def monthly_rate(rate_percent: Decimal, rate_period: str) -> Decimal:
@@ -87,6 +99,8 @@ def _factor(readjustments: Sequence[Readjustment]) -> Decimal:
     factor = Decimal(1)
     for readjustment in readjustments:
         factor *= 1 + Decimal(readjustment.percent) / 100
+        if not factor.is_finite():
+            raise MoneyOutOfRange("Calculated loan readjustment must be a finite number")
     return factor
 
 
@@ -125,7 +139,7 @@ def build_schedule(
         balance_before = _cents(balance)
         readjusted_by = None
         if factor != 1:
-            readjusted_by = ((factor - 1) * 100).quantize(Decimal("0.000001"))
+            readjusted_by = _readjusted_percent(factor)
             balance = _cents(balance * factor)
             if method == "price":
                 fixed_payment = _cents(fixed_payment * factor)
@@ -144,7 +158,7 @@ def build_schedule(
             Installment(
                 number=number,
                 due_date=due_date,
-                payment=interest + principal_part,
+                payment=_cents(interest + principal_part),
                 interest=interest,
                 principal=principal_part,
                 balance=_cents(balance),
@@ -214,7 +228,7 @@ def _next_payment_at_balance(
         principal = actual_balance
     return replace(
         installment,
-        payment=interest + principal,
+        payment=_cents(interest + principal),
         interest=interest,
         principal=principal,
         balance=_cents(actual_balance - principal),
@@ -305,6 +319,190 @@ def _rows_at_balance(
         if balance <= 0:
             return rows, True
     return rows, False
+
+
+def project_payments_between_with_reason(
+    schedule: list[Installment],
+    *,
+    starting_balance: Decimal,
+    balance_date: date,
+    today: date,
+    method: str,
+    rate: Decimal,
+) -> tuple[list[Installment], Optional[str]]:
+    """Like `project_payments_between`, also returning why projection stopped early or empty."""
+    if not schedule or starting_balance <= 0 or balance_date >= today:
+        return [], "no_due_dates"
+    start = sum(1 for row in schedule if row.due_date <= balance_date)
+    # Past the term, the rows go on from the first due date strictly after
+    # balance_date, not from the month right after the term, which may lie
+    # long before balance_date.
+    if start >= len(schedule):
+        months_ahead = (
+            (balance_date.year - schedule[0].due_date.year) * 12
+            + (balance_date.month - schedule[0].due_date.month)
+        )
+        start = max(start, months_ahead)
+        while add_months(schedule[0].due_date, start) <= balance_date:
+            start += 1
+    last = schedule[-1]
+    first_due = add_months(schedule[0].due_date, start)
+    if first_due > today:
+        return [], "no_due_dates"
+    first_tolerance = max(_PAYOFF_TOLERANCE, _last_rounding(schedule, first_due, method, rate))
+    later_tolerance = max(_PAYOFF_TOLERANCE, _last_rounding(schedule, last.due_date, method, rate))
+
+    rows: list[Installment] = []
+    balance = Decimal(starting_balance)
+    stopped_below_interest = False
+    for index in range(start, start + _MAX_PROJECTION_MONTHS):
+        due_date = add_months(schedule[0].due_date, index)
+        if due_date > today:
+            break
+        prev_balance = balance
+        applied_readjustments: tuple[Readjustment, ...] = ()
+        readjusted_by: Optional[Decimal] = None
+        if index < len(schedule):
+            template = schedule[index]
+            ahead = (
+                [r for r in template.readjustments if r.date > balance_date]
+                if index == start
+                else list(template.readjustments)
+            )
+            factor = _factor(ahead)
+            if factor != 1:
+                readjusted_by = _readjusted_percent(factor)
+                balance = _cents(balance * factor)
+            applied_readjustments = tuple(ahead)
+        else:
+            template = replace(
+                last,
+                number=index + 1,
+                due_date=due_date,
+                readjusted_by=None,
+                readjustments=(),
+                contract_amount_before=_cents(last.contract_amount_before * _factor(last.readjustments)),
+            )
+        amount = _cents(template.contract_amount_before * _factor(template.readjustments))
+        tolerance = first_tolerance if index == start else later_tolerance
+        row = _next_payment_at_balance(template, amount, balance, method, rate, tolerance)
+        if row is None:
+            stopped_below_interest = True
+            break
+        rows.append(
+            replace(
+                row,
+                balance_before=prev_balance,
+                readjusted_by=readjusted_by,
+                readjustments=applied_readjustments,
+            )
+        )
+        balance = row.balance
+        if balance <= 0:
+            break
+    if stopped_below_interest:
+        return rows, "payment_below_interest"
+    if (
+        balance > 0
+        and len(rows) == _MAX_PROJECTION_MONTHS
+        and add_months(schedule[0].due_date, start + _MAX_PROJECTION_MONTHS) <= today
+    ):
+        return rows, "projection_limit"
+    if not rows:
+        return rows, "no_due_dates"
+    return rows, None
+
+
+def project_payments_between(
+    schedule: list[Installment],
+    *,
+    starting_balance: Decimal,
+    balance_date: date,
+    today: date,
+    method: str,
+    rate: Decimal,
+) -> list[Installment]:
+    """Projected installments due after `balance_date` and on or before `today`.
+
+    Starts from `starting_balance` (the actual debt on `balance_date`),
+    applies each installment's contract payment and any readjustment dated
+    after `balance_date`, and stops once `today` is passed, the debt reaches
+    zero, or the contract payment no longer covers interest.
+    """
+    rows, _reason = project_payments_between_with_reason(
+        schedule,
+        starting_balance=starting_balance,
+        balance_date=balance_date,
+        today=today,
+        method=method,
+        rate=rate,
+    )
+    return rows
+
+
+def readjustment_deltas(
+    balance: Decimal,
+    readjustments: Sequence[Readjustment],
+) -> list[tuple[date, Decimal]]:
+    """Per-readjustment debt deltas on their effective dates.
+
+    Walks `readjustments` in chronological order from `balance`, recording the
+    step change on each readjustment's own date. Any rounding difference
+    between stepping one by one and applying the combined factor is absorbed by
+    the final readjustment so the ending balance equals
+    `_cents(balance * _factor(readjustments))`.
+    """
+    if not readjustments or balance <= 0:
+        return []
+    ordered = sorted(readjustments, key=lambda r: r.date)
+    target = _cents(Decimal(balance) * _factor(ordered))
+    steps: list[tuple[date, Decimal]] = []
+    running = Decimal(balance)
+    for idx, readjustment in enumerate(ordered):
+        if idx == len(ordered) - 1:
+            next_balance = target
+        else:
+            next_balance = _cents(
+                running * (Decimal(1) + Decimal(readjustment.percent) / 100)
+            )
+        delta = next_balance - running
+        if delta != Decimal("0.00"):
+            steps.append((readjustment.date, delta))
+        running = next_balance
+    return steps
+
+
+def in_force_readjustments(
+    schedule: list[Installment],
+    *,
+    balance: Decimal,
+    balance_date: date,
+    today: date,
+    after_due_date: Optional[date] = None,
+) -> list[tuple[date, Decimal]]:
+    """Per-date debt deltas from unapplied readjustments in (`balance_date`, `today`].
+
+    Normally (`after_due_date` omitted), every installment due on or before
+    `today` has already been projected, so only readjustments attached to the
+    next upcoming installment (`due_date > today`) remain unapplied.
+
+    When projection halted early on a payment-below-interest coverage check,
+    pass `after_due_date` (the last projected installment's due date, or
+    `balance_date` if none were projected) so every effective readjustment on
+    unprojected installments (`due_date > after_due_date`) with
+    `balance_date < r.date <= today` is preserved on its effective date.
+    """
+    if not schedule or balance <= 0 or balance_date >= today:
+        return []
+    cutoff = today if after_due_date is None else after_due_date
+    in_force = [
+        r
+        for row in schedule
+        if row.due_date > cutoff
+        for r in row.readjustments
+        if balance_date < r.date <= today
+    ]
+    return readjustment_deltas(balance, in_force)
 
 
 def summarize(

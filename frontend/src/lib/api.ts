@@ -33,6 +33,9 @@ import type {
   ConnectionSettings,
   SyncResult,
   Account,
+  LoanPastPaymentResolution,
+  LoanPastPaymentsPreview,
+  LoanPastPaymentsPreviewRequest,
   AccountCard,
   AccountSummary,
   AccountBalanceAdjustment,
@@ -746,16 +749,39 @@ export const accounts = {
     credit_limit?: number | null
     statement_close_day?: number | null
     payment_due_day?: number | null
+    generate_past_payments?: boolean
+    past_payments_account_id?: string | null
+    create_past_payments_account?: boolean
+    past_payments_account_name?: string | null
+    past_payments_category_id?: string | null
+    past_payments_fees?: number | null
+    skip_existing_past_payments?: boolean
+    past_payments_resolutions?: LoanPastPaymentResolution[]
+    confirm_duplicate_loan?: boolean
   }): Promise<Account> => {
     const { data } = await api.post('/accounts', account)
     return data
   },
-  update: async (id: string, account: Partial<Account>): Promise<Account> => {
+  update: async (
+    id: string,
+    account: Partial<Account> & {
+      confirm_duplicate_loan?: boolean
+      regenerate_past_payments?: boolean
+      past_payments_fees?: number | null
+      past_payments_resolutions?: LoanPastPaymentResolution[]
+    },
+  ): Promise<Account> => {
     const { data } = await api.patch(`/accounts/${id}`, account)
     return data
   },
-  delete: async (id: string): Promise<void> => {
-    await api.delete(`/accounts/${id}`)
+  delete: async (
+    id: string,
+    { undoGeneratedPayments = false }: { undoGeneratedPayments?: boolean } = {},
+  ): Promise<void> => {
+    await api.delete(
+      `/accounts/${id}`,
+      undoGeneratedPayments ? { params: { undo_generated_payments: true } } : undefined,
+    )
   },
   summary: async (id: string, from?: string, to?: string, billId?: string, unbilledOnly?: boolean): Promise<AccountSummary> => {
     const { data } = await api.get(`/accounts/${id}/summary`, { params: { from, to, bill_id: billId, unbilled_only: unbilledOnly || undefined } })
@@ -771,6 +797,12 @@ export const accounts = {
   },
   loanSchedule: async (id: string): Promise<LoanSchedule> => {
     const { data } = await api.get(`/accounts/${id}/loan-schedule`)
+    return data
+  },
+  previewLoanPastPayments: async (
+    payload: LoanPastPaymentsPreviewRequest,
+  ): Promise<LoanPastPaymentsPreview> => {
+    const { data } = await api.post('/accounts/loan-past-payments-preview', payload, readOnly)
     return data
   },
   adjustLoanBalance: async (id: string, body: LoanBalanceUpdate): Promise<LoanBalanceAdjustment> => {
@@ -800,8 +832,15 @@ export const accounts = {
     const { data } = await api.post(`/accounts/${id}/close`)
     return data
   },
-  reopen: async (id: string): Promise<Account> => {
-    const { data } = await api.post(`/accounts/${id}/reopen`)
+  reopen: async (
+    id: string,
+    { confirmDuplicateLoan = false }: { confirmDuplicateLoan?: boolean } = {},
+  ): Promise<Account> => {
+    const { data } = await api.post(
+      `/accounts/${id}/reopen`,
+      undefined,
+      confirmDuplicateLoan ? { params: { confirm_duplicate_loan: true } } : undefined,
+    )
     return data
   },
 }
@@ -811,9 +850,11 @@ export interface MortgagePaymentAllocation {
   loan_name: string
   principal_amount: number
   interest_amount: number
+  fees_amount?: number
   payment_amount: number
   principal_percentage: number
   interest_percentage: number
+  fees_percentage?: number
   historical: boolean
   bank_managed: boolean
 }
@@ -827,8 +868,10 @@ export const mortgagePayments = {
     allocations: MortgagePaymentAllocation[]
     principal_total: number
     interest_total: number
+    fees_total?: number
     principal_percentage: number
     interest_percentage: number
+    fees_percentage?: number
   }> => {
     const { data } = await api.get(`/mortgage-payments/${paymentId}`)
     return data
@@ -839,9 +882,14 @@ export const mortgagePayments = {
       loan_account_id: string
       principal_amount: number
       interest_amount: number
+      fees_amount?: number
     }[],
+    options?: { updatePaymentAmount?: boolean },
   ) => {
-    const { data } = await api.put(`/mortgage-payments/${paymentId}`, { allocations })
+    const { data } = await api.put(`/mortgage-payments/${paymentId}`, {
+      allocations,
+      ...(options?.updatePaymentAmount ? { update_payment_amount: true } : {}),
+    })
     return data
   },
   remove: async (paymentId: string): Promise<void> => {
@@ -2085,9 +2133,9 @@ export const assets = {
       params: {
         ...(benchmarks.length
           ? {
-              provider: benchmarks.map((item) => item.provider),
-              benchmark: benchmarks.map((item) => item.symbol),
-            }
+            provider: benchmarks.map((item) => item.provider),
+            benchmark: benchmarks.map((item) => item.symbol),
+          }
           : {}),
         period,
         method,
