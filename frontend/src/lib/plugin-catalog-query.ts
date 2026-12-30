@@ -10,7 +10,8 @@ import { plugins as pluginsApi } from '@/lib/api'
  */
 export const pluginCatalogQuery = {
   queryKey: ['plugins', 'catalog'],
-  queryFn: pluginsApi.catalog,
+  // Read only when fetching, so a screen that never asks doesn't touch the API.
+  queryFn: () => pluginsApi.catalog(),
   staleTime: 5 * 60 * 1000,
   retry: 1,
 } as const
