@@ -86,28 +86,28 @@ async function openNewTransaction(route: string) {
   renderWithProviders(<TransactionsPage />, { route, path: '/transactions' })
   fireEvent.click(await screen.findByRole('button', { name: new RegExp(t('transactions.addManual')) }))
   const dialog = await screen.findByRole('dialog')
-  const option = await screen.findByRole('option', { name: /Main Checking/ })
-  return { dialog, select: option.closest('select') as HTMLSelectElement }
+  const select = await screen.findByRole('combobox', { name: t('transactions.account') })
+  return { dialog, select }
 }
 
 describe('new transaction account from the Transactions page', () => {
   it('starts on the account the list is filtered to', async () => {
     const { select } = await openNewTransaction('/transactions?account_id=acc-card')
-    expect(select).toHaveValue('acc-card')
+    expect(select).toHaveTextContent('Travel Card')
   })
 
   it('leaves the account to choose when the list shows every account', async () => {
     const { select } = await openNewTransaction('/transactions')
-    expect(select).toHaveValue('')
+    expect(select).toHaveTextContent(t('transactions.createCounterpartSelectAccount'))
   })
 
   it('leaves the account to choose when the list is filtered to several accounts', async () => {
     const { select } = await openNewTransaction('/transactions?account_id=acc-main,acc-card')
-    expect(select).toHaveValue('')
+    expect(select).toHaveTextContent(t('transactions.createCounterpartSelectAccount'))
   })
 
   it.each(['acc-old', 'acc-gone'])('does not start on a closed or unknown account (%s)', async (id) => {
     const { select } = await openNewTransaction(`/transactions?account_id=${id}`)
-    expect(select).toHaveValue('')
+    expect(select).toHaveTextContent(t('transactions.createCounterpartSelectAccount'))
   })
 })
