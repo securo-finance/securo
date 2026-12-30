@@ -14,6 +14,7 @@ const state = vi.hoisted(() => ({
   user: null as unknown as User,
   pluginsEnabled: true,
   installed: [] as unknown[] | null,
+  catalog: [] as unknown[],
   pluginReadFailed: false,
   flagsFailed: false,
   flagsUnknown: false,
@@ -41,17 +42,20 @@ const api = vi.hoisted(() => ({
   auth: { updateMe: vi.fn(), me: vi.fn() },
   admin: { defaultColors: async () => ({ light: null, dark: null }) },
   plugins: {
-    installed: async () => {
+    catalog: vi.fn(async () => state.catalog),
+    installed: vi.fn(async () => {
       if (state.installed === null) {
         state.pluginReadFailed = true
         throw new Error('down')
       }
       return state.installed
-    },
+    }),
   },
 }))
 
 vi.mock('@/lib/api', () => api)
+
+const PET_LOGO = `/api/plugins/icons/${'a'.repeat(64)}.png`
 
 // A reactive signed-in user, so the dialog re-renders with what was saved.
 const updateUser = vi.fn((next: User) => {
@@ -104,6 +108,8 @@ beforeEach(() => {
   state.held = null
   state.workspaces = []
   state.pluginsEnabled = true
+  state.installed = []
+  state.catalog = []
   state.flagsFailed = false
   state.flagsUnknown = false
   state.user = {
@@ -196,7 +202,7 @@ describe('LibraryDialog', () => {
     open('reports')
     const remove = await screen.findByRole('button', { name: t('library.removeFrom.reports', { name: t('reports.cashFlow') }) })
     await waitFor(() => expect(remove).toBeDisabled())
-    expect(remove).toHaveAttribute('title', t('library.lastReport'))
+    expect(remove).toHaveAccessibleDescription(t('library.lastReport'))
   })
 
   it("lists an installed plugin's reports and adds one as a tab", async () => {
@@ -230,6 +236,55 @@ describe('LibraryDialog', () => {
     // Its report belongs to the reports page, not the dashboard's list.
     expect(screen.queryByText('Pet spending')).not.toBeInTheDocument()
     state.installed = []
+  })
+
+  it.each(['widgets', 'reports'] as const)("keeps the plugins' %s in a section of their own, each with its plugin's logo", async (kind) => {
+    const item = (key: string, name: string) => ({ key, name: { en: name }, description: null, chart: 'bar', width: 'half', code: true })
+    state.installed = [
+      { plugin_id: 'maria/casa', name: { en: 'Home' }, themes: [], reports: [], widgets: [], [kind]: [item('pets', 'Pet spending')] },
+      { plugin_id: 'joao/carro', name: { en: 'My car' }, themes: [], reports: [], widgets: [], [kind]: [item('fuel', 'Fuel')] },
+    ]
+    state.catalog = [{ id: 'maria/casa', icon_url: PET_LOGO }, { id: 'joao/carro', icon_url: null }]
+    open(kind)
+    const plugins = await screen.findByRole('region', { name: t('accounts.pluginConnectors') })
+    const [pets, fuel, ...others] = within(plugins).getAllByRole('listitem')
+    expect(others).toHaveLength(0)
+    expect(within(pets).getByText('Pet spending')).toBeInTheDocument()
+    await waitFor(() => expect(pets.querySelector('img')).toHaveAttribute('src', PET_LOGO))
+    // The catalog has no logo for this one, so it shows the plugin's initials.
+    expect(within(fuel).getByText('MC')).toBeInTheDocument()
+    // Securo's own come first, and stay out of the plugins' section.
+    const [first] = screen.getAllByRole('region')
+    expect(first).toHaveAccessibleName(t('app.name'))
+    expect(within(first).getByText(t(kind === 'widgets' ? 'library.widget.overview' : 'reports.netWorth'))).toBeInTheDocument()
+    expect(within(first).queryByText('Pet spending')).not.toBeInTheDocument()
+  })
+
+  it("keeps what this workspace can't use last among Securo's own, above the plugins'", async () => {
+    state.installed = [{
+      plugin_id: 'maria/casa', name: { en: 'Home' }, themes: [], reports: [],
+      widgets: [{ key: 'pets', name: { en: 'Pet spending' }, chart: 'bar', width: 'half', code: true }],
+    }]
+    open('widgets')
+    const own = await screen.findByRole('region', { name: t('app.name') })
+    const unavailable = within(own).getAllByRole('listitem').map((row) => row.hasAttribute('aria-disabled'))
+    expect(unavailable).toContain(true)
+    expect(unavailable).toEqual([...unavailable].sort((a, b) => Number(a) - Number(b)))
+  })
+
+  it("shows one plain list, and doesn't ask the catalog for logos, while no plugin adds to it", async () => {
+    // This one only adds reports, so the widgets are still Securo's alone.
+    state.installed = [{
+      plugin_id: 'maria/casa', name: { en: 'Home' }, themes: [], widgets: [],
+      reports: [{ key: 'pets', name: { en: 'Pet spending' }, chart: 'bar', code: true }],
+    }]
+    open('widgets')
+    await waitFor(() => expect(api.plugins.installed).toHaveBeenCalled())
+    await new Promise((settle) => setTimeout(settle, 20))
+    expect(screen.getByText(t('library.widget.overview'))).toBeInTheDocument()
+    expect(screen.queryByRole('region')).not.toBeInTheDocument()
+    expect(screen.getAllByRole('list')).toHaveLength(1)
+    expect(api.plugins.catalog).not.toHaveBeenCalled()
   })
 
   it("keeps a plugin's saved report when the plugins can't be read", async () => {
