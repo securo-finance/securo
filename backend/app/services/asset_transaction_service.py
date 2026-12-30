@@ -400,6 +400,7 @@ def _quote_predates_a_split(asset: Asset, transactions: list[AssetTransaction]) 
     too, unless it was stored after the split was recorded: every refresh path
     then made sure it came from the split day's session, while a
     quote stored earlier that day may still be the previous session's close.
+    A price known to be from the split's day or later never does (ADR 0104).
     """
     quoted_at = asset.last_price_at
     if quoted_at is None:
@@ -409,6 +410,8 @@ def _quote_predates_a_split(asset: Asset, transactions: list[AssetTransaction]) 
     quoted_on = quoted_at.astimezone(app_timezone()).date()
     for tx in transactions:
         if tx.kind != "split" or tx.date < quoted_on:
+            continue
+        if asset.last_price_on is not None and tx.date <= asset.last_price_on:
             continue
         if tx.date > quoted_on:
             return True
@@ -933,6 +936,7 @@ async def buy_into_holding(
             ticker_exchange=quote.exchange,
             last_price=Decimal(str(quote.price)),
             last_price_at=datetime.now(timezone.utc),
+            last_price_on=quote.units_on,
             logo_url=quote.logo_url,
             source="yfinance",
         )
