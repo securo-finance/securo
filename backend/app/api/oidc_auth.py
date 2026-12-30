@@ -16,7 +16,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import RedirectResponse
 from fastapi_users import schemas
 from fastapi_users.exceptions import UserAlreadyExists
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -24,11 +24,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.auth import UserManager, get_jwt_strategy, get_user_manager
 from app.core.config import get_settings
 from app.core.database import get_async_session
+from app.core.rate_limit import login_rate_limit
 from app.core.redis import get_redis
 from app.models.account import Account
 from app.models.user import User
 from app.models.workspace import WORKSPACE_ROLES, Workspace, WorkspaceMember
-from app.services import account_lookup_service, admin_service
+from app.services import account_lookup_service, admin_service, oidc_app_service
 from app.services.category_service import create_default_categories
 from app.services.rule_service import create_default_rules
 from app.services.workspace_service import create_personal_workspace_for_user
@@ -46,6 +47,20 @@ class OIDCConfigResponse(BaseModel):
     # Recovery by email exists only with EMAIL_ENABLED; the sign-in page reads
     # it here, next to the other sign-in options.
     password_reset_enabled: bool = False
+    # Addresses a native app may return to: an app offers this sign-in only
+    # when its own is listed.
+    app_redirect_uris: list[str] = []
+
+
+class OIDCAppTokenRequest(BaseModel):
+    code: str = Field(min_length=1, max_length=128)
+    # RFC 7636, section 4.1.
+    code_verifier: str = Field(pattern=r"^[A-Za-z0-9._~-]{43,128}$")
+
+
+class OIDCAppTokenResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
 
 
 class OIDCLogoutUrlResponse(BaseModel):
@@ -218,6 +233,9 @@ async def oidc_config():
         provider_name=settings.oidc_provider_name or "OIDC",
         local_auth_enabled=settings.local_auth_enabled,
         password_reset_enabled=settings.email_enabled,
+        app_redirect_uris=(
+            oidc_app_service.allowed_redirect_uris() if settings.oidc_login_available else []
+        ),
     )
 
 
@@ -228,10 +246,17 @@ async def oidc_logout_url():
 
 
 @router.get("/login")
-async def oidc_login():
+async def oidc_login(
+    app_redirect_uri: str | None = Query(None),
+    app_code_challenge: str | None = Query(None),
+):
     settings = get_settings()
     if not settings.oidc_client_id:
         raise HTTPException(status_code=500, detail="OIDC_CLIENT_ID is required")
+    try:
+        app_return = oidc_app_service.app_return(app_redirect_uri, app_code_challenge)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     discovery = await _discover()
     authorization_endpoint = discovery.get("authorization_endpoint")
     if not authorization_endpoint:
@@ -243,10 +268,13 @@ async def oidc_login():
     code_challenge = base64.urlsafe_b64encode(
         hashlib.sha256(code_verifier.encode()).digest()
     ).rstrip(b"=").decode()
+    state_data: dict[str, Any] = {"nonce": nonce, "code_verifier": code_verifier}
+    if app_return is not None:
+        state_data["app"] = app_return
     r = await get_redis()
     await r.set(
         f"oidc_state:{state}",
-        json.dumps({"nonce": nonce, "code_verifier": code_verifier}),
+        json.dumps(state_data),
         ex=OIDC_STATE_TTL,
     )
 
@@ -645,9 +673,38 @@ async def _get_or_create_oidc_user(
     return user
 
 
+async def _signed_in_user(
+    code: str, state_data: dict[str, Any], session: AsyncSession, user_manager: UserManager
+) -> User:
+    """The account behind the code the provider sent back."""
+    discovery = await _discover()
+    token_response = await _exchange_code(discovery, code, state_data.get("code_verifier", ""))
+    id_token = token_response.get("id_token")
+    if not id_token:
+        raise HTTPException(status_code=400, detail="OIDC provider did not return an id_token")
+    claims = await _decode_id_token(
+        discovery, id_token, state_data["nonce"], token_response.get("access_token", "")
+    )
+    userinfo = await _fetch_userinfo(discovery, token_response.get("access_token", ""))
+    user = await _get_or_create_oidc_user(claims, userinfo, discovery.get("issuer", ""), session, user_manager)
+    if not user.is_active:
+        raise HTTPException(status_code=403, detail="User is inactive")
+    return user
+
+
+def _app_error(exc: HTTPException | httpx.HTTPError) -> dict[str, str]:
+    """What the app is told when the sign-in fails. A refusal carries its
+    reason; a failure of the server or the provider does not."""
+    if isinstance(exc, HTTPException) and exc.status_code < 500:
+        return {"error": "access_denied", "error_description": str(exc.detail)}
+    # Only the kind: an httpx message can quote a URL that holds a credential.
+    logger.warning("OIDC sign-in from an app failed (%s)", type(exc).__name__)
+    return {"error": "server_error"}
+
+
 @router.get("/callback")
 async def oidc_callback(
-    code: str = Query(...),
+    code: str | None = Query(None),
     state: str = Query(...),
     session: AsyncSession = Depends(get_async_session),
     user_manager: UserManager = Depends(get_user_manager),
@@ -661,19 +718,42 @@ async def oidc_callback(
     if isinstance(raw_state, bytes):
         raw_state = raw_state.decode()
     state_data = json.loads(raw_state)
+    app_return = state_data.get("app")
 
-    discovery = await _discover()
-    token_response = await _exchange_code(discovery, code, state_data.get("code_verifier", ""))
-    id_token = token_response.get("id_token")
-    if not id_token:
-        raise HTTPException(status_code=400, detail="OIDC provider did not return an id_token")
-    claims = await _decode_id_token(
-        discovery, id_token, state_data["nonce"], token_response.get("access_token", "")
-    )
-    userinfo = await _fetch_userinfo(discovery, token_response.get("access_token", ""))
-    user = await _get_or_create_oidc_user(claims, userinfo, discovery.get("issuer", ""), session, user_manager)
-    if not user.is_active:
-        raise HTTPException(status_code=403, detail="User is inactive")
+    if code is None:
+        # The person cancelled, or the provider refused them.
+        if app_return is None:
+            raise HTTPException(status_code=422, detail="OIDC provider did not return a code")
+        return RedirectResponse(
+            oidc_app_service.return_url(app_return["redirect_uri"], error="access_denied")
+        )
+    try:
+        user = await _signed_in_user(code, state_data, session, user_manager)
+    except (HTTPException, httpx.HTTPError) as exc:
+        if app_return is None:
+            raise
+        # On an error page in the browser, the person would never get back.
+        return RedirectResponse(
+            oidc_app_service.return_url(app_return["redirect_uri"], **_app_error(exc))
+        )
+    if app_return is not None:
+        app_code = await oidc_app_service.issue_code(user, app_return["code_challenge"])
+        return RedirectResponse(
+            oidc_app_service.return_url(app_return["redirect_uri"], code=app_code)
+        )
     token = await get_jwt_strategy().write_token(user)
     frontend_url = get_settings().frontend_url.rstrip("/")
     return RedirectResponse(f"{frontend_url}/auth/oidc/callback#access_token={token}&token_type=bearer")
+
+
+@router.post(
+    "/app-token", response_model=OIDCAppTokenResponse, dependencies=[Depends(login_rate_limit)]
+)
+async def oidc_app_token(
+    data: OIDCAppTokenRequest, session: AsyncSession = Depends(get_async_session)
+):
+    """The app's last step: its one-time code for a session (ADR 0108)."""
+    token = await oidc_app_service.redeem_code(session, data.code, data.code_verifier)
+    if token is None:
+        raise HTTPException(status_code=400, detail="Invalid or expired code")
+    return OIDCAppTokenResponse(access_token=token)
