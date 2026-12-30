@@ -732,7 +732,8 @@ async def test_one_suspended_since_the_list_was_made_is_left_alone(
     due = document.next_check_at.replace(tzinfo=None)
     await suspend(business.id)
     found = await resolve(session, document.id)
-    assert (found.status, found.next_check_at.replace(tzinfo=None)) == ("pending", due)
+    assert found.status == "pending"
+    assert found.next_check_at and found.next_check_at.replace(tzinfo=None) == due
     assert len(issuer.sent) == 1 and issuer.consulted == []
     await suspend(business.id, "active")
     assert (await resolve(session, document.id)).status == "issued"
