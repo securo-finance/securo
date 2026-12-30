@@ -168,10 +168,14 @@ class Simulator:
                         return handler(*match.groups(), body=call.body, cnpj=cnpj)
                     except _Failure as failure:
                         error = {"codigo": failure.code, "descricao": failure.message}
-                        listed = call.path == "/sefin/nfse"
-                        return failure.status, self._stamped(
-                            {"erros": [error]} if listed else {"erro": error}
-                        )
+                        # Three services, three shapes, as the test environment has them.
+                        if call.path == "/sefin/nfse":
+                            said: dict[str, Any] = {"erros": [error]}
+                        elif call.path.endswith("/eventos"):
+                            said = {"erro": [error]}
+                        else:
+                            said = {"erro": error}
+                        return failure.status, self._stamped(said)
         raise LookupError(call.path)
 
     @staticmethod
@@ -207,9 +211,17 @@ class Simulator:
         )  # fmt: skip
 
     def _find(self, identifier: str, **_: Any) -> tuple[int, dict[str, Any]]:
-        if identifier not in self.keys:
-            raise _Failure(404, "E2220", "Não foi gerada uma NFS-e com o identificador informado.")
-        return 200, self._stamped({"idDps": identifier, "chaveAcesso": self.keys[identifier]})
+        # As the test environment answered on 2026-12-30: the id without its prefix.
+        if not re.fullmatch(r"[0-9A-Z]{42}", identifier):
+            raise _Failure(
+                400, "E2400", "Identificador mal formado. O ID da DPS deve conter 42 números."
+            )
+        if f"DPS{identifier}" not in self.keys:
+            raise _Failure(
+                404, "E2404", "Não foi gerada uma NFS-e com o identificador de DPS informado"
+            )
+        key = self.keys[f"DPS{identifier}"]
+        return 200, self._stamped({"idDps": f"DPS{identifier}", "chaveAcesso": key})
 
     def _known(self, key: str) -> bytes:
         if key not in self.notes:
@@ -231,8 +243,6 @@ class Simulator:
             raise _Failure(400, "E0812", "O CNPJ do autor não é o do emitente da NFS-e.")
         if datetime.fromisoformat(_text(info, "dhEvento")) > datetime.now(timezone.utc):
             raise _Failure(400, "E1843", "A data do evento é posterior à do recebimento.")
-        if (key, "101101") in self.events:
-            raise _Failure(400, "E0802", "O identificador do evento já existe.")
         if any(ended == key for ended, _ in self.events):
             raise _Failure(400, "E0840", "Já existe um evento de cancelamento vinculado à NFS-e.")
         self.events[key, "101101"] = self._event(key, "101101", root)
@@ -242,7 +252,11 @@ class Simulator:
         self._known(key)
         if int(sequence) != 1 or (key, kind) not in self.events:
             raise _Failure(404, "E2221", "Nenhum evento encontrado para a NFS-e.")
-        return 200, self._stamped({"eventoXmlGZipB64": packed(self.events[key, kind])})
+        # Not what its Swagger says (`eventoXmlGZipB64`): a list, and in base64 twice.
+        twice = base64.b64encode(packed(self.events[key, kind]).encode()).decode()
+        event = {"chaveAcesso": key, "tipoEvento": int(kind), "numeroPedidoRegistroEvento": 1,
+                 "dataHoraRecebimento": _now()[:19], "arquivoXml": twice}  # fmt: skip
+        return 200, self._stamped({"eventos": [event]})
 
     def _agreement(self, city: str, **_: Any) -> tuple[int, dict[str, Any]]:
         if city not in self.cities:

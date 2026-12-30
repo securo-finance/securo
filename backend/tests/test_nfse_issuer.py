@@ -34,7 +34,7 @@ from app.fiscal_documents.contract import (
     Withheld,
 )
 from app.fiscal_documents.nfse_nacional import client as client_module
-from app.fiscal_documents.nfse_nacional.client import HOSTS, Hosts, unpack
+from app.fiscal_documents.nfse_nacional.client import HOSTS, Hosts, unpack, unpack_event
 from app.fiscal_documents.nfse_nacional.issuer import City, NfseNacional
 from app.fiscal_documents.nfse_nacional.schemas import check_schema
 from tests.fiscal_certificates import CNPJ, OTHER_CNPJ, PASSWORD, make_pfx
@@ -467,11 +467,13 @@ async def test_a_cancellation_that_cant_be_confirmed_is_an_unknown_outcome(
         await issuer.cancel(account, CancelRequest(reference, REASON))
 
 
+@pytest.mark.parametrize("listed", [True, False])
 async def test_a_cancellation_out_of_time_is_refused_and_the_note_stands(
-    issuer, account, simulator
+    issuer, account, simulator, listed
 ):
     reference = await issued(issuer, account)
-    body = json.dumps({"erro": {"codigo": "E0822", "descricao": "Prazo expirado."}}).encode()
+    error = {"codigo": "E0822", "descricao": "Prazo expirado."}
+    body = json.dumps({"erro": [error] if listed else error}).encode()
     simulator.fail("POST", "/eventos$", Fault(status=400, body=body))
     with pytest.raises(Refused) as raised:
         await issuer.cancel(account, CancelRequest(reference, REASON))
@@ -486,6 +488,27 @@ async def test_a_note_the_city_is_looking_into_still_stands(issuer, account, sim
     with pytest.raises(Refused) as raised:
         await issuer.cancel(account, CancelRequest(reference, REASON))
     assert raised.value.refusals[0].code == "E0840"
+
+
+def test_an_event_is_read_in_every_shape():
+    once = packed(b"<evento/>")
+    twice = base64.b64encode(once.encode()).decode()
+    for answer in (
+        {"eventoXmlGZipB64": once},
+        {"eventos": [{"arquivoXml": once}]},
+        {"eventos": [{"arquivoXml": twice}]},
+    ):
+        assert unpack_event(answer) == b"<evento/>"
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [{}, {"eventos": []}, {"eventos": ["?"]}, {"eventos": [{}]},
+     {"eventos": [{"arquivoXml": "?"}]}, {"eventos": [{"arquivoXml": "/////w=="}]}],
+)  # fmt: skip
+def test_an_answer_with_no_event_is_never_taken_for_one(answer):
+    with pytest.raises(ValueError):
+        unpack_event(answer)
 
 
 @pytest.mark.parametrize("kind", ["101101", "105102", "105104", "305101"])

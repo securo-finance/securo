@@ -50,6 +50,7 @@ from app.fiscal_documents.nfse_nacional.client import (
     pack,
     tls_context,
     unpack,
+    unpack_event,
 )
 from app.fiscal_documents.nfse_nacional.codes import EXPORT_CLASSES
 from app.fiscal_documents.nfse_nacional.codes import options as code_options
@@ -59,6 +60,7 @@ from app.fiscal_documents.nfse_nacional.dps import (
     NAMESPACE,
     applied,
     build_dps,
+    dps_id,
     missing_data,
     withheld,
     written_by,
@@ -208,6 +210,11 @@ def _parsed(document: bytes) -> etree._Element:
         return etree.fromstring(document, parser())
     except etree.XMLSyntaxError as error:
         raise ValueError("the document in the answer isn't XML") from error
+
+
+def _dps_path(identifier: str) -> str:
+    """Where to ask about a DPS: by its id without the prefix, or it is E2400."""
+    return f"/dps/{identifier.removeprefix('DPS')}"
 
 
 def _moment(value: str | None) -> datetime:
@@ -426,10 +433,10 @@ class NfseNacional(FiscalIssuer):
             return (MissingField("issuer.tax_ids", MESSAGES + "ownCnpj"),)
         certificate, _ = self._open(account.sealed, cnpj)
         # A DPS that can't exist: only who has an accepted certificate is told so.
-        nothing = f"DPS{municipality}2{cnpj}{0:020d}"
+        nothing = dps_id(municipality, cnpj, "0", 0)
         async with self._client(account, certificate) as client:
             try:
-                await client.find(f"/dps/{nothing}")
+                await client.find(_dps_path(nothing))
             except (NotFound, Refused):
                 pass  # Either way the certificate was taken.
         city = await self.city(account, municipality)
@@ -512,7 +519,7 @@ class NfseNacional(FiscalIssuer):
             return reference.external_id
         if not _DPS_ID.fullmatch(reference.locator or ""):
             raise ValueError("an NFS-e is found by its access key or by the DPS it came from")
-        key = (await client.find(f"/dps/{reference.locator}")).get("chaveAcesso")
+        key = (await client.find(_dps_path(reference.locator or ""))).get("chaveAcesso")
         if not isinstance(key, str) or not _ACCESS_KEY.fullmatch(key):
             raise Unavailable("Sefin's answer can't be read.")
         return key
@@ -541,7 +548,7 @@ class NfseNacional(FiscalIssuer):
         for kind in ENDINGS:
             try:
                 answer = await client.find(f"/nfse/{note.key}/eventos/{kind}/1")
-                content = unpack(answer.get("eventoXmlGZipB64"))
+                content = unpack_event(answer)
                 return _Ending(kind, _event_time(content, note.key), content)
             except NotFound:
                 continue

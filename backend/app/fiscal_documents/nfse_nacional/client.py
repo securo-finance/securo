@@ -126,6 +126,25 @@ def unpack(value: Any) -> bytes:
     return document
 
 
+def unpack_event(answer: dict[str, Any]) -> bytes:
+    """An event read back. Raises `ValueError`.
+
+    The Swagger page has it as every other document. What Sefin answers
+    (2026-12-30) is a list of one, with the document in base64 twice.
+    """
+    listed = answer.get("eventos")
+    if not isinstance(listed, list):
+        return unpack(answer.get("eventoXmlGZipB64"))
+    value = listed[0].get("arquivoXml") if listed and isinstance(listed[0], dict) else None
+    if not isinstance(value, str):
+        raise ValueError("no event in the answer")
+    try:
+        inner = base64.b64decode(value, validate=True)
+    except binascii.Error as error:
+        raise ValueError("the event in the answer can't be read") from error
+    return unpack(value if inner.startswith(b"\x1f\x8b") else inner.decode("ascii"))
+
+
 def _read_json(response: httpx.Response) -> dict[str, Any] | None:
     """The body, or None: a proxy or a page in front answers in HTML."""
     try:
@@ -136,11 +155,13 @@ def _read_json(response: httpx.Response) -> dict[str, Any] | None:
 
 
 def _refusals(body: dict[str, Any] | None) -> tuple[Refusal, ...]:
-    """The reasons, in the words received. One service sends a list, others one."""
+    """The reasons, in the words received: a list or one, under either name."""
     if body is None:
         return ()
     listed = body.get("erros")
-    errors = listed if isinstance(listed, list) else [body.get("erro")]
+    if not isinstance(listed, list):
+        listed = body.get("erro")
+    errors = listed if isinstance(listed, list) else [listed]
     found = []
     for error in errors:
         if not isinstance(error, dict):
