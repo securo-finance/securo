@@ -35,8 +35,14 @@ from app.providers.base import (
     TransactionData,
 )
 from app.providers.pluggy import PluggyProvider, _build_holding_data
-from app.schemas.asset import AssetUpdate
-from app.services.asset_service import get_asset, update_asset
+from app.schemas.asset import AssetTransactionUpdate, AssetUpdate, MarketSymbolQuote
+from app.services.asset_service import (
+    get_asset,
+    refresh_all_market_prices,
+    refresh_market_price_asset,
+    update_asset,
+)
+from app.services.asset_transaction_service import update_transaction
 from app.services.connection_service import _sync_holdings, sync_connection
 from app.services.report_service import get_net_worth_report
 
@@ -298,6 +304,88 @@ async def test_partial_sale_already_in_the_quantity_does_not_close(session, conn
     await _sync(session, connection, _withdrawn())
 
     assert (await _asset(session)).sell_date is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("read_days_ago", [5, 0])
+async def test_a_history_that_adds_up_to_less_than_the_position_does_not_close(
+    session, connection, read_days_ago
+):
+    """Buy 5, sell 5 replays to zero, but the bank last reported 10 units."""
+    await _sync(session, connection, _active())
+    await _age_values(session, await _asset(session), read_days_ago)
+    _Provider.trades = {"h-1": [_trade("buy", 60, "5"), _trade("sell", 30, "5")]}
+    if not read_days_ago:
+        _Provider.trades = {"h-1": [_trade("buy", 60, "5"), _trade("sell", 3, "5")]}
+    await _sync(session, connection, _withdrawn())
+
+    asset = await _asset(session)
+    assert asset.sell_date is None
+    assert await _is_unconfirmed(session, asset)
+    assert await _net_worth(session, asset) == 500
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("trades", "read_before_the_sale"),
+    [
+        ([("buy", 60, "10"), ("sell", 30, "10")], True),
+        ([("buy", 60, "10"), ("sell", 30, "10")], False),
+        ([("sell", 30, "10")], True),
+    ],
+    ids=["round-trip", "round-trip-first-read-after-it", "sale-only"],
+)
+async def test_an_exit_the_bank_kept_reporting_units_after_does_not_close(
+    session, connection, trades, read_before_the_sale
+):
+    """Units reported yesterday are not the ones sold a month ago."""
+    await _sync(session, connection, _active())
+    if read_before_the_sale:
+        await _age_values(session, await _asset(session), 90)
+        await _sync(session, connection, _active())
+    await _age_values(session, await _asset(session), 1)
+    _Provider.trades = {"h-1": [_trade(*trade) for trade in trades]}
+    await _sync(session, connection, _withdrawn())
+
+    asset = await _asset(session)
+    assert asset.sell_date is None
+    assert await _is_unconfirmed(session, asset)
+    assert await _net_worth(session, asset) == 500
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("sold_days_ago", "closes"), [(7, True), (8, False)])
+async def test_the_bank_may_report_the_units_for_a_week_after_the_sale(
+    session, connection, sold_days_ago, closes
+):
+    await _sync(session, connection, _active())
+    _Provider.trades = {"h-1": [_trade("buy", 90, "10"), _trade("sell", sold_days_ago, "10")]}
+    await _sync(session, connection, _withdrawn())
+
+    assert ((await _asset(session)).sell_date is not None) is closes
+
+
+@pytest.mark.asyncio
+async def test_a_position_sold_in_parts_closes_on_the_last_one(session, connection):
+    await _sync(session, connection, _active())
+    _Provider.trades = {
+        "h-1": [_trade("buy", 90, "10"), _trade("sell", 4, "6"), _trade("sell", 2, "4")]
+    }
+    await _sync(session, connection, _withdrawn())
+
+    assert (await _asset(session)).sell_date == app_today() - timedelta(days=2)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("price", "closes"), [("505", True), ("200", False)])
+async def test_an_unknown_quantity_closes_when_a_full_history_paid_the_balance(
+    session, connection, price, closes
+):
+    await _sync(session, connection, _active(quantity=None))
+    _Provider.trades = {"h-1": [_trade("buy", 90, "1"), _trade("sell", 2, "1", price)]}
+    await _sync(session, connection, _withdrawn())
+
+    assert ((await _asset(session)).sell_date is not None) is closes
 
 
 @pytest.mark.asyncio
@@ -616,6 +704,213 @@ async def test_confirming_works_on_a_holding_with_trades(session, connection):
     assert read is not None and read.sell_date == today
     await _sync(session, connection, _withdrawn())
     assert (await _asset(session)).sell_date == today
+
+
+async def _with_buy(session: AsyncSession, *, source: str = SOURCE) -> AssetTransaction:
+    """Give the synced holding a ledger that still holds its 10 units."""
+    asset = await _asset(session)
+    trade = AssetTransaction(
+        asset_id=asset.id,
+        workspace_id=asset.workspace_id,
+        source=source,
+        external_id="b1",
+        kind="buy",
+        quantity=Decimal("10"),
+        price=Decimal("40"),
+        date=app_today() - timedelta(days=90),
+    )
+    session.add(trade)
+    asset.average_price = Decimal("40")
+    asset.purchase_price = Decimal("400")
+    await session.commit()
+    return trade
+
+
+async def _edit(session: AsyncSession, asset: Asset, **changes):
+    read = await update_asset(
+        session, asset.id, asset.workspace_id, asset.user_id, AssetUpdate(**changes)
+    )
+    assert read is not None
+    return read
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("ledger", [True, False])
+async def test_the_person_can_clear_their_date_once_the_bank_reports_it_again(
+    session, connection, ledger
+):
+    await _sync(session, connection, _active())
+    if ledger:
+        await _with_buy(session)
+    await _sync(session, connection, _withdrawn())
+    asset = await _asset(session)
+    read = await _edit(session, asset, sell_date=app_today(), sell_price=Decimal("490"))
+    assert read.sale_can_be_undone
+    await _sync(session, connection, _active(balance=520))
+    assert await _net_worth(session, asset) == 0
+
+    read = await _edit(session, asset, sell_date=None, sell_price=None)
+
+    assert (read.sell_date, read.sell_price, read.sale_can_be_undone) == (None, None, False)
+    await _sync(session, connection, _active(balance=520))
+    assert await _net_worth(session, asset) == 520
+
+
+@pytest.mark.asyncio
+async def test_a_sale_the_ledger_or_the_sync_recorded_is_not_the_persons_to_undo(
+    session, connection
+):
+    await _sync(session, connection, _active())
+    trade = await _with_buy(session)
+    asset = await _asset(session)
+    sold_on = app_today() - timedelta(days=3)
+    session.add(
+        AssetTransaction(
+            asset_id=asset.id,
+            workspace_id=asset.workspace_id,
+            source=SOURCE,
+            external_id="s1",
+            kind="sell",
+            quantity=trade.quantity,
+            price=Decimal("50"),
+            date=sold_on,
+        )
+    )
+    # As the ledger's replay leaves a position it sold out.
+    asset.units, asset.purchase_price, asset.sell_date = Decimal("0"), None, sold_on
+    await session.commit()
+
+    read = await _edit(session, asset, sell_date=None)
+
+    assert (read.sell_date, read.sale_can_be_undone) == (sold_on, False)
+
+
+@pytest.mark.asyncio
+async def test_a_note_on_a_trade_keeps_the_confirmed_sale(session, connection):
+    await _sync(session, connection, _active())
+    trade = await _with_buy(session, source="manual")
+    await _sync(session, connection, _withdrawn())
+    asset = await _asset(session)
+    await _edit(session, asset, sell_date=app_today(), sell_price=Decimal("490"))
+
+    await update_transaction(
+        session, trade.id, asset.workspace_id, AssetTransactionUpdate(notes="From the statement")
+    )
+
+    asset = await _asset(session)
+    assert (asset.sell_date, asset.sell_price) == (app_today(), Decimal("490"))
+    await session.refresh(trade)
+    assert trade.notes == "From the statement"
+
+
+@pytest.mark.asyncio
+async def test_confirming_answers_with_what_the_holding_then_reads(session, connection):
+    """Half was sold for 250 before; the rest is confirmed at 290."""
+    await _sync(session, connection, _active(balance=250, quantity=5))
+    trade = await _with_buy(session)
+    asset = await _asset(session)
+    session.add(
+        AssetTransaction(
+            asset_id=asset.id,
+            workspace_id=asset.workspace_id,
+            source=SOURCE,
+            external_id="s1",
+            kind="sell",
+            quantity=Decimal("5"),
+            price=Decimal("50"),
+            date=trade.date + timedelta(days=30),
+        )
+    )
+    asset.purchase_price, asset.realized_gain = Decimal("200"), Decimal("50")
+    await session.commit()
+    await _sync(session, connection, _withdrawn())
+
+    read = await _edit(session, asset, sell_date=app_today(), sell_price=Decimal("290"))
+
+    assert read.realized_gain == 140
+    assert read.sale_proceeds == 540
+    assert read == await get_asset(session, asset.id, asset.workspace_id)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("marked", ["before", "while-the-quote-is-fetched"])
+async def test_a_quote_does_not_revalue_an_unconfirmed_withdrawal(session, connection, marked):
+    """Its units may be gone, so only the bank or the person moves its value."""
+    await _sync(session, connection, _active())
+    asset = await _asset(session)
+    asset.ticker, asset.valuation_method = "TEST11.SA", "market_price"
+    asset.last_price = Decimal("50")
+    await session.commit()
+
+    async def withdraw(*_args):
+        if not await _is_unconfirmed(session, asset):
+            await _sync(session, connection, _withdrawn())
+
+    if marked == "before":
+        await withdraw()
+    market = MagicMock()
+    market.get_daily_closes = AsyncMock(return_value=None)
+
+    async def quote(*args):
+        await withdraw()
+        return MarketSymbolQuote(symbol="TEST11.SA", name="Test", price=80.0, currency="BRL")
+
+    async def closes(*args):
+        await withdraw()
+        return {}
+
+    market.get_quote = AsyncMock(side_effect=quote)
+    market.get_latest_closes = AsyncMock(side_effect=closes)
+
+    if marked == "before":
+        assert await refresh_market_price_asset(session, asset, market_provider=market) is False
+        result = await refresh_all_market_prices(session, market_provider=market)
+        assert result["refreshed"] == 0
+        market.get_quote.assert_not_awaited()
+    else:
+        result = await refresh_all_market_prices(session, market_provider=market)
+        assert result["refreshed"] == 0
+
+    asset = await _asset(session)
+    assert asset.last_price == Decimal("50")
+    assert [v.amount for v in await _values(session, asset)] == [Decimal("500")]
+    assert await _net_worth(session, asset) == 500
+
+
+@pytest.mark.asyncio
+async def test_the_refresh_action_says_why_the_value_stays(
+    session, connection, client, auth_headers
+):
+    await _sync(session, connection, _active())
+    asset = await _asset(session)
+    asset.ticker, asset.valuation_method = "TEST11.SA", "market_price"
+    await session.commit()
+    await _sync(session, connection, _withdrawn())
+
+    response = await client.post(f"/api/assets/{asset.id}/refresh-price", headers=auth_headers)
+
+    assert response.status_code == 422
+    assert "withdrawal" in response.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_a_single_refresh_rechecks_the_withdrawal_after_the_quote(session, connection):
+    await _sync(session, connection, _active())
+    asset = await _asset(session)
+    asset.ticker, asset.valuation_method = "TEST11.SA", "market_price"
+    asset.last_price = Decimal("50")
+    await session.commit()
+    market = MagicMock()
+    market.get_daily_closes = AsyncMock(return_value=None)
+
+    async def quote(*args):
+        await _sync(session, connection, _withdrawn())
+        return MarketSymbolQuote(symbol="TEST11.SA", name="Test", price=80.0, currency="BRL")
+
+    market.get_quote = AsyncMock(side_effect=quote)
+
+    assert await refresh_market_price_asset(session, asset, market_provider=market) is False
+    assert (await _asset(session)).last_price == Decimal("50")
 
 
 @pytest.mark.asyncio

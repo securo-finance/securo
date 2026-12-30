@@ -2521,7 +2521,9 @@
       "dialogTitle": "Confirmer la vente",
       "amountReceived": "Montant reçu (facultatif)",
       "amountHint": "Le total que vous avez reçu, en {{currency}}. Si le champ reste vide, la dernière valeur connue est utilisée.",
-      "confirmed": "Vente confirmée"
+      "confirmed": "Vente confirmée",
+      "undo": "Annuler la vente",
+      "undone": "Vente annulée"
     },
     "fxRateMissing": "Aucun taux de change n'est disponible pour {{currencies}}. Ces actifs sont affichés dans leur devise d'origine et exclus des totaux.",
     "colAsset": "Actif",

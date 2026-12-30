@@ -2521,7 +2521,9 @@
       "dialogTitle": "Confirmar a venda",
       "amountReceived": "Valor recebido (opcional)",
       "amountHint": "O total que você recebeu, em {{currency}}. Se ficar vazio, vale o último valor conhecido.",
-      "confirmed": "Venda confirmada"
+      "confirmed": "Venda confirmada",
+      "undo": "Desfazer venda",
+      "undone": "Venda desfeita"
     },
     "fxRateMissing": "Não há cotação disponível para {{currencies}}. Esses ativos aparecem na moeda original e ficam de fora dos totais.",
     "colAsset": "Ativo",

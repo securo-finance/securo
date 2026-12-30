@@ -1665,6 +1665,10 @@ async def _counted_holdings(
 _AUTO_INVEST_MATCH_RELATIVE = Decimal("0.001")
 _AUTO_INVEST_MATCH_ABSOLUTE = Decimal("1")
 
+# How long a bank may go on reporting units already sold: settlement, plus a
+# weekend or a holiday.
+_SALE_REPORTING_DELAY = timedelta(days=7)
+
 
 def _mirrors_auto_invested(holding: _CountedHolding, acc: AccountData) -> bool:
     """Whether an unattributed holding looks like this account's auto-invested money."""
@@ -2151,6 +2155,11 @@ async def _sync_holdings(
                     },
                     UNCONFIRMED_WITHDRAWAL_METADATA_KEY: True,
                 }
+                if existing.connection_id != connection.id:
+                    # Archived when its connection was removed: held again,
+                    # like any holding a new connection brings back, since the
+                    # account's deduction counts it (_stays_counted).
+                    existing.is_archived = False
                 existing.connection_id = connection.id
                 continue
             if (
@@ -2376,42 +2385,58 @@ async def _latest_reported_value(
 
 
 async def _sold_out_on(
-    session: AsyncSession, asset: Asset, trades: list[HoldingTradeData], *, is_balance: bool
+    session: AsyncSession,
+    asset: Asset,
+    trades: list[HoldingTradeData],
+    *,
+    complete: bool,
+    is_balance: bool,
 ) -> Optional[date]:
-    """The day `trades` sold everything the asset held, without its full history.
+    """The day `trades` sold everything the asset held.
 
-    Many histories start after the purchase, so they can't be replayed to
-    zero. What was sold from some day on, less what was bought, then has to
-    cover the quantity held just before that day. Measuring against that day's
-    quantity, and not the latest one, keeps a partial sale the quantity already
-    reflects from passing for a sale of the rest. A quantity that can't be
-    known proves nothing.
+    What was sold from some day on, less what was bought, has to cover the
+    quantity held just before that day. Measuring against that day's quantity,
+    and not the latest one, keeps a partial sale the quantity already reflects
+    from passing for a sale of the rest.
+
+    `complete` says the trades replay to zero from the first one. That alone is
+    no proof: they can still add up to less than the bank reported held. They
+    can close a holding first read after its sale, or one whose quantity isn't
+    known when the money covers its value. A partial history does neither.
 
     `is_balance` says the holding is a whole balance reported as one unit. A
     partial redemption can be reported as one unit too, so the money has to
     cover the balance as well.
     """
-    unique = list({(t.kind, t.date, t.quantity, t.price, t.fee): t for t in trades}.values())
+    if not complete:
+        trades = list({(t.kind, t.date, t.quantity, t.price, t.fee): t for t in trades}.values())
     newest = await _latest_reported_value(session, asset)
     if newest is None:
         return None
-    for day in sorted({t.date for t in unique if t.kind == "sell"}, reverse=True):
+    for day in sorted({t.date for t in trades if t.kind == "sell"}, reverse=True):
         held = await _latest_reported_value(session, asset, before=day)
         if held is None:
-            return None
+            if not complete:
+                return None
+            held = newest
         if held.id == newest.id or is_balance:
             units = asset.units
         elif held.price:
             units = Decimal(str(held.amount)) / Decimal(str(held.price))
+        elif complete:
+            units = asset.units
         else:
             continue
-        if units is None or units <= 0:
+        if not units and not complete:
             continue
-        since = [t for t in unique if t.date >= day]
-        net = sum((t.quantity if t.kind == "sell" else -t.quantity for t in since), Decimal("0"))
-        if net < units - max(Decimal("0.0001"), units * Decimal("0.000001")):
-            continue
-        if is_balance:
+        since = [t for t in trades if t.date >= day]
+        if units is not None:
+            net = sum(
+                (t.quantity if t.kind == "sell" else -t.quantity for t in since), Decimal("0")
+            )
+            if net < units - max(Decimal("0.0001"), units * Decimal("0.000001")):
+                continue
+        if is_balance or units is None:
             paid = sum(
                 (
                     t.quantity * t.price if t.kind == "sell" else -t.quantity * t.price
@@ -2421,7 +2446,11 @@ async def _sold_out_on(
             )
             if paid < held.amount * (1 - _AUTO_INVEST_MATCH_RELATIVE):
                 continue
-        return max(t.date for t in since if t.kind == "sell")
+        sold_on = max(t.date for t in since if t.kind == "sell")
+        # The bank went on reporting units long after: not the ones sold here.
+        if newest.amount > 0 and newest.date > sold_on + _SALE_REPORTING_DELAY:
+            return None
+        return sold_on
     return None
 
 
@@ -2508,15 +2537,12 @@ async def _with_sale_proof(
         reconciled = _reconciled_trades(holding, older + trades) or _reconciled_trades(
             holding, trades
         )
-        sold_on = (
-            max(t.date for t in reconciled if t.kind == "sell")
-            if reconciled
-            else await _sold_out_on(
-                session,
-                asset,
-                trades,
-                is_balance=asset.units == 1 and not _is_exchange_traded(holding),
-            )
+        sold_on = await _sold_out_on(
+            session,
+            asset,
+            reconciled or trades,
+            complete=bool(reconciled),
+            is_balance=asset.units == 1 and not _is_exchange_traded(holding),
         )
         if sold_on is not None:
             closed[holding.external_id] = sold_on

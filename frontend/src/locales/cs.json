@@ -2655,7 +2655,9 @@
       "dialogTitle": "Potvrdit prodej",
       "amountReceived": "Přijatá částka (nepovinné)",
       "amountHint": "Celková přijatá částka v {{currency}}. Pokud pole zůstane prázdné, použije se poslední známá hodnota.",
-      "confirmed": "Prodej potvrzen"
+      "confirmed": "Prodej potvrzen",
+      "undo": "Zrušit prodej",
+      "undone": "Prodej zrušen"
     },
     "fxRateMissing": "Pro {{currencies}} není k dispozici kurz měny. Tyto aktiva se zobrazují v původní měně a jsou vynečány z celků.",
     "colAsset": "Aktivum",

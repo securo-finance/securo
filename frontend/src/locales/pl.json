@@ -2612,7 +2612,9 @@
       "dialogTitle": "Potwierdź sprzedaż",
       "amountReceived": "Otrzymana kwota (opcjonalnie)",
       "amountHint": "Łączna otrzymana kwota w {{currency}}. Jeśli pole pozostanie puste, użyta będzie ostatnia znana wartość.",
-      "confirmed": "Sprzedaż potwierdzona"
+      "confirmed": "Sprzedaż potwierdzona",
+      "undo": "Cofnij sprzedaż",
+      "undone": "Sprzedaż cofnięta"
     },
     "fxRateMissing": "Dla {{currencies}} nie ma dostępnego kursu wymiany. Te aktywa są wyświetlane w oryginalnej walucie i pomijane w sumach.",
     "colAsset": "Aktywo",

@@ -2513,7 +2513,9 @@
       "dialogTitle": "Confirm the sale",
       "amountReceived": "Amount received (optional)",
       "amountHint": "The total you received, in {{currency}}. If left empty, the last known value is used.",
-      "confirmed": "Sale confirmed"
+      "confirmed": "Sale confirmed",
+      "undo": "Undo sale",
+      "undone": "Sale undone"
     },
     "fxRateMissing": "No exchange rate is available for {{currencies}}. Those assets are shown in their original currency and left out of the totals.",
     "colAsset": "Asset",

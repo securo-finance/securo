@@ -2515,7 +2515,9 @@
       "dialogTitle": "De verkoop bevestigen",
       "amountReceived": "Ontvangen bedrag (optioneel)",
       "amountHint": "Het totaal dat je hebt ontvangen, in {{currency}}. Laat je dit leeg, dan geldt de laatst bekende waarde.",
-      "confirmed": "Verkoop bevestigd"
+      "confirmed": "Verkoop bevestigd",
+      "undo": "Verkoop ongedaan maken",
+      "undone": "Verkoop ongedaan gemaakt"
     },
     "fxRateMissing": "Voor {{currencies}} is geen wisselkoers beschikbaar. Deze activa worden in de oorspronkelijke munt getoond en blijven buiten de totalen.",
     "colAsset": "Aanwinst",

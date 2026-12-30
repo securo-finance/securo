@@ -85,6 +85,7 @@ import {
   ArrowDown,
   ArrowUp,
   HelpCircle,
+  Undo2,
 } from 'lucide-react'
 import {
   AreaChart,
@@ -1017,6 +1018,17 @@ export default function AssetsPage() {
     onError: (e) => toast.error(assetErrorMessage(e, t('common.error'))),
   })
 
+  // Takes back a sale the user confirmed on a synced holding: from here on the
+  // bank decides again whether it is held.
+  const undoSaleMutation = useMutation({
+    mutationFn: (id: string) => assets.update(id, { sell_date: null, sell_price: null }),
+    onSuccess: () => {
+      refetchAssetViews()
+      toast.success(t('assets.unconfirmedWithdrawal.undone'))
+    },
+    onError: (e) => toast.error(assetErrorMessage(e, t('common.error'))),
+  })
+
   const deleteMutation = useMutation({
     mutationFn: (id: string) => assets.delete(id),
     onSuccess: () => {
@@ -1624,6 +1636,15 @@ export default function AssetsPage() {
         },
       })
     }
+    if (asset.sale_can_be_undone) {
+      actions.push({
+        key: 'undo-sale',
+        label: t('assets.unconfirmedWithdrawal.undo'),
+        icon: Undo2,
+        onSelect: () => undoSaleMutation.mutate(asset.id),
+        disabled: undoSaleMutation.isPending,
+      })
+    }
     if (isConnectionSynced && !asset.is_sold && (LINKABLE_TICKER_TYPES.has(asset.type) || asset.ticker)) {
       actions.push({ key: 'link-ticker', label: t('assets.linkTicker'), icon: Link2, onSelect: () => setLinkingAsset(asset) })
     }
@@ -1632,7 +1653,8 @@ export default function AssetsPage() {
       if (!isConnectionSynced) {
         actions.push({ key: 'add-transaction', label: t('assets.addTransaction'), icon: Plus, onSelect: () => openAddTransaction(asset.id) })
       }
-      if (asset.ticker && !asset.is_sold) {
+      // An unconfirmed withdrawal keeps its last value, whatever the quote.
+      if (asset.ticker && !asset.is_sold && !asset.unconfirmed_withdrawal) {
         actions.push({
           key: 'refresh-price',
           label: t('assets.refreshPrice'),

@@ -204,6 +204,8 @@ class AssetRead(BaseModel):
     # The provider reports this open holding as withdrawn with no record of a
     # sale: it is held at its last known value until the person confirms.
     unconfirmed_withdrawal: bool = False
+    # A synced holding whose sale date the person entered, so they can clear it.
+    sale_can_be_undone: bool = False
     # Ledger-derived fields (issue #235). average_price = weighted-average cost
     # per unit (preço médio); total_invested = cost basis of the held units;
     # realized_gain = cumulative gain/loss from sells; transaction_count lets

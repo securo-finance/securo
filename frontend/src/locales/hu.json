@@ -2515,7 +2515,9 @@
       "dialogTitle": "Az eladás megerősítése",
       "amountReceived": "Kapott összeg (nem kötelező)",
       "amountHint": "A kapott teljes összeg, {{currency}} pénznemben. Ha üresen marad, az utolsó ismert érték számít.",
-      "confirmed": "Eladás megerősítve"
+      "confirmed": "Eladás megerősítve",
+      "undo": "Eladás visszavonása",
+      "undone": "Eladás visszavonva"
     },
     "fxRateMissing": "{{currencies}} esetén nincs elérhető árfolyam. Ezek az eszközök az eredeti pénznemükben jelennek meg, és kimaradnak az összesítőkből.",
     "colAsset": "Eszköz",

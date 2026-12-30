@@ -2513,7 +2513,9 @@
       "dialogTitle": "确认卖出",
       "amountReceived": "收到的金额（可选）",
       "amountHint": "您收到的总金额，币种为 {{currency}}。留空则使用最后已知价值。",
-      "confirmed": "已确认卖出"
+      "confirmed": "已确认卖出",
+      "undo": "撤销卖出",
+      "undone": "已撤销卖出"
     },
     "fxRateMissing": "{{currencies}} 暂无可用汇率。相关资产将按原币种显示，且不计入总计。",
     "colAsset": "资产",

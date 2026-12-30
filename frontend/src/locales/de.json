@@ -2514,7 +2514,9 @@
       "dialogTitle": "Verkauf bestätigen",
       "amountReceived": "Erhaltener Betrag (optional)",
       "amountHint": "Der erhaltene Gesamtbetrag in {{currency}}. Bleibt das Feld leer, gilt der letzte bekannte Wert.",
-      "confirmed": "Verkauf bestätigt"
+      "confirmed": "Verkauf bestätigt",
+      "undo": "Verkauf rückgängig machen",
+      "undone": "Verkauf rückgängig gemacht"
     },
     "fxRateMissing": "Für {{currencies}} steht kein Wechselkurs zur Verfügung. Diese Assets werden in ihrer Originalwährung angezeigt und bleiben aus den Summen ausgeschlossen.",
     "colAsset": "Vermögenswert",

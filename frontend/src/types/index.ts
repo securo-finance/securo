@@ -2039,6 +2039,8 @@ export interface Asset {
   // The provider reports this open holding as withdrawn with no record of a
   // sale: it is held at its last known value until the user confirms the sale.
   unconfirmed_withdrawal?: boolean
+  // A synced holding whose sale date the user entered, so they can undo it.
+  sale_can_be_undone?: boolean
   // Ledger-derived (issue #235): weighted-average cost per unit (preço médio),
   // cost basis of held units, cumulative realized gain, and whether the holding
   // is driven by the transactions ledger.

@@ -44,7 +44,7 @@ export function WithdrawalNotice({ asset, canWrite, onChanged }: {
 
   const parsed = amount.trim() === '' ? null : parseAmountInput(amount, locale)
   const received = parsed == null ? null : roundHalfUp(parsed, 2)
-  const amountInvalid = amount.trim() !== '' && received == null
+  const amountInvalid = amount.trim() !== '' && (received == null || received < 0)
 
   const confirm = useMutation({
     mutationFn: () =>

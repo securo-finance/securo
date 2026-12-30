@@ -91,11 +91,11 @@ describe('WithdrawalNotice', () => {
     )
   })
 
-  it('does not send an amount it cannot read', () => {
+  it.each(['abc', '-5'])('does not send %s as the amount received', (typed) => {
     renderNotice()
     const dialog = openDialog()
     fireEvent.change(dialog.getByLabelText(t('assets.unconfirmedWithdrawal.amountReceived')), {
-      target: { value: 'abc' },
+      target: { value: typed },
     })
     expect(dialog.getByRole('alert')).toBeVisible()
     expect(dialog.getByRole('button', { name: confirmLabel })).toBeDisabled()

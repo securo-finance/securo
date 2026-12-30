@@ -2521,7 +2521,9 @@
       "dialogTitle": "Confirmar la venta",
       "amountReceived": "Importe recibido (opcional)",
       "amountHint": "El total que recibiste, en {{currency}}. Si se deja vacío, se usa el último valor conocido.",
-      "confirmed": "Venta confirmada"
+      "confirmed": "Venta confirmada",
+      "undo": "Deshacer venta",
+      "undone": "Venta deshecha"
     },
     "fxRateMissing": "No hay tipo de cambio disponible para {{currencies}}. Esos activos se muestran en su moneda original y quedan fuera de los totales.",
     "colAsset": "Activo",

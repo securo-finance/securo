@@ -7981,6 +7981,53 @@ async def _oauth_auto_invested_account(session, test_workspace, test_user, holdi
 
 
 @pytest.mark.asyncio
+async def test_reconnecting_to_an_unproven_withdrawal_counts_its_money_once(
+    session: AsyncSession, test_user, test_workspace
+):
+    """Disconnecting archives the holding. Reconnecting while the bank reports
+    it withdrawn holds it again, next to the balance it is deducted from."""
+    from app.services.report_service import get_net_worth_report
+
+    first = await _oauth_auto_invested_account(
+        session, test_workspace, test_user, [_AUTO_INVEST_HOLDING]
+    )
+    query = select(Asset).where(Asset.external_id == "auto-inv-holding-1").execution_options(
+        populate_existing=True
+    )
+
+    async def net_worth() -> float:
+        report = await get_net_worth_report(session, test_workspace.id, test_user.id, months=1)
+        return report.summary.primary_value
+
+    assert await net_worth() == 1000
+    assert await delete_connection(session, first.connection_id, test_workspace.id)
+    asset = await session.scalar(query)
+    assert asset.is_archived is True
+    asset.connection_id = None  # ON DELETE SET NULL, which SQLite does not apply
+    await session.commit()
+
+    withdrawn = HoldingData(
+        external_id="auto-inv-holding-1", name="Auto Invest Fund", currency="BRL",
+        current_value=Decimal("0"), is_withdrawn=True, withdrawal_needs_proof=True, trades=[],
+    )
+    account = await _oauth_auto_invested_account(
+        session, test_workspace, test_user, [withdrawn]
+    )
+    connection = await session.get(BankConnection, account.connection_id)
+    for _ in range(2):
+        asset = await session.scalar(query)
+        assert (asset.is_archived, asset.sell_date) == (False, None)
+        assert asset.connection_id == connection.id
+        await session.refresh(account)
+        assert account.balance == Decimal("600")
+        assert await net_worth() == 1000
+        await _sync_auto_invested_account(
+            session, test_user, test_workspace, settings=None, holdings=[withdrawn],
+            conn=connection,
+        )
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("holdings", "expected"),
     [
