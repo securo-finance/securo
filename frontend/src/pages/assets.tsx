@@ -1808,9 +1808,11 @@ export default function AssetsPage() {
                 {asset.is_sold && variant !== 'sold' && (
                   <Badge variant="outline" className="text-[9px] px-1 py-0 text-rose-600 border-rose-200">{t('assets.sold')}</Badge>
                 )}
-                {isProviderOwned && (
+                {(isProviderOwned || (isMarketPriced && asset.stalled_quote)) && (
                   <span className="inline-flex shrink-0 items-center gap-1">
-                    <Badge variant="outline" className="text-[9px] px-1 py-0 text-sky-600 border-sky-200">{t('assets.synced')}</Badge>
+                    {isProviderOwned && (
+                      <Badge variant="outline" className="text-[9px] px-1 py-0 text-sky-600 border-sky-200">{t('assets.synced')}</Badge>
+                    )}
                     {isMarketPriced && !asset.is_sold && (
                       <StalledQuoteHint asset={asset} locale={locale} dateLocale={dateLocale} mask={mask} />
                     )}

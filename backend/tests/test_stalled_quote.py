@@ -24,7 +24,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import redis as redis_core
 from app.core.app_clock import app_today
-from app.models.asset import STALLED_QUOTE_METADATA_KEY, Asset
+from app.models.asset import (
+    PROVIDER_UNIT_VALUE_METADATA_KEY,
+    STALLED_QUOTE_METADATA_KEY,
+    Asset,
+)
 from app.models.asset_split_suggestion import AssetSplitSuggestion
 from app.models.asset_value import AssetValue
 from app.models.bank_connection import BankConnection
@@ -33,6 +37,7 @@ from app.providers.base import HoldingData
 from app.providers.market_price import (
     _CLOSE_CACHE_KIND,
     _QUOTE_CACHE_KIND,
+    QuoteActivity,
     YFinanceProvider,
     set_market_price_provider,
 )
@@ -379,6 +384,24 @@ async def test_only_a_gap_of_a_tenth_switches(world: _World, unit: str, expected
     """62.04 and 56.40 are exactly a tenth of 56.40 apart: the gap is measured on the broker's value."""
     await world.sync(_holding(unit))
     assert await world.price() == expected
+
+
+@pytest.mark.parametrize("answers", [("61.599998", "61.60"), ("61.60", "61.599998")])
+def test_the_order_of_two_equal_answers_does_not_decide(answers):
+    """61.60 is exactly a tenth above 56.00; its 32-bit twin falls just short."""
+    today = app_today()
+    entry = stalled_quote.unit_value_entry(Decimal("560"), Decimal("10"), "BRL", today)
+    asset = Asset(
+        currency="BRL",
+        connection_id=uuid.uuid4(),
+        valuation_method="market_price",
+        external_metadata={PROVIDER_UNIT_VALUE_METADATA_KEY: entry},
+    )
+    stalled = QuoteActivity(stalled_since=today - timedelta(days=9))
+    price = None
+    for answer in answers:
+        price = stalled_quote.price_in_use(asset, Decimal(answer), stalled)
+    assert price == Decimal("56")
 
 
 @pytest.mark.asyncio

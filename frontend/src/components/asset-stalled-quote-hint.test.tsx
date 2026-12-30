@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
@@ -11,19 +11,15 @@ const title = t('assets.stalledQuote.title', { date: 'Dec 24, 2026' })
 const body = t('assets.stalledQuote.body', { ticker: 'XPIN11.SA', price: 'R$62.04', since: 'Jul 6, 2026' })
 
 function renderHint(stalled_quote: Asset['stalled_quote'], mask = (value: string) => value) {
-  const onRowClick = vi.fn()
   renderWithProviders(
-    // Like the holdings' row: a click a control inside already used isn't its own.
-    <div onClick={(e) => { if (!e.defaultPrevented) onRowClick() }}>
-      <StalledQuoteHint
-        asset={{ id: 'asset-1', currency: 'BRL', ticker: 'XPIN11.SA', stalled_quote } as Asset}
-        locale="en-US"
-        dateLocale="en-US"
-        mask={mask}
-      />
-    </div>,
+    <StalledQuoteHint
+      asset={{ id: 'asset-1', currency: 'BRL', ticker: 'XPIN11.SA', stalled_quote } as Asset}
+      locale="en-US"
+      dateLocale="en-US"
+      mask={mask}
+    />,
   )
-  return { user: userEvent.setup(), onRowClick }
+  return { user: userEvent.setup() }
 }
 
 describe('StalledQuoteHint', () => {
@@ -40,13 +36,6 @@ describe('StalledQuoteHint', () => {
     const text = await screen.findByRole('dialog')
     expect(text).toHaveTextContent(title)
     expect(text).toHaveTextContent(body)
-  })
-
-  it('leaves the row alone when the icon or its text is clicked', async () => {
-    const { user, onRowClick } = renderHint(stalled)
-    await user.click(screen.getByRole('button', { name: title }))
-    await user.click(await screen.findByText(body))
-    expect(onRowClick).not.toHaveBeenCalled()
   })
 
   it('closes on a tap on the icon of another holding', async () => {

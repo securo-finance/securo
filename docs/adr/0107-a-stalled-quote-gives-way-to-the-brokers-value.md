@@ -32,4 +32,4 @@ Volume 0 alone doesn't mean the quote is wrong: some listed funds never report v
 
 ## Enforced by
 
-`backend/tests/test_stalled_quote.py` and `frontend/src/components/asset-stalled-quote-hint.test.tsx`.
+`backend/tests/test_stalled_quote.py`, `frontend/src/components/asset-stalled-quote-hint.test.tsx` and `frontend/src/pages/assets-stalled-quote.test.tsx`.

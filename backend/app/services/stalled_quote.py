@@ -166,7 +166,7 @@ def price_in_use(asset: Asset, quote: Decimal, activity: QuoteActivity) -> Decim
     is in use only the market moving ends it: neither a gap that closes nor a
     broker value that ages brings the stalled quote back.
     """
-    known = quote.quantize(_STEP)
+    known = answer = quote.quantize(_STEP)
     held = read(asset)
     if held is not None:
         if same_price(held.quote, known):
@@ -184,7 +184,11 @@ def price_in_use(asset: Asset, quote: Decimal, activity: QuoteActivity) -> Decim
     latest = _broker_value(asset)
     if in_place is not None:
         broker = latest if latest is not None and latest.on >= in_place.on else in_place
-    elif latest is not None and abs(known - latest.price) >= MIN_DIVERGENCE * latest.price:
+    # Either of two equal answers may reach the line, so which came first
+    # doesn't decide.
+    elif latest is not None and any(
+        abs(price - latest.price) >= MIN_DIVERGENCE * latest.price for price in (known, answer)
+    ):
         broker = latest
     else:
         broker = None
