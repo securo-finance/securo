@@ -114,6 +114,9 @@ class Product(Base):
     # document is drawn from what the line says, not from what the
     # product says today.
     fiscal_refs: Mapped[Optional[dict[str, str]]] = mapped_column(JSON, nullable=True)
+    # Which fiscal document selling it generates. "none" is no document, and
+    # null the workspace's default for its kind. Copied onto the line too.
+    fiscal_document_type: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)

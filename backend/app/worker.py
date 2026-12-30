@@ -114,6 +114,14 @@ if feature_flag("AGENTS_ENABLED"):
         "schedule": 60,
     }
 
+if settings.fiscal_documents_enabled:
+    # Fiscal documents (ADR 0109): only what is processing, or whose answer was
+    # lost, is asked about. With none waiting, one read of an empty index.
+    celery_app.conf.beat_schedule["resolve-fiscal-documents"] = {
+        "task": "app.tasks.fiscal_document_tasks.resolve_fiscal_documents",
+        "schedule": 60,
+    }
+
 celery_app.conf.include = [
     "app.tasks.sync_tasks",
     "app.tasks.recurring_tasks",
@@ -136,3 +144,7 @@ celery_app.conf.include = [
     # Queued after a first sync or an import, only with AGENTS_ENABLED (ADR 0078).
     "app.agents.tasks.first_look",
 ]
+
+if settings.fiscal_documents_enabled:
+    # Not imported when off, unlike the ones above: it brings the issuers.
+    celery_app.conf.include.append("app.tasks.fiscal_document_tasks")

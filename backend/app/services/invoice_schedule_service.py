@@ -67,7 +67,12 @@ from app.models.invoice_schedule import (
     read_term_lines,
 )
 from app.models.workspace import Workspace
-from app.services import invoice_archive, invoice_service, reconciliation_service
+from app.services import (
+    fiscal_need_service,
+    invoice_archive,
+    invoice_service,
+    reconciliation_service,
+)
 from app.services.invoice_service import InvoiceError
 from app.services.recurring_transaction_service import _advance_date
 from app.services.workspace_status_service import in_active_workspace, is_suspended
@@ -244,6 +249,11 @@ def _normalise_lines(lines: Any) -> list[dict[str, Any]]:
                     # Empty is explicit; legacy null meant inheritance.
                     {"fiscal_refs": clean_fiscal_refs(line["fiscal_refs"]) or {}}
                     if "fiscal_refs" in line else {}
+                ),
+                # Left out, each period takes what the product says by then.
+                **(
+                    {"fiscal_document_type": line["fiscal_document_type"]}
+                    if line.get("fiscal_document_type") else {}
                 ),
             }
         )
@@ -945,7 +955,12 @@ async def unlink_invoice(session: AsyncSession, invoice: Invoice) -> Invoice:
     return invoice
 
 
-def _lines_from_invoice(invoice: Invoice, fallback_description: str) -> list[dict[str, Any]]:
+def _lines_from_invoice(
+    invoice: Invoice, fallback_description: str, *, mixed: bool
+) -> list[dict[str, Any]]:
+    # What was said for the whole invoice goes for the periods that follow. Not
+    # over lines that ask for different documents: those still have to be split.
+    said = None if mixed else invoice.fiscal_document_type
     if invoice.lines:
         return [
             {
@@ -960,12 +975,20 @@ def _lines_from_invoice(invoice: Invoice, fallback_description: str) -> list[dic
                 # null. Conversion cannot recover that distinction: either
                 # becomes product inheritance on the new agreement term.
                 **({"fiscal_refs": line.fiscal_refs} if line.fiscal_refs else {}),
+                "fiscal_document_type": said or line.fiscal_document_type,
             }
             for line in invoice.lines
         ]
     # A three-field invoice has no lines; the agreement gets one that
     # says what the invoice said.
-    return [{"description": fallback_description, "quantity": 1, "unit_price": invoice.total}]
+    return [
+        {
+            "description": fallback_description,
+            "quantity": 1,
+            "unit_price": invoice.total,
+            "fiscal_document_type": said,
+        }
+    ]
 
 
 async def make_recurring(
@@ -1015,6 +1038,8 @@ async def make_recurring(
             "not_a_period", "With that start date, this invoice does not fall on a period boundary"
         )
 
+    settings = await invoice_service.get_settings(session, invoice.workspace_id)
+    need = await fiscal_need_service.of_invoice(session, invoice, settings)
     schedule = await create_schedule(
         session,
         invoice.workspace_id,
@@ -1035,7 +1060,7 @@ async def make_recurring(
             "currency": invoice.currency,
             "notes": invoice.notes,
             "custom_fields": invoice.custom_fields,
-            "lines": _lines_from_invoice(invoice, name),
+            "lines": _lines_from_invoice(invoice, name, mixed=need.mixed),
             "discount": invoice.discount if invoice.lines else ZERO,
         },
         today=today,

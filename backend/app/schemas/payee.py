@@ -1,9 +1,9 @@
 import uuid
 from datetime import date as _Date, datetime
 from decimal import Decimal
-from typing import Literal, Optional
+from typing import Annotated, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 from app.fiscal.registry import TaxIdKind
 from app.schemas.category import CategoryRead
@@ -17,6 +17,16 @@ PayeeType = Literal["person", "company"]
 #: knows which code path inserted the row, and a client claiming otherwise
 #: would defeat the point.
 PayeeSource = Literal["manual", "sync", "import"]
+
+#: What a person fills in for a fiscal document, by its issuer's own keys. Here
+#: and not with the documents, which are not imported when they are off.
+Answers = Annotated[
+    dict[
+        Annotated[str, StringConstraints(max_length=60)],
+        bool | Annotated[str, StringConstraints(max_length=2000)],
+    ],
+    Field(max_length=50),
+]
 
 
 class TaxIdInput(BaseModel):
@@ -49,6 +59,7 @@ class PayeeCreate(BaseModel):
     phone: Optional[str] = Field(None, max_length=50)
     address: Optional[str] = Field(None, max_length=500)
     website: Optional[str] = Field(None, max_length=255)
+    fiscal_details: Optional[Answers] = None
     tax_ids: list[TaxIdInput] = []
 
 
@@ -61,6 +72,8 @@ class PayeeUpdate(BaseModel):
     phone: Optional[str] = Field(None, max_length=50)
     address: Optional[str] = Field(None, max_length=500)
     website: Optional[str] = Field(None, max_length=255)
+    # What fiscal documents say of the client, replaced as a whole.
+    fiscal_details: Optional[Answers] = None
     # Absent leaves the documents alone. Present replaces the whole set, so
     # the caller sends what should remain rather than a diff.
     tax_ids: Optional[list[TaxIdInput]] = None
@@ -89,6 +102,7 @@ class PayeeRead(BaseModel):
     phone: Optional[str] = None
     address: Optional[str] = None
     website: Optional[str] = None
+    fiscal_details: Optional[dict[str, str | bool]] = None
     tax_ids: list[TaxIdRead] = []
     created_at: datetime
     transaction_count: int = 0

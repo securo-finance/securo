@@ -41,7 +41,8 @@ vi.mock('@/hooks/use-display-locale', () => ({
 }))
 
 let canWrite = true
-vi.mock('@/contexts/workspace-context', () => ({
+vi.mock('@/contexts/workspace-context', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/contexts/workspace-context')>()),
   useWorkspace: () => ({ canWrite }),
 }))
 
@@ -113,6 +114,7 @@ function invoice(overrides: Partial<Invoice> = {}): Invoice {
     payee_id: 'alpha',
     payee: { id: 'alpha', name: 'Cliente Alpha' },
     document_type: 'invoice',
+    fiscal_document_type: null,
     direction: 'receivable',
     origin: 'local',
     external_source: null,

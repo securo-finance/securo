@@ -18,13 +18,14 @@ from datetime import date as _date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any, Literal, Optional
 
-from sqlalchemy import Select, func, select
+from sqlalchemy import ColumnElement, Select, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.app_clock import app_timezone, app_today
 from app.fiscal.registry import TaxIdKind, normalise_and_validate
+from app.models.fiscal_document import FiscalDocument
 from app.models.invoice import (
     DEDUCTION_KINDS,
     MANUAL_METHOD,
@@ -40,7 +41,7 @@ from app.models.transaction import Transaction
 from app.models.workspace import Workspace, WorkspaceTaxId
 # Safe at module level: the attachment service reaches for models and the
 # storage provider, never back into this one.
-from app.services import fx_rate_service, invoice_attachment_service
+from app.services import fiscal_need_service, fx_rate_service, invoice_attachment_service
 
 ZERO = Decimal("0.00")
 
@@ -327,7 +328,10 @@ def derive_state(invoice: Invoice, today: Optional[_date] = None) -> DerivedStat
     due = first_unpaid_due(invoice)
     if due and due < reference:
         return "overdue"
-    return "partial" if settled_total(invoice) > ZERO else "open"
+    # What the fiscal document says is withheld was never going to arrive:
+    # with that alone, nobody has paid anything yet.
+    withheld = sum((d.amount for d in invoice.deductions if d.fiscal_document_id), ZERO)
+    return "partial" if settled_total(invoice) > withheld else "open"
 
 
 def days_overdue(invoice: Invoice, today: Optional[_date] = None) -> int:
@@ -406,6 +410,7 @@ async def list_invoices(
     payee_id: Optional[uuid.UUID] = None,
     schedule_id: Optional[uuid.UUID] = None,
     q: Optional[str] = None,
+    only: Optional[ColumnElement[bool]] = None,
     limit: int = 100,
     offset: int = 0,
 ) -> list[Invoice]:
@@ -431,14 +436,39 @@ async def list_invoices(
     if q:
         pattern = f"%{q.lower()}%"
         query = query.where(func.lower(Invoice.notes).like(pattern))
+    if only is not None:
+        query = query.where(only)
 
-    query = query.order_by(Invoice.issue_date.desc(), Invoice.created_at.desc())
+    # The id last: a page never repeats or skips one written in the same instant.
+    query = query.order_by(
+        Invoice.issue_date.desc(), Invoice.created_at.desc(), Invoice.id
+    )
     result = await session.execute(query)
     invoices = list(result.unique().scalars().all())
 
     if state:
-        invoices = [inv for inv in invoices if derive_state(inv) == state]
+        # "outstanding" is every state where money is still expected.
+        wanted = FACET_STATES["open"] if state == "outstanding" else (state,)
+        invoices = [inv for inv in invoices if derive_state(inv) in wanted]
     return invoices[offset : offset + limit]
+
+
+async def count_invoices(
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    only: ColumnElement[bool],
+    *,
+    year: Optional[int] = None,
+    direction: str = DEFAULT_DIRECTION,
+) -> int:
+    """How many `list_invoices` would list with the same `only`."""
+    query = select(func.count(Invoice.id)).where(
+        Invoice.workspace_id == workspace_id,
+        Invoice.document_type == "invoice",
+        Invoice.direction == direction,
+        only,
+    )
+    return await session.scalar(_apply_year(query, year)) or 0
 
 
 def _apply_year(query: Select, year: Optional[int]) -> Select:
@@ -724,6 +754,7 @@ def _build_line(invoice: Invoice, line: dict[str, Any], position: int) -> Invoic
         product_id=line.get("product_id"),
         price_id=line.get("price_id"),
         fiscal_refs=line.get("fiscal_refs") or None,
+        fiscal_document_type=line.get("fiscal_document_type"),
     )
 
 
@@ -850,6 +881,7 @@ async def create_invoice(
         notes=data.get("notes"),
         internal_notes=data.get("internal_notes"),
         custom_fields=data.get("custom_fields"),
+        fiscal_document_type=data.get("fiscal_document_type"),
         status="draft",
     )
     session.add(invoice)
@@ -899,6 +931,7 @@ async def create_invoice(
         locked = await _settings_for_update(session, workspace_id)
         workspace = await session.get(Workspace, workspace_id)
         _issue(invoice, locked, workspace, await _snapshot_tax_ids(session, workspace_id))
+        await fiscal_need_service.on_issue(session, invoice, locked)
 
     await session.flush()
     return invoice
@@ -926,6 +959,9 @@ async def update_invoice(session: AsyncSession, invoice: Invoice, data: dict[str
         for field in _DRAFT_ONLY_FIELDS:
             if data.get(field) is not None:
                 setattr(invoice, field, data[field])
+        # Null means something here: as the lines say.
+        if "fiscal_document_type" in data:
+            invoice.fiscal_document_type = data["fiscal_document_type"]
 
         if lines_data is not None:
             lines_data = await _resolved_lines(session, invoice.workspace_id, lines_data)
@@ -956,7 +992,10 @@ async def update_invoice(session: AsyncSession, invoice: Invoice, data: dict[str
                 )
             invoice.due_date = invoice.installments[-1].due_date
     else:
-        rejected = {k for k in data if k in _DRAFT_ONLY_FIELDS and data[k] is not None}
+        # Its fiscal document's own route changes the type from here on: it knows
+        # whether one was already asked for.
+        fixed = (*_DRAFT_ONLY_FIELDS, "fiscal_document_type")
+        rejected = {k for k in data if k in fixed and data[k] is not None}
         if rejected or data.get("lines") is not None or data.get("installments") is not None:
             raise InvoiceError(
                 "issued_invoice_immutable",
@@ -1079,6 +1118,7 @@ async def issue_invoice(session: AsyncSession, invoice: Invoice) -> Invoice:
     _issue(
         invoice, locked, workspace, await _snapshot_tax_ids(session, invoice.workspace_id)
     )
+    await fiscal_need_service.on_issue(session, invoice, locked)
     await session.flush()
     return invoice
 
@@ -1095,9 +1135,28 @@ async def void_invoice(session: AsyncSession, invoice: Invoice) -> Invoice:
         raise InvoiceError("draft_not_voidable", "Delete the draft instead of voiding it")
     if invoice.status == "void":
         return invoice
-    if invoice.allocations or invoice.deductions:
+    # What the fiscal document wrote down goes when the document is cancelled,
+    # which is what is asked for below.
+    if invoice.allocations or any(d.fiscal_document_id is None for d in invoice.deductions):
         raise InvoiceError(
             "void_with_allocations", "Unlink the payments before voiding this invoice"
+        )
+    # The same row issuing locks, so neither happens behind the other's back.
+    await session.execute(select(Invoice.id).where(Invoice.id == invoice.id).with_for_update())
+    # A voided invoice would hide a document that still counts at the tax
+    # office. One with no legal value stops nothing.
+    if await session.scalar(
+        select(FiscalDocument.id)
+        .where(
+            FiscalDocument.invoice_id == invoice.id,
+            FiscalDocument.environment == "production",
+            FiscalDocument.status.not_in(("refused", "cancelled")),
+        )
+        .limit(1)
+    ):
+        raise InvoiceError(
+            "void_with_fiscal_document",
+            "Cancel this invoice's fiscal document before voiding it",
         )
     invoice.status = "void"
     await session.flush()
@@ -1131,6 +1190,15 @@ async def delete_invoice(session: AsyncSession, invoice: Invoice) -> None:
     if invoice.status != "draft":
         raise InvoiceError(
             "only_drafts_deletable", "An issued invoice is never deleted — void it instead"
+        )
+    # Refused and test ones count too: they are the record of what was sent,
+    # and their numbers were used.
+    if await session.scalar(
+        select(FiscalDocument.id).where(FiscalDocument.invoice_id == invoice.id).limit(1)
+    ):
+        raise InvoiceError(
+            "has_fiscal_documents",
+            "A fiscal document was requested for this invoice, so it can't be deleted",
         )
     # The attachment rows go with the invoice through the cascade, but the
     # stored files have to be asked for by name — nothing in the database
@@ -1263,6 +1331,7 @@ async def deduct(
     tax_kind: Optional[str] = None,
     note: Optional[str] = None,
     transaction_id: Optional[uuid.UUID] = None,
+    fiscal_document_id: Optional[uuid.UUID] = None,
 ) -> InvoiceDeduction:
     """Close part of the debt without money: the client withheld tax,
     the gateway kept its fee. Same guards as a payment, one difference:
@@ -1296,6 +1365,7 @@ async def deduct(
         amount=proposed,
         note=((note or "").strip() or None),
         transaction_id=transaction_id,
+        fiscal_document_id=fiscal_document_id,
     )
     session.add(deduction)
     await session.flush()

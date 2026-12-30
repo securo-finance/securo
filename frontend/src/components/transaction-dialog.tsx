@@ -119,6 +119,7 @@ function samePayee(a: Payee, b: Payee): boolean {
     p.is_favorite,
     p.transaction_count,
     p.tax_ids.map((taxId) => `${taxId.kind}:${taxId.value}`).join('|'),
+    JSON.stringify(p.fiscal_details ?? null),
   ]
   const left = fields(a)
   const right = fields(b)

@@ -42,6 +42,7 @@ from app.models.category_group import CategoryGroup
 from app.models.collection import Collection, collection_accounts, collection_asset_groups
 from app.models.credit_card_bill import CreditCardBill
 from app.models.custom_benchmark import CustomBenchmark, CustomBenchmarkComponent
+from app.models.fiscal_document import FiscalDocument, FiscalIssuerSettings, FiscalNumberSeries
 from app.models.goal import Goal
 from app.models.group import Group, GroupMember
 from app.models.group_settlement import GroupSettlement
@@ -91,7 +92,8 @@ from app.schemas.backup import (
     BackupRestoreResult,
 )
 
-FORMAT_VERSION = "1.5"
+FORMAT_VERSION = "1.6"
+# 1.6 adds fiscal documents, their number series and the issuers' settings.
 # 1.5 adds asset classes (`asset_classes`, and `asset_class_id` on assets,
 # #2452).
 # 1.4 adds the splits a price refresh suggested (`asset_split_suggestions`,
@@ -197,6 +199,7 @@ RESTORE_ORDER: list[str] = [
     "group_settlements",
     "transaction_attachments",
     "invoices",
+    "fiscal_documents",
     "invoice_lines",
     "invoice_installments",
     "invoice_deductions",
@@ -207,6 +210,8 @@ RESTORE_ORDER: list[str] = [
     "custom_benchmarks",
     "custom_benchmark_components",
     "goals",
+    "fiscal_issuer_settings",
+    "fiscal_number_series",
 ]
 
 MODEL_SPECS: dict[str, EntitySpec] = {
@@ -273,6 +278,9 @@ MODEL_SPECS: dict[str, EntitySpec] = {
         "custom_benchmark_components", CustomBenchmarkComponent
     ),
     "goals": EntitySpec("goals", Goal),
+    "fiscal_issuer_settings": EntitySpec("fiscal_issuer_settings", FiscalIssuerSettings),
+    "fiscal_number_series": EntitySpec("fiscal_number_series", FiscalNumberSeries),
+    "fiscal_documents": EntitySpec("fiscal_documents", FiscalDocument),
 }
 
 
@@ -329,6 +337,7 @@ CONFIG_NAMES = [
     "custom_benchmarks",
     "custom_benchmark_components",
     "goals",
+    "fiscal_issuer_settings",
 ]
 DATA_NAMES = [
     "workspace_tax_ids",
@@ -370,6 +379,7 @@ DATA_NAMES = [
     "group_settlements",
     "transaction_attachments",
     "invoices",
+    "fiscal_documents",
     "invoice_lines",
     "invoice_installments",
     "invoice_deductions",
@@ -380,6 +390,8 @@ DATA_NAMES = [
     "custom_benchmarks",
     "custom_benchmark_components",
     "goals",
+    "fiscal_issuer_settings",
+    "fiscal_number_series",
 ]
 BOTH_NAMES = list(dict.fromkeys([*DATA_NAMES, *CONFIG_NAMES]))
 
@@ -400,6 +412,8 @@ EXCLUDED_WORKSPACE_TABLES: dict[str, str] = {
     "category_fallback_settings": "which agent categorizes what the rules miss; agents are not backed up either",
     "category_suggestions": "what an agent answered for an uncategorized row; the categories it set are on the transactions",
     "plugin_connections": "plugin secrets",
+    "fiscal_credentials": "what fiscal document issuers sign with; sent again after a restore",
+    "fiscal_automatic_requests": "fiscal documents about to be asked for; restored, they would be issued again",
     "agent_routines": "routines of the optional agents module, tied to its agents",
     "agent_routine_runs": "what routines of the optional agents module ran and reported",
     "agent_memories": "what agents of the optional agents module remember, tied to its agents",
@@ -1554,6 +1568,10 @@ def _prepare_model_data(
             rewritten = id_maps.groupings[(table_name, key)][str(value)]
         elif key == "connection_id" and "connection_id" in columns:
             rewritten = None
+        elif key == "automatic" and model is FiscalIssuerSettings:
+            # Real documents start being issued by themselves only when a
+            # person says so in this workspace.
+            rewritten = False
         elif key == "import_log_id" and model is RecurringTransaction:
             # The restored import log, which comes first in RESTORE_ORDER, or
             # the target workspace's own log when a configuration-only restore
@@ -1672,6 +1690,7 @@ async def _clear_workspace_entities(
     stale_storage_keys: list[str] = []
     preserved_references: list[PreservedReference] = []
     preserved_attachment_keys: dict[tuple[str, str], str] = {}
+    preserved_rows: list[tuple[Any, list[dict[str, Any]]]] = []
     attachment_models: list[tuple[str, Any]] = []
     if "transaction_attachments" in name_set:
         attachment_models.append(("transaction_attachments", TransactionAttachment))
@@ -1757,6 +1776,51 @@ async def _clear_workspace_entities(
                     )
                 )
 
+    # An archive from before 1.6 brings the invoices back and says nothing of
+    # their fiscal documents: those stay, each with its invoice and its files.
+    if "invoices" in name_set and "fiscal_documents" not in name_set:
+        result = await session.execute(
+            select(FiscalDocument).where(
+                FiscalDocument.workspace_id == workspace_id,
+                FiscalDocument.invoice_id.is_not(None),
+            )
+        )
+        kept = [each for each in result.scalars() if str(each.invoice_id) in archived_ids]
+        preserved_references.extend(
+            PreservedReference(FiscalDocument, each.id, {"invoice_id": each.invoice_id})
+            for each in kept
+        )
+        owners = {(each.issuer, str(each.request_id)) for each in kept}
+        result = await session.execute(
+            select(InvoiceAttachment).where(
+                InvoiceAttachment.workspace_id == workspace_id,
+                InvoiceAttachment.source.is_not(None),
+                InvoiceAttachment.external_id.is_not(None),
+            )
+        )
+        files = [
+            {column.key: getattr(file, column.key) for column in InvoiceAttachment.__table__.columns}
+            # The archive says which file is the invoice.
+            | {"is_primary": False}
+            for file in result.scalars()
+            if (file.source, (file.external_id or "").partition(":")[0]) in owners
+            and str(file.id) not in archived_ids
+        ]
+        if files:
+            preserved_rows.append((InvoiceAttachment, files))
+            in_storage = {file["storage_key"] for file in files}
+            stale_storage_keys = [key for key in stale_storage_keys if key not in in_storage]
+            await session.execute(
+                delete(InvoiceAttachment).where(
+                    InvoiceAttachment.id.in_([file["id"] for file in files])
+                )
+            )
+        await session.execute(
+            update(FiscalDocument)
+            .where(FiscalDocument.workspace_id == workspace_id)
+            .values(invoice_id=None)
+        )
+
     product_fields: set[str] = set()
     if "invoice_lines" not in name_set:
         if "products" in name_set:
@@ -1840,7 +1904,6 @@ async def _clear_workspace_entities(
     # bills) lifts their lines out first and puts them back afterwards. A line
     # whose category is not in the archive would be left dangling: refuse the
     # restore instead, which rolls everything back.
-    preserved_rows: list[tuple[Any, list[dict[str, Any]]]] = []
     if "categories" in name_set:
         line_owners = (
             (TransactionCategoryLine, "transactions"),
@@ -1883,6 +1946,9 @@ async def _clear_workspace_entities(
         )
 
     delete_order = [
+        "fiscal_documents",
+        "fiscal_number_series",
+        "fiscal_issuer_settings",
         "reconciliation_events",
         "reconciliation_suggestions",
         "invoice_attachments",

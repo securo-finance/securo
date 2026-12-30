@@ -51,6 +51,13 @@ from app.models.recurring_transaction_category_line import RecurringTransactionC
 from app.models.reimbursement_allocation import ReimbursementAllocation
 from app.models.group_settlement import GroupSettlement
 from app.models.collection import Collection, collection_accounts, collection_asset_groups
+from app.models.fiscal_document import (
+    FiscalAutomaticRequest,
+    FiscalCredential,
+    FiscalDocument,
+    FiscalIssuerSettings,
+    FiscalNumberSeries,
+)
 from app.models.invoice import (
     Invoice,
     InvoiceAllocation,
@@ -141,6 +148,11 @@ __all__ = [
     "ReimbursementAllocation",
     "GroupSettlement",
     "Collection",
+    "FiscalAutomaticRequest",
+    "FiscalCredential",
+    "FiscalDocument",
+    "FiscalIssuerSettings",
+    "FiscalNumberSeries",
     "Invoice",
     "InvoiceAllocation",
     "InvoiceLine",
