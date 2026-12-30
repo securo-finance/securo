@@ -72,6 +72,7 @@ describe('resolveDisplayLocale', () => {
     expect(resolveDisplayLocale('auto', 'ILS')).toBe('en-IL')
     expect(resolveDisplayLocale('auto', 'TZS')).toBe('en-TZ')
     expect(resolveDisplayLocale('auto', 'MAD')).toBe('de-DE')
+    expect(resolveDisplayLocale('auto', 'ISK', 'pt-BR')).toBe('is-IS')
   })
 
   it('treats a missing number format like auto', () => {
@@ -154,6 +155,7 @@ describe('formatCurrency', () => {
     // Pinning two decimals would render yen as "￥1,000.00".
     expect(normalize(formatCurrency(1000, 'JPY', 'ja-JP'))).toBe('￥1,000')
     expect(normalize(formatCurrency(1000, 'CLP', 'es-CL'))).toBe('$1.000')
+    expect(normalize(formatCurrency(1000, 'ISK', 'is-IS'))).toBe('1.000 kr.')
   })
 
   it('renders negatives with a sign', () => {
