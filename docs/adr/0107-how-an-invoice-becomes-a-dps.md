@@ -37,6 +37,8 @@ An NFS-e is issued from a DPS, a signed XML declaration. Its layout, 1.02, has h
 
 Once a production note is issued, each amount it says was withheld, ISS included, becomes a deduction of the invoice that points to the document. Receiving the rest settles the invoice, cancelling the note takes the deductions back, and no report counts them as money received. An invoice in installments has them taken off the first ones.
 
+**Accepted by the government's test environment** (2026-12-30, with a real certificate of a company in the Simples): a plain service, withheld ISS, a discount, an export in US dollars, a foreign customer taxed in Brazil, and the cancellation of each. **Not yet sent there**: a note from a MEI or from a company outside the Simples. Those are checked against the official schemas and the published rules only, so a company in either regime should issue in the test environment before production.
+
 **Out of this version**: services that need a construction site or an event, deductions, immunity, municipal benefits, an intermediary, a recipient other than the customer, and companies that issue with a CPF. The ones a person can run into are turned down with a message, not sent incomplete.
 
 ## Consequences
