@@ -2053,7 +2053,7 @@ export default function AccountDetailPage() {
                               <Hint label={tx.category.name}>
                                 <span
                                   tabIndex={0}
-                                  className="max-w-40 min-w-0 truncate rounded-sm text-sm text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                  className="max-w-24 xl:max-w-40 min-w-0 truncate rounded-sm text-sm text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                                 >
                                   {tx.category.name}
                                 </span>
