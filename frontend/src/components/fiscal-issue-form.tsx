@@ -188,7 +188,7 @@ export function FiscalIssueForm({
     retry: false,
   })
   const preview = (changed && live.data) || start
-  const upToDate = !changed || (sent === written && !!live.data && !live.isFetching)
+  const upToDate = !changed || (sent === written && !!live.data && !live.isFetching && !live.isPlaceholderData)
 
   // --- What it still needs ------------------------------------------------------
 

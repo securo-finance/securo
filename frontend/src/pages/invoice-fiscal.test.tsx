@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { onlineManager } from '@tanstack/react-query'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import { AxiosError, type AxiosResponse } from 'axios'
 import { Route, Routes, useLocation } from 'react-router-dom'
@@ -342,6 +343,27 @@ describe('federal taxes the client withholds', () => {
     expect(within(totals()).queryByText('R$1,477.50')).not.toBeInTheDocument()
     await act(async () => arrive())
     expect(await within(totals()).findByText('R$1,407.75')).toBeInTheDocument()
+  })
+
+  it('shows no amount from the answers before while offline', async () => {
+    toCompany({ federal_withholding: true, irrf_rate: '1.0', social_withheld: false })
+    const { user } = show()
+    await user.click(await action())
+    await within(await screen.findByRole('dialog')).findByRole('switch', { name: withholds() })
+    // A first answer comes back, and is what a paused request would leave on the screen.
+    await user.click(socialSwitch())
+    expect(await within(totals()).findByText('R$1,407.75')).toBeInTheDocument()
+    api.fiscalDocuments.preview.mockClear()
+    try {
+      onlineManager.setOnline(false)
+      await user.click(socialSwitch())
+      await act(() => new Promise((done) => setTimeout(done, 1000)))
+      expect(api.fiscalDocuments.preview).not.toHaveBeenCalled()
+      expect(within(totals()).queryByText('R$1,407.75')).not.toBeInTheDocument()
+    } finally {
+      await act(async () => onlineManager.setOnline(true))
+    }
+    expect(await within(totals()).findByText('R$1,477.50')).toBeInTheDocument()
   })
 
   it('points at the answer that is missing without opening the client', async () => {
