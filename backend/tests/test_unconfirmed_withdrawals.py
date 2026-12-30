@@ -408,6 +408,40 @@ async def test_a_purchase_after_the_last_reading_counts_as_held(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("read_again", [False, True])
+async def test_a_quote_after_a_purchase_does_not_hide_it(session, connection, read_again):
+    """A quote is stored with the units already known, not with new ones."""
+    await _sync(session, connection, _active())
+    asset = await _asset(session)
+    await _age_values(session, asset, 9)
+    session.add(
+        AssetValue(
+            asset_id=asset.id,
+            workspace_id=asset.workspace_id,
+            amount=Decimal("520"),
+            price=Decimal("52"),
+            date=app_today() - timedelta(days=5),
+            source="sync",
+        )
+    )
+    await session.commit()
+    if read_again:
+        await _sync(session, connection, _active())
+    # 10 read, 10 bought, the quote, 10 sold: 10 are left.
+    _Provider.trades = {"h-1": [_trade("buy", 7, "10"), _trade("sell", 3, "10")]}
+
+    await _sync(session, connection, _withdrawn())
+
+    asset = await _asset(session)
+    assert asset.sell_date is None
+    assert await _is_unconfirmed(session, asset)
+
+    _Provider.trades = {"h-1": [_trade("buy", 7, "10"), _trade("sell", 3, "20")]}
+    await _sync(session, connection, _withdrawn())
+    assert (await _asset(session)).sell_date == app_today() - timedelta(days=3)
+
+
+@pytest.mark.asyncio
 async def test_a_buy_and_sale_after_the_last_reading_leave_the_units_it_had(session, connection):
     """The trades alone add up to zero, but not against the quantity reported."""
     await _sync(session, connection, _active())

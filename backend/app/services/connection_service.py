@@ -2384,6 +2384,31 @@ async def _latest_reported_value(
     return await session.scalar(query.order_by(AssetValue.date.desc()).limit(1))
 
 
+async def _units_last_changed(session: AsyncSession, held: AssetValue) -> date:
+    """The first day of the run of values that carry the same units as `held`.
+
+    A quote is stored like a value the bank reported, with the units already
+    known: it says nothing about what was traded since the bank last read them.
+    Two values carry the same units when rounding explains the difference.
+    """
+    first = held.date
+    if not held.price:
+        return first
+    units = held.amount / held.price
+    earlier = await session.execute(
+        select(AssetValue.date, AssetValue.amount, AssetValue.price)
+        .where(
+            AssetValue.asset_id == held.asset_id, reported_values(), AssetValue.date < held.date
+        )
+        .order_by(AssetValue.date.desc())
+    )
+    for day, amount, price in earlier:
+        if not price or abs(amount - units * price) > Decimal("0.01") + units * Decimal("0.000001"):
+            break
+        first = day
+    return first
+
+
 async def _sold_out_on(
     session: AsyncSession,
     asset: Asset,
@@ -2397,9 +2422,9 @@ async def _sold_out_on(
     What was sold from some day on, less what was bought, has to cover the
     quantity held just before that day. Measuring against that day's quantity,
     and not the latest one, keeps a partial sale the quantity already reflects
-    from passing for a sale of the rest. What was traded between that reading
-    and that day counts too: a purchase the bank never reported in the
-    quantity is still held after a sale of the earlier units.
+    from passing for a sale of the rest. What was traded between the day that
+    quantity first showed and that day counts too: a purchase the bank never
+    reported in the quantity is still held after a sale of the earlier units.
 
     `complete` says the trades replay to zero from the first one. That alone is
     no proof: they can still add up to less than the bank reported held. They
@@ -2432,7 +2457,8 @@ async def _sold_out_on(
         if not units and not complete:
             continue
         since = [t for t in trades if t.date >= day]
-        between = [t for t in trades if held.date < t.date < day]
+        read_on = held.date if is_balance else await _units_last_changed(session, held)
+        between = [t for t in trades if read_on < t.date < day]
         # A balance is one unit whatever is added to it: there the money tells.
         if units is not None and not is_balance:
             units += sum(
