@@ -3791,15 +3791,21 @@ export const fiscalDocuments = {
     const { data } = await api.get('/fiscal-documents/issuers')
     return data
   },
-  choices: async (): Promise<FiscalChoices> => {
-    const { data } = await api.get('/fiscal-documents/settings')
+  choices: async (workspaceId?: string): Promise<FiscalChoices> => {
+    const { data } = await api.get('/fiscal-documents/settings', workspaceHeader(workspaceId))
     return data
   },
-  /** What is left out stays as it is. */
+  /** What is left out stays as it is. `workspaceId` pins the write: it may
+   *  wait in line while the person switches workspace. */
   saveChoices: async (
     payload: Partial<FiscalChoices>,
+    workspaceId?: string,
   ): Promise<FiscalChoices> => {
-    const { data } = await api.put('/fiscal-documents/settings', payload)
+    const { data } = await api.put(
+      '/fiscal-documents/settings',
+      payload,
+      workspaceHeader(workspaceId),
+    )
     return data
   },
   /** `environment` is the one the person was shown, and `confirmed` that they

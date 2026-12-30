@@ -1038,21 +1038,20 @@ async def test_the_preview_says_what_is_missing_and_saves_nothing(
     assert issuer.sent == [] and await rows(session) == []
 
 
-async def test_the_preview_takes_a_tax_id_as_long_as_a_client_may_have(
-    client, auth_headers, invoice, client_payee, issuer, session
+async def test_a_tax_id_longer_than_a_client_can_keep_is_refused(
+    client, auth_headers, invoice, issuer
 ):
-    long = "X" * 120
-    saved = await client.patch(
-        f"/api/payees/{client_payee.id}",
-        headers=auth_headers,
-        json={"tax_ids": [{"kind": "other", "value": long}]},
-    )
-    assert saved.status_code == 200, saved.text
     response = await client.post(
-        f"{URL}/preview", headers=auth_headers, json={"invoice_id": str(invoice.id)}
+        URL,
+        headers=auth_headers,
+        json={
+            "invoice_id": str(invoice.id),
+            "environment": "test",
+            "customer_tax_ids": [{"kind": "other", "value": "X" * 61}],
+        },
     )
-    assert response.status_code == 200, response.text
-    assert response.json()["customer_tax_ids"] == [{"kind": "other", "value": long}]
+    assert response.status_code == 422, response.text
+    assert issuer.sent == []
 
 
 async def test_what_was_filled_in_is_there_next_time(

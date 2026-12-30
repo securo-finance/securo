@@ -34,7 +34,19 @@ vi.mock('@/hooks/use-display-locale', () => ({
 }))
 
 let canWrite = true
-vi.mock('@/contexts/workspace-context', () => ({ useWorkspace: () => ({ canWrite }) }))
+let workspaceId = 'one'
+vi.mock('@/contexts/workspace-context', async () => {
+  const { createContext } = await import('react')
+  const workspace = {
+    get canWrite() {
+      return canWrite
+    },
+    get current() {
+      return { id: workspaceId }
+    },
+  }
+  return { WorkspaceContext: createContext(workspace), useWorkspace: () => workspace }
+})
 
 const field = (key: string, kind: FiscalConfigField['kind'], rest: Partial<FiscalConfigField> = {}) => ({
   key,
@@ -94,6 +106,7 @@ const COMPLETE = { municipality: '3550308', tax_regime: 'mei' }
 beforeEach(() => {
   vi.clearAllMocks()
   canWrite = true
+  workspaceId = 'one'
   shown.locale = 'en-US'
   server = {
     issuer: NFSE.key,
@@ -172,14 +185,13 @@ beforeEach(() => {
   )
 })
 
-const show = () =>
-  renderWithProviders(
-    <Routes>
-      <Route path="/invoices" element={<p>the invoices</p>} />
-      <Route path="/invoices/fiscal-setup" element={<FiscalSetupPage />} />
-    </Routes>,
-    { route: '/invoices/fiscal-setup' },
-  )
+const page = () => (
+  <Routes>
+    <Route path="/invoices" element={<p>the invoices</p>} />
+    <Route path="/invoices/fiscal-setup" element={<FiscalSetupPage />} />
+  </Routes>
+)
+const show = () => renderWithProviders(page(), { route: '/invoices/fiscal-setup' })
 
 const stepButton = (id: string) => screen.findByTestId(`fiscal-step-button-${id}`)
 const label = (key: string) => t(`fiscalDocuments.nfse.config.${key}`)
@@ -836,6 +848,32 @@ describe('fiscal document setup', () => {
       expect(choices).toMatchObject({ enabled: false, service_document: 'none' })
       await waitFor(async () => expect(await turn()).toBeEnabled())
       expect(await turn()).not.toBeChecked()
+    })
+
+    it('saves in the workspace where it was changed, even after switching', async () => {
+      const answers: (() => void)[] = []
+      const { user, rerender } = show()
+      const service = await pick('service')
+      api.fiscalDocuments.saveChoices.mockImplementation((payload) => {
+        const saved = { ...choices, ...payload }
+        return new Promise((resolve) => answers.push(() => resolve(saved)))
+      })
+      await user.click(service)
+      await user.click(
+        await screen.findByRole('option', { name: t('fiscalDocuments.choices.defaults.none') }),
+      )
+      await user.click(await turn())
+      expect(api.fiscalDocuments.saveChoices).toHaveBeenCalledTimes(1)
+
+      workspaceId = 'two'
+      rerender(page())
+      await act(async () => answers.shift()?.())
+      await waitFor(() => expect(api.fiscalDocuments.saveChoices).toHaveBeenCalledTimes(2))
+      expect(api.fiscalDocuments.saveChoices.mock.calls.map((call) => call[1])).toEqual(['one', 'one'])
+      await act(async () => answers.shift()?.())
+      // What the first workspace answered says nothing of this one.
+      await waitFor(async () => expect(await turn()).toBeEnabled())
+      expect(await turn()).toBeChecked()
     })
 
     it('offers another kind of document as soon as someone issues it', async () => {

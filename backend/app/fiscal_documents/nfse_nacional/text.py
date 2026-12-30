@@ -30,7 +30,7 @@ _SAME = str.maketrans(
 )
 
 #: Raised digits and signs, what they stand on, and the slash of a fraction.
-_RAISED = re.compile(r"([\w)\]]?)([¹²³⁰⁴-⁹⁺⁻]+)(\u2044?)")
+_RAISED = re.compile(r"((?:(?![¹²³⁰⁴-⁹])[\w)\]])?)([¹²³⁰⁴-⁹⁺⁻]+)(\u2044?)")
 
 
 def _lower(raised: re.Match[str]) -> str:
