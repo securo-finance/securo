@@ -343,6 +343,18 @@ def _names(documents: Iterable[FiscalDocument]) -> dict[uuid.UUID, str]:
     return names
 
 
+#: The cancellation's folder, in the workspace's language where it has a
+#: word of its own. "XML" and "PDF" read the same everywhere.
+_CANCELLATION_FOLDER = {"pt": "CANCELAMENTO"}
+
+
+def _folder(workspace: Workspace, kind: FileFormat) -> str:
+    if kind is FileFormat.CANCELLATION:
+        language = (workspace.locale or "").replace("_", "-").split("-")[0].lower()
+        return _CANCELLATION_FOLDER.get(language, "CANCELLATION")
+    return kind.upper()
+
+
 def _archive_name(workspace: Workspace, filters: Filters) -> str:
     parts = [workspace_slug(workspace.name), "fiscal-documents"]
     if filters.environment == "test":
@@ -387,7 +399,7 @@ async def archive(session: AsyncSession, workspace: Workspace, filters: Filters)
                         missing += 1
                         continue
                     kind = file_format(file)
-                    path = f"{kind.upper()}/{names[document.id]}.{kind.extension}"
+                    path = f"{_folder(workspace, kind)}/{names[document.id]}.{kind.extension}"
                     await asyncio.to_thread(packed.writestr, path, content)
     except BaseException:
         held.close()

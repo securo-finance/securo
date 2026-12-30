@@ -323,7 +323,14 @@ async def test_the_archive_has_what_the_list_shows(client, auth_headers, session
     assert len(only.namelist()) == 2
 
 
-async def test_the_archive_has_what_cancelled_it(client, auth_headers, session, add):
+@pytest.mark.parametrize("locale, folder", [
+    ("pt-BR", "CANCELAMENTO"), ("en-US", "CANCELLATION"), (None, "CANCELLATION"),
+])
+async def test_the_archive_has_what_cancelled_it(
+    client, auth_headers, session, test_workspace, add, locale, folder
+):
+    test_workspace.locale = locale
+    await session.commit()
     ended = await add("cancelled", customer_name="Ana", document_number="5", external_id="k5")
     await fiscal_document_service.file_documents(
         session,
@@ -335,7 +342,7 @@ async def test_the_archive_has_what_cancelled_it(client, auth_headers, session, 
     )
     _, found = await archive(client, auth_headers)
     assert sorted(found.namelist()) == [
-        "CANCELLATION/2026-12-01 - 5 - Ana.xml", "XML/2026-12-01 - 5 - Ana.xml",
+        f"{folder}/2026-12-01 - 5 - Ana.xml", "XML/2026-12-01 - 5 - Ana.xml",
     ]
 
 
