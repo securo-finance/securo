@@ -84,6 +84,7 @@ const CURRENCY_LOCALE: Record<string, string> = {
   ILS: 'en-IL',
   TZS: 'en-TZ',
   MAD: 'de-DE',
+  ISK: 'da-DK',
 }
 
 /**
