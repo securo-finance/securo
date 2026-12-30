@@ -442,6 +442,58 @@ async def test_a_quote_after_a_purchase_does_not_hide_it(session, connection, re
     assert (await _asset(session)).sell_date == app_today() - timedelta(days=3)
 
 
+async def _with_typed_value(session: AsyncSession, *later: AssetValue) -> None:
+    """10 units read 9 days ago, a value typed 6 days ago, then `later`."""
+    asset = await _asset(session)
+    await _age_values(session, asset, 9)
+    typed = AssetValue(
+        amount=Decimal("1000"), date=app_today() - timedelta(days=6), source="manual"
+    )
+    for value in (typed, *later):
+        value.asset_id = asset.id
+        value.workspace_id = asset.workspace_id
+        session.add(value)
+    await session.commit()
+
+
+async def _assert_only_a_full_sale_closes(session: AsyncSession, connection) -> None:
+    """10 read and 10 bought: selling 10 leaves 10, selling 20 leaves none."""
+    before = await _net_worth(session, await _asset(session))
+    _Provider.trades = {"h-1": [_trade("buy", 7, "10"), _trade("sell", 3, "10")]}
+    await _sync(session, connection, _withdrawn())
+    asset = await _asset(session)
+    assert asset.sell_date is None
+    assert await _is_unconfirmed(session, asset)
+    assert await _net_worth(session, asset) == before > 0
+
+    _Provider.trades = {"h-1": [_trade("buy", 7, "10"), _trade("sell", 3, "20")]}
+    await _sync(session, connection, _withdrawn())
+    assert (await _asset(session)).sell_date == app_today() - timedelta(days=3)
+
+
+@pytest.mark.asyncio
+async def test_a_typed_value_after_a_purchase_does_not_hide_it(session, connection):
+    """A value the person types has no unit value: it says nothing of the units."""
+    await _sync(session, connection, _active())
+    await _with_typed_value(session)
+
+    await _assert_only_a_full_sale_closes(session, connection)
+
+
+@pytest.mark.asyncio
+async def test_a_typed_value_followed_by_a_quote_does_not_hide_a_purchase(session, connection):
+    await _sync(session, connection, _active())
+    quote = AssetValue(
+        amount=Decimal("520"),
+        price=Decimal("52"),
+        date=app_today() - timedelta(days=5),
+        source="sync",
+    )
+    await _with_typed_value(session, quote)
+
+    await _assert_only_a_full_sale_closes(session, connection)
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("sold", "closes"), [("99990000", False), ("99995000", True)])
 async def test_a_small_sale_the_units_already_show_is_not_taken_off_again(

@@ -2384,7 +2384,9 @@ async def _latest_reported_value(
     return await session.scalar(query.order_by(AssetValue.date.desc()).limit(1))
 
 
-async def _units_last_changed(session: AsyncSession, held: AssetValue) -> date:
+async def _units_last_changed(
+    session: AsyncSession, held: AssetValue, units: Optional[Decimal]
+) -> date:
     """The first day of the run of values that carry the same units as `held`.
 
     A quote is stored like a value the bank reported, with the units already
@@ -2392,9 +2394,8 @@ async def _units_last_changed(session: AsyncSession, held: AssetValue) -> date:
     Two values carry the same units when rounding explains the difference.
     """
     first = held.date
-    if not held.price:
+    if not units:
         return first
-    units = held.amount / held.price
     earlier = await session.execute(
         select(AssetValue.date, AssetValue.amount, AssetValue.price)
         .where(
@@ -2403,7 +2404,11 @@ async def _units_last_changed(session: AsyncSession, held: AssetValue) -> date:
         .order_by(AssetValue.date.desc())
     )
     for day, amount, price in earlier:
-        if not price or abs(amount - units * price) > Decimal("0.01") + units * Decimal("0.000001"):
+        # A value typed by hand, or one put back when a ticker is unlinked,
+        # carries no unit value: it says nothing about the units.
+        if not price:
+            continue
+        if abs(amount - units * price) > Decimal("0.01") + units * Decimal("0.000001"):
             break
         first = day
     return first
@@ -2471,7 +2476,7 @@ async def _sold_out_on(
                     ),
                     Decimal("0"),
                 )
-                for start in (held.date, await _units_last_changed(session, held))
+                for start in (held.date, await _units_last_changed(session, held, units))
             )
         if units is not None:
             net = sum(
