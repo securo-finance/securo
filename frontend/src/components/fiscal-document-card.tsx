@@ -38,6 +38,7 @@ import {
   mayCancel,
   mayIssueAgain,
   refusalOf,
+  startsAnother,
 } from '@/lib/fiscal-issue'
 import { formatCurrency } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -96,6 +97,11 @@ export function FiscalDocumentCard({
   const main = mainDocument(documents)
   if (!main && !sending) return null
   const others = documents.filter((each) => each !== main)
+  // Offered once: here only when the main one can't, as a real one that is over.
+  const retried =
+    main && !mayIssueAgain(main, environment) && !startsAnother(documents, environment)
+      ? others.find((each) => each.environment === environment)
+      : undefined
   return (
     <SectionCard className="mb-5">
       <section
@@ -109,6 +115,7 @@ export function FiscalDocumentCard({
             look={SENDING}
             title={t('fiscalDocuments.document.pending')}
             text={t('fiscalDocuments.document.pendingText')}
+            isTest={environment === 'test'}
           />
         ) : (
           <Document
@@ -133,6 +140,7 @@ export function FiscalDocumentCard({
                     checkedAt={checkedAt}
                     canWrite={canWrite}
                     environment={environment}
+                    onIssue={each === retried ? onIssue : undefined}
                     onView={onView}
                   />
                 </li>

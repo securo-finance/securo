@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { fiscalDocuments } from '@/lib/api'
 import { useFeatureFlags } from '@/hooks/use-feature-flags'
@@ -10,6 +10,7 @@ import { useFeatureFlags } from '@/hooks/use-feature-flags'
  */
 export function useFiscalIssuers() {
   const flags = useFeatureFlags()
+  const queryClient = useQueryClient()
   const query = useQuery({
     queryKey: ['fiscal-issuers'],
     queryFn: () => fiscalDocuments.issuers(),
@@ -23,6 +24,8 @@ export function useFiscalIssuers() {
     isLoading: flags.isLoading || (flags.fiscalDocumentsEnabled && query.isPending),
     /** Couldn't tell, which is not the same as not available. */
     isError: flags.isError || (query.isError && !query.data),
-    refetch: query.refetch,
+    /** Whichever of the two failed. */
+    refetch: () =>
+      flags.isError ? queryClient.refetchQueries({ queryKey: ['app-info'] }) : query.refetch(),
   }
 }

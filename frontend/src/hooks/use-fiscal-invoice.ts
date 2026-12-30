@@ -72,6 +72,7 @@ export function useFiscalInvoice(invoiceId: string) {
     if (stood.current !== null && stood.current !== standing) {
       for (const key of [
         ['invoice', invoiceId],
+        ['invoice-document', invoiceId],
         ['invoices'],
         ['invoice-summary'],
         ['invoice-facets'],

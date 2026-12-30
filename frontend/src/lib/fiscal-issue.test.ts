@@ -35,7 +35,10 @@ const document = (patch: Partial<FiscalDocument> = {}): FiscalDocument => ({
   document_number: null,
   verification_url: null,
   refusals: [],
-  files: [{ id: 'f-1', format: 'pdf', filename: 'a.pdf' }],
+  files: [
+    { id: 'f-1', format: 'pdf', filename: 'a.pdf' },
+    { id: 'f-0', format: 'xml', filename: 'a.xml' },
+  ],
   customer_name: null,
   currency: 'BRL',
   total: '100.00',
@@ -127,6 +130,14 @@ describe('nextCheck', () => {
     const bare = document({ files: [], issued_at: '2026-12-27T12:00:00Z' })
     expect(nextCheck([bare], now)).toBe(4000)
     expect(nextCheck([bare], now + 60 * 60_000)).toBe(false)
+  })
+
+  it('waits for the PDF of an NFS-e when only the XML is there', () => {
+    const xml = { id: 'f-1', format: 'xml', filename: 'n.xml' }
+    const half = document({ files: [xml], issued_at: '2026-12-27T12:00:00Z' })
+    expect(nextCheck([half], now)).toBe(4000)
+    expect(nextCheck([{ ...half, document_type: 'other' }], now)).toBe(false)
+    expect(nextCheck([half], now + 60 * 60_000)).toBe(false)
   })
 })
 

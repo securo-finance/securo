@@ -912,4 +912,11 @@ describe('fiscal document setup', () => {
     await user.click(await screen.findByRole('button', { name: t('common.retry') }))
     expect(await stepButton('company')).toBeInTheDocument()
   })
+
+  it('asks again whether the server has it when that is what failed', async () => {
+    api.info.get.mockRejectedValueOnce(new Error('down'))
+    const { user } = show()
+    await user.click(await screen.findByRole('button', { name: t('common.retry') }))
+    expect(await stepButton('company')).toBeInTheDocument()
+  })
 })

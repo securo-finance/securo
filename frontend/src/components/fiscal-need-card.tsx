@@ -41,11 +41,16 @@ export function FiscalNeedCard({
 }) {
   const { t } = useTranslation()
   const [clientOpen, setClientOpen] = useState(false)
-  const { data: client } = useQuery({
+  const { data: client, isFetching, isError, refetch } = useQuery({
     queryKey: ['payees', payeeId],
     queryFn: () => payeesApi.get(payeeId ?? ''),
     enabled: clientOpen && !!payeeId,
+    retry: false,
   })
+  const completeClient = () => {
+    setClientOpen(true)
+    if (isError) void refetch()
+  }
 
   if (need.automatic?.status === 'queued') {
     return (
@@ -72,9 +77,20 @@ export function FiscalNeedCard({
           </Problem>
         )}
         {onIssue && (
-          <Button id="fiscal-issue-action" size="sm" className="max-sm:h-11" onClick={isTheClient ? () => setClientOpen(true) : onIssue}>
+          <Button
+            id="fiscal-issue-action"
+            size="sm"
+            className="max-sm:h-11"
+            disabled={isTheClient && clientOpen && isFetching && !client}
+            onClick={isTheClient ? completeClient : onIssue}
+          >
             {t(isTheClient ? 'fiscalDocuments.client.complete' : `${AT}complete`)}
           </Button>
+        )}
+        {isTheClient && isError && !client && !isFetching && (
+          <p role="alert" className="text-sm text-rose-700 dark:text-rose-400">
+            {t('common.error')}
+          </p>
         )}
         {onIssue && isTheClient && client && (
           <PayeeFormDialog

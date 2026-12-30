@@ -228,6 +228,12 @@ export const mayCancel = (each: FiscalDocument) =>
 export const standsInTheWay = (documents: FiscalDocument[]) =>
   documents.find((each) => each.environment === 'production' && mayCancel(each))
 
+/** The files an issued document comes with; of others, any will do. */
+const lacksFiles = (each: FiscalDocument) =>
+  each.document_type === 'nfse'
+    ? ['xml', 'pdf'].some((format) => each.files.every((file) => file.format !== format))
+    : each.files.length === 0
+
 /** In how long to look again, or false when nothing is about to change. */
 export function nextCheck(documents: FiscalDocument[], now = Date.now()): number | false {
   const waits = documents.flatMap((each) => {
@@ -238,7 +244,7 @@ export function nextCheck(documents: FiscalDocument[], now = Date.now()): number
     const [bare, settledAt] =
       each.status === 'cancelled'
         ? [each.files.every((file) => file.format !== 'cancellation'), each.cancelled_at]
-        : [each.status === 'issued' && each.files.length === 0, each.issued_at]
+        : [each.status === 'issued' && lacksFiles(each), each.issued_at]
     return bare && since(settledAt ?? each.requested_at, now) < 5 * A_WHILE ? SOON : []
   })
   return waits.length > 0 ? Math.min(...waits) : false
