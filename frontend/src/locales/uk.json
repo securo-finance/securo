@@ -2644,6 +2644,7 @@
     "growthRule": "Правило зростання",
     "marketPrice": "Ринкова ціна",
     "ticker": "Тікер",
+    "tickerExchange": "Біржа",
     "tickerPlaceholder": "наприклад, AAPL, BTC-USD, PETR4.SA",
     "quantity": "Кількість",
     "marketPriceSource": "Котирування",

@@ -8,7 +8,7 @@ from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any, Optional, cast
 
 from fastapi import HTTPException, status
-from sqlalchemy import and_, select, func, desc, or_, update as sa_update
+from sqlalchemy import and_, delete as sa_delete, select, func, desc, or_, update as sa_update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -1840,7 +1840,6 @@ async def update_asset(
             select(AssetValue)
             .where(AssetValue.asset_id == asset.id, AssetValue.source == "rule")
         )
-        from sqlalchemy import delete as sa_delete
         await session.execute(
             sa_delete(AssetValue).where(
                 AssetValue.asset_id == asset.id,
@@ -1977,16 +1976,19 @@ async def add_asset_value(
     return AssetValueRead.model_validate(value)
 
 
-def _validate_manual_snapshot_asset(asset: Asset, tx_count: int) -> None:
+def _validate_manual_snapshot_asset(
+    asset: Asset, tx_count: int, *, allow_synced: bool = False
+) -> None:
     """Enforce that `asset` is a manual/growth holding (no market ticker,
-    no provider sync, no ledger transactions)."""
+    no provider sync, no ledger transactions). `allow_synced` lifts only the
+    provider-sync refusal."""
     if asset.valuation_method == "market_price" or asset.ticker is not None:
         raise ValueError("market-priced assets are not supported by this operation")
     if asset.average_price is not None or tx_count > 0:
         raise ValueError(
             "ledger-backed assets cannot use this operation; record transactions in the ledger instead"
         )
-    if asset.connection_id is not None or asset.source != "manual":
+    if not allow_synced and (asset.connection_id is not None or asset.source != "manual"):
         raise ValueError("synced assets are managed by the provider connection")
 
 
@@ -2051,6 +2053,67 @@ async def set_assets_archived(
     return updated_count, missing_ids
 
 
+async def replace_asset_value_for_day(
+    session: AsyncSession, asset_id: uuid.UUID, workspace_id: uuid.UUID, data: AssetValueCreate
+) -> Optional[AssetValueRead]:
+    """Set what a manual/growth holding was worth on a day.
+
+    Rows of one day have no order between them, so appending a second one would
+    not reliably change the value shown: the day's manual and rule points are
+    replaced instead.
+    """
+    asset = (
+        await session.execute(
+            select(Asset)
+            .where(Asset.id == asset_id, Asset.workspace_id == workspace_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one_or_none()
+    if asset is None:
+        return None
+    tx_count = (
+        await session.scalar(
+            select(func.count())
+            .select_from(AssetTransaction)
+            .where(
+                AssetTransaction.asset_id == asset.id,
+                AssetTransaction.workspace_id == workspace_id,
+            )
+        )
+        or 0
+    )
+    # A ticker saved in the same proposal does not make the holding market-priced.
+    if (
+        asset.valuation_method == "market_price"
+        or asset.average_price is not None
+        or tx_count > 0
+        or asset.connection_id is not None
+        or asset.source != "manual"
+    ):
+        raise ValueError("only manual holdings can have a day's value replaced")
+
+    await session.execute(
+        sa_delete(AssetValue).where(
+            AssetValue.asset_id == asset.id,
+            AssetValue.workspace_id == workspace_id,
+            AssetValue.date == data.date,
+            AssetValue.source.in_(("manual", "rule")),
+        )
+    )
+    value = AssetValue(
+        asset_id=asset.id,
+        workspace_id=workspace_id,
+        amount=data.amount,
+        date=data.date,
+        source="manual",
+    )
+    session.add(value)
+    await session.commit()
+    await session.refresh(value)
+    return AssetValueRead.model_validate(value)
+
+
 async def backfill_asset_purchase_history(
     session: AsyncSession,
     asset_id: uuid.UUID,
@@ -2060,10 +2123,11 @@ async def backfill_asset_purchase_history(
     purchase_date: Optional[date] = None,
     purchase_price: Optional[Decimal] = None,
     values: Sequence[tuple[date, Decimal]] = (),
+    force: bool = False,
 ) -> Optional[tuple[AssetRead, int]]:
     """Update purchase metadata and insert historical AssetValue snapshots
     atomically for a manual/growth asset (refuses market-priced, ledger-backed,
-    and synced holdings).
+    and synced holdings; `force` allows a synced one).
 
     Idempotency policy: within a single call, duplicate dates are rejected;
     against already-stored ``AssetValue`` rows, exact ``(date, amount)`` pairs
@@ -2140,8 +2204,7 @@ async def backfill_asset_purchase_history(
                 and cur_ticker is None
                 and cur_avg is None
                 and pre_tx_count == 0
-                and cur_conn is None
-                and cur_source == "manual"
+                and (force or (cur_conn is None and cur_source == "manual"))
                 and not (
                     purchase_date is not None
                     and cur_sdate is not None
@@ -2172,7 +2235,7 @@ async def backfill_asset_purchase_history(
         )
         or 0
     )
-    _validate_manual_snapshot_asset(asset, tx_count)
+    _validate_manual_snapshot_asset(asset, tx_count, allow_synced=force)
 
     if purchase_date is not None and asset.sell_date is not None and purchase_date > asset.sell_date:
         raise ValueError("purchase_date cannot be after sell_date")

@@ -2609,6 +2609,7 @@
     "growthRule": "Groeiregel",
     "marketPrice": "Marktprijs",
     "ticker": "Tikker",
+    "tickerExchange": "Beurs",
     "tickerPlaceholder": "bijv. AAPL, BTC-USD, PETR4.SA",
     "quantity": "Hoeveelheid",
     "marketPriceSource": "Levend citaat",

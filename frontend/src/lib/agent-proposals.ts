@@ -73,6 +73,10 @@ export interface ProposalData {
   missing_ids?: string[]
   is_archived?: boolean
   regenerate_growth?: boolean
+  /** Asset create: result against the purchase price, in the asset's currency. */
+  implied_gain_loss?: { amount: number; currency: string; basis: string }
+  /** Asset backfill: the person allowed writing to a provider-synced holding. */
+  force?: boolean
   value_entries?: { date: string; amount: number }[]
   values?: { date: string; amount: number }[]
   target_category?: { id: string; name: string }

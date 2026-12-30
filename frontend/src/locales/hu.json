@@ -2609,6 +2609,7 @@
     "growthRule": "Növekedési szabály",
     "marketPrice": "Piaci ár",
     "ticker": "Ticker",
+    "tickerExchange": "Tőzsde",
     "tickerPlaceholder": "pl. AAPL, BTC-USD, OTP.BD",
     "quantity": "Mennyiség",
     "marketPriceSource": "Élő árfolyam",

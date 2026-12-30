@@ -2607,6 +2607,7 @@
     "growthRule": "增長規則",
     "marketPrice": "市場價格",
     "ticker": "代碼",
+    "tickerExchange": "交易所",
     "tickerPlaceholder": "例如：AAPL、BTC-USD、PETR4.SA",
     "quantity": "數量",
     "marketPriceSource": "即時行情",

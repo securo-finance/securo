@@ -10,6 +10,7 @@ from typing import Any
 from sqlalchemy import Numeric, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.app_clock import app_today
 from app.core.config import get_settings
 from app.core.currency import (
     UnsupportedCurrency,
@@ -21,14 +22,22 @@ from app.core.money import bounded_asset_value, bounded_money
 from app.models.asset import Asset
 from app.models.asset_group import AssetGroup
 from app.models.asset_transaction import AssetTransaction
+from app.models.asset_value import AssetValue
 from app.models.user import User
-from app.schemas.asset import AssetCreate, AssetUpdate
+from app.schemas.asset import AssetCreate, AssetUpdate, AssetValueCreate
 from app.services import asset_service
+from app.services.asset_purchase_lots import (
+    PurchaseLot,
+    cumulative_by_date,
+    lots_from_transactions,
+    ticker_key,
+)
 from mcp_server.auth import CallContext
 from mcp_server.registry import tool
 from mcp_server.tools._helpers import (
     like_literal,
     num,
+    parse_bool,
     parse_date,
     parse_uuid,
     parse_uuid_list,
@@ -118,14 +127,16 @@ async def _asset_tx_count(
     )
 
 
-def _manual_asset_refusal(asset: Asset, tx_count: int) -> str | None:
+def _manual_asset_refusal(
+    asset: Asset, tx_count: int, *, allow_synced: bool = False
+) -> str | None:
     if asset.valuation_method == "market_price" or asset.ticker is not None:
         return "market-priced assets are not supported by this tool"
     if asset.average_price is not None or tx_count > 0:
         return (
             "ledger-backed assets cannot use this tool; record transactions in the ledger instead"
         )
-    if asset.connection_id is not None or asset.source != "manual":
+    if not allow_synced and (asset.connection_id is not None or asset.source != "manual"):
         return "synced assets are managed by the provider connection"
     return None
 
@@ -142,6 +153,9 @@ async def _asset_snapshot(session: AsyncSession, asset: Asset) -> dict[str, Any]
         "name": asset.name,
         "type": asset.type,
         "currency": asset.currency,
+        "ticker": asset.ticker,
+        "ticker_exchange": asset.ticker_exchange,
+        "source": asset.source,
         "valuation_method": asset.valuation_method,
         "current_value": num(read.current_value) if read else None,
         "units": num(asset.units),
@@ -168,6 +182,8 @@ async def _asset_snapshot(session: AsyncSession, asset: Asset) -> dict[str, Any]
         "Build a preview for creating a manual or growth-rule asset "
         "(real estate, vehicle, valuable, fixed-income/CDB, etc.). "
         "Market-priced ticker holdings are outside this tool's scope. "
+        "Reports the implied gain/loss against purchase_price (from sell_price "
+        "when given, else current_value). "
         "Warns on case-insensitive name collisions without blocking."
     ),
     parameters={
@@ -185,6 +201,8 @@ async def _asset_snapshot(session: AsyncSession, asset: Asset) -> dict[str, Any]
             "units": {"type": "number", "exclusiveMinimum": 0},
             "purchase_date": {"type": "string", "format": "date"},
             "purchase_price": {"type": "number", "minimum": 0},
+            "sell_date": {"type": "string", "format": "date"},
+            "sell_price": {"type": "number", "minimum": 0},
             "growth_type": {"type": "string", "enum": list(_GROWTH_TYPES)},
             "growth_rate": {"type": "number"},
             "growth_frequency": {"type": "string", "enum": list(_GROWTH_FREQUENCIES)},
@@ -210,6 +228,8 @@ async def propose_create_asset(
     units: float | None = None,
     purchase_date: str | None = None,
     purchase_price: float | None = None,
+    sell_date: str | None = None,
+    sell_price: float | None = None,
     growth_type: str | None = None,
     growth_rate: float | None = None,
     growth_frequency: str | None = None,
@@ -270,6 +290,15 @@ async def propose_create_asset(
             if purchase_price is not None
             else None
         )
+        dec_sell_price = (
+            bounded_money(
+                _finite_decimal(sell_price, "sell_price", allow_zero=True),
+                "sell_price",
+                allow_zero=True,
+            )
+            if sell_price is not None
+            else None
+        )
         dec_growth_rate = (
             _bounded_asset_numeric(
                 _finite_decimal(growth_rate, "growth_rate", allow_zero=True, allow_negative=True),
@@ -285,11 +314,19 @@ async def propose_create_asset(
 
     try:
         parsed_purchase_date = parse_date(purchase_date) if purchase_date is not None else None
+        parsed_sell_date = parse_date(sell_date) if sell_date is not None else None
         parsed_growth_start = (
             parse_date(growth_start_date) if growth_start_date is not None else None
         )
     except ValueError as exc:
         return {"error": f"invalid date: {exc}"}
+
+    if (
+        parsed_purchase_date is not None
+        and parsed_sell_date is not None
+        and parsed_purchase_date > parsed_sell_date
+    ):
+        return {"error": "purchase_date cannot be after sell_date"}
 
     if valuation_method == "growth_rule":
         if growth_type not in _GROWTH_TYPES:
@@ -348,6 +385,10 @@ async def propose_create_asset(
         proposed["purchase_date"] = parsed_purchase_date.isoformat()
     if dec_purchase_price is not None:
         proposed["purchase_price"] = float(dec_purchase_price)
+    if parsed_sell_date is not None:
+        proposed["sell_date"] = parsed_sell_date.isoformat()
+    if dec_sell_price is not None:
+        proposed["sell_price"] = float(dec_sell_price)
     if growth_type is not None:
         proposed["growth_type"] = growth_type
     if dec_growth_rate is not None:
@@ -370,6 +411,16 @@ async def propose_create_asset(
         ),
         "apply_endpoint": "POST /api/assets",
     }
+    # A sold holding without a sale price has no known result.
+    exit_value = dec_sell_price
+    if exit_value is None and parsed_sell_date is None:
+        exit_value = dec_current
+    if dec_purchase_price is not None and exit_value is not None:
+        preview["implied_gain_loss"] = {
+            "amount": float(exit_value - dec_purchase_price),
+            "currency": norm_currency,
+            "basis": "sell_price" if dec_sell_price is not None else "current_value",
+        }
 
     if _can_apply(ctx, apply):
         created = await asset_service.create_asset(
@@ -385,6 +436,8 @@ async def propose_create_asset(
                 units=dec_units,
                 purchase_date=parsed_purchase_date,
                 purchase_price=dec_purchase_price,
+                sell_date=parsed_sell_date,
+                sell_price=dec_sell_price,
                 growth_type=growth_type,
                 growth_rate=dec_growth_rate,
                 growth_frequency=growth_frequency,
@@ -403,7 +456,10 @@ async def propose_create_asset(
     + (
         "Build a preview for updating a manual or growth-rule asset's metadata "
         "(name, type, currency, units, purchase/sell metadata, growth rule "
-        "parameters, group_id — pass '' to ungroup — or regenerate_growth). "
+        "parameters, group_id — pass '' to ungroup — or regenerate_growth), "
+        "ticker/ticker_exchange, or current_value, which records a manual value "
+        "for current_value_date (default today), replacing that day's. Setting "
+        "a ticker makes these asset tools refuse the holding afterwards. "
         "Eligibility refusals for market-priced, ticker-linked, synced, or "
         "ledger-backed holdings apply when building the proposal preview; "
         "applying via PATCH /api/assets/{asset_id} follows standard asset "
@@ -417,6 +473,10 @@ async def propose_create_asset(
             "type": {"type": "string", "enum": list(_ASSET_TYPES)},
             "currency": {"type": "string", "pattern": "^[A-Za-z]{3}$"},
             "units": {"type": "number", "exclusiveMinimum": 0},
+            "ticker": {"type": "string", "minLength": 1, "maxLength": 32},
+            "ticker_exchange": {"type": "string", "minLength": 1, "maxLength": 32},
+            "current_value": {"type": "number", "minimum": 0},
+            "current_value_date": {"type": "string", "format": "date"},
             "purchase_date": {"type": "string", "format": "date"},
             "purchase_price": {"type": "number", "minimum": 0},
             "sell_date": {"type": "string", "format": "date"},
@@ -447,6 +507,10 @@ async def propose_update_asset(
     type: str | None = None,
     currency: str | None = None,
     units: float | None = None,
+    ticker: str | None = None,
+    ticker_exchange: str | None = None,
+    current_value: float | None = None,
+    current_value_date: str | None = None,
     purchase_date: str | None = None,
     purchase_price: float | None = None,
     sell_date: str | None = None,
@@ -616,6 +680,56 @@ async def propose_update_asset(
                 changes["group_id"] = str(group.id)
                 change_labels["group_id"] = {"before": current_group_name, "after": group.name}
 
+    for field_name, raw_text in (("ticker", ticker), ("ticker_exchange", ticker_exchange)):
+        if raw_text is None:
+            continue
+        cleaned_text = raw_text.strip()
+        if field_name == "ticker":
+            cleaned_text = cleaned_text.upper()
+        if not cleaned_text:
+            return {"error": f"{field_name} cannot be empty"}
+        if len(cleaned_text) > 32:
+            return {"error": f"{field_name} must be at most 32 characters"}
+        if cleaned_text != getattr(asset, field_name):
+            update_kwargs[field_name] = cleaned_text
+            changes[field_name] = cleaned_text
+
+    value_entry: AssetValueCreate | None = None
+    same_date_values: list[float] = []
+    if current_value is not None:
+        try:
+            value_date = parse_date(current_value_date) or app_today()
+        except ValueError:
+            return {
+                "error": f"invalid current_value_date {current_value_date!r}; use YYYY-MM-DD"
+            }
+        if value_date > app_today():
+            return {"error": "current_value_date cannot be in the future"}
+        try:
+            amount = bounded_asset_value(
+                _finite_decimal(current_value, "current_value").quantize(
+                    Decimal("0.000001"), rounding=ROUND_HALF_UP
+                ),
+                "current_value",
+            )
+        except (ValueError, ArithmeticError) as exc:
+            return {"error": str(exc)}
+        value_entry = AssetValueCreate(amount=amount, date=value_date)
+        changes["value_entry"] = {"amount": float(amount), "date": value_date.isoformat()}
+        same_date_values = [
+            float(v)
+            for v in await session.scalars(
+                select(AssetValue.amount).where(
+                    AssetValue.asset_id == asset.id,
+                    AssetValue.workspace_id == ws_id,
+                    AssetValue.date == value_date,
+                    AssetValue.source.in_(("manual", "rule")),
+                )
+            )
+        ]
+    elif current_value_date is not None:
+        return {"error": "current_value_date requires current_value"}
+
     if not changes and not regenerate_growth:
         return {"error": "no changes provided"}
 
@@ -626,25 +740,45 @@ async def propose_update_asset(
         "changes": changes,
         **({"change_labels": change_labels} if change_labels else {}),
         "regenerate_growth": bool(regenerate_growth),
+        **({"replaced_values": same_date_values} if same_date_values else {}),
+        **(
+            {
+                "warnings": [
+                    "with a ticker set, the MCP asset tools will refuse further changes "
+                    "to this holding; its value stays manual"
+                ]
+            }
+            if "ticker" in changes
+            else {}
+        ),
         "apply_endpoint": f"PATCH /api/assets/{asset.id}",
     }
 
     if _can_apply(ctx, apply):
+        target_id = asset.id
         try:
-            updated = await asset_service.update_asset(
-                session,
-                asset.id,
-                ws_id,
-                ctx.user_id,
-                AssetUpdate(**update_kwargs),
-                regenerate_growth=bool(regenerate_growth),
-            )
+            if update_kwargs or regenerate_growth:
+                updated = await asset_service.update_asset(
+                    session,
+                    target_id,
+                    ws_id,
+                    ctx.user_id,
+                    AssetUpdate(**update_kwargs),
+                    regenerate_growth=bool(regenerate_growth),
+                )
+                if updated is None:
+                    return {**preview, "error": "asset not found"}
+            # After the update, so regenerated growth points don't overwrite it.
+            if value_entry is not None:
+                value = await asset_service.replace_asset_value_for_day(
+                    session, target_id, ws_id, value_entry
+                )
+                if value is None:
+                    return {**preview, "error": "asset not found"}
         except ValueError as exc:
             await session.rollback()
             return {**preview, "error": str(exc)}
-        if updated is None:
-            return {**preview, "error": "asset not found"}
-        return {**preview, "applied": True, "id": str(updated.id)}
+        return {**preview, "applied": True, "id": str(target_id)}
 
     return preview
 
@@ -775,14 +909,129 @@ async def propose_archive_assets(
     return preview
 
 
+async def _plan_from_lots(
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    asset: Asset,
+    *,
+    lots: list[dict[str, Any]] | None,
+    description_prefix: str | None,
+    ticker: str | None,
+    overwrite: bool,
+) -> dict[str, Any]:
+    """Turn lots into the explicit fields of a backfill, or an ``error``."""
+    if lots is None:
+        if not description_prefix or not description_prefix.strip():
+            return {"error": "description_prefix cannot be blank"}
+        found = await lots_from_transactions(session, workspace_id, description_prefix)
+        if not found:
+            return {"error": "no debit transactions match description_prefix"}
+    else:
+        if not lots:
+            return {"error": "lots must not be empty"}
+        found = []
+        for index, entry in enumerate(lots):
+            try:
+                lot_ticker = str(entry["ticker"]).strip()
+                lot_date = parse_date(entry["date"])
+                if isinstance(entry["amount"], bool):
+                    raise ValueError("amount must be a number")
+                amount = _finite_decimal(float(entry["amount"]), "amount", allow_zero=False)
+                bounded_money(amount, "amount")
+            except (KeyError, TypeError, ValueError, ArithmeticError) as exc:
+                return {"error": f"lot {index}: needs ticker, date and a positive amount ({exc})"}
+            if not lot_ticker or lot_date is None:
+                return {"error": f"lot {index}: ticker and date are required"}
+            found.append(PurchaseLot(lot_ticker, lot_date, amount))
+
+    wanted = ticker_key(ticker or asset.name)
+    matched = [lot for lot in found if ticker_key(lot.ticker) == wanted]
+    other_tickers = sorted({lot.ticker for lot in found if ticker_key(lot.ticker) != wanted})
+    if not matched:
+        return {
+            "error": "no lot matches this asset; pass ticker to say which one is it",
+            "other_tickers": other_tickers,
+        }
+    foreign = sorted(
+        {lot.currency for lot in matched if lot.currency}
+        - {lot.currency for lot in matched if same_currency(lot.currency, asset.currency)}
+    )
+    if foreign:
+        return {
+            "error": f"transactions in {', '.join(foreign)} cannot be added to a "
+            f"{asset.currency} asset; pass lots in {asset.currency}"
+        }
+    if any(lot.date > app_today() for lot in matched):
+        return {"error": "lot dates cannot be in the future"}
+    if asset.sell_date is not None and any(lot.date > asset.sell_date for lot in matched):
+        return {"error": "lot dates cannot be after sell_date"}
+
+    series = cumulative_by_date(matched)
+    try:
+        total = bounded_money(series[-1][1], "purchase_price")
+    except (ValueError, ArithmeticError) as exc:
+        return {"error": str(exc)}
+
+    proposed: dict[str, Any] = {"purchase_date": series[0][0], "purchase_price": total}
+    kept: list[str] = []
+    for field, value in list(proposed.items()):
+        current = getattr(asset, field)
+        if current is not None and current != value and not overwrite:
+            kept.append(field)
+            proposed[field] = None
+
+    # One value per day: a day that already has one keeps it.
+    rows = await session.execute(
+        select(AssetValue.date, AssetValue.amount).where(
+            AssetValue.asset_id == asset.id,
+            AssetValue.workspace_id == workspace_id,
+            AssetValue.date.in_([day for day, _ in series]),
+        )
+    )
+    stored: dict[_date, Decimal] = {day: amount for day, amount in rows.all()}
+    skipped = [
+        {"date": day.isoformat(), "amount": float(amount), "existing": float(stored[day])}
+        for day, amount in series
+        if day in stored and stored[day] != amount
+    ]
+    return {
+        "purchase_date": (
+            proposed["purchase_date"].isoformat() if proposed["purchase_date"] else None
+        ),
+        "purchase_price": (
+            float(proposed["purchase_price"]) if proposed["purchase_price"] is not None else None
+        ),
+        "values": [
+            {"date": day.isoformat(), "amount": float(amount)}
+            for day, amount in series
+            if day not in stored
+        ],
+        "preview": {
+            "lots": [
+                {"ticker": lot.ticker, "date": lot.date.isoformat(), "amount": float(lot.amount)}
+                for lot in matched
+            ],
+            "other_tickers": other_tickers,
+            "kept_purchase_fields": kept,
+            "skipped_values": skipped,
+        },
+    }
+
+
 @tool(
     name="propose_asset_purchase_backfill",
     description=_PROPOSAL_PREFACE
     + (
         "Build a preview for backfilling purchase metadata (purchase_date, "
         "purchase_price) and/or historical valuation snapshots (values) on a "
-        "manual or growth-rule asset. Refuses market-priced, synced, and "
-        "ledger-backed (asset_transactions) holdings."
+        "manual or growth-rule asset. Give either explicit fields, or lots "
+        "[{ticker, date, amount}], or description_prefix to derive lots from "
+        "debit transactions (the ticker is the first word after the prefix). "
+        "Lots are matched to this asset by ticker (default: the asset name): "
+        "purchase_date is the first lot, purchase_price their sum, and each "
+        "purchase date gets the cumulative amount invested as its value. Call "
+        "once per asset. Refuses market-priced and ledger-backed holdings, and "
+        "provider-synced ones unless force=true."
     ),
     parameters={
         "type": "object",
@@ -803,6 +1052,38 @@ async def propose_archive_assets(
                     "additionalProperties": False,
                 },
             },
+            "lots": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "ticker": {"type": "string", "minLength": 1},
+                        "date": {"type": "string", "format": "date"},
+                        "amount": {"type": "number", "exclusiveMinimum": 0},
+                    },
+                    "required": ["ticker", "date", "amount"],
+                    "additionalProperties": False,
+                },
+            },
+            "description_prefix": {"type": "string", "minLength": 1},
+            "ticker": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Which lot ticker is this asset, when it differs from the name",
+            },
+            "overwrite_purchase_fields": {
+                "type": "boolean",
+                "default": False,
+                "description": (
+                    "With lots: replace a purchase_date/purchase_price that is already set"
+                ),
+            },
+            "force": {
+                "type": "boolean",
+                "default": False,
+                "description": "Allow a provider-synced asset",
+            },
             "apply": _APPLY_FIELD,
         },
         "required": ["asset_id"],
@@ -819,6 +1100,11 @@ async def propose_asset_purchase_backfill(
     purchase_date: str | None = None,
     purchase_price: float | None = None,
     values: list[dict[str, Any]] | None = None,
+    lots: list[dict[str, Any]] | None = None,
+    description_prefix: str | None = None,
+    ticker: str | None = None,
+    overwrite_purchase_fields: bool = False,
+    force: bool = False,
     apply: bool = False,
 ) -> dict[str, Any]:
     ws_id = await resolve_workspace_id(session, ctx)
@@ -834,21 +1120,53 @@ async def propose_asset_purchase_backfill(
     if asset is None:
         return {"error": "asset not found"}
 
+    force = parse_bool(force, field="force", default=False)
+    overwrite_purchase_fields = parse_bool(
+        overwrite_purchase_fields, field="overwrite_purchase_fields", default=False
+    )
     tx_count = await _asset_tx_count(session, asset.id, ws_id)
-    if asset.valuation_method == "market_price" or asset.ticker is not None:
-        return {"error": "market-priced assets are not supported by purchase backfill"}
-    if asset.average_price is not None or tx_count > 0:
-        return {
-            "error": (
-                "ledger-backed assets cannot use purchase backfill; "
-                "record transactions in the ledger instead"
-            )
-        }
-    if asset.connection_id is not None or asset.source != "manual":
-        return {"error": "synced assets are managed by the provider connection"}
+    refusal = _manual_asset_refusal(asset, tx_count, allow_synced=force)
+    if refusal:
+        return {"error": refusal}
+    synced = asset.connection_id is not None or asset.source != "manual"
 
-    if purchase_date is None and purchase_price is None and not values:
-        return {"error": "provide at least one of purchase_date, purchase_price, or values"}
+    from_lots = lots is not None or description_prefix is not None
+    explicit = purchase_date is not None or purchase_price is not None or values is not None
+    if lots is not None and description_prefix is not None:
+        return {"error": "pass either lots or description_prefix, not both"}
+    if from_lots and explicit:
+        return {
+            "error": "lots and description_prefix cannot be combined with "
+            "purchase_date, purchase_price, or values"
+        }
+    if not from_lots and (ticker is not None or overwrite_purchase_fields):
+        return {
+            "error": "ticker and overwrite_purchase_fields apply only with lots or "
+            "description_prefix"
+        }
+    if not from_lots and not explicit:
+        return {
+            "error": "provide lots, description_prefix, or at least one of "
+            "purchase_date, purchase_price, or values"
+        }
+
+    lot_preview: dict[str, Any] = {}
+    if from_lots:
+        planned = await _plan_from_lots(
+            session,
+            ws_id,
+            asset,
+            lots=lots,
+            description_prefix=description_prefix,
+            ticker=ticker,
+            overwrite=overwrite_purchase_fields,
+        )
+        if "error" in planned:
+            return planned
+        purchase_date = planned["purchase_date"]
+        purchase_price = planned["purchase_price"]
+        values = planned["values"] or None
+        lot_preview = planned["preview"]
 
     parsed_purchase_date: _date | None = None
     if purchase_date is not None:
@@ -910,7 +1228,7 @@ async def propose_asset_purchase_backfill(
         changes["purchase_price"] = float(dec_purchase_price)
 
     if not changes and not parsed_values:
-        return {"error": "no changes provided"}
+        return {"error": "no changes provided", **lot_preview}
 
     values_preview = [
         {"date": dt.isoformat(), "amount": float(amt)} for dt, amt in parsed_values
@@ -920,6 +1238,17 @@ async def propose_asset_purchase_backfill(
         "target": await _asset_snapshot(session, asset),
         "changes": changes,
         "values": values_preview,
+        **lot_preview,
+        **(
+            {
+                "force": True,
+                "warnings": [
+                    "provider-synced asset: the next sync may overwrite its purchase fields"
+                ],
+            }
+            if synced
+            else {}
+        ),
         "apply_endpoint": f"POST /api/assets/{asset.id}/backfill",
     }
 
@@ -933,6 +1262,7 @@ async def propose_asset_purchase_backfill(
                 purchase_date=parsed_purchase_date if "purchase_date" in changes else None,
                 purchase_price=dec_purchase_price if "purchase_price" in changes else None,
                 values=parsed_values,
+                force=force,
             )
         except ValueError as exc:
             await session.rollback()

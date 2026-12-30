@@ -2749,6 +2749,7 @@
     "growthRule": "Pravidlo růstu",
     "marketPrice": "Tržní cena",
     "ticker": "Ticker",
+    "tickerExchange": "Burza",
     "tickerPlaceholder": "např. AAPL, BTC-USD, PETR4.SA",
     "quantity": "Množství",
     "marketPriceSource": "Živý kurz",

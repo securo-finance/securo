@@ -2607,6 +2607,7 @@
     "growthRule": "Κανόνας ανάπτυξης",
     "marketPrice": "Τιμή αγοράς",
     "ticker": "Σύμβολο (Ticker)",
+    "tickerExchange": "Χρηματιστήριο",
     "tickerPlaceholder": "π.χ. AAPL, BTC-USD, PETR4.SA",
     "quantity": "Ποσότητα",
     "marketPriceSource": "Ζωντανή τιμή",

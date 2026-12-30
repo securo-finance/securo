@@ -2607,6 +2607,7 @@
     "growthRule": "वृद्धि नियम",
     "marketPrice": "बाज़ार मूल्य",
     "ticker": "टिकर",
+    "tickerExchange": "एक्सचेंज",
     "tickerPlaceholder": "जैसे, AAPL, BTC-USD, PETR4.SA",
     "quantity": "मात्रा",
     "marketPriceSource": "लाइव भाव",

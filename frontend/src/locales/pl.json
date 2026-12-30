@@ -2706,6 +2706,7 @@
     "growthRule": "Reguła wzrostu",
     "marketPrice": "Cena rynkowa",
     "ticker": "Ticker",
+    "tickerExchange": "Giełda",
     "tickerPlaceholder": "np. AAPL, BTC-USD, PETR4.SA",
     "quantity": "Ilość",
     "marketPriceSource": "Notowanie na żywo",

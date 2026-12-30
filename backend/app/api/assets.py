@@ -935,6 +935,7 @@ async def backfill_asset_purchase_history(
             purchase_date=data.purchase_date,
             purchase_price=data.purchase_price,
             values=[(v.date, v.amount) for v in data.values],
+            force=data.force,
         )
     except ValueError as exc:
         raise HTTPException(
@@ -990,12 +991,18 @@ async def get_asset_value_trend(
 async def add_asset_value(
     asset_id: uuid.UUID,
     data: AssetValueCreate,
+    replace_day: bool = Query(False),
     ctx: WorkspaceContext = Depends(current_writable_workspace),
     session: AsyncSession = Depends(get_async_session),
 ):
+    write = (
+        asset_service.replace_asset_value_for_day
+        if replace_day
+        else asset_service.add_asset_value
+    )
     try:
-        value = await asset_service.add_asset_value(session, asset_id, ctx.workspace.id, data)
-    except MoneyOutOfRange as e:
+        value = await write(session, asset_id, ctx.workspace.id, data)
+    except ValueError as e:  # includes MoneyOutOfRange
         raise HTTPException(status_code=422, detail=str(e))
     if value is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Asset not found")

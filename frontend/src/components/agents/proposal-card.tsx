@@ -316,6 +316,10 @@ function assetFieldLabel(
       return t('assets.growthStartDate')
     case 'group_id':
       return t('assets.wallet')
+    case 'ticker':
+      return t('assets.ticker')
+    case 'ticker_exchange':
+      return t('assets.tickerExchange')
     default:
       return field
   }
@@ -335,6 +339,13 @@ function formatChangeEntries(
   const afterCurrency = changes.currency ?? target.currency
   return Object.entries(changes)
     .map(([k, v]) => {
+      if (k === 'value_entry') {
+        const entry = v as { amount: number; date: string }
+        const before = target.current_value
+        return `${t('assets.currentValue')}: ${
+          before == null ? '∅' : formatAssetMoney(before, beforeCurrency, displayLocale)
+        } → ${formatAssetMoney(entry.amount, afterCurrency, displayLocale)} (${formatDate(entry.date, dateLocale)})`
+      }
       const fieldLabel = assetFieldLabel(k, t)
       const labelPair = changeLabels?.[k]
       if (labelPair) {
@@ -583,11 +594,23 @@ function renderSummary(
       }) + (d.name_collision ? ` — ${t('agents.proposal.collision', { name: d.name_collision.name })}` : '')
     case 'create_asset': {
       const val = p.current_value ?? p.purchase_price
+      const gain = d.implied_gain_loss
+      const extras = [
+        ...(p.sell_date
+          ? [`${t('assets.sellDate')}: ${formatDate(String(p.sell_date), dateLocale)}`]
+          : []),
+        ...(p.sell_price != null
+          ? [`${t('assets.sellPrice')}: ${formatAssetMoney(p.sell_price, p.currency, displayLocale)}`]
+          : []),
+        ...(gain
+          ? [`${t('assets.gainLoss')}: ${formatAssetMoney(gain.amount, gain.currency, displayLocale)}`]
+          : []),
+      ]
       return t('agents.proposal.summary.createAsset', {
         name: String(p.name ?? '?'),
         type: assetTypeLabel(p.type, t),
         amount: val != null ? formatAssetMoney(val, p.currency, displayLocale) : '—',
-      }) + (d.name_collision ? ` — ${t('agents.proposal.collision', { name: d.name_collision.name })}` : '')
+      }) + extras.map((extra) => ` · ${extra}`).join('') + (d.name_collision ? ` — ${t('agents.proposal.collision', { name: d.name_collision.name })}` : '')
     }
     case 'update_asset': {
       const changes = (d.changes || {}) as Record<string, unknown>
@@ -647,7 +670,7 @@ function renderSummary(
       return t('agents.proposal.summary.assetPurchaseBackfill', {
         name: String(tgt.name ?? '?'),
         details: parts.join(' · ') || '—',
-      })
+      }) + (d.force ? ` — ${t('assets.synced')}` : '')
     }
     default:
       return ''
@@ -1003,7 +1026,7 @@ async function applyProposal(data: ProposalData): Promise<string | void> {
         )
       }
       if (valueEntry) {
-        await assets.addValue(id, {
+        await assets.setDayValue(id, {
           amount: Number(valueEntry.amount),
           date: String(valueEntry.date),
         })
@@ -1029,6 +1052,7 @@ async function applyProposal(data: ProposalData): Promise<string | void> {
       const raw: Record<string, unknown> = { ...((data.changes || {}) as Record<string, unknown>) }
       const entries = data.value_entries ?? data.values ?? []
       await assets.backfill(id, {
+        ...(data.force ? { force: true } : {}),
         ...(raw.purchase_date !== undefined ? { purchase_date: String(raw.purchase_date) } : {}),
         ...(raw.purchase_price !== undefined ? { purchase_price: Number(raw.purchase_price) } : {}),
         values: entries.map((entry) => ({

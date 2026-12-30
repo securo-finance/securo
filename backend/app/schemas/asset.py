@@ -539,6 +539,8 @@ class AssetArchiveBatchResponse(BaseModel):
 
 class AssetPurchaseBackfillRequest(BaseModel):
     purchase_date: Optional[_date] = None
+    # Allow a provider-synced asset. Market-priced and ledger-backed stay refused.
+    force: bool = False
     purchase_price: Optional[Decimal] = None
     values: list[AssetValueCreate] = Field(default_factory=list)
 

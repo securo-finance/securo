@@ -2629,6 +2629,7 @@
     "growthRule": "כלל צמיחה",
     "marketPrice": "מחיר שוק",
     "ticker": "סימול",
+    "tickerExchange": "בורסה",
     "tickerPlaceholder": "לדוגמה: AAPL, BTC-USD, TEVA.TA",
     "quantity": "כמות",
     "marketPriceSource": "ציטוט חי",
