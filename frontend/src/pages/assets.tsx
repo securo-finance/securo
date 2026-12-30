@@ -1781,9 +1781,8 @@ export default function AssetsPage() {
                   <Hint label={t('assets.unconfirmedWithdrawal.badgeHint')}>
                     <Badge
                       variant="outline"
-                      className="text-[9px] px-1 py-0 text-amber-800 border-amber-400 bg-amber-50 dark:text-amber-200 dark:border-amber-700 dark:bg-amber-950/60 inline-block max-w-full whitespace-normal rounded-lg text-start leading-tight"
+                      className="text-[9px] px-1 py-0 bg-muted inline-block max-w-full whitespace-normal rounded-lg text-start leading-tight"
                     >
-                      <AlertTriangle size={9} className="me-0.5 inline-block align-text-bottom" />
                       {t('assets.unconfirmedWithdrawal.badge')}
                     </Badge>
                   </Hint>

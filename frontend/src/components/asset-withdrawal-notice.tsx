@@ -5,7 +5,7 @@ import { useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useMutation } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { AlertTriangle } from 'lucide-react'
+import { Info } from 'lucide-react'
 import { assets } from '@/lib/api'
 import { assetErrorMessage } from '@/lib/asset-error-message'
 import { todayInTimezone } from '@/lib/date-utils'
@@ -80,10 +80,10 @@ export function WithdrawalNotice({ asset, canWrite, onChanged }: {
     <div className="border-t border-border bg-muted/5 px-5 py-4">
       <div
         data-testid="unconfirmed-withdrawal"
-        className="flex flex-wrap items-start gap-x-3 gap-y-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100"
+        className="flex flex-wrap items-start gap-x-3 gap-y-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-foreground"
       >
         <div className="flex min-w-0 flex-1 basis-64 items-start gap-3">
-          <AlertTriangle size={14} className="mt-0.5 shrink-0 text-amber-800 dark:text-amber-300" aria-hidden />
+          <Info size={14} className="mt-0.5 shrink-0" aria-hidden />
           <div className="min-w-0 flex-1 space-y-1 text-xs">
             <p className="font-semibold">{t('assets.unconfirmedWithdrawal.title')}</p>
             <p>{t('assets.unconfirmedWithdrawal.body')}</p>
@@ -91,7 +91,7 @@ export function WithdrawalNotice({ asset, canWrite, onChanged }: {
           </div>
         </div>
         {canWrite && (
-          <Button size="sm" className="h-11 text-xs sm:h-8" disabled={busy || !today} onClick={open}>
+          <Button variant="outline" size="sm" className="h-11 text-xs sm:h-8" disabled={busy || !today} onClick={open}>
             {t('assets.unconfirmedWithdrawal.confirm')}
           </Button>
         )}
