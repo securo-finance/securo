@@ -36,6 +36,7 @@ from app.models.workspace import Workspace
 from app.core.config import get_settings
 from app.providers.market_price import (
     DailyCloses,
+    LatestClose,
     MarketPriceProvider,
     MarketPriceRateLimitedError,
     get_market_price_provider,
@@ -684,22 +685,27 @@ def _same_units(a: Decimal, b: Decimal, largest_lot: Decimal) -> bool:
     return abs(a - b) <= max(Decimal("0.0001"), largest_lot * Decimal("0.000001"))
 
 
+def _ledger_units(ledger: Sequence[LedgerRecord], on: Optional[date] = None) -> Decimal:
+    """Units the ledger, replayed, holds at the end of ``on`` (of all of it when left out)."""
+    held = Decimal("0")
+    # A split lands before that day's trades, as in build_market_value_series.
+    for d, kind, qty, old_units, new_units, legacy in sorted(ledger, key=lambda r: (r[0], r[1] != "split")):
+        if on is not None and d > on:
+            break
+        if kind == "split":
+            held = split_units(held, old_units, new_units, legacy_precision=legacy)
+        else:
+            held += Decimal(str(qty)) if kind == "buy" else -Decimal(str(qty))
+    return held
+
+
 def _ledger_adds_up(asset: Asset, ledger: Sequence[LedgerRecord]) -> bool:
     """Whether the asset's whole ledger, replayed, ends at the units it holds."""
     if not ledger or asset.units is None:
         return True
     units = Decimal(str(asset.units))
-    held = Decimal("0")
-    largest = abs(units)
-    # A split lands before that day's trades, as in build_market_value_series.
-    for _, kind, qty, old_units, new_units, legacy in sorted(ledger, key=lambda r: (r[0], r[1] != "split")):
-        if kind == "split":
-            held = split_units(held, old_units, new_units, legacy_precision=legacy)
-            continue
-        lot = Decimal(str(qty))
-        held += lot if kind == "buy" else -lot
-        largest = max(largest, lot)
-    return _same_units(held, units, largest)
+    largest = max([abs(units), *(Decimal(str(qty)) for _, kind, qty, *_ in ledger if kind != "split")])
+    return _same_units(_ledger_units(ledger), units, largest)
 
 
 def _ledger_valued(
@@ -1373,6 +1379,7 @@ async def create_asset(
         ticker_exchange=data.ticker_exchange or (quote.exchange if quote else None),
         last_price=Decimal(str(quote.price)) if quote else None,
         last_price_at=datetime.now(timezone.utc) if quote else None,
+        last_price_on=quote.units_on if quote else None,
         logo_url=quote.logo_url if quote else None,
         external_id=data.external_id,
         source=source,
@@ -1754,6 +1761,10 @@ async def update_asset(
     sell_date_changed = (
         "sell_date" in update_data and update_data["sell_date"] != asset.sell_date
     )
+
+    if "ticker" in update_data and update_data["ticker"] != asset.ticker:
+        # The day is the previous symbol's price's.
+        asset.last_price_on = None
 
     for key, value in update_data.items():
         setattr(asset, key, value)
@@ -2333,8 +2344,14 @@ async def get_portfolio_trend(
 
     `until` leaves out values dated after it, so a valuation or trade dated
     ahead does not draw a point past that day and the last row matches the
-    holdings' value on it. The chart passes today; the invested and
-    performance services leave it unset and still see entries dated ahead.
+    holdings' value on it. The chart passes today; the invested service
+    leaves it unset and still sees entries dated ahead.
+
+    It also ends on that day while any holding is still held, each at its last
+    known value and that day's exchange rate: a price is stored on the trading
+    day it is from (ADR 0104), so before a market opens and on closed days no
+    holding may have a value dated today. A portfolio valued on one day only
+    keeps that single point, since there is no period to draw or measure yet.
 
     `primary_currency` lets callers request a specific reporting currency.
     Otherwise `user_id` resolves the user's display currency, with the app
@@ -2452,6 +2469,8 @@ async def get_portfolio_trend(
     if not all_dates:
         return {"assets": asset_meta, "trend": [], "total": 0.0}
 
+    if until is not None and len(all_dates) > 1 and any(vals and aid not in drop_on_by_aid for aid, vals in values_map.items()):
+        all_dates.add(until)
     sorted_dates = sorted(all_dates)
 
     # Build lookup: aid -> {date: value}
@@ -2627,19 +2646,232 @@ async def get_asset_values_at(
 # ============================================================================
 
 
+# How far back a price's own day may be and still be stored on it. Longer than
+# any market holiday: past it the symbol stopped trading (or the holding was
+# just linked to one that had), and its last price says nothing about the
+# values stored since.
+_CLOSE_DAY_REACH = timedelta(days=14)
+# One step of `asset_values.amount`: a smaller difference is rounding.
+_VALUE_STEP = Decimal("0.000001")
+
+
+def _is_older_close(asset: Asset, close: LatestClose) -> bool:
+    """Whether a price is from an earlier day than the one the holding has.
+
+    A source can drop a day it had already given. Such a price changes
+    nothing, and a move back to it is not a jump to look for a split in.
+
+    A close from before the market opened on a split's day counts as that day's
+    (`LatestClose.split_on`), but not over another price the day already has:
+    the two refreshes cache their prices apart, so one can still have it after
+    the other stored the day's own.
+    """
+    on, known_on = close.units_on, asset.last_price_on
+    if on is None or known_on is None:
+        return False
+    if on != known_on or close.split_on is None or asset.last_price is None:
+        return on < known_on
+    # The stored price is rounded, the source's is not.
+    return round(close.price, ASSET_PRICE_DECIMALS) != round(asset.last_price, ASSET_PRICE_DECIMALS)
+
+
 async def _apply_price_to_asset(
-    session: AsyncSession, asset: Asset, new_price: Decimal, *, value_date: date | None = None
+    session: AsyncSession,
+    asset: Asset,
+    new_price: Decimal,
+    *,
+    price_on: Optional[date] = None,
+    today: Optional[date] = None,
+    ledger: Sequence[LedgerRecord] = (),
 ) -> None:
-    """Update the cached price and upsert today's AssetValue.
+    """Update the cached price and store it on the trading day it is from (ADR 0104).
 
     Shared by the single-asset and batch refresh paths so both behave
-    identically: price + timestamp get stamped; today's value gets
+    identically: price + timestamp get stamped; the day's value gets
     inserted or overwritten so running the task multiple times per day
     doesn't pile up duplicate rows.
+
+    The caller leaves out a price older than the holding's (`_is_older_close`).
+
+    Three prices are stored as today's: one whose provider can't say its day
+    (`price_on` None), one from an exchange already on the next day, since
+    nothing is stored ahead of the holder's calendar, and one older than
+    `_CLOSE_DAY_REACH`. `today` is the date in the holding's workspace, for
+    the sweep, which runs outside any. `ledger` is the holding's trades.
     """
+    known_on = asset.last_price_on
+    last_price = asset.last_price
     asset.last_price = new_price
     asset.last_price_at = datetime.now(timezone.utc)
-    await upsert_today_value(session, asset, new_price, value_date=value_date)
+    # A price with no day keeps the last day known, so an older close is still
+    # told from a newer one.
+    asset.last_price_on = price_on or known_on
+    today = today or app_today()
+    if price_on is None or price_on >= today or today - price_on > _CLOSE_DAY_REACH:
+        await upsert_today_value(session, asset, new_price, value_date=today)
+    else:
+        await _store_earlier_close(session, asset, new_price, price_on, today, last_price, known_on, ledger)
+
+
+async def _store_earlier_close(
+    session: AsyncSession,
+    asset: Asset,
+    price: Decimal,
+    on: date,
+    today: date,
+    last_price: Optional[Decimal],
+    known_on: Optional[date],
+    ledger: Sequence[LedgerRecord],
+) -> None:
+    """Store a close from `on`, a day before today, at the units held on it.
+
+    A day after `on` stored at the last price known (a trade or a bank sync
+    did it) carries this close instead, at its own units. One at another price
+    has its own close, which the source no longer gives. So has every day when
+    `last_price` is not from `known_on`: that day unknown, or a price with no
+    day stored since under the day it was fetched. On days
+    before today, a value entered by hand or reported by a provider is never
+    touched.
+
+    Today is stored only when the latest value is not what the holding is
+    worth now: units traded since the close, or a day valued by hand.
+    """
+    since = asset.market_priced_since
+    # Units x price points only: a purchase-date placeholder has no price, and
+    # a provider's own balance comes without a price, with its gross, or from
+    # before the holding was linked to its ticker.
+    is_priced = and_(
+        AssetValue.source == "sync",
+        AssetValue.price.is_not(None),
+        AssetValue.gross_amount.is_(None),
+        *([AssetValue.date >= since] if since is not None else []),
+    )
+    # From the last market-priced point up to the close's day.
+    start = (
+        select(func.max(AssetValue.date))
+        .where(AssetValue.asset_id == asset.id, is_priced, AssetValue.date <= on)
+        .scalar_subquery()
+    )
+    points = list(
+        (
+            await session.execute(
+                select(AssetValue)
+                .where(
+                    AssetValue.asset_id == asset.id,
+                    reported_values(),
+                    AssetValue.date >= func.coalesce(start, on),
+                    AssetValue.date <= today,
+                )
+                .order_by(desc(AssetValue.date), desc(AssetValue.id))
+            )
+        ).scalars()
+    )
+    priced = [
+        p for p in points
+        if p.source == "sync" and p.price is not None and p.gross_amount is None
+        and (since is None or p.date >= since)
+    ]
+
+    carrying = [p for p in priced if on < p.date < today and p.price == last_price]
+    if carrying and (
+        known_on is None
+        or await session.scalar(
+            select(AssetValue.id)
+            .where(
+                AssetValue.asset_id == asset.id, is_priced, AssetValue.date == known_on,
+                AssetValue.price != last_price,
+            )
+            .limit(1)
+        )
+    ):
+        carrying = []
+    for point in priced:
+        if point.date == on or point in carrying:
+            units = _units_held_on(asset, point.date, priced, ledger, price)
+            amount = _bounded_units_value(asset, units, price)
+            if amount is not None:
+                point.amount = amount
+                point.price = price
+
+    latest = next((p for p in points if p.date >= on), None)
+    latest_amount = latest.amount if latest is not None else None
+    if not any(p.date == on for p in points):
+        units = _units_held_on(asset, on, priced, ledger, price)
+        amount = _bounded_units_value(asset, units, price) if units else None
+        if amount is not None:
+            session.add(
+                AssetValue(
+                    asset_id=asset.id, workspace_id=asset.workspace_id, amount=amount, price=price, date=on,
+                    source="sync",
+                )
+            )
+            if latest is None:
+                latest_amount = amount
+
+    worth_now = _bounded_units_value(asset, asset.units, price)
+    if worth_now is not None and (latest_amount is None or abs(latest_amount - worth_now) > _VALUE_STEP):
+        await upsert_today_value(session, asset, price, value_date=today)
+
+
+def _units_held_on(
+    asset: Asset, day: date, priced: Sequence[AssetValue], ledger: Sequence[LedgerRecord], price: Decimal
+) -> Optional[Decimal]:
+    """Units of a market-priced holding at the end of `day`, None when unknown.
+
+    From its trades when they explain what it holds. Otherwise from its stored
+    points (`priced`, newest first): the day's own, or the last one before it
+    when the units have not changed since. A bank can report a split's units a
+    day late: when the day's new `price` jumps from its stored one and today's
+    units take the jump back, they are the day's too.
+    """
+    before = next((point for point in priced if point.date <= day), None)
+    has_trades = any(kind != "split" for _, kind, *_ in ledger)
+    if asset.connection_id is None and has_trades:
+        return max(_ledger_units(ledger, day), Decimal("0"))
+    if before is None or before.price is None:
+        # Nothing before the first point of a synced holding: its connection
+        # had not reported it yet.
+        return None
+    if has_trades and _ledger_adds_up(asset, ledger):
+        return max(_ledger_units(ledger, day), Decimal("0"))
+    if any(kind == "split" and d >= before.date for d, kind, *_ in ledger):
+        return None
+    if asset.units is not None:
+        # The stored price is rounded, so units read back from it are not
+        # exact: today's count is, when the point agrees with it.
+        units = Decimal(str(asset.units))
+        rounding = Decimal(1).scaleb(-ASSET_PRICE_DECIMALS) * (units + 1) / 2
+
+        def held_then(point: AssetValue) -> bool:
+            return point.price is not None and abs(point.amount - point.price * units) <= rounding
+
+        # A day with no point also needs every later one to agree: units that
+        # changed and came back leave it unknown.
+        if held_then(before) and (
+            before.date == day or all(held_then(p) for p in priced if p.date > day)
+        ):
+            return units
+        if (
+            before.date == day
+            and asset_split_detection.is_jump(before.price, price)
+            # The units moved like a split's too, and the day keeps its worth
+            # within 10%: a small trade after a real move is not a split.
+            and asset_split_detection.is_jump(before.amount / before.price, units)
+            and abs(before.amount - price * units) <= before.amount / 10
+        ):
+            return units
+    return before.amount / before.price if before.date == day and before.price > 0 else None
+
+
+def _bounded_units_value(asset: Asset, units: Optional[Decimal], price: Decimal) -> Optional[Decimal]:
+    """units × price, None when the units are unknown or the column can't hold it (issue #642)."""
+    if units is None:
+        return None
+    try:
+        return bounded_asset_value(price * Decimal(str(units)))
+    except MoneyOutOfRange as exc:
+        logger.warning("Not storing a value for asset %s (units × price): %s", asset.id, exc)
+        return None
 
 
 async def upsert_today_value(
@@ -2664,12 +2896,8 @@ async def upsert_today_value(
         return
 
     today = value_date or app_today()
-    try:
-        new_amount = bounded_asset_value(price * Decimal(str(asset.units)))
-    except MoneyOutOfRange as exc:
-        logger.warning(
-            "Not storing today's value for asset %s (units × price): %s", asset.id, exc
-        )
+    new_amount = _bounded_units_value(asset, asset.units, price)
+    if new_amount is None:
         return
     query = select(AssetValue).where(AssetValue.asset_id == asset.id, AssetValue.date == today)
     if asset.connection_id is not None:
@@ -2773,8 +3001,14 @@ async def link_market_ticker(
     # Its units may be gone, so the quote waits for the bank to report the
     # holding again (ADR 0106). Read after the lock: a sync can mark it while
     # the symbol is looked up.
-    if not withdrawal_unconfirmed(asset):
+    held_back = withdrawal_unconfirmed(asset)
+    if not held_back:
         await _apply_price_to_asset(session, asset, Decimal(str(quote.price)))
+    # Stored under today, the first day the market prices the holding: the
+    # days before it are the provider's (ADR 0104). With the quote held back,
+    # the day of another symbol's price must not keep this one's closes out.
+    asset.last_price_on = None if held_back else quote.units_on
+    asset.market_priced_since = app_today()
     await session.flush()
 
 
@@ -2829,6 +3063,8 @@ async def unlink_market_ticker(session: AsyncSession, asset: Asset) -> None:
     asset.valuation_method = "manual"
     asset.last_price = None
     asset.last_price_at = None
+    asset.last_price_on = None
+    asset.market_priced_since = None
 
     raw = (asset.external_metadata or {}).get(PROVIDER_VALUE_METADATA_KEY)
     try:
@@ -2914,7 +3150,7 @@ async def refresh_market_price_asset(
 ) -> bool:
     """Re-quote a single market-priced asset and update its cached price.
 
-    Returns True when a new quote was persisted, False otherwise (no quote
+    Returns True when the holding has the latest price, False otherwise (no quote
     available, stale price unchanged, missing fields, a holding linked to
     another ticker or unlinked during the lookup, or one whose withdrawal is
     unconfirmed: that one keeps its last value, ADR 0106).
@@ -2938,15 +3174,17 @@ async def refresh_market_price_asset(
     if quote is None or quote.price is None:
         return False
 
-    # The quote carries no trading day. On a split day, before the market
-    # opens, it is the previous session's close per pre-split unit, and stored
-    # under today it would be multiplied by the units after the split (issue
-    # #1357). Ask for the latest close's day and wait for one from the split
-    # day on, as the batch refresh does.
-    split_on = (await _last_split_dates(session, [asset.id])).get(asset.id)
-    price = Decimal(str(quote.price))
-    price_on: Optional[date] = None
-    if split_on is not None and quote_may_predate_split(asset.last_price_at, split_on):
+    # On a split day, before the market opens, the quote is the previous
+    # session's close per pre-split unit, and it would be multiplied by the
+    # units after the split (issue #1357). One that doesn't say its trading
+    # day asks for the latest close's, and waits for one from the split day
+    # on, as the batch refresh does.
+    split_on = (await _last_split_dates(session, {asset.id: app_today()})).get(asset.id)
+    close = LatestClose(Decimal(str(quote.price)), quote.price_on, quote.split_on)
+    if split_on is not None and close.on is not None:
+        if close.on < split_on:
+            return await _has_price_since(session, asset, ticker, split_on)
+    elif split_on is not None and quote_may_predate_split(asset.last_price_at, split_on):
         try:
             closes = await provider.get_latest_closes([asset.ticker])
         except MarketPriceRateLimitedError:
@@ -2954,20 +3192,22 @@ async def refresh_market_price_asset(
         except Exception as e:
             logger.warning("Latest close lookup failed for %s: %s", asset.ticker, e)
             return False
-        close = closes.get(asset.ticker.upper())
-        if close is None or close.on is None or close.on < split_on:
+        dated = closes.get(asset.ticker.upper())
+        if dated is None or dated.on is None:
             return False
+        if dated.on < split_on:
+            return await _has_price_since(session, asset, ticker, split_on)
         # The validated close carries both the trading day and the price that
         # belongs to it. Keeping the live quote's price here would pair an
         # undated, possibly pre-split quote with a post-split close date.
-        price = close.price
-        price_on = close.on
+        close = dated
+    price = close.price
 
     # Before the lock: a split suggestion needs the symbol's history, and the
     # market source is never asked while the holding is held. A quote in
     # another currency than the holding's says nothing about its units.
     history: Optional[DailyCloses] = None
-    if quote.currency == asset.currency:
+    if quote.currency == asset.currency and not _is_older_close(asset, close):
         history = (await _split_histories(session, provider, [asset], {asset.id: price})).get(
             ticker.upper()
         )
@@ -2977,9 +3217,12 @@ async def refresh_market_price_asset(
         return False
     if withdrawal_unconfirmed(asset):
         return False
-    if quote.currency == asset.currency:
-        await asset_split_detection.record_jump(session, asset, price, price_on, history)
-    await _apply_price_to_asset(session, asset, price)
+    # One that already has a newer price has nothing to update, and nothing failed.
+    if not _is_older_close(asset, close):
+        if quote.currency == asset.currency:
+            await asset_split_detection.record_jump(session, asset, price, close.units_on, history)
+        ledger = (await _load_ledgers(session, [asset.id])).get(asset.id, [])
+        await _apply_price_to_asset(session, asset, price, price_on=close.units_on, ledger=ledger)
     # Opportunistic logo backfill: assets created before Brandfetch was
     # configured have no logo_url. On the next single-asset refresh (which
     # goes through the full get_quote → website lookup), stamp it in.
@@ -2989,6 +3232,20 @@ async def refresh_market_price_asset(
         asset.logo_url = quote.logo_url
     await session.flush()
     return True
+
+
+async def _has_price_since(session: AsyncSession, asset: Asset, ticker: str, split_on: date) -> bool:
+    """Whether the holding already has a price from its split's day on.
+
+    An older quote then has nothing to update, and nothing failed. The row is
+    read again: it can have changed during the lookup.
+    """
+    await _reload_locked(session, asset)
+    if asset.valuation_method != "market_price" or asset.ticker != ticker:
+        return False
+    if withdrawal_unconfirmed(asset):
+        return False
+    return asset.last_price_on is not None and asset.last_price_on >= split_on
 
 
 def quote_may_predate_split(last_price_at: Optional[datetime], split_on: Optional[date]) -> bool:
@@ -3009,22 +3266,41 @@ def quote_may_predate_split(last_price_at: Optional[datetime], split_on: Optiona
     return split_on >= last_price_at.astimezone(app_timezone()).date()
 
 
-async def _last_split_dates(
+async def _load_ledgers(
     session: AsyncSession, asset_ids: list[uuid.UUID]
-) -> dict[uuid.UUID, date]:
-    """Date of each holding's latest split up to today, in one query."""
+) -> dict[uuid.UUID, list[LedgerRecord]]:
+    """Every trade and split of each holding, in the order recorded, in one query."""
+    ledgers: dict[uuid.UUID, list[LedgerRecord]] = {}
     if not asset_ids:
+        return ledgers
+    rows = await session.execute(
+        select(
+            AssetTransaction.asset_id, AssetTransaction.date, AssetTransaction.kind, AssetTransaction.quantity,
+            AssetTransaction.old_units, AssetTransaction.new_units, AssetTransaction.legacy_quantity_precision,
+        )
+        .where(AssetTransaction.asset_id.in_(asset_ids))
+        .order_by(AssetTransaction.date, AssetTransaction.created_at, AssetTransaction.id)
+    )
+    for aid, d, kind, quantity, old_units, new_units, legacy in rows.all():
+        ledgers.setdefault(aid, []).append((d, kind, quantity, old_units, new_units, bool(legacy)))
+    return ledgers
+
+
+async def _last_split_dates(
+    session: AsyncSession, todays: dict[uuid.UUID, date]
+) -> dict[uuid.UUID, date]:
+    """Date of each holding's latest split up to its own today (`todays`), in one query."""
+    if not todays:
         return {}
     rows = await session.execute(
-        select(AssetTransaction.asset_id, func.max(AssetTransaction.date))
+        select(AssetTransaction.asset_id, AssetTransaction.date)
         .where(
-            AssetTransaction.asset_id.in_(asset_ids),
+            AssetTransaction.asset_id.in_(list(todays)),
             AssetTransaction.kind == "split",
-            AssetTransaction.date <= app_today(),
         )
-        .group_by(AssetTransaction.asset_id)
+        .order_by(AssetTransaction.date)
     )
-    return {aid: d for aid, d in rows.all()}
+    return {aid: d for aid, d in rows.all() if d <= todays[aid]}
 
 
 async def _workspace_todays(
@@ -3051,9 +3327,10 @@ async def refresh_all_market_prices(
     reads closes other workspaces already fetched from the shared cache and
     downloads only the rest. Falls back silently to per-asset refresh
     if the batch returns nothing (provider without bulk support, or a hard
-    failure on Yahoo's end). A close from before the holding's latest
-    recorded split is skipped, not stored. A holding whose withdrawal is
-    unconfirmed keeps its last value (ADR 0106).
+    failure on Yahoo's end). Each price is stored on the trading day it is
+    from, not on the day the refresh runs (ADR 0104). A close from before the
+    holding's latest recorded split is skipped, not stored. A holding whose
+    withdrawal is unconfirmed keeps its last value (ADR 0106).
 
     ``workspace_id`` narrows the sweep to one workspace. The scheduled task
     leaves it out (it really does mean every user); the manual refresh
@@ -3117,7 +3394,7 @@ async def refresh_all_market_prices(
     # provider error, etc.). These quote calls happen before anything is
     # locked: a slow fallback would otherwise keep FOR UPDATE on every
     # selected holding, other workspaces included during the scheduled sweep.
-    fallback_quotes: dict[str, Decimal] = {}
+    fallback_quotes: dict[str, LatestClose] = {}
     fallback_currencies: dict[str, str] = {}
     fallback_logos: dict[str, Optional[str]] = {}
     attempted: set[str] = set()
@@ -3143,7 +3420,7 @@ async def refresh_all_market_prices(
             continue
         if quote is None or quote.price is None:
             continue
-        fallback_quotes[ticker] = Decimal(str(quote.price))
+        fallback_quotes[ticker] = LatestClose(Decimal(str(quote.price)), quote.price_on, quote.split_on)
         fallback_currencies[ticker] = quote.currency
         fallback_logos[ticker] = quote.logo_url
 
@@ -3153,11 +3430,11 @@ async def refresh_all_market_prices(
     new_prices: dict[uuid.UUID, Decimal] = {}
     for asset in assets:
         close = closes.get(asset.ticker.upper()) if closes and asset.ticker else None
-        quoted = close.price if close is not None else fallback_quotes.get(asset.ticker or "")
         if close is None and fallback_currencies.get(asset.ticker or "") != asset.currency:
             continue
-        if quoted is not None:
-            new_prices[asset.id] = quoted
+        quoted = close or fallback_quotes.get(asset.ticker or "")
+        if quoted is not None and not _is_older_close(asset, quoted):
+            new_prices[asset.id] = quoted.price
     histories: dict[str, DailyCloses] = (
         {} if rate_limited else await _split_histories(session, provider, assets, new_prices)
     )
@@ -3197,7 +3474,10 @@ async def refresh_all_market_prices(
     # or a 2-for-1 would store the pre-split close under today and multiply
     # it by the units after the split (issue #1357). Reading them before the
     # lock kept the pre-split view and valued the holding ten times over.
-    last_split = await _last_split_dates(session, list(current_by_id))
+    last_split = await _last_split_dates(
+        session, {aid: todays.get(asset.workspace_id, app_today()) for aid, asset in current_by_id.items()}
+    )
+    ledgers = await _load_ledgers(session, list(current_by_id))
 
     refreshed = 0
     skipped = 0
@@ -3213,27 +3493,27 @@ async def refresh_all_market_prices(
             continue
 
         close = closes.get(current.ticker.upper()) if closes and current.ticker else None
+        from_batch = close is not None
         split_on = last_split.get(current.id)
-        if close is not None and close.on is not None and split_on is not None and close.on < split_on:
-            # Before the market opens on a split day, the latest close is the
-            # previous session's, per pre-split unit. Stored under today it
-            # would be multiplied by the units after the split (issue #1357),
-            # so wait for a close from the split day on.
-            skipped += 1
-            continue
-        price: Optional[Decimal] = close.price if close is not None else None
         logo_url: Optional[str] = None
-        if price is None and current.ticker:
-            if quote_may_predate_split(current.last_price_at, split_on):
-                # A single quote has no trading day, so on a split day it
-                # can't be told from the previous session's pre-split close.
-                skipped += 1
-                continue
+        if close is None and current.ticker:
             # Only a quote for the ticker the holding has now: one fetched
             # for the ticker it used to have belongs to another holding.
-            price = fallback_quotes.get(current.ticker)
+            close = fallback_quotes.get(current.ticker)
             logo_url = fallback_logos.get(current.ticker)
-        if price is None:
+            if close is not None and close.on is None and quote_may_predate_split(current.last_price_at, split_on):
+                # A quote with no trading day can't be told, on a split day,
+                # from the previous session's pre-split close.
+                skipped += 1
+                continue
+        if close is None:
+            skipped += 1
+            continue
+        if close.on is not None and split_on is not None and close.on < split_on:
+            # Before the market opens on a split day, the latest close is the
+            # previous session's, per pre-split unit. As the latest price it
+            # would be multiplied by the units after the split (issue #1357),
+            # so wait for a close from the split day on.
             skipped += 1
             continue
 
@@ -3248,15 +3528,21 @@ async def refresh_all_market_prices(
                 skipped += 1
                 continue
 
-        if close is not None or fallback_currencies.get(current.ticker or "") == current.currency:
+        if _is_older_close(current, close):
+            skipped += 1
+            continue
+        if from_batch or fallback_currencies.get(current.ticker or "") == current.currency:
             await asset_split_detection.record_jump(
                 session,
                 current,
-                price,
-                close.on if close is not None else None,
+                close.price,
+                close.units_on,
                 histories.get(current.ticker.upper()) if current.ticker else None,
             )
-        await _apply_price_to_asset(session, current, price)
+        await _apply_price_to_asset(
+            session, current, close.price, price_on=close.units_on, today=todays.get(current.workspace_id),
+            ledger=ledgers.get(current.id, ()),
+        )
         if logo_url and not current.logo_url:
             current.logo_url = logo_url
         refreshed += 1

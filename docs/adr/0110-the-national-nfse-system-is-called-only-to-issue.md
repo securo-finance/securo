@@ -1,4 +1,4 @@
-# 0105. The national NFS-e system is called only for a document someone asked for
+# 0110. The national NFS-e system is called only for a document someone asked for
 
 - Status: Accepted
 - Date: 2026-12-27
@@ -6,7 +6,7 @@
 
 ## Context
 
-The first issuer (ADR 0104) is for the NFS-e, the Brazilian service invoice, in its national standard. Issuing one means sending the invoice's data, the client's included, to a government system, signed and authenticated with the company's certificate. ADR 0016 asks for every new destination to be written down with what makes it happen.
+The first issuer (ADR 0109) is for the NFS-e, the Brazilian service invoice, in its national standard. Issuing one means sending the invoice's data, the client's included, to a government system, signed and authenticated with the company's certificate. ADR 0016 asks for every new destination to be written down with what makes it happen.
 
 ## Decision
 

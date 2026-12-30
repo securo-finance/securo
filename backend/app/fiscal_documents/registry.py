@@ -1,4 +1,4 @@
-"""Where Securo finds an issuer (ADR 0104).
+"""Where Securo finds an issuer (ADR 0109).
 
 Every issuer comes through here, whatever is behind it. Those in this
 repository are listed in `_BUILT_IN` and imported when first asked for; a

@@ -859,7 +859,7 @@ def recurring_detection_queue():
 @pytest.fixture(autouse=True)
 def fiscal_documents_queue():
     """Issuing an invoice starts on its fiscal document after the commit (ADR
-    0104). Never on a real broker in tests; tests run the job themselves."""
+    0109). Never on a real broker in tests; tests run the job themselves."""
     with patch("app.tasks.fiscal_document_tasks.resolve_fiscal_documents.delay") as delay:
         yield delay
 

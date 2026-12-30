@@ -395,8 +395,9 @@ async def rescale_old_prices(
 ) -> None:
     """Put the days stored at the old price from the split on into new units.
 
-    A refresh before the market opens on the split's day stores the previous
-    close under that day, and the split is only seen on the next one. Once
+    The split's day can hold the previous close: a price whose provider can't
+    say its day is stored under the day it was fetched, and a trade carries the
+    last price known (ADR 0104). The split is only seen on the next one. Once
     recorded, the value series multiplies that day's price by the new units:
     a day worth 100 times too much. Only prices the refresh stored up to the
     day the jump was seen are touched, and only those nearer the old price

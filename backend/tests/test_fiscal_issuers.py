@@ -1,4 +1,4 @@
-"""The issuer interface, its registry and its switch (ADR 0104)."""
+"""The issuer interface, its registry and its switch (ADR 0109)."""
 import dataclasses
 import json
 import os

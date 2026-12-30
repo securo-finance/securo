@@ -2,7 +2,7 @@
 became of it.
 
 Imported only with FISCAL_DOCUMENTS_ENABLED on (ADR 0004). The order is what
-keeps one invoice from making two documents (ADR 0104):
+keeps one invoice from making two documents (ADR 0109):
 
   1. the request is saved with its number, and committed;
   2. it is sent, once;

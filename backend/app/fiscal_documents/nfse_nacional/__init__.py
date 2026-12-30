@@ -1,1 +1,1 @@
-"""NFS-e, the Brazilian service invoice, in its national standard (ADR 0105)."""
+"""NFS-e, the Brazilian service invoice, in its national standard (ADR 0110)."""

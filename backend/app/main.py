@@ -455,7 +455,7 @@ if settings.pluggy_webhook_enabled:
 
     app.include_router(webhooks_router)
 
-# Fiscal documents issued from invoices (ADR 0104).
+# Fiscal documents issued from invoices (ADR 0109).
 if settings.fiscal_documents_enabled:
     from app.api.fiscal_documents import router as fiscal_documents_router
 

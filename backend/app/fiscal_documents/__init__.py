@@ -1,4 +1,4 @@
-"""Issuing fiscal documents from invoices (ADR 0104).
+"""Issuing fiscal documents from invoices (ADR 0109).
 
 Imported only with FISCAL_DOCUMENTS_ENABLED on (ADR 0004). `contract` is what
 an issuer implements, `registry` is where Securo finds one. Nothing in either

@@ -147,6 +147,13 @@ class Asset(Base):
         Numeric(precision=18, scale=6), nullable=True
     )
     last_price_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    # The trading day `last_price` is from (ADR 0104), where `last_price_at` is
+    # when it was fetched. None when the provider didn't say.
+    last_price_on: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    # The day a connected holding was linked to its ticker: the values before
+    # it are its provider's. None for other holdings, and for links from
+    # before this was recorded.
+    market_priced_since: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
     # Weighted-average cost per unit (preço médio), derived from the
     # asset_transactions ledger and cached here for cheap list reads. For
     # ledger-backed holdings `purchase_price` caches the total cost basis of

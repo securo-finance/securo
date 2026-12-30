@@ -29,7 +29,7 @@ export function useFeatureFlags() {
     categoryFallbackEnabled: !!data?.features?.category_fallback,
     /** People pick the agent on the rules page (never on a managed instance). */
     categoryFallbackConfigurable: !!data?.features?.category_fallback_settings,
-    /** Fiscal documents can be issued from invoices (ADR 0104). */
+    /** Fiscal documents can be issued from invoices (ADR 0109). */
     fiscalDocumentsEnabled: !!data?.features?.fiscal_documents,
     /** A hosted instance (ADR 0045): the shell hides what only a self-hoster acts on. */
     managedInstance: !!data?.features?.managed,

@@ -7,7 +7,7 @@ refusals, from sheet "RN DPS_NFS-e 1.02" of annex I:
 https://www.gov.br/nfse/pt-br/biblioteca/documentacao-tecnica/documentacao-atual/anexo-i-sefin-adn-dps-nfse-snnfse-v1-02-20261210.xlsx
 
 What depends on a city's parameters or on tables kept by the government is left
-to Sefin. The choices made here are in ADR 0107. Another layout gets a module
+to Sefin. The choices made here are in ADR 0111. Another layout gets a module
 of its own: this one never learns a second version.
 """
 from __future__ import annotations

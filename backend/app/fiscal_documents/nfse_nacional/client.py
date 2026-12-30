@@ -61,7 +61,7 @@ class Hosts:
     parameters: str
 
 
-#: Constants, so that a certificate is only ever shown to these (ADR 0105).
+#: Constants, so that a certificate is only ever shown to these (ADR 0110).
 #: In production each layout has an address: this one is for 1.02.
 HOSTS = {
     Environment.TEST: Hosts(

@@ -1,4 +1,4 @@
-"""What an issuer of fiscal documents is, whoever writes it (ADR 0104).
+"""What an issuer of fiscal documents is, whoever writes it (ADR 0109).
 
 An issuer turns an invoice into one kind of fiscal document for one
 jurisdiction. It may be code in this repository, a plugin or a client of an
