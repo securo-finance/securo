@@ -13,7 +13,7 @@ import pytest
 from sqlalchemy import select
 
 from app.core.app_clock import app_today, use_resolved_timezone
-from app.models.asset import Asset
+from app.models.asset import UNCONFIRMED_WITHDRAWAL_METADATA_KEY, Asset
 from app.models.asset_transaction import AssetTransaction
 from app.models.asset_value import MARKET_HISTORY_SOURCE, AssetValue
 from app.models.workspace import Workspace
@@ -893,3 +893,39 @@ async def test_linking_a_ticker_records_its_days_and_unlinking_clears_them(sessi
 
     await asset_service.unlink_market_ticker(session, holding)
     assert (holding.last_price_on, holding.market_priced_since) == (None, None)
+
+
+@pytest.mark.asyncio
+async def test_a_ticker_linked_to_an_unconfirmed_withdrawal_takes_its_closes_later(session, holding, test_user):
+    await _synced(session, holding, test_user)
+    # The previous symbol's price is from a later day than the new one's.
+    holding.last_price_on = app_today()
+    holding.external_metadata = {UNCONFIRMED_WITHDRAWAL_METADATA_KEY: True}
+    await session.commit()
+
+    await asset_service.link_market_ticker(session, holding, "OTHER", market_provider=quote(80, ago(1)))
+    # The quote waits for the bank (ADR 0106), and so does its day.
+    assert holding.last_price == Decimal("100")
+    assert (holding.last_price_on, holding.market_priced_since) == (None, app_today())
+
+    holding.external_metadata = None
+    await session.commit()
+    await sweep(session, close("80", ago(1)))
+    assert (holding.last_price, holding.last_price_on) == (Decimal("80"), ago(1))
+
+
+@pytest.mark.asyncio
+async def test_a_withdrawal_marked_during_the_lookup_is_not_reported_as_refreshed(session, holding):
+    trade(session, holding, "split", app_today(), old=1, new=2)
+    holding.units = Decimal("20")
+    await session.commit()
+    await sweep(session, close("55", app_today()))
+
+    class Withdrawn(Feed):
+        async def get_quote(self, symbol: str) -> Optional[MarketSymbolQuote]:
+            holding.external_metadata = {UNCONFIRMED_WITHDRAWAL_METADATA_KEY: True}
+            await session.commit()
+            return self.quote
+
+    feed = Withdrawn(quote=quote(110, ago(1)).quote)
+    assert await refresh_market_price_asset(session, holding, market_provider=feed) is False

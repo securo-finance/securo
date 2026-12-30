@@ -2505,6 +2505,20 @@
     "noFxRateTitle": "Voor deze munt is geen wisselkoers beschikbaar. Het vermogen wordt in de oorspronkelijke munt getoond en blijft buiten de totalen.",
     "providerValueStale": "niet bijgewerkt sinds {{date}}",
     "providerValueStaleTitle": "De provider meldt deze positie nog, maar heeft de waarde sinds deze datum niet bijgewerkt. Mogelijk is ze afgelost, of de koppeling ververst beleggingen niet. Controleer het bij je bank.",
+    "unconfirmedWithdrawal": {
+      "badge": "Laatst bekende waarde",
+      "badgeHint": "De bank toont deze belegging niet meer, maar een verkoop kon niet worden bevestigd. Open de belegging voor details.",
+      "title": "De laatst bekende waarde wordt getoond",
+      "body": "De bank toont deze belegging niet meer, maar een verkoop kon niet worden bevestigd. Daarom blijft ze met deze waarde in je totalen staan. Toont de bank haar weer, dan wordt ze vanzelf bijgewerkt.",
+      "countedTwice": "Al verkocht of laten uitbetalen? Leg de verkoop vast zodat het geld niet dubbel telt.",
+      "confirm": "Verkoop vastleggen",
+      "dialogTitle": "Verkoop vastleggen",
+      "amountReceived": "Ontvangen bedrag (optioneel)",
+      "amountHint": "Het totaal dat je hebt ontvangen, in {{currency}}. Laat je dit leeg, dan geldt de laatst bekende waarde.",
+      "confirmed": "Verkoop vastgelegd",
+      "undo": "Verkoop ongedaan maken",
+      "undone": "Verkoop ongedaan gemaakt"
+    },
     "fxRateMissing": "Voor {{currencies}} is geen wisselkoers beschikbaar. Deze activa worden in de oorspronkelijke munt getoond en blijven buiten de totalen.",
     "colAsset": "Aanwinst",
     "colQuantity": "Aantal",
@@ -4946,6 +4960,9 @@
       "workspaces": "Workspaces",
       "anyWorkspace": "Persoonlijk en zakelijk",
       "newerNeedsSecuro": "Versie {{version}} vereist Securo {{securo}} of nieuwer.",
+      "releases": "Versies",
+      "whatsNew": "Wat is er nieuw",
+      "noReleaseNotes": "Geen notities bij deze versie.",
       "notificationMode": {
         "event": "Eenmalig",
         "condition": "Zolang het geldt"

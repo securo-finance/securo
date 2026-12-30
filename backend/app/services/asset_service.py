@@ -25,6 +25,8 @@ from app.models.asset import (
     PROVIDER_VALUE_METADATA_KEY,
     RESERVE_ARCHIVED_BY_SYNC_METADATA_KEY,
     RESERVE_KEPT_SALE_DATE_METADATA_KEY,
+    SALE_DISMISSED_METADATA_KEY,
+    UNCONFIRMED_WITHDRAWAL_METADATA_KEY,
     Asset,
 )
 from app.models.asset_transaction import AssetTransaction
@@ -222,6 +224,26 @@ def _provider_value_date(
         return None
 
 
+def withdrawal_unconfirmed(asset: Asset) -> bool:
+    """Whether the provider reported this holding withdrawn with no proof of a sale."""
+    return bool((asset.external_metadata or {}).get(UNCONFIRMED_WITHDRAWAL_METADATA_KEY))
+
+
+def _sale_told_by_person(asset: Asset, *, is_ledger: bool) -> bool:
+    """Whether a synced holding's sale date came from the person.
+
+    Not from the sync, which leaves its own mark, nor from the ledger, which
+    leaves no units or cost in a position it sold out.
+    """
+    if asset.connection_id is None or asset.sell_date is None:
+        return False
+    if (asset.external_metadata or {}).get(
+        PROVIDER_SELL_DATE_METADATA_KEY
+    ) == asset.sell_date.isoformat():
+        return False
+    return not is_ledger or bool(asset.units and asset.purchase_price is not None)
+
+
 def _asset_to_read(
     asset: Asset,
     latest_value: Optional[AssetValue],
@@ -281,6 +303,11 @@ def _asset_to_read(
         last_price_at=asset.last_price_at,
         logo_url=asset.logo_url,
         provider_value_date=_provider_value_date(asset, latest_value),
+        unconfirmed_withdrawal=(
+            withdrawal_unconfirmed(asset) and asset.sell_date is None and not asset.is_archived
+        ),
+        sale_can_be_undone=not asset.is_archived
+        and _sale_told_by_person(asset, is_ledger=is_ledger or transaction_count > 0),
         average_price=float(asset.average_price) if asset.average_price is not None else None,
         total_invested=total_invested,
         realized_gain=float(asset.realized_gain) if asset.realized_gain is not None else None,
@@ -1057,7 +1084,8 @@ async def _fill_sale_results(
 
     A ledger-backed holding is read from its transactions (one query for all
     of them), whether the position closed or a sale left units behind. One
-    sold by hand is read from its purchase and sell prices.
+    sold by hand is read from its purchase and sell prices. A sale the person
+    confirmed on units the ledger still holds (ADR 0106) adds the two up.
     """
     # Local import: asset_transaction_service imports this module.
     from app.services import asset_transaction_service
@@ -1099,13 +1127,22 @@ async def _fill_sale_results(
             position = asset_transaction_service.closed_position(
                 by_asset.get(asset.id, []), asset.realized_gain
             )
-            if position is None:
+            if position is not None:
+                read.average_buy_price = float(position["average_buy_price"])
+                read.average_sell_price = float(position["average_sell_price"])
+                read.sold_cost = float(position["sold_cost"])
+                read.sale_proceeds = float(position["sale_proceeds"])
+            if asset.average_price is None or not is_sold(asset, today):
                 continue
-            read.average_buy_price = float(position["average_buy_price"])
-            read.average_sell_price = float(position["average_sell_price"])
-            read.sold_cost = float(position["sold_cost"])
-            read.sale_proceeds = float(position["sale_proceeds"])
-            continue
+            if position is not None:
+                _add_confirmed_sale(asset, read, position)
+                continue
+            # The ledger's gain of zero says only that it knows of no sale.
+            read.realized_gain = (
+                float(asset.sell_price - asset.purchase_price)
+                if asset.sell_price is not None and asset.purchase_price is not None
+                else None
+            )
         if not is_sold(asset, today):
             continue
         cost, proceeds = asset.purchase_price, asset.sell_price
@@ -1120,6 +1157,31 @@ async def _fill_sale_results(
                 read.average_sell_price = float(
                     (proceeds / asset.units).quantize(price_quantum, rounding=ROUND_HALF_UP)
                 )
+
+
+def _add_confirmed_sale(asset: Asset, read: AssetRead, position: dict[str, Decimal]) -> None:
+    """Add the sale of the units still in the ledger to the sales it records.
+
+    Without an amount there is nothing to add, and the recorded sales stand.
+    """
+    cost, proceeds = asset.purchase_price, asset.sell_price
+    if cost is None or proceeds is None or not asset.units:
+        return
+    price_quantum = Decimal(1).scaleb(-ASSET_PRICE_DECIMALS)
+    sold = position["sold_units"]
+    units = sold + asset.units
+
+    def average(recorded: Decimal, added: Decimal) -> float:
+        total = recorded * sold + added
+        return float((total / units).quantize(price_quantum, rounding=ROUND_HALF_UP))
+
+    read.average_buy_price = average(position["average_buy_price"], cost)
+    read.average_sell_price = average(position["average_sell_price"], proceeds)
+    read.sold_cost = float(position["sold_cost"] + cost)
+    read.sale_proceeds = float(position["sale_proceeds"] + proceeds)
+    read.realized_gain = float(
+        position["sale_proceeds"] - position["sold_cost"] + proceeds - cost
+    )
 
 
 async def _fill_payouts(
@@ -1672,8 +1734,17 @@ async def update_asset(
     # basis is lost and the holding looks like it has no buys (issue #965).
     is_ledger = asset.average_price is not None or tx_count > 0
     if is_ledger:
+        # The sale of a holding the provider withdrew without a record of it is
+        # the person's to tell, and to take back: its ledger knows of none
+        # (ADR 0106).
+        sale_fields = (
+            ("sell_date", "sell_price")
+            if withdrawal_unconfirmed(asset) or _sale_told_by_person(asset, is_ledger=True)
+            else ()
+        )
         for key in _LEDGER_DERIVED_FIELDS:
-            update_data.pop(key, None)
+            if key not in sale_fields:
+                update_data.pop(key, None)
 
     date_changed = (
         ("purchase_date" in update_data and update_data["purchase_date"] != asset.purchase_date)
@@ -1716,6 +1787,21 @@ async def update_asset(
         asset.external_metadata = {
             k: v for k, v in metadata.items() if k not in sync_keys
         } or None
+    if (
+        sell_date_changed
+        and asset.sell_date is None
+        and (
+            asset.connection_id is not None
+            or withdrawal_unconfirmed(asset)
+            or str(metadata.get("status") or "").upper() == "TOTAL_WITHDRAWAL"
+        )
+    ):
+        # Also while the bank reports it active: the same trades would
+        # otherwise prove the sale again on the next withdrawn report.
+        asset.external_metadata = {
+            **(asset.external_metadata or {}),
+            SALE_DISMISSED_METADATA_KEY: True,
+        }
 
     if (
         restoring
@@ -1804,9 +1890,7 @@ async def update_asset(
 
     await session.commit()
     await session.refresh(asset)
-    latest = await _get_latest_value(session, asset.id)
-    count = await _get_value_count(session, asset.id)
-    return _asset_to_read(asset, latest, count, tx_count)
+    return await get_asset(session, asset.id, workspace_id)
 
 
 async def delete_asset(
@@ -2906,10 +2990,16 @@ async def link_market_ticker(
     asset.valuation_method = "market_price"
     # A re-link to another symbol must not keep the previous company's logo.
     asset.logo_url = quote.logo_url
-    await _apply_price_to_asset(session, asset, Decimal(str(quote.price)))
+    # Its units may be gone, so the quote waits for the bank to report the
+    # holding again (ADR 0106). Read after the lock: a sync can mark it while
+    # the symbol is looked up.
+    held_back = withdrawal_unconfirmed(asset)
+    if not held_back:
+        await _apply_price_to_asset(session, asset, Decimal(str(quote.price)))
     # Stored under today, the first day the market prices the holding: the
-    # days before it are the provider's (ADR 0104).
-    asset.last_price_on = quote.units_on
+    # days before it are the provider's (ADR 0104). With the quote held back,
+    # the day of another symbol's price must not keep this one's closes out.
+    asset.last_price_on = None if held_back else quote.units_on
     asset.market_priced_since = app_today()
     await session.flush()
 
@@ -3053,10 +3143,13 @@ async def refresh_market_price_asset(
     """Re-quote a single market-priced asset and update its cached price.
 
     Returns True when the holding has the latest price, False otherwise (no quote
-    available, stale price unchanged, missing fields, or a holding linked to
-    another ticker or unlinked during the lookup).
+    available, stale price unchanged, missing fields, a holding linked to
+    another ticker or unlinked during the lookup, or one whose withdrawal is
+    unconfirmed: that one keeps its last value, ADR 0106).
     """
     if asset.valuation_method != "market_price" or not asset.ticker:
+        return False
+    if withdrawal_unconfirmed(asset):
         return False
     ticker = asset.ticker
 
@@ -3114,6 +3207,8 @@ async def refresh_market_price_asset(
     await _reload_locked(session, asset)
     if asset.valuation_method != "market_price" or asset.ticker != ticker:
         return False
+    if withdrawal_unconfirmed(asset):
+        return False
     # One that already has a newer price has nothing to update, and nothing failed.
     if not _is_older_close(asset, close):
         if quote.currency == asset.currency:
@@ -3139,6 +3234,8 @@ async def _has_price_since(session: AsyncSession, asset: Asset, ticker: str, spl
     """
     await _reload_locked(session, asset)
     if asset.valuation_method != "market_price" or asset.ticker != ticker:
+        return False
+    if withdrawal_unconfirmed(asset):
         return False
     return asset.last_price_on is not None and asset.last_price_on >= split_on
 
@@ -3224,7 +3321,8 @@ async def refresh_all_market_prices(
     if the batch returns nothing (provider without bulk support, or a hard
     failure on Yahoo's end). Each price is stored on the trading day it is
     from, not on the day the refresh runs (ADR 0104). A close from before the
-    holding's latest recorded split is skipped, not stored.
+    holding's latest recorded split is skipped, not stored. A holding whose
+    withdrawal is unconfirmed keeps its last value (ADR 0106).
 
     ``workspace_id`` narrows the sweep to one workspace. The scheduled task
     leaves it out (it really does mean every user); the manual refresh
@@ -3252,7 +3350,11 @@ async def refresh_all_market_prices(
     result = await session.execute(select(Asset).where(*conditions))
     assets = list(result.scalars().all())
     todays = await _workspace_todays(session, {asset.workspace_id for asset in assets})
-    assets = [a for a in assets if not is_sold(a, todays.get(a.workspace_id))]
+    assets = [
+        a
+        for a in assets
+        if not is_sold(a, todays.get(a.workspace_id)) and not withdrawal_unconfirmed(a)
+    ]
 
     if not assets:
         return {"refreshed": 0, "skipped": 0, "rate_limited": 0}
@@ -3356,6 +3458,7 @@ async def refresh_all_market_prices(
         asset.id: asset
         for asset in locked_rows
         if not is_sold(asset, todays.get(asset.workspace_id))
+        and not withdrawal_unconfirmed(asset)
     }
 
     # Split dates are read only now, after the holdings are locked: a split

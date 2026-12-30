@@ -116,3 +116,4 @@ Each file here records one decision about how Securo is built: what we chose, wh
 | [0102](0102-a-read-can-ask-for-the-other-card-accounting-mode.md) | A read can ask for the other card accounting mode |
 | [0103](0103-splits-suggested-from-price-jumps.md) | A price jump a split explains is suggested to the person, and never applied by itself |
 | [0104](0104-prices-stored-on-their-trading-day.md) | A market price is stored on the trading day it is from |
+| [0106](0106-a-withdrawal-is-a-sale-only-with-proof.md) | An investment reported as withdrawn is sold only when something proves it |

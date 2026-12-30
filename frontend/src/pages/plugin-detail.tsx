@@ -11,6 +11,8 @@ import { ThemePreview } from '@/components/theme-preview'
 import { PluginStatus, PluginTypes } from '@/components/plugin-meta'
 import { PluginPlanDialog, type PluginTarget } from '@/components/plugin-plan-dialog'
 import { PluginReadme } from '@/components/plugin-readme'
+import { PluginReleases } from '@/components/plugin-releases'
+import { PluginWhatsNew } from '@/components/plugin-whats-new'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useWorkspace } from '@/contexts/workspace-context'
@@ -21,9 +23,9 @@ import { contributedKinds, onlyFor, pluginLocales, pluginTypes } from '@/lib/plu
 import { compactNumber, languageName, relativeDate, scopeLabel } from '@/lib/plugin-format'
 import { conditionSummary } from '@/lib/rule-summary'
 import { cn } from '@/lib/utils'
-import type { PluginAction, PluginCatalogEntry, PluginContents, PluginRef } from '@/types'
+import type { PluginAction, PluginCatalogEntry, PluginContents, PluginRef, PluginReleaseNotes } from '@/types'
 
-type Tab = 'overview' | 'inside' | 'connections'
+type Tab = 'overview' | 'inside' | 'releases' | 'connections'
 
 const ACTION_LABEL: Record<string, string> = {
   set_category: 'rules.setCategory',
@@ -108,6 +110,14 @@ export default function PluginDetailPage() {
   const plugin = data.plugin
   const pluginName = localized(plugin.name, lang)
   const itemCount = Object.values(plugin.contributes).reduce((sum, count) => sum + count, 0)
+  const tabs: Tab[] = [
+    'overview',
+    'inside',
+    ...(data.releases.length ? (['releases'] as const) : []),
+    ...(connectable ? (['connections'] as const) : []),
+  ]
+  // A tab can go while it's open: the last connection plugin removed, say.
+  const shownTab = tabs.includes(tab) ? tab : 'overview'
   const act = (action: PluginAction) => setTarget({ id: plugin.id, name: pluginName, action })
   const about = (
     <>
@@ -144,24 +154,33 @@ export default function PluginDetailPage() {
       <div className="grid gap-x-12 gap-y-8 lg:grid-cols-[minmax(0,1fr)_17rem]">
         <aside className="lg:order-last">
           <div className="space-y-6 lg:sticky lg:top-6">
-            <Actions plugin={plugin} canWrite={canWrite} onAction={act} />
+            <Actions
+              plugin={plugin}
+              canWrite={canWrite}
+              onAction={act}
+              whatsNew={data.releases.filter((release) => data.whats_new.includes(release.version))}
+            />
             {/* On a phone the facts follow the content, so the README isn't pushed off screen. */}
             <div className="hidden space-y-6 lg:block">{about}</div>
           </div>
         </aside>
 
         <div className="min-w-0">
-          <div role="tablist" className="mb-6 flex gap-6 border-b">
-            {(connectable ? (['overview', 'inside', 'connections'] as const) : (['overview', 'inside'] as const)).map((value) => (
+          {/* On a phone the row scrolls by swipe; its line is a shadow, since a border would be cut from under the open tab. */}
+          <div
+            role="tablist"
+            className="mb-6 flex gap-6 overflow-x-auto overflow-y-hidden shadow-[inset_0_-1px_0_var(--border)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          >
+            {tabs.map((value) => (
               <button
                 key={value}
                 type="button"
                 role="tab"
-                aria-selected={tab === value}
+                aria-selected={shownTab === value}
                 onClick={() => setTab(value)}
                 className={cn(
-                  '-mb-px inline-flex items-center gap-2 border-b-2 pb-2.5 text-sm font-medium transition-colors',
-                  tab === value ? 'border-foreground text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground',
+                  'inline-flex shrink-0 items-center gap-2 whitespace-nowrap border-b-2 pb-2.5 text-sm font-medium transition-colors focus-visible:-outline-offset-2',
+                  shownTab === value ? 'border-foreground text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground',
                 )}
               >
                 {t(`plugins.detail.${value}`)}
@@ -172,9 +191,16 @@ export default function PluginDetailPage() {
             ))}
           </div>
 
-          {tab === 'connections' && installed ? (
+          {shownTab === 'connections' && installed ? (
             <PluginConnections plugin={installed} />
-          ) : tab === 'overview' ? (
+          ) : shownTab === 'releases' ? (
+            <PluginReleases
+              releases={data.releases}
+              repository={plugin.repository}
+              commit={plugin.commit}
+              installedVersion={plugin.installed_version}
+            />
+          ) : shownTab === 'overview' ? (
             data.readme ? (
               <PluginReadme markdown={data.readme} repository={plugin.repository} commit={plugin.commit} />
             ) : (
@@ -205,13 +231,33 @@ export default function PluginDetailPage() {
   )
 }
 
-function Actions({ plugin, canWrite, onAction }: { plugin: PluginCatalogEntry; canWrite: boolean; onAction: (action: PluginAction) => void }) {
-  const { t } = useTranslation()
+function Actions({
+  plugin,
+  canWrite,
+  onAction,
+  whatsNew,
+}: {
+  plugin: PluginCatalogEntry
+  canWrite: boolean
+  onAction: (action: PluginAction) => void
+  /** The releases an update brings. */
+  whatsNew: PluginReleaseNotes[]
+}) {
+  const { t, i18n } = useTranslation()
   const installable = canWrite && !plugin.revoked && plugin.compatible && plugin.supported && plugin.fits_workspace
   return (
     <div className="space-y-2">
       {installable && plugin.update_available && (
-        <Button className="w-full" onClick={() => onAction('update')}>{t('plugins.update')}</Button>
+        <>
+          <Button className="w-full" onClick={() => onAction('update')}>{t('plugins.update')}</Button>
+          <PluginWhatsNew
+            name={localized(plugin.name, i18n.language)}
+            releases={whatsNew}
+            repository={plugin.repository}
+            commit={plugin.commit}
+            className="w-full"
+          />
+        </>
       )}
       {installable && !plugin.installed_version && (
         <Button className="w-full" onClick={() => onAction('install')}>{t('plugins.install')}</Button>

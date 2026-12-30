@@ -2511,6 +2511,20 @@
     "noFxRateTitle": "Não há cotação disponível para esta moeda. O ativo aparece na moeda original e fica de fora dos totais.",
     "providerValueStale": "sem atualização desde {{date}}",
     "providerValueStaleTitle": "O provedor ainda informa esta posição, mas não atualiza o valor desde esta data. Ela pode ter sido resgatada ou a conexão pode estar falhando ao atualizar investimentos. Confira com o seu banco.",
+    "unconfirmedWithdrawal": {
+      "badge": "Último valor conhecido",
+      "badgeHint": "O banco deixou de mostrar este investimento, mas não foi possível confirmar uma venda. Abra para ver os detalhes.",
+      "title": "Mostrando o último valor conhecido",
+      "body": "O banco deixou de mostrar este investimento, mas não foi possível confirmar uma venda. Por isso, ele continua nos seus totais com esse valor. Se o banco voltar a mostrá-lo, ele se atualiza sozinho.",
+      "countedTwice": "Já vendeu ou resgatou? Registre a venda para o dinheiro não ser contado duas vezes.",
+      "confirm": "Registrar venda",
+      "dialogTitle": "Registrar venda",
+      "amountReceived": "Valor recebido (opcional)",
+      "amountHint": "O total que você recebeu, em {{currency}}. Se ficar vazio, vale o último valor conhecido.",
+      "confirmed": "Venda registrada",
+      "undo": "Desfazer venda",
+      "undone": "Venda desfeita"
+    },
     "fxRateMissing": "Não há cotação disponível para {{currencies}}. Esses ativos aparecem na moeda original e ficam de fora dos totais.",
     "colAsset": "Ativo",
     "colQuantity": "Qtd.",
@@ -4963,6 +4977,9 @@
       "workspaces": "Workspaces",
       "anyWorkspace": "Pessoal e negócios",
       "newerNeedsSecuro": "A versão {{version}} precisa do Securo {{securo}} ou mais recente.",
+      "releases": "Versões",
+      "whatsNew": "Novidades",
+      "noReleaseNotes": "Esta versão não tem notas.",
       "notificationMode": {
         "event": "Uma vez",
         "condition": "Enquanto durar"

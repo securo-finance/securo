@@ -118,6 +118,47 @@ describe('Holding row actions menu', () => {
     expect(menuNames()).toEqual([t('common.edit'), t('assets.moveToWallet'), t('common.delete')])
   })
 
+  it('takes back a sale the user confirmed on a synced holding', async () => {
+    const synced = asset({
+      name: 'Bank Fund', type: 'fund', ticker: null, valuation_method: 'manual',
+      source: 'pluggy', connection_id: 'connection-1',
+    })
+    let listed: Asset = {
+      ...synced, is_sold: true, sell_date: '2026-01-10', sell_price: 390, sale_can_be_undone: true,
+    }
+    api.assets.list.mockImplementation(async () => [listed])
+    api.assets.update.mockImplementation(async () => (listed = synced))
+    renderWithProviders(<AssetsPage />)
+    fireEvent.click(await screen.findByRole('button', { name: new RegExp(t('assets.soldAssets')) }))
+    await screen.findByText('Bank Fund')
+
+    openMenu('Bank Fund')
+    fireEvent.click(await screen.findByRole('menuitem', { name: t('assets.unconfirmedWithdrawal.undo') }))
+
+    await waitFor(() =>
+      expect(api.assets.update).toHaveBeenCalledWith('asset-1', { sell_date: null, sell_price: null }))
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith(t('assets.unconfirmedWithdrawal.undone')))
+    // Back among the holdings, with nothing left in the sold section.
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: new RegExp(t('assets.soldAssets')) })).not.toBeInTheDocument())
+    expect(screen.getByText('Bank Fund')).toBeVisible()
+  })
+
+  it('offers no quote refresh while a withdrawal is unconfirmed', async () => {
+    api.assets.list.mockResolvedValue([
+      asset({ source: 'pluggy', connection_id: 'connection-1', unconfirmed_withdrawal: true }),
+    ])
+    renderWithProviders(<AssetsPage />)
+    await screen.findByText('Apple Inc.')
+
+    openMenu('AAPL')
+
+    await screen.findByRole('menu')
+    expect(menuNames()).not.toContain(t('assets.refreshPrice'))
+    expect(menuNames()).not.toContain(t('assets.unconfirmedWithdrawal.undo'))
+  })
+
   it('does not expand the row when the menu opens', async () => {
     api.assets.list.mockResolvedValue([MANUAL])
     renderWithProviders(<AssetsPage />)

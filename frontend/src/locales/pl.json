@@ -2602,6 +2602,20 @@
     "noFxRateTitle": "Dla tej waluty nie ma dostępnego kursu wymiany. Aktywo jest wyświetlane w oryginalnej walucie i pomijane w sumach.",
     "providerValueStale": "bez aktualizacji od {{date}}",
     "providerValueStaleTitle": "Dostawca nadal raportuje tę pozycję, ale nie aktualizuje jej wartości od tej daty. Mogła zostać umorzona lub połączenie nie odświeża inwestycji. Sprawdź to w swoim banku.",
+    "unconfirmedWithdrawal": {
+      "badge": "Ostatnia znana wartość",
+      "badgeHint": "Bank przestał pokazywać tę inwestycję, ale nie udało się potwierdzić sprzedaży. Otwórz ją, aby zobaczyć szczegóły.",
+      "title": "Pokazujemy ostatnią znaną wartość",
+      "body": "Bank przestał pokazywać tę inwestycję, ale nie udało się potwierdzić sprzedaży. Dlatego pozostaje w sumach z tą wartością. Jeśli bank znów ją pokaże, zaktualizuje się sama.",
+      "countedTwice": "Inwestycja została już sprzedana lub wykupiona? Zapisz sprzedaż, aby nie liczyć pieniędzy podwójnie.",
+      "confirm": "Zapisz sprzedaż",
+      "dialogTitle": "Zapisz sprzedaż",
+      "amountReceived": "Otrzymana kwota (opcjonalnie)",
+      "amountHint": "Łączna otrzymana kwota w {{currency}}. Jeśli pole pozostanie puste, użyta będzie ostatnia znana wartość.",
+      "confirmed": "Sprzedaż zapisana",
+      "undo": "Cofnij sprzedaż",
+      "undone": "Sprzedaż cofnięta"
+    },
     "fxRateMissing": "Dla {{currencies}} nie ma dostępnego kursu wymiany. Te aktywa są wyświetlane w oryginalnej walucie i pomijane w sumach.",
     "colAsset": "Aktywo",
     "colQuantity": "Ilość",
@@ -5104,6 +5118,9 @@
       "workspaces": "Obszary robocze",
       "anyWorkspace": "Osobiste i firmowe",
       "newerNeedsSecuro": "Wersja {{version}} wymaga Securo {{securo}} lub nowszego.",
+      "releases": "Wersje",
+      "whatsNew": "Co nowego",
+      "noReleaseNotes": "Brak informacji o zmianach w tej wersji.",
       "notificationMode": {
         "event": "Jednorazowo",
         "condition": "Dopóki trwa"
