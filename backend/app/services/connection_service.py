@@ -2457,12 +2457,21 @@ async def _sold_out_on(
         if not units and not complete:
             continue
         since = [t for t in trades if t.date >= day]
-        read_on = held.date if is_balance else await _units_last_changed(session, held)
-        between = [t for t in trades if read_on < t.date < day]
+        between = [t for t in trades if held.date < t.date < day]
         # A balance is one unit whatever is added to it: there the money tells.
         if units is not None and not is_balance:
-            units += sum(
-                (t.quantity if t.kind == "buy" else -t.quantity for t in between), Decimal("0")
+            # Rounding can hide a small change in the units, so counting from
+            # further back may only add to what the sale has to cover.
+            units += max(
+                sum(
+                    (
+                        t.quantity if t.kind == "buy" else -t.quantity
+                        for t in trades
+                        if start < t.date < day
+                    ),
+                    Decimal("0"),
+                )
+                for start in (held.date, await _units_last_changed(session, held))
             )
         if units is not None:
             net = sum(

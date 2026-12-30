@@ -442,6 +442,27 @@ async def test_a_quote_after_a_purchase_does_not_hide_it(session, connection, re
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(("sold", "closes"), [("99990000", False), ("99995000", True)])
+async def test_a_small_sale_the_units_already_show_is_not_taken_off_again(
+    session, connection, sold, closes
+):
+    """At a cent a unit, rounding hides that 5,000 units left between readings."""
+    await _sync(session, connection, _active(balance=1_000_000, quantity=100_000_000))
+    await _age_values(session, await _asset(session), 4)
+    await _sync(session, connection, _active(balance=999_950, quantity=99_995_000))
+    await _age_values(session, await _asset(session), 3)
+    _Provider.trades = {
+        "h-1": [_trade("sell", 5, "5000", "0.01"), _trade("sell", 1, sold, "0.01")]
+    }
+
+    await _sync(session, connection, _withdrawn())
+
+    assert (await _asset(session)).sell_date == (
+        app_today() - timedelta(days=1) if closes else None
+    )
+
+
+@pytest.mark.asyncio
 async def test_a_buy_and_sale_after_the_last_reading_leave_the_units_it_had(session, connection):
     """The trades alone add up to zero, but not against the quantity reported."""
     await _sync(session, connection, _active())
