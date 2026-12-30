@@ -54,6 +54,32 @@ describe('ImportReviewTable', () => {
     expect(await screen.findByRole('tooltip')).toHaveTextContent(longDescription)
   })
 
+  it('shows a cut description in full on a tap, where hints do not open, and cuts it again on the next', async () => {
+    const { user } = renderTable()
+    const description = screen.getByRole('button', { name: longDescription })
+    expect(description).toHaveAttribute('aria-expanded', 'false')
+
+    await user.pointer({ keys: '[TouchA]', target: description })
+    expect(description).toHaveAttribute('aria-expanded', 'true')
+    expect(description).toHaveClass('whitespace-normal')
+    expect(description).not.toHaveClass('truncate')
+
+    await user.pointer({ keys: '[TouchA]', target: description })
+    expect(description).toHaveAttribute('aria-expanded', 'false')
+    expect(description).toHaveClass('truncate')
+  })
+
+  it.each(['{Enter}', ' '])('opens and cuts a description with the key "%s"', async (key) => {
+    const { user } = renderTable()
+    const description = screen.getByRole('button', { name: longDescription })
+    description.focus()
+
+    await user.keyboard(key)
+    expect(description).toHaveAttribute('aria-expanded', 'true')
+    await user.keyboard(key)
+    expect(description).toHaveAttribute('aria-expanded', 'false')
+  })
+
   it('keeps the horizontal scroll bar on the box, not below the last row', () => {
     renderTable()
 

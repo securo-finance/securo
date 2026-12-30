@@ -53,6 +53,23 @@ interface ImportReviewTableProps {
   onPageChange: (page: number) => void
 }
 
+/** Cut to one line; a tap shows all of it, since the hint does not open on touch. */
+function ExpandableDescription({ text }: { text: string }) {
+  const [expanded, setExpanded] = useState(false)
+  return (
+    <Hint label={text}>
+      <button
+        type="button"
+        aria-expanded={expanded}
+        onClick={() => setExpanded(!expanded)}
+        className={`block w-full rounded-sm text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${expanded ? 'whitespace-normal break-words' : 'truncate'}`}
+      >
+        {text}
+      </button>
+    </Hint>
+  )
+}
+
 export function ImportReviewTable({
   transactions,
   categories,
@@ -247,14 +264,7 @@ export function ImportReviewTable({
                     {formatLocalDate(tx.date, dateLocale)}
                   </TableCell>
                   <TableCell className={`max-w-0 py-2.5 text-sm ${tx.excluded ? 'line-through text-muted-foreground' : 'text-foreground'}`}>
-                    <Hint label={tx.description}>
-                      <p
-                        tabIndex={0}
-                        className="truncate rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                      >
-                        {tx.description}
-                      </p>
-                    </Hint>
+                    <ExpandableDescription text={tx.description} />
                   </TableCell>
                   <TableCell className={`py-2.5 text-end text-sm font-bold tabular-nums ${tx.type === 'credit' ? 'text-emerald-600' : 'text-rose-500'}`}>
                     <span dir="ltr">{tx.type === 'credit' ? '+' : '−'}{formatCurrency(Math.abs(Number(tx.amount)), userCurrency, locale)}</span>
