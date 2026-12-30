@@ -278,6 +278,23 @@ def test_a_fraction_is_still_the_same_number(written, sent):
     assert text(build(make_account(), make_request(party)), "toma/xNome") == sent
 
 
+@pytest.mark.parametrize(
+    ("written", "sent"),
+    [
+        ("10⁴ units", "10^4 units"),
+        ("10⁻³ mol", "10^-3 mol"),
+        ("10¹⁰ cells", "10^10 cells"),
+        ("1⁵⁄₈ in", "1 5/8 in"),
+        ("⁴ of them", "4 of them"),
+        ("20 m² of CO₂", "20 m² of CO2"),
+        ("1⅓ hour", "1 1/3 hour"),
+    ],
+)
+def test_a_raised_number_does_not_join_the_one_before_it(written, sent):
+    party = replace(COMPANY, name=written)
+    assert text(build(make_account(), make_request(party)), "toma/xNome") == sent
+
+
 def test_characters_xml_cannot_carry_are_dropped():
     party = replace(COMPANY, name="Ana\x01\ud800 & <Filhos>\ufffe")
     assert text(build(make_account(), make_request(party)), "toma/xNome") == "Ana & <Filhos>"
