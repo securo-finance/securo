@@ -32,6 +32,8 @@ interface CalendarProps {
   className?: string
   /** Days before this one cannot be picked. */
   minDate?: Date
+  /** Days after this one cannot be picked. */
+  maxDate?: Date
 }
 
 type View = 'days' | 'months' | 'years'
@@ -44,9 +46,11 @@ function Calendar({
   onSelect,
   className,
   minDate,
+  maxDate,
 }: CalendarProps) {
   const { t } = useTranslation()
   const firstDay = minDate ? startOfDay(minDate) : undefined
+  const lastDay = maxDate ? startOfDay(maxDate) : undefined
   const [viewMonth, setViewMonth] = useState(defaultMonth ?? selected ?? new Date())
   const [view, setView] = useState<View>('days')
 
@@ -156,7 +160,8 @@ function Calendar({
                 const inMonth = isSameMonth(d, viewMonth)
                 const isSelected = selected && isSameDay(d, selected)
                 const today = isToday(d)
-                const outOfRange = firstDay !== undefined && d < firstDay
+                const outOfRange =
+                  (firstDay !== undefined && d < firstDay) || (lastDay !== undefined && d > lastDay)
 
                 return (
                   <button
