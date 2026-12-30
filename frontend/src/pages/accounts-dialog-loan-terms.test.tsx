@@ -1359,3 +1359,122 @@ it('prompts to regenerate standalone principal-only generated entries without sh
   )
   expect(onSave.mock.calls.at(-1)?.[0]).not.toHaveProperty('past_payments_fees')
 })
+
+it('truncates long paying account and matched payment descriptions in the loan dialog', async () => {
+  const { accounts: accountsApi } = await import('@/lib/api')
+  const longCheckingName = 'VeryLongCheckingAccountNameWithoutSpaces'.repeat(5)
+  const longPaymentDesc = 'VeryLongMortgagePaymentDescriptionWithoutSpaces'.repeat(5)
+  vi.mocked(accountsApi.list).mockResolvedValue([
+    {
+      id: 'chk-long',
+      name: longCheckingName,
+      type: 'checking',
+      balance: 50000,
+      current_balance: 50000,
+      currency: 'USD',
+      connection_id: null,
+      is_closed: false,
+    } as Account,
+  ])
+  vi.mocked(accountsApi.previewLoanPastPayments).mockResolvedValue({
+    total_count: 1,
+    expense_count: 1,
+    expense_total: 836.44,
+    principal_only_count: 0,
+    principal_only_total: 0,
+    matched_count: 1,
+    matched_total: 850,
+    unmatched_expense_total: 0,
+    matched_payments: [
+      {
+        number: 1,
+        due_date: '2026-01-10',
+        scheduled_amount: 836.44,
+        fees_amount: 0,
+        recommended_action: 'link',
+        candidates: [
+          {
+            transaction_id: 'tx-long-1',
+            date: '2026-01-10',
+            amount: 850,
+            description: longPaymentDesc,
+            can_link: true,
+            currently_linked: false,
+          },
+        ],
+      },
+    ],
+    stop_reason: null,
+  })
+
+  renderWithProviders(
+    <AccountDialog open onClose={vi.fn()} account={null} onSave={vi.fn()} loading={false} />,
+  )
+
+  fireEvent.change(screen.getByLabelText(t('accounts.accountName')), { target: { value: 'Long name loan' } })
+  fireEvent.change(screen.getByLabelText(t('accounts.accountType')), { target: { value: 'loan' } })
+  fireEvent.change(screen.getByLabelText(t('accounts.balanceLoan')), { target: { value: '100000' } })
+  fireEvent.change(screen.getByLabelText(t('accounts.balanceDate')), { target: { value: '2025-12-15' } })
+  fireEvent.change(within(termsSection()).getByLabelText(t('accounts.loanOriginalAmount')), { target: { value: '100000' } })
+  fireEvent.change(within(termsSection()).getByLabelText(t('accounts.loanInterestRate')), { target: { value: '8' } })
+  fireEvent.change(within(termsSection()).getByLabelText(t('accounts.loanTermMonths')), { target: { value: '240' } })
+  fireEvent.change(within(termsSection()).getByLabelText(t('accounts.loanFirstPayment')), { target: { value: '2026-01-10' } })
+  fireEvent.click(screen.getByRole('switch', { name: t('accounts.loanGeneratePastPayments') }))
+
+  const payerTrigger = await screen.findByRole('combobox', { name: t('accounts.loanPastPaymentsAccount') })
+  expect(payerTrigger.className).toContain('min-w-0')
+  expect(payerTrigger.className).toContain('overflow-hidden')
+  fireEvent.click(payerTrigger)
+  fireEvent.click(await screen.findByRole('option', { name: longCheckingName }))
+
+  const rowTrigger = await screen.findByRole('combobox', {
+    name: t('accounts.loanPastPaymentsRowActionLabel', { number: 1 }),
+  })
+  expect(rowTrigger.className).toContain('min-w-0')
+  expect(rowTrigger.className).toContain('overflow-hidden')
+})
+
+it('prompts to regenerate when a loan only has generated linked payments', async () => {
+  const { accounts: accountsApi } = await import('@/lib/api')
+  vi.mocked(accountsApi.previewLoanPastPayments).mockResolvedValue({
+    total_count: 2,
+    expense_count: 2,
+    expense_total: 1700,
+    principal_only_count: 0,
+    principal_only_total: 0,
+    matched_count: 2,
+    matched_total: 1700,
+    matched_payments: [],
+    stop_reason: null,
+  })
+
+  const linkedOnlyLoan = {
+    ...loan,
+    id: 'loan-linked-only',
+    name: 'Linked Only Loan',
+    balance: 100000,
+    balance_date: '2025-12-15',
+    currency: 'USD',
+    is_closed: false,
+    generated_past_payments_count: 0,
+    can_undo_generated_past_payments: false,
+    generated_standalone_payments_count: 0,
+    can_regenerate_past_payments: true,
+  } as Account
+
+  const onSave = vi.fn()
+  renderWithProviders(
+    <AccountDialog open onClose={vi.fn()} account={linkedOnlyLoan} onSave={onSave} loading={false} />,
+  )
+
+  fireEvent.change(within(termsSection()).getByLabelText(t('accounts.loanInterestRate')), { target: { value: '8.5' } })
+  const prompt = screen.getByTestId('regenerate-past-payments-prompt')
+  fireEvent.click(within(prompt).getByRole('switch'))
+  fireEvent.click(screen.getByRole('button', { name: t('common.save') }))
+
+  expect(onSave).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      regenerate_past_payments: true,
+    }),
+  )
+})

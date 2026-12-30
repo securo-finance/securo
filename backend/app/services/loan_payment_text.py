@@ -160,11 +160,15 @@ def _bundle(language: Optional[str]) -> dict[str, str]:
 
 def default_payments_account_name(loan_name: str, language: Optional[str], max_length: int = 255) -> str:
     suffix = f" — {_bundle(language)['payments_suffix']}"
-    return f"{loan_name[: max_length - len(suffix)]}{suffix}"
+    return f"{loan_name[: max(0, max_length - len(suffix))]}{suffix}"
 
 
-def installment_description(loan_name: str, number: int, language: Optional[str]) -> str:
-    return _bundle(language)["installment"].format(loan=loan_name, number=number)
+def installment_description(
+    loan_name: str, number: int, language: Optional[str], max_length: int = 500
+) -> str:
+    template = _bundle(language)["installment"]
+    overhead = len(template.format(loan="", number=number))
+    return template.format(loan=loan_name[: max(0, max_length - overhead)], number=number)
 
 
 def installment_principal_description(number: int, language: Optional[str]) -> str:

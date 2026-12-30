@@ -1830,3 +1830,157 @@ async def test_update_payment_amount_rejects_split_payment_to_keep_shares_in_syn
     assert payment.amount == Decimal("250.00")
     assert split_a.share_amount == Decimal("125.00")
     assert split_b.share_amount == Decimal("125.00")
+
+
+@pytest.mark.asyncio
+async def test_mortgage_payment_truncates_long_description_and_rejects_oversized_totals_with_422(
+    client: AsyncClient,
+    auth_headers,
+    session: AsyncSession,
+    test_user: User,
+    test_workspace: Workspace,
+):
+    from app.models.fx_rate import FxRate
+
+    checking = Account(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Long Desc Checking",
+        type="checking",
+        balance=Decimal("5000.00"),
+        currency="EUR",
+    )
+    loan = Account(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Long Desc Loan",
+        type="loan",
+        balance=Decimal("50000.00"),
+        currency="EUR",
+    )
+    payment = Transaction(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=checking.id,
+        description="X" * 500,
+        amount=Decimal("250.00"),
+        currency="EUR",
+        date=date(2026, 6, 15),
+        effective_date=date(2026, 6, 15),
+        type="debit",
+        status="posted",
+        source="manual",
+    )
+    session.add_all([checking, loan, payment])
+    await session.commit()
+
+    ok = await client.put(
+        f"/api/mortgage-payments/{payment.id}",
+        headers=auth_headers,
+        json={
+            "allocations": [
+                {
+                    "loan_account_id": str(loan.id),
+                    "principal_amount": 200.00,
+                    "interest_amount": 50.00,
+                }
+            ]
+        },
+    )
+    assert ok.status_code == 200, ok.text
+    principal = await _principal_entry(session, payment)
+    assert principal is not None
+    assert principal.description.startswith("Principal repayment: ")
+    assert len(principal.description) == 500
+
+    # Oversized allocation total with update_payment_amount=True returns 422, not 500.
+    too_big_sum = await client.put(
+        f"/api/mortgage-payments/{payment.id}",
+        headers=auth_headers,
+        json={
+            "allocations": [
+                {
+                    "loan_account_id": str(loan.id),
+                    "principal_amount": "8000000000000.00",
+                    "interest_amount": "5000000000000.00",
+                    "fees_amount": "0.00",
+                }
+            ],
+            "update_payment_amount": True,
+        },
+    )
+    assert too_big_sum.status_code == 422, too_big_sum.text
+
+    # Converted amount_primary exceeding Numeric(15, 2) also returns 422, not 500.
+    test_user.preferences = {**(test_user.preferences or {}), "currency_display": "BRL"}
+    session.add_all(
+        [
+            FxRate(
+                base_currency="USD",
+                quote_currency="EUR",
+                rate=Decimal("1.00"),
+                date=date(2026, 6, 15),
+                source="test",
+            ),
+            FxRate(
+                base_currency="USD",
+                quote_currency="BRL",
+                rate=Decimal("6.00"),
+                date=date(2026, 6, 15),
+                source="test",
+            ),
+        ]
+    )
+    await session.commit()
+
+    fx_overflow = await client.put(
+        f"/api/mortgage-payments/{payment.id}",
+        headers=auth_headers,
+        json={
+            "allocations": [
+                {
+                    "loan_account_id": str(loan.id),
+                    "principal_amount": "2000000000000.00",
+                    "interest_amount": "0.00",
+                    "fees_amount": "0.00",
+                }
+            ],
+            "update_payment_amount": True,
+        },
+    )
+    assert fx_overflow.status_code == 422, fx_overflow.text
+
+    # Zero-amount allocations for an unrelated second loan are rejected.
+    second_loan = Account(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Other Loan",
+        type="loan",
+        balance=Decimal("20000.00"),
+        currency="EUR",
+    )
+    session.add(second_loan)
+    await session.commit()
+    zero_row = await client.put(
+        f"/api/mortgage-payments/{payment.id}",
+        headers=auth_headers,
+        json={
+            "allocations": [
+                {
+                    "loan_account_id": str(loan.id),
+                    "principal_amount": "200.00",
+                    "interest_amount": "50.00",
+                },
+                {
+                    "loan_account_id": str(second_loan.id),
+                    "principal_amount": "0.00",
+                    "interest_amount": "0.00",
+                },
+            ]
+        },
+    )
+    assert zero_row.status_code == 400, zero_row.text

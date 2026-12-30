@@ -7,7 +7,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_async_session
-from app.core.money import MoneyOutOfRange, bounded_money
+from app.core.money import MAX_MONEY_AMOUNT, MoneyOutOfRange, bounded_money
 from app.core.workspace_context import (
     WorkspaceContext,
     current_workspace,
@@ -30,9 +30,19 @@ router = APIRouter(prefix="/api/mortgage-payments", tags=["mortgage payments"])
 
 class AllocationInput(BaseModel):
     loan_account_id: uuid.UUID
-    principal_amount: Decimal = Field(ge=0, decimal_places=2)
-    interest_amount: Decimal = Field(ge=0, decimal_places=2)
-    fees_amount: Decimal = Field(default=Decimal("0.00"), ge=0, decimal_places=2)
+    principal_amount: Decimal = Field(
+        ge=0, le=MAX_MONEY_AMOUNT, decimal_places=2, allow_inf_nan=False
+    )
+    interest_amount: Decimal = Field(
+        ge=0, le=MAX_MONEY_AMOUNT, decimal_places=2, allow_inf_nan=False
+    )
+    fees_amount: Decimal = Field(
+        default=Decimal("0.00"),
+        ge=0,
+        le=MAX_MONEY_AMOUNT,
+        decimal_places=2,
+        allow_inf_nan=False,
+    )
 
 
 class AllocationReplace(BaseModel):
@@ -195,14 +205,17 @@ async def _validate_payment_and_allocations(
         raise HTTPException(
             400, "Undo the split across categories before adding a mortgage breakdown"
         )
+    if any(
+        row.principal_amount + row.interest_amount + row.fees_amount <= 0
+        for row in data.allocations
+    ):
+        raise HTTPException(
+            400, "Principal, interest, and fees must add up to a positive amount"
+        )
     total = sum(
         (row.principal_amount + row.interest_amount + row.fees_amount for row in data.allocations),
         Decimal("0.00"),
     )
-    if total <= 0:
-        raise HTTPException(
-            400, "Principal, interest, and fees must add up to a positive amount"
-        )
     if total != payment.amount:
         if not data.update_payment_amount:
             raise HTTPException(
@@ -226,7 +239,7 @@ async def _validate_payment_and_allocations(
             )
         try:
             bounded_money(total, "amount")
-        except MoneyOutOfRange as exc:
+        except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
 
     ids = [row.loan_account_id for row in data.allocations]
@@ -305,9 +318,12 @@ async def replace_mortgage_payment_allocations(
     )
     if data.update_payment_amount and total != payment.amount:
         payment.amount = total
-        await stamp_primary_amount(
-            session, stamp_user_id, payment, allow_fetch=False, restamp_account=True
-        )
+        try:
+            await stamp_primary_amount(
+                session, stamp_user_id, payment, allow_fetch=False, restamp_account=True
+            )
+        except MoneyOutOfRange as exc:
+            raise HTTPException(422, str(exc)) from exc
 
     await _delete_allocations(session, payment_id, workspace_id)
 
@@ -319,14 +335,17 @@ async def replace_mortgage_payment_allocations(
         if mortgage_service.posts_principal(
             loan, item.principal_amount, payment.date, opening_date
         ):
-            loan_tx = await mortgage_service.create_principal_entry(
-                session,
-                loan,
-                stamp_user_id,
-                payment,
-                item.principal_amount,
-                allow_fetch=False,
-            )
+            try:
+                loan_tx = await mortgage_service.create_principal_entry(
+                    session,
+                    loan,
+                    stamp_user_id,
+                    payment,
+                    item.principal_amount,
+                    allow_fetch=False,
+                )
+            except MoneyOutOfRange as exc:
+                raise HTTPException(422, str(exc)) from exc
             loan_tx_id = loan_tx.id
         allocation = MortgagePaymentAllocation(
             workspace_id=workspace_id,

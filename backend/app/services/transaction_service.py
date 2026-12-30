@@ -58,6 +58,7 @@ from app.models.category import Category
 from app.models.group import Group, GroupMember
 from app.models.group_settlement import GroupSettlement
 from app.models.mortgage_payment_allocation import (
+    LOAN_GENERATED_OPENING_KEY,
     MORTGAGE_PRINCIPAL_SOURCE,
     MortgagePaymentAllocation,
 )
@@ -3623,6 +3624,18 @@ async def update_transaction(
             _mark_user_edited_hold(row, row_update)
             if "payee_id" in row_update and row_update["payee_id"] is None and row.payee_id:
                 mark_payee_removed(row)
+            if (
+                row.source == "opening_balance"
+                and isinstance(row.raw_data, dict)
+                and LOAN_GENERATED_OPENING_KEY in row.raw_data
+                and any(
+                    field in row_update and row_update[field] != getattr(row, field)
+                    for field in ("amount", "type", "date")
+                )
+            ):
+                updated_raw = dict(row.raw_data)
+                updated_raw.pop(LOAN_GENERATED_OPENING_KEY, None)
+                row.raw_data = updated_raw or None
             await _apply_update_to_row(
                 session,
                 user_id,

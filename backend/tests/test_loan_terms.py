@@ -4723,28 +4723,30 @@ async def test_delete_loan_with_dedicated_payer_preserves_account_when_undo_off_
     ).json()["items"]
     assert [tx["id"] for tx in txs2] == [manual_tx["id"]]
 
-    # Case 3: user added a 500.00 credit to the dedicated checking account ->
-    # deleting the loan with undo_generated_payments=true removes both the
-    # generated debits and the generated opening balance, leaving 500.00.
+    # Case 3: 13-month loan (13 x 836.44 = 10,873.72) on a dedicated checking
+    # account + a 500.00 credit -> deleting the loan with
+    # undo_generated_payments=true removes both the 13 generated debits and the
+    # 10,873.72 generated opening balance, leaving 500.00 (not 11,373.72).
     loan3 = await _loan(
         client,
         auth_headers,
         name="Credit Dedicated Loan",
         balance=100000,
-        balance_date="2025-12-15",
+        balance_date="2025-02-15",
         currency="USD",
         loan_original_amount=100000,
         loan_interest_rate=8,
         loan_rate_period="yearly_nominal",
         loan_term_months=240,
         loan_amortization="price",
-        loan_first_payment_date="2026-01-10",
+        loan_first_payment_date="2025-03-10",
         generate_past_payments=True,
         create_past_payments_account=True,
         past_payments_account_name="Credit Dedicated Checking",
     )
     accounts3 = (await client.get("/api/accounts", headers=auth_headers)).json()
     dedicated3 = next(a for a in accounts3 if a["name"] == "Credit Dedicated Checking")
+    assert Decimal(dedicated3["balance"]) == Decimal("10873.72")
     credit_tx = (
         await client.post(
             "/api/transactions",
@@ -5356,3 +5358,651 @@ async def test_ignored_standalone_generated_row_stays_ignored_across_snapshot_mo
     assert (
         await client.get(f"/api/accounts/{loan['id']}", headers=auth_headers)
     ).json()["current_balance"] == -1000.0
+
+
+@pytest.mark.asyncio
+async def test_undo_preserves_edited_generated_payer_opening_balance(
+    client: AsyncClient, auth_headers, monkeypatch: pytest.MonkeyPatch
+):
+    """Editing a generated payer's opening balance clears its generated marker,
+    so undoing the loan preserves the edited opening and account while still
+    deleting an untouched control."""
+    _freeze_today(monkeypatch, date(2026, 3, 25))
+
+    # Loan 1: edited opening (300 -> 500) must survive undo.
+    loan_edited = await _loan(
+        client,
+        auth_headers,
+        name="Edited Opening Loan",
+        balance=1200,
+        balance_date="2025-12-15",
+        currency="USD",
+        loan_original_amount=1200,
+        loan_interest_rate=0,
+        loan_rate_period="monthly",
+        loan_term_months=12,
+        loan_amortization="sac",
+        loan_first_payment_date="2026-01-10",
+        generate_past_payments=True,
+        create_past_payments_account=True,
+        past_payments_account_name="Edited Opening Checking",
+    )
+    accounts = (await client.get("/api/accounts", headers=auth_headers)).json()
+    payer_edited = next(a for a in accounts if a["name"] == "Edited Opening Checking")
+    assert Decimal(payer_edited["balance"]) == Decimal("300.00")
+
+    patch_resp = await client.patch(
+        f"/api/accounts/{payer_edited['id']}",
+        headers=auth_headers,
+        json={"balance": "500.00"},
+    )
+    assert patch_resp.status_code == 200, patch_resp.text
+
+    del_edited = await client.delete(
+        f"/api/accounts/{loan_edited['id']}",
+        headers=auth_headers,
+        params={"undo_generated_payments": "true"},
+    )
+    assert del_edited.status_code == 204, del_edited.text
+    after_edited = await client.get(
+        f"/api/accounts/{payer_edited['id']}", headers=auth_headers
+    )
+    assert after_edited.status_code == 200
+    assert after_edited.json()["current_balance"] == pytest.approx(500.00)
+    assert Decimal(after_edited.json()["balance"]) == Decimal("500.00")
+
+    # Loan 2: edited opening date also clears the marker and survives undo.
+    loan_date = await _loan(
+        client,
+        auth_headers,
+        name="Edited Date Loan",
+        balance=1200,
+        balance_date="2025-12-15",
+        currency="USD",
+        loan_original_amount=1200,
+        loan_interest_rate=0,
+        loan_rate_period="monthly",
+        loan_term_months=12,
+        loan_amortization="sac",
+        loan_first_payment_date="2026-01-10",
+        generate_past_payments=True,
+        create_past_payments_account=True,
+        past_payments_account_name="Edited Date Checking",
+        confirm_duplicate_loan=True,
+    )
+    accounts2 = (await client.get("/api/accounts", headers=auth_headers)).json()
+    payer_date = next(a for a in accounts2 if a["name"] == "Edited Date Checking")
+    patch_date = await client.patch(
+        f"/api/accounts/{payer_date['id']}",
+        headers=auth_headers,
+        json={"balance_date": "2025-12-01"},
+    )
+    assert patch_date.status_code == 200, patch_date.text
+
+    del_date = await client.delete(
+        f"/api/accounts/{loan_date['id']}",
+        headers=auth_headers,
+        params={"undo_generated_payments": "true"},
+    )
+    assert del_date.status_code == 204, del_date.text
+    after_date = await client.get(
+        f"/api/accounts/{payer_date['id']}", headers=auth_headers
+    )
+    assert after_date.status_code == 200
+    assert after_date.json()["current_balance"] == pytest.approx(300.00)
+
+    # Control: untouched 300 opening is deleted along with the empty checking account.
+    loan_control = await _loan(
+        client,
+        auth_headers,
+        name="Untouched Opening Loan",
+        balance=1200,
+        balance_date="2025-12-15",
+        currency="USD",
+        loan_original_amount=1200,
+        loan_interest_rate=0,
+        loan_rate_period="monthly",
+        loan_term_months=12,
+        loan_amortization="sac",
+        loan_first_payment_date="2026-01-10",
+        generate_past_payments=True,
+        create_past_payments_account=True,
+        past_payments_account_name="Untouched Opening Checking",
+        confirm_duplicate_loan=True,
+    )
+    accounts3 = (await client.get("/api/accounts", headers=auth_headers)).json()
+    payer_control = next(a for a in accounts3 if a["name"] == "Untouched Opening Checking")
+    del_ctrl = await client.delete(
+        f"/api/accounts/{loan_control['id']}",
+        headers=auth_headers,
+        params={"undo_generated_payments": "true"},
+    )
+    assert del_ctrl.status_code == 204, del_ctrl.text
+    assert (
+        await client.get(f"/api/accounts/{payer_control['id']}", headers=auth_headers)
+    ).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_all_linked_loan_regenerates_after_rate_change_without_duplicates(
+    client: AsyncClient, auth_headers, monkeypatch: pytest.MonkeyPatch
+):
+    """When every past installment was linked to an existing manual payment
+    (zero generated debits), the loan still exposes regeneration and updates
+    all allocations cleanly on a rate change without creating duplicate rows."""
+    _freeze_today(monkeypatch, date(2025, 8, 25))
+    checking = (
+        await client.post(
+            "/api/accounts",
+            headers=auth_headers,
+            json={
+                "name": "All Linked Checking",
+                "type": "checking",
+                "balance": 50000,
+                "balance_date": "2025-02-01",
+                "currency": "USD",
+            },
+        )
+    ).json()
+    manual_ids: list[str] = []
+    for pay_date in [
+        "2025-03-10",
+        "2025-04-10",
+        "2025-05-10",
+        "2025-06-10",
+        "2025-07-10",
+        "2025-08-10",
+    ]:
+        tx = (
+            await client.post(
+                "/api/transactions",
+                headers=auth_headers,
+                json={
+                    "account_id": checking["id"],
+                    "description": f"Manual mortgage {pay_date}",
+                    "amount": "850.00",
+                    "currency": "USD",
+                    "date": pay_date,
+                    "type": "debit",
+                },
+            )
+        ).json()
+        manual_ids.append(tx["id"])
+
+    loan = await _loan(
+        client,
+        auth_headers,
+        name="All Linked Loan",
+        balance=100000,
+        balance_date="2025-02-15",
+        currency="USD",
+        loan_original_amount=100000,
+        loan_interest_rate=8,
+        loan_rate_period="yearly_nominal",
+        loan_term_months=240,
+        loan_amortization="price",
+        loan_first_payment_date="2025-03-10",
+        generate_past_payments=True,
+        past_payments_account_id=checking["id"],
+    )
+    info = (await client.get(f"/api/accounts/{loan['id']}", headers=auth_headers)).json()
+    assert info["generated_past_payments_count"] == 0
+    assert info["can_undo_generated_past_payments"] is False
+    assert info["can_regenerate_past_payments"] is True
+
+    regen = await client.patch(
+        f"/api/accounts/{loan['id']}",
+        headers=auth_headers,
+        json={"loan_interest_rate": 8.5, "regenerate_past_payments": True},
+    )
+    assert regen.status_code == 200, regen.text
+
+    txs_after = (
+        await client.get(
+            "/api/transactions",
+            headers=auth_headers,
+            params={"account_id": checking["id"], "limit": 50},
+        )
+    ).json()["items"]
+    assert [tx["id"] for tx in txs_after] and len(txs_after) == 6
+    assert {tx["id"] for tx in txs_after} == set(manual_ids)
+    # First month at 8.5% has ~708.33 interest (vs 666.67 at 8%).
+    first_alloc = (
+        await client.get(f"/api/mortgage-payments/{manual_ids[0]}", headers=auth_headers)
+    ).json()
+    assert first_alloc["interest_total"] == pytest.approx(690.51)
+    assert first_alloc["principal_total"] + first_alloc["interest_total"] + first_alloc["fees_total"] == pytest.approx(850.00)
+
+
+@pytest.mark.asyncio
+async def test_long_names_and_descriptions_are_truncated_to_column_limits(
+    client: AsyncClient, auth_headers, monkeypatch: pytest.MonkeyPatch
+):
+    """Generated account names, installment descriptions, and principal
+    repayment descriptions stay within VARCHAR(255) / VARCHAR(500)."""
+    from app.services import loan_payment_text
+
+    huge_name = "M" * 600
+    assert len(loan_payment_text.default_payments_account_name(huge_name, "en")) == 255
+    assert loan_payment_text.default_payments_account_name(huge_name, "en").endswith(" — Payments")
+    desc = loan_payment_text.installment_description(huge_name, 12, "en")
+    assert len(desc) == 500
+    assert desc.endswith(" — Installment #12")
+
+    _freeze_today(monkeypatch, date(2026, 2, 20))
+    checking = (
+        await client.post(
+            "/api/accounts",
+            headers=auth_headers,
+            json={
+                "name": "Long Desc Checking",
+                "type": "checking",
+                "balance": 10000,
+                "balance_date": "2025-12-01",
+                "currency": "USD",
+            },
+        )
+    ).json()
+    long_tx_desc = "D" * 500
+    manual_tx = (
+        await client.post(
+            "/api/transactions",
+            headers=auth_headers,
+            json={
+                "account_id": checking["id"],
+                "description": long_tx_desc,
+                "amount": "836.44",
+                "currency": "USD",
+                "date": "2026-01-10",
+                "type": "debit",
+            },
+        )
+    ).json()
+    assert len(manual_tx["description"]) == 500
+
+    loan = await _loan(
+        client,
+        auth_headers,
+        name="L" * 255,
+        balance=100000,
+        balance_date="2025-12-15",
+        currency="USD",
+        loan_original_amount=100000,
+        loan_interest_rate=8,
+        loan_rate_period="yearly_nominal",
+        loan_term_months=240,
+        loan_amortization="price",
+        loan_first_payment_date="2026-01-10",
+        generate_past_payments=True,
+        past_payments_account_id=checking["id"],
+    )
+    loan_txs = (
+        await client.get(
+            "/api/transactions",
+            headers=auth_headers,
+            params={"account_id": loan["id"], "limit": 20},
+        )
+    ).json()["items"]
+    principal_rows = [tx for tx in loan_txs if tx["source"] == "mortgage_principal"]
+    assert len(principal_rows) == 2
+    assert all(len(tx["description"]) <= 500 for tx in principal_rows)
+    jan_principal = next(tx for tx in principal_rows if tx["date"] == "2026-01-10")
+    assert jan_principal["description"].startswith("Principal repayment: ")
+    assert len(jan_principal["description"]) == 500
+
+
+@pytest.mark.asyncio
+async def test_oversized_generated_totals_and_readjustments_return_422(
+    client: AsyncClient, auth_headers, monkeypatch: pytest.MonkeyPatch
+):
+    """Oversized generated payment totals (single payment + fees, dedicated
+    account opening total, regeneration total, or compounded readjustments)
+    must return 422 rather than crashing with a 500."""
+    _freeze_today(monkeypatch, date(2026, 3, 25))
+
+    # 1) Dedicated payer opening total (sum of 3 installments) exceeds Numeric(15, 2).
+    dedicated_payload = {
+        "name": "Huge Dedicated Loan",
+        "type": "loan",
+        "balance": "9500000000000.00",
+        "balance_date": "2025-12-15",
+        "currency": "USD",
+        "loan_original_amount": "9500000000000.00",
+        "loan_interest_rate": "50",
+        "loan_rate_period": "yearly_nominal",
+        "loan_term_months": 3,
+        "loan_amortization": "price",
+        "loan_first_payment_date": "2026-01-10",
+        "generate_past_payments": True,
+        "create_past_payments_account": True,
+    }
+    resp_dedicated = await client.post("/api/accounts", headers=auth_headers, json=dedicated_payload)
+    assert resp_dedicated.status_code == 422, resp_dedicated.text
+
+    pv_dedicated = await client.post(
+        "/api/accounts/loan-past-payments-preview",
+        headers=auth_headers,
+        json={
+            k: v
+            for k, v in dedicated_payload.items()
+            if k not in {"name", "type", "generate_past_payments"}
+        },
+    )
+    assert pv_dedicated.status_code == 422, pv_dedicated.text
+
+    # 2) Existing paying account where single installment + fees exceeds Numeric(15, 2).
+    checking = (
+        await client.post(
+            "/api/accounts",
+            headers=auth_headers,
+            json={
+                "name": "Huge Fees Checking",
+                "type": "checking",
+                "balance": "1000.00",
+                "balance_date": "2025-12-01",
+                "currency": "USD",
+            },
+        )
+    ).json()
+    fees_overflow_payload = {
+        "name": "Huge Fees Loan",
+        "type": "loan",
+        "balance": "8000000000000.00",
+        "balance_date": "2025-12-15",
+        "currency": "USD",
+        "loan_original_amount": "8000000000000.00",
+        "loan_interest_rate": "0",
+        "loan_rate_period": "monthly",
+        "loan_term_months": 1,
+        "loan_amortization": "sac",
+        "loan_first_payment_date": "2026-01-10",
+        "generate_past_payments": True,
+        "past_payments_account_id": checking["id"],
+        "past_payments_fees": "5000000000000.00",
+    }
+    resp_fees = await client.post("/api/accounts", headers=auth_headers, json=fees_overflow_payload)
+    assert resp_fees.status_code == 422, resp_fees.text
+
+    pv_fees = await client.post(
+        "/api/accounts/loan-past-payments-preview",
+        headers=auth_headers,
+        json={
+            k: v
+            for k, v in fees_overflow_payload.items()
+            if k not in {"name", "type", "generate_past_payments"}
+        },
+    )
+    assert pv_fees.status_code == 422, pv_fees.text
+
+    # 3) Regeneration where adding oversized fees overflows the generated payment.
+    normal_big = await _loan(
+        client,
+        auth_headers,
+        name="Big Regen Loan",
+        balance="8000000000000.00",
+        balance_date="2025-12-15",
+        currency="USD",
+        loan_original_amount="8000000000000.00",
+        loan_interest_rate=0,
+        loan_rate_period="monthly",
+        loan_term_months=1,
+        loan_amortization="sac",
+        loan_first_payment_date="2026-01-10",
+        generate_past_payments=True,
+        past_payments_account_id=checking["id"],
+    )
+    regen_overflow = await client.patch(
+        f"/api/accounts/{normal_big['id']}",
+        headers=auth_headers,
+        json={
+            "regenerate_past_payments": True,
+            "past_payments_fees": "5000000000000.00",
+        },
+    )
+    assert regen_overflow.status_code == 422, regen_overflow.text
+
+    # 4) Compounded +100% readjustments that overflow Decimal.quantize / Numeric(15, 2).
+    adj_dates = [
+        {"date": date(2026, 1, 1 + i).isoformat(), "percent": "100"}
+        for i in range(25)
+    ]
+    resp_adj = await client.post(
+        "/api/accounts/loan-past-payments-preview",
+        headers=auth_headers,
+        json={
+            "balance": "1000000000.00",
+            "balance_date": "2025-12-15",
+            "currency": "USD",
+            "loan_original_amount": "1000000000.00",
+            "loan_interest_rate": "1",
+            "loan_rate_period": "monthly",
+            "loan_term_months": 12,
+            "loan_amortization": "price",
+            "loan_first_payment_date": "2026-01-30",
+            "loan_readjustments": adj_dates,
+        },
+    )
+    assert resp_adj.status_code == 422, resp_adj.text
+
+
+@pytest.mark.asyncio
+async def test_regenerating_with_fees_does_not_overwrite_users_own_matching_opening_balance(
+    client: AsyncClient, auth_headers, monkeypatch: pytest.MonkeyPatch
+):
+    """If the user opened their own checking account with 300 on the loan's date
+    (matching 3 x 100 generated payments), regenerating with a 20 fee must NOT
+    change their opening balance to 360."""
+    _freeze_today(monkeypatch, date(2026, 3, 25))
+    own_checking = (
+        await client.post(
+            "/api/accounts",
+            headers=auth_headers,
+            json={
+                "name": "Own 300 Checking",
+                "type": "checking",
+                "balance": "300.00",
+                "balance_date": "2025-12-15",
+                "currency": "USD",
+            },
+        )
+    ).json()
+    loan = await _loan(
+        client,
+        auth_headers,
+        name="Three Hundred Loan",
+        balance=1200,
+        balance_date="2025-12-15",
+        currency="USD",
+        loan_original_amount=1200,
+        loan_interest_rate=0,
+        loan_rate_period="monthly",
+        loan_term_months=12,
+        loan_amortization="sac",
+        loan_first_payment_date="2026-01-10",
+        generate_past_payments=True,
+        past_payments_account_id=own_checking["id"],
+    )
+
+    regen = await client.patch(
+        f"/api/accounts/{loan['id']}",
+        headers=auth_headers,
+        json={"regenerate_past_payments": True, "past_payments_fees": "20.00"},
+    )
+    assert regen.status_code == 200, regen.text
+
+    checking_after = (
+        await client.get(f"/api/accounts/{own_checking['id']}", headers=auth_headers)
+    ).json()
+    # Opening stays 300.00 (not overwritten to 360.00); 3 debits of 120.00 leave -60.00.
+    assert Decimal(checking_after["balance"]) == Decimal("300.00")
+    assert checking_after["current_balance"] == pytest.approx(-60.00)
+
+
+@pytest.mark.asyncio
+async def test_rate_change_with_6_replaced_unlinked_payments_gives_13_not_19(
+    client: AsyncClient, auth_headers, monkeypatch: pytest.MonkeyPatch
+):
+    """Generate 13 payments at 8% (836.44), delete 6 of them and replace them
+    with 6 manual unlinked payments (850.00), then change rate to 8.5% (867.82)
+    and regenerate: must keep 13 payments total (6 replaced + 7 generated),
+    not 19."""
+    _freeze_today(monkeypatch, date(2026, 3, 25))
+    checking = (
+        await client.post(
+            "/api/accounts",
+            headers=auth_headers,
+            json={
+                "name": "Replaced Payments Checking",
+                "type": "checking",
+                "balance": 50000,
+                "balance_date": "2025-02-01",
+                "currency": "USD",
+            },
+        )
+    ).json()
+    loan = await _loan(
+        client,
+        auth_headers,
+        name="Replaced Payments Loan",
+        balance=100000,
+        balance_date="2025-02-15",
+        currency="USD",
+        loan_original_amount=100000,
+        loan_interest_rate=8,
+        loan_rate_period="yearly_nominal",
+        loan_term_months=240,
+        loan_amortization="price",
+        loan_first_payment_date="2025-03-10",
+        generate_past_payments=True,
+        past_payments_account_id=checking["id"],
+    )
+
+    txs_before = (
+        await client.get(
+            "/api/transactions",
+            headers=auth_headers,
+            params={"account_id": checking["id"], "limit": 50},
+        )
+    ).json()["items"]
+    assert len(txs_before) == 13
+    txs_before.sort(key=lambda t: t["date"])
+
+    # Replace the first 6 generated payments with 6 unlinked manual payments of 850.00.
+    replaced_ids: list[str] = []
+    for gen_tx in txs_before[:6]:
+        del_tx = await client.delete(f"/api/transactions/{gen_tx['id']}", headers=auth_headers)
+        assert del_tx.status_code == 204, del_tx.text
+        manual_tx = (
+            await client.post(
+                "/api/transactions",
+                headers=auth_headers,
+                json={
+                    "account_id": checking["id"],
+                    "description": f"Replaced payment {gen_tx['date']}",
+                    "amount": "850.00",
+                    "currency": "USD",
+                    "date": gen_tx["date"],
+                    "type": "debit",
+                },
+            )
+        ).json()
+        replaced_ids.append(manual_tx["id"])
+
+    # Edit preview and regeneration at 8.5% both match the 6 replaced payments.
+    regen = await client.patch(
+        f"/api/accounts/{loan['id']}",
+        headers=auth_headers,
+        json={"loan_interest_rate": 8.5, "regenerate_past_payments": True},
+    )
+    assert regen.status_code == 200, regen.text
+
+    txs_after = (
+        await client.get(
+            "/api/transactions",
+            headers=auth_headers,
+            params={"account_id": checking["id"], "limit": 50},
+        )
+    ).json()["items"]
+    assert len(txs_after) == 13
+    assert len({tx["date"] for tx in txs_after}) == 13
+    gen_after = [tx for tx in txs_after if tx["source"] == "loan_generated"]
+    assert len(gen_after) == 7
+    assert {tx["id"] for tx in txs_after if tx["source"] != "loan_generated"} == set(replaced_ids)
+
+
+@pytest.mark.asyncio
+async def test_setting_loan_balance_to_zero_between_date_changes_preserves_archived_entries(
+    client: AsyncClient, auth_headers, monkeypatch: pytest.MonkeyPatch
+):
+    """Moving a principal-only loan's balance_date forward archives covered
+    standalone entries; setting balance=0 in between must restore them instead
+    of deleting the archive with the opening balance row."""
+    _freeze_today(monkeypatch, date(2026, 3, 25))
+    loan = await _loan(
+        client,
+        auth_headers,
+        name="Zero Balance Archive Loan",
+        balance=1200,
+        balance_date="2025-12-15",
+        currency="USD",
+        loan_original_amount=1200,
+        loan_interest_rate=0,
+        loan_rate_period="monthly",
+        loan_term_months=12,
+        loan_amortization="sac",
+        loan_first_payment_date="2026-01-10",
+        generate_past_payments=True,
+    )
+    assert (
+        await client.get(f"/api/accounts/{loan['id']}", headers=auth_headers)
+    ).json()["current_balance"] == -900.0
+
+    # 1) Move snapshot forward past Jan 10 -> archives Jan 10.
+    fwd = await client.patch(
+        f"/api/accounts/{loan['id']}",
+        headers=auth_headers,
+        json={"balance": 1100, "balance_date": "2026-01-31"},
+    )
+    assert fwd.status_code == 200, fwd.text
+    txs_fwd = (
+        await client.get(
+            "/api/transactions",
+            headers=auth_headers,
+            params={"account_id": loan["id"], "limit": 20},
+        )
+    ).json()["items"]
+    assert sorted(tx["date"] for tx in txs_fwd if tx["source"] == "loan_generated") == [
+        "2026-02-10",
+        "2026-03-10",
+    ]
+
+    # 2) Set balance to 0 (deletes opening_balance tx) -> archived Jan 10 must be restored, not lost.
+    zero = await client.patch(
+        f"/api/accounts/{loan['id']}",
+        headers=auth_headers,
+        json={"balance": 0},
+    )
+    assert zero.status_code == 200, zero.text
+
+    # 3) Restore original balance & earlier balance_date -> all 3 generated entries are present.
+    back = await client.patch(
+        f"/api/accounts/{loan['id']}",
+        headers=auth_headers,
+        json={"balance": 1200, "balance_date": "2025-12-15"},
+    )
+    assert back.status_code == 200, back.text
+    txs_back = (
+        await client.get(
+            "/api/transactions",
+            headers=auth_headers,
+            params={"account_id": loan["id"], "limit": 20},
+        )
+    ).json()["items"]
+    assert sorted(tx["date"] for tx in txs_back if tx["source"] == "loan_generated") == [
+        "2026-01-10",
+        "2026-02-10",
+        "2026-03-10",
+    ]
+    assert (
+        await client.get(f"/api/accounts/{loan['id']}", headers=auth_headers)
+    ).json()["current_balance"] == -900.0

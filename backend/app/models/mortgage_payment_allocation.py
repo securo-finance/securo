@@ -15,6 +15,9 @@ MORTGAGE_PRINCIPAL_SOURCE = "mortgage_principal"
 # account when a loan is created, so deleting the loan can undo them cleanly
 # without touching any other transaction on that paying account.
 LOAN_GENERATED_PAYMENT_SOURCE = "loan_generated"
+# Key stored in `Transaction.raw_data` on the auto-created `opening_balance`
+# row of a dedicated paying account created solely for a loan's past payments.
+LOAN_GENERATED_OPENING_KEY = "generated_for_loan_id"
 
 
 class MortgagePaymentAllocation(Base):

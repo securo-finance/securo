@@ -1188,7 +1188,7 @@ export default function AccountsPage() {
           <DialogHeader>
             <DialogTitle>{t('accounts.reopenDuplicateTitle')}</DialogTitle>
           </DialogHeader>
-          <p className="text-sm text-muted-foreground">
+          <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">
             {t('accounts.duplicateLoanTermsWarning', { name: reopeningDuplicate?.existingName ?? '' })}
           </p>
           <DialogFooter>
@@ -1299,6 +1299,39 @@ type LoanTermsPayload = Pick<
   | 'loan_amortization'
   | 'loan_readjustments'
 >
+
+function normalizeLoanReadjustments(
+  rows: { date: string; percent: number }[] | null | undefined,
+): string {
+  return [...(rows ?? [])]
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .map((r) => `${r.date}:${Number(r.percent)}`)
+    .join('|')
+}
+
+function loanTermsMatch(account: Account, payload: LoanTermsPayload): boolean {
+  const amountMatches =
+    account.loan_original_amount == null
+      ? payload.loan_original_amount == null
+      : payload.loan_original_amount != null
+        && Math.round(Number(account.loan_original_amount) * 100)
+          === Math.round(payload.loan_original_amount * 100)
+  const rateMatches =
+    account.loan_interest_rate == null
+      ? payload.loan_interest_rate == null
+      : payload.loan_interest_rate != null
+        && Number(account.loan_interest_rate) === Number(payload.loan_interest_rate)
+  return (
+    amountMatches
+    && rateMatches
+    && (account.loan_rate_period ?? null) === (payload.loan_rate_period ?? null)
+    && (account.loan_term_months ?? null) === (payload.loan_term_months ?? null)
+    && (account.loan_first_payment_date ?? null) === (payload.loan_first_payment_date ?? null)
+    && (account.loan_amortization ?? null) === (payload.loan_amortization ?? null)
+    && normalizeLoanReadjustments(account.loan_readjustments)
+      === normalizeLoanReadjustments(payload.loan_readjustments)
+  )
+}
 
 function loanTermsPayload(terms: LoanTermsForm, locale: string): LoanTermsPayload {
   const number = (value: string) => (value.trim() === '' ? null : Number(value))
@@ -1570,7 +1603,7 @@ function PastPaymentsReviewPanel({
                     <li
                       key={match.number}
                       data-testid={`${testIdPrefix}-match-row-${match.number}`}
-                      className="space-y-1 border-b border-border/50 pb-2 last:border-b-0 last:pb-0"
+                      className="min-w-0 space-y-1 border-b border-border/50 pb-2 last:border-b-0 last:pb-0"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex min-w-0 items-center gap-1.5">
@@ -1600,7 +1633,7 @@ function PastPaymentsReviewPanel({
                           aria-label={t('accounts.loanPastPaymentsRowActionLabel', {
                             number: match.number,
                           })}
-                          className="h-10 sm:h-8 w-full bg-background text-xs"
+                          className="h-10 sm:h-8 w-full min-w-0 overflow-hidden bg-background text-xs [&_[data-slot=select-value]]:truncate"
                         >
                           <SelectValue />
                         </SelectTrigger>
@@ -2024,30 +2057,12 @@ export function AccountDialog({
     ) {
       return null
     }
-    const normalizeAdj = (rows: { date: string; percent: number }[] | null | undefined) =>
-      [...(rows ?? [])]
-        .sort((a, b) => a.date.localeCompare(b.date))
-        .map((r) => `${r.date}:${Number(r.percent)}`)
-        .join('|')
-    const targetAdj = normalizeAdj(payload.loan_readjustments)
     // When editing an existing loan, only flag a duplicate if this edit newly
     // introduces matching terms (or retypes a non-loan into a loan) so renaming
     // or updating the balance of an already-confirmed duplicate loan works cleanly.
     if (account) {
       if (account.is_closed) return null
-      const sameAsSaved =
-        account.type === 'loan'
-        && account.loan_original_amount != null
-        && Math.round(Number(account.loan_original_amount) * 100)
-          === Math.round(payload.loan_original_amount * 100)
-        && account.loan_interest_rate != null
-        && Number(account.loan_interest_rate) === Number(payload.loan_interest_rate)
-        && account.loan_rate_period === payload.loan_rate_period
-        && account.loan_term_months === payload.loan_term_months
-        && account.loan_first_payment_date === payload.loan_first_payment_date
-        && account.loan_amortization === payload.loan_amortization
-        && normalizeAdj(account.loan_readjustments) === targetAdj
-      if (sameAsSaved) return null
+      if (account.type === 'loan' && loanTermsMatch(account, payload)) return null
     }
     const matchedLoan = (existingAccounts ?? []).find(
       (acc) =>
@@ -2055,16 +2070,7 @@ export function AccountDialog({
         && !acc.is_closed
         && acc.type === 'loan'
         && acc.currency.toUpperCase() === effectiveCurrency.toUpperCase()
-        && acc.loan_original_amount != null
-        && Math.round(Number(acc.loan_original_amount) * 100)
-          === Math.round(payload.loan_original_amount! * 100)
-        && acc.loan_interest_rate != null
-        && Number(acc.loan_interest_rate) === Number(payload.loan_interest_rate)
-        && acc.loan_rate_period === payload.loan_rate_period
-        && acc.loan_term_months === payload.loan_term_months
-        && acc.loan_first_payment_date === payload.loan_first_payment_date
-        && acc.loan_amortization === payload.loan_amortization
-        && normalizeAdj(acc.loan_readjustments) === targetAdj,
+        && loanTermsMatch(acc, payload),
     )
     if (matchedLoan) return getAccountName(matchedLoan)
     if (!account && pastPaymentsPreview?.duplicate_loan_detected) {
@@ -2080,6 +2086,10 @@ export function AccountDialog({
     !hasPayerGeneratedOnEdit
     && Boolean(account?.can_regenerate_past_payments)
     && (account?.generated_standalone_payments_count ?? 0) > 0
+  const hasLinkedOnlyGeneratedOnEdit =
+    !hasPayerGeneratedOnEdit
+    && !hasStandaloneGeneratedOnEdit
+    && Boolean(account?.can_regenerate_past_payments)
   const canRegeneratePastPaymentsOnEdit = (() => {
     if (
       !account
@@ -2087,34 +2097,14 @@ export function AccountDialog({
       || account.is_closed
       || account.type !== 'loan'
       || type !== 'loan'
-      || (!hasPayerGeneratedOnEdit && !hasStandaloneGeneratedOnEdit)
+      || (!hasPayerGeneratedOnEdit && !hasStandaloneGeneratedOnEdit && !hasLinkedOnlyGeneratedOnEdit)
     ) {
       return false
     }
     const balanceChanged = typedBalance != null && typedBalance !== Number(account.balance)
     const dateChanged = effectiveBalanceDate !== formSource?.balanceDate
     const payload = loanTermsPayload(loanTerms, locale)
-    const normalizeAdj = (rows: { date: string; percent: number }[] | null | undefined) =>
-      [...(rows ?? [])]
-        .sort((a, b) => a.date.localeCompare(b.date))
-        .map((r) => `${r.date}:${Number(r.percent)}`)
-        .join('|')
-    const termsChanged =
-      (account.loan_original_amount == null
-        ? payload.loan_original_amount != null
-        : payload.loan_original_amount == null
-          || Math.round(Number(account.loan_original_amount) * 100)
-            !== Math.round(payload.loan_original_amount * 100))
-      || (account.loan_interest_rate == null
-        ? payload.loan_interest_rate != null
-        : payload.loan_interest_rate == null
-          || Number(account.loan_interest_rate) !== Number(payload.loan_interest_rate))
-      || (account.loan_rate_period ?? null) !== (payload.loan_rate_period ?? null)
-      || (account.loan_term_months ?? null) !== (payload.loan_term_months ?? null)
-      || (account.loan_first_payment_date ?? null) !== (payload.loan_first_payment_date ?? null)
-      || (account.loan_amortization ?? null) !== (payload.loan_amortization ?? null)
-      || normalizeAdj(account.loan_readjustments) !== normalizeAdj(payload.loan_readjustments)
-    return balanceChanged || dateChanged || termsChanged
+    return balanceChanged || dateChanged || !loanTermsMatch(account, payload)
   })()
   const editPastPaymentsPreviewInput = (() => {
     if (
@@ -2174,6 +2164,21 @@ export function AccountDialog({
       (match) => effectiveResolutionForMatch(match, resolutionOverrides),
     )
   }
+  const handleChangePastPaymentResolution = (resolution: LoanPastPaymentResolution) =>
+    setResolutionOverrides((prev) => ({
+      ...prev,
+      [resolution.number]: resolution,
+    }))
+  const handleLinkAllSuggested = () => setResolutionOverrides({})
+  const handleGenerateAllPastPayments = (rows: LoanPastPaymentsMatchedPayment[]) =>
+    setResolutionOverrides(
+      Object.fromEntries(
+        rows.map((row) => [
+          row.number,
+          { number: row.number, action: 'generate' as const },
+        ]),
+      ),
+    )
   const expenseCategories = (categoryList ?? []).filter((cat) => !cat.is_ignored)
   const defaultHousingCategory =
     expenseCategories
@@ -2213,7 +2218,7 @@ export function AccountDialog({
             // Each field already says when its text doesn't read as an amount.
             const showingPastPaymentsFees =
               (canGeneratePastPayments && generatePastPayments && recordsPastPaymentExpenses)
-              || (canRegeneratePastPaymentsOnEdit && regeneratePastPayments && hasPayerGeneratedOnEdit)
+              || (canRegeneratePastPaymentsOnEdit && regeneratePastPayments && (hasPayerGeneratedOnEdit || hasLinkedOnlyGeneratedOnEdit))
             if (
               (!isConnected && (isStale('balance', balance) || unreadableAmount(balance, locale, { min: balanceMin })))
               || (type === 'credit_card' && (isStale('creditLimit', creditLimit) || unreadableAmount(creditLimit, locale, { min: 0 })))
@@ -2259,7 +2264,7 @@ export function AccountDialog({
                   const editResolutions = buildPastPaymentsResolutions(editPastPaymentsPreview)
                   return {
                     regenerate_past_payments: true,
-                    ...(hasPayerGeneratedOnEdit && parsedPastPaymentsFees != null && {
+                    ...((hasPayerGeneratedOnEdit || hasLinkedOnlyGeneratedOnEdit) && parsedPastPaymentsFees != null && {
                       past_payments_fees: parsedPastPaymentsFees,
                     }),
                     ...(editResolutions && { past_payments_resolutions: editResolutions }),
@@ -2467,7 +2472,10 @@ export function AccountDialog({
                             setResolutionOverrides({})
                           }}
                         >
-                          <SelectTrigger id={`${formId}-past-payments-account`} className="w-full">
+                          <SelectTrigger
+                            id={`${formId}-past-payments-account`}
+                            className="w-full min-w-0 overflow-hidden [&_[data-slot=select-value]]:truncate"
+                          >
                             <SelectValue />
                           </SelectTrigger>
                           <SelectContent>
@@ -2554,23 +2562,9 @@ export function AccountDialog({
                         locale={locale}
                         dateLocale={dateLocale}
                         overrides={resolutionOverrides}
-                        onChangeResolution={(resolution) =>
-                          setResolutionOverrides((prev) => ({
-                            ...prev,
-                            [resolution.number]: resolution,
-                          }))
-                        }
-                        onLinkAllSuggested={() => setResolutionOverrides({})}
-                        onGenerateAll={(rows) =>
-                          setResolutionOverrides(
-                            Object.fromEntries(
-                              rows.map((row) => [
-                                row.number,
-                                { number: row.number, action: 'generate' as const },
-                              ]),
-                            ),
-                          )
-                        }
+                        onChangeResolution={handleChangePastPaymentResolution}
+                        onLinkAllSuggested={handleLinkAllSuggested}
+                        onGenerateAll={handleGenerateAllPastPayments}
                       />
                     </div>
                   )}
@@ -2785,9 +2779,11 @@ export function AccountDialog({
                       ? t('accounts.regeneratePastPaymentsLabel', {
                           count: account?.generated_past_payments_count ?? 0,
                         })
-                      : t('accounts.regeneratePastPaymentsPrincipalLabel', {
-                          count: account?.generated_standalone_payments_count ?? 0,
-                        })}
+                      : hasStandaloneGeneratedOnEdit
+                        ? t('accounts.regeneratePastPaymentsPrincipalLabel', {
+                            count: account?.generated_standalone_payments_count ?? 0,
+                          })
+                        : t('accounts.regeneratePastPaymentsPromptTitle')}
                   </Label>
                   <p className="text-muted-foreground">
                     {t('accounts.regeneratePastPaymentsHint')}
@@ -2802,7 +2798,7 @@ export function AccountDialog({
               </div>
               {regeneratePastPayments && (
                 <>
-                  {hasPayerGeneratedOnEdit && (
+                  {(hasPayerGeneratedOnEdit || hasLinkedOnlyGeneratedOnEdit) && (
                     <div className="space-y-1.5 border-t border-border pt-2">
                       <AmountField
                         label={t('accounts.loanPastPaymentsFees')}
@@ -2832,23 +2828,9 @@ export function AccountDialog({
                     locale={locale}
                     dateLocale={dateLocale}
                     overrides={resolutionOverrides}
-                    onChangeResolution={(resolution) =>
-                      setResolutionOverrides((prev) => ({
-                        ...prev,
-                        [resolution.number]: resolution,
-                      }))
-                    }
-                    onLinkAllSuggested={() => setResolutionOverrides({})}
-                    onGenerateAll={(rows) =>
-                      setResolutionOverrides(
-                        Object.fromEntries(
-                          rows.map((row) => [
-                            row.number,
-                            { number: row.number, action: 'generate' as const },
-                          ]),
-                        ),
-                      )
-                    }
+                    onChangeResolution={handleChangePastPaymentResolution}
+                    onLinkAllSuggested={handleLinkAllSuggested}
+                    onGenerateAll={handleGenerateAllPastPayments}
                     testIdPrefix="regenerate-past-payments"
                   />
                 </>
@@ -2861,7 +2843,7 @@ export function AccountDialog({
               data-testid="duplicate-loan-warning"
               className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2.5 text-xs text-amber-900 dark:text-amber-200 space-y-2"
             >
-              <p className="font-medium">
+              <p className="font-medium [overflow-wrap:anywhere]">
                 {t('accounts.duplicateLoanTermsWarning', { name: duplicateLoanName })}
               </p>
               {!account && canGeneratePastPayments && generatePastPayments && (

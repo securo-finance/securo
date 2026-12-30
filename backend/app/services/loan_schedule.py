@@ -9,8 +9,10 @@ import calendar
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import date
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Optional
+
+from app.core.money import MoneyOutOfRange, quantize_bounded_conversion
 
 LOAN_KINDS = ("mortgage", "auto", "personal", "student", "other")
 # How the contract quotes its rate. Brazilian contracts usually quote a monthly
@@ -29,7 +31,17 @@ _MAX_PROJECTION_MONTHS = 1200
 
 
 def _cents(value: Decimal) -> Decimal:
-    return value.quantize(_CENT, rounding=ROUND_HALF_UP)
+    return quantize_bounded_conversion(value, "amount", rounding=ROUND_HALF_UP)
+
+
+def _readjusted_percent(factor: Decimal) -> Decimal:
+    pct = (factor - 1) * 100
+    if not pct.is_finite():
+        raise MoneyOutOfRange("Calculated loan readjustment must be a finite number")
+    try:
+        return pct.quantize(Decimal("0.000001"))
+    except InvalidOperation as exc:
+        raise MoneyOutOfRange("Calculated loan readjustment exceeds supported range") from exc
 
 
 def monthly_rate(rate_percent: Decimal, rate_period: str) -> Decimal:
@@ -87,6 +99,8 @@ def _factor(readjustments: Sequence[Readjustment]) -> Decimal:
     factor = Decimal(1)
     for readjustment in readjustments:
         factor *= 1 + Decimal(readjustment.percent) / 100
+        if not factor.is_finite():
+            raise MoneyOutOfRange("Calculated loan readjustment must be a finite number")
     return factor
 
 
@@ -125,7 +139,7 @@ def build_schedule(
         balance_before = _cents(balance)
         readjusted_by = None
         if factor != 1:
-            readjusted_by = ((factor - 1) * 100).quantize(Decimal("0.000001"))
+            readjusted_by = _readjusted_percent(factor)
             balance = _cents(balance * factor)
             if method == "price":
                 fixed_payment = _cents(fixed_payment * factor)
@@ -144,7 +158,7 @@ def build_schedule(
             Installment(
                 number=number,
                 due_date=due_date,
-                payment=interest + principal_part,
+                payment=_cents(interest + principal_part),
                 interest=interest,
                 principal=principal_part,
                 balance=_cents(balance),
@@ -214,7 +228,7 @@ def _next_payment_at_balance(
         principal = actual_balance
     return replace(
         installment,
-        payment=interest + principal,
+        payment=_cents(interest + principal),
         interest=interest,
         principal=principal,
         balance=_cents(actual_balance - principal),
@@ -357,7 +371,7 @@ def project_payments_between_with_reason(
             )
             factor = _factor(ahead)
             if factor != 1:
-                readjusted_by = ((factor - 1) * 100).quantize(Decimal("0.000001"))
+                readjusted_by = _readjusted_percent(factor)
                 balance = _cents(balance * factor)
             applied_readjustments = tuple(ahead)
         else:

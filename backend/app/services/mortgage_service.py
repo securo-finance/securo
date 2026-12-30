@@ -102,11 +102,13 @@ def posts_principal(
 def principal_entry(
     loan: Account, user_id: uuid.UUID, payment: Transaction, principal
 ) -> Transaction:
+    prefix = "Principal repayment: "
+    raw_description = payment.description or ""
     entry = Transaction(
         user_id=user_id,
         workspace_id=loan.workspace_id,
         account_id=loan.id,
-        description=f"Principal repayment: {payment.description}",
+        description=f"{prefix}{raw_description[: 500 - len(prefix)]}",
         amount=principal,
         currency=loan.currency,
         date=payment.date,
@@ -136,7 +138,12 @@ async def create_principal_entry(
     return entry
 
 
-async def resync_principal_entries(session: AsyncSession, loan: Account) -> None:
+async def resync_principal_entries(
+    session: AsyncSession,
+    loan: Account,
+    *,
+    extra_archived_rows: Optional[list[dict]] = None,
+) -> None:
     """Re-apply the posting rule to every breakdown on this loan.
 
     Called when the loan's opening balance moves: a later snapshot already
@@ -189,7 +196,10 @@ async def resync_principal_entries(session: AsyncSession, loan: Account) -> None
     # a later opening snapshot on the opening transaction's raw_data so moving
     # the snapshot back earlier restores them cleanly.
     raw_opening = dict(opening_tx.raw_data) if (opening_tx is not None and isinstance(opening_tx.raw_data, dict)) else {}
-    existing_archived = list(raw_opening.get(SUPPRESSED_LOAN_ROWS_KEY) or [])
+    existing_archived = [
+        *(extra_archived_rows or []),
+        *list(raw_opening.get(SUPPRESSED_LOAN_ROWS_KEY) or []),
+    ]
     archived_by_id: dict[str, dict] = {
         item["id"]: item for item in existing_archived if isinstance(item, dict) and item.get("id")
     }
