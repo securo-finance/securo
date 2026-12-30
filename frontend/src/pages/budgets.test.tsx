@@ -115,6 +115,81 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers())
 
 describe('Budget settings page', () => {
+  it('shows a dash for an unbudgeted group and includes all spending once one category has a limit', async () => {
+    api.budgets.list.mockResolvedValue([])
+    api.budgets.comparison.mockResolvedValue([comparisonRow('food', 45), comparisonRow('rent', 100)])
+    const { user } = renderWithProviders(<BudgetsPage />)
+    const group = await screen.findByRole('row', { name: /Housing/ })
+    await within(group).findByText('$145.00')
+    const [, available, , planned] = within(group).getAllByRole('cell')
+    const summary = screen.getByText(t('budgets.totalPlanned')).parentElement!.parentElement!
+    expect(within(summary).getAllByText('—')).toHaveLength(3)
+    expect(within(summary).getByText('$145.00')).toBeInTheDocument()
+    expect(planned).toHaveTextContent('—')
+    expect(available).toHaveTextContent('—')
+    await user.type(budgetInput('Groceries'), '160')
+    expect(within(summary).getByText('$160.00')).toBeInTheDocument()
+    expect(within(summary).getByText('$15.00')).toBeInTheDocument()
+    expect(within(summary).getByText('90.6%')).toBeInTheDocument()
+    expect(planned).toHaveTextContent('$160.00')
+    expect(available).toHaveTextContent('$15.00')
+    expectNoBudgetWrites()
+  })
+
+  it('keeps one editable row per category and preserves drafts through filters', async () => {
+    api.budgets.comparison.mockResolvedValue([
+      { ...comparisonRow('rent', 950), budget_amount: 900 },
+      comparisonRow('food', 45),
+    ])
+    const { user } = renderWithProviders(<BudgetsPage />)
+    await screen.findByRole('table')
+    expect(screen.getAllByRole('textbox')).toHaveLength(3)
+    await user.click(screen.getByRole('button', { name: /1 unbudgeted/ }))
+    expect(screen.getAllByRole('textbox')).toHaveLength(1)
+    const availableCell = budgetRow('Groceries').getByText(t('budgets.available')).parentElement
+    expect(availableCell).toHaveTextContent('—')
+    expect(availableCell).not.toHaveTextContent('$45.00')
+    await user.type(budgetInput('Groceries'), '60')
+    expect(budgetInput('Groceries')).toHaveValue('60')
+    expect(budgetRow('Groceries').getByText('$15.00')).toBeInTheDocument()
+    for (const [filter, count] of [['over', 1], ['planned', 2], ['inactive', 1], ['all', 3]] as const) {
+      await user.click(screen.getByRole('combobox', { name: t('transactions.filtersBar.filters') }))
+      await user.click(await screen.findByRole('option', { name: t('budgets.filters.' + filter) }))
+      expect(screen.getAllByRole('textbox')).toHaveLength(count)
+    }
+    expect(budgetInput('Groceries')).toHaveValue('60')
+    await user.type(screen.getByRole('searchbox'), 'rent')
+    expect(screen.getAllByRole('textbox')).toHaveLength(1)
+    expectNoBudgetWrites()
+    await user.click(screen.getByRole('button', { name: t('common.save') }))
+    await waitFor(() => expect(api.budgets.update).toHaveBeenCalledWith('b-food-zero', { amount: 60, effective_month: selectedMonth }))
+  })
+
+  it('opens history from every settings row, even without a current comparison or write permission', async () => {
+    api.canWrite = false
+    const { user } = renderWithProviders(<BudgetsPage />)
+    await screen.findByRole('textbox', { name: t('budgets.budgetFor', { category: 'Groceries' }) })
+    for (const name of ['Rent', 'Groceries', 'Archived utilities']) {
+      expect(budgetRow(name).getByRole('button', { name: /Category Evolution/ })).toHaveAttribute('aria-expanded', 'false')
+    }
+    await user.click(budgetRow('Groceries').getByRole('button', { name: /Category Evolution/ }))
+    expect(await screen.findByText(t('budgets.trend.totalSpent'))).toBeInTheDocument()
+    expect(screen.getByText('$2,640.00')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: t('budgets.expandAllTrends') }))
+    expect(screen.getAllByText(t('budgets.trend.title'))).toHaveLength(3)
+    expect(screen.getAllByText(t('budgets.trend.noHistoricalData'))).toHaveLength(2)
+  })
+
+  it('reopens collapsed groups when expanding visible charts', async () => {
+    const { user } = renderWithProviders(<BudgetsPage />)
+    await user.click(await screen.findByRole('button', { name: t('budgets.collapseAllGroups') }))
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: t('budgets.expandAllTrends') }))
+    expect(screen.getAllByRole('textbox')).toHaveLength(3)
+    expect(await screen.findByText(t('budgets.trend.totalSpent'))).toBeInTheDocument()
+    expectNoBudgetWrites()
+  })
+
   it('keeps hidden category budgets manageable and uses the history suggestion dialog', async () => {
     const { user } = renderWithProviders(<BudgetsPage />)
 
@@ -289,6 +364,15 @@ describe('Budget settings page', () => {
     expect(amount).not.toHaveClass('w-full')
   })
 
+
+  it('uses actual spending as a draft without saving', async () => {
+    api.budgets.comparison.mockResolvedValue([comparisonRow('food', 45)])
+    const { user } = renderWithProviders(<BudgetsPage />)
+    await user.click(await screen.findByRole('button', { name: 'Use actual spending · Groceries' }))
+    expect(budgetInput('Groceries')).toHaveValue('45')
+    expect(api.budgets.update).not.toHaveBeenCalled()
+  })
+
   it('saves budget edits together and persists a recurring toggle-off without changing amount', async () => {
     const { user } = renderWithProviders(<BudgetsPage />)
     const rentInput = await screen.findByRole('textbox', { name: t('budgets.budgetFor', { category: 'Rent' }) })
@@ -387,7 +471,7 @@ describe('Budget spending in the inline editor', () => {
     expect(budgetRow().getByRole('progressbar')).toHaveAttribute('aria-valuenow', '50')
     expect(screen.getByRole('progressbar', { name: `${t('dashboard.spendingByCategory')}: Rent` })).toBeInTheDocument()
     expect(screen.getByRole('progressbar', { name: `${t('dashboard.spendingByCategory')}: Archived utilities` })).toBeInTheDocument()
-    expect(budgetRow('Archived utilities').getByText('$0.00')).toBeInTheDocument()
+    expect(budgetRow('Archived utilities').getByText(t('budgets.spending')).querySelector('span')).toHaveTextContent('$0.00')
     expect(budgetRow('Archived utilities').getByRole('progressbar')).toHaveAttribute('aria-valuenow', '0')
     expect(budgetRow('Groceries').queryByRole('progressbar')).not.toBeInTheDocument()
     expect(budgetInput()).toHaveValue('900')
@@ -397,18 +481,14 @@ describe('Budget spending in the inline editor', () => {
     expect(api.dashboard.spendingByCategory).toHaveBeenCalledWith(selectedMonth, undefined)
   })
 
-  it.each([true, false])('places regular-weight spending beside the limit on desktop and below the category on mobile (canWrite=%s)', async (canWrite) => {
+  it.each([true, false])('keeps spending accessible without a visible amount in the usage column (canWrite=%s)', async (canWrite) => {
     api.canWrite = canWrite
     mockSpending()
     renderWithProviders(<BudgetsPage />)
     await screen.findByText('$450.00')
     const row = budgetRow()
-    const spending = row.getByRole('progressbar').parentElement?.parentElement
-
-    expect(spending).toHaveClass('row-start-2', 'col-span-3', 'md:row-start-1', 'md:col-start-3', 'md:col-span-1')
-    expect(spending?.parentElement).toHaveClass('grid')
-    expect(budgetInput().parentElement).toHaveClass('col-start-3', 'row-start-1', 'md:col-start-5')
-    expect(row.getByText('$450.00')).toHaveClass('font-normal')
+    expect(row.getByRole('progressbar').closest('tr')).toContainElement(budgetInput())
+    expect(row.getByText('$450.00').parentElement).toHaveClass('sr-only')
     expect(row.getByText('$450.00')).not.toHaveClass('font-semibold', 'font-bold')
     expect(budgetInput()).toHaveClass('font-semibold')
     expect(row.queryByText(t('dashboard.ofBudget', { budget: '$900.00' }))).not.toBeInTheDocument()
@@ -439,7 +519,7 @@ describe('Budget spending in the inline editor', () => {
 
     expect(budgetInput()).toHaveValue('900')
     expect(budgetRow().getByRole('progressbar')).toHaveAttribute('aria-valuenow', '50')
-    expect(screen.getByRole('button', { name: t('common.save') })).toBeDisabled()
+    expect(screen.queryByRole('button', { name: t('common.save') })).not.toBeInTheDocument()
     expectNoBudgetWrites()
   })
 
@@ -452,6 +532,7 @@ describe('Budget spending in the inline editor', () => {
     await user.clear(budgetInput())
     await user.type(budgetInput(), '600')
     await user.tab()
+    expect(budgetInput('Groceries')).toHaveFocus()
 
     expect(budgetRow().getByRole('progressbar')).toHaveAttribute('aria-valuenow', '75')
     expect(budgetRow().getByText('$450.00')).toBeInTheDocument()
@@ -482,7 +563,7 @@ describe('Budget spending in the inline editor', () => {
     expect(budgetInput()).toHaveValue('900')
     expect(repeat).toHaveAttribute('aria-pressed', 'true')
     expect(budgetRow().getByRole('progressbar')).toHaveAttribute('aria-valuenow', '50')
-    expect(screen.getByRole('button', { name: t('common.save') })).toBeDisabled()
+    expect(screen.queryByRole('button', { name: t('common.save') })).not.toBeInTheDocument()
     expectNoBudgetWrites()
   })
 
@@ -494,7 +575,8 @@ describe('Budget spending in the inline editor', () => {
     if (draft) await user.type(budgetInput(), draft)
 
     expect(budgetRow().queryByRole('progressbar')).not.toBeInTheDocument()
-    expect(budgetRow().getByText('$450.00')).toBeInTheDocument()
+    expect(budgetRow().queryByText('$450.00')).not.toBeInTheDocument()
+    expect(budgetRow().getAllByText('—').length).toBeGreaterThan(0)
     expectNoBudgetWrites()
     if (draft === 'invalid' || draft === '-10') {
       expect(budgetInput()).toHaveAttribute('aria-invalid', 'true')
@@ -548,7 +630,7 @@ describe('Budget spending in the inline editor', () => {
     expect(repeat).toHaveAttribute('aria-pressed', 'false')
     expectNoBudgetWrites()
 
-    await user.click(screen.getByRole('button', { name: t('common.close') }))
+    await user.click(within(screen.getByRole('complementary')).getByRole('button', { name: t('common.close') }))
     expect(screen.queryByRole('complementary')).not.toBeInTheDocument()
     expect(trigger).toHaveFocus()
     expect(budgetInput()).toHaveValue('1200')
@@ -618,7 +700,7 @@ describe('Budget spending in the inline editor', () => {
     await user.click(screen.getByRole('button', { name: t('budgets.previousMonth') }))
     await waitFor(() => expect(api.dashboard.spendingByCategory).toHaveBeenLastCalledWith('2026-09-01', undefined))
     expect(budgetInput()).toHaveValue('900')
-    expect(screen.getByRole('button', { name: t('common.save') })).toBeDisabled()
+    expect(screen.queryByRole('button', { name: t('common.save') })).not.toBeInTheDocument()
     expectNoBudgetWrites()
   })
 
@@ -626,7 +708,7 @@ describe('Budget spending in the inline editor', () => {
     api.activeAccountIds = []
     const { user } = renderWithProviders(<BudgetsPage />)
     await screen.findByRole('textbox', { name: t('budgets.budgetFor', { category: 'Rent' }) })
-    expect(budgetRow().getByText('$0.00')).toBeInTheDocument()
+    expect(budgetRow().getByText(t('budgets.spending')).querySelector('span')).toHaveTextContent('$0.00')
     expect(budgetRow().getByRole('progressbar')).toHaveAttribute('aria-valuenow', '0')
     expect(api.dashboard.spendingByCategory).not.toHaveBeenCalled()
 
@@ -724,7 +806,7 @@ describe('Budget spending in the inline editor', () => {
     api.dashboard.spendingByCategory.mockReturnValue(new Promise(resolve => { resolveSpending = resolve }))
     renderWithProviders(<BudgetsPage />)
     await screen.findByRole('textbox', { name: t('budgets.budgetFor', { category: 'Rent' }) })
-    expect(budgetRow().queryByText('$0.00')).not.toBeInTheDocument()
+    expect(budgetRow().queryByText(t('budgets.spending'))).not.toBeInTheDocument()
     expect(budgetRow().queryByRole('progressbar')).not.toBeInTheDocument()
     expect(budgetRow().getByText('—')).toBeInTheDocument()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
@@ -738,7 +820,7 @@ describe('Budget spending in the inline editor', () => {
     api.dashboard.spendingByCategory.mockRejectedValue(new Error('unavailable'))
     const { user } = renderWithProviders(<BudgetsPage />)
     expect(await screen.findByRole('alert')).toHaveTextContent(t('budgets.spendingError'))
-    expect(budgetRow().queryByText('$0.00')).not.toBeInTheDocument()
+    expect(budgetRow().queryByText(t('budgets.spending'))).not.toBeInTheDocument()
     expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
     expect(budgetRow().getByText('—')).toBeInTheDocument()
     expect(budgetInput()).toHaveValue('900')
@@ -758,7 +840,7 @@ describe('Budget spending in the inline editor', () => {
     api.activeAccountIds = []
     rerender(<BudgetsPage />)
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
-    expect(budgetRow().getByText('$0.00')).toBeInTheDocument()
+    expect(budgetRow().getByText(t('budgets.spending')).querySelector('span')).toHaveTextContent('$0.00')
     expect(budgetRow().getByRole('progressbar')).toHaveAttribute('aria-valuenow', '0')
     expect(api.dashboard.spendingByCategory).toHaveBeenCalledTimes(calls)
   })
@@ -767,7 +849,7 @@ describe('Budget spending in the inline editor', () => {
 describe('Copying the previous month', () => {
   it('opens the copy dialog from the page header', async () => {
     const { user } = renderWithProviders(<BudgetsPage />)
-    await screen.findByRole('textbox', { name: t('budgets.budgetFor', { category: 'Rent' }) })
+    await waitFor(() => expect(screen.getByRole('button', { name: t('budgets.copyAction') })).toBeEnabled())
 
     await user.click(screen.getByRole('button', { name: t('budgets.copyAction') }))
 

@@ -138,7 +138,8 @@ export function TransactionDrillDown({
   const locale = useDisplayLocale()
   const dateLocale = useDateLocale()
   const panelRef = useRef<HTMLDivElement>(null)
-  const noAccounts = filter?.account_ids?.length === 0
+  // A future month has no realized days when the range ends at today.
+  const emptyScope = filter?.account_ids?.length === 0 || !!(filter?.from && filter.to && filter.from > filter.to)
 
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['drill-down', filter],
@@ -170,16 +171,17 @@ export function TransactionDrillDown({
       }
       return { ...first, items }
     },
-    enabled: !!filter && !noAccounts,
+    enabled: !!filter && !emptyScope,
   })
 
   // Derive month param from filter.from for projected transactions
   const monthParam = filter?.from ? filter.from.slice(0, 7) + '-01' : undefined
+  const includeProjections = !!monthParam && !emptyScope && !filter?.realizedOnly
 
   const { data: projectedTxs, isLoading: projectionsLoading, isError: projectionsError, refetch: refetchProjections } = useQuery({
     queryKey: ['dashboard', 'projected-transactions', monthParam, filter?.accountingMode],
     queryFn: () => dashboard.projectedTransactions({ month: monthParam, accounting_mode: filter?.accountingMode }),
-    enabled: !!filter && !!monthParam && !noAccounts && !filter.realizedOnly,
+    enabled: includeProjections,
   })
 
   const { data: accountingModeData } = useQuery({
@@ -188,13 +190,13 @@ export function TransactionDrillDown({
     staleTime: 5 * 60 * 1000,
   })
   const isAccrual = (filter?.accountingMode ?? accountingModeData?.mode) === 'accrual'
-  const loading = !noAccounts && (isLoading || projectionsLoading)
-  const loadError = !noAccounts && (isError || projectionsError)
+  const loading = (!emptyScope && isLoading) || (includeProjections && projectionsLoading)
+  const loadError = (!emptyScope && isError) || (includeProjections && projectionsError)
 
   // Merge real + projected transactions, filtering projected by drill-down criteria
   const displayItems = useMemo((): DisplayItem[] => {
     const items: DisplayItem[] = []
-    if (noAccounts) return items
+    if (emptyScope) return items
 
     for (const tx of data?.items ?? []) {
       // Category splits and group splits are mutually exclusive in the API.
@@ -290,7 +292,7 @@ export function TransactionDrillDown({
     }
 
     // A disabled query can still hand back what the dashboard cached.
-    for (const pt of filter?.realizedOnly ? [] : projectedTxs ?? []) {
+    for (const pt of includeProjections ? projectedTxs ?? [] : []) {
       // Filter projected txs by drill-down criteria
       if (filter?.account_id && pt.account_id !== filter.account_id) continue
       if (filter?.account_ids && (!pt.account_id || !filter.account_ids.includes(pt.account_id))) continue
@@ -388,7 +390,7 @@ export function TransactionDrillDown({
 
     items.sort((a, b) => a.date.localeCompare(b.date))
     return items
-  }, [data, projectedTxs, filter, noAccounts, useViewerShare, user?.id])
+  }, [data, projectedTxs, filter, emptyScope, includeProjections, useViewerShare, user?.id])
 
   const accountLabels = useMemo(
     () => new Map(
@@ -449,7 +451,10 @@ export function TransactionDrillDown({
   // matches how get_summary computes monthly_*_primary on the backend.
   const { absTotal, netTotal, postedTotal, pendingTotal, projectedTotal } =
     sumDrillDownTotals(displayItems, userCurrency, filter?.type === 'expense' ? 'credit' : undefined)
-  const shownTotal = filter?.netTotal ? netTotal : absTotal
+  // Refunds can reduce realized category spending to zero.
+  const shownTotal = filter?.realizedOnly && filter.type === 'expense'
+    ? Math.max(0, absTotal)
+    : filter?.netTotal ? netTotal : absTotal
   const formatTotal = (value: number) => filter?.outflowTotal
     ? formatOutflow(value, userCurrency, locale)
     : formatCurrency(value, userCurrency, locale)
@@ -509,7 +514,7 @@ export function TransactionDrillDown({
               <p className="text-sm text-destructive">{t('dashboard.drillDownError')}</p>
               <button type="button" className="text-sm text-primary hover:underline" onClick={() => {
                 void refetch()
-                if (monthParam && !noAccounts) void refetchProjections()
+                if (includeProjections) void refetchProjections()
               }}>{t('common.retry')}</button>
             </div>
           ) : loading ? (

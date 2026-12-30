@@ -381,7 +381,7 @@ async def get_budget_vs_actual(
     spending_result = await session.execute(
         with_category_lines(
             select(
-                line_category_id(),
+                line_category_id(), report_date,
                 func.sum(
                     case(
                         (Transaction.type == "debit", line_primary_or_amount(viewer)),
@@ -400,27 +400,31 @@ async def get_budget_vs_actual(
             Transaction.status == "posted",
             counts_as_user_pnl(line_category_id()),
         )
-        .group_by(line_category_id())
+        .group_by(line_category_id(), report_date)
     )
     # Signed until the offsets are in: a category whose raw net is zero or
     # negative (a payback booked in it) can still end up with spending once
     # a reimbursement offset takes that credit out.
-    spending_map: dict[str, Decimal] = {}
-    for row in spending_result.all():
-        spending_map[str(row[0])] = row[1] or Decimal("0")
+    daily: dict[str, dict[int, Decimal]] = {}
+
+    def add_day(category_id: uuid.UUID, when: date, amount: Decimal) -> None:
+        days = daily.setdefault(str(category_id), {})
+        days[when.day] = days.get(when.day, Decimal("0")) + amount
+
+    for category_id, when, amount in spending_result:
+        add_day(category_id, when, amount or Decimal("0"))
 
     # Subtract non-owner shares of own splits — only the user's share counts.
     own_offset = await owner_split_offset_by_category(
         session, user_id, month_start, month_end,
         use_effective_date=accounting_mode == "accrual",
-        primary_currency=primary_currency,
+        primary_currency=primary_currency, by_day=True,
         workspace_id=workspace_id,
     )
-    for cat_uuid, total in own_offset.items():
+    for (cat_uuid, when), total in own_offset.items():
         if cat_uuid is None:
             continue
-        cat_id = str(cat_uuid)
-        spending_map[cat_id] = spending_map.get(cat_id, Decimal("0")) - Decimal(str(total))
+        add_day(cat_uuid, when, -total)
 
     # Layer in the user's share from group splits — concert tickets
     # paid by a friend are still the user's expense in the budget
@@ -434,20 +438,20 @@ async def get_budget_vs_actual(
     shared_by_cat = await viewer_shared_spending_by_category(
         session, user_id, month_start, month_end,
         use_effective_date=accounting_mode == "accrual",
-        primary_currency=primary_currency,
+        primary_currency=primary_currency, by_day=True,
         exclude_workspace_id=workspace_id,
     )
     if shared_by_cat:
         shared_cat_map = await resolve_viewer_category_map(
-            session, shared_by_cat.keys(), workspace_id
+            session, [key[0] for key in shared_by_cat], workspace_id
         )
-        for cat_uuid, total in shared_by_cat.items():
+        for (cat_uuid, when), total in shared_by_cat.items():
             mapped_cat = shared_cat_map.get(cat_uuid) if cat_uuid is not None else None
             if mapped_cat is None:
                 continue
-            cat_id = str(mapped_cat.id)
-            spending_map[cat_id] = spending_map.get(cat_id, Decimal("0")) + Decimal(str(total))
+            add_day(mapped_cat.id, when, total)
 
+    spending_map = {key: sum(days.values(), Decimal("0")) for key, days in daily.items()}
     projected_spending_map = dict(spending_map)
     # Every layer is in: a category with more money back than spending has none.
     spending_map = {cat_id: net for cat_id, net in spending_map.items() if net > 0}
@@ -662,6 +666,7 @@ async def get_budget_vs_actual(
             group_name=group.name if group else None,
             budget_amount=budget_amount,
             budget_cleared=budget_cleared,
+            daily_actual=daily.get(cat_id, {}),
             actual_amount=actual,
             projected_amount=projected,
             prev_month_amount=prev_actual,

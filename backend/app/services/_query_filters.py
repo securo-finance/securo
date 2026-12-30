@@ -1315,6 +1315,7 @@ async def owner_split_offset_by_category(
     use_effective_date: bool = False,
     primary_currency: Optional[str] = None,
     workspace_id: Optional[uuid.UUID] = None,
+    by_day: bool = False,
 ) -> dict:
     """Per-category, sum of non-owner shares on owner-side debit splits —
     subtract from full owner debits to get the owner's category share.
@@ -1349,19 +1350,28 @@ async def owner_split_offset_by_category(
         + [part.category_id for part in parts if part.type == part.row_type == "credit"],
     )
     rates: dict[tuple[str, date], Optional[Decimal]] = {}
+    dates = {}
+    if by_day and rows:
+        report_date = reporting_date_col("accrual" if use_effective_date else "cash")
+        query = select(Transaction.id, report_date).where(Transaction.id.in_([row.id for row in rows]))
+        if workspace_id is not None:
+            query = query.where(Transaction.workspace_id == workspace_id)
+        dates = {tx_id: day for tx_id, day in await session.execute(query)}
     totals: dict = {}
     for row in rows:
         share = await _others_share_in_primary(session, row, primary_currency, rates)
         if share is None:
             continue
         if row.type == "debit":
-            totals[row.category_id] = totals.get(row.category_id, Decimal("0")) + share
+            key = (row.category_id, dates[row.id]) if by_day else row.category_id
+            totals[key] = totals.get(key, Decimal("0")) + share
             continue
         # A money-back credit nets the category (#1177): its others' share
         # comes off by adding back.
         for cat_id, part_share in share_by_line(row.category_id, share, lines.get(row.id)):
             if cat_id in money_back:
-                totals[cat_id] = totals.get(cat_id, Decimal("0")) - part_share
+                key = (cat_id, dates[row.id]) if by_day else cat_id
+                totals[key] = totals.get(key, Decimal("0")) - part_share
     for part in parts:
         if part.type == "debit":
             amount = part.amount
@@ -1369,7 +1379,10 @@ async def owner_split_offset_by_category(
             amount = -part.amount
         else:
             continue
-        totals[part.category_id] = totals.get(part.category_id, Decimal("0")) + amount
+        key = (part.category_id, part.label) if by_day else part.category_id
+        totals[key] = totals.get(key, Decimal("0")) + amount
+    if by_day:
+        return totals
     return {cat_id: float(total) for cat_id, total in totals.items()}
 
 
@@ -1670,6 +1683,7 @@ async def viewer_shared_spending_by_category(
     use_effective_date: bool = False,
     primary_currency: Optional[str] = None,
     exclude_workspace_id: Optional[uuid.UUID] = None,
+    by_day: bool = False,
 ) -> dict:
     """Return {category_id (uuid|None): total_share_expense_float} for
     transactions where the viewer participates via a group split.
@@ -1688,6 +1702,14 @@ async def viewer_shared_spending_by_category(
         ),
         counts_as_spending(Transaction.category_id),
     )
+    if by_day:
+        if primary_currency is None:
+            raise ValueError("Daily shares require a reporting currency")
+        report_date = reporting_date_col("accrual" if use_effective_date else "cash")
+        daily = await viewer_shares_in_primary(
+            session, (Transaction.category_id, report_date), where, primary_currency
+        )
+        return {key: expense for key, (_, expense) in daily.items() if expense}
     if primary_currency is not None:
         totals = await viewer_shares_in_primary(
             session, (Transaction.category_id,), where, primary_currency
