@@ -196,6 +196,7 @@ def _contract_environment(monkeypatch, tmp_path, _mock_redis):
         raise OSError("outbound network is disabled in the API contract sweep")
 
     monkeypatch.setattr("app.api.oidc_auth.get_redis", _fake_get_redis)
+    monkeypatch.setattr("app.services.oidc_app_service.get_redis", _fake_get_redis)
     monkeypatch.setattr(get_agent_settings(), "knowledge_storage_path", str(tmp_path / "knowledge"))
     monkeypatch.setattr(
         "app.services.backup_service.BACKUP_STORAGE_PATH",
