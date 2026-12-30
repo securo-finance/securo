@@ -692,13 +692,33 @@ async def _signed_in_user(
     return user
 
 
-def _app_error(exc: HTTPException | httpx.HTTPError) -> dict[str, str]:
+# RFC 6749, section 4.1.2.1, without `access_denied`: the provider failed or
+# refused the request itself, so the person did not cancel anything.
+_PROVIDER_FAILURES = frozenset(
+    {
+        "invalid_request",
+        "invalid_scope",
+        "server_error",
+        "temporarily_unavailable",
+        "unauthorized_client",
+        "unsupported_response_type",
+    }
+)
+
+
+def _app_error(exc: Exception) -> dict[str, str]:
     """What the app is told when the sign-in fails. A refusal carries its
     reason; a failure of the server or the provider does not."""
     if isinstance(exc, HTTPException) and exc.status_code < 500:
         return {"error": "access_denied", "error_description": str(exc.detail)}
-    # Only the kind: an httpx message can quote a URL that holds a credential.
-    logger.warning("OIDC sign-in from an app failed (%s)", type(exc).__name__)
+    # Only the kind for an expected failure: an httpx message can quote a URL
+    # that holds a credential. Anything else needs its traceback to be found.
+    expected = isinstance(exc, (HTTPException, httpx.HTTPError))
+    logger.warning(
+        "OIDC sign-in from an app failed (%s)",
+        type(exc).__name__,
+        exc_info=None if expected else exc,
+    )
     return {"error": "server_error"}
 
 
@@ -706,6 +726,7 @@ def _app_error(exc: HTTPException | httpx.HTTPError) -> dict[str, str]:
 async def oidc_callback(
     code: str | None = Query(None),
     state: str = Query(...),
+    error: str | None = Query(None),
     session: AsyncSession = Depends(get_async_session),
     user_manager: UserManager = Depends(get_user_manager),
 ):
@@ -721,25 +742,30 @@ async def oidc_callback(
     app_return = state_data.get("app")
 
     if code is None:
-        # The person cancelled, or the provider refused them.
+        # The person cancelled, the provider refused them, or it failed.
         if app_return is None:
             raise HTTPException(status_code=422, detail="OIDC provider did not return a code")
+        app_error = "access_denied"
+        if error in _PROVIDER_FAILURES:
+            logger.warning("OIDC provider answered an app sign-in with %s", error)
+            app_error = "server_error"
         return RedirectResponse(
-            oidc_app_service.return_url(app_return["redirect_uri"], error="access_denied")
+            oidc_app_service.return_url(app_return["redirect_uri"], error=app_error)
         )
     try:
         user = await _signed_in_user(code, state_data, session, user_manager)
-    except (HTTPException, httpx.HTTPError) as exc:
+        if app_return is not None:
+            app_code = await oidc_app_service.issue_code(user, app_return["code_challenge"])
+            return RedirectResponse(
+                oidc_app_service.return_url(app_return["redirect_uri"], code=app_code)
+            )
+    except Exception as exc:
         if app_return is None:
             raise
-        # On an error page in the browser, the person would never get back.
+        # Whatever failed (a provider answering a page instead of JSON, Redis
+        # down): on an error page in the browser, the person never gets back.
         return RedirectResponse(
             oidc_app_service.return_url(app_return["redirect_uri"], **_app_error(exc))
-        )
-    if app_return is not None:
-        app_code = await oidc_app_service.issue_code(user, app_return["code_challenge"])
-        return RedirectResponse(
-            oidc_app_service.return_url(app_return["redirect_uri"], code=app_code)
         )
     token = await get_jwt_strategy().write_token(user)
     frontend_url = get_settings().frontend_url.rstrip("/")

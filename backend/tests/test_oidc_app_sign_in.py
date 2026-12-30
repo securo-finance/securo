@@ -231,12 +231,24 @@ async def test_config_lists_no_app_address_when_oidc_is_off(client: AsyncClient,
 
 
 @pytest.mark.asyncio
-async def test_cancelling_at_the_provider_returns_to_the_app(
-    client: AsyncClient, clean_db, provider
+@pytest.mark.parametrize(
+    "answer, told",
+    [
+        ("access_denied", "access_denied"),
+        ("user_cancelled_login", "access_denied"),
+        ("server_error", "server_error"),
+        ("temporarily_unavailable", "server_error"),
+        ("invalid_scope", "server_error"),
+    ],
+)
+async def test_the_app_can_tell_a_cancelled_sign_in_from_a_provider_failure(
+    client: AsyncClient, clean_db, provider, answer, told
 ):
-    location = await _return(client, await _start(client), error="access_denied")
+    location = await _return(
+        client, await _start(client), error=answer, error_description="internal detail"
+    )
 
-    assert location == f"{APP_URI}?error=access_denied"
+    assert location == f"{APP_URI}?error={told}"
 
 
 @pytest.mark.asyncio
@@ -254,7 +266,12 @@ async def test_a_refused_account_returns_to_the_app_with_the_reason(
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "failure",
-    [httpx.ConnectError("refused by id.internal"), HTTPException(status_code=500, detail="internal")],
+    [
+        httpx.ConnectError("refused by id.internal"),
+        HTTPException(status_code=500, detail="internal"),
+        # A maintenance page answered with 200.
+        json.JSONDecodeError("Expecting value", "<html>", 0),
+    ],
 )
 async def test_a_provider_failure_returns_to_the_app_without_internals(
     client: AsyncClient, clean_db, provider, monkeypatch, failure
@@ -267,6 +284,35 @@ async def test_a_provider_failure_returns_to_the_app_without_internals(
     monkeypatch.setattr(oidc_auth, "_exchange_code", fail)
 
     assert await _return(client, started) == f"{APP_URI}?error=server_error"
+
+
+@pytest.mark.asyncio
+async def test_a_code_that_cannot_be_kept_returns_to_the_app(
+    client: AsyncClient, clean_db, provider, monkeypatch
+):
+    started = await _start(client)
+
+    async def fail(*args):
+        raise ConnectionError("redis.internal:6379")
+
+    monkeypatch.setattr(oidc_app_service, "issue_code", fail)
+
+    assert await _return(client, started) == f"{APP_URI}?error=server_error"
+
+
+@pytest.mark.asyncio
+async def test_web_sign_in_still_raises_an_unexpected_failure(
+    client: AsyncClient, clean_db, provider, monkeypatch
+):
+    started = await client.get("/api/auth/oidc/login", follow_redirects=False)
+
+    async def fail(*args):
+        raise json.JSONDecodeError("Expecting value", "<html>", 0)
+
+    monkeypatch.setattr(oidc_auth, "_exchange_code", fail)
+
+    with pytest.raises(json.JSONDecodeError):
+        await _return(client, started)
 
 
 @pytest.mark.asyncio
