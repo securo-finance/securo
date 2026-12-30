@@ -7,6 +7,7 @@ import json
 from urllib.parse import parse_qs, urlparse
 
 import httpx
+import jwt
 import pytest
 from fastapi import HTTPException
 from httpx import AsyncClient
@@ -15,6 +16,10 @@ from pydantic import SecretStr
 from app.api import oidc_auth
 from app.core.config import get_settings
 from app.services import oidc_app_service
+from tests.test_oidc_auth import _id_token_claims, _rsa_signer, _serve_jwks
+
+# The provider fixture replaces it.
+_real_decode_id_token = oidc_auth._decode_id_token
 
 APP_URI = "com.usesecuro.securoapp://oidc"
 VERIFIER = "v" * 43
@@ -284,6 +289,93 @@ async def test_a_provider_failure_returns_to_the_app_without_internals(
     monkeypatch.setattr(oidc_auth, "_exchange_code", fail)
 
     assert await _return(client, started) == f"{APP_URI}?error=server_error"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "broken, reason",
+    [
+        ("missing", "OIDC provider did not return an id_token"),
+        ("malformed", "Invalid OIDC id_token"),
+        ("signature", "Invalid OIDC id_token"),
+        ("unknown key", "OIDC signing key not found"),
+        ("key algorithm", "Invalid OIDC id_token"),
+        ("access token hash", "Invalid OIDC id_token"),
+        ("nonce", "Invalid OIDC nonce"),
+        ("subject", "OIDC provider did not return a subject claim"),
+        ("userinfo", "OIDC userinfo subject does not match id_token subject"),
+    ],
+)
+async def test_a_missing_or_invalid_id_token_is_a_provider_failure(
+    client: AsyncClient, clean_db, provider, monkeypatch, broken, reason
+):
+    """The app hears that the provider failed; the web keeps its 400 and reason."""
+    from_app = await _start(client)
+    from_web = await client.get("/api/auth/oidc/login", follow_redirects=False)
+    private, public = _rsa_signer()
+    if broken == "signature":
+        private, _ = _rsa_signer()
+    if broken == "unknown key":
+        public["kid"] = "another"
+    if broken == "key algorithm":
+        public["alg"] = "HS256"
+    discovery = _serve_jwks(monkeypatch, {"keys": [public]})
+
+    async def discover():
+        return discovery
+
+    async def userinfo(*args):
+        return {"sub": "someone-else"} if broken == "userinfo" else {}
+
+    monkeypatch.setattr(oidc_auth, "_discover", discover)
+    monkeypatch.setattr(oidc_auth, "_decode_id_token", _real_decode_id_token)
+    monkeypatch.setattr(oidc_auth, "_fetch_userinfo", userinfo)
+
+    async def come_back(started: httpx.Response) -> httpx.Response:
+        query = parse_qs(urlparse(started.headers["location"]).query)
+        claims = _id_token_claims("securo", nonce=query["nonce"][0])
+        if broken == "access token hash":
+            claims["at_hash"] = "of-another"
+        if broken == "nonce":
+            claims["nonce"] = "of-another"
+        if broken == "subject":
+            del claims["sub"]
+        answer = {"access_token": "provider-token"}
+        if broken == "malformed":
+            answer["id_token"] = "not-a-jwt"
+        elif broken != "missing":
+            answer["id_token"] = jwt.encode(
+                claims, private, algorithm="RS256", headers={"kid": "test-key"}
+            )
+
+        async def exchange(*args):
+            return answer
+
+        monkeypatch.setattr(oidc_auth, "_exchange_code", exchange)
+        return await client.get(
+            "/api/auth/oidc/callback",
+            params={"state": query["state"][0], "code": "abc"},
+            follow_redirects=False,
+        )
+
+    response = await come_back(from_app)
+    assert response.headers["location"] == f"{APP_URI}?error=server_error"
+    response = await come_back(from_web)
+    assert (response.status_code, response.json()) == (400, {"detail": reason})
+
+
+@pytest.mark.asyncio
+async def test_code_exchange_has_an_attempt_limit(
+    client: AsyncClient, clean_db, provider, _mock_redis
+):
+    code = await _app_code(client)
+    # What the limiter counts before each request.
+    _mock_redis.pipeline().execute.side_effect = [[0, prior, 1, True] for prior in range(6)]
+
+    for _ in range(5):
+        assert (await _redeem(client, "guess")).status_code == 400
+    # Even the right code is refused now.
+    assert (await _redeem(client, code)).status_code == 429
 
 
 @pytest.mark.asyncio

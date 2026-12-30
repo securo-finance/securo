@@ -52,6 +52,14 @@ class OIDCConfigResponse(BaseModel):
     app_redirect_uris: list[str] = []
 
 
+class InvalidProviderAnswer(HTTPException):
+    """The provider's own answer is missing or wrong, whoever is signing in.
+
+    The web answers it like any other 400. An app is told that the provider
+    failed, not that the account was refused (`_app_error`).
+    """
+
+
 class OIDCAppTokenRequest(BaseModel):
     code: str = Field(min_length=1, max_length=128)
     # RFC 7636, section 4.1.
@@ -366,16 +374,16 @@ async def _decode_id_token(
     try:
         headers = jwt.get_unverified_header(id_token)
     except jwt.InvalidTokenError as exc:
-        raise HTTPException(status_code=400, detail="Invalid OIDC id_token") from exc
+        raise InvalidProviderAnswer(status_code=400, detail="Invalid OIDC id_token") from exc
     key = next((k for k in jwks.get("keys", []) if k.get("kid") == headers.get("kid")), None)
     if key is None:
-        raise HTTPException(status_code=400, detail="OIDC signing key not found")
+        raise InvalidProviderAnswer(status_code=400, detail="OIDC signing key not found")
     # The algorithm comes from the provider's key, never from the token's
     # header, and only asymmetric ones: an HS* token signed with the public
     # key is refused.
     algorithm = key.get("alg", "RS256")
     if not isinstance(algorithm, str) or algorithm not in _OIDC_ALGORITHMS:
-        raise HTTPException(status_code=400, detail="Invalid OIDC id_token")
+        raise InvalidProviderAnswer(status_code=400, detail="Invalid OIDC id_token")
     try:
         claims = jwt.decode(
             id_token,
@@ -388,11 +396,11 @@ async def _decode_id_token(
             options={"verify_iat": False},
         )
     except jwt.PyJWTError as exc:
-        raise HTTPException(status_code=400, detail="Invalid OIDC id_token") from exc
+        raise InvalidProviderAnswer(status_code=400, detail="Invalid OIDC id_token") from exc
     if not _at_hash_matches(claims, key, algorithm, access_token):
-        raise HTTPException(status_code=400, detail="Invalid OIDC id_token")
+        raise InvalidProviderAnswer(status_code=400, detail="Invalid OIDC id_token")
     if claims.get("nonce") != nonce:
-        raise HTTPException(status_code=400, detail="Invalid OIDC nonce")
+        raise InvalidProviderAnswer(status_code=400, detail="Invalid OIDC nonce")
     return claims
 
 
@@ -548,14 +556,14 @@ async def _get_or_create_oidc_user(
 ) -> User:
     settings = get_settings()
     if userinfo.get("sub") is not None and userinfo.get("sub") != claims.get("sub"):
-        raise HTTPException(status_code=400, detail="OIDC userinfo subject does not match id_token subject")
+        raise InvalidProviderAnswer(status_code=400, detail="OIDC userinfo subject does not match id_token subject")
     # Userinfo is fetched with a bearer token, but the id_token is the signed,
     # audience-validated source of truth. Let signed claims win for overlapping
     # identity and authorization fields such as email, email_verified, and groups.
     merged = {**userinfo, **claims}
     subject = merged.get("sub")
     if not subject:
-        raise HTTPException(status_code=400, detail="OIDC provider did not return a subject claim")
+        raise InvalidProviderAnswer(status_code=400, detail="OIDC provider did not return a subject claim")
     subject = str(subject)
     if not issuer:
         raise HTTPException(status_code=500, detail="OIDC discovery is missing issuer")
@@ -681,7 +689,7 @@ async def _signed_in_user(
     token_response = await _exchange_code(discovery, code, state_data.get("code_verifier", ""))
     id_token = token_response.get("id_token")
     if not id_token:
-        raise HTTPException(status_code=400, detail="OIDC provider did not return an id_token")
+        raise InvalidProviderAnswer(status_code=400, detail="OIDC provider did not return an id_token")
     claims = await _decode_id_token(
         discovery, id_token, state_data["nonce"], token_response.get("access_token", "")
     )
@@ -709,14 +717,15 @@ _PROVIDER_FAILURES = frozenset(
 def _app_error(exc: Exception) -> dict[str, str]:
     """What the app is told when the sign-in fails. A refusal carries its
     reason; a failure of the server or the provider does not."""
-    if isinstance(exc, HTTPException) and exc.status_code < 500:
+    refused = isinstance(exc, HTTPException) and exc.status_code < 500
+    if refused and not isinstance(exc, InvalidProviderAnswer):
         return {"error": "access_denied", "error_description": str(exc.detail)}
-    # Only the kind for an expected failure: an httpx message can quote a URL
-    # that holds a credential. Anything else needs its traceback to be found.
+    # Our own wording, or only the kind: an httpx message can quote a URL that
+    # holds a credential. An unexpected failure needs its traceback to be found.
     expected = isinstance(exc, (HTTPException, httpx.HTTPError))
     logger.warning(
         "OIDC sign-in from an app failed (%s)",
-        type(exc).__name__,
+        exc.detail if isinstance(exc, HTTPException) else type(exc).__name__,
         exc_info=None if expected else exc,
     )
     return {"error": "server_error"}
