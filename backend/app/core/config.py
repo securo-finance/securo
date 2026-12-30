@@ -332,6 +332,9 @@ class Settings(BaseSettings):
     oidc_client_id: str = ""
     oidc_client_secret: SecretStr = SecretStr("")
     oidc_redirect_uri: str = ""  # defaults to {FRONTEND_URL}/api/auth/oidc/callback
+    # Where a native app may ask to be sent back to after the provider's page
+    # (comma-separated, exact match). Empty refuses every app (ADR 0108).
+    oidc_app_redirect_uris: str = "com.usesecuro.securoapp://oidc"
     oidc_scopes: str = "openid email profile"
     oidc_auto_register: bool = True
     oidc_existing_user_link_mode: str = "disabled"  # disabled|verified_email|email

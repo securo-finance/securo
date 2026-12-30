@@ -61,6 +61,7 @@ ALLOWLIST: dict[tuple[str, str], str] = {
     ("POST", "/passkeys/authenticate/verify"): "unauthenticated: this is how you log in",
     ("POST", "/passkeys/2fa/options"): "unauthenticated step of login",
     ("POST", "/passkeys/2fa/verify"): "unauthenticated step of login",
+    ("POST", "/api/auth/oidc/app-token"): "unauthenticated step of login: an app redeems its one-time code",
     ("POST", "/login"): "unauthenticated by definition",
     ("POST", "/logout"): "unauthenticated by definition",
     ("POST", "/register"): "unauthenticated by definition",
@@ -182,7 +183,7 @@ PUBLIC_ROUTES = {
         "/login", "/logout", "/register", "/forgot-password", "/reset-password",
         "/2fa/verify", "/passkeys/authenticate/options", "/passkeys/authenticate/verify",
         "/passkeys/2fa/options", "/passkeys/2fa/verify", "/api/setup/create-admin",
-        "/api/invitations/accept-new", "/api/webhooks/pluggy",
+        "/api/invitations/accept-new", "/api/webhooks/pluggy", "/api/auth/oidc/app-token",
     )
 }
 WORKSPACE_READ_ROUTES = {

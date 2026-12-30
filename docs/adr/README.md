@@ -119,3 +119,4 @@ Each file here records one decision about how Securo is built: what we chose, wh
 | [0105](0105-the-national-nfse-system-is-called-only-to-issue.md) | The national NFS-e system is called only for a document someone asked for |
 | [0106](0106-a-withdrawal-is-a-sale-only-with-proof.md) | An investment reported as withdrawn is sold only when something proves it |
 | [0107](0107-how-an-invoice-becomes-a-dps.md) | How an invoice becomes a DPS |
+| [0108](0108-single-sign-on-returns-to-a-native-app.md) | Single sign-on returns to a native app with a one-time code |
