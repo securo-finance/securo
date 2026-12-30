@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { screen } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 import { StalledQuoteHint } from '@/components/asset-stalled-quote-hint'
@@ -13,7 +13,8 @@ const body = t('assets.stalledQuote.body', { ticker: 'XPIN11.SA', price: 'R$62.0
 function renderHint(stalled_quote: Asset['stalled_quote'], mask = (value: string) => value) {
   const onRowClick = vi.fn()
   renderWithProviders(
-    <div onClick={onRowClick}>
+    // Like the holdings' row: a click a control inside already used isn't its own.
+    <div onClick={(e) => { if (!e.defaultPrevented) onRowClick() }}>
       <StalledQuoteHint
         asset={{ id: 'asset-1', currency: 'BRL', ticker: 'XPIN11.SA', stalled_quote } as Asset}
         locale="en-US"
@@ -46,6 +47,30 @@ describe('StalledQuoteHint', () => {
     await user.click(screen.getByRole('button', { name: title }))
     await user.click(await screen.findByText(body))
     expect(onRowClick).not.toHaveBeenCalled()
+  })
+
+  it('closes on a tap on the icon of another holding', async () => {
+    const other = { ...stalled, value_date: '2026-12-23' }
+    renderWithProviders(
+      <>
+        {[stalled, other].map((stalled_quote) => (
+          <StalledQuoteHint
+            key={stalled_quote.value_date}
+            asset={{ id: stalled_quote.value_date, currency: 'BRL', ticker: 'XPIN11.SA', stalled_quote } as Asset}
+            locale="en-US"
+            dateLocale="en-US"
+            mask={(value) => value}
+          />
+        ))}
+      </>,
+    )
+    const user = userEvent.setup()
+    const otherTitle = t('assets.stalledQuote.title', { date: 'Dec 23, 2026' })
+    await user.pointer([{ keys: '[TouchA]', target: screen.getByRole('button', { name: title }) }])
+    expect(await screen.findByRole('dialog')).toHaveTextContent(title)
+    await user.pointer([{ keys: '[TouchA]', target: screen.getByRole('button', { name: otherTitle }) }])
+    await waitFor(() => expect(screen.getAllByRole('dialog')).toHaveLength(1))
+    expect(screen.getByRole('dialog')).toHaveTextContent(otherTitle)
   })
 
   it('hides the quote in privacy mode', async () => {

@@ -28,8 +28,10 @@ export function StalledQuoteHint({ asset, locale, dateLocale, mask }: {
 
   return (
     // The row opens the holding on a click. The pinned text is a portal, but
-    // its clicks reach the row through React all the same, so both stop here.
-    <span className="inline-flex shrink-0" onClick={(e) => e.stopPropagation()}>
+    // its clicks reach the row through React all the same, so both are marked as
+    // handled and the row skips them. They are not stopped: on touch, an open
+    // explanation closes on the click that reaches the document.
+    <span className="inline-flex shrink-0" onClick={(e) => e.preventDefault()}>
       <InfoTip
         label={
           <span className="block space-y-1">

@@ -1737,7 +1737,11 @@ export default function AssetsPage() {
           {...order?.drag.surface}
           className="grid items-center gap-2 px-3 py-3 cursor-pointer hover:bg-muted/20 transition-colors text-sm"
           style={{ gridTemplateColumns: variant === 'sold' ? SOLD_GRID : HOLDINGS_GRID }}
-          onClick={() => setExpandedId(isExpanded ? null : asset.id)}
+          onClick={(e) => {
+            // A control inside the row already used this click.
+            if (e.defaultPrevented) return
+            setExpandedId(isExpanded ? null : asset.id)
+          }}
         >
           {/* Ativo */}
           <div className="flex items-center gap-2.5 min-w-0">
