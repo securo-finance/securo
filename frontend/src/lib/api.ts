@@ -802,7 +802,7 @@ export const accounts = {
   previewLoanPastPayments: async (
     payload: LoanPastPaymentsPreviewRequest,
   ): Promise<LoanPastPaymentsPreview> => {
-    const { data } = await api.post('/accounts/loan-past-payments-preview', payload)
+    const { data } = await api.post('/accounts/loan-past-payments-preview', payload, readOnly)
     return data
   },
   adjustLoanBalance: async (id: string, body: LoanBalanceUpdate): Promise<LoanBalanceAdjustment> => {
@@ -2133,9 +2133,9 @@ export const assets = {
       params: {
         ...(benchmarks.length
           ? {
-              provider: benchmarks.map((item) => item.provider),
-              benchmark: benchmarks.map((item) => item.symbol),
-            }
+            provider: benchmarks.map((item) => item.provider),
+            benchmark: benchmarks.map((item) => item.symbol),
+          }
           : {}),
         period,
         method,

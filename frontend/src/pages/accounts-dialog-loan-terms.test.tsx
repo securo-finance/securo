@@ -611,7 +611,7 @@ it('sends skip_existing_past_payments: true even when saving before the preview 
       balance_date: '2020-01-01',
     } as never,
   ])
-  vi.mocked(accountsApi.previewLoanPastPayments).mockImplementation(() => new Promise(() => {}))
+  vi.mocked(accountsApi.previewLoanPastPayments).mockImplementation(() => new Promise(() => { }))
 
   const onSave = vi.fn()
   renderWithProviders(<AccountDialog open onClose={vi.fn()} account={null} onSave={onSave} loading={false} />)
@@ -1175,14 +1175,14 @@ it('clears stale resolution overrides when moving first-payment date from Februa
             },
             ...(!isMarch
               ? [
-                  {
-                    transaction_id: 'tx-feb-2',
-                    date: '2026-02-11',
-                    amount: 836.44,
-                    description: 'February alt',
-                    can_link: true,
-                  },
-                ]
+                {
+                  transaction_id: 'tx-feb-2',
+                  date: '2026-02-11',
+                  amount: 836.44,
+                  description: 'February alt',
+                  can_link: true,
+                },
+              ]
               : []),
           ],
         },
@@ -1475,6 +1475,103 @@ it('prompts to regenerate when a loan only has generated linked payments', async
   expect(onSave).toHaveBeenLastCalledWith(
     expect.objectContaining({
       regenerate_past_payments: true,
+    }),
+  )
+})
+
+it('waits for a working preview before enabling Save once the user has made resolution choices', async () => {
+  const { accounts: accountsApi } = await import('@/lib/api')
+  vi.mocked(accountsApi.list).mockResolvedValue([
+    {
+      id: 'chk-1',
+      name: 'Main Checking',
+      display_name: null,
+      type: 'checking',
+      currency: 'USD',
+      is_closed: false,
+      connection_id: null,
+    } as never,
+  ])
+
+  const matchedPreview = {
+    total_count: 1,
+    expense_count: 1,
+    expense_total: 836.44,
+    principal_only_count: 0,
+    principal_only_total: 0,
+    matched_count: 1,
+    matched_total: 836.44,
+    matched_payments: [
+      {
+        number: 1,
+        due_date: '2026-01-10',
+        scheduled_amount: 836.44,
+        recommended_action: 'link' as const,
+        candidates: [
+          {
+            transaction_id: 'tx-1',
+            date: '2026-01-10',
+            amount: 836.44,
+            description: 'Mortgage Jan',
+            can_link: true,
+          },
+        ],
+      },
+    ],
+    stop_reason: null,
+  }
+
+  let failNext = false
+  vi.mocked(accountsApi.previewLoanPastPayments).mockImplementation(async (payload) => {
+    if (failNext) {
+      throw new Error('preview failed')
+    }
+    return {
+      ...matchedPreview,
+      expense_total: payload.loan_interest_rate === 8.5 ? 867.82 : 836.44,
+    }
+  })
+
+  const onSave = vi.fn()
+  renderWithProviders(<AccountDialog open onClose={vi.fn()} account={null} onSave={onSave} loading={false} />)
+
+  fireEvent.change(screen.getByLabelText(t('accounts.accountName')), { target: { value: 'Home mortgage' } })
+  fireEvent.change(screen.getByLabelText(t('accounts.accountType')), { target: { value: 'loan' } })
+  fireEvent.change(screen.getByLabelText(t('accounts.balanceLoan')), { target: { value: '100000' } })
+  fireEvent.change(screen.getByLabelText(t('accounts.balanceDate')), { target: { value: '2025-12-15' } })
+  fireEvent.change(within(termsSection()).getByLabelText(t('accounts.loanOriginalAmount')), { target: { value: '100000' } })
+  fireEvent.change(within(termsSection()).getByLabelText(t('accounts.loanInterestRate')), { target: { value: '8' } })
+  fireEvent.change(within(termsSection()).getByLabelText(t('accounts.loanTermMonths')), { target: { value: '240' } })
+  fireEvent.change(within(termsSection()).getByLabelText(t('accounts.loanFirstPayment')), { target: { value: '2026-01-10' } })
+  fireEvent.click(screen.getByRole('switch', { name: t('accounts.loanGeneratePastPayments') }))
+
+  const payerTrigger = await screen.findByRole('combobox', { name: t('accounts.loanPastPaymentsAccount') })
+  fireEvent.click(payerTrigger)
+  fireEvent.click(await screen.findByRole('option', { name: 'Main Checking' }))
+
+  // Pick "Generate all" so the user has explicit resolution choices.
+  fireEvent.click(await screen.findByRole('button', { name: t('accounts.loanPastPaymentsGenerateAll') }))
+
+  // Change the rate while the refreshed preview fails -> Save must stay disabled.
+  failNext = true
+  fireEvent.change(within(termsSection()).getByLabelText(t('accounts.loanInterestRate')), { target: { value: '8.5' } })
+
+  const retryButton = await screen.findByRole('button', { name: t('common.retry') })
+  const saveButton = screen.getByRole('button', { name: t('common.save') })
+  expect(saveButton).toBeDisabled()
+  fireEvent.click(saveButton)
+  expect(onSave).not.toHaveBeenCalled()
+
+  // Once the preview recovers, Save becomes enabled again and still honors "Generate all".
+  failNext = false
+  fireEvent.click(retryButton)
+  await waitFor(() => {
+    expect(screen.getByRole('button', { name: t('common.save') })).toBeEnabled()
+  })
+  fireEvent.click(screen.getByRole('button', { name: t('common.save') }))
+  expect(onSave).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      past_payments_resolutions: [{ number: 1, action: 'generate' }],
     }),
   )
 })

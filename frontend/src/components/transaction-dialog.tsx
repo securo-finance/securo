@@ -2276,7 +2276,7 @@ function TransactionForm({
           transaction={transaction}
           accounts={accounts}
           isSynced={isSynced}
-          onPaymentAmountUpdated={(newAmount) => setAmount(formatAmountInput(newAmount, displayLocale, 8))}
+          onPaymentAmountUpdated={(newAmount) => handleAmountChange(formatAmountInput(newAmount, displayLocale, 8))}
         />
       )}
 

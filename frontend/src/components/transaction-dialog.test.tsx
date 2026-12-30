@@ -2578,3 +2578,138 @@ it('does not pre-populate both loans with the full payment amount when two sched
     { loan_account_id: 'loan-b', principal_amount: 100, interest_amount: 25 },
   ])
 })
+
+it('updates converted amount from typed exchange rate when mortgage breakdown raises payment amount', async () => {
+  vi.spyOn(currencies, 'list').mockResolvedValue([])
+  vi.spyOn(payees, 'list').mockResolvedValue([])
+  vi.spyOn(groups, 'list').mockResolvedValue([])
+  vi.spyOn(mortgagePayments, 'get').mockResolvedValue({
+    payment_transaction_id: 'tx-eur-mortgage',
+    payment_amount: 230,
+    currency: 'EUR',
+    payment_account_name: 'Euro Bank',
+    allocations: [],
+    principal_total: 0,
+    interest_total: 0,
+    fees_total: 0,
+    principal_percentage: 0,
+    interest_percentage: 0,
+    fees_percentage: 0,
+  })
+  vi.spyOn(accounts, 'loanSchedule').mockResolvedValue({
+    account_id: 'loan-eur',
+    currency: 'EUR',
+    current_debt: 10000,
+    configured: true,
+    missing: [],
+    monthly_payment: 250,
+    payments_due: 1,
+    remaining_payments: 59,
+    next_payment: null,
+    scheduled_balance: 10000,
+    ahead_by: 0,
+    total_interest: 1000,
+    total_paid: 11000,
+    payoff_date: '2031-01-10',
+    projected_payoff_date: '2031-01-10',
+    paid_off: false,
+    installments: [
+      {
+        number: 1,
+        due_date: '2026-01-10',
+        payment: 250,
+        interest: 50,
+        principal: 200,
+        balance: 9800,
+      },
+    ],
+  })
+  vi.spyOn(mortgagePayments, 'replace').mockResolvedValue({
+    payment_transaction_id: 'tx-eur-mortgage',
+    payment_amount: 250,
+    currency: 'EUR',
+    payment_account_name: 'Euro Bank',
+    allocations: [
+      {
+        id: 'alloc-eur-1',
+        loan_account_id: 'loan-eur',
+        loan_account_name: 'Euro Mortgage',
+        principal_amount: 200,
+        interest_amount: 50,
+        fees_amount: 0,
+        loan_transaction_id: 'loan-tx-1',
+      },
+    ],
+    principal_total: 200,
+    interest_total: 50,
+    fees_total: 0,
+    principal_percentage: 80,
+    interest_percentage: 20,
+    fees_percentage: 0,
+  })
+
+  const euroChecking = {
+    id: 'acc-eur',
+    name: 'Euro Bank',
+    type: 'checking',
+    currency: 'EUR',
+    balance: 1000,
+    current_balance: 1000,
+    is_closed: false,
+    connection_id: null,
+  } as Account
+  const euroLoan = {
+    id: 'loan-eur',
+    name: 'Euro Mortgage',
+    type: 'loan',
+    currency: 'EUR',
+    loan_kind: 'mortgage',
+  } as Account
+  const onSave = vi.fn()
+
+  const { user } = renderWithProviders(
+    <TransactionDialog
+      open
+      onClose={vi.fn()}
+      transaction={transferLegFixture('unused', {
+        id: 'tx-eur-mortgage',
+        account_id: 'acc-eur',
+        amount: 230,
+        currency: 'EUR',
+        amount_primary: 253,
+        fx_rate_used: 1.1,
+        fx_typed: true,
+        date: '2026-01-10',
+        source: 'manual',
+        transfer_pair_id: null,
+      })}
+      categories={[]}
+      categoryGroups={[]}
+      accounts={[euroChecking, euroLoan]}
+      onSave={onSave}
+      loading={false}
+      error={null}
+    />,
+  )
+
+  expect(screen.getByLabelText(t('transactions.convertedAmount', { currency: 'USD' }))).toHaveValue('253')
+
+  await user.click(await screen.findByRole('button', { name: t('transactions.mortgageAllocation') }))
+  const breakdownSection = screen
+    .getByRole('button', { name: t('transactions.mortgageAllocation') })
+    .closest('section')!
+  await user.click(within(breakdownSection).getByRole('button', { name: t('transactions.saveMortgageAllocation') }))
+
+  await waitFor(() => {
+    expect(screen.getByLabelText(t('transactions.amount'))).toHaveValue('250')
+    expect(screen.getByLabelText(t('transactions.convertedAmount', { currency: 'USD' }))).toHaveValue('275')
+  })
+
+  await user.click(screen.getByRole('button', { name: t('common.save') }))
+  expect(onSave).toHaveBeenCalledTimes(1)
+  expect(onSave.mock.calls[0][0]).toMatchObject({
+    amount: 250,
+    amount_primary: 275,
+    fx_rate_used: 1.1,
+  })
+})

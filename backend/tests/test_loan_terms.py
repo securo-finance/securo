@@ -5361,6 +5361,64 @@ async def test_ignored_standalone_generated_row_stays_ignored_across_snapshot_mo
 
 
 @pytest.mark.asyncio
+async def test_note_on_standalone_generated_row_survives_snapshot_move(
+    client: AsyncClient, auth_headers, monkeypatch: pytest.MonkeyPatch
+):
+    """A note edited on a standalone generated principal entry must survive
+    moving the loan's balance_date forward (archiving it) and back."""
+    _freeze_today(monkeypatch, date(2026, 3, 25))
+    loan = await _loan(
+        client,
+        auth_headers,
+        name="Noted Snapshot Loan",
+        balance=1200,
+        balance_date="2025-12-15",
+        currency="USD",
+        loan_original_amount=1200,
+        loan_interest_rate=0,
+        loan_rate_period="monthly",
+        loan_term_months=12,
+        loan_amortization="sac",
+        loan_first_payment_date="2026-01-10",
+        generate_past_payments=True,
+    )
+    loan_txs = (
+        await client.get(
+            "/api/transactions",
+            headers=auth_headers,
+            params={"account_id": loan["id"], "limit": 20},
+        )
+    ).json()["items"]
+    jan_row = next(tx for tx in loan_txs if tx["date"] == "2026-01-10")
+
+    upd = await client.patch(
+        f"/api/transactions/{jan_row['id']}",
+        headers=auth_headers,
+        json={"notes": "Confirmed against January statement"},
+    )
+    assert upd.status_code == 200, upd.text
+    assert upd.json()["notes"] == "Confirmed against January statement"
+
+    fwd = await client.patch(
+        f"/api/accounts/{loan['id']}",
+        headers=auth_headers,
+        json={"balance": 1100, "balance_date": "2026-01-31"},
+    )
+    assert fwd.status_code == 200, fwd.text
+    back = await client.patch(
+        f"/api/accounts/{loan['id']}",
+        headers=auth_headers,
+        json={"balance": 1200, "balance_date": "2025-12-15"},
+    )
+    assert back.status_code == 200, back.text
+
+    restored_jan = (
+        await client.get(f"/api/transactions/{jan_row['id']}", headers=auth_headers)
+    ).json()
+    assert restored_jan["notes"] == "Confirmed against January statement"
+
+
+@pytest.mark.asyncio
 async def test_undo_preserves_edited_generated_payer_opening_balance(
     client: AsyncClient, auth_headers, monkeypatch: pytest.MonkeyPatch
 ):
@@ -6006,3 +6064,143 @@ async def test_setting_loan_balance_to_zero_between_date_changes_preserves_archi
     assert (
         await client.get(f"/api/accounts/{loan['id']}", headers=auth_headers)
     ).json()["current_balance"] == -900.0
+
+
+@pytest.mark.asyncio
+async def test_all_linked_loan_rejects_regeneration_when_paying_account_is_closed(
+    client: AsyncClient, auth_headers, monkeypatch: pytest.MonkeyPatch
+):
+    """If all installments are linked to existing payments on a checking account
+    and the user later closes that checking account, regeneration must be
+    rejected before cleanup so links, breakdowns, and principal entry dates stay
+    intact (instead of silently stripping allocations and posting principal-only
+    credits on scheduled due dates)."""
+    _freeze_today(monkeypatch, date(2026, 2, 20))
+    checking = (
+        await client.post(
+            "/api/accounts",
+            headers=auth_headers,
+            json={
+                "name": "Soon Closed Checking",
+                "type": "checking",
+                "balance": 20000,
+                "balance_date": "2025-12-01",
+                "currency": "USD",
+            },
+        )
+    ).json()
+
+    # Pay 2 days after scheduled due dates (Jan 12 and Feb 12 vs Jan 10 and Feb 10).
+    payment_dates = ["2026-01-12", "2026-02-12"]
+    manual_ids: list[str] = []
+    for pay_date in payment_dates:
+        tx = (
+            await client.post(
+                "/api/transactions",
+                headers=auth_headers,
+                json={
+                    "account_id": checking["id"],
+                    "description": f"Mortgage debit {pay_date}",
+                    "amount": "836.44",
+                    "currency": "USD",
+                    "date": pay_date,
+                    "type": "debit",
+                },
+            )
+        ).json()
+        manual_ids.append(tx["id"])
+
+    loan = await _loan(
+        client,
+        auth_headers,
+        name="Closed Payer All-Linked Loan",
+        balance=100000,
+        balance_date="2025-12-15",
+        currency="USD",
+        loan_original_amount=100000,
+        loan_interest_rate=8,
+        loan_rate_period="yearly_nominal",
+        loan_term_months=240,
+        loan_amortization="price",
+        loan_first_payment_date="2026-01-10",
+        generate_past_payments=True,
+        past_payments_account_id=checking["id"],
+    )
+
+    # Confirm all installments are linked and principal entries carry the payment dates.
+    loan_txs_before = (
+        await client.get(
+            "/api/transactions",
+            headers=auth_headers,
+            params={"account_id": loan["id"], "limit": 20},
+        )
+    ).json()["items"]
+    assert sorted(
+        (tx["source"], tx["date"]) for tx in loan_txs_before
+    ) == [
+        ("mortgage_principal", "2026-01-12"),
+        ("mortgage_principal", "2026-02-12"),
+    ]
+
+    # Close the checking account.
+    close_resp = await client.post(
+        f"/api/accounts/{checking['id']}/close", headers=auth_headers
+    )
+    assert close_resp.status_code == 200, close_resp.text
+
+    # Preview and regeneration both refuse rather than silently dropping links.
+    pv = await client.post(
+        "/api/accounts/loan-past-payments-preview",
+        headers=auth_headers,
+        json={
+            "account_id": loan["id"],
+            "balance": "100000.00",
+            "balance_date": "2025-12-15",
+            "currency": "USD",
+            "loan_original_amount": "100000.00",
+            "loan_interest_rate": "8.5",
+            "loan_rate_period": "yearly_nominal",
+            "loan_term_months": 240,
+            "loan_first_payment_date": "2026-01-10",
+            "loan_amortization": "price",
+        },
+    )
+    assert pv.status_code == 400, pv.text
+
+    regen = await client.patch(
+        f"/api/accounts/{loan['id']}",
+        headers=auth_headers,
+        json={"loan_interest_rate": 8.5, "regenerate_past_payments": True},
+    )
+    assert regen.status_code == 400, regen.text
+    assert "paying account" in regen.json()["detail"].lower()
+
+    # Links, breakdowns, bank debits, and principal entry payment dates survive intact.
+    for mid in manual_ids:
+        alloc = (
+            await client.get(f"/api/mortgage-payments/{mid}", headers=auth_headers)
+        ).json()
+        assert len(alloc["allocations"]) == 1
+        assert alloc["allocations"][0]["loan_account_id"] == loan["id"]
+
+    loan_txs_after = (
+        await client.get(
+            "/api/transactions",
+            headers=auth_headers,
+            params={"account_id": loan["id"], "limit": 20},
+        )
+    ).json()["items"]
+    assert sorted(
+        (tx["source"], tx["date"]) for tx in loan_txs_after
+    ) == [
+        ("mortgage_principal", "2026-01-12"),
+        ("mortgage_principal", "2026-02-12"),
+    ]
+    payer_txs_after = (
+        await client.get(
+            "/api/transactions",
+            headers=auth_headers,
+            params={"account_id": checking["id"], "limit": 20},
+        )
+    ).json()["items"]
+    assert {tx["id"] for tx in payer_txs_after} == set(manual_ids)

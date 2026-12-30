@@ -2102,42 +2102,38 @@ async def preview_past_loan_payments(
             generated_payment_ids=existing_gen_ids,
             preserved_linked_ids=existing_linked_ids,
         )
-        if data.past_payments_account_id is None and existing_gen_ids:
-            gen_txs = list(
-                (
-                    await session.scalars(
-                        select(Transaction).where(
-                            Transaction.workspace_id == workspace_id,
-                            Transaction.id.in_(existing_gen_ids),
-                            Transaction.source == LOAN_GENERATED_PAYMENT_SOURCE,
+        if data.past_payments_account_id is None and (existing_gen_ids or preserved_linked_txs):
+            if existing_gen_ids:
+                source_txs = list(
+                    (
+                        await session.scalars(
+                            select(Transaction).where(
+                                Transaction.workspace_id == workspace_id,
+                                Transaction.id.in_(existing_gen_ids),
+                                Transaction.source == LOAN_GENERATED_PAYMENT_SOURCE,
+                            )
                         )
-                    )
-                ).all()
+                    ).all()
+                )
+            else:
+                source_txs = preserved_linked_txs
+            payer_account_ids = {tx.account_id for tx in source_txs}
+            if len(payer_account_ids) != 1:
+                raise ValueError("Cannot regenerate past payments across multiple paying accounts")
+            candidate_payer = await get_account(
+                session, next(iter(payer_account_ids)), workspace_id
             )
-            payer_account_ids = {tx.account_id for tx in gen_txs}
-            if len(payer_account_ids) == 1:
-                paying_account = await get_account(
-                    session, next(iter(payer_account_ids)), workspace_id
+            if not _is_eligible_payer_account(candidate_payer, existing_loan.currency):
+                raise ValueError("Cannot regenerate past payments on this paying account")
+            paying_account = candidate_payer
+            if existing_gen_ids:
+                is_dedicated_payer, _ = await _detect_dedicated_payer_opening(
+                    session, workspace_id, paying_account, existing_loan.id, existing_gen_ids
                 )
-                if paying_account is not None:
-                    is_dedicated_payer, _ = await _detect_dedicated_payer_opening(
-                        session, workspace_id, paying_account, existing_loan.id, existing_gen_ids
-                    )
-                    if not is_dedicated_payer:
-                        payer_opening_date = await mortgage_service.opening_balance_date(
-                            session, paying_account
-                        )
-        elif data.past_payments_account_id is None and preserved_linked_txs:
-            payer_account_ids = {tx.account_id for tx in preserved_linked_txs}
-            if len(payer_account_ids) == 1:
-                candidate_payer = await get_account(
-                    session, next(iter(payer_account_ids)), workspace_id
+            if not is_dedicated_payer:
+                payer_opening_date = await mortgage_service.opening_balance_date(
+                    session, paying_account
                 )
-                if _is_eligible_payer_account(candidate_payer, existing_loan.currency):
-                    paying_account = candidate_payer
-                    payer_opening_date = await mortgage_service.opening_balance_date(
-                        session, paying_account
-                    )
 
     if data.past_payments_account_id is not None:
         paying_account = await session.scalar(
@@ -2973,40 +2969,34 @@ async def _regenerate_past_loan_payments(
     is_dedicated_payer = False
     payer_opening_tx: Optional[Transaction] = None
 
-    if gen_txs:
-        payer_account_ids = {tx.account_id for tx in gen_txs}
+    if gen_txs or preserved_linked_txs:
+        source_txs = gen_txs or preserved_linked_txs
+        payer_account_ids = {tx.account_id for tx in source_txs}
         if len(payer_account_ids) != 1:
             raise ValueError("Cannot regenerate past payments across multiple paying accounts")
         paying_account = await get_account(session, next(iter(payer_account_ids)), workspace_id)
         if not _is_eligible_payer_account(paying_account, account.currency):
             raise ValueError("Cannot regenerate past payments on this paying account")
 
-        for tx in gen_txs:
-            if tx.category_id is not None:
-                cat = await session.scalar(
-                    select(Category).where(
-                        Category.id == tx.category_id,
-                        Category.workspace_id == workspace_id,
-                        Category.is_ignored.is_(False),
+        if gen_txs:
+            for tx in gen_txs:
+                if tx.category_id is not None:
+                    cat = await session.scalar(
+                        select(Category).where(
+                            Category.id == tx.category_id,
+                            Category.workspace_id == workspace_id,
+                            Category.is_ignored.is_(False),
+                        )
                     )
-                )
-                if cat is not None:
-                    preserved_category_id = cat.id
-                    break
+                    if cat is not None:
+                        preserved_category_id = cat.id
+                        break
 
-        # Detect whether `paying_account` is a dedicated zero-net-worth account
-        # auto-created solely for this loan's generated payments.
-        is_dedicated_payer, payer_opening_tx = await _detect_dedicated_payer_opening(
-            session, workspace_id, paying_account, account.id, generated_payment_ids
-        )
-    elif preserved_linked_txs:
-        payer_account_ids = {tx.account_id for tx in preserved_linked_txs}
-        if len(payer_account_ids) == 1:
-            candidate_payer = await get_account(
-                session, next(iter(payer_account_ids)), workspace_id
+            # Detect whether `paying_account` is a dedicated zero-net-worth account
+            # auto-created solely for this loan's generated payments.
+            is_dedicated_payer, payer_opening_tx = await _detect_dedicated_payer_opening(
+                session, workspace_id, paying_account, account.id, generated_payment_ids
             )
-            if _is_eligible_payer_account(candidate_payer, account.currency):
-                paying_account = candidate_payer
 
     effective_fees = await _resolve_effective_fees(
         session, workspace_id, account.id, fees, generated_payment_ids
