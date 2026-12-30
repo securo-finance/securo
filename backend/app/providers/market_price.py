@@ -78,6 +78,16 @@ _QUOTE_CACHE_KIND = "price_v3"
 # Complete sessions without a trade or a price change that make a quote stalled.
 STALLED_SESSIONS = 5
 
+# Yahoo's daily rows are 32-bit floats (62.040001) while a single quote is the
+# exact price (62.04), about one part in ten million apart.
+_SAME_PRICE_SHARE = Decimal("5E-7")
+_SAME_PRICE_STEP = Decimal("0.000001")
+
+
+def same_price(a: Decimal, b: Decimal) -> bool:
+    """Whether two answers are one price, told apart only by float noise."""
+    return abs(a - b) <= max(_SAME_PRICE_STEP, _SAME_PRICE_SHARE * abs(a))
+
 
 class DailyCloses(NamedTuple):
     """A symbol's daily closes as they were quoted each day, and their currency.
@@ -929,37 +939,43 @@ def _activity_of(frame) -> QuoteActivity:
 
     A session counts as complete once its date is over in UTC, which no
     market is still trading by. A later row, today's, can show a trade but
-    never adds to the sessions without one. A volume that is missing is not
-    zero: some listings never report any, and their quote is left alone.
+    never adds to the sessions without one.
+
+    A volume that is missing is not zero: some listings never report any, and
+    their quote is left alone. yfinance fills those in with 0, so a listing
+    counts as reporting volume only when some session in these rows has one.
     """
     import pandas as pd
 
     if "Close" not in frame.columns or "Volume" not in frame.columns:
         return QuoteActivity()
     today = datetime.now(timezone.utc).date()
-    rows: list[tuple[date, float, Optional[float]]] = []
+    rows: list[tuple[date, Decimal, Optional[float]]] = []
     for label, close, volume in zip(frame.index, frame["Close"], frame["Volume"], strict=True):
         day = _trading_day(label)
         # A day without a close is another market's session, or a holiday.
         if day is None or pd.isna(close):
             continue
-        rows.append((day, round(float(close), 6), None if pd.isna(volume) else float(volume)))
+        price = Decimal(str(float(close)))
+        rows.append((day, price, None if pd.isna(volume) else float(volume)))
     complete = [row for row in rows if row[0] < today]
     if len(complete) < STALLED_SESSIONS:
         return QuoteActivity()
     recent = rows[len(complete) - STALLED_SESSIONS :]
     price = recent[0][1]
-    if any(volume or close != price for _, close, volume in recent):
+    if any(volume or not same_price(close, price) for _, close, volume in recent):
         return QuoteActivity(traded=True)
     if any(volume is None for _, _, volume in recent[:STALLED_SESSIONS]):
         return QuoteActivity()
+    if not any(volume for _, _, volume in complete):
+        return QuoteActivity()
 
     first = len(complete) - STALLED_SESSIONS
-    while first > 0 and complete[first - 1][1] == price and complete[first - 1][2] == 0:
+    while first > 0 and same_price(complete[first - 1][1], price) and complete[first - 1][2] == 0:
         first -= 1
     # The session before the run is the last one that traded, when it closed
     # at this same price.
-    if first > 0 and complete[first - 1][1] == price:
+    if first > 0 and same_price(complete[first - 1][1], price):
         first -= 1
     return QuoteActivity(stalled_since=complete[first][0])
 

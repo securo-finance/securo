@@ -2941,6 +2941,13 @@ async def _upsert_asset_from_holding(
         await session.flush()
         return asset
 
+    if asset.valuation_method == "market_price":
+        # A price refresh may have committed since this sync read the holding.
+        # What it says about the stalled quote is carried over below, so read
+        # it as stored now, and hold the row as this write is about to do.
+        await session.flush()
+        await session.refresh(asset, with_for_update=True)
+
     # Fields Pluggy consistently returns — safe to overwrite each sync.
     asset.name = holding.name
     # A type the provider names replaces only the generic default: a type

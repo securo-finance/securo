@@ -19,12 +19,12 @@ import pandas as pd
 import pytest
 import pytest_asyncio
 from httpx import AsyncClient
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import redis as redis_core
 from app.core.app_clock import app_today
-from app.models.asset import Asset
+from app.models.asset import STALLED_QUOTE_METADATA_KEY, Asset
 from app.models.asset_split_suggestion import AssetSplitSuggestion
 from app.models.asset_value import AssetValue
 from app.models.bank_connection import BankConnection
@@ -36,7 +36,7 @@ from app.providers.market_price import (
     YFinanceProvider,
     set_market_price_provider,
 )
-from app.services import asset_service
+from app.services import asset_service, stalled_quote
 from app.services.connection_service import _sync_holdings
 from tests.test_sync_holdings import (  # noqa: F401 - autouse fixture
     _MockProvider,
@@ -74,6 +74,8 @@ class _Yahoo:
         self.frames: dict[str, pd.DataFrame] = {}
         self.currency = "BRL"
         self.downloads = 0
+        # What a single quote answers, when it isn't the last row's close.
+        self.last_price: Optional[float] = None
 
     def download(self, tickers: list[str], **_: Any) -> pd.DataFrame:
         self.downloads += 1
@@ -89,7 +91,7 @@ class _Yahoo:
         class _Ticker:
             info = {"longName": symbol}
             fast_info = _Fast(
-                lastPrice=float(yahoo.frames[symbol]["Close"].dropna().iloc[-1]),
+                lastPrice=yahoo.last_price or float(yahoo.frames[symbol]["Close"].dropna().iloc[-1]),
                 currency=yahoo.currency,
                 quoteType="EQUITY",
                 exchange="SAO",
@@ -239,6 +241,69 @@ async def test_the_writers_agree_in_any_order(world: _World, yahoo: _Yahoo, orde
         assert await world.price() == BROKER, step
 
 
+# Daily rows are 32-bit floats, while a single quote is the exact price.
+ROW_CLOSE = 62.040000915527344
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("order", [("sweep", "refresh"), ("refresh", "sweep")])
+@pytest.mark.parametrize("case", ["old broker value", "gap below a tenth"])
+async def test_yahoos_two_answers_are_the_same_quote(world: _World, yahoo: _Yahoo, order: tuple[str, ...], case: str):
+    yahoo.frames[SYMBOL] = _frame([(61.5, 900), (ROW_CLOSE, 1200)] + [(ROW_CLOSE, 0)] * 6)
+    yahoo.last_price = 62.04
+    await world.sync(_holding())
+    if case == "old broker value":
+        await world.sync(_holding(age=9))
+        expected = BROKER
+    else:
+        await world.sync(_holding("60.00", age=1))
+        expected = Decimal("60.00")
+    for step in order * 2:
+        await getattr(world, step)()
+        assert await world.price() == expected, step
+        assert await world.notice() is not None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("step", ["sweep", "refresh"])
+async def test_todays_exact_price_is_not_a_move(world: _World, yahoo: _Yahoo, step: str):
+    yahoo.frames[SYMBOL] = _frame([(61.5, 900), (ROW_CLOSE, 1200)] + [(ROW_CLOSE, 0)] * 6, today=(62.04, 0))
+    await world.sync(_holding())
+    await getattr(world, step)()
+    assert await world.price() == BROKER
+
+
+@pytest.mark.asyncio
+async def test_a_cent_is_a_move(world: _World, yahoo: _Yahoo):
+    await world.sync(_holding())
+    yahoo.frames[SYMBOL] = _frame(STALLED, today=(62.05, 0))
+    await world.sweep()
+    assert await world.price() == Decimal("62.05")
+
+
+@pytest.mark.asyncio
+async def test_a_sync_does_not_bring_back_a_stall_the_market_ended(world: _World):
+    """A refresh commits while the sync waits on its provider, holding an older copy."""
+    await world.sync(_holding())
+    stale = await world.asset()
+    metadata = {k: v for k, v in (stale.external_metadata or {}).items() if k != STALLED_QUOTE_METADATA_KEY}
+    await world.session.execute(
+        update(Asset)
+        .where(Asset.id == stale.id)
+        .values(external_metadata=metadata, last_price=Decimal("62.5"))
+        .execution_options(synchronize_session=False)
+    )
+    assert STALLED_QUOTE_METADATA_KEY in (stale.external_metadata or {})
+    await world.sync(_holding(age=1))
+    assert await world.price() == Decimal("62.5")
+    assert await world.notice() is None
+
+
+@pytest.mark.parametrize("units", ["0.00000001", "1E-40"])
+def test_a_unit_value_the_price_column_cannot_hold_is_left_out(units: str):
+    assert stalled_quote.unit_value_entry(Decimal("1000000"), Decimal(units), "BRL", app_today()) is None
+
+
 @pytest.mark.asyncio
 async def test_a_sync_with_a_fresh_broker_value_switches_without_asking_the_market(world: _World, yahoo: _Yahoo):
     await world.sync(_holding(age=30))
@@ -259,6 +324,8 @@ async def test_a_sync_with_a_fresh_broker_value_switches_without_asking_the_mark
         ([(62.0 + i / 100, 0) for i in range(8)], None),
         (LAST_TRADE + [(62.04, None)] * 6, None),
         (LAST_TRADE + [(62.04, 0)] * 5 + [(62.04, None)], None),
+        # yfinance turns a volume Yahoo left out into 0, for every session.
+        ([(61.5, 0)] + [(62.04, 0)] * 7, None),
         # Four complete sessions and today's, still open.
         (LAST_TRADE + [(62.04, 0)] * 4, (62.04, 0)),
         # Fewer sessions than the rule needs.
@@ -269,6 +336,7 @@ async def test_a_sync_with_a_fresh_broker_value_switches_without_asking_the_mark
     ],
     ids=[
         "trades", "price moves without volume", "no volume reported", "one volume missing",
+        "never any volume",
         "today is not a complete session", "too few sessions", "trades today", "moves today",
     ],
 )

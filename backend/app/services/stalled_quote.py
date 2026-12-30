@@ -25,6 +25,7 @@ from app.models.asset import (
     STALLED_QUOTE_METADATA_KEY,
     Asset,
 )
+from app.providers.market_price import same_price
 from app.schemas.asset import QuoteActivity
 
 # How old the broker's value may be, by its own date, to replace a quote.
@@ -33,6 +34,8 @@ BROKER_VALUE_MAX_AGE_DAYS = 7
 MIN_DIVERGENCE = Decimal("0.10")
 
 _STEP = Decimal(1).scaleb(-ASSET_PRICE_DECIMALS)
+# `assets.last_price` is Numeric(18, 6): 12 integer digits.
+_MAX_PRICE = Decimal(10) ** 12 - _STEP
 
 
 class BrokerValue(NamedTuple):
@@ -51,7 +54,7 @@ class StalledQuote(NamedTuple):
 
 def _price(raw: object) -> Decimal:
     price = Decimal(str(raw))
-    if not price.is_finite() or price <= 0:
+    if not price.is_finite() or not 0 < price <= _MAX_PRICE:
         raise ValueError(f"not a price: {raw!r}")
     return price
 
@@ -104,8 +107,9 @@ def unit_value_entry(
     """The broker's value per unit as the sync stores it, or None if unusable."""
     if value is None or units is None or on is None or value <= 0 or units <= 0:
         return None
-    price = (Decimal(str(value)) / Decimal(str(units))).quantize(_STEP)
-    if price <= 0:
+    try:
+        price = _price(_price(Decimal(str(value)) / Decimal(str(units))).quantize(_STEP))
+    except (ValueError, ArithmeticError):
         return None
     return {"price": str(price), "currency": currency, "on": on.isoformat()}
 
@@ -164,8 +168,11 @@ def price_in_use(asset: Asset, quote: Decimal, activity: QuoteActivity) -> Decim
     """
     known = quote.quantize(_STEP)
     held = read(asset)
-    if held is not None and held.quote != known:
-        held = None
+    if held is not None:
+        if same_price(held.quote, known):
+            known = held.quote
+        else:
+            held = None
     # No activity known (a source without volume) says nothing new about a
     # quote already seen stalled at this same price.
     since = activity.stalled_since or (held.since if held is not None else None)

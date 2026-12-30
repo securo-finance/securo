@@ -12,7 +12,8 @@ Volume 0 alone doesn't mean the quote is wrong: some listed funds never report v
 
 ## Decision
 
-- **A quote is stalled** when the last five complete sessions all have volume 0 and the same close. A session is complete once its date is over in UTC; today's row never counts toward the five, but a trade or another close in it ends the stall. A missing volume is not zero, and the quote stays.
+- **A quote is stalled** when the last five complete sessions all have volume 0 and the same close. A session is complete once its date is over in UTC; today's row never counts toward the five, but a trade or another close in it ends the stall. A missing volume is not zero, and the quote stays. yfinance fills a missing volume with 0, so the listing must also have traded at least once in the year of rows read.
+- **Two closes are the same** when they differ by at most one part in two million, or by the sixth decimal. The daily rows are 32-bit floats and a single quote is not, so one price comes back as 62.040001 and as 62.04.
 - **The broker's value replaces it** for a holding of a bank connection when the broker reports a positive value and quantity in the holding's currency, dated by the broker within the last seven days, and the quote is at least 10% away from that value per unit. An undated value never replaces a quote.
 - **Only the market ends it**: a session with volume, or another close. A gap that shrinks below 10% doesn't, so the price source can't flip back and forth. While it lasts, a newer usable broker value is taken; if the broker's value ages or loses its date, the last one is kept with its date.
 - `price_in_use` in `backend/app/services/stalled_quote.py` decides, inside the one function that writes a quoted price, so linking, the daily refresh and a manual refresh agree. A sync weighs its new broker value against the remembered quote, without a market request. `Asset.last_price` and the day's `AssetValue.price` hold the price in use, so the list, the totals and the charts show one number.
@@ -24,7 +25,7 @@ Volume 0 alone doesn't mean the quote is wrong: some listed funds never report v
 ## Consequences
 
 - A manual holding, with no broker value to use, still follows its quote.
-- A listing without volume data keeps today's behavior, stalled or not.
+- A listing without volume data keeps today's behavior, stalled or not. So does one with no trade in the last year, which looks the same; a holding already on its broker's value stays on it.
 - A holding already linked when this shipped switches at the first sync or refresh that has both a stalled quote and a usable broker value.
 - yfinance exposes the rows behind a single quote only through a private method. If it goes away, a single quote no longer tells whether it is stalled, a holding already switched stays switched, and the daily refresh still decides.
 
