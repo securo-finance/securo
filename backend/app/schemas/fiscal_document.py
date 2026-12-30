@@ -158,7 +158,7 @@ class CheckRequest(BaseModel):
 class CustomerTaxId(BaseModel):
     kind: _Key
     #: Empty removes it.
-    value: Annotated[str, StringConstraints(max_length=60)]
+    value: Annotated[str, StringConstraints(max_length=120)]
 
 
 class ClientCheckRead(BaseModel):
