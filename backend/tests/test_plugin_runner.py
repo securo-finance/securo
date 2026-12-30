@@ -399,6 +399,47 @@ async def test_call_times_out_and_is_killed(installed):
     assert raised.value.kind == "Timeout"
 
 
+async def test_a_busy_plugin_does_not_hold_up_another(tmp_path):
+    store = Store(settings(tmp_path, max_calls=3))
+    archive = tarball({"echo_plugin.py": PLUGIN_SOURCE})
+    for plugin_id in ("acme/echo", "acme/other"):
+        await store.install(request(archive, plugin_id=plugin_id), archive)
+    # As many calls of one plugin as the runner has slots: the first runs, the others wait for it.
+    busy = [asyncio.create_task(store.call("acme/echo", "slow", {})) for _ in range(3)]
+    await asyncio.sleep(0)
+    try:
+        # Gives up well before the busy plugin's calls do.
+        assert await store.call("acme/other", "later", {}, timeout=5) == "async ok"
+        assert not any(call.done() for call in busy)
+    finally:
+        for call in busy:
+            call.cancel()
+        await asyncio.gather(*busy, return_exceptions=True)
+
+
+@pytest.mark.parametrize("ends", ["cancelled", "timed out"])
+async def test_a_call_that_gives_up_waiting_for_a_slot_frees_its_plugin(tmp_path, ends):
+    store = Store(settings(tmp_path, max_calls=1))
+    archive = tarball({"echo_plugin.py": PLUGIN_SOURCE})
+    for plugin_id in ("acme/echo", "acme/other"):
+        await store.install(request(archive, plugin_id=plugin_id), archive)
+    running = asyncio.create_task(store.call("acme/other", "slow", {}))
+    await asyncio.sleep(0)
+    waiting = asyncio.create_task(store.call("acme/echo", "later", {}, timeout=1))
+    if ends == "cancelled":
+        await asyncio.sleep(0)
+        waiting.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await waiting
+    else:
+        with pytest.raises(PluginFailed, match="waited 1s"):
+            await waiting
+    running.cancel()
+    await asyncio.gather(running, return_exceptions=True)
+    # Both the plugin and the only slot are free again.
+    assert await store.call("acme/echo", "later", {}, timeout=5) == "async ok"
+
+
 async def test_call_environment_has_no_core_secrets_and_no_site_packages(installed, monkeypatch):
     monkeypatch.setenv("SECRET_KEY", "core-secret")
     result = await installed.call("acme/echo", "environment", {})
