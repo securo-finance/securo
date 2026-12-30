@@ -130,6 +130,16 @@ describe('Assets provider value freshness badge', () => {
     expectNoStaleWarning()
   })
 
+  it('says a withdrawal is not confirmed from the first day, in place of the stale date', async () => {
+    api.assets.list.mockResolvedValue([
+      syncedAsset({ provider_value_date: daysAgoInUtc(10), unconfirmed_withdrawal: true }),
+    ])
+    renderWithProviders(<AssetsPage />)
+
+    expect(await screen.findByText(t('assets.unconfirmedWithdrawal.badge'))).toBeVisible()
+    expectNoStaleWarning()
+  })
+
   it('waits for the effective timezone before comparing days', async () => {
     timezone.value = undefined
     api.assets.list.mockResolvedValue([

@@ -416,6 +416,11 @@ async def refresh_asset_price(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="Only externally priced assets can be refreshed via this endpoint",
         )
+    if asset_service.withdrawal_unconfirmed(asset):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="This holding keeps its last known value until its withdrawal is confirmed",
+        )
 
     try:
         ok = await asset_service.refresh_market_price_asset(session, asset)

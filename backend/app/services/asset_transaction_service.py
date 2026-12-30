@@ -210,6 +210,7 @@ def closed_position(
     cost = proceeds - realized
     price = Decimal(1).scaleb(-ASSET_PRICE_DECIMALS)
     return {
+        "sold_units": sold_units,
         "average_buy_price": (pos["sold_cost"] / sold_units).quantize(price, rounding=ROUND_HALF_UP),
         "average_sell_price": (pos["gross_sales"] / sold_units).quantize(
             price, rounding=ROUND_HALF_UP
@@ -797,10 +798,16 @@ async def update_transaction(
             fields.pop(key, None)
     elif edited.quantity != tx.quantity:
         tx.legacy_quantity_precision = False
+    # A note says nothing about the position, and replaying the ledger would
+    # drop a sale the person told (ADR 0106).
+    moves_position = any(
+        getattr(tx, key) != value for key, value in fields.items() if key != "notes"
+    )
     for key, value in fields.items():
         setattr(tx, key, value)
     await session.flush()
-    await recompute_and_cache(session, asset)
+    if moves_position:
+        await recompute_and_cache(session, asset)
     await session.commit()
     return await asset_service.get_asset(session, asset.id, workspace_id)
 

@@ -69,6 +69,10 @@ PLUGGY_API_BASE = "https://api.pluggy.ai"
 # the sync: transactions for every account, card data for credit cards.
 _PARTIAL_PRODUCTS = ("transactions", "creditCards")
 
+# Products an item has to have updated for its read to count as a full one:
+# the holdings and the accounts their money goes to.
+_FULL_READ_PRODUCTS = ("accounts", "transactions", "investments")
+
 
 class PartialProducts(NamedTuple):
     """What an item that finished with only part of its data left out
@@ -643,6 +647,8 @@ def _build_holding_data(inv: dict) -> HoldingData:
         maturity_date=_date_or_none(inv.get("dueDate")),
         value_date=_date_or_none(inv.get("date")),
         is_withdrawn=is_withdrawn,
+        # Pluggy also reports it for investments it could not read.
+        withdrawal_needs_proof=is_withdrawn,
         metadata=metadata or None,
     )
 
@@ -1509,6 +1515,27 @@ class PluggyProvider(BankProvider):
         resp.raise_for_status()
         item = resp.json()
         return item if isinstance(item, dict) else {}
+
+    async def last_full_read(self, credentials: dict) -> Optional[date]:
+        """The day in Brazil of the item's last sync, when it updated everything.
+
+        Pluggy sends ``statusDetail`` only for a partial success or a product
+        with warnings, so an UPDATED item without it was read in full.
+        """
+        item = await self.get_item(credentials["item_id"])
+        if item is None or _upper_text(item.get("status")) != "UPDATED":
+            return None
+        status_detail = item.get("statusDetail")
+        detail = status_detail if isinstance(status_detail, dict) else {}
+        for product in _FULL_READ_PRODUCTS:
+            state = detail.get(product)
+            if isinstance(state, dict) and state.get("isUpdated") is False:
+                return None
+        try:
+            moment = datetime.fromisoformat(str(item.get("lastUpdatedAt")))
+        except ValueError:
+            return None
+        return moment.astimezone(_BRAZIL).date() if moment.tzinfo else None
 
     async def handle_oauth_callback(self, code: str) -> ConnectionData:
         """Handle widget callback. The 'code' parameter is the Pluggy Item ID."""

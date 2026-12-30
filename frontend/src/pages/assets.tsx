@@ -85,6 +85,7 @@ import {
   ArrowDown,
   ArrowUp,
   HelpCircle,
+  Undo2,
 } from 'lucide-react'
 import {
   AreaChart,
@@ -128,6 +129,8 @@ import { dateToTimestamp, isShortSpan, timeAxisTicks } from '@/lib/portfolio-per
 import { formatTransactionTotal, getTransactionTotalCurrency } from '@/lib/asset-transaction-total'
 import { canRecordSplit, formatSplitRatio, parseSplitUnits } from '@/lib/asset-split'
 import { SplitFields } from '@/components/split-fields'
+import { WithdrawalNotice } from '@/components/asset-withdrawal-notice'
+import { useDraftLocale } from '@/hooks/use-draft-locale'
 import { SplitSuggestionNotice } from '@/components/asset-split-suggestion'
 import { useSplitSuggestions } from '@/hooks/use-split-suggestions'
 import {
@@ -484,30 +487,6 @@ function FormNumberInput({
       )}
     </>
   )
-}
-
-/**
- * The locale an open dialog writes and reads its number drafts in: the
- * display locale when the number format first settles while the dialog is
- * open, then fixed until it closes. Text typed under a format that failed to
- * load is not read again under the one that arrives later ("1.000" typed as
- * one under en-US must not become a thousand under pt-BR). `onFix` runs once
- * per opening, when the locale is fixed, before any field can take input:
- * the place to write prefilled numbers in that locale.
- */
-function useDraftLocale(
-  open: boolean,
-  locale: string,
-  settled: boolean,
-  onFix: (locale: string) => void,
-): string {
-  const [draftLocale, setDraftLocale] = useState<string | null>(null)
-  if (!open && draftLocale != null) setDraftLocale(null)
-  if (open && settled && draftLocale == null) {
-    setDraftLocale(locale)
-    onFix(locale)
-  }
-  return (open && draftLocale) || locale
 }
 
 /** A buy or sell's quantity, unit price and fee, read in the display format
@@ -1012,6 +991,17 @@ export default function AssetsPage() {
       setDialogOpen(false)
       setEditingAsset(null)
       toast.success(t('assets.updated'))
+    },
+    onError: (e) => toast.error(assetErrorMessage(e, t('common.error'))),
+  })
+
+  // Takes back a sale the user confirmed on a synced holding: from here on the
+  // bank decides again whether it is held.
+  const undoSaleMutation = useMutation({
+    mutationFn: (id: string) => assets.update(id, { sell_date: null, sell_price: null }),
+    onSuccess: () => {
+      refetchAssetViews()
+      toast.success(t('assets.unconfirmedWithdrawal.undone'))
     },
     onError: (e) => toast.error(assetErrorMessage(e, t('common.error'))),
   })
@@ -1623,6 +1613,15 @@ export default function AssetsPage() {
         },
       })
     }
+    if (asset.sale_can_be_undone) {
+      actions.push({
+        key: 'undo-sale',
+        label: t('assets.unconfirmedWithdrawal.undo'),
+        icon: Undo2,
+        onSelect: () => undoSaleMutation.mutate(asset.id),
+        disabled: undoSaleMutation.isPending,
+      })
+    }
     if (isConnectionSynced && !asset.is_sold && (LINKABLE_TICKER_TYPES.has(asset.type) || asset.ticker)) {
       actions.push({ key: 'link-ticker', label: t('assets.linkTicker'), icon: Link2, onSelect: () => setLinkingAsset(asset) })
     }
@@ -1631,7 +1630,8 @@ export default function AssetsPage() {
       if (!isConnectionSynced) {
         actions.push({ key: 'add-transaction', label: t('assets.addTransaction'), icon: Plus, onSelect: () => openAddTransaction(asset.id) })
       }
-      if (asset.ticker && !asset.is_sold) {
+      // An unconfirmed withdrawal keeps its last value, whatever the quote.
+      if (asset.ticker && !asset.is_sold && !asset.unconfirmed_withdrawal) {
         actions.push({
           key: 'refresh-price',
           label: t('assets.refreshPrice'),
@@ -1777,7 +1777,18 @@ export default function AssetsPage() {
                     {t('assets.noFxRate')}
                   </Badge>
                 )}
-                {staleValueDate && (
+                {asset.unconfirmed_withdrawal && (
+                  <Hint label={t('assets.unconfirmedWithdrawal.badgeHint')}>
+                    <Badge
+                      variant="outline"
+                      className="text-[9px] px-1 py-0 bg-muted inline-block max-w-full whitespace-normal rounded-lg text-start leading-tight"
+                    >
+                      {t('assets.unconfirmedWithdrawal.badge')}
+                    </Badge>
+                  </Hint>
+                )}
+                {/* The badge above already says why the value stopped. */}
+                {staleValueDate && !asset.unconfirmed_withdrawal && (
                   <Badge
                     variant="outline"
                     className="text-[9px] px-1 py-0 text-amber-600 border-amber-300 bg-amber-50 dark:bg-amber-950/30 gap-0.5 shrink-0"
@@ -1971,6 +1982,7 @@ export default function AssetsPage() {
               mask={mask}
             />
           )}
+          <WithdrawalNotice asset={asset} canWrite={canWrite} onChanged={refetchAssetViews} />
           {isMarketPriced && (
             <SplitSuggestionNotice
               asset={asset}
