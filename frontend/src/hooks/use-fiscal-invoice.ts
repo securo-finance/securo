@@ -88,6 +88,9 @@ export function useFiscalInvoice(invoiceId: string) {
     !need?.document_type || each.document_type === need.document_type ? [index] : [],
   )
   const active = fits.find((index) => setups[index]?.data?.is_active) ?? fits[0] ?? -1
+  // One that couldn't load matters only while it may be the one in use.
+  const settled = setups[active]?.data?.is_active || fits.every((index) => setups[index]?.data)
+  const failed = fits.filter((index) => setups[index]?.isError && !setups[index]?.data)
   return {
     /** The workspace issues them. */
     enabled,
@@ -97,7 +100,10 @@ export function useFiscalInvoice(invoiceId: string) {
     /** When they were last looked at, even in vain: it moves on when nothing changed. */
     checkedAt: Math.max(query.dataUpdatedAt, query.errorUpdatedAt),
     /** Known, so an action over them can be offered. */
-    ready: loaded && !!need && setups.every((each) => !each.isPending),
+    ready: loaded && !!need && setups.every((each) => !each.isPending) && settled,
+    /** Who issues couldn't be told, so nothing can be issued until it is. */
+    settingsFailed: enabled && !settled && failed.length > 0,
+    retrySettings: () => failed.forEach((index) => void setups[index].refetch()),
     issuer: issuers[active],
     setup: setups[active]?.data,
     environment: setups[active]?.data?.environment ?? 'test',

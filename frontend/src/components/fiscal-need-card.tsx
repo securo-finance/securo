@@ -128,6 +128,23 @@ export function FiscalNeedCard({
   )
 }
 
+/** In the place of what the invoice needs, while who issues can't be told. */
+export function FiscalSettingsFailedCard({ onRetry }: { onRetry: () => void }) {
+  const { t } = useTranslation()
+  return (
+    <Shell
+      Icon={TriangleAlert}
+      tone="text-amber-700 dark:text-amber-400"
+      title={t('fiscalDocuments.setup.title')}
+      text={t('fiscalDocuments.setup.loadFailed')}
+    >
+      <Button size="sm" variant="outline" className="max-sm:h-11" onClick={onRetry}>
+        {t('common.retry')}
+      </Button>
+    </Shell>
+  )
+}
+
 function Shell({
   Icon,
   title,

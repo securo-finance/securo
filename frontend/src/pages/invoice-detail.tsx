@@ -40,7 +40,7 @@ import { FiscalCancelDialog } from '@/components/fiscal-cancel-dialog'
 import { FiscalDocumentCard } from '@/components/fiscal-document-card'
 import { FiscalDocumentSelect } from '@/components/fiscal-document-select'
 import { FiscalIssueDialog } from '@/components/fiscal-issue-dialog'
-import { FiscalNeedCard } from '@/components/fiscal-need-card'
+import { FiscalNeedCard, FiscalSettingsFailedCard } from '@/components/fiscal-need-card'
 import { ClientField } from '@/components/client-field'
 import { InvoiceSuggestions } from '@/components/invoice-suggestions'
 import {
@@ -330,12 +330,12 @@ export default function InvoiceDetailPage() {
     : null
   // The document says what was charged, so only an issued charge of ours has one.
   const need = fiscal.need
-  const mayHaveFiscal =
-    fiscal.ready &&
+  const takesFiscal =
     invoice.direction === 'receivable' &&
     invoice.document_type === 'invoice' &&
     invoice.status !== 'draft' &&
     invoice.status !== 'void'
+  const mayHaveFiscal = fiscal.ready && takesFiscal
   const canIssueFiscal = canWrite && mayHaveFiscal && !!need?.document_type
   const canChangeNeed = canWrite && mayHaveFiscal && !!need?.can_change
   const fiscalTypes = documentTypes(fiscal.issuers)
@@ -658,6 +658,9 @@ export default function InvoiceDetailPage() {
           setTab('document')
         }}
       />
+      {takesFiscal && fiscal.settingsFailed && (
+        <FiscalSettingsFailedCard onRetry={fiscal.retrySettings} />
+      )}
       {showsNeed && need && (
         <FiscalNeedCard
           need={need}

@@ -1048,6 +1048,38 @@ describe('what the invoice needs', () => {
     expect(api.fiscalDocuments.need).not.toHaveBeenCalled()
   })
 
+  it('offers to try again when the settings could not load, and no button that does nothing', async () => {
+    api.fiscalDocuments.setup.mockRejectedValueOnce(new Error('down'))
+    const { user } = show()
+    expect(await screen.findByText(t('fiscalDocuments.setup.loadFailed'))).toBeInTheDocument()
+    expect(screen.queryByTestId('invoice-fiscal-issue')).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: t('common.retry') }))
+    await user.click(await action())
+    expect(await submit()).toBeInTheDocument()
+    expect(screen.queryByText(t('fiscalDocuments.setup.loadFailed'))).not.toBeInTheDocument()
+  })
+
+  it('still issues when only an issuer not in use could not load', async () => {
+    api.fiscalDocuments.issuers.mockResolvedValue([NFSE, { ...NFSE, key: 'other' }])
+    api.fiscalDocuments.setup.mockImplementation(async (key: string) => {
+      if (key === 'other') throw new Error('down')
+      return setup
+    })
+    show()
+    expect(await action()).toBeInTheDocument()
+    expect(screen.queryByText(t('fiscalDocuments.setup.loadFailed'))).not.toBeInTheDocument()
+  })
+
+  it('says nothing about settings that could not load on a draft', async () => {
+    api.invoices.get.mockImplementation(async () => ({ ...INVOICE, status: 'draft', state: 'draft' }))
+    api.fiscalDocuments.setup.mockRejectedValue(new Error('down'))
+    const { queryClient } = show()
+    await waitFor(() => expect(api.fiscalDocuments.setup).toHaveBeenCalled())
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0))
+    expect(screen.queryByText(t('fiscalDocuments.setup.loadFailed'))).not.toBeInTheDocument()
+  })
+
   it('keeps what was issued before it was turned off, to download and cancel', async () => {
     api.fiscalDocuments.choices.mockResolvedValue({
       enabled: false, service_document: 'nfse', product_document: 'none',
