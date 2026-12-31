@@ -537,6 +537,7 @@ async def _asset_observation_starts(
                 AssetValue.date,
                 AssetValue.amount,
                 AssetValue.source,
+                AssetValue.price,
             )
             .where(
                 AssetValue.asset_id.in_([asset.id for asset in assets]),
@@ -545,36 +546,52 @@ async def _asset_observation_starts(
             .order_by(AssetValue.asset_id, AssetValue.date, AssetValue.id)
         )
     ).all()
-    rows_by_asset: dict[uuid.UUID, list[tuple[date, Decimal, str]]] = {
+    rows_by_asset: dict[uuid.UUID, list[tuple[date, Decimal, str, Optional[Decimal]]]] = {
         asset.id: [] for asset in assets
     }
     # A filled-in day is an observation only where it counts, and only on a
     # day the trend values the holding (ADR 0080, ADR 0113).
-    has_filled = any(is_filled(source) for _, _, _, source in rows)
+    has_filled = any(is_filled(source) for _, _, _, source, _ in rows)
     counted = await asset_service.filled_prices_counted(session, assets) if has_filled else set()
     trend_by_date = {str(row["date"]): row for row in trend_rows} if has_filled else {}
+    bought_on: set[tuple[uuid.UUID, date]] = set()
+    if has_filled:
+        # The purchases a rate is checked against: the provider's own.
+        purchases = await session.execute(
+            select(AssetTransaction.asset_id, AssetTransaction.date)
+            .join(Asset, Asset.id == AssetTransaction.asset_id)
+            .where(
+                AssetTransaction.asset_id.in_([asset.id for asset in assets]),
+                AssetTransaction.kind == "buy",
+                AssetTransaction.source == Asset.source,
+            )
+        )
+        bought_on = {(asset_id, day) for asset_id, day in purchases.all()}
 
     def valued(asset_id: uuid.UUID, point_date: date) -> bool:
         value = trend_by_date.get(point_date.isoformat(), {}).get(str(asset_id))
         return isinstance(value, (int, float)) and value > 0
 
-    for asset_id, point_date, amount, source in rows:
+    for asset_id, point_date, amount, source, price in rows:
         if is_filled(source) and (asset_id not in counted or not valued(asset_id, point_date)):
             continue
-        rows_by_asset[asset_id].append((point_date, amount, source))
+        rows_by_asset[asset_id].append((point_date, amount, source, price))
 
     starts: dict[str, date] = {}
     for asset in assets:
         points = rows_by_asset[asset.id]
-        later_dates = {point_date for point_date, _, _ in points}
+        later_dates = {point_date for point_date, _, _, _ in points}
+        filled_in = any(is_filled(source) for _, _, source, _ in points)
         seed_on: Optional[date] = None
-        for point_date, amount, source in points:
+        for point_date, amount, source, price in points:
             is_historical_seed = (
                 _is_synced_fixed_income(asset)
                 and source == "sync"
                 and asset.purchase_date == point_date
                 and asset.purchase_price is not None
-                and amount == asset.purchase_price
+                # What the units held cost changes with a redemption, and the seed
+                # keeps the old cost: beside filled-in days it is told by its day.
+                and (amount == asset.purchase_price or (filled_in and price is None))
                 and any(other_date > point_date for other_date in later_dates)
             )
             if is_historical_seed:
@@ -582,9 +599,13 @@ async def _asset_observation_starts(
                 continue
             # A fill leaves the seed's day alone, but its own first day, when it
             # comes within a week, leads on from what the trades had paid then.
+            # Not a day with a purchase: a fill trusted back to that one alone
+            # starts on it, and what was paid before did not agree (ADR 0096).
+            # Where it did, starting a day later leaves out a day's interest.
             if (
                 seed_on is not None
                 and is_filled(source)
+                and (asset.id, point_date) not in bought_on
                 and point_date - seed_on <= _SHOWN_WITHIN
                 and valued(asset.id, seed_on)
             ):

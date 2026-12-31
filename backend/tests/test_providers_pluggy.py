@@ -77,6 +77,7 @@ def test_holding_keeps_gross_and_withdrawable_values_separate():
         ({"rate": 0, "rateType": "CDI"}, None),
         ({"rate": "abc", "rateType": "CDI"}, None),
         ({"rate": 100, "rateType": "CDI", "fixedAnnualRate": "abc"}, None),
+        ({"rateType": {}, "fixedAnnualRate": 6}, None),
         ({"rate": "abc", "rateType": "IPCA", "fixedAnnualRate": 6}, None),
         ({}, None),
     ],

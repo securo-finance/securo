@@ -644,6 +644,79 @@ async def test_a_rate_is_trusted_back_to_the_trades_that_agree(
     assert (gap["start"], gap["end"], gap["has_filled_values"]) == ("2026-08-25", "2026-09-09", True)
 
 
+@pytest.mark.parametrize("deposit", [date(2026, 8, 26), date(2026, 8, 28), date(2026, 8, 31)])
+async def test_a_return_leaves_out_a_purchase_the_rate_disagrees_with_days_before(
+    client: AsyncClient, auth_headers, session: AsyncSession, test_user, test_workspace, performance, deposit
+):
+    """Its price, 5% under the rate's, would otherwise read as a gain the
+    holding made by the day of the deposit, the first one filled in. The
+    portfolio's return counts what was paid, filled in or not."""
+    asset = await _cdb(session, test_user, test_workspace, **_with_deposit("950", on=deposit))
+    never_filled = (await performance(asset))["portfolio_return"]
+    assert (await _fill(client, auth_headers, asset, FIXED_15))["checked_from"] == deposit.isoformat()
+    returns = await performance(asset)
+    [holding] = returns["holdings"]
+    assert holding["start_date"] == deposit.isoformat()
+    earned = float(at_15(FIRST_VALUE) / at_15(deposit) - 1) * 100
+    assert holding["period_return_pct"] == pytest.approx(earned, abs=0.01)
+    assert returns["portfolio_return"] == pytest.approx(never_filled, abs=0.001)
+
+
+async def test_a_refused_purchase_stays_out_of_the_return_after_a_redemption(
+    client: AsyncClient, auth_headers, session: AsyncSession, test_user, test_workspace, performance
+):
+    """The sync then lowers what the units held cost, and the placeholder of the
+    purchase day keeps the old figure."""
+    asset = await _cdb(session, test_user, test_workspace, **_with_deposit("950"))
+    assert (await _fill(client, auth_headers, asset, FIXED_15))["checked_from"] == DEPOSIT.isoformat()
+    assert asset.purchase_price is not None
+    await session.execute(
+        update(Asset).where(Asset.id == asset.id).values(purchase_price=asset.purchase_price - D(950))
+    )
+    await session.commit()
+    [holding] = (await performance(asset))["holdings"]
+    assert holding["start_date"] == DEPOSIT.isoformat()
+
+
+@pytest.mark.parametrize("filled", [False, True])
+async def test_only_a_placeholder_beside_filled_in_days_is_told_by_its_day(
+    client: AsyncClient, auth_headers, session: AsyncSession, test_user, test_workspace, performance, filled
+):
+    """With a cost that has changed since, a holding never filled in is observed
+    from its purchase day as before, and so is one whose bank reported a balance
+    on it, with its unit price."""
+    asset = await _cdb(session, test_user, test_workspace, **_with_deposit("950"))
+    if filled:
+        assert (await _fill(client, auth_headers, asset, FIXED_15))["checked_from"] == DEPOSIT.isoformat()
+        [on_purchase, *_] = await _values(session, asset, "sync")
+        on_purchase.price = D(950)
+    asset.purchase_price = D(2000)
+    await session.commit()
+    [holding] = (await performance(asset))["holdings"]
+    assert holding["start_date"] == PURCHASE.isoformat()
+
+
+@pytest.mark.parametrize("source", ["pluggy", "manual"])
+async def test_only_a_purchase_the_bank_reports_moves_the_start_of_a_return(
+    client: AsyncClient, auth_headers, session: AsyncSession, test_user, test_workspace, performance, source
+):
+    """A redemption the next day, or a purchase entered by hand, does not say
+    that the first purchase was refused. Neither does another holding's deposit."""
+    next_day = date(2026, 8, 26)
+    other = await _cdb(session, test_user, test_workspace, **_with_deposit("950", on=next_day))
+    trades = [(PURCHASE, "buy", D(3), D(1000)), (next_day, "sell", D(1), D(980))]
+    asset = await _cdb(session, test_user, test_workspace, trades=trades if source == "pluggy" else trades[:1],
+                       gross=((2 if source == "pluggy" else 3) * 1000 * at_15(FIRST_VALUE)).quantize(D("0.01")))
+    for holding in (other, asset):
+        await _fill(client, auth_headers, holding, FIXED_15)
+    if source == "manual":
+        session.add(AssetTransaction(asset_id=asset.id, workspace_id=test_workspace.id, kind="buy", quantity=D(1),
+                                     price=D(1000), date=next_day, source="manual"))
+        await session.commit()
+    starts = {h["asset_id"]: h["start_date"] for h in (await performance(other, asset))["holdings"]}
+    assert starts == {str(other.id): next_day.isoformat(), str(asset.id): PURCHASE.isoformat()}
+
+
 async def test_units_follow_the_trades(
     client: AsyncClient, auth_headers, session: AsyncSession, test_user, test_workspace
 ):
