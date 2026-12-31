@@ -1233,9 +1233,8 @@ function DayPanelRow({ label, value, amount }: { label: string; value: string; a
   )
 }
 
-// Mirrors MobileTransactionRow so a transaction reads the same in the list and
-// in the calendar: category icon, description with inline badges, account row,
-// colour-coded signed amount with the primary-currency conversion underneath.
+// The calendar's own row: category icon, description with inline badges, account
+// row, colour-coded signed amount with the primary-currency conversion underneath.
 function CalendarItemRow({
   item,
   account,

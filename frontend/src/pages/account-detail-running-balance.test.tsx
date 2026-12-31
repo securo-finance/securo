@@ -29,6 +29,7 @@ const api = vi.hoisted(() => ({
   categories: { list: vi.fn() },
   categoryGroups: { list: vi.fn() },
 }))
+const viewport = vi.hoisted(() => ({ mobile: false }))
 
 vi.mock('@/lib/api', () => ({
   accounts: api.accounts,
@@ -36,8 +37,9 @@ vi.mock('@/lib/api', () => ({
   dashboard: api.dashboard,
   categories: api.categories,
   categoryGroups: api.categoryGroups,
+  timezones: { list: async () => ({ timezones: ['UTC'], default: 'UTC' }) },
 }))
-vi.mock('@/hooks/use-mobile', () => ({ useIsMobile: () => false }))
+vi.mock('@/hooks/use-mobile', () => ({ useIsMobile: () => viewport.mobile }))
 vi.mock('@/hooks/use-display-locale', () => ({
   useDisplayLocale: () => 'en-US',
   useDisplayLocaleSettled: () => true,
@@ -49,7 +51,8 @@ vi.mock('@/hooks/use-privacy-mode', () => ({
 vi.mock('@/contexts/auth-context', () => ({
   useAuth: () => ({ user: { preferences: { currency_display: 'BRL' } } }),
 }))
-vi.mock('@/contexts/workspace-context', () => ({
+vi.mock('@/contexts/workspace-context', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/contexts/workspace-context')>(),
   useWorkspace: () => ({ canWrite: true }),
 }))
 
@@ -107,6 +110,7 @@ async function renderPage() {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  viewport.mobile = false
   vi.setSystemTime(new Date('2026-09-15T12:00:00'))
   api.accounts.list.mockResolvedValue([])
   api.accounts.bills.mockResolvedValue([])
@@ -183,6 +187,45 @@ describe('a non-credit-card account with more rows than one page', () => {
     const card = (await screen.findByText('Projected Balance')).parentElement!
     await waitFor(() => expect(within(card).getByText('R$8,900.00')).toBeVisible())
     expect(within(card).queryByText(/Not settled/)).not.toBeInTheDocument()
+  })
+
+  it.each([
+    [
+      'a reporting date apart from the bank date',
+      [
+        tx(1, '2026-09-10', 9000),
+        tx(2, '2026-09-05', 8990),
+        { ...tx(3, '2026-09-10', 8980), reporting_date: '2026-09-01' },
+      ],
+      [
+        ['Mon, Sep 28', 'Rent'],
+        ['Thu, Sep 10', 'Payment 1'],
+        ['Sat, Sep 5', 'Payment 2'],
+        ['Tue, Sep 1', 'Payment 3'],
+      ],
+    ],
+    [
+      'a projection placed by bank date among rows ordered by reporting date',
+      [{ ...tx(1, '2026-08-31', 9100), reporting_date: '2026-09-30' }, tx(2, '2026-09-15', 8900)],
+      [
+        ['Wed, Sep 30', 'Payment 1'],
+        ['Mon, Sep 28', 'Rent'],
+        ['Today, Sep 15', 'Payment 2'],
+      ],
+    ],
+  ])('titles each day once, newest first, on a phone with %s', async (_name, rows, days) => {
+    viewport.mobile = true
+    api.transactions.list.mockImplementation(async (args) => listPage(rows, args))
+
+    await renderPage()
+
+    await screen.findByText('Payment 1')
+    await screen.findByText('Rent')
+    const shown = screen.getAllByRole('heading', { level: 2 }).map((heading) => [
+      heading.textContent,
+      ...within(heading.parentElement!).getAllByText(/^(Payment \d|Rent)$/).map((row) => row.textContent),
+    ])
+    expect(shown).toEqual(days)
   })
 
   it('appends the next page when asked to show more', async () => {

@@ -6,14 +6,15 @@ import type { AccountType } from '@/types'
 // logo (manual accounts, and connected accounts whose provider exposes none).
 export const ACCOUNT_TYPE_CONFIG: Record<
   AccountType,
-  { icon: ElementType; color: string; bg: string; label: string }
+  // `darkColor` is for the icon drawn straight on a dark card, without the light tile.
+  { icon: ElementType; color: string; darkColor: string; bg: string; label: string }
 > = {
-  checking:    { icon: Building2,   color: 'text-indigo-600',  bg: 'bg-indigo-100',  label: 'accounts.typeChecking' },
-  savings:     { icon: PiggyBank,   color: 'text-emerald-600', bg: 'bg-emerald-100', label: 'accounts.typeSavings' },
-  credit_card: { icon: CreditCard,  color: 'text-violet-600',  bg: 'bg-violet-100',  label: 'accounts.typeCreditCard' },
-  loan:        { icon: Landmark,    color: 'text-rose-600',    bg: 'bg-rose-100',    label: 'accounts.typeLoan' },
-  investment:  { icon: TrendingUp,  color: 'text-amber-600',   bg: 'bg-amber-100',   label: 'accounts.typeInvestment' },
-  wallet:      { icon: Wallet,      color: 'text-rose-600',    bg: 'bg-rose-100',    label: 'accounts.typeWallet' },
+  checking:    { icon: Building2,   color: 'text-indigo-600', darkColor: 'dark:text-indigo-400',  bg: 'bg-indigo-100',  label: 'accounts.typeChecking' },
+  savings:     { icon: PiggyBank,   color: 'text-emerald-600', darkColor: 'dark:text-emerald-400', bg: 'bg-emerald-100', label: 'accounts.typeSavings' },
+  credit_card: { icon: CreditCard,  color: 'text-violet-600', darkColor: 'dark:text-violet-400',  bg: 'bg-violet-100',  label: 'accounts.typeCreditCard' },
+  loan:        { icon: Landmark,    color: 'text-rose-600', darkColor: 'dark:text-rose-400',    bg: 'bg-rose-100',    label: 'accounts.typeLoan' },
+  investment:  { icon: TrendingUp,  color: 'text-amber-600', darkColor: 'dark:text-amber-400',   bg: 'bg-amber-100',   label: 'accounts.typeInvestment' },
+  wallet:      { icon: Wallet,      color: 'text-rose-600', darkColor: 'dark:text-rose-400',    bg: 'bg-rose-100',    label: 'accounts.typeWallet' },
 }
 
 export function getAccountTypeConfig(type: string) {

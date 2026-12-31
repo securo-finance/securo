@@ -45,6 +45,7 @@ const api = vi.hoisted(() => ({
 }))
 
 vi.mock('@/lib/api', () => ({
+  timezones: { list: async () => ({ timezones: ['UTC'], default: 'UTC' }) },
   transactions: api.transactions,
   categories: api.categories,
   categoryGroups: api.categoryGroups,

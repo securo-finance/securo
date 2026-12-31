@@ -9,7 +9,7 @@
  * Rows whose counterpart the server could not resolve keep the plain badge.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { screen, waitFor } from '@testing-library/react'
+import { fireEvent, screen, waitFor } from '@testing-library/react'
 
 import TransactionsPage from '@/pages/transactions'
 import { MobileTransactionRow } from '@/components/mobile-transaction-row'
@@ -35,6 +35,7 @@ const api = vi.hoisted(() => ({
 }))
 
 vi.mock('@/lib/api', () => ({
+  timezones: { list: async () => ({ timezones: ['UTC'], default: 'UTC' }) },
   transactions: api.transactions,
   categories: api.categories,
   categoryGroups: api.categoryGroups,
@@ -53,6 +54,7 @@ vi.mock('@/hooks/use-mobile', () => ({ useIsMobile: () => viewport.mobile }))
 vi.mock('@/hooks/use-display-locale', () => ({
   useDisplayLocale: () => 'en-US',
   useDisplayLocaleSettled: () => true,
+  useDisplayLocaleFailed: () => false,
   useDateLocale: () => 'en-US',
 }))
 vi.mock('@/hooks/use-privacy-mode', () => ({
@@ -65,12 +67,16 @@ vi.mock('@/contexts/workspace-context', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/contexts/workspace-context')>()
   return { ...actual, useWorkspace: () => ({ canWrite: true, hasModule: () => true }) }
 })
-vi.mock('@/contexts/collection-filter-context', () => ({
-  useCollectionFilter: () => ({
-    collections: [], activeCollectionId: null, activeCollection: null,
-    setActiveCollectionId: () => {}, activeAccountIds: null, activeWalletIds: null,
-  }),
-}))
+vi.mock('@/contexts/collection-filter-context', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/contexts/collection-filter-context')>()
+  return {
+    ...actual,
+    useCollectionFilter: () => ({
+      collections: [], activeCollectionId: null, activeCollection: null,
+      setActiveCollectionId: () => {}, activeAccountIds: null, activeWalletIds: null,
+    }),
+  }
+})
 
 const TOOLTIP = 'Transfers are excluded from report and dashboard totals'
 
@@ -183,62 +189,63 @@ describe('transfer rows in the transactions list', () => {
     expect(screen.getByText('Savings')).toBeInTheDocument()
   })
 
-  it('offers to make a transaction recurring from the mobile row', async () => {
-    const onMakeRecurring = vi.fn()
-    const { user } = renderWithProviders(
-      <MobileTransactionRow
-        tx={rows[3]}
-        account={undefined}
-        groupName={undefined}
-        selected={false}
-        selectable={false}
-        canWrite={true}
-        highlighted={false}
-        locale="en-US"
-        userCurrency="BRL"
-        onSelect={() => {}}
-        onClick={() => {}}
-        onMakeRecurring={onMakeRecurring}
-      />,
-    )
-
-    // The phone list has no context menu, so the action is a button on the
-    // row itself, with a label a screen reader can announce.
-    await user.click(screen.getByRole('button', { name: t('transactions.makeRecurring') }))
-
-    expect(onMakeRecurring).toHaveBeenCalledWith(rows[3])
-  })
-
-  it('opens the bill form from the mobile list', async () => {
+  it('makes a transaction recurring from the one open on a phone', async () => {
     viewport.mobile = true
     const { user } = await renderPage()
 
-    // The phone list has no context menu: the row button is the only way in.
-    // Only the plain row gets one, so there is a single button to press.
-    await user.click(
+    // The phone list has no context menu: the open transaction is the way in.
+    const row = (await screen.findByText('GROCERIES')).closest('button')!
+    // A plain click event: the pointer sequence over the whole editor is slow
+    // enough to run past the test limit on a busy machine.
+    fireEvent.click(row)
+    fireEvent.click(
       await screen.findByRole('button', { name: t('transactions.makeRecurring') }),
     )
 
     expect(await screen.findByText(t('recurring.makeFromTransaction'))).toBeInTheDocument()
+    expect(screen.getByDisplayValue('GROCERIES')).toBeInTheDocument()
+    // The editor gave way to the form, and closing it lands back on the row.
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(row).toHaveFocus())
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  }, 10000)
+
+  it('toggles cards by their text during a selection on a phone, shared rows aside', async () => {
+    viewport.mobile = true
+    const items = [
+      tx({ id: 'tx-one', description: 'ONE' }),
+      tx({ id: 'tx-two', description: 'TWO' }),
+      tx({ id: 'tx-shared', description: 'SHARED', is_shared: true, group_id: 'g-1' }),
+    ]
+    api.transactions.list.mockResolvedValue({ items, total: items.length, page: 1, limit: 50 })
+    await renderPage()
+    const select = (description: string) =>
+      screen.queryByRole('button', { name: t('transactions.selectTransaction', { description }) })
+
+    await screen.findByText('ONE')
+    fireEvent.click(select('ONE')!)
+    fireEvent.click(screen.getByText('TWO'))
+
+    expect(select('TWO')).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(select('SHARED')).not.toBeInTheDocument()
   })
 
-  it('shows no bill action on the row when the page does not offer it', () => {
-    renderWithProviders(
-      <MobileTransactionRow
-        tx={rows[3]}
-        account={undefined}
-        groupName={undefined}
-        selected={false}
-        selectable={false}
-        canWrite={false}
-        highlighted={false}
-        locale="en-US"
-        userCurrency="BRL"
-        onSelect={() => {}}
-        onClick={() => {}}
-      />,
-    )
+  it.each([
+    ['a linked transfer on a phone', true, { transfer_pair_id: pair }],
+    ['an already recurring row on a phone', true, { recurring_transaction_id: 'rec-1' }],
+    ['a plain row on desktop, where the context menu has it', false, {}],
+  ])('offers no make recurring in the open transaction: %s', async (_, mobile, over) => {
+    viewport.mobile = mobile
+    api.transactions.list.mockResolvedValue({
+      items: [tx({ id: 'tx-open', description: 'GROCERIES', ...over })],
+      total: 1, page: 1, limit: 50,
+    })
+    const { user } = await renderPage()
 
+    await user.click(await screen.findByText('GROCERIES'))
+
+    expect(await screen.findByRole('button', { name: t('common.delete') })).toBeInTheDocument()
     expect(
       screen.queryByRole('button', { name: t('transactions.makeRecurring') }),
     ).not.toBeInTheDocument()

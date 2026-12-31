@@ -36,7 +36,7 @@ import {
   DialogTitle,
   DialogFooter,
 } from '@/components/ui/dialog'
-import { AlertTriangle, ArrowRight, ChevronDown, ChevronLeft, Download, Eye, EyeClosed, Flag, Paperclip, Upload, X, FileText, Plus, Unlink, SlidersHorizontal, ListPlus, Check, CircleCheck, Pencil, Trash2, ScanText, Mail } from 'lucide-react'
+import { AlertTriangle, ArrowRight, ChevronDown, ChevronLeft, Download, Eye, EyeClosed, Flag, Paperclip, Upload, X, FileText, Plus, Unlink, SlidersHorizontal, ListPlus, Check, CircleCheck, Pencil, Trash2, ScanText, Mail, Repeat } from 'lucide-react'
 import { documentAi } from '@/lib/api'
 import { documentErrorMessage, errorFromResponse, isDocumentFile, isImageFile, useDocumentAiStatus } from '@/hooks/use-document-extraction'
 import type { DocumentExtraction } from '@/types'
@@ -180,6 +180,7 @@ export function TransactionDialog({
   onUnlinkTransfer,
   onIgnoreChanged,
   onCreateRule,
+  onMakeRecurring,
   onMarkUnread,
   markUnreadDisabled = false,
   loading,
@@ -203,6 +204,9 @@ export function TransactionDialog({
   onUnlinkTransfer?: (pairId: string) => void
   onIgnoreChanged?: () => void
   onCreateRule?: (tx: Transaction) => void
+  /** Turn the open transaction into a bill. The host passes it only where no
+   * context menu offers the action (phones); hidden when absent. */
+  onMakeRecurring?: (tx: Transaction) => void
   /** Put the "new" marker back on the open row (issue #2039); hidden when absent. */
   onMarkUnread?: () => void
   markUnreadDisabled?: boolean
@@ -353,6 +357,7 @@ export function TransactionDialog({
               onUnlinkTransfer={onUnlinkTransfer}
               onIgnoreChanged={onIgnoreChanged}
               onCreateRule={onCreateRule}
+              onMakeRecurring={onMakeRecurring}
               onMarkUnread={onMarkUnread}
               markUnreadDisabled={markUnreadDisabled}
               onCancel={handleClose}
@@ -668,6 +673,7 @@ function TransactionForm({
   onUnlinkTransfer,
   onIgnoreChanged,
   onCreateRule: onCreateRuleProp,
+  onMakeRecurring,
   onMarkUnread,
   markUnreadDisabled,
   onCancel,
@@ -691,6 +697,7 @@ function TransactionForm({
   onUnlinkTransfer?: (pairId: string) => void
   onIgnoreChanged?: () => void
   onCreateRule?: (tx: Transaction) => void
+  onMakeRecurring?: (tx: Transaction) => void
   onMarkUnread?: () => void
   markUnreadDisabled?: boolean
   onCancel: () => void
@@ -2492,6 +2499,18 @@ function TransactionForm({
                 </FooterIconAction>
               )}
             </>
+          )}
+          {transaction && recurringOn && onMakeRecurring && (
+            <FooterIconAction
+              label={t('transactions.makeRecurring')}
+              active={false}
+              onClick={() => onMakeRecurring(transaction)}
+              disabled={loading}
+              // Offered on a phone only: a 44 px tap area that fills the gaps around it.
+              className="relative after:absolute after:-inset-1"
+            >
+              <Repeat />
+            </FooterIconAction>
           )}
           {transaction && onCreateRule && (
             <div className="inline-flex items-center">
