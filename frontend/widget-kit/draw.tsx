@@ -128,7 +128,8 @@ function useField(node: Sent) {
   const ref = useRef<HTMLInputElement>(null)
   const lastKey = useRef(0)
   const caret = useRef<number | null>(null)
-  // After every drawing: `script.heard` is no state of React's. It settles once the text is the script's.
+  // After every drawing, since `script.heard` is no state of React's. It ends by itself: once the text is the script's,
+  // there is nothing left to do.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useLayoutEffect(() => {
     if (script.heard < lastKey.current || given === text || composing) return
@@ -225,7 +226,7 @@ function Slider({ node }: { node: Sent }) {
 const usable = (option: any) => typeof option?.value === 'string' && option.value !== '' && typeof option.label === 'string'
 function Choice({ node }: { node: Sent }) {
   const { value, placeholder, disabled, className, ...props } = propsOf(node)
-  // A list, read here. Whatever else a script gives isn't for the trigger.
+  // The list is read below. Anything else a script gives as `options` isn't for the trigger.
   delete props.options
   const given: any[] = Array.isArray(node.p.options) ? node.p.options : []
   const options = given.slice(0, MAX_OPTIONS).filter(usable)
