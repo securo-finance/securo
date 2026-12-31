@@ -5,77 +5,118 @@
 import * as React from 'react'
 import * as jsx from 'react/jsx-runtime'
 import Reconciler from 'react-reconciler'
-import { DefaultEventPriority, DiscreteEventPriority } from 'react-reconciler/constants'
+import { DefaultEventPriority, DiscreteEventPriority, NoEventPriority } from 'react-reconciler/constants'
 import { formatAmountInput, formatCurrency, formatPercent, ltrAmount, readTypedAmount } from '@/lib/format'
-import { PARTS } from './contract'
+import { COMPONENTS } from './contract'
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- the renderer's own shapes, and whatever a script passes */
-interface Node { id: number; c?: string; p?: any; k: Node[]; x?: string; hidden?: boolean }
 
-let next = 1
-let priority = 0
-let ack = 0
-let sent = false
-const live = new Map<number, Node>()
-const root: Node = { id: 0, k: [] }
-const send = postMessage as (message: unknown) => void
+// The tree ---------------------------------------------------------------------
 
-const shown = (all: Node[]) => all.filter((n) => !n.hidden).map(plain)
-const plain = (n: Node): unknown => n.x ?? {
-  i: n.id, c: n.c, k: shown(n.k),
-  p: Object.fromEntries(Object.entries(n.p)
-    .filter(([name, value]) => name !== 'children' && name !== 'ref' && value !== undefined)
-    .map(([name, value]) => [name, typeof value === 'function' ? { fn: 1 } : value])),
+/** An element or, when it has a `text`, only that. */
+interface Node { id: number; type?: string; props?: any; text?: string; children: Node[]; hidden?: boolean }
+
+const root: Node = { id: 0, children: [] }
+let lastId = 0
+/** The elements by their number, for the events that come back. */
+const elements = new Map<number, Node>()
+
+function create(type: string, props: any): Node {
+  const node = { id: ++lastId, type, props, children: [] }
+  elements.set(node.id, node)
+  return node
 }
+const createText = (text: string): Node => ({ id: ++lastId, text, children: [] })
+function remove(parent: Node, child: Node) {
+  const at = parent.children.indexOf(child)
+  if (at >= 0) parent.children.splice(at, 1)
+}
+function append(parent: Node, child: Node) {
+  remove(parent, child)
+  parent.children.push(child)
+}
+function insertBefore(parent: Node, child: Node, next: Node) {
+  remove(parent, child)
+  parent.children.splice(parent.children.indexOf(next), 0, child)
+}
+function forget(node: Node) {
+  elements.delete(node.id)
+  node.children.forEach(forget)
+}
+function drop(parent: Node, child: Node) {
+  remove(parent, child)
+  forget(child)
+}
+
+// What goes out ----------------------------------------------------------------
+
+const send = postMessage as (message: unknown) => void
 const failed = (error: any) => send({ failed: String(error?.message || error) })
-const redraw = () => {
+/** The last key the script has heard of. */
+let ack = 0
+/** Whether it has drawn anything yet. */
+let sent = false
+
+/** Of a function only that it is there: an event says when to call it. */
+const sendable = (props: any) => Object.fromEntries(Object.entries(props)
+  .filter(([name, value]) => name !== 'children' && name !== 'ref' && value !== undefined)
+  .map(([name, value]) => [name, typeof value === 'function' ? { fn: 1 } : value]))
+/** As `Sent` in contract.ts. */
+const toSend = (nodes: Node[]): unknown[] => nodes
+  .filter((node) => !node.hidden)
+  .map((node) => node.text ?? { i: node.id, c: node.type, p: sendable(node.props), k: toSend(node.children) })
+
+function redraw() {
   sent = true
   // Something that holds itself, say, can't be sent.
-  try { send({ tree: shown(root.k), ack }) } catch (error) { failed(error) }
+  try { send({ tree: toSend(root.children), ack }) } catch (error) { failed(error) }
 }
-const remove = (parent: Node, child: Node) => { const at = parent.k.indexOf(child); if (at >= 0) parent.k.splice(at, 1) }
-const forget = (n: Node) => { live.delete(n.id); n.k.forEach(forget) }
-const add = (parent: Node, child: Node) => { remove(parent, child); parent.k.push(child) }
-const insert = (parent: Node, child: Node, before: Node) => { remove(parent, child); parent.k.splice(parent.k.indexOf(before), 0, child) }
-const drop = (parent: Node, child: Node) => { remove(parent, child); forget(child) }
-const hide = (n: Node) => { n.hidden = true }
-const unhide = (n: Node) => { n.hidden = false }
-const nothing = () => {}
-const none = () => null
-const no = () => false
 
-// What react-reconciler asks of a renderer. This one keeps a tree of plain objects and sends all of it after each change.
+// The renderer -----------------------------------------------------------------
+
+let priority = NoEventPriority
+const hide = (node: Node) => { node.hidden = true }
+const unhide = (node: Node) => { node.hidden = false }
+const noop = () => {}
+const returnNull = () => null
+const returnFalse = () => false
+
+/** What react-reconciler asks of a renderer. This one keeps a tree of plain objects, and sends all of it after each change. */
 const renderer: any = Reconciler({
-  supportsMutation: true, supportsPersistence: false, supportsHydration: false, isPrimaryRenderer: true, supportsMicrotasks: true,
-  noTimeout: -1, scheduleTimeout: setTimeout, cancelTimeout: clearTimeout, scheduleMicrotask: queueMicrotask,
-  createInstance: (c: string, p: any) => { const n: Node = { id: next++, c, p, k: [] }; live.set(n.id, n); return n },
-  createTextInstance: (x: string) => ({ id: next++, x, k: [] }),
-  appendInitialChild: add, appendChild: add, appendChildToContainer: add, insertBefore: insert, insertInContainerBefore: insert,
-  removeChild: drop, removeChildFromContainer: drop, clearContainer: (n: Node) => { n.k = [] },
-  commitUpdate: (n: Node, _type: string, _before: any, p: any) => { n.p = p },
-  commitTextUpdate: (n: Node, _before: string, x: string) => { n.x = x },
-  resetAfterCommit: redraw, prepareForCommit: none, finalizeInitialChildren: no, shouldSetTextContent: no,
-  getRootHostContext: () => ({}), getChildHostContext: (context: any) => context, getPublicInstance: none,
-  getCurrentUpdatePriority: () => priority, setCurrentUpdatePriority: (p: number) => { priority = p },
-  resolveUpdatePriority: () => priority || DefaultEventPriority, shouldAttemptEagerTransition: no,
-  resetTextContent: nothing, hideInstance: hide, unhideInstance: unhide, hideTextInstance: hide, unhideTextInstance: unhide,
-  detachDeletedInstance: nothing, preparePortalMount: nothing, getInstanceFromNode: none, beforeActiveInstanceBlur: nothing,
-  afterActiveInstanceBlur: nothing, prepareScopeUpdate: nothing, getInstanceFromScope: none, resetFormInstance: nothing,
-  maySuspendCommit: no, maySuspendCommitOnUpdate: no, maySuspendCommitInSyncRender: no, preloadInstance: () => true,
-  startSuspendingCommit: nothing, suspendInstance: nothing, suspendOnActiveViewTransition: nothing, waitForCommitToBeReady: none,
-  getSuspendedCommitReason: none, requestPostPaintCallback: nothing, trackSchedulerEvent: nothing, resolveEventType: none,
-  resolveEventTimeStamp: () => -1.1, NotPendingTransition: null, HostTransitionContext: React.createContext(null),
+  isPrimaryRenderer: true, supportsMutation: true, supportsPersistence: false, supportsHydration: false,
+  createInstance: create, createTextInstance: createText,
+  appendInitialChild: append, appendChild: append, appendChildToContainer: append,
+  insertBefore, insertInContainerBefore: insertBefore,
+  removeChild: drop, removeChildFromContainer: drop, clearContainer: (node: Node) => { node.children = [] },
+  commitUpdate: (node: Node, _type: string, _before: any, props: any) => { node.props = props },
+  commitTextUpdate: (node: Node, _before: string, text: string) => { node.text = text },
+  hideInstance: hide, hideTextInstance: hide, unhideInstance: unhide, unhideTextInstance: unhide,
+  resetAfterCommit: redraw,
+
+  noTimeout: -1, scheduleTimeout: setTimeout, cancelTimeout: clearTimeout, supportsMicrotasks: true, scheduleMicrotask: queueMicrotask,
+  getCurrentUpdatePriority: () => priority, setCurrentUpdatePriority: (next: number) => { priority = next },
+  resolveUpdatePriority: () => priority || DefaultEventPriority,
+
+  // The rest is about a page, a form or developer tools, and there are none here.
+  getRootHostContext: () => ({}), getChildHostContext: (context: any) => context, getPublicInstance: returnNull, getInstanceFromNode: returnNull,
+  prepareForCommit: returnNull, finalizeInitialChildren: returnFalse, shouldSetTextContent: returnFalse, resetTextContent: noop,
+  detachDeletedInstance: noop, preparePortalMount: noop, resetFormInstance: noop, shouldAttemptEagerTransition: returnFalse,
+  maySuspendCommit: returnFalse, maySuspendCommitOnUpdate: returnFalse, maySuspendCommitInSyncRender: returnFalse, preloadInstance: () => true,
+  startSuspendingCommit: noop, suspendInstance: noop, suspendOnActiveViewTransition: noop, waitForCommitToBeReady: returnNull, getSuspendedCommitReason: returnNull,
+  NotPendingTransition: null, HostTransitionContext: React.createContext(null),
+  trackSchedulerEvent: noop, resolveEventType: returnNull, resolveEventTimeStamp: () => -1.1,
   bindToConsole: (method: 'error', args: any[]) => console[method].bind(console, ...args),
   rendererPackageName: 'securo', rendererVersion: '1', extraDevToolsConfig: null,
 } as any)
+
+// What a script gets -----------------------------------------------------------
 
 const Reader = React.createContext<any>(null)
 const useSecuro = () => React.useContext(Reader)
 
 function reader({ lang, dir, locale, dateLocale, guessed, currency, dark, colors }: any) {
-  const rtl = dir === 'rtl'
   // `format.ts` asks the document for the direction, and there is none here.
-  const ltr = (text: string) => ltrAmount(text, rtl)
+  const ltr = (text: string) => ltrAmount(text, dir === 'rtl')
   return {
     lang, dir, locale, currency, dark, colors,
     format: {
@@ -91,6 +132,17 @@ function reader({ lang, dir, locale, dateLocale, guessed, currency, dark, colors
   }
 }
 
+/** Something happened to a part: `on` names the event, `v` is what it brings, and `seq` numbers a key that was typed. */
+function happened({ i, on, v, seq }: any) {
+  if (seq) ack = seq
+  const props = elements.get(i)?.props
+  priority = DiscreteEventPriority
+  // Turned off since, though the page couldn't show it yet: a second click then does nothing.
+  try { if (!props?.disabled) props?.[on]?.(v) } finally { priority = NoEventPriority }
+  renderer.flushSyncWork()
+  if (seq) send({ ack })
+}
+
 function start(view: (data: any) => React.ReactNode) {
   // Only what the script's own error boundaries didn't catch ends the widget.
   const caught = (error: unknown) => console.error(error)
@@ -99,26 +151,20 @@ function start(view: (data: any) => React.ReactNode) {
   const View = (props: { data: any }) => view(props.data)
   let data: any
   let current: any
+  const draw = () => {
+    const drawing = React.createElement(Reader.Provider, { value: current }, React.createElement(View, { data }))
+    // A view with nothing to draw changes nothing, so React wouldn't report it.
+    renderer.updateContainer(drawing, container, null, () => { if (!sent) redraw() })
+  }
   addEventListener('message', ({ data: m }: MessageEvent) => {
-    if (m.data || m.reader) {
-      if (m.data) data = m.data.value
-      if (m.reader) current = reader(m.reader)
-      const drawing = React.createElement(Reader.Provider, { value: current }, React.createElement(View, { data }))
-      // A view with nothing to draw changes nothing, so React wouldn't report it.
-      renderer.updateContainer(drawing, container, null, () => { if (!sent) redraw() })
-    } else if (m.on) {
-      if (m.seq) ack = m.seq
-      const props = live.get(m.i)?.p
-      priority = DiscreteEventPriority
-      // Turned off since, though the page couldn't show it yet: a second click then does nothing.
-      try { if (!props?.disabled) props?.[m.on]?.(m.v) } finally { priority = 0 }
-      renderer.flushSyncWork()
-      if (m.seq) send({ ack })
-    }
+    if (m.data) data = m.data.value
+    if (m.reader) current = reader(m.reader)
+    if (m.data || m.reader) draw()
+    else if (m.on) happened(m)
   })
 }
 
-const parts = Object.fromEntries(Object.keys(PARTS).filter((name) => /^[A-Z]/.test(name)).map((name) => [name, name]))
+const parts = Object.fromEntries(Object.keys(COMPONENTS).map((name) => [name, name]))
 const ui = new Proxy(parts, {
   get: (all, name) => {
     if (typeof name === 'string' && !Object.hasOwn(all, name)) console.warn(`Widget: securo-ui@1 has no "${name}"`)

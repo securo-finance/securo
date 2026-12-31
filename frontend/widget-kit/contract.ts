@@ -14,10 +14,11 @@ interface Part {
 
 const TEXT = { props: ['value', 'placeholder', 'maxLength', 'disabled'], events: ['onChange', 'onBlur', 'onEnter'] }
 
+/** Elements of a page, drawn as they are. */
 export const PLAIN = ['div', 'section', 'span', 'p', 'strong', 'ul', 'li', 'h3', 'h4'] as const
 
-export const PARTS: Readonly<Record<string, Part>> = {
-  ...Object.fromEntries(PLAIN.map((name) => [name, {}])),
+/** Securo's own components. */
+export const COMPONENTS: Readonly<Record<string, Part>> = {
   Button: { props: ['variant', 'size', 'disabled'], events: ['onClick'] },
   Label: { props: ['htmlFor'] },
   Input: TEXT,
@@ -26,16 +27,30 @@ export const PARTS: Readonly<Record<string, Part>> = {
   Slider: { props: ['value', 'min', 'max', 'step', 'disabled'], events: ['onChange'] },
 }
 
-/** Every part takes these, and any `aria-` attribute. */
-export const COMMON = ['id', 'className', 'role', 'dir', 'style'] as const
+export const PARTS: Readonly<Record<string, Part>> = { ...Object.fromEntries(PLAIN.map((name) => [name, {}])), ...COMPONENTS }
 
-export const STYLES = ['background', 'backgroundColor', 'accentColor', 'color', 'width', 'height'] as const
+/** A part on its way from the worker to the drawing. What is only text travels as text. */
+export interface Sent {
+  /** Its number, by which an event finds it again. */
+  i: number
+  /** Its name in PARTS. */
+  c: string
+  /** Its props. */
+  p: Record<string, unknown>
+  /** What is inside it. */
+  k?: unknown
+}
+
+/** Every part takes these, and any `aria-` attribute. */
+export const COMMON = ['id', 'className', 'role', 'dir', 'style']
+
+export const STYLES = ['background', 'backgroundColor', 'accentColor', 'color', 'width', 'height']
 /** What a style's value may call. Not `url` or anything else that fetches. */
-export const STYLE_FUNCTIONS = ['var', 'rgb', 'rgba', 'hsl', 'oklch', 'color-mix', 'linear-gradient', 'conic-gradient', 'calc'] as const
+export const STYLE_FUNCTIONS = ['var', 'rgb', 'rgba', 'hsl', 'oklch', 'color-mix', 'linear-gradient', 'conic-gradient', 'calc']
 
 /** What `Securo` holds in the worker, and what `useSecuro()` gives. */
-export const LIBRARY = ['React', 'jsx', 'start', 'ui', 'useSecuro'] as const
-export const READER = ['lang', 'dir', 'locale', 'currency', 'dark', 'colors', 'format', 'parseAmount'] as const
+export const LIBRARY = ['React', 'jsx', 'start', 'ui', 'useSecuro']
+export const READER = ['lang', 'dir', 'locale', 'currency', 'dark', 'colors', 'format', 'parseAmount']
 /** The names in `colors`: the theme's own, as CSS variables of the same name. */
 export const COLORS = [
   'background', 'foreground', 'card', 'card-foreground', 'primary', 'primary-foreground', 'secondary', 'secondary-foreground',

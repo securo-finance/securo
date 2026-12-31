@@ -46,7 +46,7 @@ function safeStyle(v: unknown) {
   for (let at = v.indexOf('('); at >= 0; at = v.indexOf('(', at + 1)) {
     let from = at
     while (from > 0 && /[\w-]/.test(v[from - 1])) from--
-    if (!(STYLE_FUNCTIONS as readonly string[]).includes(v.slice(from, at))) return false
+    if (!STYLE_FUNCTIONS.includes(v.slice(from, at))) return false
   }
   return true
 }
@@ -61,11 +61,11 @@ function propsOf(node: any) {
     if (name === 'style' && value && typeof value === 'object') {
       props.style = {}
       for (const [key, v] of Object.entries(value)) {
-        if ((STYLES as readonly string[]).includes(key) && safeStyle(v)) props.style[key] = v
+        if (STYLES.includes(key) && safeStyle(v)) props.style[key] = v
         else if (v != null) unknown(`style ${key}${scalar(v) ? `: ${v}` : ''}`)
       }
     } else if (events.includes(name)) continue
-    else if ((COMMON as readonly string[]).includes(name) || own.includes(name) || /^aria-[a-z]+$/.test(name)) {
+    else if (COMMON.includes(name) || own.includes(name) || /^aria-[a-z]+$/.test(name)) {
       if (scalar(value) && name !== 'style') props[name] = typeof value === 'string' ? value.slice(0, MAX_PROP_TEXT) : value
     } else unknown(`"${name}" on <${node.c}>`)
   }
