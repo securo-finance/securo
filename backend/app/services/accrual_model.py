@@ -1,4 +1,4 @@
-"""How a fixed-income holding's unit value grows between two days (ADR 0112).
+"""How a fixed-income holding's unit value grows between two days (ADR 0113).
 
 A holding grows at a rate a year, alone or on top of a percentage of an index
 (``AccrualRate``). Everything here is pure: the index rates a growth needs are

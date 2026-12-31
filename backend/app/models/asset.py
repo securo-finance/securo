@@ -48,7 +48,7 @@ UNCONFIRMED_WITHDRAWAL_METADATA_KEY = "_securo_unconfirmed_withdrawal"
 # Set when the person clears the sale date of a synced holding: the sync does
 # not mark it sold again until the provider next reports it active.
 SALE_DISMISSED_METADATA_KEY = "_securo_sale_dismissed"
-# Set while the provider says a holding grows at a rate (ADR 0112): how its
+# Set while the provider says a holding grows at a rate (ADR 0113): how its
 # interest is counted and, when the provider states it, that rate.
 PROVIDER_ACCRUAL_METADATA_KEY = "_securo_provider_accrual"
 # Asset.external_id prefix of a reserve synced as an asset (ADR 0093).

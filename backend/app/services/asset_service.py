@@ -71,7 +71,7 @@ logger = logging.getLogger(__name__)
 ValueRecord = tuple[date, Decimal, Optional[Decimal]]  # (date, amount, price_per_share)
 
 # Values filled in from a market symbol's closes (ADR 0080) or a fixed-income
-# holding's rate (ADR 0112). Each is a price observation: wherever a holding
+# holding's rate (ADR 0113). Each is a price observation: wherever a holding
 # is valued from its ledger, its day is worth the shares the replay holds ×
 # that price (after tax, `filled_net_price`, where a view shows what could be
 # withdrawn), and its stored amount is only what it was worth when filled in.
@@ -99,7 +99,7 @@ def filled_net_price(price: Optional[Decimal], amount: Any, gross_amount: Any) -
     """A filled-in price as the views of what could be withdrawn read it.
 
     A filled-in price is before tax: a market close (ADR 0080) is its own net
-    value, but a fixed-income unit grown at its rate (ADR 0112) is not, since
+    value, but a fixed-income unit grown at its rate (ADR 0113) is not, since
     the bank holds back income tax on the gain. Its row keeps the share that
     stays after tax as ``amount`` ÷ ``gross_amount`` (1 for a close). The
     share is per unit, so it holds whatever the ledger says was held. The
@@ -785,7 +785,7 @@ def _carry_held_back(
     records: Sequence[GrossValueRecord], since: date, net: Decimal, held_back: Decimal
 ) -> Sequence[GrossValueRecord]:
     """``records`` with a gross for the values stored without one after days
-    filled in from a rate (ADR 0112).
+    filled in from a rate (ADR 0113).
 
     Those days are before tax, so a value that only says what could be
     withdrawn would read as a loss beside them. ``net`` and ``held_back`` are

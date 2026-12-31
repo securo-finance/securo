@@ -1,4 +1,4 @@
-# 0112. A fixed-income holding's days before its first value are filled in from its rate, on request
+# 0113. A fixed-income holding's days before its first value are filled in from its rate, on request
 
 - Status: Accepted
 - Date: 2026-12-30

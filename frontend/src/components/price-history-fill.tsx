@@ -1,5 +1,5 @@
 // Filling in a holding's values for the days before it was added (ADR 0080,
-// ADR 0112).
+// ADR 0113).
 //
 // One dialog serves every entry point: on a holding it lists that holding,
 // on the Performance tab every holding whose gap the period reaches. A row

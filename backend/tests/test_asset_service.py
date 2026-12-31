@@ -110,7 +110,7 @@ def test_after_a_filled_in_price_a_purchase_counts_at_what_was_paid():
 
 def test_what_the_bank_held_back_carries_on_until_a_balance_says_it():
     """1,000 could be withdrawn on the last day filled in, and 10 were held back
-    (ADR 0112). A deposit adds none, and redeeming half takes half along."""
+    (ADR 0113). A deposit adds none, and redeeming half takes half along."""
     since = date(2026, 5, 25)
 
     def held_back(*later: GrossValueRecord) -> list[float]:

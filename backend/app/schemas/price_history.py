@@ -9,7 +9,7 @@ from app.providers.index_rates import INDEXES
 
 
 class AccrualRateInput(BaseModel):
-    """The rate a fixed-income holding grows at, in percent (ADR 0112): a year
+    """The rate a fixed-income holding grows at, in percent (ADR 0113): a year
     (effective), on top of a percentage of ``index`` when it follows one."""
 
     model_config = ConfigDict(extra="forbid")

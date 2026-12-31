@@ -431,7 +431,7 @@ class Settings(BaseSettings):
     # Índice DI from the Central Bank of Brazil with Ipeadata as a fallback.
     # They are only contacted when someone searches for or compares against
     # an index, or fills in a fixed-income holding's days at an indexed rate
-    # (the CDI, SELIC or IPCA from the Central Bank, ADR 0112). Set
+    # (the CDI, SELIC or IPCA from the Central Bank, ADR 0113). Set
     # PERFORMANCE_BENCHMARKS_ENABLED=false to avoid those external hosts;
     # portfolio returns, and fills at a fixed rate, keep working without them.
     performance_benchmarks_enabled: bool = True

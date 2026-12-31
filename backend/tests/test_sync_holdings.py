@@ -1074,7 +1074,7 @@ async def test_provider_cannot_write_the_reserved_value_date_marker(
 async def test_the_rate_a_provider_states_reaches_the_asset_and_follows_each_sync(
     session: AsyncSession, test_user: User, mock_connection: BankConnection
 ):
-    """Only what the provider maps says a holding grows at a rate (ADR 0112):
+    """Only what the provider maps says a holding grows at a rate (ADR 0113):
     a payload that sends the reserved key is not taken at its word."""
     assert mock_connection.credentials is not None
     stated = AccrualRate(Decimal("1.5"), "CDI", Decimal(110))

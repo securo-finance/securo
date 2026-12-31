@@ -1,4 +1,4 @@
-"""Fill in a fixed-income holding's days before its first value from its rate (ADR 0112).
+"""Fill in a fixed-income holding's days before its first value from its rate (ADR 0113).
 
 ADR 0080 fills the days before a holding was added from a market symbol's
 closes. A deposit or a credit note has no symbol, but it grows at a rate its

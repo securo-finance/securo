@@ -13,7 +13,7 @@ from app.models.asset import Asset
 # Values filled in for the days before a holding was added: price
 # observations, not values anyone reported for the holding. From a market
 # symbol's closes (ADR 0080), or a fixed-income holding's unit value grown at
-# its rate (ADR 0112).
+# its rate (ADR 0113).
 MARKET_HISTORY_SOURCE = "history"
 ACCRUAL_SOURCE = "accrual"
 FILLED_SOURCES = frozenset({MARKET_HISTORY_SOURCE, ACCRUAL_SOURCE})
@@ -56,7 +56,7 @@ class AssetValue(Base):
     # manual, rule, sync: a value someone reported for the holding. "history"
     # and "accrual" (`FILLED_SOURCES`): a price filled in for a day before the
     # holding was added, from a market close (ADR 0080) or the holding's rate
-    # (ADR 0112), a price observation, not a report. Readers that value the holding from its
+    # (ADR 0113), a price observation, not a report. Readers that value the holding from its
     # ledger price that day with their own share count; readers of what was
     # *reported* (a provider's snapshots and their share counts) leave it out
     # with `reported_values()` below.

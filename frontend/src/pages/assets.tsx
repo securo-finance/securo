@@ -4121,7 +4121,7 @@ function AssetDetail({ assetId, currency, locale: loc, dateLocale: dateLoc, purc
         </div>
       )}
 
-      {/* Days before the holding was added, filled in from market history or its rate (ADR 0080, ADR 0112). */}
+      {/* Days before the holding was added, filled in from market history or its rate (ADR 0080, ADR 0113). */}
       <HoldingPriceHistory assetId={assetId} canWrite={canWrite} dateLocale={dateLoc} />
 
       {/* Add Value Form — only for manual assets */}

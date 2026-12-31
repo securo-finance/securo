@@ -15,7 +15,7 @@ own replay holds that day, so later ledger changes flow through with
 nothing to rewrite. Where a holding is not valued from its ledger (or no
 longer is), every reader ignores filled-in values: the rows stay, to be
 removed, but the stored amount is never a fallback. A filled-in
-value never changes how the holding's other values are read, with ADR 0112's
+value never changes how the holding's other values are read, with ADR 0113's
 two exceptions (the sync's placeholder, and what Performance makes of a value
 stored without its gross), and nothing here edits or deletes a value it did
 not write.
@@ -506,7 +506,7 @@ class HoldingGap:
     # The holding's own market symbol, when it has one.
     symbol: Optional[str]
     has_filled_values: bool
-    # For one that grows at a rate, filled from it instead (accrual_fill_service, ADR 0112).
+    # For one that grows at a rate, filled from it instead (accrual_fill_service, ADR 0113).
     accrual: Optional[AccrualTerms] = None
 
 
@@ -538,7 +538,7 @@ def _may_have_history(asset: Asset, provider: MarketPriceProvider) -> bool:
         # Treasury bond) has nothing to fill from.
         return bool(asset.ticker) and provider.has_daily_closes(asset.ticker or "")
     # A connected holding: whether its trades value it is decided with them.
-    # One that grows at a rate is filled in from that instead (ADR 0112).
+    # One that grows at a rate is filled in from that instead (ADR 0113).
     return _replays_provider_ledger(asset) and PROVIDER_ACCRUAL_METADATA_KEY not in (asset.external_metadata or {})
 
 

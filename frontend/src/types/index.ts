@@ -1040,12 +1040,16 @@ export interface PluginField {
   /** Kept encrypted and never shown again. */
   secret: boolean
   required: boolean
-  /** `file`: the person picks a file (ADR 0035). */
-  type?: 'text' | 'file'
+  /** `file`: the person picks a file (ADR 0035). `choice`: one of `options` (ADR 0112). */
+  type?: 'text' | 'file' | 'choice'
   /** For a file: the extensions it takes (`.pdf`); empty for any. */
   accept?: string[]
   /** For a file: the largest it takes, in KB. */
   max_kb?: number
+  /** For a choice: what it offers, in the order shown. */
+  options?: { value: string; label: LocalizedText }[]
+  /** For a choice: the value selected when the form opens. */
+  default?: string | null
 }
 
 /** A file picked for a file field, as sent to the API: its name and its content in base64. */
@@ -2488,7 +2492,7 @@ export interface AssetGroup {
   current_value_primary: number
 }
 
-/** The rate a fixed-income holding grows at, in percent (ADR 0112): a year, on
+/** The rate a fixed-income holding grows at, in percent (ADR 0113): a year, on
  * top of a percentage of `index` when it follows one. */
 export interface AccrualRate {
   annual_rate: number
@@ -2496,7 +2500,7 @@ export interface AccrualRate {
   index_percent: number
 }
 
-/** A holding with days before its first value that can be filled in (ADR 0080, ADR 0112). */
+/** A holding with days before its first value that can be filled in (ADR 0080, ADR 0113). */
 export interface HoldingGap {
   asset_id: string
   name: string
