@@ -194,12 +194,13 @@ describe('a non-credit-card account with more rows than one page', () => {
       'a reporting date apart from the bank date',
       [
         tx(1, '2026-09-10', 9000),
+        tx(4, '2026-09-10', 8999),
         tx(2, '2026-09-05', 8990),
         { ...tx(3, '2026-09-10', 8980), reporting_date: '2026-09-01' },
       ],
       [
         ['Mon, Sep 28', 'Rent'],
-        ['Thu, Sep 10', 'Payment 1'],
+        ['Thu, Sep 10', 'Payment 1', 'Payment 4'],
         ['Sat, Sep 5', 'Payment 2'],
         ['Tue, Sep 1', 'Payment 3'],
       ],
