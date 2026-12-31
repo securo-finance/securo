@@ -564,8 +564,9 @@ async def _existing_holdings(
     holding takes the rows; two hand-kept ones leave no right answer, so their
     ticker is returned apart and its rows are refused rather than opening a
     third. As for the buy, a synced holding alone takes the rows, which keeps
-    its units (#1874, #2683). Unlike the buy, one the bank closed takes them
-    too: a file brings past orders, and importing it again has to find the
+    its units (#1874, #2683), and an open one goes before a closed one. Unlike
+    the buy, one the bank closed takes them when none is open: a file brings
+    past orders, and importing it again has to find the
     ones it already put there. Where another holding takes the rows, those
     orders are still on the closed one, so it is returned to be checked, and
     to take the rows of its own time (`_rows_of_closed`).
@@ -595,7 +596,9 @@ async def _existing_holdings(
         if len(manual) > 1:
             ambiguous.add(ticker)
         else:
-            chosen = manual[0] if manual else assets[0]
+            chosen = manual[0] if manual else next(
+                (a for a in assets if not asset_service.is_sold(a)), assets[0]
+            )
             holdings[ticker] = chosen
             closed = [
                 a for a in assets
@@ -762,7 +765,8 @@ def _rows_of_closed(
     in replay order. A file with orders a closed holding already has is that
     position's history, so its other rows up to the closing day, such as the
     sell that closed it, are that holding's too: on the current one they would
-    sell units, or leave some, that were never part of it.
+    sell units, or leave some, that were never part of it. A row it may only
+    have is not such an order when another holding has it exactly.
 
     The sync sees a closure days after the sale, and the ticker may have been
     bought again in between. So once the ledger and the rows sell the position
@@ -775,14 +779,20 @@ def _rows_of_closed(
     taken: dict[int, Asset] = {}
     on_ledger = {
         asset.id: {
-            order.row for raw, order in rows
-            if _find_on_ledger(seen, asset, order, raw.quantity)[0]
+            order.row: _find_on_ledger(seen, asset, order, raw.quantity)[0]
+            for raw, order in rows
         }
         for asset in [current, *closed]
     }
-    found = set().union(*on_ledger.values())
+    found = {row for states in on_ledger.values() for row, state in states.items() if state}
+    exact = {
+        row for states in on_ledger.values() for row, state in states.items() if state == 'recorded'
+    }
     for asset in closed:
-        recorded = on_ledger[asset.id]
+        recorded = {
+            row for row, state in on_ledger[asset.id].items()
+            if state == 'recorded' or (state and row not in exact)
+        }
         if not recorded:
             continue
         # A recorded row keeps the file's place within its day, which the

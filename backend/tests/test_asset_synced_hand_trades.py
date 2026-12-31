@@ -1838,3 +1838,57 @@ async def test_a_late_close_keeps_the_banks_units_on_the_days_before_the_first_t
     await session.commit()
     stored = await session.scalar(select(AssetValue.amount).where(AssetValue.date == yesterday))
     assert stored == Decimal("3100")
+
+
+@pytest.mark.parametrize("open_id", [1, 2**128 - 1], ids=["before", "after"])
+async def test_an_import_takes_the_open_synced_holding_whichever_id_is_lower(
+    session, market, test_connection, open_id
+):
+    """The closed one is only for the orders of its own time."""
+    still_held = Asset(
+        id=uuid.UUID(int=open_id), user_id=market.user_id, workspace_id=market.workspace_id,
+        name="Petrobras", type="stock", currency="BRL", units=Decimal("50"),
+        valuation_method="market_price", ticker="PETR4.SA", last_price=Decimal("30"),
+        connection_id=test_connection.id, source="test", external_id="holding-2",
+    )
+    session.add(still_held)
+    await _closed_by_the_bank(session, market)
+
+    summary = await _import(session, market, ("buy", "2", "25", date(2026, 5, 1)))
+    assert summary["imported"] == 1, summary
+    assert await _orders_on(session, still_held) == [(date(2026, 5, 1), "buy", 2)]
+
+
+async def test_a_possible_match_on_a_closed_holding_yields_to_an_exact_one_elsewhere(
+    session, market, monkeypatch
+):
+    """The closed one is in dollars: the file's buy in reais is the hand-kept
+    holding's, and so is the sale that follows it."""
+    from app.schemas.asset_import import AssetOrderImport
+
+    market.currency = "USD"
+    await _row(session, market, quantity="100", date=date(2025, 1, 1))
+    await _closed_by_the_bank(session, market)
+    by_hand = await _kept_by_hand(session, market, quantity="100")
+
+    async def rate(self, source, target, on):
+        return Decimal("0.2")
+
+    monkeypatch.setattr(asset_import_service._OrderRates, "rate", rate)
+    summary = await asset_import_service.import_orders(
+        session, market.workspace_id, market.user_id,
+        [
+            AssetOrderImport(
+                row=row, ticker="PETR4.SA", kind=kind, date=day, currency="BRL",
+                quantity=Decimal(quantity), price=Decimal(price),
+            )
+            for row, kind, quantity, price, day in (
+                (2, "buy", "100", "20", date(2025, 1, 1)),
+                (3, "sell", "50", "30", date(2025, 2, 1)),
+            )
+        ],
+    )
+    assert (summary["imported"], summary["skipped_rows"]) == (1, [2]), summary
+    await session.refresh(by_hand)
+    assert by_hand.units == 50
+    assert len(await _orders_on(session, market)) == 1
