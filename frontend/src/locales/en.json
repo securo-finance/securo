@@ -5922,7 +5922,7 @@
     "showAnyway": "Show anyway",
     "asData": "View as data",
     "asWidget": "View as widget",
-    "updated": "This plugin was updated. Reloading opens the new version and clears what you typed.",
+    "updated": "This plugin was updated. Until you reload, you see the old version and its old numbers. Reloading clears what you typed.",
     "reload": "Reload widget"
   },
   "fiscalDocuments": {

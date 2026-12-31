@@ -5952,7 +5952,7 @@
     "showAnyway": "Mostrar mesmo assim",
     "asData": "Ver como dados",
     "asWidget": "Ver como widget",
-    "updated": "Este plugin foi atualizado. Recarregar abre a nova versão e apaga o que escreveu.",
+    "updated": "Este plugin foi atualizado. Até recarregar, vê a versão antiga com os números antigos. Recarregar apaga o que escreveu.",
     "reload": "Recarregar widget"
   },
   "fiscalDocuments": {

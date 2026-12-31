@@ -1,9 +1,10 @@
+import { startTransition, useState } from 'react'
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { CustomBlock } from '@/components/reports/CustomBlock'
 import { ReportView } from '@/components/reports/ReportView'
-import { renderWithProviders, t } from '@/test/utils'
+import { createTestQueryClient, renderWithProviders, t } from '@/test/utils'
 import type { CustomWidget } from '@/types'
 
 const page = vi.hoisted(() => ({ privacy: false, settled: true, failed: false, agents: true, locale: 'en-US' }))
@@ -92,6 +93,50 @@ describe('CustomBlock', () => {
     await rest()
     expect(box.style.height).toBe('12000px')
     vi.useRealTimers()
+  })
+
+  it('hears a frame that speaks up at once, as WebKit starts one it has seen before', async () => {
+    // As the reports page opens one: in a transition, and with everything loaded already.
+    function Page() {
+      const [open, setOpen] = useState(true)
+      return <><button type="button" onClick={() => startTransition(() => setOpen(!open))}>Switch</button>{open && block(WIDGET)}</>
+    }
+    const queryClient = createTestQueryClient()
+    queryClient.setDefaultOptions({ queries: { gcTime: Infinity } })
+    renderWithProviders(<Page />, { queryClient })
+    await waitFor(() => expect(iframe()).not.toBeNull())
+    fireEvent.click(screen.getByRole('button', { name: 'Switch' }))
+    expect(iframe()).toBeNull()
+    // `act` would leave no time between the frame and what React does after it.
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', false)
+    // Longer than React works without a break.
+    const create = document.createElement.bind(document)
+    vi.spyOn(document, 'createElement').mockImplementation((tag: string, options?: ElementCreationOptions) => {
+      if (tag === 'iframe') for (const until = performance.now() + 30; performance.now() < until;);
+      return create(tag, options)
+    })
+    // The first thing that happens once the frame is on the page.
+    const placed = new MutationObserver(() => {
+      if (!iframe()) return
+      placed.disconnect()
+      window.dispatchEvent(Object.assign(new Event('message'), { data: { type: 'ready' }, source: frame }))
+    })
+    placed.observe(document.body, { childList: true, subtree: true })
+    screen.getByRole('button', { name: 'Switch' }).click()
+    await waitFor(() => expect(sent.map((m) => m.type)).toEqual(['start']))
+  })
+
+  it('gives the plain block when the frame never says a word, but lets it take its time to load', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    renderWithProviders(block(WIDGET))
+    await waitFor(() => expect(iframe()).not.toBeNull())
+    const seconds = (n: number) => act(async () => { vi.advanceTimersByTime(n * 1000) })
+    await seconds(25)
+    expect(screen.queryByText('plain table')).not.toBeInTheDocument()
+    await seconds(10)
+    vi.useRealTimers()
+    expect(screen.getByText('plain table')).toBeInTheDocument()
+    expect(screen.getByText(t('customWidget.hung'))).toBeInTheDocument()
   })
 
   it('notices when the frame itself has stopped, but not in a hidden tab', async () => {
@@ -219,6 +264,14 @@ describe('CustomBlock', () => {
     expect(sent.at(-1)).toMatchObject({ type: 'start', data: { goal: 70 } })
   })
 
+  it('shows another widget in its place as a widget, though this one was shown as data', async () => {
+    const { again } = await show()
+    fireEvent.click(screen.getByRole('button', { name: t('customWidget.asData') }))
+    expect(screen.getByText('plain table')).toBeInTheDocument()
+    again({ ...WIDGET, plugin_id: 'your-name/other', commit: 'b'.repeat(40) })
+    await waitFor(() => expect(screen.queryByText('plain table')).not.toBeInTheDocument())
+  })
+
   it('starts again after its card was moved, which reloads the frame', async () => {
     await show()
     await say({ type: 'ready' })
@@ -285,6 +338,20 @@ describe('CustomBlock', () => {
 })
 
 describe('ReportView with a custom block', () => {
+  it.each([['House', 'Plain Salary', 1], ['Salary', undefined, 0]])('knows a widget by its title when another month lacks the one before it: "Show anyway" said of %s', (said, plain, buttons) => {
+    page.privacy = true
+    const titles = ['House', 'Salary']
+    const view = (shown: string[]) => (
+      <ReportView currency="USD" view={{ blocks: shown.map((title) => ({ type: 'text', text: `Plain ${title}`, title, custom: WIDGET })) }} />
+    )
+    const { rerender } = renderWithProviders(view(titles))
+    fireEvent.click(screen.getAllByRole('button', { name: t('customWidget.showAnyway') })[titles.indexOf(said)])
+    expect(screen.queryByText(`Plain ${said}`)).not.toBeInTheDocument()
+    rerender(view(['Salary']))
+    expect(screen.queryByText('Plain Salary')?.textContent).toBe(plain)
+    expect(screen.queryAllByRole('button', { name: t('customWidget.showAnyway') })).toHaveLength(buttons)
+  })
+
   it('gives the plain block one card and the whole row, also when it is a figure', () => {
     page.privacy = true
     const { container } = renderWithProviders(

@@ -6158,7 +6158,7 @@
     "showAnyway": "Přesto zobrazit",
     "asData": "Zobrazit jako data",
     "asWidget": "Zobrazit jako widget",
-    "updated": "Tento plugin byl aktualizován. Opětovné načtení otevře novou verzi a smaže, co jste zadali.",
+    "updated": "Tento plugin byl aktualizován. Dokud ho znovu nenačtete, vidíte starou verzi a její stará čísla. Opětovné načtení smaže, co jste zadali.",
     "reload": "Znovu načíst widget"
   },
   "fiscalDocuments": {

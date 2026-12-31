@@ -5922,7 +5922,7 @@
     "showAnyway": "Megjelenítés mégis",
     "asData": "Megtekintés adatként",
     "asWidget": "Megtekintés widgetként",
-    "updated": "Ez a bővítmény frissült. Az újratöltés megnyitja az új verziót, és törli, amit beírtál.",
+    "updated": "Ez a bővítmény frissült. Az újratöltésig a régi verziót látod a régi számaival. Az újratöltés törli, amit beírtál.",
     "reload": "Widget újratöltése"
   },
   "fiscalDocuments": {

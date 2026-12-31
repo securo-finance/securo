@@ -99,8 +99,12 @@ What else they get and return is the same as for any report from code.
 are hidden, under "View as data", and when the script fails to draw or stops
 answering. The Android app and access tokens get it in place of the widget. When
 values are hidden, only number fields are: a title, a label and a text cell show
-as you wrote them, so keep amounts out of them. A `title` belongs to the custom
-block, not to its fallback.
+as you wrote them, so keep amounts out of them.
+
+**A `title` says which widget it is.** It belongs to the custom block, not to its
+fallback. With the same title for another month the widget stays open, with what
+someone typed. With another title it starts afresh. So keep the month out of it,
+and when a view has several widgets, give each a title of its own.
 
 ## The script
 
@@ -112,7 +116,7 @@ have ten. `libraries` names what it uses, and `securo-ui@1` is the one there is.
 | | |
 |---|---|
 | `React` | React 19 with its hooks |
-| `start(view)` | Draws `view(data)`, and again whenever Securo has new `data`, for example for another month. What people typed is kept then, unless your code on the server fails for it. So read `data` where you need it: a copy in a state would stay the old one |
+| `start(view)` | Draws `view(data)`, and again whenever Securo has new `data`, for example for another month. What people typed is kept then, unless your code on the server fails for it or the title is another one. So read `data` where you need it: a copy in a state would stay the old one |
 | `ui` | The components below |
 | `useSecuro()` | The reader's side, see below |
 | `jsx` | For a build with JSX, see [With JSX](#with-jsx-and-types) |
@@ -148,9 +152,9 @@ checking its own lock.)
 - Only a `Button` can be clicked. A `div` takes no `onClick`.
 - Fields need a `value`: there is no `defaultValue`.
 - An error while drawing brings the plain version, unless an error boundary of
-  yours catches it. An error in an event, a timer or a promise doesn't: the
-  widget and what someone typed stay, and only the browser's console names it.
-  Catch those yourself, and say what went wrong.
+  yours catches it. Once the widget is on the screen, an error in an event, a
+  timer or a promise doesn't: the widget and what someone typed stay, and only
+  the browser's console names it. Catch those yourself, and say what went wrong.
 - There is no `window`, `document` or `localStorage`, no `fetch`, and a `ref`
   gives no element. What is left is in
   [`prelude.ts`](../../frontend/widget-kit/prelude.ts).

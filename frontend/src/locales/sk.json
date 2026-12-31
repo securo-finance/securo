@@ -6142,7 +6142,7 @@
     "showAnyway": "Aj tak zobraziť",
     "asData": "Zobraziť ako údaje",
     "asWidget": "Zobraziť ako widget",
-    "updated": "Tento plugin bol aktualizovaný. Opätovné načítanie otvorí novú verziu a vymaže, čo ste zadali.",
+    "updated": "Tento plugin bol aktualizovaný. Kým ho znova nenačítate, vidíte starú verziu a jej staré čísla. Opätovné načítanie vymaže, čo ste zadali.",
     "reload": "Znova načítať widget"
   },
   "fiscalDocuments": {

@@ -5923,7 +5923,7 @@
     "showAnyway": "Trotzdem anzeigen",
     "asData": "Als Daten anzeigen",
     "asWidget": "Als Widget anzeigen",
-    "updated": "Dieses Plugin wurde aktualisiert. Beim Neuladen öffnet sich die neue Version, und deine Eingaben gehen verloren.",
+    "updated": "Dieses Plugin wurde aktualisiert. Bis du neu lädst, siehst du die alte Version mit ihren alten Zahlen. Beim Neuladen gehen deine Eingaben verloren.",
     "reload": "Widget neu laden"
   },
   "fiscalDocuments": {

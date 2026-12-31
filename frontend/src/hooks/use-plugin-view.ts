@@ -31,7 +31,8 @@ export function usePluginView(
     enabled: !!startDate && !!endDate,
     // Code runs the plugin each time: no retries on a failure it reported.
     ...(report.code ? { retry: false } : {}),
-    // An open widget stays while another month or other accounts load. Not another workspace: that empties the cache.
+    // An open widget stays while another month or other accounts load. A switch of the workspace closes it: that loads
+    // the plugins again.
     placeholderData: (previous, before) => (before?.queryKey[2] === entry.id && hasWidget(previous) ? previous : undefined),
   })
   const { data, isError, error } = query

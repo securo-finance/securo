@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { EyeOff, RefreshCw, Table2, TriangleAlert, WandSparkles } from 'lucide-react'
@@ -24,6 +24,8 @@ const LIBRARIES: Record<string, string> = { 'securo-ui@1': uiUrl }
 const MAX_HEIGHT = 12000
 /** Seconds without a word from the frame before it counts as hung. The frame itself stops a script after five. */
 const PATIENCE = 8
+/** Seconds the frame may take to load, before its first word. */
+const LOADING = 30
 
 type Failure = 'broken' | 'hung'
 
@@ -116,11 +118,12 @@ export function CustomBlock({ widget, currency, fallback, label }: { widget: Cus
   // the one before it mustn't stay on the screen.
   const updated = drawn && !failure && samePlugin && !sameRelease
   if (widget !== shown && !updated) {
-    // Blocks take each other's place when a view has fewer of them for another month, so the script may be another one.
     if (sameRelease && widget.script === shown.script) setShown(widget)
     else {
+      // Another widget: nothing that was chosen for the one before counts for it. It isn't open either, or its script
+      // would run behind the plain version while values are hidden.
       start()
-      // "Show anyway" was said of the one before.
+      setAsData(false)
       setAnyway(false)
       setOpened(false)
     }
@@ -246,13 +249,15 @@ function Frame({ widget, currency, label, drawn, onDrawn, onFail }: {
 
   /** Read when the frame asks for it: new data or another theme mustn't start the listening below again. */
   const latest = useEffectEvent(() => ({ data: widget.data, context: context() }))
-  useEffect(() => {
+  // Before the browser goes on. WebKit starts a frame it has seen before so fast that it would say "ready" to nobody.
+  useLayoutEffect(() => {
     if (!code) return
-    let silent = 0, started = false, lower = 0
+    // Below zero while it loads: LOADING ticks until its first word, PATIENCE after that.
+    let silent = PATIENCE - LOADING, lower = 0
     // Where the frame has a process of its own, only the page notices when that one hangs or is gone. Ticks, not the
     // clock, and none in a hidden tab: there the frame's timers sleep too.
     const watch = window.setInterval(() => {
-      if (started && !document.hidden && ++silent > PATIENCE) onFail('hung')
+      if (!document.hidden && ++silent > PATIENCE) onFail('hung')
     }, 1000)
     const heard = ({ source, data: m }: MessageEvent) => {
       const frame = iframe.current
@@ -261,7 +266,6 @@ function Frame({ widget, currency, label, drawn, onDrawn, onFail }: {
       switch (m?.type) {
         // Again after the frame was moved in the page, which reloads it.
         case 'ready':
-          started = true
           return send({ type: 'start', script: code.script, libraries: code.libraries, ...latest() })
         case 'drawn':
           return onDrawn(true)

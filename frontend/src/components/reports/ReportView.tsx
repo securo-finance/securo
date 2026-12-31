@@ -634,6 +634,18 @@ function Table({ block, f }: { block: Block<'table'>; f: Formatter }) {
 }
 
 /**
+ * What a block is known by from one month to the next. A widget holds what
+ * someone typed or chose to show, so its place won't do: the next month may
+ * lack the one before it. Its title says which it is.
+ */
+function blockKey(blocks: ReportViewBlock[], i: number) {
+  if (!blocks[i].custom) return i
+  const title = blocks[i].title ?? ''
+  const sameTitle = blocks.slice(0, i).filter((other) => other.custom && (other.title ?? '') === title)
+  return `${title} ${sameTitle.length}`
+}
+
+/**
  * A report's view, drawn with Securo's own components (ADR 0028): blocks on
  * a 12-column grid (stacked on a phone) of figures, charts, heatmaps,
  * treemaps, flows, waterfalls, progress, tables and plain text. Values follow
@@ -685,7 +697,7 @@ export function ReportView({ view, currency, name, flat = false, fading = false,
             return null
         }
         return (
-          <div key={i} className={width}>
+          <div key={blockKey(view.blocks, i)} className={width}>
             <Card title={block.title}>
               {block.custom ? <CustomBlock widget={block.custom} currency={view.currency ?? currency} label={block.title ?? name ?? ''} fallback={body} /> : body}
             </Card>

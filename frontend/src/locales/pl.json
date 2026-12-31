@@ -6110,7 +6110,7 @@
     "showAnyway": "Pokaż mimo to",
     "asData": "Pokaż jako dane",
     "asWidget": "Pokaż jako widżet",
-    "updated": "Ta wtyczka została zaktualizowana. Ponowne wczytanie otworzy nową wersję i usunie to, co wpisano.",
+    "updated": "Ta wtyczka została zaktualizowana. Do czasu ponownego wczytania widać starą wersję i jej stare liczby. Ponowne wczytanie usunie to, co wpisano.",
     "reload": "Wczytaj widżet ponownie"
   },
   "fiscalDocuments": {
