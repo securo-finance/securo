@@ -60,8 +60,8 @@ Open [http://localhost:3000](http://localhost:3000) and create an account. That'
 - Recurring transactions, budgets, and loan/financing tracking
 - Goals and savings targets with progress tracking
 - Asset management with valuation tracking and growth rules
-- Portfolio performance: time-weighted returns, compared against market indices from Yahoo Finance and the Índice DI from the Central Bank of Brazil (Ipeadata as a fallback). These are only contacted when you search for or compare against an index; `PERFORMANCE_BENCHMARKS_ENABLED=false` turns them off
-- Holdings added after they were bought can have the missing days filled in from their symbol's daily closes on Yahoo Finance, on request, so their value and return follow the market from the first purchase.
+- Portfolio performance: time-weighted returns, compared against market indices from Yahoo Finance and the Índice DI from the Central Bank of Brazil (Ipeadata as a fallback). These are only contacted when you search for or compare against an index, or fill in fixed income at an indexed rate; `PERFORMANCE_BENCHMARKS_ENABLED=false` turns them off
+- Holdings added after they were bought can have the missing days filled in from their symbol's daily closes on Yahoo Finance, on request, so their value and return follow the market from the first purchase. Fixed income a bank connection syncs (CDB, LCI, LCA) is filled in from its rate instead: a fixed one, or a percentage of the CDI, SELIC or IPCA, read from the Central Bank of Brazil under `PERFORMANCE_BENCHMARKS_ENABLED`.
 - When a refresh sees a holding's price jump by a ratio a stock split explains, Securo suggests the split on the holding, with the units and average price it would give. It asks Yahoo Finance for that symbol's closes and splits only then, and records nothing until you confirm.
 - Reports: Net Worth and Income vs Expenses with category sparklines
 - Notifications in the app for what needs you, each kind on or off per person

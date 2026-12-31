@@ -2909,7 +2909,26 @@
     "priceHistoryResultTradesDisagree": "Nothing before {{date}} can be filled in: this symbol's prices before then don't match the holding's trades. If the trades are right, the source has likely adjusted its older prices for an event it doesn't report as a split, such as a rights issue.",
     "performanceIncludesIncome": "Returns include the dividends, interest and other income recorded on your holdings, before tax.",
     "performanceIncomeHint": "Income a holding paid you counts as part of its return. When a dividend goes out, the price usually drops by about the same amount, so the two cancel out instead of looking like a loss. It counts on the ex-dividend date, or on the payment date if you didn't fill that in. Only record income that was paid out to you: if it stayed in the holding, its value already shows it.",
-    "performanceBenchmarkIncomeHint": "The stocks and funds you compare with count their dividends too. Many indices leave dividends out, so they can look worse than they really did."
+    "performanceBenchmarkIncomeHint": "The stocks and funds you compare with count their dividends too. Many indices leave dividends out, so they can look worse than they really did.",
+    "sourceAccrual": "From its interest rate",
+    "accrualGap": "No values before {{date}}. They can be filled in from its interest rate.",
+    "accrualFilled": "Some values were filled in from its interest rate.",
+    "accrualFill": "Fill in from the interest rate",
+    "accrualRemoveConfirm": "This deletes every value filled in from this holding's interest rate. Its chart goes back to the trade prices for those days.",
+    "accrualDialogDescription": "Starting from the bank's first balance, each earlier day is worked out at the rate below. Days are filled in only where the result matches what was paid.",
+    "fillDialogTitle": "Fill in the days before holdings were added",
+    "fillDialogDescription": "A holding with a market symbol gets its closing prices, and one that earns interest is worked out from its rate. Nothing is filled in where that doesn't match the holding's own values and trades.",
+    "accrualGrowsAt": "Grows at",
+    "accrualFixed": "Fixed rate",
+    "accrualPercent": "% of the index",
+    "accrualRate": "% a year",
+    "accrualPlus": "Plus % a year",
+    "accrualFromConnection": "As the bank states it. Correct it if your contract says otherwise.",
+    "accrualResultNoRate": "Enter a fixed rate or the % of the index first.",
+    "accrualResultTradesDisagree": "Nothing before {{date}} can be filled in: at this rate, the trades before then don't match the bank's balance. Check the rate. If it is right, the bank may report an earlier purchase on another day or at another price.",
+    "accrualResultNoData": "Couldn't load the index for these days. Try again later.",
+    "accrualIndexesOff": "Rates that follow an index are turned off on this server, so only a fixed rate can be used.",
+    "accrualResultError": "Couldn't fill it in. Try again in a minute."
   },
   "reports": {
     "cashScenario": {

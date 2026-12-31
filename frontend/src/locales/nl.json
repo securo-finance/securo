@@ -2911,7 +2911,26 @@
     "priceHistoryResultTradesDisagree": "Niets vóór {{date}} kan worden aangevuld: de koersen van dit symbool daarvoor komen niet overeen met de transacties van de positie. Als de transacties kloppen, heeft de bron haar oudere koersen waarschijnlijk aangepast voor een gebeurtenis die ze niet als split meldt, zoals een claimemissie.",
     "performanceIncludesIncome": "Rendementen bevatten de dividenden, rente en andere inkomsten die bij je posities zijn vastgelegd, vóór belasting.",
     "performanceIncomeHint": "Inkomsten die een positie je heeft uitbetaald, tellen mee in het rendement. Als er dividend wordt uitgekeerd, daalt de koers meestal met ongeveer hetzelfde bedrag, dus de twee heffen elkaar op en het lijkt niet op verlies. Ze tellen op de ex-dividenddatum, of op de betaaldatum als je die niet hebt ingevuld. Leg alleen inkomsten vast die aan jou zijn uitbetaald: wat in de positie bleef, zit al in de waarde.",
-    "performanceBenchmarkIncomeHint": "De aandelen en fondsen waarmee je vergelijkt, tellen hun dividend ook mee. Veel indexen laten het weg en kunnen daardoor slechter lijken dan ze waren."
+    "performanceBenchmarkIncomeHint": "De aandelen en fondsen waarmee je vergelijkt, tellen hun dividend ook mee. Veel indexen laten het weg en kunnen daardoor slechter lijken dan ze waren.",
+    "sourceAccrual": "Volgens de rente",
+    "accrualGap": "Geen waarden vóór {{date}}. Ze kunnen worden aangevuld volgens de rente.",
+    "accrualFilled": "Sommige waarden zijn aangevuld volgens de rente.",
+    "accrualFill": "Aanvullen volgens de rente",
+    "accrualRemoveConfirm": "Hiermee worden alle volgens de rente aangevulde waarden van deze positie verwijderd. De grafiek toont voor die dagen weer de transactieprijzen.",
+    "accrualDialogDescription": "Elke dag vóór het eerste saldo van de bank wordt daaruit berekend, met de rente hieronder. Waar dat niet overeenkomt met wat er is betaald, wordt niets aangevuld.",
+    "fillDialogTitle": "De dagen vóór het toevoegen van posities aanvullen",
+    "fillDialogDescription": "Een positie met een marktsymbool krijgt haar slotkoersen, vastrentende waarden worden berekend volgens hun rente. Waar dat niet overeenkomt met de eigen waarden en transacties van de positie, wordt niets aangevuld.",
+    "accrualGrowsAt": "Groeit met",
+    "accrualFixed": "Vaste rente",
+    "accrualPercent": "% van de index",
+    "accrualRate": "% per jaar",
+    "accrualPlus": "Plus % per jaar",
+    "accrualFromConnection": "Zoals de bank die opgeeft. Pas die aan als je contract iets anders zegt.",
+    "accrualResultNoRate": "Vul eerst de vaste rente of het % van de index in.",
+    "accrualResultTradesDisagree": "Niets vóór {{date}} kan worden aangevuld: met deze rente komen de transacties daarvoor niet overeen met het saldo van de bank. Controleer de rente. Als die klopt, heeft de bank een eerdere aankoop misschien op een andere dag of tegen een andere prijs gemeld.",
+    "accrualResultNoData": "De index voor deze dagen kon niet worden geladen. Probeer het later opnieuw.",
+    "accrualIndexesOff": "Indexen staan uit op deze server, dus alleen een vaste rente kan worden gebruikt.",
+    "accrualResultError": "Aanvullen is mislukt. Probeer het over een minuut opnieuw."
   },
   "reports": {
     "cashScenario": {

@@ -2922,7 +2922,26 @@
     "priceHistoryResultTradesDisagree": "Rien avant le {{date}} ne peut être complété : les cours de ce symbole avant cette date ne correspondent pas aux opérations de la position. Si les opérations sont justes, la source a probablement ajusté ses anciens cours pour un événement qu'elle ne signale pas comme une division, comme une augmentation de capital avec droits préférentiels.",
     "performanceIncludesIncome": "Les rendements incluent les dividendes, intérêts et autres revenus enregistrés sur vos positions, avant impôt.",
     "performanceIncomeHint": "Les revenus qu'une position vous a versés comptent dans son rendement. Quand un dividende est versé, le prix baisse en général d'à peu près autant : les deux se compensent au lieu de ressembler à une perte. Ils comptent à la date de détachement, ou à la date de paiement si vous ne l'avez pas indiquée. N'enregistrez que les revenus qui vous ont été versés : s'ils sont restés dans la position, sa valeur les montre déjà.",
-    "performanceBenchmarkIncomeHint": "Les actions et les fonds auxquels vous comparez comptent aussi leurs dividendes. Beaucoup d'indices les laissent de côté et peuvent donc paraître moins bons qu'ils ne l'ont été."
+    "performanceBenchmarkIncomeHint": "Les actions et les fonds auxquels vous comparez comptent aussi leurs dividendes. Beaucoup d'indices les laissent de côté et peuvent donc paraître moins bons qu'ils ne l'ont été.",
+    "sourceAccrual": "Selon son taux",
+    "accrualGap": "Aucune valeur avant le {{date}}. Elles peuvent être complétées selon son taux.",
+    "accrualFilled": "Certaines valeurs ont été complétées selon son taux.",
+    "accrualFill": "Compléter selon le taux",
+    "accrualRemoveConfirm": "Cela supprime toutes les valeurs de cet actif complétées selon son taux. Son graphique revient aux prix des transactions pour ces jours.",
+    "accrualDialogDescription": "Chaque jour avant le premier solde de la banque est calculé à partir de celui-ci, au taux ci-dessous. Rien n'est complété là où le résultat ne correspond pas à ce qui a été payé.",
+    "fillDialogTitle": "Compléter les jours avant l'ajout des actifs",
+    "fillDialogDescription": "Un actif avec un symbole de marché reçoit ses cours de clôture, et un placement à revenu fixe est calculé selon son taux. Rien n'est complété là où le résultat ne correspond pas aux valeurs et aux opérations de l'actif.",
+    "accrualGrowsAt": "Rémunération",
+    "accrualFixed": "Taux fixe",
+    "accrualPercent": "% de l'indice",
+    "accrualRate": "% par an",
+    "accrualPlus": "Plus % par an",
+    "accrualFromConnection": "Tel que la banque l'indique. Corrigez-le si votre contrat dit autre chose.",
+    "accrualResultNoRate": "Indiquez d'abord le taux fixe ou le % de l'indice.",
+    "accrualResultTradesDisagree": "Rien avant le {{date}} ne peut être complété : à ce taux, les opérations antérieures ne correspondent pas au solde de la banque. Vérifiez le taux. S'il est juste, la banque a peut-être déclaré un achat antérieur à une autre date ou à un autre prix.",
+    "accrualResultNoData": "Impossible de charger l'indice pour ces jours. Réessayez plus tard.",
+    "accrualIndexesOff": "Les indices sont désactivés sur ce serveur : seul un taux fixe peut être utilisé.",
+    "accrualResultError": "Impossible de compléter. Réessayez dans une minute."
   },
   "reports": {
     "cashScenario": {

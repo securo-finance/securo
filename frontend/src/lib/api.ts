@@ -194,6 +194,7 @@ import type {
   DocumentKind,
   DocumentReceiptTransaction,
   PortfolioInvestedPoint,
+  AccrualRate,
   PriceHistoryFillResult,
   PriceHistoryGaps,
 } from '@/types'
@@ -2969,8 +2970,10 @@ export const priceHistory = {
     const { data } = await api.get('/price-history/gaps')
     return data
   },
-  fill: async (assetId: string, symbol: string): Promise<PriceHistoryFillResult> => {
-    const { data } = await api.post(`/price-history/assets/${assetId}/fill`, { symbol })
+  /** Fill from a market symbol's closes or, for fixed income, from its rate. */
+  fill: async (assetId: string, source: string | AccrualRate): Promise<PriceHistoryFillResult> => {
+    const body = typeof source === 'string' ? { symbol: source } : { rate: source }
+    const { data } = await api.post(`/price-history/assets/${assetId}/fill`, body)
     return data
   },
   remove: async (assetId: string): Promise<{ removed: number }> => {

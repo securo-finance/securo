@@ -2922,7 +2922,26 @@
     "priceHistoryResultTradesDisagree": "Nulla prima del {{date}} può essere completato: i prezzi di questo simbolo prima di quella data non corrispondono alle operazioni della posizione. Se le operazioni sono corrette, la fonte ha probabilmente rettificato i prezzi più vecchi per un evento che non segnala come frazionamento, come un aumento di capitale in opzione.",
     "performanceIncludesIncome": "I rendimenti includono dividendi, interessi e altri proventi registrati sulle tue posizioni, al lordo delle imposte.",
     "performanceIncomeHint": "I proventi che una posizione ti ha pagato contano nel suo rendimento. Quando viene pagato un dividendo, il prezzo di solito scende più o meno dello stesso importo, quindi i due si compensano invece di sembrare una perdita. Contano alla data di stacco, o alla data di pagamento se non l'hai indicata. Registra solo i proventi che ti sono stati pagati: se sono rimasti nella posizione, il suo valore li mostra già.",
-    "performanceBenchmarkIncomeHint": "Anche le azioni e i fondi con cui fai il confronto contano i loro dividendi. Molti indici li lasciano fuori, quindi possono sembrare peggiori di quanto siano stati."
+    "performanceBenchmarkIncomeHint": "Anche le azioni e i fondi con cui fai il confronto contano i loro dividendi. Molti indici li lasciano fuori, quindi possono sembrare peggiori di quanto siano stati.",
+    "sourceAccrual": "In base al tasso",
+    "accrualGap": "Nessun valore prima del {{date}}. Possono essere completati in base al tasso.",
+    "accrualFilled": "Alcuni valori sono stati completati in base al tasso.",
+    "accrualFill": "Completa in base al tasso",
+    "accrualRemoveConfirm": "Elimina tutti i valori di questo titolo completati in base al tasso. Il grafico torna ai prezzi delle operazioni per quei giorni.",
+    "accrualDialogDescription": "Ogni giorno prima del primo saldo della banca viene calcolato a partire da quello, al tasso qui sotto. Non viene completato nulla dove il risultato non corrisponde a quanto pagato.",
+    "fillDialogTitle": "Completa i giorni prima dell'aggiunta dei titoli",
+    "fillDialogDescription": "Un titolo con un simbolo di mercato riceve i prezzi di chiusura, mentre il reddito fisso viene calcolato in base al suo tasso. Non viene completato nulla dove il risultato non corrisponde ai valori e alle operazioni del titolo.",
+    "accrualGrowsAt": "Rendimento",
+    "accrualFixed": "Tasso fisso",
+    "accrualPercent": "% dell'indice",
+    "accrualRate": "% annuo",
+    "accrualPlus": "Più % annuo",
+    "accrualFromConnection": "Come lo indica la banca. Correggilo se il tuo contratto dice altro.",
+    "accrualResultNoRate": "Inserisci prima il tasso fisso o la % dell'indice.",
+    "accrualResultTradesDisagree": "Nulla prima del {{date}} può essere completato: a questo tasso, le operazioni precedenti non corrispondono al saldo della banca. Controlla il tasso. Se è corretto, la banca potrebbe aver indicato un acquisto precedente in un altro giorno o a un altro prezzo.",
+    "accrualResultNoData": "Impossibile caricare l'indice per quei giorni. Riprova più tardi.",
+    "accrualIndexesOff": "Gli indici sono disattivati su questo server, quindi si può usare solo un tasso fisso.",
+    "accrualResultError": "Impossibile completare. Riprova tra un minuto."
   },
   "reports": {
     "cashScenario": {

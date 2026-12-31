@@ -14,6 +14,7 @@ idempotency, and sparse-field merging.
 from __future__ import annotations
 
 import uuid
+from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Optional
@@ -24,7 +25,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.app_clock import app_today
-from app.models.asset import PROVIDER_VALUE_DATE_METADATA_KEY, Asset
+from app.models.asset import PROVIDER_ACCRUAL_METADATA_KEY, PROVIDER_VALUE_DATE_METADATA_KEY, Asset
 from app.models.asset_group import AssetGroup
 from app.models.asset_value import AssetValue
 from app.models.bank_connection import BankConnection
@@ -32,6 +33,7 @@ from app.models.user import User
 from app.providers import register_provider
 from app.providers.base import (
     AccountData,
+    AccrualRate,
     BankProvider,
     ConnectionData,
     HoldingData,
@@ -1066,6 +1068,30 @@ async def test_provider_cannot_write_the_reserved_value_date_marker(
     assert PROVIDER_VALUE_DATE_METADATA_KEY not in asset.external_metadata
     # The rest of the provider blob is kept as it came.
     assert asset.external_metadata["status"] == "ACTIVE"
+
+
+@pytest.mark.asyncio
+async def test_the_rate_a_provider_states_reaches_the_asset_and_follows_each_sync(
+    session: AsyncSession, test_user: User, mock_connection: BankConnection
+):
+    """Only what the provider maps says a holding grows at a rate (ADR 0112):
+    a payload that sends the reserved key is not taken at its word."""
+    assert mock_connection.credentials is not None
+    stated = AccrualRate(Decimal("1.5"), "CDI", Decimal(110))
+    forged = {"status": "ACTIVE", PROVIDER_ACCRUAL_METADATA_KEY: {"annual_rate": "900"}}
+    for holding, kept in (
+        (replace(_holding(), accrues=True, accrual_rate=stated),
+         {"annual_rate": "1.5", "index": "CDI", "index_percent": "110"}),
+        # Grows at a rate the provider doesn't state.
+        (replace(_holding(), accrues=True), {}),
+        (_holding(metadata=forged), None),
+    ):
+        _MockProvider._holdings = [holding]
+        await _sync_holdings(session, test_user.id, mock_connection, mock_connection.credentials)
+        await session.commit()
+        (asset,) = await _assets_for(session, test_user)
+        await session.refresh(asset)
+        assert (asset.external_metadata or {}).get(PROVIDER_ACCRUAL_METADATA_KEY) == kept
 
 
 @pytest.mark.asyncio

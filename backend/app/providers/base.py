@@ -666,6 +666,22 @@ class HoldingData:
     # What kind of investment it is ("stock", "etf", "fund", "crypto"), for
     # providers that know. None: the generic "investment".
     asset_type: Optional[str] = None
+    # True when its value grows at a rate until it matures (a deposit, a
+    # credit note) instead of following a market, for providers that know:
+    # its days before its first value can be filled in from it (ADR 0112).
+    accrues: bool = False
+    # That rate, when the provider states it.
+    accrual_rate: Optional["AccrualRate"] = None
+
+
+@dataclass(frozen=True)
+class AccrualRate:
+    """The rate a holding grows at, in percent: ``annual_rate`` a year
+    (effective), on top of ``index_percent`` of ``index`` when it follows one."""
+
+    annual_rate: Decimal = Decimal(0)
+    index: Optional[str] = None
+    index_percent: Decimal = Decimal(100)
 
 
 @dataclass

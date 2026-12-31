@@ -16,9 +16,11 @@ from app.models.user import User
 from app.schemas.asset import AssetCreate, AssetUpdate, AssetValueCreate
 from app.services import asset_service
 from app.services.asset_service import (
+    GrossValueRecord,
     SplitRecord,
     TxRecord,
     ValueRecord,
+    _carry_held_back,
     _compute_current_value,
     _generate_growth_values,
     _next_due_date,
@@ -78,6 +80,62 @@ def test_estimate_gross_value_series_resets_after_withdrawal():
         (start + timedelta(days=2), 50.0),
         (start + timedelta(days=3), 56.0),
     ]
+
+
+def test_after_a_filled_in_price_a_purchase_counts_at_what_was_paid():
+    """On a day without a price: 100 units at Friday's 10, and what 50 cost on
+    Saturday, whatever else was traded then."""
+    friday, saturday = date(2026, 1, 16), date(2026, 1, 17)
+    rows: list[ValueRecord] = [(friday, Decimal(1000), Decimal(10))]
+    first: TxRecord = (date(2026, 1, 5), "buy", Decimal(100), Decimal(9))
+    bought: TxRecord = (saturday, "buy", Decimal(50), Decimal(12))
+    sold: TxRecord = (saturday, "sell", Decimal(10), Decimal(7))
+
+    def on_saturday(*trades: TxRecord, synced: bool = True, filled_in: bool = True) -> float:
+        series = build_market_value_series(
+            rows, [first, *trades], keep_stored_amounts=synced, price_only_dates={friday} if filled_in else set()
+        )
+        return dict(series)[saturday]
+
+    assert on_saturday(bought) == 1000 + 600
+    assert on_saturday(bought, sold) == on_saturday(sold, bought) == 1000 + 600 - 100
+    assert on_saturday(sold) == 900
+    # Most of it redeemed the same day: 10 units are left, a fifth of what was bought. Then none.
+    for units, left in ((140, 10 * 10 + 20), (150, 0)):
+        assert on_saturday(bought, (saturday, "sell", Decimal(units), Decimal(11))) == left
+    # After a price of the holding's own, and for one priced from its ticker, which
+    # Performance values at each trade's price itself: at the last price, as before.
+    assert on_saturday(bought, filled_in=False) == on_saturday(bought, synced=False) == 1500
+
+
+def test_what_the_bank_held_back_carries_on_until_a_balance_says_it():
+    """1,000 could be withdrawn on the last day filled in, and 10 were held back
+    (ADR 0112). A deposit adds none, and redeeming half takes half along."""
+    since = date(2026, 5, 25)
+
+    def held_back(*later: GrossValueRecord) -> list[float]:
+        """On 1,000, on 2,000 once 1,000 more is put in, and on 1,000 once half is redeemed."""
+        records: list[GrossValueRecord] = [
+            (since + timedelta(days=n), Decimal(net), None) for n, net in ((1, 1000), (2, 2000), (4, 1000))
+        ]
+        read = _carry_held_back([*records, *later], since, Decimal(1000), Decimal(10))
+        assert read[3:] == list(later)
+        return [float((gross or Decimal(0)) - net) for _, net, gross in read[:3]]
+
+    day = since + timedelta(days=5)
+    assert held_back() == [10, 10, 5]
+    # The first balance that says both holds back 4 more than those 5. They built up on what
+    # was held: 1,000 for two days, 2,000 for two (half of it redeemed since), 1,000 for the last.
+    after: GrossValueRecord = (day + timedelta(days=1), Decimal(1000), None)
+    assert held_back((day, Decimal(1000), Decimal(1009)), after) == pytest.approx([11, 12, 8])
+    # One worth less before tax than after it is a mistake: none is held back by then.
+    assert held_back((day, Decimal(1000), Decimal(-5))) == pytest.approx([8.75, 7.5, 1.25])
+    # Everything redeemed, and bought again: nothing is held back on what was just put in.
+    for says_both in (None, Decimal(500)):
+        emptied: list[GrossValueRecord] = [(since + timedelta(days=1), Decimal(0), None), (day, Decimal(500), says_both)]
+        assert _carry_held_back(emptied, since, Decimal(1000), Decimal(10)) == [(d, net, net) for d, net, _ in emptied]
+    # Nothing held back, as from market closes or on an exempt note: read as they are.
+    assert _carry_held_back([after], since, Decimal(1000), Decimal(0)) == [after]
 
 
 def test_build_market_value_series_handles_sell_and_missing_price():

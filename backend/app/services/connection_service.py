@@ -5,7 +5,7 @@ import re
 import uuid
 from urllib.parse import quote, unquote
 from collections.abc import Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import asdict, dataclass, field, replace
 from datetime import date, datetime, timedelta, timezone
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from itertools import combinations
@@ -29,6 +29,7 @@ from app.core.money import (
     quantize_bounded_conversion,
 )
 from app.models.asset import (
+    PROVIDER_ACCRUAL_METADATA_KEY,
     PROVIDER_SELL_DATE_METADATA_KEY,
     PROVIDER_VALUE_DATE_METADATA_KEY,
     PROVIDER_VALUE_METADATA_KEY,
@@ -3070,12 +3071,13 @@ async def _import_holding_trades(
 
 
 def _provider_metadata(holding: HoldingData) -> Optional[dict]:
-    """The provider's metadata snapshot, without the keys Securo owns.
+    """The provider's metadata snapshot, without the keys Securo owns, and
+    with the rate the provider says the holding grows at.
 
     A provider can send anything, including the reserved value date key, so
     the payload is never taken at its word for the markers Securo writes.
     """
-    return {
+    metadata: dict[str, Any] = {
         key: value
         for key, value in (holding.metadata or {}).items()
         if key
@@ -3084,8 +3086,13 @@ def _provider_metadata(holding: HoldingData) -> Optional[dict]:
             PROVIDER_VALUE_METADATA_KEY,
             UNCONFIRMED_WITHDRAWAL_METADATA_KEY,
             SALE_DISMISSED_METADATA_KEY,
+            PROVIDER_ACCRUAL_METADATA_KEY,
         )
-    } or None
+    }
+    if holding.accrues:
+        rate = asdict(holding.accrual_rate) if holding.accrual_rate is not None else {}
+        metadata[PROVIDER_ACCRUAL_METADATA_KEY] = {k: str(v) for k, v in rate.items() if v is not None}
+    return metadata or None
 
 
 def _holding_metadata(holding: HoldingData) -> Optional[dict]:
@@ -3313,7 +3320,7 @@ async def _ensure_historical_seed(
         select(AssetValue).where(
             AssetValue.asset_id == asset.id,
             AssetValue.date == purchase_date,
-            # A market price filled in for that day is no reason to skip it:
+            # A price filled in for that day is no reason to skip it:
             # a reported value supersedes a filled-in one on its day.
             reported_values(),
         )
