@@ -1,4 +1,4 @@
-"""Scripts a plugin ships for its `custom` blocks (ADR 0112), served by Securo itself.
+"""Scripts a plugin ships for its `custom` blocks (ADR 0113), served by Securo itself.
 
 A script is kept on install (see `package_files`) and handed only to the
 page, at `/api/plugins/scripts/<sha256>`, which runs it in a locked worker.

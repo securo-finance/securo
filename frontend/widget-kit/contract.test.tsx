@@ -1,5 +1,5 @@
 /**
- * What installed plugins count on (ADR 0112). When this fails, a plugin out
+ * What installed plugins count on (ADR 0113). When this fails, a plugin out
  * there may break: add to securo-ui@1 as much as you like, but a change to
  * what is already here, or taking it away, is a securo-ui@2 beside it.
  */

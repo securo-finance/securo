@@ -286,7 +286,7 @@ class PluginCodeConsentRead(BaseModel):
         default=None, description="On an update: MCP servers the new version no longer brings."
     )
     runs_in_browser: bool = Field(
-        default=False, description="It ships scripts that draw its widgets in the viewer's browser (ADR 0112)."
+        default=False, description="It ships scripts that draw its widgets in the viewer's browser (ADR 0113)."
     )
 
 

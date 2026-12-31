@@ -52,7 +52,7 @@ const inScript = (code) => code.replace(/<\/script/gi, '<\\/script').replace(/<!
 export async function buildFrame({ extra = [], locked = true } = {}) {
   const frame = await bundle('frame.tsx', [...extra, styles, react(), tailwindcss()])
   const code = inScript(frame.js)
-  // The second wall (ADR 0112). It holds for both frames and the worker, which take it from the document they are made in.
+  // The second wall (ADR 0113). It holds for both frames and the worker, which take it from the document they are made in.
   const policy = [
     "default-src 'none'", `script-src 'sha256-${createHash('sha256').update(code).digest('base64')}'`, 'worker-src blob:',
     "style-src 'unsafe-inline'", 'font-src data:', "form-action 'none'", "base-uri 'none'",

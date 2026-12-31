@@ -685,7 +685,7 @@ SCRIPT_LIBRARIES = frozenset({"securo-ui@1"})
 
 
 class ViewScript(_Model):
-    """A script in the package that draws a view's `custom` block in the viewer's browser (ADR 0112)."""
+    """A script in the package that draws a view's `custom` block in the viewer's browser (ADR 0113)."""
 
     path: str = Field(pattern=SCRIPT_PATH_PATTERN)
     libraries: list[str] = Field(min_length=1, max_length=len(SCRIPT_LIBRARIES))

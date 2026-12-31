@@ -110,7 +110,7 @@ class CodeConsent:
     removed_mcp_servers: list[dict[str, Any]] | None = None
     """On an update: MCP servers the new version no longer brings."""
     runs_in_browser: bool = False
-    """It ships scripts that draw its widgets in the viewer's browser (ADR 0112)."""
+    """It ships scripts that draw its widgets in the viewer's browser (ADR 0113)."""
 
 
 @dataclass(frozen=True)

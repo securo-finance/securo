@@ -88,7 +88,7 @@ How Securo's screens behave, for anyone changing the frontend. This is a living 
 
 ## Plugin widgets
 
-A plugin can draw its own widget (ADR 0112), with the parts in `frontend/widget-kit/draw.tsx`. They are Securo's own components, so what this guide says of a control holds there too.
+A plugin can draw its own widget (ADR 0113), with the parts in `frontend/widget-kit/draw.tsx`. They are Securo's own components, so what this guide says of a control holds there too.
 
 - **The page says whose it is before someone types.** On the dashboard, "From ..." sits above a widget the plugin draws, and below everything else.
 - **What replaces a widget is never silent.** A short notice says why the plain version is there and has the one button that changes it. "View as data" and "View as widget" stay below the block.

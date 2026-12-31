@@ -3,7 +3,7 @@
 A plugin with code can draw a widget of its own: people type in it, move a
 slider, press a button, and the answer changes at once. It works on the
 dashboard and as a report
-([ADR 0112](../adr/0112-plugin-widgets-run-locked-in-the-browser.md)).
+([ADR 0113](../adr/0113-plugin-widgets-run-locked-in-the-browser.md)).
 
 The widget is a script that runs in the reader's browser, in a web worker
 without a page, a session or a network. It sends Securo a list of components,

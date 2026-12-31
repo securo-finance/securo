@@ -4,7 +4,7 @@ The plugin computes whatever it likes; what comes back is data only. There
 is no HTML, CSS, script or URL in a view: text is shown as text, colors are
 `#RRGGBB`, and every list is capped, so a report can't make the browser run
 or fetch anything, nor make the page unusable. A `custom` block only names a
-script of the plugin's package, which runs locked away from the page (ADR 0112).
+script of the plugin's package, which runs locked away from the page (ADR 0113).
 
 Blocks sit on a 12-column grid by their `width` (a phone shows them one
 under another): figures (`kpi`), charts over an axis (`chart`, series of

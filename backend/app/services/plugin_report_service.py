@@ -842,7 +842,7 @@ async def run_code_report(
 async def drawable(
     session: AsyncSession, record: WorkspacePlugin, view: ReportView, *, widgets: bool = True
 ) -> dict[str, Any]:
-    """The view as the API sends it (ADR 0112).
+    """The view as the API sends it (ADR 0113).
 
     A `custom` block goes out as its fallback, an ordinary block, with what
     the browser needs for the widget beside it in `custom`: a client that

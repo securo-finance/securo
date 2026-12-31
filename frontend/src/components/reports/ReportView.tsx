@@ -638,7 +638,7 @@ function Table({ block, f }: { block: Block<'table'>; f: Formatter }) {
  * a 12-column grid (stacked on a phone) of figures, charts, heatmaps,
  * treemaps, flows, waterfalls, progress, tables and plain text. Values follow
  * privacy mode and the person's language; nothing in a view is run or fetched,
- * but a plugin's own widget (ADR 0112), which `CustomBlock` keeps locked away.
+ * but a plugin's own widget (ADR 0113), which `CustomBlock` keeps locked away.
  * `name` is what the page calls the view, for a widget without a title, and
  * `fading` says that newer figures are on their way.
  */

@@ -1176,7 +1176,7 @@ export interface PluginCodeConsent {
   runs_code?: boolean
   /** On an update: MCP servers the new version no longer brings. */
   removed_mcp_servers?: { key: string; name: Record<string, string>; host: string }[] | null
-  /** It ships scripts that draw its widgets in the viewer's browser (ADR 0112). */
+  /** It ships scripts that draw its widgets in the viewer's browser (ADR 0113). */
   runs_in_browser?: boolean
 }
 
@@ -1281,7 +1281,7 @@ export interface ReportViewReference {
   color?: string | null
 }
 
-/** What the browser needs for a block a plugin's script draws (ADR 0112). The block it is on is the plain version. */
+/** What the browser needs for a block a plugin's script draws (ADR 0113). The block it is on is the plain version. */
 export interface CustomWidget {
   plugin_id: string
   workspace_id: string

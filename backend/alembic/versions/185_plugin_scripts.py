@@ -1,4 +1,4 @@
-"""scripts plugins ship for their widgets, kept per commit as logos are (issue #2745, ADR 0112)
+"""scripts plugins ship for their widgets, kept per commit as logos are (issue #2745, ADR 0113)
 
 Revision ID: 185
 Revises: 184

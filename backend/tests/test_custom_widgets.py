@@ -1,4 +1,4 @@
-"""Widgets a plugin draws with a script of its own (ADR 0112): the manifest, the scripts it ships and the `custom` block.
+"""Widgets a plugin draws with a script of its own (ADR 0113): the manifest, the scripts it ships and the `custom` block.
 
 The plugin is the example in `examples/plugins/savings-time`, installed on
 the real runner, so the example stays in step with the contract too.

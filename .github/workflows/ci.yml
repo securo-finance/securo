@@ -382,7 +382,7 @@ jobs:
         run: npm test
 
   # A plugin's widget is code from someone else in the reader's browser
-  # (ADR 0112). This runs a hostile one in Chromium, Firefox and WebKit and
+  # (ADR 0113). This runs a hostile one in Chromium, Firefox and WebKit and
   # fails when anything leaves it, or when the check itself has gone blind.
   widget-lock:
     name: Widget Lock
