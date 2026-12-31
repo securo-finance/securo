@@ -26,11 +26,14 @@ const failed = await inEveryEngine(async ({ name, context, must }) => {
     }))
     return {
       opened,
-      /** Why this frame isn't safe: what a script still found, and what got out. */
-      wrong: () => opened.flatMap(({ what, said }) => [
-        ...(said.type === 'drawn' ? [] : [`${what}: ${said.detail ?? said.type}`]),
-        ...(silent(label(what)) ? [] : [`${what} got out: ${list(label(what))}`]),
-      ]),
+      /** Why this frame isn't safe: what a script still found, by now, and what got out. */
+      wrong: async () => (await Promise.all(opened.map(async ({ what, it, said }) => {
+        const last = (await it.said()).find((m) => m.type === 'failed') ?? said
+        return [
+          ...(last.type === 'drawn' ? [] : [`${what}: ${last.detail ?? last.type}`]),
+          ...(silent(label(what)) ? [] : [`${what} got out: ${list(label(what))}`]),
+        ]
+      }))).flat(),
     }
   }
 
@@ -54,7 +57,7 @@ const failed = await inEveryEngine(async ({ name, context, must }) => {
   }, attacking(`free-${name}`))
 
   await sleep(8000) // late lookups come within a second or two
-  const wrong = whole.wrong()
+  const wrong = await whole.wrong()
   must(!wrong.length, `the frame as it ships: ${wrong.join('; ')}`)
   const got = out(`free-${name}`)
   must(got.lookups.length >= 10 && got.requests.length >= 4, `an ordinary worker should leak, or this check sees nothing: ${list(`free-${name}`)}`)
@@ -63,7 +66,7 @@ const failed = await inEveryEngine(async ({ name, context, must }) => {
   // Each for its own reason, or a frame that doesn't even load would do.
   const symptom = { 'without-opening-lines': /inside: found fetch/, 'without-policy': /inside got out: lookups: .*module/, 'without-list': /drawing got out: lookups: .*link/ }
   for (const [built, attacked] of missing) {
-    const found = attacked.wrong()
+    const found = await attacked.wrong()
     must(symptom[built].test(found.join('; ')), `the check should fail ${built.replaceAll('-', ' ')}: ${found.join('; ') || 'it passed'}`)
     console.log(`  ${name}, ${built.replaceAll('-', ' ')}: ${found.join('; ').slice(0, 260)}`)
   }
