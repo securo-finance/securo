@@ -838,10 +838,14 @@ def _rows_of_closed(
                     sold_out.append((index, matched))
                     matched = False
                     continue
-            elif entry.old_units and entry.new_units:
+            elif asset_transaction_service.split_ratio_in_range(entry.old_units, entry.new_units):
                 # Refused later on a synced holding, but it did happen: the
-                # sells after it are in the units it left.
-                held = asset_service.split_units(held, entry.old_units, entry.new_units)
+                # sells after it are in the units it left. One that would leave
+                # more than the ledger can hold did not, and can't be rounded.
+                assert entry.old_units and entry.new_units
+                grown = held * entry.new_units / entry.old_units
+                if not asset_transaction_service.quantity_too_large(grown):
+                    held = asset_service.split_units(held, entry.old_units, entry.new_units)
             matched = matched or asset_service._same_units(held, reported, largest)
         ends = [end for end in sold_out if end[0] >= last_recorded]
         if ends:
@@ -1290,11 +1294,16 @@ async def import_orders(
     for order in ordered:
         if order.holding_id is None:
             continue
-        current = holdings.get(order.ticker)
-        if current is not None and current.id == order.holding_id:
-            continue
-        takes = next((a for a in passed_over.get(order.ticker, []) if a.id == order.holding_id), None)
-        if takes is None:
+        # Also when it is now the one the ticker's rows go to: reopened, it
+        # must not take a row previewed as its closed position's.
+        takes = next(
+            (
+                a for a in (holdings.get(order.ticker), *passed_over.get(order.ticker, []))
+                if a is not None and a.id == order.holding_id
+            ),
+            None,
+        )
+        if takes is None or not asset_service.is_sold(takes):
             lost_holding.add(order.row)
         else:
             closed_rows[order.row] = takes

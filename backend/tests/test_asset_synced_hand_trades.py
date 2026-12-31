@@ -1731,17 +1731,34 @@ async def test_an_order_typed_during_the_import_is_compared_in_its_holdings_curr
         assert (summary["skipped_rows"], named) == ([3], [])
 
 
+@pytest.mark.parametrize("gone", ["archived", "reopened"])
 async def test_a_confirmed_row_whose_closed_holding_is_gone_is_refused(
-    client, auth_headers, session, market
+    client, auth_headers, session, market, test_connection, gone
 ):
+    """Reopened, the one with the lower id takes the ticker's rows again, and
+    the row was still previewed as a closed position's."""
     await _row(session, market, quantity="100")
     await _closed_by_the_bank(session, market)
-    by_hand = await _kept_by_hand(session, market)
+    if gone == "archived":
+        other = await _kept_by_hand(session, market)
+    else:
+        other = Asset(
+            id=uuid.UUID(int=2**128 - 1), user_id=market.user_id,
+            workspace_id=market.workspace_id, name="Petrobras", type="stock", currency="BRL",
+            units=Decimal("300"), valuation_method="market_price", ticker="PETR4.SA",
+            last_price=Decimal("30"), connection_id=test_connection.id,
+            source="test", external_id="holding-2",
+        )
+        session.add(other)
+        await session.commit()
     preview = await _import(session, market, OLD_BUY, CLOSING_SELL, dry_run=True)
     [order] = preview["orders"]
     assert order.holding_id == market.id
 
-    market.is_archived = True
+    if gone == "archived":
+        market.is_archived = True
+    else:
+        market.sell_date = None
     await session.commit()
     done = await client.post(
         "/api/assets/import", headers=auth_headers,
@@ -1749,8 +1766,9 @@ async def test_a_confirmed_row_whose_closed_holding_is_gone_is_refused(
     )
     assert done.json()["imported"] == 0
     assert [(e["row"], e["reason"]) for e in done.json()["errors"]] == [(3, "holding_moved")]
-    await session.refresh(by_hand)
-    assert by_hand.units == 300
+    assert len(await _orders_on(session, market)) == 1
+    await session.refresh(other)
+    assert other.units == 300
 
 
 async def _withdrawn_without_proof(session, asset) -> None:
@@ -1892,3 +1910,65 @@ async def test_a_possible_match_on_a_closed_holding_yields_to_an_exact_one_elsew
     await session.refresh(by_hand)
     assert by_hand.units == 50
     assert len(await _orders_on(session, market)) == 1
+
+
+@pytest.mark.parametrize(
+    "splits, reasons",
+    [
+        ([(1, 10**30)], ["invalid_split"]),
+        ([(1, 1_000_000)] * 3, ["split_not_allowed"] * 3),
+    ],
+    ids=["ratio_out_of_range", "ratios_that_compound"],
+)
+async def test_a_split_too_large_to_count_is_a_row_error_next_to_a_closed_holding(
+    session, market, splits, reasons
+):
+    """Telling which rows are the closed position's replays its splits."""
+    from app.schemas.asset_import import AssetOrderImport
+
+    await _row(session, market, quantity="100")
+    await _closed_by_the_bank(session, market)
+    await _kept_by_hand(session, market)
+
+    orders = [
+        AssetOrderImport(
+            row=2, ticker="PETR4.SA", kind="buy", date=date(2026, 1, 1),
+            quantity=Decimal("100"), price=Decimal("20"),
+        ),
+        *(
+            AssetOrderImport(
+                row=row, ticker="PETR4.SA", kind="split", date=date(2026, 2, 1),
+                quantity=Decimal(0), price=Decimal(0), old_units=old, new_units=new,
+            )
+            for row, (old, new) in enumerate(splits, start=3)
+        ),
+    ]
+    summary = await asset_import_service.import_orders(
+        session, market.workspace_id, market.user_id, orders,
+    )
+    assert [e.reason for e in summary["errors"]] == reasons
+    assert (summary["imported"], summary["skipped_rows"]) == (0, [2])
+
+
+async def test_deleting_a_buy_keeps_a_confirmed_sale_where_the_bank_reports_zero_units(
+    client, auth_headers, session, market, test_connection, monkeypatch
+):
+    """Nothing but the person's word dates this sale: no sync marker, no units."""
+    await _sync(session, test_connection, monkeypatch)
+    await _row(session, market, quantity="10")
+    row = await _row(session, market, quantity="5")
+    await _sync(session, test_connection, monkeypatch, quantity=Decimal("0"))
+    await _sync(
+        session, test_connection, monkeypatch, quantity=Decimal("0"),
+        current_value=Decimal("0"), is_withdrawn=True, withdrawal_needs_proof=True,
+    )
+    sale = await client.patch(
+        f"/api/assets/{market.id}", headers=auth_headers,
+        json={"sell_date": "2026-03-01", "sell_price": 300},
+    )
+    assert sale.status_code == 200, sale.text
+
+    resp = await client.delete(f"/api/assets/transactions/{row.id}", headers=auth_headers)
+    assert resp.status_code in (200, 204), resp.text
+    await session.refresh(market)
+    assert (market.units, market.sell_date, market.sell_price) == (0, date(2026, 3, 1), 300)

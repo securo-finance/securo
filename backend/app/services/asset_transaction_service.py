@@ -574,8 +574,10 @@ async def recompute_and_cache(
     trades match it only within a tolerance, and the holding and today's value
     both take the provider's count.
     """
-    # Zero units are the provider's too, on a holding it closed or left open.
-    # Only one its own ledger sold out reopens when that sell is undone.
+    # Zero units are the provider's too, on a holding it closed or left open,
+    # and on one whose unconfirmed withdrawal the person then confirmed as a
+    # sale (ADR 0106). Only one its own ledger sold out reopens when that sell
+    # is undone.
     closed_by_provider = asset.sell_date is not None and (asset.external_metadata or {}).get(
         PROVIDER_SELL_DATE_METADATA_KEY
     ) == asset.sell_date.isoformat()
@@ -586,6 +588,7 @@ async def recompute_and_cache(
             bool(asset.units)
             or closed_by_provider
             or (asset.units is not None and asset.sell_date is None)
+            or (asset.sell_date is not None and asset_service.withdrawal_unconfirmed(asset))
         )
     )
     reported_units = asset.units
