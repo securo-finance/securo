@@ -1,5 +1,5 @@
-import { fireEvent, render, screen } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Drawing, script } from './draw'
 
 let next = 0
@@ -12,6 +12,7 @@ beforeEach(() => {
   script.tell = told.mockReset()
   script.heard = 0
 })
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
 describe('what a script may draw', () => {
   it('leaves out every element, attribute and style that is not on the list', () => {
@@ -54,12 +55,57 @@ describe('what a script may draw', () => {
     expect(screen.getByText('after')).toBeInTheDocument()
   })
 
-  it('stops at too many parts and too deep a list', () => {
-    vi.spyOn(console, 'error').mockImplementation(() => {})
-    expect(() => render(<Drawing tree={Array.from({ length: 5001 }, () => 'x')} />)).toThrow('draws too much')
-    let deep = node('div')
-    for (let i = 0; i < 50; i++) deep = node('div', {}, deep)
-    expect(() => render(<Drawing tree={[deep]} />)).toThrow('draws too much')
+  describe('how much', () => {
+    const inside = (depth: number, p: object, ...k: unknown[]): unknown[] => (depth ? [node('div', p, ...inside(depth - 1, p, ...k))] : k)
+    const many = (n: number, make: (at: number) => unknown) => Array.from({ length: n }, (_, at) => make(at))
+    const box = (className: string, ...k: unknown[]) => node('div', { className }, ...k)
+    const list = (options: number) => node('Select', { options: many(options, (v) => ({ value: `${v}`, label: 'A' })) })
+    const amount = () => node('AmountField', { value: '1', suffix: 'USD' })
+    const grid = { className: 'grid grid-cols-2' }
+    const byTurns = (depth: number, ...k: unknown[]): unknown[] => (depth ? [box('flex flex-col', box('grid grid-cols-2 h-full', ...byTurns(depth - 1, ...k)))] : k)
+
+    it.each<[string, unknown[]]>([
+      ['texts', many(5001, () => 'x')], ['lists', many(385, () => list(1))], ['options, which a closed list has ready too', many(10, () => list(500))],
+      ['amount fields', many(1667, amount)], ['levels', inside(21, {})],
+    ])('refuses too many %s', (_, tree) => {
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      expect(() => render(<Drawing tree={tree} />)).toThrow('The widget draws too much')
+    })
+
+    // What Safari's engine lays out again and again: with twelve grids, the page around the widget never came back.
+    it.each<[string, unknown[]]>([
+      ['grids', inside(12, grid, 'x')], ['grids from a width on', inside(12, { className: 'gap-2 sm:grid sm:grid-cols-2' }, 'x')],
+      ['grids that only the cut of a long class makes', inside(12, { className: `grid-cols-2 ${'x'.repeat(983)} gridx` }, 'x')],
+      ['grids without columns', inside(16, { className: 'grid gap-2' }, 'x')], ['grids with texts on one line', inside(9, { className: 'grid items-baseline' }, 'x')],
+      ['columns and tall grids by turns', byTurns(3, ...many(400, () => 'x'))],
+      ['full heights', inside(16, { className: 'flex flex-col h-full' }, 'x')], ['least heights', inside(16, { className: 'min-h-full' }, 'x')],
+      ['heights as a style', inside(16, { style: { height: 'calc(100% - 4px)' } }, 'x')], ['heights behind a variable', inside(16, { style: { height: 'var(--h)' } }, 'x')],
+      ['texts in grids', inside(3, grid, ...many(2, () => 'x'.repeat(5000)))], ['amount fields in grids', inside(4, grid, ...many(10, amount))], ['texts by themselves', many(21, () => 'x'.repeat(5000))],
+    ])('refuses too many %s inside one another', (_, tree) => {
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      expect(() => render(<Drawing tree={tree} />)).toThrow('inside one another')
+    })
+
+    const tile = () => box('grid gap-1 h-full rounded-lg border p-3', node('p', { className: 'text-xs' }, 'Groceries'), node('p', {}, '$1,234.50'))
+    it.each<[string, () => unknown]>([
+      ['nine cards of sixteen tiles, all as tall as their row', () =>
+        box('flex flex-col gap-4', box('grid gap-4 sm:grid-cols-3', ...many(9, () => box('flex flex-col h-full p-4', node('h3', {}, 'Food'), box('grid grid-cols-4 gap-2', ...many(16, tile))))))],
+      ['a form of sixty amounts in four grids', () =>
+        box('grid gap-6', ...many(6, () => box('grid gap-4', box('grid gap-4 md:grid-cols-2', ...many(10, () => box('grid gap-1.5', node('Label', {}, 'Rent'), amount()))))))],
+      ['a budget of thirty rows with twelve amounts each', () =>
+        box('flex flex-col h-full p-4', ...many(30, () => box('grid grid-cols-6 gap-1', node('span', {}, 'Rent'), ...many(12, amount))))],
+      ['three hundred rows of six figures', () => box('divide-y', ...many(300, () => box('grid grid-cols-6 gap-2', ...many(6, () => node('span', {}, '$1,234.50')))))],
+      ['a chart of 365 bars', () => box('flex items-end h-40', ...many(365, (n) => box('flex flex-1 flex-col justify-end h-full', node('div', { style: { height: `${n % 100}%` } }))))],
+      ['any number of rows and boxes inside one another', () => many(200, () => inside(18, { className: 'flex items-center w-full' }, 'x')).flat()],
+    ])('has room for %s', (_, tree) => {
+      expect(() => render(<Drawing tree={[tree()].flat()} />)).not.toThrow()
+    })
+  })
+
+  it("leaves out Securo's own effects, which are for one place on a page", () => {
+    render(<Drawing tree={[node('div', { className: 'securo-aurora p-2 securo-aurora-1', 'aria-label': 'box' }, 'x')]} />)
+    expect(screen.getByLabelText('box').className.trim().split(/\s+/)).toEqual(['p-2'])
+    expect(vi.mocked(console.warn).mock.calls.flat()).toContain('Widget: Securo has no class "securo-aurora", so it is left out')
   })
 
   it("names what it left out for the plugin's author", () => {
@@ -107,13 +153,30 @@ describe('fields', () => {
     script.locale = 'en-US'
   })
 
-  it('keeps no room for a suffix that is gone', () => {
+  it('fits all suffixes in one go, or a browser would lay out everything again for each of them', async () => {
+    const inputs = () => [...document.querySelectorAll('input')]
+    /** Each time one is measured: how many have room for their suffix. Every number here needs its whole field. */
+    const ready: number[] = []
+    vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockImplementation(() => ready.push(inputs().filter((input) => input.style.paddingInlineEnd).length))
+    render(<Drawing tree={[901, 902, 903].map((i) => ({ ...field('5', { suffix: 'USD' }), i }))} />)
+    await waitFor(() => expect(ready).toEqual([3, 3, 3]))
+    expect(inputs().map((input) => input.style.paddingInlineEnd)).toEqual(['', '', ''])
+    // The page gives the frame another height with almost every drawing. Only another width changes a field.
+    ready.length = 0
+    fireEvent(window, new Event('resize'))
+    expect(ready).toEqual([])
+    vi.stubGlobal('innerWidth', 500)
+    fireEvent(window, new Event('resize'))
+    expect(ready).toEqual([3, 3, 3])
+  })
+
+  it('keeps no room for a suffix that is gone', async () => {
     const { rerender } = render(<Drawing tree={[field('5', { suffix: 'USD' })]} />)
     const input = screen.getByRole('textbox')
-    expect(input.style.paddingInlineEnd).toBe('18px')
+    await waitFor(() => expect(input.style.paddingInlineEnd).toBe('18px'))
     rerender(<Drawing tree={[field('5')]} />)
     expect(screen.getByRole('textbox')).toBe(input)
-    expect(input.style.paddingInlineEnd).toBe('')
+    await waitFor(() => expect(input.style.paddingInlineEnd).toBe(''))
   })
 
   it('puts a slider back when the touch turns out to scroll the page', () => {

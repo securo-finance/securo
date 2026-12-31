@@ -234,10 +234,22 @@ says how to install it on a Securo of your own. Look at the widget:
 
 | | |
 |---|---|
-| One drawing | 5,000 elements and texts, 40 levels deep, a million characters in all |
+| One drawing | 5,000 elements and texts, 20 levels deep, with 100,000 characters of text and a million in all. A list counts as twelve and each of its options as one, an amount field as three |
 | One element | 60 props, 5,000 characters in a text, 1,000 in an attribute, 200 in a style |
 | A script | Stopped when it doesn't answer for 5 seconds, sends over 1,500 messages in one, or keeps Securo drawing for most of 3 seconds |
 | An open widget | Keeps its release. After an update, Securo offers to reload it |
+
+What is too long in one element is cut. Past the limits of a drawing or a script,
+the plain version takes the widget's place, and the browser's console says why.
+
+**Some boxes inside one another take room from what is in them**: grids, flex
+columns, and boxes as tall as what is around them (`h-full`, `min-h-full`, or a
+`height` that isn't a plain length). Safari lays out what is in there again and
+again. The first four cost next to nothing. From then on each one more leaves room
+for less than half as much. Grids with columns directly in one another count from
+the second on, and each leaves room for a quarter. Nine cards with sixteen tiles
+each fit well. To stack a few lines, `space-y-1` does what a `grid gap-1` does and
+takes nothing.
 
 A widget keeps nothing: what people typed is gone when they leave the page, or move
 cards around on the dashboard.

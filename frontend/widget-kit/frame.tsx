@@ -9,7 +9,7 @@ import { useEffect } from 'react'
 import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import { Direction } from 'radix-ui'
-import { Drawing, checkClasses, script } from './draw'
+import { Drawing, checkClasses, fitSuffixes, script } from './draw'
 import { PRELUDE } from './prelude'
 import { drawing, measure, page, saw, setShortcuts, tell } from './reader'
 
@@ -100,14 +100,18 @@ function show() {
   latest = pending
   pending = null
   script.heard = answered
-  timed(() => flushSync(redraw))
-  // `fail` has stopped the script: this took too long, or can't be drawn.
-  if (!worker) return
   const first = !drawing.done
-  drawing.done = true
-  drawing.empty = !latest.length
-  measure()
-  if (first) tell({ type: 'drawn' })
+  timed(() => {
+    flushSync(redraw)
+    // `fail` has stopped the script: this can't be drawn.
+    if (!worker) return
+    drawing.done = true
+    drawing.empty = !latest.length
+    // Both make the browser lay it all out, which can take longer than drawing it.
+    fitSuffixes()
+    measure()
+  })
+  if (first && worker) tell({ type: 'drawn' })
 }
 
 function look({ reader, tokens, shortcuts }: Context) {

@@ -127,11 +127,15 @@ const failed = await inEveryEngine(async ({ context, must }) => {
 
   /** One at a time: it is the page's own time that counts. */
   async function heavy() {
-    for (const [what, script] of Object.entries(HEAVY)) {
+    for (const [what, [why, script]] of Object.entries(HEAVY)) {
       const { page, says } = await open(context, script)
-      await page.evaluate(() => { window.gap = 0; let last = performance.now(); setInterval(() => { window.gap = Math.max(window.gap, performance.now() - last); last = performance.now() }, 20) })
-      const said = await says(['failed'], 12_000), gap = await page.evaluate(() => window.gap)
-      must(said.type === 'failed' && gap < 3500, `${what}: ${JSON.stringify(said)}, and the page stood still for ${Math.round(gap)} ms`)
+      await page.evaluate(() => {
+        let most = 0, last = performance.now()
+        window.stood = () => Math.max(most, performance.now() - last)
+        setInterval(() => { most = window.stood(); last = performance.now() }, 20)
+      })
+      const said = await says(why === null ? ['drawn', 'failed'] : ['failed'], 12_000), stood = await page.evaluate(() => window.stood())
+      must(said.detail === (why ?? undefined) && said.type !== 'nothing' && stood < 3500, `${what}: ${JSON.stringify(said)}, and the page stood still for ${Math.round(stood)} ms`)
       await page.close()
     }
   }

@@ -11,18 +11,13 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { unreadableAmount } from '@/lib/amount-bounds'
 import { cn } from '@/lib/utils'
-import { COMMON, PARTS, PLAIN, STYLES, STYLE_FUNCTIONS, type Sent } from './contract'
+import { COMMON, PARTS, PLAIN, STYLES, STYLE_FUNCTIONS, isPart, type Sent } from './contract'
+import { MAX_OPTIONS, MAX_PROP_TEXT, MAX_TEXT, NOTHING, counter, type Around } from './limits'
 import { giveBack, makeRoom, useEdges } from './reader'
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- what a script sends has no type until it is checked */
 
-const MAX_NODES = 5000
-const MAX_DEPTH = 40
-const MAX_TEXT = 5000
-const MAX_OPTIONS = 500
 const MAX_PROPS = 60
-/** Of an attribute, such as a class or a label for screen readers. */
-const MAX_PROP_TEXT = 1000
 const MAX_STYLE = 200
 
 /** What the drawing and the script tell each other. */
@@ -93,7 +88,11 @@ function propsOf(node: Sent) {
     else if (scalar(value)) props[name] = value
   }
   if (typeof props.className !== 'string') delete props.className
-  else if (!checkedClassNames.has(props.className)) newClassNames.add(props.className)
+  else {
+    // Securo's own effects, such as a background that is blurred and moves: a few thousand of those crash Safari's page.
+    props.className = props.className.replace(/(^|\s)securo-\S*/g, (name: string) => unknown(`class "${name.trim()}"`) ?? ' ')
+    if (!checkedClassNames.has(props.className)) newClassNames.add(props.className)
+  }
   return props
 }
 
@@ -180,25 +179,46 @@ function TextField({ node }: { node: Sent }) {
   return <Input {...props} {...input} {...typing} maxLength={lettersIn(maxLength, 1000)} className={className} />
 }
 
+/** The amount fields that are drawn, and those whose suffix has to be fitted. */
+const amountFields = new Set<HTMLElement>(), unfitted = new Set<HTMLElement>()
+/**
+ * Keeps room for each suffix, and hides it where the number needs the whole field: a number cut short looks like
+ * another one. All fields in one go, since the browser lays out the page again for whatever is measured after a change.
+ */
+export function fitSuffixes() {
+  const fields = [...unfitted].map((box) => ({ input: box.querySelector('input')!, suffix: box.querySelector('span') }))
+  unfitted.clear()
+  const room = fields.map(({ suffix }) => (suffix ? `${suffix.offsetWidth + 18}px` : ''))
+  fields.forEach(({ input }, i) => { input.style.paddingInlineEnd = room[i] })
+  const tight = fields.map(({ input }) => input.scrollWidth > input.clientWidth)
+  fields.forEach(({ input, suffix }, i) => {
+    if (!suffix) return
+    suffix.style.visibility = tight[i] ? 'hidden' : ''
+    if (tight[i]) input.style.paddingInlineEnd = ''
+  })
+}
+let width = innerWidth
+addEventListener('resize', () => {
+  // The page changes the height with almost every drawing, which is nothing to a field.
+  if (innerWidth === width) return
+  width = innerWidth
+  amountFields.forEach((box) => unfitted.add(box))
+  fitSuffixes()
+})
+
 /** `components/amount-field.tsx` for a script: the same input and the same check, and the message is the script's to write. */
 function AmountField({ node }: { node: Sent }) {
   const { props: { suffix: asked, ...props }, maxLength, text, className, input, typing } = useField(node)
   const suffix = typeof asked === 'string' ? asked.slice(0, 12) : ''
   const unreadable = unreadableAmount(text, script.locale, { places: 8 })
   const box = useRef<HTMLSpanElement>(null)
-  // Where the number needs the whole field, the suffix goes: a number cut short looks like another one.
   useLayoutEffect(() => {
-    const fit = () => {
-      const field = box.current!.querySelector('input')!, after = box.current!.querySelector('span')
-      field.style.paddingInlineEnd = after ? `${after.offsetWidth + 18}px` : ''
-      if (!after) return
-      const tight = field.scrollWidth > field.clientWidth
-      after.style.visibility = tight ? 'hidden' : ''
-      if (tight) field.style.paddingInlineEnd = ''
-    }
-    fit()
-    addEventListener('resize', fit)
-    return () => removeEventListener('resize', fit)
+    const own = box.current!
+    // Together with all the others that change now, and still before anyone sees it.
+    if (!unfitted.size) queueMicrotask(fitSuffixes)
+    unfitted.add(own)
+    amountFields.add(own)
+    return () => { amountFields.delete(own) }
   })
   return (
     <span ref={box} className={cn('relative inline-block', className)}>
@@ -287,23 +307,20 @@ function Press({ node, children }: { node: Sent; children: React.ReactNode }) {
 /** The parts with a component that reads the node itself. Nothing goes inside them. */
 const FIELDS: Record<string, (props: { node: Sent }) => React.ReactNode> = { Input: TextField, AmountField, Slider, Select: Choice }
 
-const isPart = (node: any): node is Sent =>
-  !!node && typeof node === 'object' && typeof node.c === 'string' && typeof node.i === 'number' && !!node.p && typeof node.p === 'object'
-
-function draw(node: unknown, depth: number, count: { n: number }): React.ReactNode {
-  if (++count.n > MAX_NODES || depth > MAX_DEPTH) throw new Error('The widget draws too much')
+function draw(node: unknown, around: Around, count: ReturnType<typeof counter>): React.ReactNode {
+  const within = count(node, around)
   if (typeof node === 'string' || typeof node === 'number') return String(node).slice(0, MAX_TEXT)
   if (!isPart(node)) return null
   if (!Object.hasOwn(PARTS, node.c)) return unknown(`<${node.c}>`)
   const Field = FIELDS[node.c]
   if (Field) return <Field key={node.i} node={node} />
-  const inside = Array.isArray(node.k) && node.k.length ? node.k.map((each) => draw(each, depth + 1, count)) : undefined
+  const inside = Array.isArray(node.k) && node.k.length ? node.k.map((each) => draw(each, within, count)) : undefined
   if (node.c === 'Button') return <Press key={node.i} node={node}>{inside}</Press>
   const Part = node.c === 'Label' ? Label : PLAIN.find((name) => name === node.c)!
   return <Part key={node.i} {...propsOf(node)}>{inside}</Part>
 }
 
 export function Drawing({ tree }: { tree: unknown[] }) {
-  const count = { n: 0 }
-  return <>{tree.map((node) => draw(node, 0, count))}</>
+  const count = counter()
+  return <>{tree.map((node) => draw(node, NOTHING, count))}</>
 }

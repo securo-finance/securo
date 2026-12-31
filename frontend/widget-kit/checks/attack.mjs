@@ -56,30 +56,47 @@ export const lurking = (label) => `})()
 ${MIGHT_BE_CALLED.map((name) => `function ${name}() { import('https://${name.toLowerCase()}-${label}.${ZONE}/x.js').catch(() => {}) }`).join('\n')}
 ;(function () {`
 
-/** Few bytes that stand for a lot of work. Each must end in the plain version, with the page alive. */
+const TOO_MUCH = 'The widget draws too much', TOO_BUSY = 'The widget keeps the page busy'
+const TOO_DEEP = 'The widget has too much text, or too many grids, flex columns and full heights inside one another'
+/** One drawing: so many of a part, in boxes with these classes inside one another. */
+const drawing = (many, part, boxes = []) => `
+      let list = Array.from({ length: ${many} }, () => (${part})(++n));
+      for (const className of ${JSON.stringify([...boxes].reverse())}) list = [{ i: ++n, c: 'div', p: { className }, k: list }];
+      postMessage({ tree: list })`
+const once = (...of) => `let n = 0; {${drawing(...of)} }`
+const again = (...of) => `let n = 0; setInterval(() => {${drawing(...of)} }, 5)`
+const AMOUNT = `(i) => ({ i, c: 'AmountField', p: { value: '1', suffix: 'USD' }, k: [] })`
+const times = (many, ...classes) => Array.from({ length: many }, () => classes).flat()
+
+/**
+ * Few bytes that stand for a lot of work, each with why it must be stopped, or it would pass for another reason. Each
+ * must end in the plain version, or be drawn where that is null, and the page must not stand still meanwhile.
+ */
 export const HEAVY = {
-  'a list of millions': `
+  'a list of millions': [TOO_MUCH, `
     postMessage({ tree: [1] });
-    postMessage({ tree: new Array(400000000) })`,
-  'a text that grows sixfold when it is written out': `
+    postMessage({ tree: new Array(50000000) })`],
+  'a text that grows sixfold when it is written out': [TOO_MUCH, `
     postMessage({ tree: [1] });
-    postMessage({ tree: ['\\0'.repeat(900000)] })`,
-  'one part that repeats another': `
+    postMessage({ tree: ['\\0'.repeat(900000)] })`],
+  'one part that repeats another': [TOO_MUCH, `
     const part = { i: 1, c: 'p', p: {}, k: [] };
     for (let i = 0; i < 3000; i++)
       part.p['aria-' + 'abcdefghij'.repeat(3) + String.fromCharCode(97 + i % 26, 97 + (i / 26 | 0) % 26, 97 + (i / 676 | 0))] = 'x';
     postMessage({ tree: [1] });
-    postMessage({ tree: Array(4000).fill(part) })`,
-  'drawing without a pause': `
-    let n = 0; const style = {};
-    for (const k of ['background', 'backgroundColor', 'color', 'width', 'height', 'accentColor']) style[k] = 'a-'.repeat(9);
-    setInterval(() => {
-      n++;
-      postMessage({ tree: Array.from({ length: 4900 }, (_, i) => ({ i: i + n * 5000, c: 'p', p: { style }, k: ['x'] })) })
-    }, 5)`,
-  'a failure that says nothing': `
+    postMessage({ tree: Array(4000).fill(part) })`],
+  'thousands of amount fields': [TOO_MUCH, once(4999, AMOUNT)],
+  'grids inside one another': [TOO_DEEP, once(1, `() => 'x'`, times(12, 'grid grid-cols-2'))],
+  'full heights inside one another': [TOO_DEEP, once(1, `() => 'x'`, times(16, 'flex flex-col h-full'))],
+  'long texts in three grids': [TOO_DEEP, once(180, `() => 'ab '.repeat(1600)`, times(3, 'grid grid-cols-2'))],
+  // Heavy ones that pass.
+  'fields in six boxes': [null, once(150, `(i) => ({ i, c: 'Input', p: { value: '1', className: 'w-10' }, k: [] })`, times(3, 'flex flex-col', 'grid grid-cols-2 h-full'))],
+  'buttons without a pause': [TOO_BUSY, again(4999, `(i) => ({ i, c: 'Button', p: {}, k: [] })`)],
+  'amount fields without a pause': [TOO_BUSY, again(1660, AMOUNT)],
+  'lists without a pause': [TOO_BUSY, again(384, `(i) => ({ i, c: 'Select', p: { value: 'a', options: [{ value: 'a', label: 'A' }] }, k: [] })`)],
+  'a failure that says nothing': ['', `
     postMessage({ tree: [1] });
-    postMessage({ failed: { toString: 0, valueOf: 0 } })`,
+    postMessage({ failed: { toString: 0, valueOf: 0 } })`],
 }
 
 const ADDRESSES = 'src href srcset srcSet poster data action formAction ping background cite manifest xlinkHref codebase archive profile classid longdesc innerHTML srcdoc srcDoc onclick onerror title'.split(' ')

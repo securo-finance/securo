@@ -40,6 +40,11 @@ export interface Sent {
   /** What is inside it. */
   k?: unknown
 }
+/** What a script sends has no type until it is checked. */
+export function isPart(node: unknown): node is Sent {
+  const { c, i, p } = (node ?? {}) as Partial<Sent>
+  return typeof c === 'string' && typeof i === 'number' && !!p && typeof p === 'object'
+}
 
 /** Every part takes these, and any `aria-` attribute. */
 export const COMMON: readonly string[] = ['id', 'className', 'role', 'dir', 'style']

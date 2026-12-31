@@ -33,6 +33,7 @@ const FRAMES = {
       import { useEffect, useRef } from 'react'
       export const script = { tell() {}, heard: 0, locale: '' }
       export const checkClasses = () => {}
+      export const fitSuffixes = () => {}
       const element = (node) => {
         if (typeof node !== 'object') return document.createTextNode(node)
         const el = document.createElement(node.c)
