@@ -225,6 +225,16 @@ MAX_FILE_KB = 2048
 #: What a file field takes when the plugin doesn't say.
 DEFAULT_FILE_KB = 512
 
+#: A choice's value, as the plugin gets it: an id. The label is what people read.
+OPTION_VALUE_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$"
+
+
+class FieldOption(_Model):
+    """One option of a choice field."""
+
+    value: str = Field(pattern=OPTION_VALUE_PATTERN)
+    label: Text
+
 
 class FormField(_Model):
     """One field of an integration's connection form.
@@ -232,6 +242,9 @@ class FormField(_Model):
     A `file` field takes a file the person picks (ADR 0035). The plugin gets it
     as `{"name": ..., "content": <base64>}`, in `context.secrets` when the field
     is secret and in `context.config` otherwise.
+
+    A `choice` field takes one of its `options`, picked from a dropdown
+    (ADR 0112). The plugin gets the option's value in `context.config`.
     """
 
     key: str = Field(pattern=KEY_PATTERN)
@@ -239,11 +252,15 @@ class FormField(_Model):
     secret: bool = False
     """Kept in the encrypted store and never shown again."""
     required: bool = True
-    type: Literal["text", "file"] = "text"
+    type: Literal["text", "file", "choice"] = "text"
     accept: list[Annotated[str, Field(pattern=FILE_EXTENSION_PATTERN)]] = Field(default=[], max_length=10)
     """For a file: the extensions it takes. None means any."""
     max_kb: int = Field(default=DEFAULT_FILE_KB, ge=1, le=MAX_FILE_KB)
     """For a file: the largest it takes, in KB."""
+    options: list[FieldOption] = Field(default=[], max_length=100)
+    """For a choice: what it offers, in the order shown."""
+    default: str | None = None
+    """For a choice: the value selected when the form opens."""
 
     @model_validator(mode="after")
     def _file_options_for_files(self) -> FormField:
@@ -251,6 +268,27 @@ class FormField(_Model):
         if self.type != "file" and (self.accept or self.max_kb != DEFAULT_FILE_KB):
             raise ValueError(f"field {self.key}: accept and max_kb are for a file field")
         return self
+
+    @model_validator(mode="after")
+    def _options_for_choices(self) -> FormField:
+        if self.type != "choice":
+            if self.options or self.default is not None:
+                raise ValueError(f"field {self.key}: options and default are for a choice field")
+            return self
+        if self.secret:
+            raise ValueError(f"field {self.key}: a choice can't be secret, its form shows the current one")
+        values = self.option_values
+        if not values:
+            raise ValueError(f"field {self.key}: a choice needs options")
+        if len(values) != len(set(values)):
+            raise ValueError(f"field {self.key}: option values must be unique")
+        if self.default is not None and self.default not in values:
+            raise ValueError(f"field {self.key}: its default must be one of its options")
+        return self
+
+    @property
+    def option_values(self) -> list[str]:
+        return [o.value for o in self.options]
 
 
 #: The longest a routine may ask to run. The runner's own limit (PLUGINS_CALL_TIMEOUT) still applies.

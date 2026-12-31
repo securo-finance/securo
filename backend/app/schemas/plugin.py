@@ -5,14 +5,21 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 
+class PluginFieldOptionRead(BaseModel):
+    value: str
+    label: dict[str, str]
+
+
 class PluginFieldRead(BaseModel):
     key: str
     label: dict[str, str]
     secret: bool
     required: bool
-    type: Literal["text", "file"] = "text"
+    type: Literal["text", "file", "choice"] = "text"
     accept: list[str] = Field(default=[], description="For a file: the extensions it takes; empty for any.")
     max_kb: int = Field(default=512, description="For a file: the largest it takes, in KB.")
+    options: list[PluginFieldOptionRead] = Field(default=[], description="For a choice: what it offers, in order.")
+    default: str | None = Field(default=None, description="For a choice: the value selected when the form opens.")
 
 
 class PluginRoutineRead(BaseModel):
@@ -330,7 +337,7 @@ class PluginConnectionCreate(BaseModel):
 
 class PluginConnectionUpdate(BaseModel):
     name: str | None = Field(default=None, max_length=100)
-    values: dict[str, Any] = Field(default={}, description="Fields left out or blank keep their value.")
+    values: dict[str, Any] = Field(default={}, description="Fields left out or blank keep their value; a blank choice is cleared.")
 
 
 class PluginConnectionCreated(BaseModel):
