@@ -16,6 +16,9 @@ from app.services import (
     dashboard_service,
     onboarding_discovery_service,
 )
+from mcp_server.auth import CallContext
+from mcp_server.tools import budgets as budget_tool
+from mcp_server.tools import reports as report_tool
 
 
 def _rule(workspace, day: int) -> None:
@@ -181,3 +184,21 @@ async def test_the_trend_is_empty_when_every_row_is_dated_ahead(
 
     assert await dashboard_service.get_monthly_trend(session, test_workspace.id, test_user.id) == []
     assert await dashboard_service.get_balance_history_months(session, test_workspace.id) == []
+
+
+@pytest.mark.asyncio
+async def test_the_mcp_tools_default_to_the_financial_month_under_way(
+    session, test_user, test_workspace, monkeypatch
+):
+    # 25 October, with months starting on day 21: the month keyed November.
+    for module in (budget_tool, report_tool, dashboard_service):
+        monkeypatch.setattr(module, "app_today", lambda: date(2026, 10, 25))
+    _rule(test_workspace, 21)
+    await session.commit()
+    ctx = CallContext(user_id=test_user.id, workspace_id=test_workspace.id)
+
+    budgets = await budget_tool.get_budget_vs_actual(session=session, ctx=ctx)
+    snapshot = await report_tool.get_dashboard_snapshot(session=session, ctx=ctx)
+
+    assert (budgets["month"], budgets["from"], budgets["to"]) == ("2026-11-01", "2026-10-21", "2026-11-20")
+    assert (snapshot["from"], snapshot["to"]) == ("2026-10-21", "2026-11-20")
