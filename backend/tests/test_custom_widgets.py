@@ -25,6 +25,7 @@ from app.plugins.manifest import parse_manifest
 from app.plugins.report_view import MAX_CUSTOM, MAX_CUSTOM_DATA, CustomBlock, InvalidView, parse_view
 from app.services import plugin_report_service
 from tests import test_code_plugins as code_plugins
+from tests import test_provider_plugins as provider_plugins
 from tests.test_code_plugins import PLUGIN, REPO, V1, V2, _apply
 from tests.test_plugin_logos import _package
 
@@ -102,6 +103,12 @@ def test_a_script_is_a_file_of_the_package_with_a_library_securo_ships(script, m
     entry = {"path": "widget.js", "libraries": ["securo-ui@1"], **script}
     with pytest.raises(ValidationError, match=message):
         parse_manifest(_manifest(view_scripts={"calculator": entry}))
+
+
+def test_only_a_plugin_with_scripts_is_kept_with_the_field():
+    """An older Securo refuses a kept manifest with `view_scripts`: going back to one must not cost every other plugin."""
+    assert "view_scripts" in parse_manifest(_manifest()).model_dump(mode="json")
+    assert "view_scripts" not in parse_manifest(provider_plugins._provider_manifest()).model_dump(mode="json")
 
 
 def test_scripts_belong_to_a_view_the_plugin_computes():

@@ -17,7 +17,7 @@ import copy
 import re
 from typing import Annotated, Any, ClassVar, Literal, cast
 
-from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field, model_validator
+from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field, model_serializer, model_validator
 
 from app.core.access_token_scopes import ALL_SCOPES
 from app.models.workspace import WORKSPACE_KINDS, WorkspaceKind
@@ -766,6 +766,15 @@ class Manifest(_Model):
     view_scripts: dict[Annotated[str, Field(pattern=KEY_PATTERN)], ViewScript] = Field(
         default={}, max_length=MAX_SCRIPTS
     )
+
+    @model_serializer(mode="wrap")
+    def _without_empty_scripts(self, handler):
+        # An installed plugin's manifest is kept as written here, and a Securo from before widgets refuses this field.
+        # Going back to one then breaks only the workspaces that have a plugin with scripts.
+        data = handler(self)
+        if not data.get("view_scripts"):
+            data.pop("view_scripts", None)
+        return data
 
     @property
     def has_code(self) -> bool:
