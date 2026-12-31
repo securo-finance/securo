@@ -22,10 +22,16 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
 describe('what a script may draw', () => {
-  // First, since only so many things are named.
+  // These two first, since only so many things are named.
   it("names what it left out for the plugin's author", () => {
     render(<Drawing tree={[node('table'), node('p', { onClick: { fn: 1 } })]} />)
     expect(vi.mocked(console.warn).mock.calls.flat()).toEqual(['Widget: Securo has no <table>, so it is left out', 'Widget: Securo has no "onClick" on <p>, so it is left out'])
+  })
+
+  it("leaves out Securo's own effects, which are for one place on a page", () => {
+    render(<Drawing tree={[node('div', { className: 'securo-aurora p-2 securo-aurora-1', 'aria-label': 'box' }, 'x')]} />)
+    expect(screen.getByLabelText('box').className.trim().split(/\s+/)).toEqual(['p-2'])
+    expect(vi.mocked(console.warn).mock.calls.flat()).toContain('Widget: Securo has no class "securo-aurora", so it is left out')
   })
 
   it('leaves out every element, attribute and style that is not on the list', () => {
@@ -73,6 +79,7 @@ describe('what a script may draw', () => {
     const many = (n: number, make: (at: number) => unknown) => Array.from({ length: n }, (_, at) => make(at))
     const box = (className: string, ...k: unknown[]) => node('div', { className }, ...k)
     const list = (options: number) => node('Select', { options: many(options, (v) => ({ value: `${v}`, label: 'A' })) })
+    const option = (value: string) => ({ value, label: 'x'.repeat(5000) })
     const amount = () => node('AmountField', { value: '1', suffix: 'USD' })
     const grid = { className: 'grid grid-cols-2' }
     const byTurns = (depth: number, ...k: unknown[]): unknown[] => (depth ? [box('flex flex-col', box('grid grid-cols-2 h-full', ...byTurns(depth - 1, ...k)))] : k)
@@ -94,7 +101,11 @@ describe('what a script may draw', () => {
       ['full heights', inside(16, { className: 'flex flex-col h-full' }, 'x')], ['least heights', inside(16, { className: 'min-h-full' }, 'x')],
       ['heights as a style', inside(16, { style: { height: 'calc(100% - 4px)' } }, 'x')], ['heights behind a variable', inside(16, { style: { height: 'var(--h)' } }, 'x')],
       ['texts in grids', inside(3, grid, ...many(2, () => 'x'.repeat(5000)))], ['amount fields in grids', inside(4, grid, ...many(10, amount))], ['texts by themselves', many(21, () => 'x'.repeat(5000))],
-      ['labels that closed lists show', many(21, () => node('Select', { value: 'a', options: [{ value: 'a', label: 'x'.repeat(5000) }] }))],
+      ['labels that closed lists show', many(21, () => node('Select', { value: 'a', options: [option('a')] }))],
+      ['labels of a number', many(21, () => node('Select', { value: 1, options: [option('1')] }))],
+      ['labels after one that is left out', many(21, () => node('Select', { value: 'a', options: [{ value: 'a', label: 5 }, option('a')] }))],
+      ['labels for one value', [node('Select', { value: 'a', options: many(21, () => option('a')) })]],
+      ['values beside options that mean nothing', many(101, () => node('Input', { value: 'x'.repeat(1000), options: [] }))],
       ['values and placeholders', many(60, () => node('Input', { value: 'x'.repeat(1000), placeholder: 'x'.repeat(1000) }))],
       ['amount fields that are grids themselves', inside(3, grid, ...many(20, () => node('AmountField', { ...grid, value: '1', suffix: 'USD' })))],
     ])('refuses too many %s inside one another', (_, tree) => {
@@ -118,12 +129,6 @@ describe('what a script may draw', () => {
     ])('has room for %s', (_, tree) => {
       expect(() => render(<Drawing tree={[tree()].flat()} />)).not.toThrow()
     })
-  })
-
-  it("leaves out Securo's own effects, which are for one place on a page", () => {
-    render(<Drawing tree={[node('div', { className: 'securo-aurora p-2 securo-aurora-1', 'aria-label': 'box' }, 'x')]} />)
-    expect(screen.getByLabelText('box').className.trim().split(/\s+/)).toEqual(['p-2'])
-    expect(vi.mocked(console.warn).mock.calls.flat()).toContain('Widget: Securo has no class "securo-aurora", so it is left out')
   })
 })
 

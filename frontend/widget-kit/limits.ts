@@ -45,13 +45,18 @@ function timesIn(part: Sent, { inCostly, times }: Around) {
   return isGrid(part) || isTall(part) || has(part, /(^|[\s:])flex-col(\s|$)/) ? 2.5 * times : times
 }
 
-/** How many letters it shows: a text, or what stands in a field. */
-function lettersIn(node: unknown) {
+/** How many letters of it are drawn: a text, what stands in a field, or what a closed list shows. */
+function lettersDrawn(node: unknown) {
   if (typeof node === 'string') return Math.min(MAX_TEXT, node.length)
   if (!isPart(node)) return 0
   const { value, placeholder, options } = node.p
-  const shown = Array.isArray(options) ? options.find((option) => option?.value === value)?.label : value
-  return [shown, placeholder].reduce((sum: number, text) => sum + (typeof text === 'string' ? Math.min(MAX_TEXT, text.length) : 0), 0)
+  let texts = [value, placeholder]
+  if (node.c === 'Select') {
+    // More than one option may have the value, and all of them show.
+    const chosen = Array.isArray(options) && typeof value !== 'object' ? options.slice(0, MAX_OPTIONS).filter((option) => option?.value === String(value)) : []
+    texts = [placeholder, ...chosen.map(({ label }) => label)]
+  }
+  return texts.reduce((sum: number, text) => sum + (typeof text === 'string' ? Math.min(MAX_TEXT, text.length) : 0), 0)
 }
 
 /** Adds up one drawing, and says what is around whatever a part has inside. */
@@ -61,7 +66,7 @@ export function counter() {
     const part = isPart(node) ? node : null
     const times = part ? timesIn(part, around) : around.times
     parts += 1
-    layouts += Math.max(1, around.times) + Math.max(1, times) * lettersIn(node) / 10
+    layouts += Math.max(1, around.times) + Math.max(1, times) * lettersDrawn(node) / 10
     // A list is some twelve parts, and has its options ready while it is closed.
     if (part?.c === 'Select') parts += 11 + (Array.isArray(part.p.options) ? Math.min(MAX_OPTIONS, part.p.options.length) : 0)
     // An amount field is three, and laid out again to fit its suffix, which adds up inside other boxes.
