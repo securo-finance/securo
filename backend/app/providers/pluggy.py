@@ -613,7 +613,12 @@ def _accrual_rate(inv: dict) -> Optional[AccrualRate]:
 
     `rateType` is the index, none for a fixed rate, `rate` the percentage of
     it and `fixedAnnualRate` the rate on top, or the whole rate without one.
+    One sent but not readable leaves the rate unknown: read as zero, a part of
+    it would pass for the whole.
     """
+    for sent in (inv.get("rate"), inv.get("fixedAnnualRate")):
+        if sent not in (None, "") and _finite_decimal_or_none(sent) is None:
+            return None
     index = _upper_text(inv.get("rateType")).strip()
     percent = _finite_decimal_or_none(inv.get("rate")) or Decimal("0")
     annual_rate = _finite_decimal_or_none(inv.get("fixedAnnualRate")) or Decimal("0")

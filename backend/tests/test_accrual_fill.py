@@ -14,6 +14,7 @@ from httpx import AsyncClient
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.app_clock import app_today
 from app.core.workspace_context import WorkspaceContext
 from app.models.asset import Asset
 from app.models.asset_transaction import AssetTransaction
@@ -416,7 +417,9 @@ async def test_an_indexed_cdb_is_filled_from_its_index(
     assert (await _fill(client, auth_headers, asset, CDI_100))["status"] == "filled"
     [(index, start, end)] = published
     # From months before the purchase, for an index that applies late.
-    assert index == "CDI" and start < PURCHASE - timedelta(days=90) and end == FIRST_VALUE
+    assert index == "CDI" and start < PURCHASE - timedelta(days=90)
+    # Up to today, so a later balance synced meanwhile finds its rates too.
+    assert end == app_today()
     prices = await _prices(session, asset)
     assert prices[date(2026, 9, 10)] == pytest.approx(1000 * at_cdi(date(2026, 9, 10)), abs=D("0.01"))
 
@@ -448,7 +451,7 @@ async def test_a_first_value_stored_without_its_gross_takes_the_level_of_a_later
     assert [gap["end"] for gap in await _gaps(client, auth_headers)] == ["2026-09-24"]
     never_filled = await _portfolio(session, asset, use_gross=True)
     assert await _fill(client, auth_headers, asset, CDI_100) == {"status": "filled", "filled": 21, "checked_from": None}
-    assert published[0][2] == later  # the index is read up to that balance
+    assert published[0][2] >= later  # the index is read up to that balance
     for value in await _values(session, asset, "accrual"):
         before_tax = 2000 * at_cdi(value.date)
         assert D(str(value.gross_amount)) == pytest.approx(before_tax, abs=D("0.02"))

@@ -41,6 +41,7 @@ from typing import NamedTuple, Optional
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.app_clock import app_today
 from app.core.workspace_context import WorkspaceContext
 from app.models.asset import PROVIDER_ACCRUAL_METADATA_KEY, Asset
 from app.models.asset_transaction import AssetTransaction
@@ -318,7 +319,8 @@ async def fill_from_rate(
         if rate.index not in available_indexes(fillable.convention):
             return FillResult("no_data", 0)
         try:
-            published = await get_index_rates(rate.index, fillable.gap.start - RATES_BEFORE, fillable.balance.date)
+            # Up to today: a sync can bring a later balance meanwhile, which then fixes the level.
+            published = await get_index_rates(rate.index, fillable.gap.start - RATES_BEFORE, app_today())
         except IndexRatesUnavailable:
             return FillResult("no_data", 0)
 
