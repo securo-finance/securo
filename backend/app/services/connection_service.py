@@ -3089,9 +3089,11 @@ def _provider_metadata(holding: HoldingData) -> Optional[dict]:
             PROVIDER_ACCRUAL_METADATA_KEY,
         )
     }
-    if holding.accrues:
+    if holding.accrual_convention:
         rate = asdict(holding.accrual_rate) if holding.accrual_rate is not None else {}
-        metadata[PROVIDER_ACCRUAL_METADATA_KEY] = {k: str(v) for k, v in rate.items() if v is not None}
+        metadata[PROVIDER_ACCRUAL_METADATA_KEY] = {
+            "convention": holding.accrual_convention, **{k: str(v) for k, v in rate.items() if v is not None}
+        }
     return metadata or None
 
 

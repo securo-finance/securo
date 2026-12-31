@@ -8,7 +8,8 @@ import httpx
 import pytest
 
 from app.providers import index_rates
-from app.providers.index_rates import IndexRatesUnavailable, available_indexes, get_index_rates
+from app.providers.benchmark import DailyRateSource
+from app.providers.index_rates import INDEXES, Index, IndexRatesUnavailable, available_indexes, get_index_rates
 from tests.test_sgs_soap_source import envelope
 
 D = Decimal
@@ -35,7 +36,7 @@ async def test_nothing_is_asked_while_the_instance_reads_no_index(monkeypatch):
     def refuse(request):
         raise AssertionError("the Central Bank must not be called")
 
-    assert available_indexes() == []
+    assert available_indexes("BR") == []
     async with client(refuse) as http:
         with pytest.raises(IndexRatesUnavailable):
             await get_index_rates("CDI", date(2026, 9, 1), date(2026, 9, 30), client=http)
@@ -137,3 +138,32 @@ async def test_an_unreadable_rate_is_no_answer():
     async with client(respond) as http:
         with pytest.raises(IndexRatesUnavailable):
             await get_index_rates("CDI", date(2026, 9, 1), date(2026, 9, 30), client=http)
+
+
+async def test_an_index_of_another_country_is_read_from_its_own_source(monkeypatch):
+    source = DailyRateSource(name="Fed", url="https://rates.example/sofr", date_field="day", rate_field="rate")
+    monkeypatch.setitem(INDEXES, "SOFR", Index("US", (source,)))
+    asked: list[str] = []
+
+    def respond(request):
+        asked.append(request.url.host)
+        return httpx.Response(200, json=[{"day": "2026-09-01", "rate": "0.012"}])
+
+    assert available_indexes("US") == ["SOFR"]
+    assert available_indexes("BR") == ["CDI", "SELIC", "IPCA"]
+    async with client(respond) as http:
+        rates = await get_index_rates("SOFR", date(2026, 9, 1), date(2026, 9, 30), client=http)
+    assert rates == {date(2026, 9, 1): D("0.012")}
+    assert asked == ["rates.example"]
+
+
+async def test_two_indexes_never_share_a_kept_answer():
+    def respond(request):
+        body = request.content.decode()
+        series, rate = ("12", "0.05") if ">12</item>" in body else ("11", "0.06")
+        return sgs(int(series), f"<ITEM><DATA>1/9/2026</DATA><VALOR>{rate}</VALOR></ITEM>")
+
+    day = date(2026, 9, 1)
+    async with client(respond) as http:
+        assert await get_index_rates("CDI", day, day, client=http) == {day: D("0.05")}
+        assert await get_index_rates("SELIC", day, day, client=http) == {day: D("0.06")}

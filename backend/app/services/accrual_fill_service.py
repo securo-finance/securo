@@ -13,7 +13,8 @@ The rows have a source of their own (``ACCRUAL_SOURCE``), and every reader
 treats them as it does a filled-in close. Only this is particular to a rate:
 
 * **Who it is offered for** (``list_gaps``): a holding its provider says
-  grows at a rate (``HoldingData.accrues``). Its first purchase must say what
+  grows at a rate, and how its interest is counted
+  (``HoldingData.accrual_convention``). Its first purchase must say what
   a unit cost, which is what the rate is checked against, and one of its
   balances what it was worth before tax.
 * **The person confirms the rate.** The dialog proposes the one the provider
@@ -47,7 +48,7 @@ from app.models.asset_value import ACCRUAL_SOURCE, AssetValue, is_filled, report
 from app.providers.base import AccrualRate
 from app.providers.index_rates import IndexRatesUnavailable, available_indexes, get_index_rates
 from app.providers.market_price import DailyCloses
-from app.services.accrual_model import DAYS_A_YEAR, growth_by_day
+from app.services.accrual_model import CONVENTIONS, growth_by_day
 from app.services.asset_service import TxRecord, _replays_provider_ledger
 from app.services.asset_transaction_service import _recompute
 from app.services.portfolio_performance_service import _SHOWN_WITHIN
@@ -87,6 +88,8 @@ class _Fillable(NamedTuple):
     # `_fillable`), and what it makes a unit worth before tax.
     balance: StoredPoint
     unit_value: Decimal
+    # How the holding's interest is counted (`accrual_model.CONVENTIONS`).
+    convention: str
 
 
 # --------------------------------------------------------------------------
@@ -103,7 +106,7 @@ def closes_at_rate(
     gap = fillable.gap
     # Also on a closed day with a trade, so that what is put in then counts whole.
     traded = {day for day, *_ in fillable.trades}
-    growth = growth_by_day(rate, gap.start, fillable.balance.date, published, also=traded)
+    growth = growth_by_day(rate, fillable.convention, gap.start, fillable.balance.date, published, also=traded)
     if growth is None:
         return None
     unit = fillable.unit_value / growth[-1][1]
@@ -120,7 +123,7 @@ def _tolerance(fillable: _Fillable, closes: DailyCloses) -> Callable[[Decimal], 
     it, a business day before or after the one it was worked out for.
     """
     a_day = max(abs(after / before - 1) for (_, before), (_, after) in pairwise(closes.closes))
-    a_month = a_day * DAYS_A_YEAR / 12
+    a_month = a_day * CONVENTIONS[fillable.convention].days_a_year / 12
     return lambda price: min(AGREEMENT * abs(fillable.unit_value / price - 1), a_month) + a_day
 
 
@@ -184,19 +187,20 @@ def _after_tax(fillable: _Fillable, cost: Callable[[date], Decimal]) -> Callable
 # --------------------------------------------------------------------------
 
 
-def accrues(asset: Asset) -> bool:
-    """Whether the holding is valued from its trades and grows at a rate, as its provider says."""
-    return (
-        not asset.is_archived
-        and _replays_provider_ledger(asset)
-        and PROVIDER_ACCRUAL_METADATA_KEY in (asset.external_metadata or {})
-    )
+def _convention(asset: Asset) -> Optional[str]:
+    """How the holding's interest is counted, when it is valued from its trades
+    and grows at a rate, as its provider says; None when it can't be filled in
+    from one."""
+    if asset.is_archived or not _replays_provider_ledger(asset):
+        return None
+    terms = (asset.external_metadata or {}).get(PROVIDER_ACCRUAL_METADATA_KEY) or {}
+    return terms["convention"] if terms.get("convention") in CONVENTIONS else None
 
 
 def _stated_rate(asset: Asset, indexes: list[str]) -> Optional[AccrualRate]:
     """The rate the provider states, when it does and this instance can grow it."""
-    terms = (asset.external_metadata or {}).get(PROVIDER_ACCRUAL_METADATA_KEY)
-    if not terms:
+    terms = (asset.external_metadata or {}).get(PROVIDER_ACCRUAL_METADATA_KEY) or {}
+    if "annual_rate" not in terms:
         return None
     rate = AccrualRate(Decimal(terms["annual_rate"]), terms.get("index"), Decimal(terms["index_percent"]))
     return rate if rate.index is None or rate.index in indexes else None
@@ -215,7 +219,8 @@ def _gap_at_rate(
 async def _fillable(session: AsyncSession, asset: Asset) -> Optional[_Fillable]:
     """What the holding's rate can fill, and from which balance. What an
     earlier rate filled in is not there: a fill starts over."""
-    if not accrues(asset):
+    convention = _convention(asset)
+    if convention is None:
         return None
     points, ledgers, rows = await _load(session, [asset])
     own = [point for point in points[asset.id] if point.source != ACCRUAL_SOURCE]
@@ -237,7 +242,7 @@ async def _fillable(session: AsyncSession, asset: Asset) -> Optional[_Fillable]:
         if not any(point.date - _SHOWN_WITHIN < day <= point.date for day, *_ in trades)
     )
     found = next(settled, stated[0] if stated else None)
-    return _Fillable(gap, shares, trades, own, *found) if found else None
+    return _Fillable(gap, shares, trades, own, *found, convention) if found else None
 
 
 async def _cost_by_day(session: AsyncSession, asset: Asset) -> Callable[[date], Decimal]:
@@ -258,7 +263,10 @@ async def _cost_by_day(session: AsyncSession, asset: Asset) -> Callable[[date], 
 async def list_gaps(session: AsyncSession, ctx: WorkspaceContext) -> list[HoldingGap]:
     """The workspace's holdings with days their rate can fill."""
     query = select(Asset).where(Asset.workspace_id == ctx.id, Asset.is_archived.is_(False))
-    assets = [asset for asset in (await session.execute(query)).scalars() if accrues(asset)]
+    conventions = {
+        asset: convention for asset in (await session.execute(query)).scalars() if (convention := _convention(asset))
+    }
+    assets = list(conventions)
     points, ledgers, rows = await _load(session, assets, gaps_only=True)
     last_before_tax = await session.execute(
         select(AssetValue.asset_id, func.max(AssetValue.date))
@@ -266,12 +274,12 @@ async def list_gaps(session: AsyncSession, ctx: WorkspaceContext) -> list[Holdin
         .group_by(AssetValue.asset_id)
     )
     before_tax_until = {asset_id: day for asset_id, day in last_before_tax.all()}
-    indexes = available_indexes()
     out: list[HoldingGap] = []
     for asset in assets:
         gap, _ = _gap_at_rate(asset, points[asset.id], ledgers[asset.id], rows[asset.id])
         if gap is None or before_tax_until.get(asset.id, date.min) < gap.reference.date:
             continue
+        indexes = available_indexes(conventions[asset])
         out.append(
             HoldingGap(
                 asset_id=asset.id,
@@ -307,6 +315,8 @@ async def fill_from_rate(
     await session.commit()
     published: Optional[dict[date, Decimal]] = None
     if rate.index is not None:
+        if rate.index not in available_indexes(fillable.convention):
+            return FillResult("no_data", 0)
         try:
             published = await get_index_rates(rate.index, fillable.gap.start - RATES_BEFORE, fillable.balance.date)
         except IndexRatesUnavailable:

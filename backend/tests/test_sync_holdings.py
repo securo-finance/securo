@@ -1078,12 +1078,12 @@ async def test_the_rate_a_provider_states_reaches_the_asset_and_follows_each_syn
     a payload that sends the reserved key is not taken at its word."""
     assert mock_connection.credentials is not None
     stated = AccrualRate(Decimal("1.5"), "CDI", Decimal(110))
-    forged = {"status": "ACTIVE", PROVIDER_ACCRUAL_METADATA_KEY: {"annual_rate": "900"}}
+    forged = {"status": "ACTIVE", PROVIDER_ACCRUAL_METADATA_KEY: {"convention": "BR", "annual_rate": "900"}}
     for holding, kept in (
-        (replace(_holding(), accrues=True, accrual_rate=stated),
-         {"annual_rate": "1.5", "index": "CDI", "index_percent": "110"}),
+        (replace(_holding(), accrual_convention="BR", accrual_rate=stated),
+         {"convention": "BR", "annual_rate": "1.5", "index": "CDI", "index_percent": "110"}),
         # Grows at a rate the provider doesn't state.
-        (replace(_holding(), accrues=True), {}),
+        (replace(_holding(), accrual_convention="BR"), {"convention": "BR"}),
         (_holding(metadata=forged), None),
     ):
         _MockProvider._holdings = [holding]

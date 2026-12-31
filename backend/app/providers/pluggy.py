@@ -398,6 +398,8 @@ _ISSUE_DATE_IS_PURCHASE_DATE = {"FIXED_INCOME", "COE"}
 # matures: the deposits and notes a bank or a finance company issues. The
 # market prices the rest (TREASURY, DEBENTURES, CRI, CRA).
 _ACCRUING_SUBTYPES = {"CDB", "LC", "LCI", "LCA", "LF", "LIG"}
+# How their interest is counted (`accrual_model.CONVENTIONS`).
+_ACCRUAL_CONVENTION = "BR"
 
 # Pluggy `type` values of exchange-traded positions (stocks, units, FIIs,
 # BDRs and ETFs): their `quantity` is a share count, their trades replay
@@ -674,7 +676,7 @@ def _build_holding_data(inv: dict) -> HoldingData:
         # Pluggy also reports it for investments it could not read.
         withdrawal_needs_proof=is_withdrawn,
         metadata=metadata or None,
-        accrues=accrues,
+        accrual_convention=_ACCRUAL_CONVENTION if accrues else None,
         accrual_rate=_accrual_rate(inv) if accrues else None,
     )
 

@@ -81,13 +81,13 @@ def test_holding_keeps_gross_and_withdrawable_values_separate():
 )
 def test_a_deposit_grows_at_the_rate_its_terms_state(terms, rate):
     holding = _build_holding_data({"id": "cdb", "type": "FIXED_INCOME", "subtype": "CDB", **terms})
-    assert holding.accrues
+    assert holding.accrual_convention == "BR"
     assert holding.accrual_rate == rate
 
 
 @pytest.mark.parametrize("subtype", ["CDB", "LC", "LCI", "LCA", "LF", "LIG"])
 def test_what_a_bank_issues_grows_at_its_rate(subtype):
-    assert _build_holding_data({"id": "note", "type": "FIXED_INCOME", "subtype": subtype}).accrues
+    assert _build_holding_data({"id": "note", "type": "FIXED_INCOME", "subtype": subtype}).accrual_convention == "BR"
 
 
 @pytest.mark.parametrize(
@@ -103,7 +103,7 @@ def test_what_a_bank_issues_grows_at_its_rate(subtype):
 )
 def test_what_the_market_prices_grows_at_no_rate(kind):
     holding = _build_holding_data({"id": "bond", "rateType": "IPCA", "fixedAnnualRate": 6, **kind})
-    assert not holding.accrues
+    assert holding.accrual_convention is None
     assert holding.accrual_rate is None
 
 

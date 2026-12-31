@@ -1,13 +1,14 @@
 """Published index rates, for growing fixed income (ADR 0112).
 
-The CDI, the SELIC and the IPCA come from the Central Bank of Brazil's SGS,
-the service the Índice DI benchmark already reads (``benchmark.py``), through
-the same two transports. They are read only when someone fills in a
-fixed-income holding's days from its rate, and only while
-``PERFORMANCE_BENCHMARKS_ENABLED`` is on: that switch already covers every
-call to the Central Bank (ADR 0016, ADR 0025).
+An index is one entry of ``INDEXES``, with the sources that publish it and the
+convention of the holdings that follow it. The first ones are Brazil's: the
+CDI, the SELIC and the IPCA come from its Central Bank's SGS, the service the
+Índice DI benchmark already reads (``benchmark.py``), through the same two
+transports. They are read only when someone fills in a fixed-income holding's
+days from its rate, and only while ``PERFORMANCE_BENCHMARKS_ENABLED`` is on:
+that switch already covers every call to it (ADR 0016, ADR 0025).
 
-A year of a series is read at once and kept for an hour in the shared
+A year of an index is read at once and kept for an hour in the shared
 market-data cache, so the holdings of every workspace filled in the same
 session share it.
 """
@@ -40,8 +41,11 @@ logger = logging.getLogger(__name__)
 class Index:
     """An index a fixed-income holding can follow: all it has of its own."""
 
-    # Its series in the Central Bank's SGS, in percent.
-    series: int
+    # Whose holdings follow it: a key of `CONVENTIONS` in `accrual_model`.
+    convention: str
+    # Where its rates are read, in the order they are asked: in percent a day,
+    # or a month for a monthly one, never a year.
+    sources: tuple[DailyRateSource, ...]
     # One rate a month, dated by the month, instead of one a business day.
     monthly: bool = False
     # How many months late a monthly rate applies.
@@ -51,13 +55,13 @@ class Index:
 
 
 INDEXES = {
-    "CDI": Index(series=SGS_CDI),
-    "SELIC": Index(series=11),
+    "CDI": Index("BR", sgs_sources(SGS_CDI)),
+    "SELIC": Index("BR", sgs_sources(11)),
     # Two months of carry: 62 days at most.
-    "IPCA": Index(series=433, monthly=True, months_late=1, carry=timedelta(days=62)),
+    "IPCA": Index("BR", sgs_sources(433, monthly=True), monthly=True, months_late=1, carry=timedelta(days=62)),
 }
 
-_CACHE_KIND = "sgs_rates_v1"
+_CACHE_KIND = "index_rates_v1"
 _CACHE_SECONDS = 60 * 60
 
 
@@ -65,9 +69,12 @@ class IndexRatesUnavailable(Exception):
     """No source answered for the index, or the instance does not ask them."""
 
 
-def available_indexes() -> list[str]:
-    """The indexes this instance reads: none with the switch off."""
-    return list(INDEXES) if get_settings().performance_benchmarks_enabled else []
+def available_indexes(convention: str) -> list[str]:
+    """The indexes this instance reads for holdings of ``convention``: none
+    with the switch off."""
+    if not get_settings().performance_benchmarks_enabled:
+        return []
+    return [name for name, index in INDEXES.items() if index.convention == convention]
 
 
 async def _read_year(
@@ -96,16 +103,17 @@ async def get_index_rates(
     Raises IndexRatesUnavailable when a year it needs cannot be read, or the
     instance reads no index.
     """
-    if name not in available_indexes():
+    index = INDEXES.get(name)
+    if index is None or name not in available_indexes(index.convention):
         raise IndexRatesUnavailable(name)
     http = client or httpx.AsyncClient(timeout=20, follow_redirects=True)
-    sources = list(sgs_sources(INDEXES[name].series, monthly=INDEXES[name].monthly))
+    sources = list(index.sources)
     rates: dict[date, Decimal] = {}
     try:
         for year in range(start.year, min(end, app_today()).year + 1):
             found = await market_data_guard.cached(
                 _CACHE_KIND,
-                f"{INDEXES[name].series}:{year}",
+                f"{name}:{year}",
                 _CACHE_SECONDS,
                 lambda year=year: _read_year(name, year, sources, http),
             )

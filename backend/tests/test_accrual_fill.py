@@ -3,9 +3,10 @@
 import types
 import uuid
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
-from typing import Optional
+from typing import Optional, cast
 
 import pytest
 from fastapi import HTTPException
@@ -22,9 +23,10 @@ from app.models.workspace import Workspace, WorkspaceMember
 from app.providers import index_rates as index_rates_provider
 from app.providers.base import AccrualRate, HoldingData
 from app.providers.index_rates import INDEXES, IndexRatesUnavailable
+from app.providers.market_price import DailyCloses
 from app.providers.pluggy import _build_holding_data
 from app.services import accrual_fill_service
-from app.services.accrual_model import growth_by_day
+from app.services.accrual_model import CONVENTIONS, Convention, growth_by_day
 from app.services.asset_service import _get_value_as_of, _load_asset_native_values, get_asset_value_trend
 from app.services.connection_service import _holding_metadata
 from tests.test_price_history_backfill import _connection_id, _values
@@ -44,8 +46,10 @@ def synced(terms: dict) -> Optional[dict]:
     return _holding_metadata(_build_holding_data({"id": "cdb", **terms}))
 
 
-def grown(rate: AccrualRate, start: date, day: date, published: Optional[dict[date, Decimal]] = None) -> Decimal:
-    growth = growth_by_day(rate, start, day, published)
+def grown(
+    rate: AccrualRate, start: date, day: date, published: Optional[dict[date, Decimal]] = None, convention: str = "BR"
+) -> Decimal:
+    growth = growth_by_day(rate, convention, start, day, published)
     assert growth is not None
     return growth[-1][1]
 
@@ -196,12 +200,71 @@ async def test_another_providers_deposit_needs_no_field_names_of_its_own(
     """What `HoldingData` says is enough to offer it, once, and to fill it in."""
     asset = await _cdb(session, test_user, test_workspace)
     reported = HoldingData(external_id="deposit", name="Deposit", currency="BRL", current_value=D("2019.08"),
-                           accrues=True, accrual_rate=AccrualRate(D("15.05")))
+                           accrual_convention="BR", accrual_rate=AccrualRate(D("15.05")))
     asset.external_metadata = _holding_metadata(reported)
     await session.commit()
     [gap] = await _gaps(client, auth_headers)
     assert gap["accrual"]["rate"] == {"annual_rate": 15.05, "index": None, "index_percent": 100.0}
     assert (await _fill(client, auth_headers, asset, FIXED_15))["status"] == "filled"
+
+
+async def test_a_deposit_of_another_country_is_filled_in_by_its_own_rules(
+    client: AsyncClient, auth_headers, session: AsyncSession, test_user, test_workspace, monkeypatch, published
+):
+    """Beside a Brazilian one, which keeps its own: calendar, days a year and
+    indexes come with the holding, not with the server. The other country's are
+    made up, not how any bank counts."""
+    rate = AccrualRate(D("15.05"))
+    monkeypatch.setitem(CONVENTIONS, "MADE UP", Convention(calendar="US", days_a_year=300))
+    monkeypatch.setitem(INDEXES, "OTHER", replace(INDEXES["CDI"], convention="MADE UP"))
+    gross = (2000 * grown(rate, PURCHASE, FIRST_VALUE, convention="MADE UP")).quantize(D("0.01"))
+    cd = await _cdb(session, test_user, test_workspace, gross=gross)
+    cd.external_metadata = _holding_metadata(HoldingData(
+        external_id="cd", name="CD", currency="BRL", current_value=gross, accrual_convention="MADE UP", accrual_rate=rate,
+    ))
+    cdb = await _cdb(session, test_user, test_workspace)
+    await session.commit()
+    offered = {gap["asset_id"]: gap["accrual"]["indexes"] for gap in await _gaps(client, auth_headers)}
+    assert offered == {str(cd.id): ["OTHER"], str(cdb.id): ["CDI", "SELIC", "IPCA"]}
+
+    # The other country's index is refused, and nothing is asked for it.
+    assert (await _fill(client, auth_headers, cd, CDI_100))["status"] == "no_data"
+    assert (await _fill(client, auth_headers, cdb, {**CDI_100, "index": "OTHER"}))["status"] == "no_data"
+    assert published == []
+
+    for asset, convention in ((cd, "MADE UP"), (cdb, "BR")):
+        assert (await _fill(client, auth_headers, asset, FIXED_15))["status"] == "filled"
+        growth = growth_by_day(rate, convention, PURCHASE, FIRST_VALUE)
+        prices = await _prices(session, asset)
+        assert growth is not None
+        # The bank's own values stand on the first day and the last.
+        assert list(prices) == [day for day, _ in growth[1:-1]]
+        assert all(abs(prices[day] - 1000 * grown_by) < D("0.02") for day, grown_by in growth[1:-1])
+    # Both close on 7 September: what a day earns tells them apart.
+    assert (await _prices(session, cd))[date(2026, 9, 24)] < (await _prices(session, cdb))[date(2026, 9, 24)]
+
+
+def test_a_months_interest_is_counted_by_the_holdings_own_year(monkeypatch):
+    """At most a month's interest and a day's may separate a rate's price from what was paid."""
+    monkeypatch.setitem(CONVENTIONS, "MADE UP", Convention(calendar="US", days_a_year=360))
+    closes = DailyCloses("BRL", [(date(2026, 8, 25), D(1000)), (date(2026, 8, 26), D(1001))])
+    for convention, days in (("BR", 21), ("MADE UP", 30)):
+        fillable = types.SimpleNamespace(unit_value=D(2000), convention=convention)
+        allowed = accrual_fill_service._tolerance(cast(accrual_fill_service._Fillable, fillable), closes)
+        assert allowed(D(1000)) == D("0.001") * days + D("0.001")
+
+
+async def test_a_deposit_counted_in_a_way_securo_does_not_know_is_not_offered(
+    client: AsyncClient, auth_headers, session: AsyncSession, test_user, test_workspace
+):
+    asset = await _cdb(session, test_user, test_workspace)
+    asset.external_metadata = _holding_metadata(HoldingData(
+        external_id="cd", name="CD", currency="BRL", current_value=D("2019.08"), accrual_convention="XX",
+        accrual_rate=AccrualRate(D("15.05")),
+    ))
+    await session.commit()
+    assert await _gaps(client, auth_headers) == []
+    assert (await _fill(client, auth_headers, asset, FIXED_15))["status"] == "no_gap"
 
 
 async def test_terms_the_connection_leaves_unclear_are_left_to_the_person(
@@ -285,7 +348,7 @@ async def test_a_cdb_is_filled_at_its_rate(
     }
 
     filled = await _values(session, asset, "accrual")
-    days = [day for day, _ in growth_by_day(AccrualRate(), PURCHASE, FIRST_VALUE) or []][1:-1]
+    days = [day for day, _ in growth_by_day(AccrualRate(), "BR", PURCHASE, FIRST_VALUE) or []][1:-1]
     assert [value.date for value in filled] == days
     for value in filled:
         price = (D("1012.31") / at_15(FIRST_VALUE) * at_15(value.date)).quantize(D("0.000001"))
