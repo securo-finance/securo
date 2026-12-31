@@ -148,7 +148,7 @@ export function CustomBlock({ widget, currency, fallback, label }: { widget: Cus
       {opened && failure === null && (
         <div hidden={plain}>
           {settled ? (
-            <Frame key={round} widget={shown} currency={currency} label={label} drawn={drawn} onDrawn={setDrawn} onFail={setFailure} />
+            <Frame key={round} widget={shown} currency={currency} label={label} hidden={plain} drawn={drawn} onDrawn={setDrawn} onFail={setFailure} />
           ) : (
             <Skeleton style={{ height: shown.height }} />
           )}
@@ -209,10 +209,11 @@ function useWidgetContext(currency: string) {
 }
 
 /** The frame a widget is drawn in, and what it and the page tell each other. */
-function Frame({ widget, currency, label, drawn, onDrawn, onFail }: {
+function Frame({ widget, currency, label, hidden, drawn, onDrawn, onFail }: {
   widget: CustomWidget
   currency: string
   label: string
+  hidden: boolean
   drawn: boolean
   onDrawn: (drawn: boolean) => void
   onFail: (kind: Failure) => void
@@ -225,6 +226,8 @@ function Frame({ widget, currency, label, drawn, onDrawn, onFail }: {
   const send = useCallback((message: object) => drawing(iframe.current)?.postMessage(message, '*'), [])
 
   useEffect(() => { if (failed) onFail('broken') }, [failed, onFail])
+  // Nothing in it had a size while it was hidden.
+  useEffect(() => { if (!hidden && iframe.current) send(part(iframe.current)) }, [hidden, send])
   useEffect(() => { if (drawn) send({ type: 'data', data: widget.data }) }, [widget.data, drawn, send])
   useEffect(() => {
     if (!drawn) return

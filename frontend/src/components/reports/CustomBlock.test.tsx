@@ -244,8 +244,11 @@ describe('CustomBlock', () => {
     const open = iframe()
     fireEvent.click(screen.getByRole('button', { name: t('customWidget.asData') }))
     expect(screen.getByText('plain table')).toBeInTheDocument()
+    sent = []
     fireEvent.click(screen.getByRole('button', { name: t('customWidget.asWidget') }))
     expect(iframe()).toBe(open)
+    // Nothing in it had a size meanwhile.
+    expect(sent.map((m) => m.type)).toEqual(['seen'])
   })
 
   it('sends new data to the open widget, and waits with a new release until it is asked for', async () => {

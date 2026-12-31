@@ -1,6 +1,13 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { Drawing, script } from './draw'
+import { Drawing, fitSuffixes, script } from './draw'
+
+/** jsdom has no fonts that load. */
+const fonts = vi.hoisted(() => {
+  const target = new EventTarget()
+  Object.defineProperty(document, 'fonts', { value: target })
+  return target
+})
 
 let next = 0
 const node = (c: unknown, p: unknown = {}, ...k: unknown[]) => ({ i: ++next, c, p, k })
@@ -15,6 +22,12 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
 describe('what a script may draw', () => {
+  // First, since only so many things are named.
+  it("names what it left out for the plugin's author", () => {
+    render(<Drawing tree={[node('table'), node('p', { onClick: { fn: 1 } })]} />)
+    expect(vi.mocked(console.warn).mock.calls.flat()).toEqual(['Widget: Securo has no <table>, so it is left out', 'Widget: Securo has no "onClick" on <p>, so it is left out'])
+  })
+
   it('leaves out every element, attribute and style that is not on the list', () => {
     const { container } = render(<Drawing tree={[
       ...['script', 'link', 'img', 'iframe', 'a', 'style', 'object', 'video', 'svg', 'form', 'constructor', '__proto__', 'Dialog'].map((c) => node(c, { src: URL_, href: URL_ }, 'no')),
@@ -81,6 +94,9 @@ describe('what a script may draw', () => {
       ['full heights', inside(16, { className: 'flex flex-col h-full' }, 'x')], ['least heights', inside(16, { className: 'min-h-full' }, 'x')],
       ['heights as a style', inside(16, { style: { height: 'calc(100% - 4px)' } }, 'x')], ['heights behind a variable', inside(16, { style: { height: 'var(--h)' } }, 'x')],
       ['texts in grids', inside(3, grid, ...many(2, () => 'x'.repeat(5000)))], ['amount fields in grids', inside(4, grid, ...many(10, amount))], ['texts by themselves', many(21, () => 'x'.repeat(5000))],
+      ['labels that closed lists show', many(21, () => node('Select', { value: 'a', options: [{ value: 'a', label: 'x'.repeat(5000) }] }))],
+      ['values and placeholders', many(60, () => node('Input', { value: 'x'.repeat(1000), placeholder: 'x'.repeat(1000) }))],
+      ['amount fields that are grids themselves', inside(3, grid, ...many(20, () => node('AmountField', { ...grid, value: '1', suffix: 'USD' })))],
     ])('refuses too many %s inside one another', (_, tree) => {
       vi.spyOn(console, 'error').mockImplementation(() => {})
       expect(() => render(<Drawing tree={tree} />)).toThrow('inside one another')
@@ -96,6 +112,8 @@ describe('what a script may draw', () => {
         box('flex flex-col h-full p-4', ...many(30, () => box('grid grid-cols-6 gap-1', node('span', {}, 'Rent'), ...many(12, amount))))],
       ['three hundred rows of six figures', () => box('divide-y', ...many(300, () => box('grid grid-cols-6 gap-2', ...many(6, () => node('span', {}, '$1,234.50')))))],
       ['a chart of 365 bars', () => box('flex items-end h-40', ...many(365, (n) => box('flex flex-1 flex-col justify-end h-full', node('div', { style: { height: `${n % 100}%` } }))))],
+      ['a text that is cut, by what is left of it', () => 'x'.repeat(120_000)],
+      ['a list that is cut, by what is left of it', () => [list(2000), ...many(4400, () => 'x')]],
       ['any number of rows and boxes inside one another', () => many(200, () => inside(18, { className: 'flex items-center w-full' }, 'x')).flat()],
     ])('has room for %s', (_, tree) => {
       expect(() => render(<Drawing tree={[tree()].flat()} />)).not.toThrow()
@@ -107,15 +125,12 @@ describe('what a script may draw', () => {
     expect(screen.getByLabelText('box').className.trim().split(/\s+/)).toEqual(['p-2'])
     expect(vi.mocked(console.warn).mock.calls.flat()).toContain('Widget: Securo has no class "securo-aurora", so it is left out')
   })
-
-  it("names what it left out for the plugin's author", () => {
-    render(<Drawing tree={[node('table'), node('p', { onClick: { fn: 1 } })]} />)
-    expect(vi.mocked(console.warn).mock.calls.flat()).toEqual(['Widget: Securo has no <table>, so it is left out', 'Widget: Securo has no "onClick" on <p>, so it is left out'])
-  })
 })
 
 describe('fields', () => {
   const field = (value: string, more = {}) => ({ i: 900, c: 'AmountField', p: { value, onChange: { fn: 1 }, 'aria-label': 'Goal', ...more }, k: [] })
+  // Nor does it lay anything out.
+  beforeEach(() => { vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(30) })
 
   it("shows each key at once, and the script's value only once it has answered that key", () => {
     const { rerender } = render(<Drawing tree={[field('1')]} />)
@@ -170,10 +185,28 @@ describe('fields', () => {
     expect(ready).toEqual([3, 3, 3])
   })
 
+  it('fits a suffix again once its font has come, and one that was hidden once it is seen', async () => {
+    const wide = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(30)
+    const { rerender } = render(<Drawing tree={[field('5', { suffix: 'USD' })]} />)
+    const input = screen.getByRole('textbox')
+    await waitFor(() => expect(input.style.paddingInlineEnd).toBe('48px'))
+    wide.mockReturnValue(34)
+    fonts.dispatchEvent(new Event('loadingdone'))
+    expect(input.style.paddingInlineEnd).toBe('52px')
+    // While the page hides the widget, nothing in it has a width.
+    wide.mockReturnValue(0)
+    rerender(<Drawing tree={[field('5', { suffix: 'per month' })]} />)
+    await act(async () => {})
+    expect(input.style.paddingInlineEnd).toBe('52px')
+    wide.mockReturnValue(70)
+    fitSuffixes()
+    expect(input.style.paddingInlineEnd).toBe('88px')
+  })
+
   it('keeps no room for a suffix that is gone', async () => {
     const { rerender } = render(<Drawing tree={[field('5', { suffix: 'USD' })]} />)
     const input = screen.getByRole('textbox')
-    await waitFor(() => expect(input.style.paddingInlineEnd).toBe('18px'))
+    await waitFor(() => expect(input.style.paddingInlineEnd).toBe('48px'))
     rerender(<Drawing tree={[field('5')]} />)
     expect(screen.getByRole('textbox')).toBe(input)
     await waitFor(() => expect(input.style.paddingInlineEnd).toBe(''))

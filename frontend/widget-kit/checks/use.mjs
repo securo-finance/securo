@@ -103,6 +103,25 @@ const failed = await inEveryEngine(async ({ context, must }) => {
     await page.close()
   }
 
+  async function suffix() {
+    // Its room fits it, also when the font comes after the first drawing, and when the page had hidden the widget meanwhile.
+    const { page, inside, send } = await drawn(context, `${PRE} start((data) => h(ui.AmountField, { id: 'amount', className: 'w-40', suffix: data.suffix ?? 'USD', value: '25' }))`)
+    const room = () => inside.locator('#amount').evaluate((input) => [parseFloat(input.style.paddingInlineEnd), input.nextElementSibling.offsetWidth + 18])
+    const show = (on) => page.locator('iframe').evaluate((frame, display) => { frame.style.display = display }, on ? 'block' : 'none')
+    await sleep(500)
+    const first = await room()
+    same(first[0], first[1], 'the room for a suffix')
+    await show(false)
+    await send({ type: 'data', data: { suffix: 'per month' } })
+    await sleep(600)
+    await show(true)
+    await send({ type: 'seen', top: 0, bottom: 600, most: 600 })
+    await sleep(400)
+    const after = await room()
+    must(after[0] === after[1] && after[1] > first[1], `the room for a suffix drawn while hidden: ${after}, before ${first}`)
+    await page.close()
+  }
+
   async function stuck() {
     const { page, says } = await open(context, `${PRE} start(() => { const [on, set] = useState(false); if (on) for (;;); return h(ui.Button, { onClick: () => set(true) }, 'Hang') })`)
     await says(['drawn'])
@@ -144,6 +163,7 @@ const failed = await inEveryEngine(async ({ context, must }) => {
   await typing()
   await focus()
   await taken()
+  await suffix()
   await Promise.all([stuck(), broken()])
   await heavy()
 })

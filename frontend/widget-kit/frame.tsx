@@ -157,7 +157,11 @@ addEventListener('message', ({ source, data: m }) => {
   if (source !== page) return
   if (m.type === 'start' && !worker && !drawing.done) begin(m)
   else if (m.type === 'data') worker?.postMessage({ data: { value: m.data } })
-  else if (m.type === 'seen') saw(m)
+  else if (m.type === 'seen') {
+    saw(m)
+    // It may have been hidden, and drawn meanwhile.
+    fitSuffixes()
+  }
   else if (m.type === 'context') {
     look(m.context)
     // Stopped, perhaps because of this very list: it isn't drawn again.

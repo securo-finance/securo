@@ -181,13 +181,17 @@ function TextField({ node }: { node: Sent }) {
 
 /** The amount fields that are drawn, and those whose suffix has to be fitted. */
 const amountFields = new Set<HTMLElement>(), unfitted = new Set<HTMLElement>()
+let fitting = false
 /**
  * Keeps room for each suffix, and hides it where the number needs the whole field: a number cut short looks like
  * another one. All fields in one go, since the browser lays out the page again for whatever is measured after a change.
  */
 export function fitSuffixes() {
-  const fields = [...unfitted].map((box) => ({ input: box.querySelector('input')!, suffix: box.querySelector('span') }))
-  unfitted.clear()
+  fitting = false
+  // What the page hides has no width. It waits until it is seen again.
+  const boxes = [...unfitted].filter((box) => box.offsetWidth)
+  const fields = boxes.map((box) => ({ input: box.querySelector('input')!, suffix: box.querySelector('span') }))
+  boxes.forEach((box) => unfitted.delete(box))
   const room = fields.map(({ suffix }) => (suffix ? `${suffix.offsetWidth + 18}px` : ''))
   fields.forEach(({ input }, i) => { input.style.paddingInlineEnd = room[i] })
   const tight = fields.map(({ input }) => input.scrollWidth > input.clientWidth)
@@ -197,14 +201,18 @@ export function fitSuffixes() {
     if (tight[i]) input.style.paddingInlineEnd = ''
   })
 }
+function fitAgain() {
+  amountFields.forEach((box) => unfitted.add(box))
+  fitSuffixes()
+}
 let width = innerWidth
 addEventListener('resize', () => {
   // The page changes the height with almost every drawing, which is nothing to a field.
-  if (innerWidth === width) return
+  if (innerWidth !== width) fitAgain()
   width = innerWidth
-  amountFields.forEach((box) => unfitted.add(box))
-  fitSuffixes()
 })
+// The first drawing may be there before its font. (There is none in a test.)
+document.fonts?.addEventListener('loadingdone', fitAgain)
 
 /** `components/amount-field.tsx` for a script: the same input and the same check, and the message is the script's to write. */
 function AmountField({ node }: { node: Sent }) {
@@ -214,11 +222,12 @@ function AmountField({ node }: { node: Sent }) {
   const box = useRef<HTMLSpanElement>(null)
   useLayoutEffect(() => {
     const own = box.current!
-    // Together with all the others that change now, and still before anyone sees it.
-    if (!unfitted.size) queueMicrotask(fitSuffixes)
     unfitted.add(own)
     amountFields.add(own)
-    return () => { amountFields.delete(own) }
+    // Together with all the others that change now, and still before anyone sees it.
+    if (!fitting) queueMicrotask(fitSuffixes)
+    fitting = true
+    return () => { unfitted.delete(own); amountFields.delete(own) }
   })
   return (
     <span ref={box} className={cn('relative inline-block', className)}>
