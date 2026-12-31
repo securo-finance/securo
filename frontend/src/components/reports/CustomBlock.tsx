@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { EyeOff, RefreshCw, Table2, TriangleAlert, WandSparkles } from 'lucide-react'
@@ -22,8 +22,6 @@ import { COLORS } from '../../../widget-kit/contract'
 const LIBRARIES: Record<string, string> = { 'securo-ui@1': uiUrl }
 /** About fifteen screens. Taller than this, a widget scrolls inside. */
 const MAX_HEIGHT = 12000
-/** Room in the frame around what it draws, for the ring of a control that has the focus. */
-const EDGE = 4
 /** Seconds without a word from the frame before it counts as hung. The frame itself stops a script after five. */
 const PATIENCE = 8
 
@@ -98,22 +96,29 @@ export function CustomBlock({ widget, currency, fallback, label }: { widget: Cus
   const settled = useDisplayLocaleSettled()
   const [asData, setAsData] = useState(false)
   const [anyway, setAnyway] = useState(false)
-  const [failure, setFailure] = useState<Failure | null>(null)
-  const [round, setRound] = useState(0)
-  const [drawn, setDrawn] = useState(false)
   // Once open, the widget stays mounted while something else covers it: what was typed is only in there.
   const [opened, setOpened] = useState(false)
-  // The latest data of the release that is open. A newer release waits until it is asked for, or it would clear what
-  // was typed. Another workspace doesn't: the one before it mustn't stay on the screen.
+  // The release that is open, with its latest data; how often it was started, and what came of it.
   const [shown, setShown] = useState(widget)
-  const open = drawn && failure === null
-  const updated = open && widget.commit !== shown.commit && widget.workspace_id === shown.workspace_id
-  const start = (next: CustomWidget) => { setShown(next); setFailure(null); setDrawn(false); setRound(round + 1) }
+  const [round, setRound] = useState(0)
+  const [drawn, setDrawn] = useState(false)
+  const [failure, setFailure] = useState<Failure | null>(null)
+  const start = () => {
+    setShown(widget)
+    setRound(round + 1)
+    setDrawn(false)
+    setFailure(null)
+  }
+
+  const sameWorkspace = widget.workspace_id === shown.workspace_id
+  const sameRelease = sameWorkspace && widget.commit === shown.commit
+  // A newer release waits until it is asked for, or it would clear what was typed. Another workspace doesn't: the one
+  // before it mustn't stay on the screen.
+  const updated = drawn && !failure && sameWorkspace && !sameRelease
   if (widget !== shown && !updated) {
-    // Blocks take each other's place when a view has fewer of them for another month.
-    const same = widget.commit === shown.commit && widget.workspace_id === shown.workspace_id && widget.script === shown.script
-    if (same) setShown(widget)
-    else start(widget)
+    // Blocks take each other's place when a view has fewer of them for another month, so the script may be another one.
+    if (sameRelease && widget.script === shown.script) setShown(widget)
+    else start()
   }
   const hiding = privacyMode && !anyway
   const plain = hiding || asData || failure !== null
@@ -123,13 +128,13 @@ export function CustomBlock({ widget, currency, fallback, label }: { widget: Cus
   return (
     <div>
       {failure ? (
-        <Notice icon={<TriangleAlert />} warns button={t('common.retry')} onClick={() => { start(widget); void invalidatePluginViews(queryClient, widget.plugin_id) }}>
+        <Notice icon={<TriangleAlert />} warns button={t('common.retry')} onClick={() => { start(); void invalidatePluginViews(queryClient, widget.plugin_id) }}>
           {t(`customWidget.${failure}`)}
         </Notice>
       ) : hiding ? (
         <Notice icon={<EyeOff />} button={t('customWidget.showAnyway')} onClick={() => setAnyway(true)}>{t('customWidget.private')}</Notice>
       ) : updated && !asData && (
-        <Notice icon={<RefreshCw />} button={t('customWidget.reload')} onClick={() => start(widget)}>{t('customWidget.updated')}</Notice>
+        <Notice icon={<RefreshCw />} button={t('customWidget.reload')} onClick={start}>{t('customWidget.updated')}</Notice>
       )}
       {plain && fallback}
       {opened && failure === null && (
@@ -151,6 +156,47 @@ export function CustomBlock({ widget, currency, fallback, label }: { widget: Cus
   )
 }
 
+/** The frame's document, the script and its libraries. */
+function useCode({ script, libraries }: CustomWidget) {
+  const known = libraries.every((name) => Object.hasOwn(LIBRARIES, name))
+  const { data: code, isError } = useQuery({
+    queryKey: ['plugin-widget-code', script, libraries],
+    queryFn: async () => {
+      const [frame, own, ...others] = await Promise.all([
+        text(frameUrl), plugins.script(script), ...libraries.map((name) => text(LIBRARIES[name])),
+      ])
+      return { frame, script: own, libraries: others }
+    },
+    enabled: known,
+    // Its address is its checksum.
+    staleTime: Infinity,
+  })
+  return { code, failed: !known || isError }
+}
+
+/** Gives what a script is told of its reader. The theme is the page's, so it is read again each time. */
+function useWidgetContext(currency: string) {
+  const { i18n } = useTranslation()
+  const { canWrite } = useWorkspace()
+  const { agentsEnabled } = useFeatureFlags()
+  // Held while the widget is open: another format would read what was typed as another number.
+  const { locale, guessed } = useAmountNotation()
+  const dateLocale = useDateLocale()
+  const lang = i18n.language
+  const chat = agentsEnabled && canWrite
+  return useCallback(() => {
+    const { dark, colors, tokens } = theme()
+    const dir = document.documentElement.dir || 'ltr'
+    return {
+      reader: { lang, dir, locale, dateLocale, guessed, currency, dark, colors },
+      tokens,
+      // Search, and the chat for those who have it: Securo's shortcuts work while the keyboard is in the widget too.
+      shortcuts: chat ? ['k', 'j'] : ['k'],
+    }
+  }, [lang, locale, dateLocale, guessed, currency, chat])
+}
+
+/** The frame a widget is drawn in, and what it and the page tell each other. */
 function Frame({ widget, currency, label, drawn, onDrawn, onFail }: {
   widget: CustomWidget
   currency: string
@@ -159,43 +205,14 @@ function Frame({ widget, currency, label, drawn, onDrawn, onFail }: {
   onDrawn: (drawn: boolean) => void
   onFail: (kind: Failure) => void
 }) {
-  const { i18n } = useTranslation()
-  const { canWrite } = useWorkspace()
-  const { agentsEnabled } = useFeatureFlags()
-  // Held while the widget is open: another format would read what was typed as another number.
-  const { locale, guessed } = useAmountNotation()
-  const dateLocale = useDateLocale()
+  const { code, failed } = useCode(widget)
+  const context = useWidgetContext(currency)
   const iframe = useRef<HTMLIFrameElement>(null)
   // As tall as what it draws; the plugin's `height` only holds its place until then.
   const [tall, setTall] = useState<number | null>(null)
-
-  const known = widget.libraries.every((name) => Object.hasOwn(LIBRARIES, name))
-  const code = useQuery({
-    queryKey: ['plugin-widget-code', widget.script, widget.libraries],
-    queryFn: async () => {
-      const [frame, script, ...libraries] = await Promise.all([
-        text(frameUrl), plugins.script(widget.script), ...widget.libraries.map((name) => text(LIBRARIES[name])),
-      ])
-      return { frame, script, libraries }
-    },
-    enabled: known,
-    // Its address is its checksum.
-    staleTime: Infinity,
-  })
-  const failed = !known || code.isError
-  useEffect(() => { if (failed) onFail('broken') }, [failed, onFail])
-
   const send = useCallback((message: object) => drawing(iframe.current)?.postMessage(message, '*'), [])
-  const reader = JSON.stringify({ lang: i18n.language, dir: document.documentElement.dir || 'ltr', locale, dateLocale, guessed, currency })
-  // Search, and the chat for those who have it: Securo's shortcuts work while the keyboard is in the widget too.
-  const chat = agentsEnabled && canWrite
-  const context = useCallback(() => {
-    const { dark, colors, tokens } = theme()
-    return { reader: { ...JSON.parse(reader), dark, colors }, tokens, shortcuts: chat ? ['k', 'j'] : ['k'] }
-  }, [reader, chat])
-  const now = useRef({ widget, context })
-  useEffect(() => { now.current = { widget, context } })
 
+  useEffect(() => { if (failed) onFail('broken') }, [failed, onFail])
   useEffect(() => { if (drawn) send({ type: 'data', data: widget.data }) }, [widget.data, drawn, send])
   useEffect(() => {
     if (!drawn) return
@@ -209,22 +226,30 @@ function Frame({ widget, currency, label, drawn, onDrawn, onFail }: {
   useEffect(() => {
     let resting = 0
     // A list that is open in the widget goes where the reader is, but only once the page rests: never while someone aims at it.
-    const moved = () => { clearTimeout(resting); resting = window.setTimeout(() => { if (iframe.current) send(part(iframe.current)) }, 150) }
+    const moved = () => {
+      clearTimeout(resting)
+      resting = window.setTimeout(() => { if (iframe.current) send(part(iframe.current)) }, 150)
+    }
     document.addEventListener('scroll', moved, { capture: true, passive: true })
     window.addEventListener('resize', moved)
-    return () => { clearTimeout(resting); document.removeEventListener('scroll', moved, { capture: true }); window.removeEventListener('resize', moved) }
+    return () => {
+      clearTimeout(resting)
+      document.removeEventListener('scroll', moved, { capture: true })
+      window.removeEventListener('resize', moved)
+    }
   }, [send])
 
-  const script = code.data
+  /** Read when the frame asks for it: new data or another theme mustn't start the listening below again. */
+  const latest = useEffectEvent(() => ({ data: widget.data, context: context() }))
   useEffect(() => {
-    if (!script) return
+    if (!code) return
     let silent = 0, started = false, lower = 0
     // Where the frame has a process of its own, only the page notices when that one hangs or is gone. Ticks, not the
     // clock, and none in a hidden tab: there the frame's timers sleep too.
     const watch = window.setInterval(() => {
       if (started && !document.hidden && ++silent > PATIENCE) onFail('hung')
     }, 1000)
-    function heard({ source, data: m }: MessageEvent) {
+    const heard = ({ source, data: m }: MessageEvent) => {
       const frame = iframe.current
       if (!frame || !source || source !== drawing(frame)) return
       silent = 0
@@ -232,7 +257,7 @@ function Frame({ widget, currency, label, drawn, onDrawn, onFail }: {
         // Again after the frame was moved in the page, which reloads it.
         case 'ready':
           started = true
-          return send({ type: 'start', script: script!.script, libraries: script!.libraries, data: now.current.widget.data, context: now.current.context() })
+          return send({ type: 'start', script: code.script, libraries: code.libraries, ...latest() })
         case 'drawn':
           return onDrawn(true)
         case 'height': {
@@ -240,22 +265,23 @@ function Frame({ widget, currency, label, drawn, onDrawn, onFail }: {
           const height = Math.min(MAX_HEIGHT, Math.max(24, m.height))
           // Taller at once, lower once it rests: what is below must not jump up under someone's second click.
           clearTimeout(lower)
-          setTall((now) => (now === null ? height : Math.max(now, height)))
+          setTall((before) => Math.max(before ?? 0, height))
           lower = window.setTimeout(() => setTall(height), 400)
           return
         }
         case 'where':
           return send(part(frame))
         case 'show':
-          if (Number.isFinite(m.top) && Number.isFinite(m.bottom)) { bringUp(frame, m.top, m.bottom); send(part(frame)) }
-          return
+          if (!Number.isFinite(m.top) || !Number.isFinite(m.bottom)) return
+          bringUp(frame, m.top, m.bottom)
+          return send(part(frame))
         // Neither a press nor a key in the frame is heard out here. Panels of Securo's own close at a press elsewhere;
         // after one with the left button Radix would wait for a click, and none comes.
         case 'pressed':
           frame.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 1 }))
           return
         case 'shortcut':
-          if (now.current.context().shortcuts.includes(m.key)) {
+          if (latest().context.shortcuts.includes(m.key)) {
             document.dispatchEvent(new KeyboardEvent('keydown', { key: m.key, ctrlKey: m.ctrlKey === true, metaKey: m.metaKey === true, bubbles: true }))
           }
           return
@@ -265,21 +291,25 @@ function Frame({ widget, currency, label, drawn, onDrawn, onFail }: {
       }
     }
     window.addEventListener('message', heard)
-    return () => { clearInterval(watch); clearTimeout(lower); window.removeEventListener('message', heard) }
-  }, [script, send, onDrawn, onFail])
+    return () => {
+      clearInterval(watch)
+      clearTimeout(lower)
+      window.removeEventListener('message', heard)
+    }
+  }, [code, send, onDrawn, onFail])
 
   return (
     <div className="relative" style={{ height: drawn && tall !== null ? tall : widget.height }}>
       {!drawn && <Skeleton className="absolute inset-0" />}
-      {script && (
+      {code && (
         <iframe
           ref={iframe}
           title={label}
           sandbox="allow-scripts"
-          srcDoc={script.frame}
-          className={cn('absolute block border-0', !drawn && 'pointer-events-none')}
-          // The same scheme as the frame's document, or the browser paints it opaque in dark mode.
-          style={{ colorScheme: 'light', opacity: drawn ? 1 : 0, inset: -EDGE, width: `calc(100% + ${2 * EDGE}px)`, height: `calc(100% + ${2 * EDGE}px)` }}
+          srcDoc={code.frame}
+          // Room on every side for the ring of a control that has the focus. And the same scheme as the frame's document,
+          // or the browser paints it opaque in dark mode.
+          className={cn('absolute -inset-[4px] size-[calc(100%+8px)] border-0 scheme-light', !drawn && 'pointer-events-none opacity-0')}
         />
       )}
     </div>

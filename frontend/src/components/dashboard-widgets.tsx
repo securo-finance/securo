@@ -985,8 +985,8 @@ export function PluginWidget({ entry, scope }: { entry: PluginWidgetEntry; scope
     <span className="shrink-0 text-xs text-muted-foreground">{t(`widgets.plugin.period.${report.period}`)}</span>
   ) : undefined
 
-  // Above a widget the plugin draws itself (ADR 0112): whoever types into it should know first whose it is.
   const failed = <Failed onRetry={() => void refetch()} message={extractApiError(error, t('widgets.loadFailed'))} />
+  // Above a widget the plugin draws itself (ADR 0112): whoever types into it should know first whose it is.
   const source = (
     <p className={cn('truncate text-[11px] text-muted-foreground', hasWidget ? 'mb-3' : 'mt-3')}>
       {t('library.fromPlugin', { name: localized(entry.plugin.name, i18n.language) })}
@@ -1008,9 +1008,7 @@ export function PluginWidget({ entry, scope }: { entry: PluginWidgetEntry; scope
         <>
           {/* What was typed into a widget is only in there, so a refresh that failed doesn't close it. */}
           {isError && failed}
-          <div className={cn('transition-opacity', isPlaceholderData && 'opacity-60')} aria-busy={isPlaceholderData}>
-            <ReportView view={view} currency={data?.currency ?? scope.currency} name={title} flat monthNames={monthNames} />
-          </div>
+          <ReportView view={view} currency={data?.currency ?? scope.currency} name={title} flat fading={isPlaceholderData} monthNames={monthNames} />
         </>
       ) : (
         <Empty>{t('dashboard.noData')}</Empty>

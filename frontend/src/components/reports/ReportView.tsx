@@ -639,13 +639,14 @@ function Table({ block, f }: { block: Block<'table'>; f: Formatter }) {
  * treemaps, flows, waterfalls, progress, tables and plain text. Values follow
  * privacy mode and the person's language; nothing in a view is run or fetched,
  * but a plugin's own widget (ADR 0112), which `CustomBlock` keeps locked away.
- * `name` is what the page calls the view, for a widget without a title.
+ * `name` is what the page calls the view, for a widget without a title, and
+ * `fading` says that newer figures are on their way.
  */
-export function ReportView({ view, currency, name, flat = false, monthNames }: { view: View; currency: string; name?: string; flat?: boolean; monthNames?: MonthNames }) {
+export function ReportView({ view, currency, name, flat = false, fading = false, monthNames }: { view: View; currency: string; name?: string; flat?: boolean; fading?: boolean; monthNames?: MonthNames }) {
   const f = useFormatter(view.currency ?? currency, monthNames)
   return (
     <Flat.Provider value={flat}>
-    <div className="@container">
+    <div className={cn('@container transition-opacity', fading && 'opacity-60')} aria-busy={fading}>
     <div className="grid grid-cols-12 gap-5">
       {view.blocks.map((block, i) => {
         const width = WIDTHS[block.width ?? (block.type === 'kpi' && !block.custom ? 'quarter' : 'full')]

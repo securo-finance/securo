@@ -8,7 +8,6 @@ import { usePluginView } from '@/hooks/use-plugin-view'
 import { extractApiError } from '@/lib/api-errors'
 import type { PluginReportEntry } from '@/lib/library'
 import { localized } from '@/lib/localized-text'
-import { cn } from '@/lib/utils'
 
 /**
  * A report a plugin adds (ADR 0028): a query Securo adds up, or the plugin's
@@ -92,9 +91,7 @@ export function PluginReport({
         <>
           {/* What was typed into a widget is only in there, so a refresh that failed doesn't close it. */}
           {isError && failed}
-          <div className={cn('transition-opacity', isPlaceholderData && 'opacity-60')} aria-busy={isPlaceholderData}>
-            <ReportView view={view} currency={data?.currency ?? 'USD'} name={localized(entry.plugin.title, i18n.language)} />
-          </div>
+          <ReportView view={view} currency={data?.currency ?? 'USD'} name={localized(entry.plugin.title, i18n.language)} fading={isPlaceholderData} />
         </>
       ) : (
         <div className="bg-card rounded-xl border border-border shadow-sm">
