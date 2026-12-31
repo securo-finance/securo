@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import date
 from typing import Any
 
 from sqlalchemy import case, func, select
@@ -200,7 +201,9 @@ async def aggregate(
             ).one()
             # With no data there is nothing to name, whatever was asked for.
             if low is not None:
-                first, last = low, high
+                # A date typed centuries back would ask for months that cannot
+                # be named; it is left out, as on the dashboard.
+                first, last = max(low, date(1900, 1, 1)), high
             month_window = (first, last)
         bucket_id = financial_month.key_expression(rule, period_date, first, last)
         label_q = None

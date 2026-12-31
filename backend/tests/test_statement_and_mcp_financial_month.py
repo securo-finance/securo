@@ -189,3 +189,17 @@ async def test_mcp_month_groups_take_their_bounds_from_the_rows_asked_for(
     )
 
     assert [(row["bucket"], row["value"]) for row in grouped["items"]] == [("2026-11", 7.0)]
+
+
+@pytest.mark.asyncio
+async def test_mcp_month_groups_leave_out_a_date_typed_centuries_back(
+    session, test_user, test_workspace, test_account
+):
+    await _day21(session, test_workspace)
+    await _spend(session, test_user, test_account, date(1, 1, 5), "1", None)
+    await _spend(session, test_user, test_account, date(2026, 10, 21), "7", None)
+    ctx = CallContext(user_id=test_user.id, workspace_id=test_workspace.id)
+
+    grouped = await aggregate_tool.aggregate(session=session, ctx=ctx, group_by="month")
+
+    assert [(row["bucket"], row["value"]) for row in grouped["items"]] == [("2026-11", 7.0)]

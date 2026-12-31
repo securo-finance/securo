@@ -1863,5 +1863,6 @@ it('offers the retry inside the editor when the financial month could not be loa
   await user.click(within(dialog).getByRole('button', { name: t('common.retry') }))
 
   expect(within(dialog).queryByRole('button', { name: t('common.retry') })).not.toBeInTheDocument()
-  expect(description).toHaveValue('Rent')
+  // Queried again: a form mounted anew would leave the old field holding its text.
+  expect(within(dialog).getByLabelText(t('transactions.description'))).toHaveValue('Rent')
 })
