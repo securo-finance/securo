@@ -7,7 +7,7 @@ import type { LibraryEntry } from '@/lib/library'
 import { queryReportView } from '@/lib/plugin-report-view'
 import type { PluginReportDefinition, PluginReportResponse } from '@/types'
 
-/** Whether a view holds a widget (ADR 0113), where someone may have typed something. */
+/** Whether a view holds a widget (ADR 0114), where someone may have typed something. */
 const hasWidget = (data: PluginReportResponse | undefined) => !!data?.view?.blocks.some((block) => block.custom)
 
 /**

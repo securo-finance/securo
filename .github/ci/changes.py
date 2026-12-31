@@ -9,7 +9,7 @@ PROSE = {
     b"README.md", b"CONTRIBUTING.md",
     b"CODE_OF_CONDUCT.md", b"SECURITY.md", b"LICENSE",
 }
-# Where everything the widget kit is built from lives (ADR 0113).
+# Where everything the widget kit is built from lives (ADR 0114).
 WIDGET = (
     b"frontend/widget-kit/", b"frontend/src/components/ui/", b"frontend/src/lib/",
     b"frontend/src/index.css", b"frontend/src/components/reports/CustomBlock.tsx", b"frontend/package",

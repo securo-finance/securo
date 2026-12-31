@@ -1,5 +1,5 @@
 /**
- * Nothing leaves a widget (ADR 0113). A hostile script and a hostile drawing
+ * Nothing leaves a widget (ADR 0114). A hostile script and a hostile drawing
  * run in the frame Securo ships, in Chromium, Firefox and WebKit, over a net
  * that catches every lookup and request. The same run shows that the net and
  * the check would see a leak: the attack in an ordinary worker must get out,

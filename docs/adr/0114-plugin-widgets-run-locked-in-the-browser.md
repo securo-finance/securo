@@ -1,4 +1,4 @@
-# 0113. A plugin's widget runs in the browser, locked away from the page
+# 0114. A plugin's widget runs in the browser, locked away from the page
 
 - Status: Proposed
 - Date: 2026-12-31

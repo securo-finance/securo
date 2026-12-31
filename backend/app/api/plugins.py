@@ -403,7 +403,7 @@ async def plugin_script(
     ctx: WorkspaceContext = Depends(current_workspace),
     session: AsyncSession = Depends(get_async_session),
 ) -> Response:
-    """A script an installed plugin draws its widgets with (ADR 0113), by its checksum.
+    """A script an installed plugin draws its widgets with (ADR 0114), by its checksum.
 
     Sent as plain text: the page hands it to a locked worker, and no browser
     runs it as a script of this site.

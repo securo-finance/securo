@@ -3114,7 +3114,7 @@ export const plugins = {
     const { data } = await api.get('/plugins')
     return data
   },
-  /** The text of a script an installed plugin draws its widgets with, by its checksum (ADR 0113). */
+  /** The text of a script an installed plugin draws its widgets with, by its checksum (ADR 0114). */
   script: async (sha256: string, signal?: AbortSignal): Promise<string> => {
     const { data } = await api.get(`/plugins/scripts/${sha256}`, { responseType: 'text', signal })
     return data

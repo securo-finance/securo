@@ -1,5 +1,5 @@
 /**
- * Securo's side of a custom widget, inside its two sandboxed frames (ADR 0113).
+ * Securo's side of a custom widget, inside its two sandboxed frames (ADR 0114).
  *
  * Starts the plugin's script in a stripped worker, draws the lists it sends
  * and notices when it breaks, floods or hangs.

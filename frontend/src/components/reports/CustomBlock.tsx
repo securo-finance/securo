@@ -85,7 +85,7 @@ function Notice({ icon, warns, button, onClick, children }: { icon: React.ReactN
 }
 
 /**
- * A block a plugin's own script draws (ADR 0113). The script runs in a worker
+ * A block a plugin's own script draws (ADR 0114). The script runs in a worker
  * inside two sandboxed frames, and only sends lists of components. The plain
  * block from the same view (`fallback`) takes its place in privacy mode, when
  * the script fails or hangs, and for whoever prefers it.

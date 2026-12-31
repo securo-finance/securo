@@ -5,7 +5,7 @@ you save each month, pick a yearly growth, and the answer changes at once. It
 works on the dashboard and as a report, and reads nothing from the workspace.
 
 It shows how a plugin brings a widget of its own
-([Custom widgets](../../../docs/plugins/custom-widgets.md), ADR 0113). Copy
+([Custom widgets](../../../docs/plugins/custom-widgets.md), ADR 0114). Copy
 this folder into a repository of your own to start one.
 
 ## Files

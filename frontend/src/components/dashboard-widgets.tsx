@@ -986,7 +986,7 @@ export function PluginWidget({ entry, scope }: { entry: PluginWidgetEntry; scope
   ) : undefined
 
   const failed = <Failed onRetry={() => void refetch()} message={extractApiError(error, t('widgets.loadFailed'))} />
-  // Above a widget the plugin draws itself (ADR 0113): whoever types into it should know first whose it is.
+  // Above a widget the plugin draws itself (ADR 0114): whoever types into it should know first whose it is.
   const source = (
     <p className={cn('truncate text-[11px] text-muted-foreground', hasWidget ? 'mb-3' : 'mt-3')}>
       {t('library.fromPlugin', { name: localized(entry.plugin.name, i18n.language) })}

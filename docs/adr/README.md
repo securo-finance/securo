@@ -123,4 +123,4 @@ Each file here records one decision about how Securo is built: what we chose, wh
 | [0110](0110-the-national-nfse-system-is-called-only-to-issue.md) | The national NFS-e system is called only for a document someone asked for |
 | [0111](0111-how-an-invoice-becomes-a-dps.md) | How an invoice becomes a DPS |
 | [0112](0112-plugin-choice-fields.md) | A plugin's connection form can offer a choice, and the plugin only gets one it offers |
-| [0113](0113-plugin-widgets-run-locked-in-the-browser.md) | A plugin's widget runs in the browser, locked away from the page |
+| [0114](0114-plugin-widgets-run-locked-in-the-browser.md) | A plugin's widget runs in the browser, locked away from the page |
