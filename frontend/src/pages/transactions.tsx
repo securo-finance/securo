@@ -197,6 +197,8 @@ export default function TransactionsPage() {
   // The page can render before the workspace, and so its financial month, is
   // known. A range that was only ever "the current month" moves with it.
   const followedRangeRef = useRef(currentRange)
+  // Until a link asks for dates of its own, even those of the month under way.
+  const followsRef = useRef(initialRange.follows)
   useEffect(() => {
     // While a changed rule loads its spans the current month reads as the
     // calendar's: a range that only matches that stand-in is not following it.
@@ -205,7 +207,7 @@ export default function TransactionsPage() {
     const next = { from: currentRange.from, to: currentRange.to }
     if (before.from === next.from && before.to === next.to) return
     followedRangeRef.current = next
-    if (!initialRange.follows) return
+    if (!followsRef.current) return
     const wasCurrent = (range: { from: string; to: string }) => range.from === before.from && range.to === before.to
     if (rangeBeforeAllDatesRef.current && wasCurrent(rangeBeforeAllDatesRef.current)) {
       rangeBeforeAllDatesRef.current = next
@@ -214,7 +216,7 @@ export default function TransactionsPage() {
       setFilterFrom(next.from)
       setFilterTo(next.to)
     }
-  }, [financialMonth.ready, currentRange.from, currentRange.to, filterFrom, filterTo, initialRange.follows])
+  }, [financialMonth.ready, currentRange.from, currentRange.to, filterFrom, filterTo])
   const [searchInput, setSearchInput] = useState(() => searchParams.get('q') ?? '')
   const [searchQuery, setSearchQuery] = useState(() => searchParams.get('q') ?? '')
   const [dialogOpen, setDialogOpen] = useState(false)
@@ -399,6 +401,7 @@ export default function TransactionsPage() {
     if (!isInitial) setLinkedMonth({ month: searchParams.get('month') ?? '', from: urlFrom ?? '', to: urlTo ?? '' })
     if (urlFrom || urlTo) {
       // Explicit range in the URL (shared/bookmarked link) wins.
+      if (!isInitial) followsRef.current = false
       setFilterFrom(urlFrom ?? '')
       setFilterTo(urlTo ?? '')
     } else if (!isInitial) {

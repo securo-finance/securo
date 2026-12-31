@@ -44,7 +44,8 @@ function isDate(v: unknown): v is string {
 
 /** Whether the page was last left on a range of its own rather than the current month. */
 export function remembersOwnRange(page: RememberedPage): boolean {
-  return (read(page) as { kind?: string } | null)?.kind === 'range'
+  const v = read(page) as { kind?: string; from?: unknown; to?: unknown } | null
+  return v?.kind === 'range' && isDate(v.from) && isDate(v.to)
 }
 
 /** A from/to range ('' on either side means open-ended). */

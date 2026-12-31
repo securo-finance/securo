@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { loadRange, loadReportsRange, saveRange, saveReportsRange } from './remembered-range'
+import { loadRange, loadReportsRange, remembersOwnRange, saveRange, saveReportsRange } from './remembered-range'
 
 // lib suites run under the node environment; give them an in-memory storage.
 function memoryStorage(): Storage {
@@ -59,6 +59,8 @@ describe('remembered date range', () => {
   it('rejects impossible calendar dates', () => {
     localStorage.setItem('securo.dateRange.transactions', JSON.stringify({ kind: 'range', from: '2026-02-30', to: '' }))
     expect(loadRange('transactions')).toBeNull()
+    // Nothing readable is saved, so the page follows the current month.
+    expect(remembersOwnRange('transactions')).toBe(false)
     saveRange('transactions', '2028-02-29', '2028-03-01')
     expect(loadRange('transactions')).toEqual({ from: '2028-02-29', to: '2028-03-01' })
   })

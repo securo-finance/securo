@@ -1,3 +1,4 @@
+import { useNavigate } from 'react-router-dom'
 /** The month navigator follows the workspace's financial month (ADR 0105). */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { screen, waitFor } from '@testing-library/react'
@@ -190,6 +191,30 @@ describe('the transactions month under a financial month', () => {
     await waitFor(() => expect(api.transactions.calendar.mock.lastCall![0].month).toBe('2026-10-01'))
     // The link names the month shown, beside the filter it was opened with.
     await waitFor(() => expect(window.location.search).toContain('from=2026-10-21&to=2026-11-20&month=2026-10'))
+  })
+
+  it('leaves the dates a later link asks for in place when the rule changes', async () => {
+    const day25 = { ...day21, current: { id: 'ws-1', financial_month_mode: 'fixed_day', financial_month_day: 25 } } as unknown as ContextValue
+    function LinkThenRuleChange() {
+      const [value, setValue] = useState(day21)
+      const navigate = useNavigate()
+      return (
+        <WorkspaceContext.Provider value={value}>
+          <button onClick={() => navigate('/transactions?from=2026-10-21&to=2026-11-20')}>follow a link</button>
+          <button onClick={() => setValue(day25)}>change the rule</button>
+          <TransactionsPage />
+        </WorkspaceContext.Provider>
+      )
+    }
+    const { user } = renderWithProviders(<LinkThenRuleChange />, { route: '/transactions', path: '/transactions' })
+    await waitFor(() => expect(lastRange()).toEqual({ from: '2026-10-21', to: '2026-11-20' }))
+
+    // The link asks for the very dates of the month under way.
+    await user.click(screen.getByRole('button', { name: 'follow a link' }))
+    await user.click(screen.getByRole('button', { name: 'change the rule' }))
+
+    await waitFor(() => expect(screen.getByRole('button', { name: t('transactions.monthPrevious') })).toBeEnabled())
+    expect(lastRange()).toEqual({ from: '2026-10-21', to: '2026-11-20' })
   })
 
   it('keeps a chosen range through a rule change that loads its spans', async () => {
