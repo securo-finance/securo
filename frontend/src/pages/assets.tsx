@@ -4229,7 +4229,7 @@ function AssetDetail({ assetId, currency, locale: loc, dateLocale: dateLoc, purc
                     <span className="text-[11px] text-muted-foreground tabular-nums">
                       {new Date(v.date + 'T00:00:00').toLocaleDateString(dateLoc)}
                     </span>
-                    {valuationMethod === 'manual' && v.source === 'manual' && canWrite && (
+                    {valuationMethod === 'manual' && (v.source === 'manual' || v.source === 'cost') && canWrite && (
                       <button
                         onClick={() => deleteValueMutation.mutate(v.id)}
                         className="p-1 rounded text-muted-foreground/40 hover:text-rose-600 transition-colors"

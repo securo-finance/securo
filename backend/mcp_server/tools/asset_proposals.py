@@ -22,7 +22,7 @@ from app.core.money import bounded_asset_value, bounded_money
 from app.models.asset import Asset
 from app.models.asset_group import AssetGroup
 from app.models.asset_transaction import AssetTransaction
-from app.models.asset_value import AssetValue
+from app.models.asset_value import MARKET_HISTORY_SOURCE, AssetValue
 from app.models.user import User
 from app.schemas.asset import AssetCreate, AssetUpdate, AssetValueCreate
 from app.services import asset_service
@@ -30,6 +30,7 @@ from app.services.asset_purchase_lots import (
     PurchaseLot,
     cumulative_by_date,
     lots_from_transactions,
+    plan_cost_history,
     ticker_key,
 )
 from mcp_server.auth import CallContext
@@ -917,7 +918,8 @@ async def _plan_from_lots(
     lots: list[dict[str, Any]] | None,
     description_prefix: str | None,
     ticker: str | None,
-    overwrite: bool,
+    overwrite_purchase_fields: bool,
+    replace_valuations: bool,
 ) -> dict[str, Any]:
     """Turn lots into the explicit fields of a backfill, or an ``error``."""
     if lots is None:
@@ -966,55 +968,89 @@ async def _plan_from_lots(
     if asset.sell_date is not None and any(lot.date > asset.sell_date for lot in matched):
         return {"error": "lot dates cannot be after sell_date"}
 
-    series = cumulative_by_date(matched)
+    pairs = [(lot.date, lot.amount) for lot in matched]
+    series = cumulative_by_date(pairs)
+    stored = await session.execute(
+        select(AssetValue.date, AssetValue.amount, AssetValue.source).where(
+            AssetValue.asset_id == asset.id, AssetValue.workspace_id == workspace_id
+        )
+    )
+    rows = [(day, amount, source) for day, amount, source in stored.all()]
     try:
-        total = bounded_money(series[-1][1], "purchase_price")
+        bounded_money(series[-1][1], "purchase_price")
+        plan = plan_cost_history(
+            series,
+            purchase_date=asset.purchase_date,
+            purchase_price=asset.purchase_price,
+            stored=rows,
+            overwrite_purchase_fields=overwrite_purchase_fields,
+            replace_valuations=replace_valuations,
+        )
     except (ValueError, ArithmeticError) as exc:
         return {"error": str(exc)}
 
-    proposed: dict[str, Any] = {"purchase_date": series[0][0], "purchase_price": total}
-    kept: list[str] = []
-    for field, value in list(proposed.items()):
-        current = getattr(asset, field)
-        if current is not None and current != value and not overwrite:
-            kept.append(field)
-            proposed[field] = None
-
-    # One value per day: a day that already has one keeps it.
-    rows = await session.execute(
-        select(AssetValue.date, AssetValue.amount).where(
-            AssetValue.asset_id == asset.id,
-            AssetValue.workspace_id == workspace_id,
-            AssetValue.date.in_([day for day, _ in series]),
-        )
-    )
-    stored: dict[_date, Decimal] = {day: amount for day, amount in rows.all()}
-    skipped = [
-        {"date": day.isoformat(), "amount": float(amount), "existing": float(stored[day])}
-        for day, amount in series
-        if day in stored and stored[day] != amount
-    ]
+    removed = set(plan.removed)
     return {
-        "purchase_date": (
-            proposed["purchase_date"].isoformat() if proposed["purchase_date"] else None
-        ),
-        "purchase_price": (
-            float(proposed["purchase_price"]) if proposed["purchase_price"] is not None else None
-        ),
-        "values": [
-            {"date": day.isoformat(), "amount": float(amount)}
-            for day, amount in series
-            if day not in stored
-        ],
+        "purchase_date": plan.purchase_date.isoformat(),
+        "purchase_price": float(plan.purchase_price),
+        "values": [{"date": d.isoformat(), "amount": float(a)} for d, a in plan.new_points],
+        "lots": pairs,
         "preview": {
             "lots": [
                 {"ticker": lot.ticker, "date": lot.date.isoformat(), "amount": float(lot.amount)}
                 for lot in matched
             ],
             "other_tickers": other_tickers,
-            "kept_purchase_fields": kept,
-            "skipped_values": skipped,
+            # What Apply sends, so the same rules are applied to the rows of that moment.
+            "lot_backfill": {
+                "lots": [{"date": d.isoformat(), "amount": float(a)} for d, a in pairs],
+                "overwrite_purchase_fields": overwrite_purchase_fields,
+                "replace_valuations": replace_valuations,
+            },
+            "skipped_values": [
+                {"date": d.isoformat(), "amount": float(total), "existing": float(valuation)}
+                for d, total, valuation in plan.skipped
+            ],
+            "removed_values": [
+                {"date": d.isoformat(), "amount": float(a), "source": source}
+                for d, a, source in plan.removed
+            ],
+            "result": {
+                "purchase_price": float(plan.purchase_price),
+                "current_value": _latest_amount(
+                    [(d, a) for d, a, s in rows if (d, a, s) not in removed], plan.new_points
+                ),
+            },
         },
+    }
+
+
+def _latest_amount(
+    stored: list[tuple[_date, Decimal]], added: list[tuple[_date, Decimal]]
+) -> float | None:
+    """The amount of the newest day up to today, an added row winning its day."""
+    by_day = {**dict(stored), **dict(added)}
+    days = [day for day in by_day if day <= app_today()]
+    return float(by_day[max(days)]) if days else None
+
+
+async def _resulting_figures(
+    session: AsyncSession,
+    asset: Asset,
+    *,
+    purchase_price: Decimal | None,
+    added: list[tuple[_date, Decimal]],
+) -> dict[str, float | None]:
+    stored = await session.execute(
+        select(AssetValue.date, AssetValue.amount).where(
+            AssetValue.asset_id == asset.id,
+            AssetValue.workspace_id == asset.workspace_id,
+            AssetValue.source != MARKET_HISTORY_SOURCE,
+        )
+    )
+    return {
+        "purchase_price": num(asset.purchase_price if purchase_price is None else purchase_price),
+        "current_value": _latest_amount([(d, a) for d, a in stored.all()], added),
     }
 
 
@@ -1027,10 +1063,12 @@ async def _plan_from_lots(
         "manual or growth-rule asset. Give either explicit fields, or lots "
         "[{ticker, date, amount}], or description_prefix to derive lots from "
         "debit transactions (the ticker is the first word after the prefix). "
-        "Lots are matched to this asset by ticker (default: the asset name): "
-        "purchase_date is the first lot, purchase_price their sum, and each "
-        "purchase date gets the cumulative amount invested as its value. Call "
-        "once per asset. Refuses market-priced and ledger-backed holdings, and "
+        "Lots are matched to this asset by ticker (default: the asset name) and "
+        "must be its whole purchase history: purchase_date is the first lot, "
+        "purchase_price their sum, and each purchase date gets the cumulative "
+        "amount invested as its value, except on or after an existing valuation "
+        "(replace_valuations=true writes those too). Purchase fields that already "
+        "differ need overwrite_purchase_fields=true. Call once per asset. Refuses market-priced and ledger-backed holdings, and "
         "provider-synced ones unless force=true."
     ),
     parameters={
@@ -1079,6 +1117,14 @@ async def _plan_from_lots(
                     "With lots: replace a purchase_date/purchase_price that is already set"
                 ),
             },
+            "replace_valuations": {
+                "type": "boolean",
+                "default": False,
+                "description": (
+                    "With lots: write invested totals even where they take the place of a "
+                    "valuation; ask the user first"
+                ),
+            },
             "force": {
                 "type": "boolean",
                 "default": False,
@@ -1104,6 +1150,7 @@ async def propose_asset_purchase_backfill(
     description_prefix: str | None = None,
     ticker: str | None = None,
     overwrite_purchase_fields: bool = False,
+    replace_valuations: bool = False,
     force: bool = False,
     apply: bool = False,
 ) -> dict[str, Any]:
@@ -1124,6 +1171,7 @@ async def propose_asset_purchase_backfill(
     overwrite_purchase_fields = parse_bool(
         overwrite_purchase_fields, field="overwrite_purchase_fields", default=False
     )
+    replace_valuations = parse_bool(replace_valuations, field="replace_valuations", default=False)
     tx_count = await _asset_tx_count(session, asset.id, ws_id)
     refusal = _manual_asset_refusal(asset, tx_count, allow_synced=force)
     if refusal:
@@ -1139,10 +1187,10 @@ async def propose_asset_purchase_backfill(
             "error": "lots and description_prefix cannot be combined with "
             "purchase_date, purchase_price, or values"
         }
-    if not from_lots and (ticker is not None or overwrite_purchase_fields):
+    if not from_lots and (ticker is not None or overwrite_purchase_fields or replace_valuations):
         return {
-            "error": "ticker and overwrite_purchase_fields apply only with lots or "
-            "description_prefix"
+            "error": "ticker, overwrite_purchase_fields and replace_valuations apply only "
+            "with lots or description_prefix"
         }
     if not from_lots and not explicit:
         return {
@@ -1151,6 +1199,7 @@ async def propose_asset_purchase_backfill(
         }
 
     lot_preview: dict[str, Any] = {}
+    lot_series: list[tuple[_date, Decimal]] | None = None
     if from_lots:
         planned = await _plan_from_lots(
             session,
@@ -1159,13 +1208,15 @@ async def propose_asset_purchase_backfill(
             lots=lots,
             description_prefix=description_prefix,
             ticker=ticker,
-            overwrite=overwrite_purchase_fields,
+            overwrite_purchase_fields=overwrite_purchase_fields,
+            replace_valuations=replace_valuations,
         )
         if "error" in planned:
             return planned
         purchase_date = planned["purchase_date"]
         purchase_price = planned["purchase_price"]
         values = planned["values"] or None
+        lot_series = planned["lots"]
         lot_preview = planned["preview"]
 
     parsed_purchase_date: _date | None = None
@@ -1227,7 +1278,7 @@ async def propose_asset_purchase_backfill(
     if dec_purchase_price is not None and dec_purchase_price != asset.purchase_price:
         changes["purchase_price"] = float(dec_purchase_price)
 
-    if not changes and not parsed_values:
+    if not changes and not parsed_values and not lot_preview.get("removed_values"):
         return {"error": "no changes provided", **lot_preview}
 
     values_preview = [
@@ -1239,6 +1290,18 @@ async def propose_asset_purchase_backfill(
         "changes": changes,
         "values": values_preview,
         **lot_preview,
+        **(
+            {}
+            if from_lots
+            else {
+                "result": await _resulting_figures(
+                    session,
+                    asset,
+                    purchase_price=dec_purchase_price,
+                    added=parsed_values,
+                )
+            }
+        ),
         **(
             {
                 "force": True,
@@ -1259,10 +1322,21 @@ async def propose_asset_purchase_backfill(
                 asset.id,
                 ws_id,
                 ctx.user_id,
-                purchase_date=parsed_purchase_date if "purchase_date" in changes else None,
-                purchase_price=dec_purchase_price if "purchase_price" in changes else None,
-                values=parsed_values,
+                purchase_date=(
+                    parsed_purchase_date
+                    if not from_lots and "purchase_date" in changes
+                    else None
+                ),
+                purchase_price=(
+                    dec_purchase_price
+                    if not from_lots and "purchase_price" in changes
+                    else None
+                ),
+                values=[] if from_lots else parsed_values,
                 force=force,
+                lots=lot_series,
+                overwrite_purchase_fields=overwrite_purchase_fields,
+                replace_valuations=replace_valuations,
             )
         except ValueError as exc:
             await session.rollback()

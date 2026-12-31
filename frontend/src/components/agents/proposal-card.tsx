@@ -334,6 +334,7 @@ function formatChangeEntries(
   displayLocale: string,
   moneyFields: Set<string>,
   dateFields: Set<string>,
+  replacedValues: number[] = [],
 ): string {
   const beforeCurrency = target.currency
   const afterCurrency = changes.currency ?? target.currency
@@ -341,7 +342,8 @@ function formatChangeEntries(
     .map(([k, v]) => {
       if (k === 'value_entry') {
         const entry = v as { amount: number; date: string }
-        const before = target.current_value
+        // What that day holds, not what the holding is worth today.
+        const before = replacedValues.at(-1)
         return `${t('assets.currentValue')}: ${
           before == null ? '∅' : formatAssetMoney(before, beforeCurrency, displayLocale)
         } → ${formatAssetMoney(entry.amount, afterCurrency, displayLocale)} (${formatDate(entry.date, dateLocale)})`
@@ -623,6 +625,7 @@ function renderSummary(
         displayLocale,
         new Set(['purchase_price', 'sell_price']),
         new Set(['purchase_date', 'sell_date', 'growth_start_date']),
+        d.replaced_values,
       )
       const parts = [
         ...(formattedChanges ? [formattedChanges] : []),
@@ -666,6 +669,26 @@ function renderSummary(
       const entries = d.value_entries ?? d.values ?? []
       if (entries.length > 0) {
         parts.push(t('agents.proposal.summary.assetBackfillValues', { count: entries.length }))
+      }
+      const dates = (rows: { date: string }[]) =>
+        rows.map((row) => formatDate(row.date, dateLocale)).join(', ')
+      if (d.skipped_values?.length) {
+        parts.push(
+          t('agents.proposal.summary.assetBackfillSkipped', { dates: dates(d.skipped_values) }),
+        )
+      }
+      if (d.removed_values?.length) {
+        parts.push(
+          t('agents.proposal.summary.assetBackfillRemoved', { dates: dates(d.removed_values) }),
+        )
+      }
+      if (d.result) {
+        const money = (amount: number | null) =>
+          amount == null ? '—' : formatAssetMoney(amount, tgt.currency, displayLocale)
+        parts.push(
+          `${t('assets.purchasePrice')}: ${money(d.result.purchase_price)}`,
+          `${t('assets.currentValue')}: ${money(d.result.current_value)}`,
+        )
       }
       return t('agents.proposal.summary.assetPurchaseBackfill', {
         name: String(tgt.name ?? '?'),
@@ -1051,6 +1074,13 @@ async function applyProposal(data: ProposalData): Promise<string | void> {
       const id = String((data.target as Record<string, unknown>).id)
       const raw: Record<string, unknown> = { ...((data.changes || {}) as Record<string, unknown>) }
       const entries = data.value_entries ?? data.values ?? []
+      if (data.lot_backfill) {
+        await assets.backfill(id, {
+          ...(data.force ? { force: true } : {}),
+          ...data.lot_backfill,
+        })
+        return id
+      }
       await assets.backfill(id, {
         ...(data.force ? { force: true } : {}),
         ...(raw.purchase_date !== undefined ? { purchase_date: String(raw.purchase_date) } : {}),

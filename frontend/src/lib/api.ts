@@ -2016,6 +2016,9 @@ export const assets = {
       purchase_price?: number
       values?: { date: string; amount: number }[]
       force?: boolean
+      lots?: { date: string; amount: number }[]
+      overwrite_purchase_fields?: boolean
+      replace_valuations?: boolean
     },
   ): Promise<{ asset: Asset; values_created: number }> => {
     const { data } = await api.post(`/assets/${id}/backfill`, payload)

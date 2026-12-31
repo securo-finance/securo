@@ -921,10 +921,11 @@ async def backfill_asset_purchase_history(
         data.purchase_date is None
         and data.purchase_price is None
         and not data.values
+        and data.lots is None
     ):
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail="provide at least one of purchase_date, purchase_price, or values",
+            detail="provide at least one of purchase_date, purchase_price, values, or lots",
         )
     try:
         res = await asset_service.backfill_asset_purchase_history(
@@ -936,6 +937,9 @@ async def backfill_asset_purchase_history(
             purchase_price=data.purchase_price,
             values=[(v.date, v.amount) for v in data.values],
             force=data.force,
+            lots=None if data.lots is None else [(lot.date, lot.amount) for lot in data.lots],
+            overwrite_purchase_fields=data.overwrite_purchase_fields,
+            replace_valuations=data.replace_valuations,
         )
     except ValueError as exc:
         raise HTTPException(

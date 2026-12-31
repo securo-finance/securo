@@ -6,12 +6,14 @@ from decimal import Decimal
 
 import pytest
 import pytest_asyncio
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from app.core.app_clock import app_today
 from app.models.asset import Asset
 from app.models.asset_value import AssetValue
 from app.models.transaction import Transaction
+from app.schemas.asset import AssetValueCreate
+from app.services import asset_service
 import mcp_server.tools  # noqa: F401 - registers the tools
 from mcp_server.auth import CallContext
 from mcp_server.registry import REGISTRY
@@ -216,7 +218,99 @@ async def test_backfill_lots_writes_one_cumulative_value_per_date(
     assert again["error"] == "no changes provided"
 
 
-async def test_backfill_keeps_set_fields_and_days_unless_overwritten(
+def _lot(day, amount=100):
+    return {"ticker": "ACME", "date": day, "amount": amount}
+
+
+async def _backfill(session, ctx, asset, lots, **kwargs):
+    return await _run(
+        "propose_asset_purchase_backfill",
+        session,
+        ctx,
+        asset_id=str(asset.id),
+        lots=lots,
+        apply=True,
+        **kwargs,
+    )
+
+
+async def _figures(client, auth_headers, asset):
+    read = (await client.get(f"/api/assets/{asset.id}", headers=auth_headers)).json()
+    return read["purchase_price"], read["current_value"], read["gain_loss"]
+
+
+async def _value(session, asset, day, amount):
+    session.add(
+        AssetValue(
+            asset_id=asset.id,
+            workspace_id=asset.workspace_id,
+            amount=Decimal(amount),
+            date=day,
+            source="manual",
+        )
+    )
+    await session.commit()
+
+
+async def test_second_backfill_keeps_price_and_totals_in_step(
+    client, auth_headers, session, external, test_user, test_workspace
+):
+    asset = await _asset(session, test_user, test_workspace)
+    await _backfill(session, external, asset, [_lot("2025-01-01")])
+    both = [_lot("2025-01-01"), _lot("2025-02-01")]
+
+    refused = await _backfill(session, external, asset, both)
+    assert "overwrite_purchase_fields" in refused["error"]
+    assert await _figures(client, auth_headers, asset) == (100.0, 100.0, 0.0)
+
+    await _backfill(session, external, asset, both, overwrite_purchase_fields=True)
+    assert await _figures(client, auth_headers, asset) == (200.0, 200.0, 0.0)
+
+
+async def test_earlier_lot_rewrites_the_later_totals(
+    client, auth_headers, session, external, test_user, test_workspace
+):
+    asset = await _asset(session, test_user, test_workspace)
+    later = [_lot("2025-02-01"), _lot("2025-03-01")]
+    await _backfill(session, external, asset, later)
+
+    result = await _backfill(
+        session,
+        external,
+        asset,
+        [_lot("2025-01-01"), *later],
+        overwrite_purchase_fields=True,
+    )
+    assert [v["date"] for v in result["removed_values"]] == ["2025-02-01", "2025-03-01"]
+    assert await _values(session, asset.id) == [
+        (date(2025, 1, 1), Decimal("100")),
+        (date(2025, 2, 1), Decimal("200")),
+        (date(2025, 3, 1), Decimal("300")),
+    ]
+    assert await _figures(client, auth_headers, asset) == (300.0, 300.0, 0.0)
+
+
+async def test_purchase_after_a_valuation_leaves_it_unless_asked(
+    client, auth_headers, session, external, test_user, test_workspace
+):
+    asset = await _asset(session, test_user, test_workspace)
+    yesterday = app_today() - timedelta(days=1)
+    await _value(session, asset, yesterday, "1500")
+    lots = [_lot(str(app_today()), 1000)]
+
+    kept = await _backfill(session, external, asset, lots)
+    assert kept["skipped_values"] == [
+        {"date": str(app_today()), "amount": 1000.0, "existing": 1500.0}
+    ]
+    assert kept["result"] == {"purchase_price": 1000.0, "current_value": 1500.0}
+    assert await _figures(client, auth_headers, asset) == (1000.0, 1500.0, 500.0)
+
+    replaced = await _backfill(session, external, asset, lots, replace_valuations=True)
+    assert replaced["result"]["current_value"] == 1000.0
+    assert await _figures(client, auth_headers, asset) == (1000.0, 1000.0, 0.0)
+
+
+async def test_backfill_refuses_differing_fields_without_overwrite(
     session, external, test_user, test_workspace
 ):
     asset = await _asset(
@@ -226,38 +320,72 @@ async def test_backfill_keeps_set_fields_and_days_unless_overwritten(
         purchase_date=date(2024, 6, 1),
         purchase_price=Decimal("7"),
     )
-    session.add(
-        AssetValue(
-            asset_id=asset.id,
-            workspace_id=test_workspace.id,
-            amount=Decimal("80"),
-            date=date(2025, 1, 1),
-            source="manual",
-        )
-    )
-    await session.commit()
-    args = {"asset_id": str(asset.id), "lots": LOTS}
+    refused = await _backfill(session, external, asset, LOTS)
+    assert "purchase_price is 7" in refused["error"]
+    assert await _values(session, asset.id) == []
 
-    kept = await _run("propose_asset_purchase_backfill", session, external, **args)
-    assert kept["changes"] == {}
-    assert kept["kept_purchase_fields"] == ["purchase_date", "purchase_price"]
-    assert kept["skipped_values"] == [{"date": "2025-01-01", "amount": 100.0, "existing": 80.0}]
-    assert kept["values"] == [{"date": "2025-02-01", "amount": 150.5}]
 
-    await _run(
+async def test_apply_from_an_old_preview_respects_later_edits(
+    client, auth_headers, session, external, test_user, test_workspace
+):
+    asset = await _asset(session, test_user, test_workspace)
+    preview = await _run(
         "propose_asset_purchase_backfill",
         session,
         external,
-        overwrite_purchase_fields=True,
-        apply=True,
-        **args,
+        asset_id=str(asset.id),
+        lots=[_lot("2025-01-01")],
     )
-    await session.refresh(asset)
-    assert (asset.purchase_date, asset.purchase_price) == (date(2025, 1, 1), Decimal("150.50"))
-    assert await _values(session, asset.id) == [
-        (date(2025, 1, 1), Decimal("80")),
-        (date(2025, 2, 1), Decimal("150.5")),
-    ]
+    url = f"/api/assets/{asset.id}/backfill"
+    await _value(session, asset, date(2025, 1, 1), "80")
+    asset.purchase_price = Decimal("7")
+    await session.commit()
+
+    stale = await client.post(url, headers=auth_headers, json=preview["lot_backfill"])
+    assert stale.status_code == 422
+    assert await _values(session, asset.id) == [(date(2025, 1, 1), Decimal("80"))]
+
+    asset.purchase_price = None
+    await session.commit()
+    applied = await client.post(url, headers=auth_headers, json=preview["lot_backfill"])
+    assert applied.json()["values_created"] == 0
+    assert await _values(session, asset.id) == [(date(2025, 1, 1), Decimal("80"))]
+
+
+async def test_a_valuation_takes_over_the_cost_total_of_its_day(
+    client, auth_headers, session, external, test_user, test_workspace
+):
+    asset = await _asset(session, test_user, test_workspace)
+    await _backfill(session, external, asset, [_lot("2025-01-01")])
+    response = await client.post(
+        f"/api/assets/{asset.id}/values",
+        headers=auth_headers,
+        json={"amount": 130, "date": "2025-01-01"},
+    )
+    assert response.status_code == 201
+    assert await _values(session, asset.id) == [(date(2025, 1, 1), Decimal("130"))]
+
+
+async def test_replaced_day_is_answered_even_if_replaced_again_at_once(
+    session, test_user, test_workspace, monkeypatch
+):
+    """Another request for the same day deletes the row right after the commit."""
+    asset = await _asset(session, test_user, test_workspace)
+    commit = session.commit
+
+    async def commit_then_replaced():
+        await commit()
+        await session.execute(delete(AssetValue).where(AssetValue.asset_id == asset.id))
+        await commit()
+
+    monkeypatch.setattr(session, "commit", commit_then_replaced)
+    saved = await asset_service.replace_asset_value_for_day(
+        session,
+        asset.id,
+        test_workspace.id,
+        AssetValueCreate(amount=Decimal("5"), date=date(2025, 1, 1)),
+    )
+    assert saved is not None and saved.amount == 5.0
 
 
 async def test_backfill_derives_lots_from_matching_debits_only(

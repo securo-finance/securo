@@ -2769,6 +2769,7 @@
     "sourceManual": "Ręczne",
     "sourceRule": "Reguła",
     "sourceSync": "Synchronizacja",
+    "sourceCost": "Koszt",
     "sourcePurchase": "Zakup",
     "valueHistoryBought": "Kupiono za {{amount}}",
     "valueHistorySold": "Sprzedano za {{amount}}",
@@ -4207,6 +4208,8 @@
         "assetPurchaseBackfill": "{{name}}: {{details}}",
         "assetBackfillPurchase": "zakup {{amount}} dnia {{date}}",
         "assetBackfillValues": "{{count}} wycena(y)",
+        "assetBackfillSkipped": "zachowano wycenę z dnia {{dates}}",
+        "assetBackfillRemoved": "zastępuje zapisane wartości z dnia {{dates}}",
         "regenerateGrowth": "ponownie wygeneruj historię wzrostu"
       },
       "routineChange": {

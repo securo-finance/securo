@@ -537,10 +537,19 @@ class AssetArchiveBatchResponse(BaseModel):
     missing_ids: list[uuid.UUID] = Field(default_factory=list)
 
 
+class AssetPurchaseLot(BaseModel):
+    date: _date
+    amount: Decimal = Field(gt=0)
+
+
 class AssetPurchaseBackfillRequest(BaseModel):
     purchase_date: Optional[_date] = None
     # Allow a provider-synced asset. Market-priced and ledger-backed stay refused.
     force: bool = False
+    # Purchases to build the history from, instead of the explicit fields.
+    lots: Optional[list[AssetPurchaseLot]] = Field(None, min_length=1)
+    overwrite_purchase_fields: bool = False
+    replace_valuations: bool = False
     purchase_price: Optional[Decimal] = None
     values: list[AssetValueCreate] = Field(default_factory=list)
 

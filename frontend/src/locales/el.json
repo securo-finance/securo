@@ -2664,6 +2664,7 @@
     "sourceManual": "Χειροκίνητη",
     "sourceRule": "Κανόνας",
     "sourceSync": "Συγχρονισμός",
+    "sourceCost": "Κόστος",
     "sourcePurchase": "Αγορά",
     "valueHistoryBought": "Αγορά {{amount}}",
     "valueHistorySold": "Πώληση {{amount}}",
@@ -4091,6 +4092,8 @@
         "assetPurchaseBackfill": "{{name}}: {{details}}",
         "assetBackfillPurchase": "αγορά {{amount}} στις {{date}}",
         "assetBackfillValues": "{{count}} καταγραφή/ές αξίας",
+        "assetBackfillSkipped": "διατηρήθηκε η αποτίμηση στις {{dates}}",
+        "assetBackfillRemoved": "αντικαθιστά αποθηκευμένες αξίες στις {{dates}}",
         "regenerateGrowth": "επαναδημιουργία ιστορικού ανάπτυξης"
       },
       "routineChange": {

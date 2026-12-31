@@ -2794,6 +2794,7 @@
     "sourceManual": "Manuálne",
     "sourceRule": "Pravidlo",
     "sourceSync": "Synchronizácia",
+    "sourceCost": "Náklady",
     "sourcePurchase": "Nákup",
     "valueHistoryBought": "Nakúpené za {{amount}}",
     "valueHistorySold": "Predané za {{amount}}",
@@ -4265,6 +4266,8 @@
         "assetPurchaseBackfill": "{{name}}: {{details}}",
         "assetBackfillPurchase": "nákup {{amount}} dňa {{date}}",
         "assetBackfillValues": "{{count}} záznam(ov) hodnoty",
+        "assetBackfillSkipped": "ocenenie zachované ku dňu {{dates}}",
+        "assetBackfillRemoved": "nahrádza uložené hodnoty ku dňu {{dates}}",
         "regenerateGrowth": "znova vygenerovať históriu rastu"
       },
       "routineChange": {

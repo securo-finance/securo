@@ -30,7 +30,12 @@ from app.models.asset import (
     Asset,
 )
 from app.models.asset_transaction import AssetTransaction
-from app.models.asset_value import MARKET_HISTORY_SOURCE, AssetValue, reported_values
+from app.models.asset_value import (
+    COST_SOURCE,
+    MARKET_HISTORY_SOURCE,
+    AssetValue,
+    reported_values,
+)
 from app.models.user import User
 from app.models.workspace import Workspace
 from app.core.config import get_settings
@@ -50,6 +55,7 @@ from app.schemas.asset import (
     AssetValueRead,
     MarketSymbolMatch,
 )
+from app.services.asset_purchase_lots import cumulative_by_date, plan_cost_history
 from app.services.loan_schedule import add_months
 from app.services.ordering import place_in_order
 from app.services import asset_split_detection
@@ -1963,6 +1969,14 @@ async def add_asset_value(
     if not owner_check.scalar_one_or_none():
         return None
 
+    # Rows of one day have no order between them.
+    await session.execute(
+        sa_delete(AssetValue).where(
+            AssetValue.asset_id == asset_id,
+            AssetValue.date == data.date,
+            AssetValue.source == COST_SOURCE,
+        )
+    )
     value = AssetValue(
         asset_id=asset_id,
         workspace_id=workspace_id,
@@ -2059,8 +2073,8 @@ async def replace_asset_value_for_day(
     """Set what a manual/growth holding was worth on a day.
 
     Rows of one day have no order between them, so appending a second one would
-    not reliably change the value shown: the day's manual and rule points are
-    replaced instead.
+    not reliably change the value shown: the day's manual, rule and cost points
+    are replaced instead.
     """
     asset = (
         await session.execute(
@@ -2098,7 +2112,7 @@ async def replace_asset_value_for_day(
             AssetValue.asset_id == asset.id,
             AssetValue.workspace_id == workspace_id,
             AssetValue.date == data.date,
-            AssetValue.source.in_(("manual", "rule")),
+            AssetValue.source.in_(("manual", "rule", COST_SOURCE)),
         )
     )
     value = AssetValue(
@@ -2109,9 +2123,12 @@ async def replace_asset_value_for_day(
         source="manual",
     )
     session.add(value)
+    # Read before the commit releases the lock: the next request for this day
+    # may delete the row before it could be read back.
+    await session.flush()
+    saved = AssetValueRead.model_validate(value)
     await session.commit()
-    await session.refresh(value)
-    return AssetValueRead.model_validate(value)
+    return saved
 
 
 async def backfill_asset_purchase_history(
@@ -2124,6 +2141,9 @@ async def backfill_asset_purchase_history(
     purchase_price: Optional[Decimal] = None,
     values: Sequence[tuple[date, Decimal]] = (),
     force: bool = False,
+    lots: Optional[Sequence[tuple[date, Decimal]]] = None,
+    overwrite_purchase_fields: bool = False,
+    replace_valuations: bool = False,
 ) -> Optional[tuple[AssetRead, int]]:
     """Update purchase metadata and insert historical AssetValue snapshots
     atomically for a manual/growth asset (refuses market-priced, ledger-backed,
@@ -2134,7 +2154,23 @@ async def backfill_asset_purchase_history(
     at the stored 6-decimal scale are skipped so retries do not duplicate
     snapshots, while distinct amounts on an existing date are appended
     (matching ``add_asset_value``).
+
+    ``lots`` (``(date, amount)`` purchases, not combined with the explicit
+    arguments) follows ``plan_cost_history`` instead, decided on the locked
+    rows so an edit made since a preview is respected.
     """
+    series: list[tuple[date, Decimal]] = []
+    if lots is not None:
+        if purchase_date is not None or purchase_price is not None or values:
+            raise ValueError("lots cannot be combined with purchase fields or values")
+        if not lots or any(not a.is_finite() or a <= 0 for _, a in lots):
+            raise ValueError("lots need a positive amount each")
+        if any(d > app_today() for d, _ in lots):
+            raise ValueError("lot dates cannot be in the future")
+        for _, lot_amount in lots:
+            bounded_money(lot_amount, "lot amount")
+        series = cumulative_by_date(lots)
+        purchase_date, purchase_price = series[0][0], series[-1][1]
     if purchase_price is not None:
         purchase_price = bounded_money(
             purchase_price, "purchase_price", allow_zero=True
@@ -2240,6 +2276,33 @@ async def backfill_asset_purchase_history(
     if purchase_date is not None and asset.sell_date is not None and purchase_date > asset.sell_date:
         raise ValueError("purchase_date cannot be after sell_date")
 
+    plan = None
+    if series:
+        if asset.sell_date is not None and series[-1][0] > asset.sell_date:
+            raise ValueError("lot dates cannot be after sell_date")
+        stored = await session.execute(
+            select(AssetValue.date, AssetValue.amount, AssetValue.source).where(
+                AssetValue.asset_id == asset.id, AssetValue.workspace_id == workspace_id
+            )
+        )
+        plan = plan_cost_history(
+            series,
+            purchase_date=asset.purchase_date,
+            purchase_price=asset.purchase_price,
+            stored=[(d, a, s) for d, a, s in stored.all()],
+            overwrite_purchase_fields=overwrite_purchase_fields,
+            replace_valuations=replace_valuations,
+        )
+        for day, amount, source in plan.removed:
+            await session.execute(
+                sa_delete(AssetValue).where(
+                    AssetValue.asset_id == asset.id,
+                    AssetValue.date == day,
+                    AssetValue.amount == amount,
+                    AssetValue.source == source,
+                )
+            )
+
     existing_keys: set[tuple[date, Decimal]] = set()
     if seen_dates:
         existing_rows = (
@@ -2276,6 +2339,17 @@ async def backfill_asset_purchase_history(
         )
 
     inserted_count = 0
+    for dt, total in plan.new_points if plan else []:
+        session.add(
+            AssetValue(
+                asset_id=asset.id,
+                workspace_id=workspace_id,
+                amount=total,
+                date=dt,
+                source=COST_SOURCE,
+            )
+        )
+        inserted_count += 1
     for dt, q_amt in normalized_values:
         if (dt, q_amt) in existing_keys:
             continue

@@ -2666,6 +2666,7 @@
     "sourceManual": "Handmatig",
     "sourceRule": "Regel",
     "sourceSync": "Synchroniseren",
+    "sourceCost": "Kostprijs",
     "sourcePurchase": "Aankoop",
     "valueHistoryBought": "{{amount}} gekocht",
     "valueHistorySold": "{{amount}} verkocht",
@@ -4093,6 +4094,8 @@
         "assetPurchaseBackfill": "{{name}}: {{details}}",
         "assetBackfillPurchase": "aankoop {{amount}} op {{date}}",
         "assetBackfillValues": "{{count}} waardemoment(en)",
+        "assetBackfillSkipped": "waardering behouden op {{dates}}",
+        "assetBackfillRemoved": "vervangt opgeslagen waarden op {{dates}}",
         "regenerateGrowth": "groeigeschiedenis opnieuw genereren"
       },
       "routineChange": {

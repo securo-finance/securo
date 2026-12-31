@@ -2707,6 +2707,7 @@
     "sourceManual": "Вручную",
     "sourceRule": "Правило",
     "sourceSync": "Синхронизация",
+    "sourceCost": "Стоимость покупки",
     "sourcePurchase": "Покупка",
     "valueHistoryBought": "Куплено на {{amount}}",
     "valueHistorySold": "Продано на {{amount}}",
@@ -4150,6 +4151,8 @@
         "assetPurchaseBackfill": "{{name}}: {{details}}",
         "assetBackfillPurchase": "покупка {{amount}} от {{date}}",
         "assetBackfillValues": "{{count}} снимок(ов) стоимости",
+        "assetBackfillSkipped": "оценка сохранена за {{dates}}",
+        "assetBackfillRemoved": "заменяет сохранённые значения за {{dates}}",
         "regenerateGrowth": "пересчитать историю роста"
       },
       "routineChange": {
