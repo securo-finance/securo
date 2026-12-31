@@ -266,3 +266,44 @@ async def test_union_collapses_the_transfers_the_or_collapses(stack, monkeypatch
     assert len(seen) == len(set(seen)) == total
     nested = {debit: leg for page in new for debit, leg in page[3].items()}
     assert nested == {debit.id: credit.id for debit, credit in pairs}
+
+
+@pytest.mark.parametrize("union", [True, False], ids=["union", "or"])
+async def test_collapsed_leg_survives_an_unlink_after_the_page(stack, monkeypatch, union):  # noqa: F811
+    data = await _seed(stack)
+    monkeypatch.setattr(get_settings(), "row_security_enabled", True)
+    me = data["a"]
+    pair_id = uuid.uuid4()
+    debit, credit = (
+        Transaction(
+            id=uuid.uuid4(), user_id=me["user"].id, workspace_id=me["ws"].id,
+            account_id=me[account].id, description=f"move {kind}", amount=Decimal("25"),
+            currency="BRL", type=kind, date=app_today(), effective_date=app_today(),
+            source="transfer", status="posted", transfer_pair_id=pair_id,
+        )
+        for account, kind in (("account", "debit"), ("card", "credit"))
+    )
+    async with stack.owner() as session, session.begin():
+        session.add_all([debit, credit])
+
+    async with _session(stack, True, me["ws"], me["user"]) as session:
+        read_legs = session.scalars
+
+        async def unlink_then_read(*args, **kwargs):
+            # Committed by another session once the page has left the credit out.
+            async with stack.owner() as other, other.begin():
+                await other.execute(
+                    update(Transaction)
+                    .where(Transaction.transfer_pair_id == pair_id)
+                    .values(transfer_pair_id=None)
+                )
+            return await read_legs(*args, **kwargs)
+
+        monkeypatch.setattr(session, "scalars", unlink_then_read)
+        collapsed = transaction_service.CollapsedTransfers()
+        rows, _, _ = await _read(
+            session, monkeypatch, union, me, skip_pagination=True, collapse_transfers=collapsed
+        )
+
+    assert debit.id in rows and credit.id not in rows
+    assert {key: leg.id for key, leg in collapsed.legs.items()} == {debit.id: credit.id}

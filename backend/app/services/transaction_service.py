@@ -28,7 +28,7 @@ from sqlalchemy import (
     update,
 )
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import aliased, selectinload
 from sqlalchemy.orm.attributes import set_committed_value
 
 from app.core import row_security
@@ -517,17 +517,15 @@ class CollapsedTransfers:
     transaction_total: int = 0
 
 
-def _collapsible_pairs(workspace_id: uuid.UUID, scope, pair_ids=None):
+def _collapsible_pairs(workspace_id: uuid.UUID, scope):
     """`transfer_pair_id`s that list as one row within `scope`, a query of the
     list: exactly two rows of the workspace hold the id, both in the scope, in
-    different accounts, one debit and one credit. `pair_ids` narrows the check.
+    different accounts, one debit and one credit.
     """
     # Rows of another workspace never pair, and only transfer rows matter.
     narrowed = [
         Transaction.workspace_id == workspace_id,
-        Transaction.transfer_pair_id.is_not(None)
-        if pair_ids is None
-        else Transaction.transfer_pair_id.in_(pair_ids),
+        Transaction.transfer_pair_id.is_not(None),
     ]
     listed = scope.where(*narrowed).with_only_columns(Transaction.id.label("id")).subquery()
     # Counted over every row holding the id: a third one the filters hide
@@ -1452,11 +1450,13 @@ async def get_transactions(
             await session.scalar(select(func.count()).select_from(pairs.subquery())) or 0
         )
         pairs = pairs.subquery()
+        # A CTE, read again below: the statement of the page decides the
+        # pairs once, so a write between two reads cannot lose a leg.
         credits = (
-            select(Transaction.id.label("id"))
+            select(Transaction.id.label("id"), Transaction.transfer_pair_id.label("pair_id"))
             .join(pairs, pairs.c.pair_id == Transaction.transfer_pair_id)
             .where(Transaction.workspace_id == workspace_id, Transaction.type == "credit")
-            .subquery()
+            .cte("collapsed_credits")
         )
         # NOT EXISTS, which PostgreSQL plans as an anti-join however many
         # pairs there are.
@@ -1541,33 +1541,45 @@ async def get_transactions(
             .order_by(*ordered_on(page_rows))
         )
 
-    result = await session.execute(query)
-    transactions = list(result.scalars().all())
-
     # The other legs of the page's pairs join the rows, so everything below
     # reads them like any row, and leave again before returning.
     legs: list[Transaction] = []
-    if collapse_transfers is not None:
-        debits: dict[Optional[uuid.UUID], uuid.UUID] = {
-            tx.transfer_pair_id: tx.id
-            for tx in transactions
-            if tx.transfer_pair_id and tx.type == "debit" and tx.workspace_id == workspace_id
-        }
-        if debits:
-            # `own_scope` is from before the credits were left out.
-            page_pairs = _collapsible_pairs(workspace_id, own_scope, list(debits))
+    if collapse_transfers is None:
+        result = await session.execute(query)
+        transactions = list(result.scalars().all())
+    else:
+        # Each debit comes with the id of the credit the page left out, found
+        # by the index on the pair: the CTE has none.
+        credit = aliased(Transaction)
+        left_out = (
+            select(credit.id)
+            .where(
+                Transaction.workspace_id == workspace_id,
+                Transaction.type == "debit",
+                Transaction.transfer_pair_id.in_(select(credits.c.pair_id)),
+                credit.transfer_pair_id == Transaction.transfer_pair_id,
+                credit.workspace_id == workspace_id,
+                credit.type == "credit",
+            )
+            .correlate(Transaction)
+            .scalar_subquery()
+        )
+        query = query.add_columns(left_out)
+        page_result = (await session.execute(query)).all()
+        transactions = [tx for tx, _ in page_result]
+        debit_of = {credit_id: tx.id for tx, credit_id in page_result if credit_id}
+        if debit_of:
             legs = list(
                 await session.scalars(
                     select(Transaction)
                     .options(*load_options)
                     .where(
                         Transaction.workspace_id == workspace_id,
-                        Transaction.type == "credit",
-                        Transaction.transfer_pair_id.in_(page_pairs),
+                        Transaction.id.in_(debit_of),
                     )
                 )
             )
-            collapse_transfers.legs = {debits[leg.transfer_pair_id]: leg for leg in legs}
+            collapse_transfers.legs = {debit_of[leg.id]: leg for leg in legs}
             transactions.extend(legs)
 
     # Batch-load attachment counts in a single query
