@@ -36,6 +36,31 @@ function reach(goal, have, monthly, growth) {
   return null
 }
 
+/** "1 year and 8 months" */
+function spell(months, words) {
+  return [[Math.floor(months / 12), words.year], [months % 12, words.month]]
+    .filter(([count]) => count > 0)
+    .map(([count, [one, many]]) => `${count} ${count === 1 ? one : many}`)
+    .join(` ${words.and} `)
+}
+
+/** How long it takes, and what of it was saved. `answer` is what `reach` found. */
+function Answer({ answer, today, words }) {
+  const { format } = useSecuro()
+  if (!answer) return h('p', { className: 'text-sm font-medium' }, words.never)
+  if (answer.months === 0) return h('p', { className: 'text-sm font-medium' }, words.now)
+
+  const day = new Date(`${today}T00:00`)
+  const month = format.date(new Date(day.getFullYear(), day.getMonth() + answer.months, 1), { month: 'long', year: 'numeric' })
+  return h(React.Fragment, null,
+    h('p', { className: 'text-sm text-muted-foreground' }, words.time),
+    h('p', { className: 'text-2xl font-bold' }, spell(answer.months, words)),
+    h('p', { className: 'text-sm text-muted-foreground' }, words.when(month, format.currency(answer.saved), format.currency(answer.total - answer.saved))))
+}
+
+/** A field with its label above it. */
+const labelled = (id, label, field) => h('div', { className: 'space-y-1.5' }, h(ui.Label, { htmlFor: id }, label), field)
+
 function Calculator({ data }) {
   const { currency, format, lang, parseAmount } = useSecuro()
   const words = lang.startsWith('pt') ? WORDS.pt : WORDS.en
@@ -53,23 +78,11 @@ function Calculator({ data }) {
   const monthly = step && steps * step
   const answer = step && reach(goal, have, monthly, Number(growth))
 
-  const spell = (months) =>
-    [[Math.floor(months / 12), words.year], [months % 12, words.month]]
-      .filter(([count]) => count > 0)
-      .map(([count, [one, many]]) => `${count} ${count === 1 ? one : many}`)
-      .join(` ${words.and} `)
-  const month = (months) => {
-    const day = new Date(`${data.today}T00:00`)
-    return format.date(new Date(day.getFullYear(), day.getMonth() + months, 1), { month: 'long', year: 'numeric' })
-  }
-
   return h('div', { className: 'space-y-4' },
     h('div', { className: 'grid gap-3 sm:grid-cols-2' },
-      h('div', { className: 'space-y-1.5' },
-        h(ui.Label, { htmlFor: 'goal' }, words.goal),
+      labelled('goal', words.goal,
         h(ui.AmountField, { id: 'goal', className: 'w-full', suffix: currency, value: goalText, 'aria-invalid': step === null, onChange: set('goal') })),
-      h('div', { className: 'space-y-1.5' },
-        h(ui.Label, { htmlFor: 'have' }, words.have),
+      labelled('have', words.have,
         h(ui.AmountField, { id: 'have', className: 'w-full', suffix: currency, value: haveText, placeholder: '0', onChange: set('have') }))),
     h('div', { className: 'space-y-1.5' },
       h('div', { className: 'flex items-baseline justify-between gap-3' },
@@ -77,18 +90,11 @@ function Calculator({ data }) {
         h('span', { className: 'text-sm font-semibold tabular-nums' }, step ? format.currency(monthly) : '–')),
       h(ui.Slider, { id: 'monthly', min: 1, max: STEPS, value: steps, disabled: !step, 'aria-valuetext': step ? format.currency(monthly) : undefined, onChange: set('steps') })),
     h('div', { className: 'flex flex-wrap items-end justify-between gap-3' },
-      h('div', { className: 'space-y-1.5' },
-        h(ui.Label, { htmlFor: 'growth' }, words.growth),
+      labelled('growth', words.growth,
         h(ui.Select, { id: 'growth', value: growth, onValueChange: set('growth'), options: [0, 2, 4, 6, 8, 10].map((rate) => ({ value: String(rate), label: format.percent(rate, 0) })) })),
       h(ui.Button, { variant: 'outline', disabled: Object.keys(typed).length === 0, onClick: () => setTyped({}) }, words.reset)),
     h('div', { className: 'rounded-lg bg-muted/50 p-4', role: 'status' },
-      !step ? h('p', { className: 'text-sm text-muted-foreground' }, words.type)
-      : !answer ? h('p', { className: 'text-sm font-medium' }, words.never)
-      : answer.months === 0 ? h('p', { className: 'text-sm font-medium' }, words.now)
-      : h(React.Fragment, null,
-          h('p', { className: 'text-sm text-muted-foreground' }, words.time),
-          h('p', { className: 'text-2xl font-bold' }, spell(answer.months)),
-          h('p', { className: 'text-sm text-muted-foreground' }, words.when(month(answer.months), format.currency(answer.saved), format.currency(answer.total - answer.saved))))))
+      step ? h(Answer, { answer, today: data.today, words }) : h('p', { className: 'text-sm text-muted-foreground' }, words.type)))
 }
 
 start((data) => h(Calculator, { data }))
