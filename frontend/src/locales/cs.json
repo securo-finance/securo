@@ -3059,7 +3059,26 @@
     "priceHistoryResultTradesDisagree": "Nic před {{date}} nelze doplnit: ceny tohoto symbolu před tímto datem neodpovídají transakcím pozice. Pokud jsou transakce správné, zdroj nejspíš upravil starší ceny o událost, kterou nehlásí jako split, například emisi s předkupním právem.",
     "performanceIncludesIncome": "Výnosy zahrnují dividendy, úroky a další příjmy zaznamenané u vašich pozic, před zdaněním.",
     "performanceIncomeHint": "Příjmy, které vám pozice vyplatila, se počítají do jejího výnosu. Když se vyplácí dividenda, cena obvykle klesne zhruba o stejnou částku, takže se obojí vyrovná a nevypadá to jako ztráta. Počítají se k ex-dividendovému dni, nebo ke dni výplaty, pokud jste ho nevyplnili. Zaznamenávejte jen příjmy, které vám byly vyplaceny: pokud zůstaly v pozici, její hodnota je už ukazuje.",
-    "performanceBenchmarkIncomeHint": "Akcie a fondy, se kterými porovnáváte, své dividendy také počítají. Mnoho indexů je vynechává, takže mohou vypadat hůř, než jak si opravdu vedly."
+    "performanceBenchmarkIncomeHint": "Akcie a fondy, se kterými porovnáváte, své dividendy také počítají. Mnoho indexů je vynechává, takže mohou vypadat hůř, než jak si opravdu vedly.",
+    "sourceAccrual": "Podle úrokové sazby",
+    "accrualGap": "Žádné hodnoty před {{date}}. Lze je doplnit podle úrokové sazby.",
+    "accrualFilled": "Některé hodnoty byly doplněny podle úrokové sazby.",
+    "accrualFill": "Doplnit podle úrokové sazby",
+    "accrualRemoveConfirm": "Smaže všechny hodnoty této pozice doplněné podle úrokové sazby. Graf se pro tyto dny vrátí k cenám obchodů.",
+    "accrualDialogDescription": "Každý den před prvním zůstatkem banky se dopočítá z něj podle sazby níže. Nic se nedoplní tam, kde výsledek neodpovídá zaplacené ceně.",
+    "fillDialogTitle": "Doplnit dny před přidáním pozic",
+    "fillDialogDescription": "Pozice s tržním symbolem dostane své závěrečné ceny a pozice s pevným výnosem se dopočítá podle úrokové sazby. Nic se nedoplní tam, kde výsledek neodpovídá hodnotám a transakcím pozice.",
+    "accrualGrowsAt": "Úročení",
+    "accrualFixed": "Pevná sazba",
+    "accrualPercent": "% z indexu",
+    "accrualRate": "% ročně",
+    "accrualPlus": "Plus % ročně",
+    "accrualFromConnection": "Tak, jak ji uvádí banka. Opravte ji, pokud smlouva říká něco jiného.",
+    "accrualResultNoRate": "Nejprve zadejte pevnou sazbu nebo % z indexu.",
+    "accrualResultTradesDisagree": "Nic před {{date}} nelze doplnit: při této sazbě dřívější transakce neodpovídají zůstatku banky. Zkontrolujte sazbu. Pokud je správná, banka možná nahlásila dřívější nákup k jinému dni nebo za jinou cenu.",
+    "accrualResultNoData": "Index pro tyto dny se nepodařilo načíst. Zkuste to později.",
+    "accrualIndexesOff": "Indexy jsou na tomto serveru vypnuté, takže lze použít jen pevnou sazbu.",
+    "accrualResultError": "Doplnění se nezdařilo. Zkuste to za minutu znovu."
   },
   "reports": {
     "cashScenario": {

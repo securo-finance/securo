@@ -13,7 +13,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import httpx
 import pytest
 
-from app.providers.base import HoldingData
+from app.providers.base import AccrualRate, HoldingData
 from app.providers.pluggy import PluggyProvider, _build_holding_data
 
 
@@ -58,6 +58,56 @@ def test_holding_keeps_gross_and_withdrawable_values_separate():
     assert holding.current_value == Decimal("5160.1")
     assert holding.gross_value == Decimal("5206.57")
     assert holding.purchase_price == Decimal("5000")
+
+
+@pytest.mark.parametrize(
+    ("terms", "rate"),
+    [
+        ({"rate": 0, "rateType": None, "fixedAnnualRate": 15.05}, AccrualRate(Decimal("15.05"))),
+        ({"rateType": "", "fixedAnnualRate": "15.2"}, AccrualRate(Decimal("15.2"))),
+        ({"rate": 90, "rateType": "CDI", "fixedAnnualRate": 0}, AccrualRate(Decimal(0), "CDI", Decimal(90))),
+        ({"rate": "102", "rateType": "CDI", "fixedAnnualRate": None}, AccrualRate(Decimal(0), "CDI", Decimal(102))),
+        ({"rate": 100, "rateType": "CDI", "fixedAnnualRate": 1.5}, AccrualRate(Decimal("1.5"), "CDI")),
+        ({"rate": 100, "rateType": "SELIC"}, AccrualRate(Decimal(0), "SELIC")),
+        ({"rate": 100, "rateType": "IPCA", "fixedAnnualRate": 8.7}, AccrualRate(Decimal("8.7"), "IPCA")),
+        ({"rateType": "IPCA", "fixedAnnualRate": 6}, AccrualRate(Decimal(6), "IPCA")),
+        # A rate on top of the IPCA reported as `rate`: not a percentage of it.
+        ({"rate": 8, "rateType": "IPCA"}, None),
+        ({"rate": 0, "rateType": "IPCA", "fixedAnnualRate": 0}, None),
+        ({"rate": 0, "rateType": "CDI"}, None),
+        ({"rate": "abc", "rateType": "CDI"}, None),
+        ({"rate": 100, "rateType": "CDI", "fixedAnnualRate": "abc"}, None),
+        ({"rateType": {}, "fixedAnnualRate": 6}, None),
+        ({"rate": "abc", "rateType": "IPCA", "fixedAnnualRate": 6}, None),
+        ({}, None),
+    ],
+)
+def test_a_deposit_grows_at_the_rate_its_terms_state(terms, rate):
+    holding = _build_holding_data({"id": "cdb", "type": "FIXED_INCOME", "subtype": "CDB", **terms})
+    assert holding.accrual_convention == "BR"
+    assert holding.accrual_rate == rate
+
+
+@pytest.mark.parametrize("subtype", ["CDB", "LC", "LCI", "LCA", "LF", "LIG"])
+def test_what_a_bank_issues_grows_at_its_rate(subtype):
+    assert _build_holding_data({"id": "note", "type": "FIXED_INCOME", "subtype": subtype}).accrual_convention == "BR"
+
+
+@pytest.mark.parametrize(
+    "kind",
+    [
+        {"type": "FIXED_INCOME", "subtype": "TREASURY"},
+        {"type": "FIXED_INCOME", "subtype": "DEBENTURES"},
+        {"type": "FIXED_INCOME", "subtype": "CRI"},
+        {"type": "FIXED_INCOME", "subtype": "CRA"},
+        {"type": "FIXED_INCOME"},
+        {"type": "MUTUAL_FUND", "subtype": "CDB"},
+    ],
+)
+def test_what_the_market_prices_grows_at_no_rate(kind):
+    holding = _build_holding_data({"id": "bond", "rateType": "IPCA", "fixedAnnualRate": 6, **kind})
+    assert holding.accrual_convention is None
+    assert holding.accrual_rate is None
 
 
 def _transfer(counterparty: str, description: str, *, name=None, document=None) -> dict:

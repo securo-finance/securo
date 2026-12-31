@@ -2909,7 +2909,26 @@
     "priceHistoryResultTradesDisagree": "{{date}} előttre semmi sem tölthető ki: a szimbólum addigi árfolyamai nem egyeznek a pozíció tranzakcióival. Ha a tranzakciók helyesek, a forrás valószínűleg kiigazította a régebbi árfolyamokat egy olyan eseményre, amelyet nem jelent részvényfelosztásként, például egy jegyzési jogos tőkeemelésre.",
     "performanceIncludesIncome": "A hozamok tartalmazzák a pozícióidnál rögzített osztalékokat, kamatokat és egyéb kifizetéseket, adózás előtt.",
     "performanceIncomeHint": "Amit egy pozíció kifizetett neked, az a hozamába számít. Osztalékfizetéskor az ár általában nagyjából ugyanennyivel csökken, így a kettő kiegyenlíti egymást, és nem tűnik veszteségnek. Az ex-dividend napon számít, vagy a kifizetés napján, ha azt nem adtad meg. Csak azt rögzítsd, amit ténylegesen kifizettek neked: ami a pozícióban maradt, azt az értéke már mutatja.",
-    "performanceBenchmarkIncomeHint": "Az összehasonlításhoz választott részvények és alapok is beleszámítják az osztalékaikat. Sok index kihagyja, ezért rosszabbnak tűnhet, mint amilyen valójában volt."
+    "performanceBenchmarkIncomeHint": "Az összehasonlításhoz választott részvények és alapok is beleszámítják az osztalékaikat. Sok index kihagyja, ezért rosszabbnak tűnhet, mint amilyen valójában volt.",
+    "sourceAccrual": "Kamata szerint",
+    "accrualGap": "Nincsenek értékek {{date}} előtt. A kamata szerint kitölthetők.",
+    "accrualFilled": "Néhány érték a kamata szerint lett kitöltve.",
+    "accrualFill": "Kitöltés a kamat szerint",
+    "accrualRemoveConfirm": "Ez törli a pozíció összes, kamat szerint kitöltött értékét. A grafikon ezekre a napokra visszaáll a tranzakciós árakra.",
+    "accrualDialogDescription": "A bank első egyenlege előtti minden napot abból számoljuk vissza, az alábbi kamattal. Ahol az eredmény nem egyezik a kifizetett árral, ott semmi sem lesz kitöltve.",
+    "fillDialogTitle": "A pozíciók hozzáadása előtti napok kitöltése",
+    "fillDialogDescription": "A piaci szimbólummal rendelkező pozíció a záróárait kapja, a fix hozamú befektetést a kamata szerint számoljuk. Ahol az eredmény nem egyezik a pozíció saját értékeivel és tranzakcióival, ott semmi sem lesz kitöltve.",
+    "accrualGrowsAt": "Kamatozás",
+    "accrualFixed": "Fix kamat",
+    "accrualPercent": "Az index %-a",
+    "accrualRate": "% évente",
+    "accrualPlus": "Plusz % évente",
+    "accrualFromConnection": "Ahogy a bank megadja. Javítsd, ha a szerződésed mást mond.",
+    "accrualResultNoRate": "Előbb add meg a fix kamatot vagy az index %-át.",
+    "accrualResultTradesDisagree": "{{date}} előttre semmi sem tölthető ki: ezzel a kamattal a korábbi tranzakciók nem egyeznek a bank egyenlegével. Ellenőrizd a kamatot. Ha helyes, a bank talán más napra vagy más áron jelentett egy korábbi vásárlást.",
+    "accrualResultNoData": "Nem sikerült betölteni az indexet ezekre a napokra. Próbáld újra később.",
+    "accrualIndexesOff": "Az indexek ki vannak kapcsolva ezen a szerveren, így csak fix kamat használható.",
+    "accrualResultError": "Nem sikerült kitölteni. Próbáld újra egy perc múlva."
   },
   "reports": {
     "cashScenario": {

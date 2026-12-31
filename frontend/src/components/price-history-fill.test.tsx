@@ -21,6 +21,7 @@ const marketGap: HoldingGap = {
   query: 'AAPL',
   symbol: 'AAPL',
   has_filled_values: false,
+  accrual: null,
 }
 const syncedGap: HoldingGap = {
   asset_id: 'petro',
@@ -31,10 +32,11 @@ const syncedGap: HoldingGap = {
   query: 'PETR4',
   symbol: null,
   has_filled_values: false,
+  accrual: null,
 }
 
-function serve(gaps: PriceHistoryGaps) {
-  vi.mocked(priceHistory.gaps).mockResolvedValue(gaps)
+function serve(gaps: Omit<PriceHistoryGaps, 'accrual_asset_ids'>) {
+  vi.mocked(priceHistory.gaps).mockResolvedValue({ ...gaps, accrual_asset_ids: [] })
 }
 
 describe('HoldingPriceHistory', () => {
@@ -73,7 +75,7 @@ describe('HoldingPriceHistory', () => {
     const confirm = await screen.findByRole('dialog')
     expect(priceHistory.remove).not.toHaveBeenCalled()
     // The server has none left once they are removed.
-    vi.mocked(priceHistory.gaps).mockResolvedValue({ gaps: [], filled_asset_ids: [] })
+    serve({ gaps: [], filled_asset_ids: [] })
     fireEvent.click(within(confirm).getByRole('button', { name: 'Delete' }))
     await waitFor(() => expect(priceHistory.remove).toHaveBeenCalledWith('apple'))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
@@ -126,7 +128,7 @@ describe('PerformancePriceHistoryNotice', () => {
     const dialog = await screen.findByRole('dialog')
     expect(within(dialog).getAllByTestId('price-history-row')).toHaveLength(1)
     // Once filled, the server lists no gap for it any more.
-    vi.mocked(priceHistory.gaps).mockResolvedValue({ gaps: [old, filledBefore, outOfView], filled_asset_ids: ['filled', 'apple'] })
+    serve({ gaps: [old, filledBefore, outOfView], filled_asset_ids: ['filled', 'apple'] })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Fill in from market history' }))
     await waitFor(() => expect(priceHistory.fill).toHaveBeenCalledTimes(1))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
@@ -141,7 +143,7 @@ describe('PerformancePriceHistoryNotice', () => {
     const dialog = await screen.findByRole('dialog')
     // Filled from 16 March: the holding has filled-in values now, so the
     // notice leaves it to its own page and has nothing left to show.
-    vi.mocked(priceHistory.gaps).mockResolvedValue({
+    serve({
       gaps: [{ ...marketGap, end: '2026-03-15', has_filled_values: true }],
       filled_asset_ids: ['apple'],
     })

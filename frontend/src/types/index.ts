@@ -2492,7 +2492,15 @@ export interface AssetGroup {
   current_value_primary: number
 }
 
-/** A holding with days before its first value that can be filled in (ADR 0080). */
+/** The rate a fixed-income holding grows at, in percent (ADR 0113): a year, on
+ * top of a percentage of `index` when it follows one. */
+export interface AccrualRate {
+  annual_rate: number
+  index: string | null
+  index_percent: number
+}
+
+/** A holding with days before its first value that can be filled in (ADR 0080, ADR 0113). */
 export interface HoldingGap {
   asset_id: string
   name: string
@@ -2504,12 +2512,17 @@ export interface HoldingGap {
   /** The holding's own market symbol, used without a search. */
   symbol: string | null
   has_filled_values: boolean
+  /** Fixed income, filled in from its rate instead of a symbol: the one its
+   * connection states, when it does, and the indexes it can follow. */
+  accrual: { rate: AccrualRate | null; indexes: string[] } | null
 }
 
 export interface PriceHistoryGaps {
   gaps: HoldingGap[]
   /** Holdings with filled-in values, gap or not. */
   filled_asset_ids: string[]
+  /** Those among them filled in from their rate. */
+  accrual_asset_ids: string[]
 }
 
 export type PriceHistoryFillStatus = 'filled' | 'no_gap' | 'no_data' | 'currency_mismatch' | 'mismatch' | 'split_missing' | 'adjusted_units' | 'trades_disagree'
