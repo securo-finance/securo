@@ -674,10 +674,18 @@ def parse_camt(content: bytes) -> tuple[list[TransactionImport], list[FailedRow]
 
             # Description up front so a dropped entry can carry it in its
             # failure report.
+            # The counterparty is the debtor of money coming in and the
+            # creditor of money going out; the other one is the account holder.
+            # A reversal keeps the parties of the payment it undoes. From
+            # version 08 on, the name sits inside a <Pty> wrapper.
+            money_in = (find_text(ntry, 'CdtDbtInd') or '').strip().upper() == 'CRDT'
+            reversal = (find_text(ntry, 'RvslInd') or '').strip().lower() in ('true', '1')
+            party = 'Dbtr' if money_in != reversal else 'Cdtr'
+            party_path = f'NtryDtls/TxDtls/RltdPties/{party}'
             description = (
                 find_text(ntry, 'NtryDtls/TxDtls/RmtInf/Ustrd')
-                or find_text(ntry, 'NtryDtls/TxDtls/RltdPties/Cdtr/Nm')
-                or find_text(ntry, 'NtryDtls/TxDtls/RltdPties/Dbtr/Nm')
+                or find_text(ntry, f'{party_path}/Pty/Nm')
+                or find_text(ntry, f'{party_path}/Nm')
                 or find_text(ntry, 'AddtlNtryInf')
                 or "Unknown"
             )

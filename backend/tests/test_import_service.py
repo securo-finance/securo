@@ -1393,6 +1393,50 @@ class TestParseCamt:
         assert len(transactions) == 1
         assert transactions[0].description == "Store ABC"
 
+    @pytest.mark.parametrize(
+        "direction, reversal, expected",
+        [
+            ("CRDT", "", "Sender"),
+            ("DBIT", "", "Receiver"),
+            ("CRDT", "<RvslInd>true</RvslInd>", "Receiver"),
+            ("DBIT", "<RvslInd>true</RvslInd>", "Sender"),
+        ],
+    )
+    @pytest.mark.parametrize(
+        "name", ["<Nm>{}</Nm>", "<Pty><Nm>{}</Nm></Pty>"], ids=["v02", "v08"]
+    )
+    def test_parse_camt_description_names_the_counterparty(
+        self, name, direction, reversal, expected
+    ):
+        """Without remittance text, the entry is named after the other side."""
+        entries = (
+            '<Ntry>'
+            '<Amt Ccy="EUR">50.00</Amt>'
+            f'<CdtDbtInd>{direction}</CdtDbtInd>{reversal}'
+            '<BookgDt><Dt>2026-01-01</Dt></BookgDt>'
+            '<NtryDtls><TxDtls><RltdPties>'
+            f'<Dbtr>{name.format("Sender")}</Dbtr>'
+            f'<Cdtr>{name.format("Receiver")}</Cdtr>'
+            '</RltdPties></TxDtls></NtryDtls>'
+            '</Ntry>'
+        )
+        transactions, _ = parse_camt(self._make_camt_xml(entries))
+        assert transactions[0].description == expected
+
+    def test_parse_camt_does_not_name_an_entry_after_the_account_holder(self):
+        """Money in with only the creditor, who is the holder, given."""
+        entries = (
+            '<Ntry>'
+            '<Amt Ccy="EUR">50.00</Amt>'
+            '<CdtDbtInd>CRDT</CdtDbtInd>'
+            '<BookgDt><Dt>2026-01-01</Dt></BookgDt>'
+            '<NtryDtls><TxDtls><RltdPties><Cdtr><Nm>Me</Nm></Cdtr></RltdPties></TxDtls></NtryDtls>'
+            '<AddtlNtryInf>Cash deposit</AddtlNtryInf>'
+            '</Ntry>'
+        )
+        transactions, _ = parse_camt(self._make_camt_xml(entries))
+        assert transactions[0].description == "Cash deposit"
+
     def test_parse_camt_unknown_description(self):
         """When no description paths exist, should default to 'Unknown'."""
         entries = (
