@@ -2683,3 +2683,25 @@ async def test_credit_from_a_sibling_card_comes_off_the_statement_that_carries_t
     november = await sheet(date(2026, 11, 1))
 
     assert sum(row.remaining for row in november.cards.rows) == Decimal("90.00")
+
+
+async def test_a_statement_still_ahead_is_not_added_to_the_one_that_carries_it(
+    session, test_workspace, add, sheet, monkeypatch
+):
+    """A card with no cycle days, months moved off weekends: the month keyed May
+    2027 takes in the bills of 30 April and 31 May, and the second holds the
+    first's 100."""
+    test_workspace.financial_month_mode = "fixed_day"
+    test_workspace.financial_month_day = 1
+    test_workspace.financial_month_shift_to_banking_day = True
+    await session.commit()
+    card = await add(Account, name="Card", type="credit_card", balance=Decimal("0"), currency="BRL")
+    await add(CreditCardBill, account_id=card.id, due_date=date(2027, 4, 30),
+              total_amount=Decimal("100.00"), currency="BRL", external_id="bill-apr")
+    await add(CreditCardBill, account_id=card.id, due_date=date(2027, 5, 31),
+              total_amount=Decimal("150.00"), currency="BRL", external_id="bill-may")
+    _set_today(monkeypatch, date(2027, 4, 15))
+
+    may = await sheet(date(2027, 5, 1))
+
+    assert sum(row.amount for row in may.cards.rows) == Decimal("150.00")

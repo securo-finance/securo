@@ -1348,8 +1348,13 @@ async def _card_bills(
                     bill.paid += _take_ahead(payers, bill.currency, bill.total - bill.paid)
     for state in states.values():
         for bill in state.bills:
-            if bill.carried and bill.paid is not None:
+            if not bill.carried:
+                continue
+            if bill.paid is not None:
                 bill.total = min(bill.total, bill.paid)
+            elif bill.due >= app_today():
+                # Not due yet, so nothing was paid of it: all of it is in the later one.
+                bill.total = ZERO
 
     return list(states.values())
 
