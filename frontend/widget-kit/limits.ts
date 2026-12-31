@@ -45,20 +45,29 @@ function timesIn(part: Sent, { inCostly, times }: Around) {
   return isGrid(part) || isTall(part) || has(part, /(^|[\s:])flex-col(\s|$)/) ? 2.5 * times : times
 }
 
+/** How many letters it shows: a text, or what stands in a field. */
+function lettersIn(node: unknown) {
+  if (typeof node === 'string') return Math.min(MAX_TEXT, node.length)
+  if (!isPart(node)) return 0
+  const { value, placeholder, options } = node.p
+  const shown = Array.isArray(options) ? options.find((option) => option?.value === value)?.label : value
+  return [shown, placeholder].reduce((sum: number, text) => sum + (typeof text === 'string' ? Math.min(MAX_TEXT, text.length) : 0), 0)
+}
+
 /** Adds up one drawing, and says what is around whatever a part has inside. */
 export function counter() {
   let parts = 0, layouts = 0
   return (node: unknown, around: Around): Around => {
     const part = isPart(node) ? node : null
-    const text = typeof node === 'string' ? Math.min(MAX_TEXT, node.length) : 0
+    const times = part ? timesIn(part, around) : around.times
     parts += 1
-    layouts += Math.max(1, around.times) * (1 + text / 10)
+    layouts += Math.max(1, around.times) + Math.max(1, times) * lettersIn(node) / 10
     // A list is some twelve parts, and has its options ready while it is closed.
     if (part?.c === 'Select') parts += 11 + (Array.isArray(part.p.options) ? Math.min(MAX_OPTIONS, part.p.options.length) : 0)
     // An amount field is three, and laid out again to fit its suffix, which adds up inside other boxes.
-    if (part?.c === 'AmountField') { parts += 2; layouts += Math.max(2, 20 * around.times) }
+    if (part?.c === 'AmountField') { parts += 2; layouts += Math.max(2, 20 * times) }
     if (parts > MAX_PARTS || around.depth >= MAX_DEPTH) throw new Error('The widget draws too much')
     if (layouts > MAX_LAYOUTS) throw new Error('The widget has too much text, or too many grids, flex columns and full heights inside one another')
-    return { depth: around.depth + 1, inCostly: !!part && isCostly(part), times: part ? timesIn(part, around) : around.times }
+    return { depth: around.depth + 1, inCostly: !!part && isCostly(part), times }
   }
 }

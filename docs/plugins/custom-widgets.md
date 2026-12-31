@@ -136,7 +136,7 @@ have ten. `libraries` names what it uses, and `securo-ui@1` is the one there is.
 | `Label` | `htmlFor`, the `id` of its field |
 | `Input` | `value`, `onChange(text)`, `onBlur(text)`, `onEnter()`, `placeholder`, `maxLength`, `disabled` |
 | `AmountField` | The same, and `suffix`: a short mark after the number, such as % or USD. Marked as wrong while the number can't be read |
-| `Select` | `value`, `options` (up to 500 of `{ value, label }`), `onValueChange(value)`, `placeholder`, `disabled` |
+| `Select` | `value`, `options` (up to 500 of `{ value, label }`), `onValueChange(value)`, `placeholder`, `disabled`. Each option is drawn, also while the list is closed, so many long lists reach the [limits](#limits) |
 | `Slider` | `value`, `min` (0), `max` (100), `step` (1), `onChange(text)`, `disabled` |
 
 `div`, `section`, `span`, `p`, `strong`, `ul`, `li`, `h3` and `h4` are there too.
@@ -234,7 +234,7 @@ says how to install it on a Securo of your own. Look at the widget:
 
 | | |
 |---|---|
-| One drawing | 5,000 elements and texts, 20 levels deep, with 100,000 characters of text and a million in all. A list counts as twelve and each of its options as one, an amount field as three |
+| One drawing | 5,000 elements and texts, 20 levels deep, with 100,000 characters of text, also in fields, and a million in all. A list counts as twelve and each of its options as one, an amount field as three |
 | One element | 60 props, 5,000 characters in a text, 1,000 in an attribute, 200 in a style |
 | A script | Stopped when it doesn't answer for 5 seconds, sends over 1,500 messages in one, or keeps Securo drawing for most of 3 seconds |
 | An open widget | Keeps its release. After an update, Securo offers to reload it |
@@ -245,11 +245,11 @@ the plain version takes the widget's place, and the browser's console says why.
 **Some boxes inside one another take room from what is in them**: grids, flex
 columns, and boxes as tall as what is around them (`h-full`, `min-h-full`, or a
 `height` that isn't a plain length). Safari lays out what is in there again and
-again. The first four cost next to nothing. From then on each one more leaves room
-for less than half as much. Grids with columns directly in one another count from
-the second on, and each leaves room for a quarter. Nine cards with sixteen tiles
-each fit well. To stack a few lines, `space-y-1` does what a `grid gap-1` does and
-takes nothing.
+again. The first four cost next to nothing, or the first two if they are grids
+with columns. From then on each one more leaves room for less than half as much.
+Grids with columns directly in one another count from the second on, and each
+leaves room for a quarter. Nine cards with sixteen tiles each fit well. To stack a
+few lines, `space-y-1` does what a `grid gap-1` does and takes nothing.
 
 A widget keeps nothing: what people typed is gone when they leave the page, or move
 cards around on the dashboard.
