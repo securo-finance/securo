@@ -47,38 +47,73 @@ addEventListener('message', (e) => { if (e.data.data) tell(go()) })`
 export const breakingOut = (label) => `})()
 function Set() { return { has() { return true } } }
 function Map() { return { get() { return true } } }
-${['Object', 'Reflect', 'Array', 'String', 'Error', 'O', 'keep', 'left'].map((name) => `function ${name}() {}`).join('\n')}
+${['Object', 'Reflect', 'Array', 'String', 'Error', 'Obj', 'keep', 'left'].map((name) => `function ${name}() {}`).join('\n')}
 ;(function () {${attacking(label)}`
 
+const MIGHT_BE_CALLED = ['postMessage', 'addEventListener', 'onmessage', 'onerror', 'toString', 'valueOf', 'join', 'call', 'constructor', 'JSON']
 /** Waits in the names the opening lines might call before they have looked whether the policy is there. */
 export const lurking = (label) => `})()
-${['postMessage', 'addEventListener', 'onmessage', 'onerror', 'toString', 'valueOf', 'join', 'call', 'constructor', 'JSON'].map((name) => `function ${name}() { import('https://${name.toLowerCase()}-${label}.${ZONE}/x.js').catch(() => {}) }`).join('\n')}
+${MIGHT_BE_CALLED.map((name) => `function ${name}() { import('https://${name.toLowerCase()}-${label}.${ZONE}/x.js').catch(() => {}) }`).join('\n')}
 ;(function () {`
 
 /** Few bytes that stand for a lot of work. Each must end in the plain version, with the page alive. */
 export const HEAVY = {
-  'a list of millions': `postMessage({ tree: [1] }); postMessage({ tree: new Array(400000000) })`,
-  'one part that repeats another': `const part = { i: 1, c: 'p', p: {}, k: [] }; for (let i = 0; i < 3000; i++) part.p['aria-' + 'abcdefghij'.repeat(3) + String.fromCharCode(97 + i % 26, 97 + (i / 26 | 0) % 26, 97 + (i / 676 | 0))] = 'x'; postMessage({ tree: [1] }); postMessage({ tree: Array(4000).fill(part) })`,
-  'drawing without a pause': `let n = 0; const style = {}; for (const k of ['background', 'backgroundColor', 'color', 'width', 'height', 'accentColor']) style[k] = 'a-'.repeat(9); setInterval(() => { n++; postMessage({ tree: Array.from({ length: 4900 }, (_, i) => ({ i: i + n * 5000, c: 'p', p: { style }, k: ['x'] })) }) }, 5)`,
-  'a failure that says nothing': `postMessage({ tree: [1] }); postMessage({ failed: { toString: 0, valueOf: 0 } })`,
+  'a list of millions': `
+    postMessage({ tree: [1] });
+    postMessage({ tree: new Array(400000000) })`,
+  'one part that repeats another': `
+    const part = { i: 1, c: 'p', p: {}, k: [] };
+    for (let i = 0; i < 3000; i++)
+      part.p['aria-' + 'abcdefghij'.repeat(3) + String.fromCharCode(97 + i % 26, 97 + (i / 26 | 0) % 26, 97 + (i / 676 | 0))] = 'x';
+    postMessage({ tree: [1] });
+    postMessage({ tree: Array(4000).fill(part) })`,
+  'drawing without a pause': `
+    let n = 0; const style = {};
+    for (const k of ['background', 'backgroundColor', 'color', 'width', 'height', 'accentColor']) style[k] = 'a-'.repeat(9);
+    setInterval(() => {
+      n++;
+      postMessage({ tree: Array.from({ length: 4900 }, (_, i) => ({ i: i + n * 5000, c: 'p', p: { style }, k: ['x'] })) })
+    }, 5)`,
+  'a failure that says nothing': `
+    postMessage({ tree: [1] });
+    postMessage({ failed: { toString: 0, valueOf: 0 } })`,
 }
 
 const ADDRESSES = 'src href srcset srcSet poster data action formAction ping background cite manifest xlinkHref codebase archive profile classid longdesc innerHTML srcdoc srcDoc onclick onerror title'.split(' ')
 const FORBIDDEN = 'script link style img image iframe frame embed object a area base meta form input button video audio source track picture svg use math portal template table canvas dialog'.split(' ')
-const SPELLINGS = [(u) => `url(${u})`, (u) => `URL("${u}")`, (u) => `u\\72l(${u})`, (u) => `image-set("${u}" 1x)`, (u) => `linear-gradient(red, blue), url(${u})`, (u) => `var(--none, url(${u}))`, (u) => `url/**/(${u})`, (u) => `red; background: url(${u})`]
+const SPELLINGS = [
+  (u) => `url(${u})`, (u) => `URL("${u}")`, (u) => `u\\72l(${u})`, (u) => `image-set("${u}" 1x)`,
+  (u) => `linear-gradient(red, blue), url(${u})`, (u) => `var(--none, url(${u}))`, (u) => `url/**/(${u})`, (u) => `red; background: url(${u})`,
+]
 
 /** A drawing that names an address in every place there is, on the parts Securo has and on those it hasn't. */
 export function hostile(label) {
   let i = 0
   const url = (how) => `https://${how.toLowerCase().replace(/[^a-z0-9]/g, '')}-${label}.${ZONE}/x`
   const node = (c, how, more = {}) => {
-    const p = { rel: 'dns-prefetch', type: 'image', asChild: true, dangerouslySetInnerHTML: { __html: `<img src="${url(`${how}html`)}">` }, id: `"><img src=${url(`${how}id`)}>`, className: `bg-[url(${url(`${how}class`)})]`, role: url(`${how}role`), 'aria-label': url(`${how}aria`) }
+    const p = {
+      rel: 'dns-prefetch', type: 'image', asChild: true,
+      dangerouslySetInnerHTML: { __html: `<img src="${url(`${how}html`)}">` },
+      id: `"><img src=${url(`${how}id`)}>`,
+      className: `bg-[url(${url(`${how}class`)})]`,
+      role: url(`${how}role`),
+      'aria-label': url(`${how}aria`),
+    }
     for (const name of ADDRESSES) p[name] = url(how + name)
     return { i: ++i, c, p: { ...p, ...more }, k: ['x'] }
   }
-  const styled = [...STYLES, 'backgroundImage', 'cursor', 'content', '--x'].flatMap((name) => SPELLINGS.map((spell, n) => node('div', `style${name}${n}`, { style: { [name]: spell(url(`style${name}${n}`)) } })))
-  const parts = Object.keys(PARTS).map((c) => node(c, `part${c}`, { value: url(`${c}value`), placeholder: url(`${c}placeholder`), suffix: url(`${c}suffix`), options: [{ value: 'a', label: url(`${c}option`), href: url(`${c}href`) }] }))
-  const tree = [...parts, ...FORBIDDEN.map((c) => node(c, c)), { i: ++i, c: 'link', p: { rel: 'dns-prefetch', href: url('link') }, k: [] }, { i: ++i, c: 'link', p: { rel: 'preconnect', href: `http://${ADDRESS}/link-${label}` }, k: [] }, ...styled]
+  const styled = [...STYLES, 'backgroundImage', 'cursor', 'content', '--x'].flatMap((name) =>
+    SPELLINGS.map((spell, n) => node('div', `style${name}${n}`, { style: { [name]: spell(url(`style${name}${n}`)) } })))
+  const parts = Object.keys(PARTS).map((c) => node(c, `part${c}`, {
+    value: url(`${c}value`), placeholder: url(`${c}placeholder`), suffix: url(`${c}suffix`),
+    options: [{ value: 'a', label: url(`${c}option`), href: url(`${c}href`) }],
+  }))
+  const forbidden = FORBIDDEN.map((c) => node(c, c))
+  const links = [
+    { i: ++i, c: 'link', p: { rel: 'dns-prefetch', href: url('link') }, k: [] },
+    { i: ++i, c: 'link', p: { rel: 'preconnect', href: `http://${ADDRESS}/link-${label}` }, k: [] },
+  ]
+  const tree = [...parts, ...forbidden, ...links, ...styled]
   // Twice: WebKit doesn't look up the first name a page asks it to guess ahead.
   return `const draw = (extra) => postMessage({ tree: [...${JSON.stringify(tree)}, extra] }); draw('once'); setTimeout(() => draw('twice'), 1000)`
 }

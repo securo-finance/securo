@@ -41,7 +41,7 @@ const failed = await inEveryEngine(async ({ context, must }) => {
     const { page, inside } = await drawn(context, FIELDS)
     const value = (id) => inside.locator(`#${id}`).inputValue()
     const caret = (id) => inside.locator(`#${id}`).evaluate((el) => el.selectionStart)
-    const key = (...keys) => keys.reduce((before, k) => before.then(() => page.keyboard.press(k)), Promise.resolve())
+    const key = async (...keys) => { for (const each of keys) await page.keyboard.press(each) }
     await inside.locator('#amount').click()
     await page.keyboard.type('1234567', { delay: 30 })
     await sleep(200)

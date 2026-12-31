@@ -9,19 +9,26 @@ export const READER = {
 
 /** The library as the worker has it, with the messages between the two sides taken by hand. They go out as text. */
 export async function library() {
-  const heard: ((e: { data: unknown }) => void)[] = []
+  type Listener = (e: { data: unknown }) => void
+  const heard: Listener[] = []
   const sent: { tree?: unknown[]; ack?: number; failed?: string }[] = []
+  const takeListeners = () => vi.stubGlobal('addEventListener', (on: string, f: Listener) => { if (on === 'message') heard.push(f) })
   vi.stubGlobal('postMessage', (m: unknown) => { sent.push(JSON.parse(JSON.stringify(m))) })
-  vi.stubGlobal('addEventListener', (on: string, f: (e: { data: unknown }) => void) => { if (on === 'message') heard.push(f) })
+  takeListeners()
   vi.resetModules()
   await import('./securo-ui')
   vi.unstubAllGlobals()
-  const Securo = (globalThis as unknown as { Securo: Record<string, unknown> }).Securo
-  return { Securo, sent, tell: (data: unknown) => heard.forEach((f) => f({ data })), listen: (run: () => void) => {
-    vi.stubGlobal('addEventListener', (on: string, f: (e: { data: unknown }) => void) => { if (on === 'message') heard.push(f) })
-    run()
-    vi.unstubAllGlobals()
-  } }
+  return {
+    Securo: (globalThis as unknown as { Securo: Record<string, unknown> }).Securo,
+    sent,
+    tell: (data: unknown) => heard.forEach((f) => f({ data })),
+    /** Runs what calls `start`, which listens for the data. */
+    listen: (run: () => void) => {
+      takeListeners()
+      run()
+      vi.unstubAllGlobals()
+    },
+  }
 }
 
 export async function widget(code: string, data: unknown, reader: Partial<typeof READER> = {}) {
