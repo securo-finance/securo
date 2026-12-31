@@ -1,6 +1,7 @@
 import { useState, useEffect, useEffectEvent, useMemo, useRef, useContext, type ReactNode } from 'react'
 import { getAccountLabel, getAccountName, hasFxEstimate, sortAccountsByAbsoluteBalance, sumAccountBalances } from '@/lib/account-utils'
 import { goalRemainingAmount, isDebtCleared, isDebtPayoffGoal } from '@/lib/goal-debt'
+import { cn } from '@/lib/utils'
 import { shiftMonth, monthRange } from '@/lib/month-utils'
 import { useFinancialMonth } from '@/hooks/use-financial-month'
 import { coversKey, addDays, daysBetween } from '@/lib/financial-month'
@@ -1754,6 +1755,8 @@ export default function DashboardPage() {
               <div className="h-20 overflow-y-auto px-5 pb-4 pt-0 shrink-0">
                 {point && footerDelta != null && (
                   <p className="text-xs text-muted-foreground">
+                    {/* The axis shows dates once the month is not the calendar's, so "Day 10" needs one too. */}
+                    {!financialMonth.isDefault && `${new Date(`${dateOfDay(point.day)}T00:00:00`).toLocaleDateString(dateLocale, { day: 'numeric', month: 'short' })} · `}
                     {t(comparisonMonths.length === 1 ? 'dashboard.balanceFlowVsMonth' : 'dashboard.balanceFlowVsMedian', {
                       context: footerDelta > 0 ? 'above' : footerDelta < 0 ? 'below' : 'equal',
                       day: point.day,
@@ -2209,7 +2212,7 @@ export default function DashboardPage() {
         title={financialMonth.label(selectedMonth, uiLocale).replace(/^\w/, c => c.toUpperCase())}
         action={
           <div className="flex flex-wrap items-center gap-1">
-            <div className="min-w-max flex-1 sm:flex-none">
+            <div className={cn('flex-1 sm:flex-none', financialMonth.isDefault ? 'min-w-max' : 'min-w-0 basis-56 sm:min-w-max sm:basis-auto')}>
               <MonthStepper
                 value={selectedMonth}
                 onChange={setSelectedMonth}

@@ -1124,6 +1124,30 @@ describe('Dashboard balance comparisons', () => {
 
     expect(await selectorButton()).toBeDisabled()
   })
+
+  it("names the date of the day the balance chart's sentence counts", async () => {
+    const workspace = {
+      current: { id: 'ws-1', financial_month_mode: 'fixed_day', financial_month_day: 21 },
+      canWrite: true,
+      hasModule: () => true,
+    }
+    api.dashboard.balanceHistoryMonths.mockResolvedValue(['2026-02', '2026-03'])
+    mockHistory({
+      current: [{ day: 1, balance: 1100 }, { day: 2, balance: 1200 }],
+      comparison: [{ day: 1, balance: 1000 }, { day: 2, balance: 1000 }],
+      comparison_month: '2026-02',
+      comparison_opening_balance: 1000,
+    })
+    renderWithProviders(
+      <WorkspaceContext.Provider value={workspace as unknown as React.ContextType<typeof WorkspaceContext>}>
+        <DashboardPage />
+      </WorkspaceContext.Provider>,
+      { route: '/?month=2026-04&comparison_month=2026-02' },
+    )
+
+    // April starts on 21 March, so its day 2 is 22 March.
+    expect(await screen.findByText(/^Mar 22 · Day 2:/)).toBeInTheDocument()
+  })
 })
 
 describe('Dashboard net worth without an FX rate', () => {

@@ -6,6 +6,7 @@ import { shiftMonth, monthLabel } from '@/lib/month-utils'
 import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover'
 import { MonthPicker } from '@/components/ui/monthpicker'
 import { resolveDateFnsLocale } from '@/lib/date-fns-locale'
+import { cn } from '@/lib/utils'
 
 interface MonthStepperProps {
   /** Selected month as `"YYYY-MM"`. */
@@ -59,7 +60,12 @@ export function MonthStepper({ value, onChange, locale = 'pt-BR', prevLabel, nex
             <button
               type="button"
               aria-label={label}
-              className="inline-flex min-h-10 flex-1 items-center justify-center whitespace-nowrap rounded-lg border border-border bg-card px-2 py-1.5 text-sm text-foreground transition-all hover:bg-muted/50 sm:min-h-0 sm:min-w-[160px] sm:flex-none sm:px-3"
+              // Dates are longer than a month and a year: on a phone they wrap
+              // rather than push the next button off the screen.
+              className={cn(
+                'inline-flex min-h-10 min-w-0 flex-1 items-center justify-center rounded-lg border border-border bg-card px-2 py-1.5 text-center text-sm text-foreground transition-all hover:bg-muted/50 sm:min-h-0 sm:min-w-[160px] sm:flex-none sm:px-3 sm:whitespace-nowrap',
+                !formatLabel && 'whitespace-nowrap',
+              )}
             >
               <span className="sm:hidden">{compactLabel}</span>
               <span className="hidden sm:inline">{label}</span>
