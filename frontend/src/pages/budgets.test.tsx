@@ -792,10 +792,14 @@ describe('A rule changed while the copy dialog is open', () => {
         </WorkspaceContext.Provider>
       )
     }
+    // Copying November takes from October, which has a category November lacks.
+    api.budgets.list.mockImplementation(async (month?: string) =>
+      month === '2026-10-01' ? [rent, { ...rent, id: 'b-food', category_id: 'food', amount: 300 }] : [rent])
     const { user } = renderWithProviders(<Page />)
     await screen.findByRole('textbox', { name: t('budgets.budgetFor', { category: 'Rent' }) })
     await user.click(screen.getByRole('button', { name: t('budgets.copyAction') }))
-    await screen.findByRole('dialog')
+    const confirm = within(await screen.findByRole('dialog')).getByRole('button', { name: t('budgets.copyConfirm') })
+    await waitFor(() => expect(confirm).toBeEnabled())
     const adjustment = screen.getByLabelText(t('budgets.copyAdjustment'))
     await user.type(adjustment, '10')
     await user.click(document.getElementById('budget-copy-source')!)
@@ -810,11 +814,37 @@ describe('A rule changed while the copy dialog is open', () => {
     // Still November, copying from October.
     expect(api.budgets.list).not.toHaveBeenCalledWith('2026-09-01', 'ws-1', '2026-10-01')
     expect(adjustment).toBeDisabled()
+    expect(confirm).toBeDisabled()
 
     // Under the new rule today is still in October: the open dialog stays put.
     fireEvent.click(screen.getByText('apply the rule'))
     expect(screen.getByLabelText(t('budgets.copyAdjustment'))).toHaveValue('10')
     expect(screen.getByLabelText(t('budgets.copyAdjustment'))).toBeEnabled()
+    await waitFor(() => expect(confirm).toBeEnabled())
+  })
+})
+
+describe('A rule changed while the suggestions dialog is open', () => {
+  it('cannot create the amounts worked out under the old rule', async () => {
+    const workspace = { current: { id: 'ws-1', financial_month_mode: 'fixed_day', financial_month_day: 21 } }
+    function Page() {
+      const [day, setDay] = useState(21)
+      return (
+        <WorkspaceContext.Provider value={{ current: { ...workspace.current, financial_month_day: day } } as unknown as React.ContextType<typeof WorkspaceContext>}>
+          <button onClick={() => setDay(27)}>apply the rule</button>
+          <BudgetsPage />
+        </WorkspaceContext.Provider>
+      )
+    }
+    const { user } = renderWithProviders(<Page />)
+    await user.click(await screen.findByRole('button', { name: t('budgets.suggest') }))
+    const create = within(await screen.findByRole('dialog')).getByRole('button', { name: t('budgets.suggestCreate') })
+    await waitFor(() => expect(create).toBeEnabled())
+
+    api.budgets.suggestions.mockReturnValue(new Promise(() => {}))
+    fireEvent.click(screen.getByText('apply the rule'))
+
+    await waitFor(() => expect(create).toBeDisabled())
   })
 })
 
@@ -829,6 +859,10 @@ describe('A failed reload of the spans with a budget dialog open', () => {
       return (
         <WorkspaceContext.Provider value={value(extra)}>
           <button onClick={() => {
+            retry.mockImplementation(() => {
+              api.workspaceExtra = {}
+              setExtra({})
+            })
             const failure = { financialMonthFailed: true, retryFinancialMonth: retry }
             api.workspaceExtra = failure
             setExtra(failure)
@@ -841,11 +875,15 @@ describe('A failed reload of the spans with a budget dialog open', () => {
     await screen.findByRole('textbox', { name: t('budgets.budgetFor', { category: 'Rent' }) })
     await user.click(screen.getByRole('button', { name: t('budgets.copyAction') }))
     const dialog = await screen.findByRole('dialog')
+    const adjustment = within(dialog).getByLabelText(t('budgets.copyAdjustment'))
+    await user.type(adjustment, '10')
     fireEvent.click(screen.getByText('fail'))
 
     await user.click(within(dialog).getByRole('button', { name: t('common.retry') }))
 
-    expect(retry).toHaveBeenCalled()
+    await waitFor(() => expect(within(dialog).queryByRole('button', { name: t('common.retry') })).not.toBeInTheDocument())
+    expect(adjustment).toHaveValue('10')
+    expect(adjustment).toBeEnabled()
   })
 })
 

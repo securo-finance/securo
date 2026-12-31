@@ -162,7 +162,8 @@ export default function BudgetsPage() {
     queryFn: groupsApi.listIncludingHidden,
   })
   const { data: suggestionData, isPending: suggestionsPending, isError: suggestionsError } = useQuery({
-    queryKey: ['budgets', 'suggestions', monthParam, suggestMonths],
+    // The rule is part of the key: amounts worked out under another rule are never offered.
+    queryKey: ['budgets', 'suggestions', monthParam, suggestMonths, financialMonth.rule],
     queryFn: () => budgetsApi.suggestions(monthParam, suggestMonths),
   })
   const historyMonthKeys = useMemo(

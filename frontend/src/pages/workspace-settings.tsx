@@ -122,7 +122,7 @@ export default function WorkspaceSettingsPage() {
   const [removeTarget, setRemoveTarget] = useState<WorkspaceMember | null>(null)
   const [archiveOpen, setArchiveOpen] = useState(false)
 
-  const formKey = JSON.stringify([current?.id, current?.name, current?.default_currency, current?.locale, current?.tax_jurisdiction, current?.timezone, current?.financial_month_mode, current?.financial_month_day, current?.financial_month_shift_to_banking_day, current?.financial_month_holiday_calendar, current?.icon, current?.color])
+  const formKey = JSON.stringify([current?.id, current?.name, current?.default_currency, current?.locale, current?.tax_jurisdiction, current?.timezone, current?.icon, current?.color])
   const [previousFormKey, setPreviousFormKey] = useState<string | null>(null)
   if (formKey !== previousFormKey) {
     setPreviousFormKey(formKey)
@@ -132,10 +132,18 @@ export default function WorkspaceSettingsPage() {
       setEditLocale(current.locale ?? '')
       setEditJurisdiction(current.tax_jurisdiction ?? '')
       setEditTimezone(current.timezone ?? '')
-      setEditFinancialMonth(formFromWorkspace(current))
       setEditIcon(current.icon ?? DEFAULT_WORKSPACE_ICON)
       setEditColor(current.color ?? DEFAULT_WORKSPACE_COLOR)
     }
+  }
+
+  // The rule draft follows its own key: a rule saved in another tab must not
+  // throw away what is being typed in the other fields.
+  const ruleKey = JSON.stringify([current?.id, current?.financial_month_mode, current?.financial_month_day, current?.financial_month_shift_to_banking_day, current?.financial_month_holiday_calendar])
+  const [previousRuleKey, setPreviousRuleKey] = useState<string | null>(null)
+  if (ruleKey !== previousRuleKey) {
+    setPreviousRuleKey(ruleKey)
+    if (current) setEditFinancialMonth(formFromWorkspace(current))
   }
 
   // Which jurisdictions ship a pack. An empty choice is valid, not missing:

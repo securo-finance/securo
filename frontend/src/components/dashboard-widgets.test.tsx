@@ -594,6 +594,9 @@ describe('PluginWidget', () => {
   })
 
   it('counts and names its period in financial months', async () => {
+    // A span of the current year is named without it.
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-30T12:00:00Z'))
     api.reports.plugin.mockResolvedValue({
       key: 'pets', code: false, measure: 'expenses', group_by: 'month', chart: 'table', currency: 'USD', total: 40,
       rows: [{ key: '2026-03', label: null, value: 40 }],
@@ -608,6 +611,7 @@ describe('PluginWidget', () => {
 
     expect(await screen.findByRole('cell', { name: /Feb 21 – Mar 20/ })).toBeInTheDocument()
     expect(api.reports.plugin).toHaveBeenCalledWith('maria/casa', 'pets', '2025-03-21', '2026-03-20', undefined, 'dashboard')
+    vi.useRealTimers()
   })
 
   it('reads nothing for a collection without accounts', async () => {

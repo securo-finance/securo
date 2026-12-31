@@ -7,6 +7,7 @@ import { formatAmountInput, formatCurrency, parseAmountInput } from '@/lib/forma
 import { amountToCents, parseCents } from '@/lib/mortgage-split'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '@/contexts/auth-context'
+import { FinancialMonthError } from '@/components/financial-month-error'
 import { WorkspaceContext, useHasModule } from '@/contexts/workspace-context'
 import { CollectionFilterContext } from '@/contexts/collection-filter-context'
 import { accounts as accountsApi, assets as assetsApi, currencies as currenciesApi, transactions as transactionsApi, settings as settingsApi, payees as payeesApi, rules as rulesApi, categories as categoriesApi, categoryGroups as categoryGroupsApi, mortgagePayments as mortgagePaymentsApi } from '@/lib/api'
@@ -152,6 +153,17 @@ function buildExtendedRuleConditions(
     conditionsOp: rule.conditions.length <= 1 ? 'or' : rule.conditions_op,
     isDuplicate,
   }
+}
+
+/** The page's own retry sits under this dialog, so a failed span load is retried from here. */
+function FinancialMonthRetry() {
+  const context = useContext(WorkspaceContext)
+  if (!context?.financialMonthFailed) return null
+  return (
+    <div className="mb-3">
+      <FinancialMonthError onRetry={() => context.retryFinancialMonth?.()} />
+    </div>
+  )
 }
 
 export function TransactionDialog({
@@ -326,6 +338,7 @@ export function TransactionDialog({
                 {transaction ? t('common.edit') : t('transactions.addManual')}
               </DialogTitle>
             </DialogHeader>
+            <FinancialMonthRetry />
             <TransactionForm
               key={transaction?.id ?? `new-${formResetKey}`}
               transaction={transaction}
