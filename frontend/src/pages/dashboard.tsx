@@ -1751,15 +1751,17 @@ export default function DashboardPage() {
               : null
             const formattedDelta = rawDelta == null ? '' : formatCurrency(Math.abs(rawDelta), userCurrency, locale)
             const footerDelta = formattedDelta === formatCurrency(0, userCurrency, locale) ? 0 : rawDelta
+            // The axis shows dates once the month is not the calendar's, so "Day 10" needs one too.
+            const dated = !financialMonth.isDefault
+            const direction = footerDelta != null && footerDelta > 0 ? 'above' : footerDelta != null && footerDelta < 0 ? 'below' : 'equal'
             return (
               <div className="h-20 overflow-y-auto px-5 pb-4 pt-0 shrink-0">
                 {point && footerDelta != null && (
                   <p className="text-xs text-muted-foreground">
-                    {/* The axis shows dates once the month is not the calendar's, so "Day 10" needs one too. */}
-                    {!financialMonth.isDefault && `${new Date(`${dateOfDay(point.day)}T00:00:00`).toLocaleDateString(dateLocale, { day: 'numeric', month: 'short' })} · `}
                     {t(comparisonMonths.length === 1 ? 'dashboard.balanceFlowVsMonth' : 'dashboard.balanceFlowVsMedian', {
-                      context: footerDelta > 0 ? 'above' : footerDelta < 0 ? 'below' : 'equal',
+                      context: dated ? `${direction}Dated` : direction,
                       day: point.day,
+                      date: new Date(`${dateOfDay(point.day)}T00:00:00`).toLocaleDateString(dateLocale, { day: 'numeric', month: 'short' }),
                       month: financialMonth.label(comparisonMonths[0], uiLocale),
                       median: mask(formatCurrency(comparisonValue, userCurrency, locale)),
                       delta: mask(formattedDelta),

@@ -39,7 +39,7 @@ import type { BudgetSuggestion, Category } from '@/types'
 /** Months of history shown per category; suggestion amounts come from the backend average. */
 const HISTORY_MONTHS = 6
 
-const STEP_BUTTON = 'h-8 w-8 flex items-center justify-center rounded-lg border border-border bg-card text-muted-foreground hover:border-border hover:text-foreground transition-all text-base'
+const STEP_BUTTON = 'h-8 w-8 shrink-0 flex items-center justify-center rounded-lg border border-border bg-card text-muted-foreground hover:border-border hover:text-foreground transition-all text-base'
 
 function SectionCard({ children }: { children: React.ReactNode }) {
   return (
@@ -316,15 +316,16 @@ export default function BudgetsPage() {
                 <CopyIcon size={13} /> {t('budgets.copyAction')}
               </Button>
             )}
-            <div className="flex flex-wrap items-center gap-1">
+            {/* One row: a month named by its dates wraps inside its button, not the arrows around it. */}
+            <div className="flex min-w-0 items-center gap-1">
               <button type="button" className={STEP_BUTTON} aria-label={t('budgets.previousMonth')} onClick={() => selectMonth(shiftMonth(selectedMonth, -1))}>‹</button>
               <Popover open={monthCalOpen} onOpenChange={setMonthCalOpen}>
                 <PopoverTrigger asChild>
                   <button
                     type="button"
-                    className="inline-flex items-center justify-center gap-2 border border-border rounded-lg px-3 py-1.5 text-sm bg-card text-foreground hover:bg-muted/50 transition-all cursor-pointer min-w-[180px]"
+                    className="inline-flex items-center justify-center gap-2 border border-border rounded-lg px-3 py-1.5 text-sm bg-card text-foreground hover:bg-muted/50 transition-all cursor-pointer min-w-0 sm:min-w-[180px]"
                   >
-                    <CalendarIcon className="size-3.5 text-muted-foreground" />
+                    <CalendarIcon className="size-3.5 shrink-0 text-muted-foreground" />
                     {monthTitle}
                   </button>
                 </PopoverTrigger>

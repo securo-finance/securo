@@ -1146,7 +1146,7 @@ describe('Dashboard balance comparisons', () => {
     )
 
     // April starts on 21 March, so its day 2 is 22 March.
-    expect(await screen.findByText(/^Mar 22 · Day 2:/)).toBeInTheDocument()
+    expect(await screen.findByText(/^Day 2 \(Mar 22\):/)).toBeInTheDocument()
   })
 })
 
