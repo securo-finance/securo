@@ -1,6 +1,6 @@
 import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import {
   AlertCircle,
   ArrowDownRight,
@@ -184,9 +184,10 @@ export function IncomeExpenseStatement({ accountIds, month, settings }: IncomeEx
   // One extra month so the oldest visible column still has a change to show.
   const fetchMonths = settings.columns + 1
   const { data, isLoading, isError, error, refetch } = useQuery({
-    queryKey: ['reports', 'category_statement', month, fetchMonths, accountIds ?? null],
+    // The rule is part of the key: figures grouped by another one are never shown under its dates.
+    queryKey: ['reports', 'category_statement', month, fetchMonths, accountIds ?? null, ruleKey],
     queryFn: () => reports.categoryStatement(month, fetchMonths, accountIds),
-    placeholderData: keepPreviousData,
+    placeholderData: (previous, previousQuery) => (previousQuery?.queryKey.at(-1) === ruleKey ? previous : undefined),
   })
 
   const currency = data?.currency ?? user?.preferences?.currency_display ?? 'USD'

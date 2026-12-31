@@ -218,6 +218,26 @@ describe('IncomeExpenseStatement', () => {
     expect(screen.queryByTestId('drill-down')).not.toBeInTheDocument()
   })
 
+  it('drops the figures of the old rule while those of the new one are read', async () => {
+    function RuleChange() {
+      const [day, setDay] = useState(21)
+      const workspace = { current: { id: 'ws-1', financial_month_mode: 'fixed_day', financial_month_day: day } }
+      return (
+        <WorkspaceContext.Provider value={workspace as unknown as ContextType<typeof WorkspaceContext>}>
+          <button type="button" onClick={() => setDay(25)}>change rule</button>
+          <Statement />
+        </WorkspaceContext.Provider>
+      )
+    }
+    const { user } = renderWithProviders(<RuleChange />)
+    await screen.findByText('Living')
+    api.reports.categoryStatement.mockReturnValue(new Promise(() => {}))
+
+    await user.click(screen.getByRole('button', { name: 'change rule' }))
+
+    expect(screen.queryByText('Living')).not.toBeInTheDocument()
+  })
+
   it('lists shares from other workspaces under uncategorized expenses', async () => {
     api.reports.categoryStatement.mockResolvedValue({
       ...statement,

@@ -112,9 +112,11 @@ describe('the transactions month under a financial month', () => {
 
     await user.click(screen.getByRole('button', { name: 'load workspace' }))
     await waitFor(() => expect(lastRange()).toEqual({ from: '2026-10-21', to: '2026-11-20' }))
+    expect(screen.getAllByText(/Oct 21 – Nov 20/).length).toBeGreaterThan(0)
 
     await user.click(screen.getByRole('button', { name: t('transactions.monthPrevious') }))
     await waitFor(() => expect(lastRange()).toEqual({ from: '2026-09-21', to: '2026-10-20' }))
+    expect(screen.getAllByText(/Sep 21 – Oct 20/).length).toBeGreaterThan(0)
   })
 
   it('keeps a range the address asks for', async () => {
