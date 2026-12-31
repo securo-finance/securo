@@ -2662,3 +2662,24 @@ async def test_two_bills_of_one_financial_month_do_not_spend_the_later_ones_cred
     december = await sheet(date(2026, 12, 1))
 
     assert [(row.amount, row.remaining) for row in december.cards.rows] == [(Decimal("80.00"), Decimal("30.00"))]
+
+
+async def test_credit_from_a_sibling_card_comes_off_the_statement_that_carries_the_debt(
+    session, test_workspace, shared_line, add, checking, tx, sheet
+):
+    """October's unpaid 100 is in November's statement of 150, and both are in
+    the month keyed November. 60 paid on the other card leaves 90."""
+    test_workspace.financial_month_mode = "fixed_day"
+    test_workspace.financial_month_day = 21
+    await session.commit()
+    first, second = await shared_line()
+    await add(CreditCardBill, account_id=first.id, due_date=date(2026, 10, 28),
+              total_amount=Decimal("100.00"), currency="BRL", external_id="bill-oct")
+    await add(CreditCardBill, account_id=first.id, due_date=date(2026, 11, 11),
+              total_amount=Decimal("150.00"), currency="BRL", external_id="bill-nov")
+    await tx(second, date(2026, 11, 8), "60.00", "credit", description="Payment",
+             card_credit_kind="payment", effective_date=date(2026, 11, 11))
+
+    november = await sheet(date(2026, 11, 1))
+
+    assert sum(row.remaining for row in november.cards.rows) == Decimal("90.00")

@@ -182,12 +182,16 @@ export function periodWindow(
       // window ending the day before the next one starts. Rounding its day
       // span instead would move a year back by thirteen months.
       // Custom ranges are real dates, so whole calendar months step as such,
-      // also when a financial month happens to share both its ends.
+      // also when a financial month happens to share both its ends. A whole
+      // financial year, which is what the year picker sends, stays one.
+      const aligned = alignedSpanMonths(customRange, table)
+      if (aligned === 12 && monthOf(table, customRange.from).key.endsWith('-01')) {
+        return keyWindow(table, shiftKey(monthOf(table, customRange.from).key, 12 * offset), 12)
+      }
       const calendar = alignedSpanMonths(customRange)
       if (calendar !== null) {
         return keyWindow(CALENDAR_TABLE, shiftKey(customRange.from.slice(0, 7), calendar * offset), calendar)
       }
-      const aligned = alignedSpanMonths(customRange, table)
       if (aligned !== null) {
         return keyWindow(table, shiftKey(monthOf(table, customRange.from).key, aligned * offset), aligned)
       }

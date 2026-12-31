@@ -338,6 +338,27 @@ describe('period windows under a financial month (day 21)', () => {
     })
   })
 
+  it('steps a financial year that lines up with the calendar one as a financial year', () => {
+    // 2024 runs 1 January to 31 December; 2023 starts on Friday 30 December 2022.
+    const shifted = tableFromWindow(
+      { mode: 'fixed_day', day: 1, shiftToBankingDay: true, holidayCalendar: null },
+      {
+        first_key: '2023-01',
+        starts: [
+          '2022-12-30', '2023-02-01', '2023-03-01', '2023-03-31', '2023-05-01', '2023-06-01',
+          '2023-06-30', '2023-08-01', '2023-09-01', '2023-09-29', '2023-11-01', '2023-12-01',
+          '2024-01-01', '2024-02-01', '2024-03-01', '2024-04-01', '2024-05-01', '2024-05-31',
+          '2024-07-01', '2024-08-01', '2024-08-30', '2024-10-01', '2024-11-01', '2024-11-29', '2025-01-01',
+        ],
+      },
+    )
+    const picked = { from: '2024-01-01', to: '2024-12-31' }
+    expect(periodWindow({ kind: 'custom' }, today, -1, picked, shifted)).toEqual({
+      from: '2022-12-30',
+      to: '2023-12-31',
+    })
+  })
+
   it('steps a custom range of whole calendar months by calendar months', () => {
     const year = { from: '2025-01-01', to: '2025-12-31' }
     expect(periodWindow({ kind: 'custom' }, today, -1, year, table)).toEqual({

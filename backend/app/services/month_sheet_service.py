@@ -1221,6 +1221,8 @@ class _Bill:
     is_open: bool = False
     #: Added up from the card's rows, so what was paid ahead is still to take.
     from_rows: bool = False
+    #: A later statement of the month holds what is unpaid of it.
+    carried: bool = False
 
 
 @dataclass
@@ -1334,15 +1336,20 @@ async def _card_bills(
     for card_id, state in states.items():
         if card_id not in billed_ever and state.ahead[state.card.currency.upper()] > 0:
             state.ahead[state.card.currency.upper()] = await _spend_planned(state, start)
+    for state in states.values():
+        _mark_carried(state.bills)
     # Every card's own bill comes before what it pays of another's.
     for own in (True, False):
         for state in states.values():
             payers = [state] if own else list(states.values())
             for bill in state.bills:
-                if bill.paid is not None and (bill.from_rows or len(states) > 1):
+                # On a shared line the later statement takes the payment itself.
+                if bill.paid is not None and (bill.from_rows or len(states) > 1) and not (bill.carried and len(states) > 1):
                     bill.paid += _take_ahead(payers, bill.currency, bill.total - bill.paid)
     for state in states.values():
-        _leave_to_the_later_statement(state.bills)
+        for bill in state.bills:
+            if bill.carried and bill.paid is not None:
+                bill.total = min(bill.total, bill.paid)
 
     return list(states.values())
 
@@ -1373,15 +1380,14 @@ async def _card_windows(
     return windows or [(start, end)]
 
 
-def _leave_to_the_later_statement(bills: list[_Bill]) -> None:
+def _mark_carried(bills: list[_Bill]) -> None:
     """A later statement includes what an earlier one left unpaid. When a month
     holds both, the earlier one, published or added up from the card's rows,
     counts only what was paid of it."""
     later: set[tuple[str, date]] = set()
     for bill in reversed(bills):
         month = bill.due.replace(day=1)
-        if bill.paid is not None and any(code == bill.currency and other > month for code, other in later):
-            bill.total = min(bill.total, bill.paid)
+        bill.carried = any(code == bill.currency and other > month for code, other in later)
         # A bill added up from rows is no statement: it carries nothing.
         if not bill.from_rows:
             later.add((bill.currency, month))
