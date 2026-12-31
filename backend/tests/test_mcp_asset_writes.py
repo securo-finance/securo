@@ -366,6 +366,64 @@ async def test_a_valuation_takes_over_the_cost_total_of_its_day(
     assert await _values(session, asset.id) == [(date(2025, 1, 1), Decimal("130"))]
 
 
+@pytest.mark.parametrize("path", ["add", "replace_day", "explicit_backfill"])
+async def test_a_valuation_takes_over_later_cost_totals(
+    client, auth_headers, session, external, test_user, test_workspace, path
+):
+    asset = await _asset(session, test_user, test_workspace)
+    await _backfill(session, external, asset, [_lot("2025-01-01"), _lot("2025-03-01")])
+    base = f"/api/assets/{asset.id}"
+    value = {"amount": 150, "date": "2025-02-01"}
+    if path == "explicit_backfill":
+        response = await client.post(f"{base}/backfill", headers=auth_headers, json={"values": [value]})
+    else:
+        query = "?replace_day=true" if path == "replace_day" else ""
+        response = await client.post(f"{base}/values{query}", headers=auth_headers, json=value)
+    assert response.is_success
+    assert await _values(session, asset.id) == [
+        (date(2025, 1, 1), Decimal("100")),
+        (date(2025, 2, 1), Decimal("150")),
+    ]
+    assert await _figures(client, auth_headers, asset) == (200.0, 150.0, -50.0)
+
+
+async def test_update_preview_names_the_cost_totals_it_replaces(
+    session, external, test_user, test_workspace
+):
+    asset = await _asset(session, test_user, test_workspace)
+    await _backfill(session, external, asset, [_lot("2025-01-01"), _lot("2025-03-01")])
+
+    preview = await _run(
+        "propose_update_asset",
+        session,
+        external,
+        asset_id=str(asset.id),
+        current_value=130,
+        current_value_date="2025-01-01",
+    )
+    assert preview["replaced_values"] == [100.0]
+    assert [row["date"] for row in preview["removed_values"]] == ["2025-03-01"]
+
+
+async def test_backfill_preview_value_matches_what_is_read(
+    session, external, test_user, test_workspace
+):
+    async def preview(asset, **kwargs):
+        result = await _run(
+            "propose_asset_purchase_backfill", session, external, asset_id=str(asset.id), **kwargs
+        )
+        return result["result"]["current_value"]
+
+    # No value rows: the holding reads as its purchase price.
+    bare = await _asset(session, test_user, test_workspace)
+    assert await preview(bare, purchase_price=100) == 100.0
+
+    # Two amounts on the newest day have no order, so none is promised.
+    valued = await _asset(session, test_user, test_workspace, name="B")
+    await _value(session, valued, date(2025, 1, 1), "100")
+    assert await preview(valued, values=[{"date": "2025-01-01", "amount": 200}]) is None
+
+
 async def test_replaced_day_is_answered_even_if_replaced_again_at_once(
     session, test_user, test_workspace, monkeypatch
 ):

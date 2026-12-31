@@ -1958,6 +1958,18 @@ async def get_asset_values(
     return reads
 
 
+async def _drop_cost_totals_from(session: AsyncSession, asset_id: uuid.UUID, day: date) -> None:
+    """A valuation takes over from cost: drop the totals dated on or after it,
+    as a backfill writes none there either."""
+    await session.execute(
+        sa_delete(AssetValue).where(
+            AssetValue.asset_id == asset_id,
+            AssetValue.date >= day,
+            AssetValue.source == COST_SOURCE,
+        )
+    )
+
+
 async def add_asset_value(
     session: AsyncSession, asset_id: uuid.UUID, workspace_id: uuid.UUID, data: AssetValueCreate
 ) -> Optional[AssetValueRead]:
@@ -1969,14 +1981,7 @@ async def add_asset_value(
     if not owner_check.scalar_one_or_none():
         return None
 
-    # Rows of one day have no order between them.
-    await session.execute(
-        sa_delete(AssetValue).where(
-            AssetValue.asset_id == asset_id,
-            AssetValue.date == data.date,
-            AssetValue.source == COST_SOURCE,
-        )
-    )
+    await _drop_cost_totals_from(session, asset_id, data.date)
     value = AssetValue(
         asset_id=asset_id,
         workspace_id=workspace_id,
@@ -2074,7 +2079,7 @@ async def replace_asset_value_for_day(
 
     Rows of one day have no order between them, so appending a second one would
     not reliably change the value shown: the day's manual, rule and cost points
-    are replaced instead.
+    are replaced instead. Later cost totals go too, as with any valuation.
     """
     asset = (
         await session.execute(
@@ -2115,6 +2120,7 @@ async def replace_asset_value_for_day(
             AssetValue.source.in_(("manual", "rule", COST_SOURCE)),
         )
     )
+    await _drop_cost_totals_from(session, asset.id, data.date)
     value = AssetValue(
         asset_id=asset.id,
         workspace_id=workspace_id,
@@ -2364,6 +2370,8 @@ async def backfill_asset_purchase_history(
         )
         existing_keys.add((dt, q_amt))
         inserted_count += 1
+    if normalized_values:
+        await _drop_cost_totals_from(session, asset.id, min(d for d, _ in normalized_values))
 
     await session.commit()
     await session.refresh(asset)

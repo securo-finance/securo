@@ -22,7 +22,7 @@ from app.core.money import bounded_asset_value, bounded_money
 from app.models.asset import Asset
 from app.models.asset_group import AssetGroup
 from app.models.asset_transaction import AssetTransaction
-from app.models.asset_value import MARKET_HISTORY_SOURCE, AssetValue
+from app.models.asset_value import COST_SOURCE, MARKET_HISTORY_SOURCE, AssetValue
 from app.models.user import User
 from app.schemas.asset import AssetCreate, AssetUpdate, AssetValueCreate
 from app.services import asset_service
@@ -697,6 +697,7 @@ async def propose_update_asset(
 
     value_entry: AssetValueCreate | None = None
     same_date_values: list[float] = []
+    later_totals: list[dict[str, Any]] = []
     if current_value is not None:
         try:
             value_date = parse_date(current_value_date) or app_today()
@@ -724,9 +725,23 @@ async def propose_update_asset(
                     AssetValue.asset_id == asset.id,
                     AssetValue.workspace_id == ws_id,
                     AssetValue.date == value_date,
-                    AssetValue.source.in_(("manual", "rule")),
+                    AssetValue.source.in_(("manual", "rule", COST_SOURCE)),
                 )
             )
+        ]
+        later = await session.execute(
+            select(AssetValue.date, AssetValue.amount)
+            .where(
+                AssetValue.asset_id == asset.id,
+                AssetValue.workspace_id == ws_id,
+                AssetValue.date > value_date,
+                AssetValue.source == COST_SOURCE,
+            )
+            .order_by(AssetValue.date)
+        )
+        later_totals = [
+            {"date": d.isoformat(), "amount": float(a), "source": COST_SOURCE}
+            for d, a in later.all()
         ]
     elif current_value_date is not None:
         return {"error": "current_value_date requires current_value"}
@@ -742,6 +757,7 @@ async def propose_update_asset(
         **({"change_labels": change_labels} if change_labels else {}),
         "regenerate_growth": bool(regenerate_growth),
         **({"replaced_values": same_date_values} if same_date_values else {}),
+        **({"removed_values": later_totals} if later_totals else {}),
         **(
             {
                 "warnings": [
@@ -1017,21 +1033,32 @@ async def _plan_from_lots(
             ],
             "result": {
                 "purchase_price": float(plan.purchase_price),
-                "current_value": _latest_amount(
-                    [(d, a) for d, a, s in rows if (d, a, s) not in removed], plan.new_points
+                "current_value": _current_value(
+                    [
+                        (d, a)
+                        for d, a, s in rows
+                        if (d, a, s) not in removed and s != MARKET_HISTORY_SOURCE
+                    ]
+                    + plan.new_points,
+                    plan.purchase_price,
                 ),
             },
         },
     }
 
 
-def _latest_amount(
-    stored: list[tuple[_date, Decimal]], added: list[tuple[_date, Decimal]]
+def _current_value(
+    rows: list[tuple[_date, Decimal]], purchase_price: Decimal | None
 ) -> float | None:
-    """The amount of the newest day up to today, an added row winning its day."""
-    by_day = {**dict(stored), **dict(added)}
-    days = [day for day in by_day if day <= app_today()]
-    return float(by_day[max(days)]) if days else None
+    """What the holding will read as worth: the newest day up to today, else its
+    purchase price. None when that day holds different amounts, since rows of
+    one day have no order between them."""
+    days = [day for day, _ in rows if day <= app_today()]
+    if not days:
+        return num(purchase_price)
+    newest = max(days)
+    amounts = {amount for day, amount in rows if day == newest}
+    return float(amounts.pop()) if len(amounts) == 1 else None
 
 
 async def _resulting_figures(
@@ -1042,16 +1069,21 @@ async def _resulting_figures(
     added: list[tuple[_date, Decimal]],
 ) -> dict[str, float | None]:
     stored = await session.execute(
-        select(AssetValue.date, AssetValue.amount).where(
+        select(AssetValue.date, AssetValue.amount, AssetValue.source).where(
             AssetValue.asset_id == asset.id,
             AssetValue.workspace_id == asset.workspace_id,
             AssetValue.source != MARKET_HISTORY_SOURCE,
         )
     )
-    return {
-        "purchase_price": num(asset.purchase_price if purchase_price is None else purchase_price),
-        "current_value": _latest_amount([(d, a) for d, a in stored.all()], added),
-    }
+    first_added = min((day for day, _ in added), default=None)
+    kept = [
+        (day, amount)
+        for day, amount, source in stored.all()
+        # Apply drops the cost totals its values take over from.
+        if not (source == COST_SOURCE and first_added is not None and day >= first_added)
+    ]
+    price = asset.purchase_price if purchase_price is None else purchase_price
+    return {"purchase_price": num(price), "current_value": _current_value(kept + added, price)}
 
 
 @tool(

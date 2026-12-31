@@ -630,6 +630,13 @@ function renderSummary(
       const parts = [
         ...(formattedChanges ? [formattedChanges] : []),
         ...(d.regenerate_growth ? [t('agents.proposal.summary.regenerateGrowth')] : []),
+        ...(d.removed_values?.length
+          ? [
+              t('agents.proposal.summary.assetBackfillRemoved', {
+                dates: d.removed_values.map((row) => formatDate(row.date, dateLocale)).join(', '),
+              }),
+            ]
+          : []),
       ]
       return t('agents.proposal.summary.updateAsset', {
         name: String(tgt.name ?? '?'),
