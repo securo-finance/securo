@@ -2625,6 +2625,7 @@
     "growthRule": "वृद्धि नियम",
     "marketPrice": "बाज़ार मूल्य",
     "ticker": "टिकर",
+    "tickerExchange": "एक्सचेंज",
     "tickerPlaceholder": "जैसे, AAPL, BTC-USD, PETR4.SA",
     "quantity": "मात्रा",
     "marketPriceSource": "लाइव भाव",
@@ -2681,6 +2682,7 @@
     "sourceManual": "मैन्युअल",
     "sourceRule": "नियम",
     "sourceSync": "सिंक",
+    "sourceCost": "लागत",
     "sourcePurchase": "खरीद",
     "valueHistoryBought": "{{amount}} की खरीद",
     "valueHistorySold": "{{amount}} की बिक्री",
@@ -4108,6 +4110,9 @@
         "assetPurchaseBackfill": "{{name}}: {{details}}",
         "assetBackfillPurchase": "{{date}} को {{amount}} की खरीद",
         "assetBackfillValues": "{{count}} मूल्य स्नैपशॉट",
+        "assetBackfillSkipped": "{{dates}} का मूल्यांकन रखा गया",
+        "assetBackfillRemoved": "{{dates}} के सहेजे गए मान बदलता है",
+        "assetValuesDeleted": "{{dates}} के सहेजे गए मान हटाता है",
         "regenerateGrowth": "वृद्धि इतिहास पुनः बनाएँ"
       },
       "routineChange": {

@@ -155,3 +155,19 @@ describe('the cash flow scenario request', () => {
     expect(localStorage.getItem(DATA_CHANGED_KEY)).toBeNull()
   })
 })
+
+describe('setDayValue', () => {
+  it('asks the server to replace that day', async () => {
+    let sent: InternalAxiosRequestConfig | undefined
+    api.defaults.adapter = (config: InternalAxiosRequestConfig) => {
+      sent = config
+      return okAdapter(config)
+    }
+
+    await assets.setDayValue('asset-1', { amount: 25, date: '2026-01-05' })
+
+    expect(sent?.url).toBe('/assets/asset-1/values')
+    expect(sent?.params).toEqual({ replace_day: true })
+    expect(JSON.parse(sent?.data as string)).toEqual({ amount: 25, date: '2026-01-05' })
+  })
+})

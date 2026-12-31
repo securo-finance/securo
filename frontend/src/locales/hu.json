@@ -2627,6 +2627,7 @@
     "growthRule": "Növekedési szabály",
     "marketPrice": "Piaci ár",
     "ticker": "Ticker",
+    "tickerExchange": "Tőzsde",
     "tickerPlaceholder": "pl. AAPL, BTC-USD, OTP.BD",
     "quantity": "Mennyiség",
     "marketPriceSource": "Élő árfolyam",
@@ -2683,6 +2684,7 @@
     "sourceManual": "Kézi",
     "sourceRule": "Szabály",
     "sourceSync": "Szinkronizálás",
+    "sourceCost": "Bekerülési érték",
     "sourcePurchase": "Vásárlás",
     "valueHistoryBought": "{{amount}} vétel",
     "valueHistorySold": "{{amount}} eladás",
@@ -4108,6 +4110,9 @@
         "assetPurchaseBackfill": "{{name}}: {{details}}",
         "assetBackfillPurchase": "vásárlás {{amount}} ekkor: {{date}}",
         "assetBackfillValues": "{{count}} értékrögzítés",
+        "assetBackfillSkipped": "az értékelés megmarad: {{dates}}",
+        "assetBackfillRemoved": "lecseréli a tárolt értékeket: {{dates}}",
+        "assetValuesDeleted": "törli a tárolt értékeket: {{dates}}",
         "regenerateGrowth": "növekedési előzmények újragenerálása"
       },
       "routineChange": {

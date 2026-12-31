@@ -2633,6 +2633,7 @@
     "growthRule": "Regla de crecimiento",
     "marketPrice": "Precio de mercado",
     "ticker": "Ticker",
+    "tickerExchange": "Bolsa",
     "tickerPlaceholder": "p. ej. AAPL, BTC-USD, PETR4.SA",
     "quantity": "Cantidad",
     "marketPriceSource": "Cotización en vivo",
@@ -2692,6 +2693,7 @@
     "sourceManual": "Manual",
     "sourceRule": "Regla",
     "sourceSync": "Sincronización",
+    "sourceCost": "Costo",
     "sourcePurchase": "Compra",
     "valueHistoryBought": "{{amount}} comprados",
     "valueHistorySold": "{{amount}} vendidos",
@@ -4101,6 +4103,9 @@
         "assetPurchaseBackfill": "{{name}}: {{details}}",
         "assetBackfillPurchase": "compra de {{amount}} el {{date}}",
         "assetBackfillValues": "{{count}} registro(s) de valor",
+        "assetBackfillSkipped": "se mantiene la valoración en {{dates}}",
+        "assetBackfillRemoved": "reemplaza valores guardados en {{dates}}",
+        "assetValuesDeleted": "elimina valores guardados en {{dates}}",
         "regenerateGrowth": "regenerar historial de crecimiento"
       },
       "routineChange": {

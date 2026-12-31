@@ -2625,6 +2625,7 @@
     "growthRule": "Κανόνας ανάπτυξης",
     "marketPrice": "Τιμή αγοράς",
     "ticker": "Σύμβολο (Ticker)",
+    "tickerExchange": "Χρηματιστήριο",
     "tickerPlaceholder": "π.χ. AAPL, BTC-USD, PETR4.SA",
     "quantity": "Ποσότητα",
     "marketPriceSource": "Ζωντανή τιμή",
@@ -2681,6 +2682,7 @@
     "sourceManual": "Χειροκίνητη",
     "sourceRule": "Κανόνας",
     "sourceSync": "Συγχρονισμός",
+    "sourceCost": "Κόστος",
     "sourcePurchase": "Αγορά",
     "valueHistoryBought": "Αγορά {{amount}}",
     "valueHistorySold": "Πώληση {{amount}}",
@@ -4108,6 +4110,9 @@
         "assetPurchaseBackfill": "{{name}}: {{details}}",
         "assetBackfillPurchase": "αγορά {{amount}} στις {{date}}",
         "assetBackfillValues": "{{count}} καταγραφή/ές αξίας",
+        "assetBackfillSkipped": "διατηρήθηκε η αποτίμηση στις {{dates}}",
+        "assetBackfillRemoved": "αντικαθιστά αποθηκευμένες αξίες στις {{dates}}",
+        "assetValuesDeleted": "διαγράφει αποθηκευμένες αξίες στις {{dates}}",
         "regenerateGrowth": "επαναδημιουργία ιστορικού ανάπτυξης"
       },
       "routineChange": {

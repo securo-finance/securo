@@ -2625,6 +2625,7 @@
     "growthRule": "增长规则",
     "marketPrice": "市场价格",
     "ticker": "代码",
+    "tickerExchange": "交易所",
     "tickerPlaceholder": "例如：AAPL、BTC-USD、PETR4.SA",
     "quantity": "数量",
     "marketPriceSource": "实时行情",
@@ -2681,6 +2682,7 @@
     "sourceManual": "手动",
     "sourceRule": "规则",
     "sourceSync": "同步",
+    "sourceCost": "成本",
     "sourcePurchase": "买入",
     "valueHistoryBought": "买入 {{amount}}",
     "valueHistorySold": "卖出 {{amount}}",
@@ -4108,6 +4110,9 @@
         "assetPurchaseBackfill": "{{name}}：{{details}}",
         "assetBackfillPurchase": "于 {{date}} 买入 {{amount}}",
         "assetBackfillValues": "{{count}} 条估值快照",
+        "assetBackfillSkipped": "保留 {{dates}} 的估值",
+        "assetBackfillRemoved": "替换 {{dates}} 的已存数值",
+        "assetValuesDeleted": "删除 {{dates}} 的已存数值",
         "regenerateGrowth": "重新生成增长历史"
       },
       "routineChange": {

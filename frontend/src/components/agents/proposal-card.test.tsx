@@ -13,7 +13,7 @@ const {
   archiveAssetsBatch,
   backfillAsset,
   getAssetValues,
-  addAssetValue,
+  setAssetDayValue,
   linkTransfer,
   unlinkTransfer,
   updateAccount,
@@ -40,7 +40,7 @@ const {
     archiveAssetsBatch: vi.fn(),
     backfillAsset: vi.fn(),
     getAssetValues: vi.fn(),
-    addAssetValue: vi.fn(),
+    setAssetDayValue: vi.fn(),
     linkTransfer: vi.fn(),
     unlinkTransfer: vi.fn(),
     updateAccount: vi.fn(),
@@ -60,7 +60,7 @@ vi.mock('@/lib/api', () => ({
     archiveBatch: archiveAssetsBatch,
     backfill: backfillAsset,
     values: getAssetValues,
-    addValue: addAssetValue,
+    setDayValue: setAssetDayValue,
   },
   budgets: { create: createBudget, update: updateBudget, delete: deleteBudget },
   categories: { create: createCategory },
@@ -561,7 +561,100 @@ describe('ProposalCard manual asset proposals (#1260)', () => {
     backfillAsset.mockReset()
     getAssetValues.mockReset()
     getAssetValues.mockResolvedValue([])
-    addAssetValue.mockReset()
+    setAssetDayValue.mockReset()
+  })
+
+  it('shows and applies a dated current value by replacing that day', async () => {
+    setAssetDayValue.mockResolvedValueOnce({})
+    const { user } = renderWithProviders(
+      <ProposalCard
+        toolCallId="call-asset-value"
+        data={{
+          kind: 'update_asset',
+          target: { id: 'asset-v', name: 'Watch', currency: 'USD', current_value: 100 },
+          changes: { value_entry: { amount: 25, date: '2026-01-05' } },
+          replaced_values: [10],
+        }}
+      />,
+    )
+
+    expect(screen.getByText(/Watch/).textContent).toMatch(/\$10\.00\s*→\s*\$25\.00/)
+    await user.click(screen.getByRole('button', { name: /Apply/ }))
+    await waitFor(() =>
+      expect(setAssetDayValue).toHaveBeenCalledWith(
+        'asset-v',
+        { amount: 25, date: '2026-01-05' },
+      ),
+    )
+    expect(updateAsset).not.toHaveBeenCalled()
+  })
+
+  it('shows the implied gain or loss of a new asset', () => {
+    renderWithProviders(
+      <ProposalCard
+        toolCallId="call-asset-gain"
+        data={{
+          kind: 'create_asset',
+          proposed: { name: 'Car', type: 'vehicle', currency: 'USD', sell_price: 130 },
+          implied_gain_loss: { amount: 30, currency: 'USD', basis: 'sell_price' },
+        }}
+      />,
+    )
+
+    expect(screen.getByText(/Car/).textContent).toMatch(/Gain\/Loss: \$30\.00/)
+  })
+
+  it('sends force when applying a backfill on a synced asset', async () => {
+    backfillAsset.mockResolvedValueOnce({})
+    const { user } = renderWithProviders(
+      <ProposalCard
+        toolCallId="call-asset-force"
+        data={{
+          kind: 'asset_purchase_backfill',
+          target: { id: 'asset-s', name: 'Fund', currency: 'USD' },
+          changes: { purchase_price: 5 },
+          force: true,
+        }}
+      />,
+    )
+
+    await user.click(screen.getByRole('button', { name: /Apply/ }))
+    await waitFor(() =>
+      expect(backfillAsset).toHaveBeenCalledWith('asset-s', {
+        force: true,
+        purchase_price: 5,
+        values: [],
+      }),
+    )
+  })
+
+  it('shows what a lot backfill results in and applies it as lots', async () => {
+    backfillAsset.mockResolvedValueOnce({})
+    const lotBackfill = {
+      lots: [{ date: '2026-01-05', amount: 1000 }],
+      overwrite_purchase_fields: false,
+      replace_valuations: false,
+    }
+    const { user } = renderWithProviders(
+      <ProposalCard
+        toolCallId="call-asset-lots"
+        data={{
+          kind: 'asset_purchase_backfill',
+          target: { id: 'asset-l', name: 'Fund', currency: 'USD' },
+          changes: { purchase_price: 1000, purchase_date: '2026-01-05' },
+          values: [],
+          lot_backfill: lotBackfill,
+          skipped_values: [{ date: '2026-01-05', amount: 1000, existing: 1500 }],
+          result: { purchase_price: 1000, current_value: 1500 },
+        }}
+      />,
+    )
+
+    const summary = screen.getByText(/Fund/).textContent
+    expect(summary).toMatch(/valuation kept on/)
+    expect(summary).toMatch(/Current Value: \$1,500\.00/)
+    await user.click(screen.getByRole('button', { name: /Apply/ }))
+    await waitFor(() => expect(backfillAsset).toHaveBeenCalledWith('asset-l', lotBackfill))
   })
 
   it('recognizes all 4 asset proposal kinds', () => {
@@ -944,7 +1037,7 @@ describe('ProposalCard manual asset proposals (#1260)', () => {
     })
     await waitFor(() => expect(screen.getAllByText('applied').length).toBeGreaterThan(0))
     expect(updateAsset).not.toHaveBeenCalled()
-    expect(addAssetValue).not.toHaveBeenCalled()
+    expect(setAssetDayValue).not.toHaveBeenCalled()
   })
 
   it('keeps stale status and reports updated count when partial archive targets are missing', async () => {

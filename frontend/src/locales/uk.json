@@ -2662,6 +2662,7 @@
     "growthRule": "Правило зростання",
     "marketPrice": "Ринкова ціна",
     "ticker": "Тікер",
+    "tickerExchange": "Біржа",
     "tickerPlaceholder": "наприклад, AAPL, BTC-USD, PETR4.SA",
     "quantity": "Кількість",
     "marketPriceSource": "Котирування",
@@ -2724,6 +2725,7 @@
     "sourceManual": "Вручну",
     "sourceRule": "Правило",
     "sourceSync": "Синхронізація",
+    "sourceCost": "Вартість придбання",
     "sourcePurchase": "Купівля",
     "valueHistoryBought": "Куплено на {{amount}}",
     "valueHistorySold": "Продано на {{amount}}",
@@ -4167,6 +4169,9 @@
         "assetPurchaseBackfill": "{{name}}: {{details}}",
         "assetBackfillPurchase": "купівля {{amount}} від {{date}}",
         "assetBackfillValues": "{{count}} знімок(ів) вартості",
+        "assetBackfillSkipped": "оцінку збережено за {{dates}}",
+        "assetBackfillRemoved": "замінює збережені значення за {{dates}}",
+        "assetValuesDeleted": "видаляє збережені значення за {{dates}}",
         "regenerateGrowth": "перерахувати історію зростання"
       },
       "routineChange": {

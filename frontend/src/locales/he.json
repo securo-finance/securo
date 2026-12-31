@@ -2647,6 +2647,7 @@
     "growthRule": "כלל צמיחה",
     "marketPrice": "מחיר שוק",
     "ticker": "סימול",
+    "tickerExchange": "בורסה",
     "tickerPlaceholder": "לדוגמה: AAPL, BTC-USD, TEVA.TA",
     "quantity": "כמות",
     "marketPriceSource": "ציטוט חי",
@@ -2706,6 +2707,7 @@
     "sourceManual": "ידני",
     "sourceRule": "כלל",
     "sourceSync": "סנכרון",
+    "sourceCost": "עלות",
     "sourcePurchase": "רכישה",
     "valueHistoryBought": "נקנו ב-{{amount}}",
     "valueHistorySold": "נמכרו ב-{{amount}}",
@@ -4141,6 +4143,9 @@
         "assetPurchaseBackfill": "{{name}}: {{details}}",
         "assetBackfillPurchase": "רכישה של {{amount}} בתאריך {{date}}",
         "assetBackfillValues": "{{count}} תיעוד(י) שווי",
+        "assetBackfillSkipped": "ההערכה נשמרה בתאריכים {{dates}}",
+        "assetBackfillRemoved": "מחליף ערכים שמורים בתאריכים {{dates}}",
+        "assetValuesDeleted": "מוחק ערכים שמורים בתאריכים {{dates}}",
         "regenerateGrowth": "יצירה מחדש של היסטוריית צמיחה"
       },
       "routineChange": {

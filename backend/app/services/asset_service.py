@@ -8,7 +8,7 @@ from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any, Optional, cast
 
 from fastapi import HTTPException, status
-from sqlalchemy import and_, select, func, desc, or_, update as sa_update
+from sqlalchemy import and_, delete as sa_delete, select, func, desc, or_, update as sa_update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -30,7 +30,12 @@ from app.models.asset import (
     Asset,
 )
 from app.models.asset_transaction import AssetTransaction
-from app.models.asset_value import MARKET_HISTORY_SOURCE, AssetValue, reported_values
+from app.models.asset_value import (
+    COST_SOURCE,
+    MARKET_HISTORY_SOURCE,
+    AssetValue,
+    reported_values,
+)
 from app.models.user import User
 from app.models.workspace import Workspace
 from app.core.config import get_settings
@@ -50,6 +55,7 @@ from app.schemas.asset import (
     AssetValueRead,
     MarketSymbolMatch,
 )
+from app.services.asset_purchase_lots import cumulative_by_date, plan_cost_history
 from app.services.loan_schedule import add_months
 from app.services.ordering import place_in_order
 from app.services import asset_split_detection
@@ -193,6 +199,30 @@ def _generate_growth_values(
             break
 
     return values
+
+
+def regenerated_growth_values(
+    asset_id: uuid.UUID,
+    *,
+    purchase_price: Optional[Decimal],
+    purchase_date: Optional[date],
+    growth_type: Optional[str],
+    growth_rate: Optional[Decimal],
+    growth_frequency: Optional[str],
+    growth_start_date: Optional[date],
+) -> list[AssetValue]:
+    """The rule rows ``regenerate_growth`` writes for a holding with these fields."""
+    if not (purchase_price and growth_type and growth_rate and growth_frequency):
+        return []
+    return _generate_growth_values(
+        asset_id=asset_id,
+        base_amount=float(purchase_price),
+        base_date=purchase_date or growth_start_date or app_today(),
+        growth_type=growth_type,
+        growth_rate=float(growth_rate),
+        growth_frequency=growth_frequency,
+        growth_start_date=growth_start_date,
+    )
 
 
 def _provider_value_date(
@@ -1840,7 +1870,6 @@ async def update_asset(
             select(AssetValue)
             .where(AssetValue.asset_id == asset.id, AssetValue.source == "rule")
         )
-        from sqlalchemy import delete as sa_delete
         await session.execute(
             sa_delete(AssetValue).where(
                 AssetValue.asset_id == asset.id,
@@ -1848,19 +1877,19 @@ async def update_asset(
             )
         )
         # Regenerate from purchase_price
-        if asset.purchase_price and asset.growth_type and asset.growth_rate and asset.growth_frequency:
-            base_date = asset.purchase_date or asset.growth_start_date or app_today()
-            backfill = _generate_growth_values(
-                asset_id=asset.id,
-                base_amount=float(asset.purchase_price),
-                base_date=base_date,
-                growth_type=asset.growth_type,
-                growth_rate=float(asset.growth_rate),
-                growth_frequency=asset.growth_frequency,
-                growth_start_date=asset.growth_start_date,
-            )
-            for v in backfill:
-                session.add(v)
+        backfill = regenerated_growth_values(
+            asset.id,
+            purchase_price=asset.purchase_price,
+            purchase_date=asset.purchase_date,
+            growth_type=asset.growth_type,
+            growth_rate=asset.growth_rate,
+            growth_frequency=asset.growth_frequency,
+            growth_start_date=asset.growth_start_date,
+        )
+        if backfill:
+            await _drop_cost_totals_from(session, asset.id, min(v.date for v in backfill))
+        for v in backfill:
+            session.add(v)
 
     # Re-stamp purchase_price_primary if purchase_price, purchase_date, or currency changed
     if "purchase_price" in update_data or "purchase_date" in update_data or "currency" in update_data:
@@ -1953,6 +1982,21 @@ async def get_asset_values(
     return reads
 
 
+async def _drop_cost_totals_from(session: AsyncSession, asset_id: uuid.UUID, day: date) -> None:
+    """A valuation takes over from cost: drop the totals dated on or after it,
+    as a backfill writes none there either."""
+    # The lock a lot backfill plans under: without it, one running now could
+    # write a later total from before this valuation was there to see.
+    await session.execute(select(Asset.id).where(Asset.id == asset_id).with_for_update())
+    await session.execute(
+        sa_delete(AssetValue).where(
+            AssetValue.asset_id == asset_id,
+            AssetValue.date >= day,
+            AssetValue.source == COST_SOURCE,
+        )
+    )
+
+
 async def add_asset_value(
     session: AsyncSession, asset_id: uuid.UUID, workspace_id: uuid.UUID, data: AssetValueCreate
 ) -> Optional[AssetValueRead]:
@@ -1964,6 +2008,7 @@ async def add_asset_value(
     if not owner_check.scalar_one_or_none():
         return None
 
+    await _drop_cost_totals_from(session, asset_id, data.date)
     value = AssetValue(
         asset_id=asset_id,
         workspace_id=workspace_id,
@@ -1977,16 +2022,19 @@ async def add_asset_value(
     return AssetValueRead.model_validate(value)
 
 
-def _validate_manual_snapshot_asset(asset: Asset, tx_count: int) -> None:
+def _validate_manual_snapshot_asset(
+    asset: Asset, tx_count: int, *, allow_synced: bool = False
+) -> None:
     """Enforce that `asset` is a manual/growth holding (no market ticker,
-    no provider sync, no ledger transactions)."""
+    no provider sync, no ledger transactions). `allow_synced` lifts only the
+    provider-sync refusal."""
     if asset.valuation_method == "market_price" or asset.ticker is not None:
         raise ValueError("market-priced assets are not supported by this operation")
     if asset.average_price is not None or tx_count > 0:
         raise ValueError(
             "ledger-backed assets cannot use this operation; record transactions in the ledger instead"
         )
-    if asset.connection_id is not None or asset.source != "manual":
+    if not allow_synced and (asset.connection_id is not None or asset.source != "manual"):
         raise ValueError("synced assets are managed by the provider connection")
 
 
@@ -2051,6 +2099,71 @@ async def set_assets_archived(
     return updated_count, missing_ids
 
 
+async def replace_asset_value_for_day(
+    session: AsyncSession, asset_id: uuid.UUID, workspace_id: uuid.UUID, data: AssetValueCreate
+) -> Optional[AssetValueRead]:
+    """Set what a manual/growth holding was worth on a day.
+
+    Rows of one day have no order between them, so appending a second one would
+    not reliably change the value shown: the day's manual, rule and cost points
+    are replaced instead. Later cost totals go too, as with any valuation.
+    """
+    asset = (
+        await session.execute(
+            select(Asset)
+            .where(Asset.id == asset_id, Asset.workspace_id == workspace_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one_or_none()
+    if asset is None:
+        return None
+    tx_count = (
+        await session.scalar(
+            select(func.count())
+            .select_from(AssetTransaction)
+            .where(
+                AssetTransaction.asset_id == asset.id,
+                AssetTransaction.workspace_id == workspace_id,
+            )
+        )
+        or 0
+    )
+    # A ticker saved in the same proposal does not make the holding market-priced.
+    if (
+        asset.valuation_method == "market_price"
+        or asset.average_price is not None
+        or tx_count > 0
+        or asset.connection_id is not None
+        or asset.source != "manual"
+    ):
+        raise ValueError("only manual holdings can have a day's value replaced")
+
+    await session.execute(
+        sa_delete(AssetValue).where(
+            AssetValue.asset_id == asset.id,
+            AssetValue.workspace_id == workspace_id,
+            AssetValue.date == data.date,
+            AssetValue.source.in_(("manual", "rule", COST_SOURCE)),
+        )
+    )
+    await _drop_cost_totals_from(session, asset.id, data.date)
+    value = AssetValue(
+        asset_id=asset.id,
+        workspace_id=workspace_id,
+        amount=data.amount,
+        date=data.date,
+        source="manual",
+    )
+    session.add(value)
+    # Read before the commit releases the lock: the next request for this day
+    # may delete the row before it could be read back.
+    await session.flush()
+    saved = AssetValueRead.model_validate(value)
+    await session.commit()
+    return saved
+
+
 async def backfill_asset_purchase_history(
     session: AsyncSession,
     asset_id: uuid.UUID,
@@ -2060,17 +2173,37 @@ async def backfill_asset_purchase_history(
     purchase_date: Optional[date] = None,
     purchase_price: Optional[Decimal] = None,
     values: Sequence[tuple[date, Decimal]] = (),
+    force: bool = False,
+    lots: Optional[Sequence[tuple[date, Decimal]]] = None,
+    overwrite_purchase_fields: bool = False,
+    replace_valuations: bool = False,
 ) -> Optional[tuple[AssetRead, int]]:
     """Update purchase metadata and insert historical AssetValue snapshots
     atomically for a manual/growth asset (refuses market-priced, ledger-backed,
-    and synced holdings).
+    and synced holdings; `force` allows a synced one).
 
     Idempotency policy: within a single call, duplicate dates are rejected;
     against already-stored ``AssetValue`` rows, exact ``(date, amount)`` pairs
     at the stored 6-decimal scale are skipped so retries do not duplicate
     snapshots, while distinct amounts on an existing date are appended
     (matching ``add_asset_value``).
+
+    ``lots`` (``(date, amount)`` purchases, not combined with the explicit
+    arguments) follows ``plan_cost_history`` instead, decided on the locked
+    rows so an edit made since a preview is respected.
     """
+    series: list[tuple[date, Decimal]] = []
+    if lots is not None:
+        if purchase_date is not None or purchase_price is not None or values:
+            raise ValueError("lots cannot be combined with purchase fields or values")
+        if not lots or any(not a.is_finite() or a <= 0 for _, a in lots):
+            raise ValueError("lots need a positive amount each")
+        if any(d > app_today() for d, _ in lots):
+            raise ValueError("lot dates cannot be in the future")
+        for _, lot_amount in lots:
+            bounded_money(lot_amount, "lot amount")
+        series = cumulative_by_date(lots)
+        purchase_date, purchase_price = series[0][0], series[-1][1]
     if purchase_price is not None:
         purchase_price = bounded_money(
             purchase_price, "purchase_price", allow_zero=True
@@ -2140,8 +2273,7 @@ async def backfill_asset_purchase_history(
                 and cur_ticker is None
                 and cur_avg is None
                 and pre_tx_count == 0
-                and cur_conn is None
-                and cur_source == "manual"
+                and (force or (cur_conn is None and cur_source == "manual"))
                 and not (
                     purchase_date is not None
                     and cur_sdate is not None
@@ -2172,10 +2304,37 @@ async def backfill_asset_purchase_history(
         )
         or 0
     )
-    _validate_manual_snapshot_asset(asset, tx_count)
+    _validate_manual_snapshot_asset(asset, tx_count, allow_synced=force)
 
     if purchase_date is not None and asset.sell_date is not None and purchase_date > asset.sell_date:
         raise ValueError("purchase_date cannot be after sell_date")
+
+    plan = None
+    if series:
+        if asset.sell_date is not None and series[-1][0] > asset.sell_date:
+            raise ValueError("lot dates cannot be after sell_date")
+        stored = await session.execute(
+            select(AssetValue.date, AssetValue.amount, AssetValue.source).where(
+                AssetValue.asset_id == asset.id, AssetValue.workspace_id == workspace_id
+            )
+        )
+        plan = plan_cost_history(
+            series,
+            purchase_date=asset.purchase_date,
+            purchase_price=asset.purchase_price,
+            stored=[(d, a, s) for d, a, s in stored.all()],
+            overwrite_purchase_fields=overwrite_purchase_fields,
+            replace_valuations=replace_valuations,
+        )
+        for day, amount, source in plan.removed:
+            await session.execute(
+                sa_delete(AssetValue).where(
+                    AssetValue.asset_id == asset.id,
+                    AssetValue.date == day,
+                    AssetValue.amount == amount,
+                    AssetValue.source == source,
+                )
+            )
 
     existing_keys: set[tuple[date, Decimal]] = set()
     if seen_dates:
@@ -2185,6 +2344,8 @@ async def backfill_asset_purchase_history(
                     AssetValue.asset_id == asset.id,
                     AssetValue.workspace_id == workspace_id,
                     AssetValue.date.in_(seen_dates),
+                    # A cost total is not the valuation being saved, and goes below.
+                    AssetValue.source != COST_SOURCE,
                 )
             )
         ).all()
@@ -2213,6 +2374,17 @@ async def backfill_asset_purchase_history(
         )
 
     inserted_count = 0
+    for dt, total in plan.new_points if plan else []:
+        session.add(
+            AssetValue(
+                asset_id=asset.id,
+                workspace_id=workspace_id,
+                amount=total,
+                date=dt,
+                source=COST_SOURCE,
+            )
+        )
+        inserted_count += 1
     for dt, q_amt in normalized_values:
         if (dt, q_amt) in existing_keys:
             continue
@@ -2227,6 +2399,8 @@ async def backfill_asset_purchase_history(
         )
         existing_keys.add((dt, q_amt))
         inserted_count += 1
+    if normalized_values:
+        await _drop_cost_totals_from(session, asset.id, min(d for d, _ in normalized_values))
 
     await session.commit()
     await session.refresh(asset)

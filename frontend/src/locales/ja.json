@@ -2625,6 +2625,7 @@
     "growthRule": "増加ルール",
     "marketPrice": "市場価格",
     "ticker": "ティッカー",
+    "tickerExchange": "取引所",
     "tickerPlaceholder": "例: AAPL, BTC-USD, 7203.T",
     "quantity": "数量",
     "marketPriceSource": "リアルタイム相場",
@@ -2681,6 +2682,7 @@
     "sourceManual": "手動",
     "sourceRule": "ルール",
     "sourceSync": "同期",
+    "sourceCost": "取得原価",
     "sourcePurchase": "取得",
     "valueHistoryBought": "{{amount}} 購入",
     "valueHistorySold": "{{amount}} 売却",
@@ -4108,6 +4110,9 @@
         "assetPurchaseBackfill": "{{name}}: {{details}}",
         "assetBackfillPurchase": "{{date}}に{{amount}}で購入",
         "assetBackfillValues": "{{count}}件の評価履歴",
+        "assetBackfillSkipped": "{{dates}} の評価額は維持",
+        "assetBackfillRemoved": "{{dates}} の保存済みの値を置き換え",
+        "assetValuesDeleted": "{{dates}} の保存済みの値を削除",
         "regenerateGrowth": "成長履歴を再生成"
       },
       "routineChange": {
