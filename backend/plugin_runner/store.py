@@ -349,12 +349,17 @@ class Store:
             self._calls.release()
 
     async def _admit(self, plugin_id: str) -> None:
-        """A slot, then the plugin: one call of a plugin at a time."""
-        await self._calls.acquire()
+        """The plugin, then a slot: one call of a plugin at a time.
+
+        In this order a call waiting for its own plugin takes no slot that
+        another plugin's call could use.
+        """
+        lock = self._call_lock(plugin_id)
+        await lock.acquire()
         try:
-            await self._call_lock(plugin_id).acquire()
+            await self._calls.acquire()
         except BaseException:
-            self._calls.release()
+            lock.release()
             raise
 
     async def _run_call(

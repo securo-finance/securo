@@ -73,6 +73,21 @@ export interface ProposalData {
   missing_ids?: string[]
   is_archived?: boolean
   regenerate_growth?: boolean
+  /** Asset create: result against the purchase price, in the asset's currency. */
+  implied_gain_loss?: { amount: number; currency: string; basis: string }
+  /** Asset backfill: the person allowed writing to a provider-synced holding. */
+  force?: boolean
+  /** Asset backfill from lots: sent as is, so the server decides again on Apply. */
+  lot_backfill?: {
+    lots: { date: string; amount: number }[]
+    overwrite_purchase_fields: boolean
+    replace_valuations: boolean
+  }
+  skipped_values?: { date: string; amount: number; existing: number }[]
+  removed_values?: { date: string; amount: number; source: string }[]
+  result?: { purchase_price: number | null; current_value: number | null }
+  /** Asset update: what the valued day holds now. */
+  replaced_values?: number[]
   value_entries?: { date: string; amount: number }[]
   values?: { date: string; amount: number }[]
   target_category?: { id: string; name: string }

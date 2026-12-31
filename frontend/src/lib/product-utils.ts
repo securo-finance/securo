@@ -50,6 +50,7 @@ export function lineFromProduct(
   // the product, and an agreement term keeps inheriting whatever refs the
   // product has at each emission. Null on a term reads as an explicit clear.
   delete line.fiscal_refs
+  delete line.fiscal_document_type
   return line
 }
 

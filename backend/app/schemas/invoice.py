@@ -5,6 +5,8 @@ from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.schemas.product import FiscalDocumentType
+
 #: Decisions a human took. The API accepts none of these directly — a
 #: status changes through the action that causes it (`/issue`, `/void`),
 #: never by PATCHing a string, because "why is this void" must always
@@ -42,6 +44,9 @@ class InvoiceLineInput(BaseModel):
     #: Fiscal references for this line (a goods or service code). Filled
     #: from the product when omitted; a line may bring its own.
     fiscal_refs: Optional[dict[str, str]] = None
+    #: The fiscal document it generates. From the product when omitted; null is
+    #: the workspace's default.
+    fiscal_document_type: Optional[FiscalDocumentType] = None
 
 
 class InvoiceLineRead(BaseModel):
@@ -49,6 +54,7 @@ class InvoiceLineRead(BaseModel):
     product_id: Optional[uuid.UUID] = None
     price_id: Optional[uuid.UUID] = None
     fiscal_refs: Optional[dict[str, str]] = None
+    fiscal_document_type: Optional[str] = None
     description: str
     quantity: Decimal
     unit: Optional[str] = None
@@ -87,6 +93,9 @@ class InstallmentRead(BaseModel):
     #: Derived: how much of this installment the settled money covers,
     #: read first-to-last, and what it reads as. Never stored.
     settled: Decimal = Decimal("0")
+    #: The part of `settled` that is tax the fiscal document withholds:
+    #: money nobody has paid and nobody is waiting for.
+    withheld: Decimal = Decimal("0")
     state: str = "open"
 
 
@@ -166,6 +175,8 @@ class InvoiceCreate(BaseModel):
     notes: Optional[str] = None
     internal_notes: Optional[str] = None
     custom_fields: Optional[dict[str, Any]] = None
+    #: The fiscal document of the whole invoice. Null is as its lines say.
+    fiscal_document_type: Optional[FiscalDocumentType] = None
     lines: Optional[list[InvoiceLineInput]] = None
     #: When the money is expected in more than one date. Must add up to
     #: the total; the invoice's due date becomes the last of them.
@@ -185,6 +196,8 @@ class InvoiceUpdate(BaseModel):
     notes: Optional[str] = None
     internal_notes: Optional[str] = None
     custom_fields: Optional[dict[str, Any]] = None
+    #: Draft only. Of an issued one, `/api/fiscal-documents/invoices` changes it.
+    fiscal_document_type: Optional[FiscalDocumentType] = None
     lines: Optional[list[InvoiceLineInput]] = None
     #: Draft only. An empty list clears the schedule.
     installments: Optional[list[InstallmentInput]] = None
@@ -246,6 +259,7 @@ class InvoiceRead(BaseModel):
     notes: Optional[str]
     internal_notes: Optional[str]
     custom_fields: Optional[dict[str, Any]]
+    fiscal_document_type: Optional[str] = None
     snapshot: Optional[dict[str, Any]]
     #: Present once the invoice has been issued: a link anyone holding it
     #: can open. Null until someone asks for one, and null again once
@@ -258,6 +272,9 @@ class InvoiceRead(BaseModel):
     sequence: Optional[int] = None
     period_start: Optional[_Date] = None
     period_end: Optional[_Date] = None
+    #: What its fiscal document came to, or `missing` where one could be
+    #: issued. Filled in the list alone, and null while nothing is set up.
+    fiscal_status: Optional[str] = None
     lines: list[InvoiceLineRead] = []
     allocations: list[InvoiceAllocationRead] = []
     installments: list[InstallmentRead] = []
@@ -332,6 +349,8 @@ class InvoiceFacetCounts(BaseModel):
     overdue: int
     paid: int
     draft: int
+    #: Issued and without a fiscal document. Null while nothing is set up.
+    no_document: Optional[int] = None
 
 
 class InvoiceFacets(BaseModel):

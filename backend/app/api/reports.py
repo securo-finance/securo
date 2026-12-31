@@ -17,7 +17,7 @@ from app.schemas.report import (
     ReportDataRange,
     ReportResponse,
 )
-from app.services import category_statement_service, plugin_report_service, report_service
+from app.services import category_statement_service, financial_month, plugin_report_service, report_service
 
 router = APIRouter(prefix="/api/reports", tags=["reports"])
 
@@ -292,8 +292,12 @@ async def plugin_view_response(
             key=report.key, code=True, currency=view.currency or "USD", view=view.model_dump(exclude_none=True)
         )
     try:
+        # A dashboard widget sits beside cards of the financial month and names
+        # its months the same way; a report keeps the calendar (ADR 0105).
+        month_rule = financial_month.rule_for(ctx.workspace) if kind == "widgets" else None
         result = await plugin_report_service.run_report(
-            session, ctx.workspace.id, ctx.user_id, manifest, report, start_date, end_date, account_ids
+            session, ctx.workspace.id, ctx.user_id, manifest, report, start_date, end_date, account_ids,
+            month_rule=month_rule,
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None

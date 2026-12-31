@@ -15,6 +15,7 @@ import { AdminRoute } from '@/components/admin-route'
 import { AgentsRoute } from '@/components/agents-route'
 import { PluginsRoute } from '@/components/plugins-route'
 import { ModuleRoute } from '@/components/module-route'
+import { FinancialMonthRoute } from '@/components/financial-month-route'
 import { AppLayout } from '@/components/app-layout'
 import { lazyWithPreload } from '@/lib/lazy-with-preload'
 
@@ -57,6 +58,8 @@ const InvoicesPage = lazy(() => import('@/pages/invoices'))
 const InvoiceSchedulesPage = lazy(() => import('@/pages/invoice-schedules'))
 const InvoiceScheduleDetailPage = lazy(() => import('@/pages/invoice-schedule-detail'))
 const ProductsPage = lazy(() => import('@/pages/products'))
+const FiscalDocumentsPage = lazy(() => import('@/pages/fiscal-documents'))
+const FiscalSetupPage = lazy(() => import('@/pages/fiscal-setup'))
 const InvoiceDetailPage = lazy(() => import('@/pages/invoice-detail'))
 const SharedInvoicePage = lazy(() => import('@/pages/shared-invoice'))
 const InvitationPage = lazy(() => import('@/pages/invitation'))
@@ -132,7 +135,7 @@ function App() {
                     </ProtectedRoute>
                   }
                 >
-                  <Route path="/" element={<DashboardPage />} />
+                  <Route path="/" element={<FinancialMonthRoute><DashboardPage /></FinancialMonthRoute>} />
                   <Route path="/transactions" element={<ModuleRoute module="transactions"><TransactionsPage /></ModuleRoute>} />
                   <Route path="/accounts" element={<ModuleRoute module="accounts"><AccountsPage /></ModuleRoute>} />
                   <Route path="/accounts/:id" element={<ModuleRoute module="accounts"><AccountDetailPage /></ModuleRoute>} />
@@ -145,7 +148,7 @@ function App() {
                   <Route path="/rules" element={<ModuleRoute module="rules"><RulesPage /></ModuleRoute>} />
                   <Route path="/categories" element={<ModuleRoute module="categories"><CategoriesPage /></ModuleRoute>} />
                   <Route path="/collections" element={<CollectionsPage />} />
-                  <Route path="/budgets" element={<ModuleRoute module="budgets"><BudgetsPage /></ModuleRoute>} />
+                  <Route path="/budgets" element={<ModuleRoute module="budgets"><FinancialMonthRoute><BudgetsPage /></FinancialMonthRoute></ModuleRoute>} />
                   <Route path="/goals" element={<ModuleRoute module="goals"><GoalsPage /></ModuleRoute>} />
                   <Route path="/recurring" element={<ModuleRoute module="recurring"><RecurringPage /></ModuleRoute>} />
                   <Route path="/assets" element={<ModuleRoute module="assets"><AssetsPage /></ModuleRoute>} />
@@ -160,6 +163,8 @@ function App() {
                   <Route path="/invoices/schedules" element={<ModuleRoute module="invoices"><InvoiceSchedulesPage /></ModuleRoute>} />
                   <Route path="/invoices/schedules/:id" element={<ModuleRoute module="invoices"><InvoiceScheduleDetailPage /></ModuleRoute>} />
                   <Route path="/invoices/products" element={<ModuleRoute module="invoices"><ProductsPage /></ModuleRoute>} />
+                  <Route path="/invoices/fiscal-documents" element={<ModuleRoute module="invoices"><FiscalDocumentsPage /></ModuleRoute>} />
+                  <Route path="/invoices/fiscal-setup" element={<ModuleRoute module="invoices"><FiscalSetupPage /></ModuleRoute>} />
                   <Route path="/invoices/:id" element={<ModuleRoute module="invoices"><InvoiceDetailPage /></ModuleRoute>} />
                   <Route path="/workspace/settings" element={<WorkspaceSettingsPage />} />
                   <Route path="/plugins" element={<PluginsRoute><PluginsPage /></PluginsRoute>} />

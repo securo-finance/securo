@@ -55,6 +55,11 @@ class AssetValue(Base):
     asset: Mapped["Asset"] = relationship(back_populates="values")
 
 
+# The amount invested up to a day, written from purchase lots. It stands in for
+# the value until someone reports one, so a valuation always takes over from it.
+COST_SOURCE = "cost"
+
+
 def reported_values() -> ColumnElement[bool]:
     """The values someone reported for a holding (its provider, its user, the
     price refresh), as opposed to market prices filled in for it. A reader of

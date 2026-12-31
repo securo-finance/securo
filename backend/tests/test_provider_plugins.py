@@ -104,6 +104,7 @@ from app.services import account_service  # noqa: E402
 from app.plugins.provider import PluginPayloadProvider, provider_name  # noqa: E402
 from app.providers.base import ProviderNotConfiguredError  # noqa: E402
 from app.services import connection_service  # noqa: E402
+from app.services.transaction_service import delete_transaction  # noqa: E402
 
 ALL_KINDS = ["accounts", "transactions", "holdings", "trades"]
 
@@ -251,6 +252,37 @@ async def test_a_users_notes_stay_and_the_providers_join_them(session: AsyncSess
     await _pipeline(session, bank_connection, _account_txns(_txn("p1", notes="Ihr Einkauf")), test_user)
     row = await _only_row(session, bank_connection)
     assert row.notes == "split with Alex Ihr Einkauf"
+
+
+@pytest.mark.asyncio
+async def test_a_numeric_entry_reference_syncs_and_can_be_deleted(
+    session: AsyncSession, bank_connection, test_user
+):
+    """A plugin's `raw_data` is free-form: an `entry_reference` that is a
+    number must not stop the sync, nor the deletion of the row."""
+    kept = {**_txn("n1"), "raw_data": {"entry_reference": 123}}
+    gone = {**_txn("n2", amount="99.00"), "raw_data": {"entry_reference": 456}}
+    await _pipeline(session, bank_connection, _account_txns(kept, gone), test_user)
+    (account,) = await _rows(session, Account, connection_id=bank_connection.id)
+    (row,) = await _rows(session, Transaction, account_id=account.id, external_id="n2")
+    assert await delete_transaction(session, row.id, bank_connection.workspace_id)
+
+    _, _, outcome = await _pipeline(session, bank_connection, _account_txns(kept, gone), test_user)
+    assert outcome == "refreshed"
+    assert (await _only_row(session, bank_connection)).external_id == "n1"
+
+
+@pytest.mark.asyncio
+async def test_a_pending_row_with_a_numeric_entry_reference_posts_under_a_new_id(
+    session: AsyncSession, bank_connection, test_user
+):
+    raw = {"entry_reference": 123}
+    await _pipeline(
+        session, bank_connection, _account_txns({**_txn("p1", status="pending"), "raw_data": raw}), test_user
+    )
+    await _pipeline(session, bank_connection, _account_txns({**_txn("p2"), "raw_data": raw}), test_user)
+    row = await _only_row(session, bank_connection)
+    assert (row.external_id, row.status) == ("p2", "posted")
 
 
 async def _complete_feed_sync(session, connection, data, user):
@@ -1124,6 +1156,26 @@ async def test_disconnecting_a_plugin_bank_deletes_its_records_only_when_asked(
     assert (edited.description, edited.notes) == ("My own words", "kept")
     detail = await account_service.get_account_summary(session, account_id, left.workspace_id)
     assert detail is not None and Decimal(str(detail["current_balance"])) == Decimal("500.00")
+
+
+@pytest.mark.asyncio
+async def test_disconnecting_a_plugin_bank_that_just_went_says_so(
+    client: AsyncClient, auth_headers: dict, provider_catalog, plugin_runner, monkeypatch
+):
+    """Its plugin was removed meanwhile, which keeps the accounts: a success
+    would tell someone who asked to delete them that they are gone."""
+    monkeypatch.setattr("app.api.plugins._queue_sync", lambda connection_id: None)
+    await _api_connected(client, auth_headers, {"api_key": "k"})
+    (bank,) = (await client.get("/api/connections", headers=auth_headers)).json()
+
+    async def gone(*args, **kwargs) -> bool:
+        return False
+
+    monkeypatch.setattr(connections, "delete", gone)
+    response = await client.delete(
+        f"/api/connections/{bank['id']}", params={"keep_accounts": "false"}, headers=auth_headers
+    )
+    assert response.status_code == 404
 
 
 @pytest.mark.asyncio

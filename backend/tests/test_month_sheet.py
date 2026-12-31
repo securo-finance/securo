@@ -2453,3 +2453,212 @@ async def test_a_late_foreign_bill_paid_at_another_rate_leaves_nothing_for_the_n
     assert row.amount == Decimal("100.00")
     if pending:
         assert (row.settled_amount, row.remaining, row.status) == (Decimal("100.00"), Decimal("0"), "settled")
+
+
+@pytest.fixture
+def financial_month(session, test_workspace):
+    """Set the workspace's financial month (ADR 0105)."""
+
+    async def _rule(day, *, shift=False):
+        test_workspace.financial_month_mode = "fixed_day"
+        test_workspace.financial_month_day = day
+        test_workspace.financial_month_shift_to_banking_day = shift
+        await session.commit()
+
+    return _rule
+
+
+async def test_the_sheet_covers_the_financial_month(financial_month, checking, tx, rent, sheet):
+    await financial_month(21)
+    await tx(checking, date(2026, 10, 20), "1.00", description="Before")
+    await tx(checking, date(2026, 10, 21), "10.00", description="First day")
+    await tx(checking, date(2026, 11, 12), "20.00", description="Today")
+    # Due on the 25th, so in the month keyed December although dated November.
+    await rent(day_of_month=25, start_date=date(2026, 11, 25), next_occurrence=date(2026, 11, 25))
+
+    october, november, december = await sheet(OCTOBER), await sheet(NOVEMBER), await sheet(DECEMBER)
+
+    assert (november.month, november.start, november.end) == (NOVEMBER, date(2026, 10, 21), date(2026, 11, 20))
+    assert [row.description for row in november.variable.rows] == ["First day", "Today"]
+    assert november.fixed.rows == []
+    assert [(row.description, row.date) for row in december.fixed.rows] == [("Rent", date(2026, 11, 25))]
+    assert october.balance == november.opening_balance == Decimal("499.00")
+    assert november.outside_items == []
+    assert november.expected_balance == december.opening_balance == Decimal("469.00")
+
+
+async def test_a_bill_due_after_the_span_starts_counts_once(financial_month, add, checking, card, tx, sheet):
+    await financial_month(21)
+    bill = await add(
+        CreditCardBill, account_id=card.id, external_id="oct", due_date=date(2026, 10, 25),
+        total_amount=Decimal("90.00"), currency="BRL",
+    )
+    await tx(card, date(2026, 10, 1), "90.00", bill_id=bill.id, effective_date=date(2026, 10, 25))
+
+    result = await sheet()
+
+    assert [(row.date, row.remaining) for row in result.cards.rows] == [(date(2026, 10, 25), Decimal("90.00"))]
+    assert result.outside_ahead == []
+    assert result.expected_balance == Decimal("410.00")
+
+
+async def test_a_pending_row_from_the_spans_first_days_is_in_the_banks_balance(financial_month, add, tx, sheet):
+    await financial_month(21)
+    connection = await add(
+        BankConnection, provider="test", external_id="c", institution_name="Bank", credentials={}, status="active",
+    )
+    account = await add(
+        Account, name="Connected", type="checking", balance=Decimal("460.00"), currency="BRL",
+        connection_id=connection.id,
+    )
+    await tx(account, date(2026, 10, 25), "40.00", status="pending", source="sync")
+
+    result = await sheet(account_ids=[account.id])
+
+    assert [row.remaining for row in result.variable.rows] == [Decimal("0")]
+    assert result.expected_balance == Decimal("460.00")
+
+
+async def test_two_due_dates_in_one_month_are_both_its_bills(financial_month, add, checking, tx, sheet):
+    # With 1 November a Sunday the month keyed November runs from 30 October to
+    # 30 November, and a card due on the 31st has two due dates in it.
+    await financial_month(1, shift=True)
+    connection = await add(
+        BankConnection, provider="test", external_id="c", institution_name="Bank", credentials={}, status="active",
+    )
+    card = await add(
+        Account, name="Card", type="credit_card", balance=Decimal("0"), currency="BRL",
+        statement_close_day=20, payment_due_day=31, connection_id=connection.id,
+    )
+    await tx(card, date(2026, 10, 10), "100.00", source="sync", effective_date=date(2026, 10, 31))
+    await tx(card, date(2026, 11, 10), "50.00", source="sync", effective_date=date(2026, 11, 30))
+
+    result = await sheet()
+
+    assert (result.start, result.end) == (date(2026, 10, 30), date(2026, 11, 30))
+    assert [row.amount for row in result.cards.rows] == [Decimal("100.00"), Decimal("50.00")]
+    assert result.outside_ahead == []
+
+
+async def _due_on_the_31st(add):
+    return await add(
+        Account, name="Card", type="credit_card", balance=Decimal("0"), currency="BRL",
+        statement_close_day=20, payment_due_day=31,
+    )
+
+
+def _published(add, card, due, total):
+    return add(
+        CreditCardBill, account_id=card.id, external_id=due.isoformat(), due_date=due,
+        total_amount=Decimal(total), currency="BRL",
+    )
+
+
+async def test_an_unpublished_cycle_joins_the_months_published_bill(financial_month, add, checking, tx, sheet):
+    await financial_month(1, shift=True)
+    card = await _due_on_the_31st(add)
+    await _published(add, card, date(2026, 10, 31), "100.00")
+    await tx(card, date(2026, 11, 10), "50.00", effective_date=date(2026, 11, 30))
+
+    result = await sheet()
+
+    assert [(row.date, row.amount) for row in result.cards.rows] == [
+        (date(2026, 10, 31), Decimal("100.00")), (date(2026, 11, 30), Decimal("50.00")),
+    ]
+
+
+async def test_a_published_bill_leaves_the_next_months_charges_of_a_card_with_no_cycle_days(
+    financial_month, add, checking, tx, sheet
+):
+    await financial_month(1, shift=True)
+    card = await add(Account, name="Card", type="credit_card", balance=Decimal("0"), currency="BRL")
+    await _published(add, card, date(2026, 10, 31), "100.00")
+    await tx(card, date(2026, 11, 10), "50.00", effective_date=date(2026, 11, 10))
+
+    result = await sheet()
+
+    assert [(row.date, row.amount) for row in result.cards.rows] == [
+        (date(2026, 10, 31), Decimal("100.00")), (date(2026, 11, 10), Decimal("50.00")),
+    ]
+
+
+async def test_a_later_statement_in_the_month_carries_the_earlier_one(financial_month, add, checking, sheet):
+    await financial_month(1, shift=True)
+    card = await _due_on_the_31st(add)
+    await _published(add, card, date(2026, 10, 31), "100.00")
+    await _published(add, card, date(2026, 11, 30), "150.00")
+
+    result = await sheet()
+
+    assert result.cards.total == Decimal("150.00")
+    assert result.expected_balance == Decimal("350.00")
+
+
+async def test_a_later_statement_carries_an_earlier_cycle_that_was_not_published(
+    financial_month, add, checking, tx, sheet
+):
+    # The month keyed May 2027 runs from 30 April to 31 May.
+    await financial_month(1, shift=True)
+    card = await _due_on_the_31st(add)
+    await tx(card, date(2027, 4, 10), "100.00", effective_date=date(2027, 4, 30))
+    await _published(add, card, date(2027, 5, 31), "150.00")
+
+    result = await sheet(date(2027, 5, 1))
+
+    assert (result.start, result.end) == (date(2027, 4, 30), date(2027, 5, 31))
+    assert result.cards.total == Decimal("150.00")
+
+
+async def test_a_past_cycle_added_up_from_rows_is_no_later_statement(
+    financial_month, add, checking, tx, sheet, monkeypatch
+):
+    await financial_month(1, shift=True)
+    card = await _due_on_the_31st(add)
+    await _published(add, card, date(2026, 10, 31), "100.00")
+    await tx(card, date(2026, 11, 10), "50.00", effective_date=date(2026, 11, 30))
+    _set_today(monkeypatch, date(2026, 12, 5))
+
+    result = await sheet()
+
+    assert [(row.date, row.amount) for row in result.cards.rows] == [
+        (date(2026, 10, 31), Decimal("100.00")), (date(2026, 11, 30), Decimal("50.00")),
+    ]
+
+
+async def test_credit_pays_the_charges_between_the_last_bill_and_the_month(
+    financial_month, add, checking, tx, sheet
+):
+    await financial_month(1, shift=True)
+    card = await _due_on_the_31st(add)
+    await _published(add, card, date(2026, 10, 31), "100.00")
+    await tx(card, date(2026, 10, 25), "200.00", "credit", card_credit_kind="payment",
+             description="Payment", effective_date=date(2026, 11, 30))
+    # Due 30 November, in the month before the one asked for.
+    await tx(card, date(2026, 11, 10), "50.00", effective_date=date(2026, 11, 30))
+    await tx(card, date(2026, 12, 10), "80.00", effective_date=date(2026, 12, 31))
+
+    result = await sheet(DECEMBER)
+
+    assert [(row.amount, row.remaining) for row in result.cards.rows] == [(Decimal("80.00"), Decimal("30.00"))]
+
+
+async def test_two_bills_of_one_financial_month_do_not_spend_the_later_ones_credit(
+    session, test_workspace, card, checking, add, tx, sheet
+):
+    """Months starting on day 21 hold the bills of 28 October and 11 November
+    together. November's statement includes October's unpaid 100, so the 50
+    paid beyond it is left for December's purchases."""
+    test_workspace.financial_month_mode = "fixed_day"
+    test_workspace.financial_month_day = 21
+    await session.commit()
+    await add(CreditCardBill, account_id=card.id, due_date=date(2026, 10, 28),
+              total_amount=Decimal("100.00"), currency="BRL", external_id="bill-oct")
+    await add(CreditCardBill, account_id=card.id, due_date=date(2026, 11, 11),
+              total_amount=Decimal("150.00"), currency="BRL", external_id="bill-nov")
+    await tx(card, date(2026, 11, 8), "200.00", "credit", description="Payment",
+             card_credit_kind="payment", effective_date=date(2026, 11, 11))
+    await tx(card, date(2026, 11, 20), "80.00", description="Purchase", effective_date=date(2026, 12, 11))
+
+    december = await sheet(date(2026, 12, 1))
+
+    assert [(row.amount, row.remaining) for row in december.cards.rows] == [(Decimal("80.00"), Decimal("30.00"))]

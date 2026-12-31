@@ -1,11 +1,12 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router-dom'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Calendar as CalendarIcon,
   ChevronDown,
   EllipsisVertical,
+  FileCheck2,
   Package,
   Plus,
   Receipt,
@@ -39,6 +40,8 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { FiscalStatusIcon, FiscalStatusText } from '@/components/fiscal-status'
+import { FormDialogBody, FormDialogContent, FormField } from '@/components/form-dialog'
 import { PageHeader } from '@/components/page-header'
 import { SectionCard, Segmented, StateBadge, TH } from '@/components/invoice-ui'
 import { InvoiceLineEditor } from '@/components/invoice-line-editor'
@@ -46,7 +49,9 @@ import { InvoiceInstallmentsEditor } from '@/components/invoice-installments-edi
 import { displayDue, installmentsPayload, installmentsTotal } from '@/lib/installment-utils'
 import { localToday } from '@/lib/invoice-schedule-utils'
 import { InvoiceLogoField } from '@/components/invoice-logo-field'
+import { ClientField } from '@/components/client-field'
 import { CurrencySelect } from '@/components/currency-select'
+import { FiscalDocumentSelect } from '@/components/fiscal-document-select'
 import { cn } from '@/lib/utils'
 import { formatAmountInput, formatCurrency, readTypedAmount, toCents } from '@/lib/format'
 import {
@@ -56,11 +61,12 @@ import {
   useDateLocale,
 } from '@/hooks/use-display-locale'
 import type { AmountNotation } from '@/hooks/use-amount-reader'
+import { useFiscalChoices } from '@/hooks/use-fiscal-choices'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { useAuth } from '@/contexts/auth-context'
 import { useWorkspace } from '@/contexts/workspace-context'
-import { fiscal as fiscalApi, invoices as invoicesApi, payees as payeesApi } from '@/lib/api'
+import { fiscal as fiscalApi, invoices as invoicesApi } from '@/lib/api'
 import {
   customFieldDefs,
   displayNumber,
@@ -86,11 +92,22 @@ import type {
  * there.
  */
 
-type Filter = 'all' | 'open' | 'overdue' | 'paid' | 'draft'
+type Filter = 'all' | 'open' | 'overdue' | 'paid' | 'draft' | 'no_document'
 
-/** The three derived states where money is still expected. `open` in the
- *  filter bar means all of them, which is why it is not a server query. */
-const OUTSTANDING: string[] = ['open', 'partial', 'overdue']
+const FILTERS: Filter[] = ['all', 'open', 'overdue', 'paid', 'draft']
+
+/** What each filter asks the server. `open` in the filter bar is every state
+ *  where money is still expected. */
+const FILTER_PARAMS: Record<Filter, Record<string, string>> = {
+  all: {},
+  open: { state: 'outstanding' },
+  overdue: { state: 'overdue' },
+  paid: { state: 'paid' },
+  draft: { state: 'draft' },
+  no_document: { fiscal: 'missing' },
+}
+
+const PAGE = 100
 
 export default function InvoicesPage() {
   const { t } = useTranslation()
@@ -110,9 +127,10 @@ export default function InvoicesPage() {
   // rather than among the filters.
   const [direction, setDirection] = useState<InvoiceDirection>('receivable')
   const [year, setYear] = useState<number | null>(() => new Date().getFullYear())
-  const [filter, setFilter] = useState<Filter>('all')
+  const [picked, setFilter] = useState<Filter>('all')
   const [createOpen, setCreateOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const { enabled: issuesFiscalDocuments } = useFiscalChoices()
 
   const { data: settings } = useQuery({
     queryKey: ['invoice-settings'],
@@ -125,23 +143,33 @@ export default function InvoicesPage() {
   const { data: facets } = useQuery({
     queryKey: ['invoice-facets', year, direction],
     queryFn: () => invoicesApi.facets(year ?? undefined, direction),
+    // Fiscal documents settle on the server, with nobody touching this page.
+    refetchOnMount: ({ state }) => state.data?.counts.no_document == null || 'always',
   })
-  const { data: list, isLoading } = useQuery({
+  // A number only where the workspace issues fiscal documents.
+  const withoutDocument = facets?.counts.no_document ?? null
+  // Gone with the ledger it was picked in: a bill never has one.
+  const filter = picked === 'no_document' && direction === 'payable' ? 'all' : picked
+  const list = useInfiniteQuery({
     queryKey: ['invoices', filter, year, direction],
-    queryFn: () =>
+    queryFn: ({ pageParam }) =>
       invoicesApi.list({
         direction,
-        // `open` spans three derived states, so it is filtered here
-        // rather than asked for three times.
-        ...(filter === 'all' || filter === 'open' ? {} : { state: filter }),
+        ...FILTER_PARAMS[filter],
         ...(year ? { year } : {}),
+        limit: PAGE,
+        offset: pageParam,
       }),
+    refetchOnMount: withoutDocument === null || 'always',
+    initialPageParam: 0,
+    getNextPageParam: (last, pages) => (last.length === PAGE ? pages.length * PAGE : undefined),
   })
-
-  const visible = useMemo(() => {
-    if (!list) return []
-    return filter === 'open' ? list.filter((i) => OUTSTANDING.includes(i.state)) : list
-  }, [list, filter])
+  const { isLoading } = list
+  const visible = [
+    // A page fetched after one was added can bring back one already here.
+    ...new Map(list.data?.pages.flat().map((each) => [each.id, each])).values(),
+  ]
+  const fiscalPath = withoutDocument === null ? '/invoices/fiscal-setup' : '/invoices/fiscal-documents'
 
   const money = (value: string | number | null | undefined, code?: string) =>
     mask(formatCurrency(Number(value ?? 0), code ?? currency, locale))
@@ -187,6 +215,12 @@ export default function InvoicesPage() {
                       <Repeat size={16} />
                       {t('invoices.schedules.title')}
                     </DropdownMenuItem>
+                    {issuesFiscalDocuments && (
+                      <DropdownMenuItem className="min-h-11" onSelect={() => navigate(fiscalPath)}>
+                        <FileCheck2 size={16} />
+                        {t('fiscalDocuments.title')}
+                      </DropdownMenuItem>
+                    )}
                   </>
                 )}
                 <DropdownMenuItem className="min-h-11" onSelect={() => setSettingsOpen(true)}>
@@ -220,6 +254,17 @@ export default function InvoicesPage() {
                   <Repeat className="h-4 w-4 me-1.5" />
                   {t('invoices.schedules.title')}
                 </Button>
+                {issuesFiscalDocuments && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => navigate(fiscalPath)}
+                    data-testid="invoice-fiscal-button"
+                  >
+                    <FileCheck2 className="h-4 w-4 me-1.5" />
+                    {t('fiscalDocuments.title')}
+                  </Button>
+                )}
               </>
             )}
             <Button
@@ -359,11 +404,22 @@ export default function InvoicesPage() {
           value={filter}
           onChange={setFilter}
           testIdPrefix="invoice-filter"
-          options={(['all', 'open', 'overdue', 'paid', 'draft'] as const).map((value) => ({
-            value,
-            label: t(`invoices.filter.${value}`),
-            count: facets?.counts[value],
-          }))}
+          options={[
+            ...FILTERS.map((value) => ({
+              value,
+              label: t(`invoices.filter.${value}`),
+              count: facets?.counts[value] ?? undefined,
+            })),
+            ...(withoutDocument === null
+              ? []
+              : [
+                  {
+                    value: 'no_document' as const,
+                    label: t('fiscalDocuments.list.withoutOne'),
+                    count: withoutDocument,
+                  },
+                ]),
+          ]}
         />
 
         {/* The year sits with the list's own controls, not with the
@@ -499,6 +555,7 @@ export default function InvoicesPage() {
                               : t('invoices.noClient')}
                           </span>
                         )}
+                        {invoice.fiscal_status && <FiscalStatusIcon status={invoice.fiscal_status} />}
                       </div>
                       {/* The number and date fold in here on small screens
                           rather than disappearing with their columns. */}
@@ -506,6 +563,12 @@ export default function InvoicesPage() {
                         {displayNumber(invoice, settings?.number_prefix) ?? t('invoices.noNumber')}
                         {' · '}
                         {showDate(invoice.due_date)}
+                        {invoice.fiscal_status && (
+                          <>
+                            {' · '}
+                            <FiscalStatusText status={invoice.fiscal_status} />
+                          </>
+                        )}
                       </div>
                     </td>
                     <td className="py-3 text-xs text-muted-foreground tabular-nums hidden sm:table-cell">
@@ -545,6 +608,19 @@ export default function InvoicesPage() {
                 ))}
               </tbody>
             </table>
+            {list.hasNextPage && (
+              <div className="border-t border-border p-3 text-center">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="max-sm:h-11"
+                  disabled={list.isFetchingNextPage}
+                  onClick={() => void list.fetchNextPage()}
+                >
+                  {t(list.isFetchingNextPage ? 'common.loading' : 'accessLog.loadMore')}
+                </Button>
+              </div>
+            )}
           </div>
         )}
       </SectionCard>
@@ -593,14 +669,14 @@ function CreateInvoiceDialog(props: CreateInvoiceDialogProps) {
     if (!props.open) return null
     return (
       <Dialog open onOpenChange={props.onOpenChange}>
-        <DialogContent className="sm:max-w-lg">
+        <FormDialogContent steady className="sm:max-w-3xl">
           <DialogHeader>
             <DialogTitle>
               {props.direction === 'payable' ? t('invoices.newPayable') : t('invoices.new')}
             </DialogTitle>
             <DialogDescription>{t('common.loading')}</DialogDescription>
           </DialogHeader>
-        </DialogContent>
+        </FormDialogContent>
       </Dialog>
     )
   }
@@ -620,17 +696,14 @@ function CreateInvoiceDialogForm({
     queryFn: invoicesApi.settings,
     enabled: open,
   })
-  const { data: clients = [] } = useQuery({
-    queryKey: ['payees', 'for-invoice'],
-    queryFn: () => payeesApi.list({}),
-    enabled: open,
-  })
 
   const [payeeId, setPayeeId] = useState<string>('')
   const [total, setTotal] = useState('')
   const [dueDate, setDueDate] = useState('')
   const [notes, setNotes] = useState('')
   const [custom, setCustom] = useState<Record<string, string>>({})
+  const [documentType, setDocumentType] = useState<string | null>(null)
+  const { enabled: issuesFiscalDocuments } = useFiscalChoices()
   const [lines, setLines] = useState<InvoiceLineInput[]>([])
   // Null is the ordinary invoice: one due date. A list is a schedule.
   const [installments, setInstallments] = useState<InstallmentInput[] | null>(null)
@@ -697,6 +770,7 @@ function CreateInvoiceDialogForm({
   )
   const installmentNotation: AmountNotation = { ...installmentFormat, read: readInstallment }
   const sentInstallments = installments ? installmentsPayload(installments, readInstallment) : null
+  // Any row the editor marks (no date, no amount) holds both buttons too.
   const installmentsUnreadable = installments !== null && sentInstallments === null
   const scheduleOff =
     installments !== null &&
@@ -730,6 +804,9 @@ function CreateInvoiceDialogForm({
         currency: currencyCode,
         notes: notes || null,
         ...(Object.keys(custom).length ? { custom_fields: custom } : {}),
+        ...(issuesFiscalDocuments && direction === 'receivable' && documentType
+          ? { fiscal_document_type: documentType }
+          : {}),
       }),
     onSuccess: (invoice) => {
       toast.success(
@@ -749,6 +826,7 @@ function CreateInvoiceDialogForm({
       setNotes('')
       setCurrencyCode(user?.preferences?.currency_display ?? 'USD')
       setCustom({})
+      setDocumentType(null)
       setLines([])
       setLinesFormat(null)
       setInstallments(null)
@@ -763,16 +841,7 @@ function CreateInvoiceDialogForm({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      {/* Widens once there are line items: a table of five columns in a
-          narrow dialog is the cramped row of boxes this used to be. The
-          document preset opens with a line row already showing, so it
-          starts wide. */}
-      <DialogContent
-        className={cn(
-          'flex flex-col max-h-[calc(100dvh-2rem)]',
-          lines.length || settings?.document_required ? 'sm:max-w-3xl' : 'sm:max-w-lg',
-        )}
-      >
+      <FormDialogContent steady className="sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle>
             {direction === 'payable' ? t('invoices.newPayable') : t('invoices.new')}
@@ -786,38 +855,36 @@ function CreateInvoiceDialogForm({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4">
-          <div className="space-y-1.5">
-            <Label>
-              {direction === 'payable'
-                ? t('invoices.field.supplier')
-                : t('invoices.field.client')}
-            </Label>
-            <Select value={payeeId} onValueChange={setPayeeId}>
-              <SelectTrigger data-testid="invoice-client-select">
-                <SelectValue
-                  placeholder={t(
-                    direction === 'payable'
-                      ? 'invoices.field.supplierPlaceholder'
-                      : 'invoices.field.clientPlaceholder',
-                  )}
-                />
-              </SelectTrigger>
-              <SelectContent>
-                {clients.map((client) => (
-                  <SelectItem key={client.id} value={client.id}>
-                    {client.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
+        {/* The body scrolls and the footer stays: installments and line items
+            outgrow the window, and the buttons have to stay reachable. */}
+        <FormDialogBody data-testid="invoice-dialog-body">
+          <ClientField
+            id="invoice-client"
+            label={t(direction === 'payable' ? 'invoices.field.supplier' : 'invoices.field.client')}
+            testId="invoice-client-select"
+            value={payeeId}
+            onChange={setPayeeId}
+            documentType={direction === 'receivable' ? documentType : undefined}
+            placeholder={t(
+              direction === 'payable'
+                ? 'invoices.field.supplierPlaceholder'
+                : 'invoices.field.clientPlaceholder',
+            )}
+          />
 
           {/* One column on a phone: beside the due date, the currency
               select left the amount a few pixels wide at 390px. */}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <Label htmlFor="invoice-total">{t('invoices.field.total')}</Label>
+            <FormField
+              id="invoice-total"
+              label={t('invoices.field.total')}
+              hint={lines.length ? t('invoices.field.totalFromLines') : ''}
+              error={
+                totalUnreadable
+                  ? t('common.invalidAmount', { example: formatAmountInput(1234.56, locale, 2, 2) })
+                  : undefined
+              }
+            >
               <div className="flex gap-2">
                 <Input
                   id="invoice-total"
@@ -828,6 +895,8 @@ function CreateInvoiceDialogForm({
                   // Derived once lines exist, so the two can never disagree.
                   disabled={lines.length > 0}
                   placeholder={formatAmountInput(0, displayLocale, 2, 2)}
+                  aria-invalid={totalUnreadable || undefined}
+                  aria-describedby="invoice-total-note"
                 />
                 <CurrencySelect
                   id="invoice-currency"
@@ -837,9 +906,21 @@ function CreateInvoiceDialogForm({
                   compact
                 />
               </div>
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="invoice-due">{t('invoices.field.dueDate')}</Label>
+            </FormField>
+            <FormField
+              id="invoice-due"
+              label={t('invoices.field.dueDate')}
+              hint={
+                installments
+                  ? t('invoices.installments.dueDerived')
+                  : t(
+                      direction === 'payable'
+                        ? 'invoices.field.dueDateHintPayable'
+                        : 'invoices.field.dueDateHint',
+                      { days: settings?.default_payment_terms_days ?? 30 },
+                    )
+              }
+            >
               <Input
                 id="invoice-due"
                 data-testid="invoice-due-input"
@@ -848,30 +929,20 @@ function CreateInvoiceDialogForm({
                 onChange={(e) => setDueDate(e.target.value)}
                 // With a schedule, the due date is the last installment's.
                 disabled={installments !== null}
+                aria-describedby="invoice-due-note"
               />
-              <p className="text-[11px] text-muted-foreground">
-                {installments
-                  ? t('invoices.installments.dueDerived')
-                  : t(
-                      direction === 'payable'
-                        ? 'invoices.field.dueDateHintPayable'
-                        : 'invoices.field.dueDateHint',
-                      { days: settings?.default_payment_terms_days ?? 30 },
-                    )}
-              </p>
-            </div>
+            </FormField>
           </div>
 
           {defs.map((def) => (
-            <div key={def.key} className="space-y-1.5">
-              <Label htmlFor={`custom-${def.key}`}>{def.label}</Label>
+            <FormField key={def.key} id={`custom-${def.key}`} label={def.label}>
               <Input
                 id={`custom-${def.key}`}
                 data-testid={`invoice-custom-${def.key}`}
                 value={custom[def.key] ?? ''}
                 onChange={(e) => setCustom({ ...custom, [def.key]: e.target.value })}
               />
-            </div>
+            </FormField>
           ))}
 
           <InvoiceLineEditor
@@ -883,6 +954,7 @@ function CreateInvoiceDialogForm({
             // so the editor opens with an empty row rather than letting
             // the user discover the rule from a rejected submit.
             required={settings?.document_required ?? false}
+            totalShownAbove
             notation={lineNotation}
           />
 
@@ -895,16 +967,24 @@ function CreateInvoiceDialogForm({
             notation={installmentNotation}
           />
 
-          <div className="space-y-1.5">
-            <Label htmlFor="invoice-notes">{t('invoices.field.notes')}</Label>
-            <Input
-              id="invoice-notes"
-              data-testid="invoice-notes-input"
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-            />
+          <div className="grid grid-cols-1 gap-x-3 gap-y-4 sm:grid-cols-2">
+            {direction === 'receivable' && (
+              <FiscalDocumentSelect
+                id="invoice-fiscal-document"
+                value={documentType}
+                onChange={setDocumentType}
+              />
+            )}
+            <FormField id="invoice-notes" label={t('invoices.field.notes')} className="sm:only:col-span-2">
+              <Input
+                id="invoice-notes"
+                data-testid="invoice-notes-input"
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+              />
+            </FormField>
           </div>
-        </div>
+        </FormDialogBody>
 
         <DialogFooter className="sm:justify-between gap-2">
           <Button variant="ghost" onClick={() => onOpenChange(false)}>
@@ -933,7 +1013,7 @@ function CreateInvoiceDialogForm({
             </Button>
           </div>
         </DialogFooter>
-      </DialogContent>
+      </FormDialogContent>
     </Dialog>
   )
 }
@@ -980,6 +1060,8 @@ function InvoiceSettingsDialog({
         </DialogHeader>
 
         <div className="overflow-y-auto flex-1 -mx-1 px-1 grid gap-x-8 gap-y-5 sm:grid-cols-2">
+          <FiscalSettingsRow />
+
           <div className="space-y-4">
           <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
             {t('invoices.settings.groupBehaviour')}
@@ -1129,6 +1211,33 @@ function InvoiceSettingsDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  )
+}
+
+/** Where fiscal documents are turned on, for a workspace that can issue them. */
+function FiscalSettingsRow() {
+  const { t } = useTranslation()
+  const navigate = useNavigate()
+  const { available, choices } = useFiscalChoices()
+  if (!available || !choices) return null
+  return (
+    <div className="flex items-center justify-between gap-3 rounded-lg border border-border px-4 py-3 sm:col-span-2">
+      <div className="min-w-0">
+        <p className="text-sm font-medium">{t('fiscalDocuments.title')}</p>
+        <p className="text-xs text-muted-foreground">
+          {t(`fiscalDocuments.choices.${choices.enabled ? 'on' : 'off'}`)}
+        </p>
+      </div>
+      <Button
+        variant="outline"
+        size="sm"
+        className="max-sm:h-11"
+        onClick={() => navigate('/invoices/fiscal-setup')}
+        data-testid="invoice-settings-fiscal"
+      >
+        {t('fiscalDocuments.choices.configure')}
+      </Button>
+    </div>
   )
 }
 

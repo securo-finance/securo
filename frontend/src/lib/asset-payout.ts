@@ -28,3 +28,9 @@ export function canLinkAsPayout(tx: PayoutCandidate): boolean {
     && !tx.reimbursement_role
   )
 }
+
+/** Whether linking several credits at once would link this one: it can be
+ * linked, and no holding has it yet. */
+export function isUnlinkedPayout(tx: PayoutCandidate & Pick<Transaction, 'asset_links'>): boolean {
+  return canLinkAsPayout(tx) && !tx.asset_links?.length
+}

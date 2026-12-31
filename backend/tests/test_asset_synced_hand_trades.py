@@ -5,14 +5,18 @@ sells typed by hand set the average price and the cost (#2683).
 """
 import uuid
 from dataclasses import replace
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
 import pytest_asyncio
 from sqlalchemy import select, update
 
-from app.models.asset import PROVIDER_SELL_DATE_METADATA_KEY, Asset
+from app.models.asset import (
+    PROVIDER_SELL_DATE_METADATA_KEY,
+    UNCONFIRMED_WITHDRAWAL_METADATA_KEY,
+    Asset,
+)
 from app.models.asset_transaction import AssetTransaction
 from app.models.asset_value import AssetValue
 from app.models.import_log import ImportLog
@@ -1747,3 +1751,90 @@ async def test_a_confirmed_row_whose_closed_holding_is_gone_is_refused(
     assert [(e["row"], e["reason"]) for e in done.json()["errors"]] == [(3, "holding_moved")]
     await session.refresh(by_hand)
     assert by_hand.units == 300
+
+
+async def _withdrawn_without_proof(session, asset) -> None:
+    """What a sync leaves on a holding the bank reports withdrawn (ADR 0106)."""
+    await session.refresh(asset)
+    asset.external_metadata = {
+        **(asset.external_metadata or {}), UNCONFIRMED_WITHDRAWAL_METADATA_KEY: True,
+    }
+    await session.commit()
+
+
+async def test_a_hand_trade_does_not_value_an_unconfirmed_withdrawal(
+    client, auth_headers, session, market
+):
+    """It keeps its last value until the sale is settled (ADR 0106)."""
+    await _withdrawn_without_proof(session, market)
+    resp = await _post(client, auth_headers, market, quantity=100)
+    assert resp.status_code == 201, resp.text
+    assert resp.json()["average_price"] == 20
+    assert (await session.scalars(select(AssetValue))).all() == []
+
+
+async def test_a_confirmed_sale_counts_the_banks_cost_over_partial_orders(
+    client, auth_headers, session, market, test_connection, monkeypatch
+):
+    await _sync(session, test_connection, monkeypatch, **BANK)
+    assert (await _post(client, auth_headers, market, quantity=10)).status_code == 201
+    await _withdrawn_without_proof(session, market)
+
+    resp = await client.patch(
+        f"/api/assets/{market.id}", headers=auth_headers,
+        json={"sell_date": "2026-03-01", "sell_price": 3000},
+    )
+    assert resp.status_code == 200, resp.text
+    read = resp.json()
+    assert (read["sold_cost"], read["sale_proceeds"], read["realized_gain"]) == (2500, 3000, 500)
+
+
+async def test_a_confirmed_sale_can_be_undone_when_the_hand_orders_cancel_out(
+    client, auth_headers, session, market
+):
+    """With no cost from the bank, such a ledger leaves the holding without one."""
+    await _row(session, market, quantity="10")
+    resp = await _post(client, auth_headers, market, kind="sell", quantity=10, date="2026-02-01")
+    assert resp.status_code == 201, resp.text
+    await _withdrawn_without_proof(session, market)
+
+    resp = await client.patch(
+        f"/api/assets/{market.id}", headers=auth_headers, json={"sell_date": "2026-03-01"},
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["sale_can_be_undone"] is True
+
+
+async def test_a_late_close_keeps_the_banks_units_on_the_days_before_the_first_typed_buy(
+    client, auth_headers, session, market, monkeypatch
+):
+    """A typed date is no record of what the bank held on the days before it."""
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from app.core.app_clock import app_today
+    from app.schemas.asset import MarketSymbolQuote
+    from app.services import asset_service
+
+    yesterday = app_today() - timedelta(days=1)
+    session.add(AssetValue(
+        asset_id=market.id, amount=Decimal("2900"), price=Decimal("29"),
+        date=yesterday, source="sync",
+    ))
+    await session.commit()
+    resp = await _post(client, auth_headers, market, quantity=100, date=app_today().isoformat())
+    assert resp.status_code == 201, resp.text
+
+    quote = MarketSymbolQuote(
+        symbol="PETR4.SA", name="Petrobras", price=31.0, currency="BRL",
+        quote_type="EQUITY", price_on=yesterday,
+    )
+    monkeypatch.setattr(
+        asset_service, "get_market_price_provider",
+        lambda: SimpleNamespace(get_quote=AsyncMock(return_value=quote)),
+    )
+    await session.refresh(market)
+    assert await asset_service.refresh_market_price_asset(session, market)
+    await session.commit()
+    stored = await session.scalar(select(AssetValue.amount).where(AssetValue.date == yesterday))
+    assert stored == Decimal("3100")

@@ -184,6 +184,7 @@ async def create_product(
         external_id=data.get("external_id"),
         custom_fields=data.get("custom_fields"),
         fiscal_refs=clean_fiscal_refs(data.get("fiscal_refs")),
+        fiscal_document_type=data.get("fiscal_document_type"),
     )
     product.prices = []
     session.add(product)
@@ -214,6 +215,8 @@ async def update_product(session: AsyncSession, product: Product, data: dict[str
             setattr(product, field, data[field] or None)
     if "fiscal_refs" in data:
         product.fiscal_refs = clean_fiscal_refs(data["fiscal_refs"])
+    if "fiscal_document_type" in data:
+        product.fiscal_document_type = data["fiscal_document_type"]
     if "active" in data and data["active"] is not None:
         product.active = bool(data["active"])
     await session.flush()
@@ -434,5 +437,9 @@ async def resolve_lines(
             line["fiscal_refs"] = dict(products[product_id].fiscal_refs or {}) or None
         else:
             line["fiscal_refs"] = None
+        # The fiscal document it generates is copied by the same rule.
+        if "fiscal_document_type" not in line:
+            product = products.get(product_id) if product_id else None
+            line["fiscal_document_type"] = product.fiscal_document_type if product else None
         out.append(line)
     return out

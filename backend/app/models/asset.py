@@ -10,6 +10,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.core.database import Base
 
 if TYPE_CHECKING:
+    from app.models.asset_class import AssetClass
     from app.models.asset_group import AssetGroup
     from app.models.asset_income import AssetIncome
     from app.models.asset_split_suggestion import AssetSplitSuggestion
@@ -51,6 +52,14 @@ OWN_PURCHASE_DATE_METADATA_KEY = "_securo_own_purchase_date"
 # start for the chart. It tells that value from a valuation the provider
 # reported on the same day, which nothing on the row itself does (ADR 0101).
 COST_SEED_DATE_METADATA_KEY = "_securo_cost_seed_date"
+# Set while the provider reports an open holding as withdrawn and nothing
+# proves a sale (ADR 0106): it stays held at its last value until it comes
+# back, a proof turns up or the person confirms the sale. Kept once the person
+# confirms, so clearing that date asks the question again.
+UNCONFIRMED_WITHDRAWAL_METADATA_KEY = "_securo_unconfirmed_withdrawal"
+# Set when the person clears the sale date of a synced holding: the sync does
+# not mark it sold again until the provider next reports it active.
+SALE_DISMISSED_METADATA_KEY = "_securo_sale_dismissed"
 # Asset.external_id prefix of a reserve synced as an asset (ADR 0093).
 RESERVE_ASSET_EXTERNAL_ID_PREFIX = "reserved:"
 # external_metadata key set on a reserve asset the sync archived (the reserve
@@ -129,6 +138,17 @@ class Asset(Base):
     group_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         UUID(as_uuid=True), ForeignKey("asset_groups.id", ondelete="SET NULL"), nullable=True
     )
+    asset_class_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("asset_classes.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    # Null means provider-managed/no explicit choice. "manual" preserves an
+    # explicit class choice, including choosing no class.
+    asset_class_source: Mapped[Optional[str]] = mapped_column(
+        String(128), nullable=True
+    )
 
     # Market-priced assets (valuation_method="market_price"). `ticker` is the
     # Yahoo Finance symbol (AAPL, BTC-USD, PETR4.SA). `last_price` is the
@@ -139,6 +159,13 @@ class Asset(Base):
         Numeric(precision=18, scale=6), nullable=True
     )
     last_price_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    # The trading day `last_price` is from (ADR 0104), where `last_price_at` is
+    # when it was fetched. None when the provider didn't say.
+    last_price_on: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    # The day a connected holding was linked to its ticker: the values before
+    # it are its provider's. None for other holdings, and for links from
+    # before this was recorded.
+    market_priced_since: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
     # Weighted-average cost per unit (preço médio), derived from the
     # asset_transactions ledger and cached here for cheap list reads. For
     # ledger-backed holdings `purchase_price` caches the total cost basis of
@@ -163,6 +190,7 @@ class Asset(Base):
     incomes: Mapped[list["AssetIncome"]] = relationship(cascade="all, delete-orphan")
     split_suggestions: Mapped[list["AssetSplitSuggestion"]] = relationship(cascade="all, delete-orphan")
     group: Mapped[Optional["AssetGroup"]] = relationship(back_populates="assets")
+    asset_class: Mapped[Optional["AssetClass"]] = relationship(back_populates="assets")
 
     @property
     def display_label(self) -> str:

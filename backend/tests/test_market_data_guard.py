@@ -120,7 +120,7 @@ async def test_same_ticker_from_two_workspaces_costs_one_upstream_call(
     assert yahoo["price"] == 1
     assert yahoo["info"] == 1
     # The key is the public symbol alone: nothing of the workspace or user.
-    assert set(fake_redis.data) >= {"market:yahoo:price:AAPL", "market:yahoo:info:AAPL"}
+    assert set(fake_redis.data) >= {"market:yahoo:price_v2:AAPL", "market:yahoo:info:AAPL"}
 
 
 @pytest.mark.asyncio
@@ -187,7 +187,7 @@ async def test_a_quote_yahoo_answered_without_a_price_is_not_cached(fake_redis, 
     with patch.object(YFinanceProvider, "_price_sync", staticmethod(no_price)):
         assert await provider.get_quote("AAPL") is None
         assert await provider.get_quote("AAPL") is None
-    assert "market:yahoo:price:AAPL" not in fake_redis.data
+    assert "market:yahoo:price_v2:AAPL" not in fake_redis.data
     # Not cached, so the ticker is asked again once Yahoo has an answer.
     assert yahoo["price"] == 2
 

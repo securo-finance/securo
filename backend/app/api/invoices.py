@@ -9,11 +9,12 @@ the feature is there.
 """
 import uuid
 from datetime import date as _date
-from typing import Optional
+from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, UploadFile, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
 from app.core.content_disposition import content_disposition
 from app.core.database import get_async_session
 from app.models.invoice import Invoice
@@ -92,6 +93,24 @@ async def _load(session: AsyncSession, invoice_id: uuid.UUID, workspace_id: uuid
     return invoice
 
 
+async def _fiscal_scope(session: AsyncSession, ctx: WorkspaceContext, direction: str):
+    """How these invoices issue fiscal documents, or None while they don't."""
+    if direction != "receivable" or not get_settings().fiscal_documents_enabled:
+        return None
+    # Imported only with the switch on (ADR 0004).
+    from app.services import fiscal_listing_service
+
+    return await fiscal_listing_service.scope(session, ctx.workspace)
+
+
+async def start_fiscal_documents(session: AsyncSession, ctx: WorkspaceContext) -> None:
+    """Get going on what issuing an invoice just queued. Call it after the commit."""
+    if get_settings().fiscal_documents_enabled:
+        from app.services import fiscal_automatic_service
+
+        await fiscal_automatic_service.nudge(session, ctx.workspace.id)
+
+
 def _http(error: InvoiceError) -> HTTPException:
     """Map a ledger rule to a response the frontend can translate."""
     return HTTPException(
@@ -136,7 +155,18 @@ async def read_facets(
     One call for the whole filter bar. The counts use the same derived
     state the list does, so a chip reading 3 opens a list of exactly 3.
     """
-    return await invoice_service.facets(session, ctx.workspace.id, year, direction)
+    found = await invoice_service.facets(session, ctx.workspace.id, year, direction)
+    if scope := await _fiscal_scope(session, ctx, direction):
+        from app.services import fiscal_listing_service
+
+        found["counts"]["no_document"] = await invoice_service.count_invoices(
+            session,
+            ctx.workspace.id,
+            fiscal_listing_service.lacks_document(scope),
+            year=year,
+            direction=direction,
+        )
+    return found
 
 
 @router.get("/summary", response_model=InvoiceSummary)
@@ -210,7 +240,10 @@ async def write_issuer(
 # ---------------------------------------------------------------------------
 @router.get("", response_model=list[InvoiceRead])
 async def list_invoices(
-    state: Optional[str] = Query(None, description="Filter by derived state"),
+    state: Optional[str] = Query(
+        None,
+        description="Filter by derived state, or `outstanding`: open, partial and overdue",
+    ),
     # Scopes the list only. The summary stays global on purpose: an
     # unpaid invoice from two years ago is still owed today, so
     # "outstanding" has no year.
@@ -219,16 +252,36 @@ async def list_invoices(
     payee_id: Optional[uuid.UUID] = Query(None),
     schedule_id: Optional[uuid.UUID] = Query(None, description="Only invoices of this agreement"),
     q: Optional[str] = Query(None),
+    fiscal: Optional[Literal["missing"]] = Query(
+        None, description="Only invoices without a fiscal document"
+    ),
     limit: int = Query(100, ge=1, le=500),
     offset: int = Query(0, ge=0),
     ctx: WorkspaceContext = Depends(read_ctx),
     session: AsyncSession = Depends(get_async_session),
 ):
+    scope = await _fiscal_scope(session, ctx, direction)
+    only = None
+    if fiscal == "missing":
+        if scope is None:
+            return []
+        from app.services import fiscal_listing_service
+
+        only = fiscal_listing_service.lacks_document(scope)
     invoices = await invoice_service.list_invoices(
         session, ctx.workspace.id, state=state, year=year, direction=direction,
-        payee_id=payee_id, schedule_id=schedule_id, q=q, limit=limit, offset=offset,
+        payee_id=payee_id, schedule_id=schedule_id, q=q, only=only, limit=limit, offset=offset,
     )
-    return [_serialize(inv) for inv in invoices]
+    rows = [_serialize(inv) for inv in invoices]
+    if scope:
+        from app.services import fiscal_listing_service
+
+        statuses = await fiscal_listing_service.statuses_of(
+            session, [row.id for row in rows], scope
+        )
+        for row in rows:
+            row.fiscal_status = statuses.get(row.id)
+    return rows
 
 
 async def _settle_from_money_already_there(
@@ -284,6 +337,7 @@ async def create_invoice(
     )
     await session.commit()
     await _settle_from_money_already_there(session, invoice)
+    await start_fiscal_documents(session, ctx)
     return _serialize(await _load(session, invoice.id, ctx.workspace.id))
 
 
@@ -357,6 +411,7 @@ async def issue_invoice(
     await _settle_from_money_already_there(
         session, await _load(session, invoice_id, ctx.workspace.id)
     )
+    await start_fiscal_documents(session, ctx)
     return _serialize(await _load(session, invoice_id, ctx.workspace.id))
 
 

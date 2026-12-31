@@ -1,5 +1,5 @@
 import type { LucideIcon } from 'lucide-react'
-import { CalendarClock, CalendarRange, ChartArea, ChartBarDecreasing, ChartColumnBig, ChartSpline, Sigma, CreditCard, FileClock, Flag, Gauge, HandCoins, Hourglass, LayoutList, Network, PiggyBank, Receipt, Repeat, Scale, Sparkles, Table2, Tags, Target, TrendingUp, Wallet } from 'lucide-react'
+import { CalendarClock, CalendarRange, ChartBarDecreasing, ChartColumnBig, ChartSpline, CreditCard, FileClock, Flag, Gauge, HandCoins, Hourglass, LayoutList, Network, PiggyBank, Receipt, Repeat, Scale, Sparkles, Table2, Tags, Target, TrendingUp, Wallet } from 'lucide-react'
 
 import type { ModuleId } from '@/lib/modules'
 import type { InstalledPlugin, LocalizedText, PluginReportDefinition, PluginWidgetDefinition } from '@/types'
@@ -18,7 +18,8 @@ export interface LibraryEntry {
   /** i18n keys for the name and a one-line description. */
   titleKey: string
   descriptionKey: string
-  icon: LucideIcon
+  /** For Securo's own items; a plugin's shows its plugin's logo. */
+  icon?: LucideIcon
   /** A plugin's item: its own name and description, in the languages it gave, and whose it is. */
   plugin?: { id: string; name: LocalizedText; title: LocalizedText; description?: LocalizedText | null }
 }
@@ -27,14 +28,6 @@ export interface LibraryEntry {
 export interface PluginReportEntry extends LibraryEntry {
   plugin: NonNullable<LibraryEntry['plugin']>
   report: PluginReportDefinition
-}
-
-const CHART_ICONS: Record<PluginReportDefinition['chart'], LucideIcon> = {
-  bar: ChartColumnBig,
-  line: ChartSpline,
-  area: ChartArea,
-  pie: ChartBarDecreasing,
-  table: Table2,
 }
 
 /** A plugin item's library id: it can't collide with Securo's own, nor another plugin's. */
@@ -53,7 +46,6 @@ export function pluginReportEntries(plugins: InstalledPlugin[]): PluginReportEnt
       id: pluginItemId(plugin.plugin_id, report.key),
       titleKey: '',
       descriptionKey: '',
-      icon: report.code ? Sigma : (CHART_ICONS[report.chart] ?? ChartColumnBig),
       plugin: { id: plugin.plugin_id, name: plugin.name, title: report.name, description: report.description },
       report,
     })),
@@ -107,7 +99,6 @@ export function pluginWidgetEntries(plugins: InstalledPlugin[]): PluginWidgetEnt
         id: pluginItemId(plugin.plugin_id, widget.key),
         titleKey: '',
         descriptionKey: '',
-        icon: widget.code ? Sigma : (CHART_ICONS[widget.chart] ?? ChartColumnBig),
         plugin: { id: plugin.plugin_id, name: plugin.name, title: widget.name, description: widget.description },
         report: widget,
         span: asked < minSpan ? minSpan : asked,

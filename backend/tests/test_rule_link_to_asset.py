@@ -983,7 +983,9 @@ async def test_a_credit_pending_again_under_the_lock_is_not_linked(
     )
 
     with pytest.raises(asset_income_service.IncomeLinkError) as refused:
-        await asset_income_service.link_whole_credit(session, workspace_id, row, asset_id, "dividend")
+        await asset_income_service.link_whole_credit(
+            session, workspace_id, row, asset_id, "dividend", posted_only=True,
+        )
 
     assert refused.value.code == "asset_income_pending"
     assert await _links(session, credit) == []

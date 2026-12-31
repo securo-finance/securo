@@ -818,6 +818,13 @@ async def get_credit_for_month(
     return sum((p.amount for p in payments), ZERO) - older, close, older_due
 
 
+def cycle_close_due_in(account: Account, start: date, end: date) -> Optional[date]:
+    """The day the bill due from ``start`` until before ``end`` closes, when the
+    card's cycle days say there is one."""
+    cycle = _cycle_due_in(account, start, end)
+    return cycle.close if cycle else None
+
+
 def _cycle_due_in(account: Account, start: date, end: date) -> Optional[_Cycle]:
     """The card's cycle whose bill is due from ``start`` until before ``end``."""
     day = timedelta(days=1)

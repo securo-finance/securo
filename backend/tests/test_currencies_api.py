@@ -356,3 +356,15 @@ async def test_currencies_include_mad_with_metadata(client: AsyncClient):
     assert mad["symbol"] == "DH"
     assert mad["name"] == "Moroccan Dirham"
     assert mad["flag"] == "🇲🇦"
+
+
+@pytest.mark.asyncio
+async def test_currencies_include_isk_with_metadata(client: AsyncClient):
+    response = await client.get("/api/currencies")
+    data = response.json()
+    isk = next((currency for currency in data if currency["code"] == "ISK"), None)
+
+    assert isk is not None
+    assert isk["symbol"] == "kr"
+    assert isk["name"] == "Icelandic Króna"
+    assert isk["flag"] == "🇮🇸"

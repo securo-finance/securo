@@ -260,6 +260,11 @@ class Invoice(Base):
     # settings, so a new field is a settings edit and never a migration.
     custom_fields: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, nullable=True)
 
+    # What a person said about this invoice's fiscal document: the type it
+    # generates, or "none". Null leaves it to what the lines say
+    # (`fiscal_need_service`).
+    fiscal_document_type: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+
     # Null until someone asks for a shareable link, and nulled again to
     # revoke one. Unique so the public lookup is a single indexed read.
     share_token: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, unique=True)
@@ -384,6 +389,10 @@ class InvoiceLine(Base):
     # written (NCM, service code, HS code...). The line's own copy, for
     # the same reason as every other value on it.
     fiscal_refs: Mapped[Optional[dict[str, str]]] = mapped_column(JSON, nullable=True)
+    # The fiscal document this line generates, copied from the product for the
+    # same reason. "none" is no document, and null the workspace's default,
+    # which is written down here when the invoice is issued.
+    fiscal_document_type: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
 
     invoice: Mapped["Invoice"] = relationship(back_populates="lines")
 
@@ -540,6 +549,14 @@ class InvoiceDeduction(Base):
     transaction_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         UUID(as_uuid=True), ForeignKey("transactions.id", ondelete="SET NULL"), nullable=True
     )
+    # The fiscal document that says so, when it came from one. It goes when
+    # the document is cancelled.
+    fiscal_document_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("fiscal_documents.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     deducted_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
     )
@@ -585,6 +602,15 @@ class InvoiceSettings(Base):
     initial_state: Mapped[str] = mapped_column(String(10), default="open", server_default="open")
     tax_fields: Mapped[str] = mapped_column(String(10), default="hidden", server_default="hidden")
     default_payment_terms_days: Mapped[int] = mapped_column(Integer, default=30, server_default="30")
+
+    # Fiscal documents, off until the workspace asks for them. The two defaults
+    # are for lines whose product says nothing: a document type, "none" for no
+    # document, or null while nobody chose.
+    fiscal_documents_enabled: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false"
+    )
+    fiscal_service_document: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    fiscal_product_document: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
 
     # Numbering. `next_number` is the counter the issue path consumes;
     # gapless means it is never rolled back, not even when an invoice is

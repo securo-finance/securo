@@ -13,7 +13,7 @@ const {
   archiveAssetsBatch,
   backfillAsset,
   getAssetValues,
-  addAssetValue,
+  setAssetDayValue,
   linkTransfer,
   unlinkTransfer,
   updateAccount,
@@ -40,7 +40,7 @@ const {
     archiveAssetsBatch: vi.fn(),
     backfillAsset: vi.fn(),
     getAssetValues: vi.fn(),
-    addAssetValue: vi.fn(),
+    setAssetDayValue: vi.fn(),
     linkTransfer: vi.fn(),
     unlinkTransfer: vi.fn(),
     updateAccount: vi.fn(),
@@ -60,7 +60,7 @@ vi.mock('@/lib/api', () => ({
     archiveBatch: archiveAssetsBatch,
     backfill: backfillAsset,
     values: getAssetValues,
-    addValue: addAssetValue,
+    setDayValue: setAssetDayValue,
   },
   budgets: { create: createBudget, update: updateBudget, delete: deleteBudget },
   categories: { create: createCategory },
@@ -561,7 +561,100 @@ describe('ProposalCard manual asset proposals (#1260)', () => {
     backfillAsset.mockReset()
     getAssetValues.mockReset()
     getAssetValues.mockResolvedValue([])
-    addAssetValue.mockReset()
+    setAssetDayValue.mockReset()
+  })
+
+  it('shows and applies a dated current value by replacing that day', async () => {
+    setAssetDayValue.mockResolvedValueOnce({})
+    const { user } = renderWithProviders(
+      <ProposalCard
+        toolCallId="call-asset-value"
+        data={{
+          kind: 'update_asset',
+          target: { id: 'asset-v', name: 'Watch', currency: 'USD', current_value: 100 },
+          changes: { value_entry: { amount: 25, date: '2026-01-05' } },
+          replaced_values: [10],
+        }}
+      />,
+    )
+
+    expect(screen.getByText(/Watch/).textContent).toMatch(/\$10\.00\s*→\s*\$25\.00/)
+    await user.click(screen.getByRole('button', { name: /Apply/ }))
+    await waitFor(() =>
+      expect(setAssetDayValue).toHaveBeenCalledWith(
+        'asset-v',
+        { amount: 25, date: '2026-01-05' },
+      ),
+    )
+    expect(updateAsset).not.toHaveBeenCalled()
+  })
+
+  it('shows the implied gain or loss of a new asset', () => {
+    renderWithProviders(
+      <ProposalCard
+        toolCallId="call-asset-gain"
+        data={{
+          kind: 'create_asset',
+          proposed: { name: 'Car', type: 'vehicle', currency: 'USD', sell_price: 130 },
+          implied_gain_loss: { amount: 30, currency: 'USD', basis: 'sell_price' },
+        }}
+      />,
+    )
+
+    expect(screen.getByText(/Car/).textContent).toMatch(/Gain\/Loss: \$30\.00/)
+  })
+
+  it('sends force when applying a backfill on a synced asset', async () => {
+    backfillAsset.mockResolvedValueOnce({})
+    const { user } = renderWithProviders(
+      <ProposalCard
+        toolCallId="call-asset-force"
+        data={{
+          kind: 'asset_purchase_backfill',
+          target: { id: 'asset-s', name: 'Fund', currency: 'USD' },
+          changes: { purchase_price: 5 },
+          force: true,
+        }}
+      />,
+    )
+
+    await user.click(screen.getByRole('button', { name: /Apply/ }))
+    await waitFor(() =>
+      expect(backfillAsset).toHaveBeenCalledWith('asset-s', {
+        force: true,
+        purchase_price: 5,
+        values: [],
+      }),
+    )
+  })
+
+  it('shows what a lot backfill results in and applies it as lots', async () => {
+    backfillAsset.mockResolvedValueOnce({})
+    const lotBackfill = {
+      lots: [{ date: '2026-01-05', amount: 1000 }],
+      overwrite_purchase_fields: false,
+      replace_valuations: false,
+    }
+    const { user } = renderWithProviders(
+      <ProposalCard
+        toolCallId="call-asset-lots"
+        data={{
+          kind: 'asset_purchase_backfill',
+          target: { id: 'asset-l', name: 'Fund', currency: 'USD' },
+          changes: { purchase_price: 1000, purchase_date: '2026-01-05' },
+          values: [],
+          lot_backfill: lotBackfill,
+          skipped_values: [{ date: '2026-01-05', amount: 1000, existing: 1500 }],
+          result: { purchase_price: 1000, current_value: 1500 },
+        }}
+      />,
+    )
+
+    const summary = screen.getByText(/Fund/).textContent
+    expect(summary).toMatch(/valuation kept on/)
+    expect(summary).toMatch(/Current Value: \$1,500\.00/)
+    await user.click(screen.getByRole('button', { name: /Apply/ }))
+    await waitFor(() => expect(backfillAsset).toHaveBeenCalledWith('asset-l', lotBackfill))
   })
 
   it('recognizes all 4 asset proposal kinds', () => {
@@ -944,7 +1037,7 @@ describe('ProposalCard manual asset proposals (#1260)', () => {
     })
     await waitFor(() => expect(screen.getAllByText('applied').length).toBeGreaterThan(0))
     expect(updateAsset).not.toHaveBeenCalled()
-    expect(addAssetValue).not.toHaveBeenCalled()
+    expect(setAssetDayValue).not.toHaveBeenCalled()
   })
 
   it('keeps stale status and reports updated count when partial archive targets are missing', async () => {
@@ -1319,5 +1412,117 @@ describe('ProposalCard transaction and payee edits', () => {
     renderWithProviders(<ProposalCard toolCallId="call-refused" data={data as never} />)
     expect(screen.getByText(message)).toBeInTheDocument()
     expect(applyButton()).not.toBeInTheDocument()
+  })
+})
+
+describe('ProposalCard refreshes the screens a proposal changes', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    updateTransaction.mockReset()
+    archiveAssetsBatch.mockReset()
+    vi.mocked(toast.success).mockClear()
+  })
+
+  // What a holding feeds: its lists and charts, the Performance and Income
+  // tabs, the payout chips on credits, and the money views.
+  const holdingKeys = [
+    ['assets'],
+    ['asset-groups'],
+    ['asset-values'],
+    ['asset-trend'],
+    ['asset-transactions'],
+    ['portfolio-trend'],
+    ['asset-performance'],
+    ['asset-incomes'],
+    ['asset-income-links'],
+    ['price-history', 'gaps'],
+    ['transactions'],
+    ['dashboard'],
+    ['reports'],
+    ['goals'],
+  ]
+
+  it('refreshes every screen an applied proposal can change', async () => {
+    updateTransaction.mockResolvedValue({ id: 'tx-1' })
+    const queryClient = createTestQueryClient()
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
+    const { user } = renderWithProviders(
+      <ProposalCard
+        toolCallId="call-refresh-credit"
+        data={{
+          kind: 'update_transaction',
+          target: { id: 'tx-1', description: 'Dividend', currency: 'USD' },
+          changes: { amount: 20 },
+        }}
+      />,
+      { queryClient },
+    )
+
+    await user.click(screen.getByRole('button', { name: /Apply/ }))
+
+    await waitFor(() => expect(toast.success).toHaveBeenCalled())
+    for (const queryKey of [
+      ...holdingKeys,
+      ['accounts'],
+      ['budgets'],
+      ['drill-down'],
+      ['card-recurring'],
+      ['categories'],
+      ['categoryGroups'],
+      ['category-groups'],
+      ['payees'],
+      ['recurring'],
+      ['rules'],
+      ['rule-packs'],
+      ['groups'],
+      ['transfer-candidates'],
+      ['reimbursements'],
+      ['reimbursement-candidates'],
+      ['reconciliation-suggestions'],
+      ['reconciliation-history'],
+      ['category-suggestions'],
+      ['agent-routines'],
+    ]) {
+      expect(invalidate).toHaveBeenCalledWith({ queryKey })
+    }
+  })
+
+  const archive = (missing: string[], updated: number) => {
+    archiveAssetsBatch.mockResolvedValueOnce({ updated_count: updated, missing_ids: missing })
+    const queryClient = createTestQueryClient()
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
+    const { user } = renderWithProviders(
+      <ProposalCard
+        toolCallId="call-refresh-archive"
+        data={{
+          kind: 'archive_assets',
+          is_archived: true,
+          asset_ids: ['a1', 'a2'],
+          affected_count: 2,
+          affected: [
+            { id: 'a1', name: 'Fund' },
+            { id: 'a2', name: 'Deleted fund' },
+          ],
+        }}
+      />,
+      { queryClient },
+    )
+    return { user, invalidate }
+  }
+
+  it('refreshes what reads the holdings when only some could be archived', async () => {
+    const { user, invalidate } = archive(['a2'], 1)
+    await user.click(screen.getByRole('button', { name: /Apply/ }))
+    await waitFor(() => expect(screen.getAllByText('stale').length).toBeGreaterThan(0))
+    for (const queryKey of holdingKeys) {
+      expect(invalidate).toHaveBeenCalledWith({ queryKey })
+    }
+  })
+
+  it('refreshes nothing when no holding was archived', async () => {
+    const { user, invalidate } = archive(['a1', 'a2'], 0)
+    await user.click(screen.getByRole('button', { name: /Apply/ }))
+    await waitFor(() => expect(screen.getAllByText('stale').length).toBeGreaterThan(0))
+    expect(invalidate).not.toHaveBeenCalled()
   })
 })
