@@ -2,7 +2,7 @@ import functools
 import re
 import uuid
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field as dataclass_field
 from datetime import date, timedelta
 from decimal import Decimal
 from typing import Iterable, Literal, Optional, ParamSpec, TypeVar, cast
@@ -506,6 +506,49 @@ async def _shared_lines_share(
     return out
 
 
+@dataclass
+class CollapsedTransfers:
+    """Asks `get_transactions` to list each linked transfer as one row (#2688),
+    and carries back what that leaves out of the returned tuple."""
+
+    #: The incoming leg of each pair on the page, by the id of its outgoing row.
+    legs: dict[uuid.UUID, Transaction] = dataclass_field(default_factory=dict)
+    #: Transactions in the filtered scope; the returned total counts rows.
+    transaction_total: int = 0
+
+
+def _collapsible_pairs(workspace_id: uuid.UUID, scope, pair_ids=None):
+    """`transfer_pair_id`s that list as one row within `scope`, a query of the
+    list: exactly two rows of the workspace hold the id, both in the scope, in
+    different accounts, one debit and one credit. `pair_ids` narrows the check.
+    """
+    # Rows of another workspace never pair, and only transfer rows matter.
+    narrowed = [
+        Transaction.workspace_id == workspace_id,
+        Transaction.transfer_pair_id.is_not(None)
+        if pair_ids is None
+        else Transaction.transfer_pair_id.in_(pair_ids),
+    ]
+    listed = scope.where(*narrowed).with_only_columns(Transaction.id.label("id")).subquery()
+    # Counted over every row holding the id: a third one the filters hide
+    # still makes the pair ambiguous.
+    return (
+        select(Transaction.transfer_pair_id.label("pair_id"))
+        .outerjoin(listed, listed.c.id == Transaction.id)
+        .where(*narrowed)
+        .group_by(Transaction.transfer_pair_id)
+        # It reads `transactions` on its own, also inside a query of that table.
+        .correlate(None)
+        .having(
+            func.count() == 2,
+            func.count(listed.c.id) == 2,
+            func.count(func.distinct(Transaction.account_id)) == 2,
+            func.count().filter(Transaction.type == "debit") == 1,
+            func.count().filter(Transaction.type == "credit") == 1,
+        )
+    )
+
+
 async def get_transactions(
     session: AsyncSession,
     workspace_id: uuid.UUID,
@@ -554,6 +597,7 @@ async def get_transactions(
     primary_currency: Optional[str] = None,
     workspace_only: bool = False,
     open_accounts_only: bool = False,
+    collapse_transfers: Optional[CollapsedTransfers] = None,
 ) -> tuple[list[Transaction], int, Optional[dict]]:
     """List transactions for a workspace.
 
@@ -576,6 +620,11 @@ async def get_transactions(
     categorize counter leaves them out (#2172), so the list it opens does too;
     report drill-downs keep them, as a closed account's history stays in the
     period totals (#1112).
+
+    `collapse_transfers` lists a linked transfer as one row, its debit: the
+    credit leg is left out of the rows and the returned total, and comes back
+    in the object passed, enriched like any row. See `_collapsible_pairs`.
+    The summary is the same either way.
     """
     # In "accrual" mode, bucket/order by effective_date so list filters
     # line up with the cash-flow view used by the dashboard and reports.
@@ -1393,6 +1442,32 @@ async def get_transactions(
             "excluded": excluded,
         }
 
+    # After the summary, which counts both legs, leave the credit of each
+    # collapsible pair out of the rows. Only this workspace's arm holds them.
+    own_scope = base_query if arms is None else arms[0]
+    if collapse_transfers is not None:
+        pairs = _collapsible_pairs(workspace_id, own_scope)
+        collapse_transfers.transaction_total = total or 0
+        total = (total or 0) - (
+            await session.scalar(select(func.count()).select_from(pairs.subquery())) or 0
+        )
+        pairs = pairs.subquery()
+        credits = (
+            select(Transaction.id.label("id"))
+            .join(pairs, pairs.c.pair_id == Transaction.transfer_pair_id)
+            .where(Transaction.workspace_id == workspace_id, Transaction.type == "credit")
+            .subquery()
+        )
+        # NOT EXISTS, which PostgreSQL plans as an anti-join however many
+        # pairs there are.
+        not_a_credit_leg = ~exists(
+            select(credits.c.id).where(credits.c.id == Transaction.id)
+        )
+        if arms is None:
+            base_query = base_query.where(not_a_credit_leg)
+        else:
+            arms = (arms[0].where(not_a_credit_leg), arms[1])
+
     # Apply ordering (and pagination unless skipped). Bill-view callers
     # order by purchase date so the in-cycle list matches the bank's own
     # statement ordering regardless of accounting mode.
@@ -1468,6 +1543,32 @@ async def get_transactions(
 
     result = await session.execute(query)
     transactions = list(result.scalars().all())
+
+    # The other legs of the page's pairs join the rows, so everything below
+    # reads them like any row, and leave again before returning.
+    legs: list[Transaction] = []
+    if collapse_transfers is not None:
+        debits: dict[Optional[uuid.UUID], uuid.UUID] = {
+            tx.transfer_pair_id: tx.id
+            for tx in transactions
+            if tx.transfer_pair_id and tx.type == "debit" and tx.workspace_id == workspace_id
+        }
+        if debits:
+            # `own_scope` is from before the credits were left out.
+            page_pairs = _collapsible_pairs(workspace_id, own_scope, list(debits))
+            legs = list(
+                await session.scalars(
+                    select(Transaction)
+                    .options(*load_options)
+                    .where(
+                        Transaction.workspace_id == workspace_id,
+                        Transaction.type == "credit",
+                        Transaction.transfer_pair_id.in_(page_pairs),
+                    )
+                )
+            )
+            collapse_transfers.legs = {debits[leg.transfer_pair_id]: leg for leg in legs}
+            transactions.extend(legs)
 
     # Batch-load attachment counts in a single query
     if transactions:
@@ -1643,7 +1744,7 @@ async def get_transactions(
                     # query has no balance; leave it null rather than fail.
                     tx.running_balance, tx.running_balance_primary = balances.get(tx.id, (None, None))
 
-    return transactions, total or 0, summary
+    return transactions[: len(transactions) - len(legs)], total or 0, summary
 
 
 def _set_matched_part(tx: Transaction, part: Decimal) -> None:
