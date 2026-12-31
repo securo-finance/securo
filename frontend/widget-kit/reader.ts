@@ -24,7 +24,10 @@ export interface Seen { top: number; bottom: number; most: number }
 let seen: Seen | null = null
 const part = () => seen ?? { top: 0, bottom: innerHeight, most: innerHeight }
 const followers = new Set<() => void>()
-const follow = (f: () => void) => { followers.add(f); return () => { followers.delete(f) } }
+const follow = (f: () => void) => {
+  followers.add(f)
+  return () => { followers.delete(f) }
+}
 const still = () => () => {}
 
 /** How long after a finger is up the browser may still decide what it hit, in ms. */
@@ -89,7 +92,11 @@ export function makeRoom(field: HTMLElement, height: number): Promise<void> | un
   const hidden = () => Math.max(at().top - part().top, part().bottom - at().bottom) < least
   if (!low() && !hidden()) return
   return (async () => {
-    if (low()) { extra = Math.ceil(at().bottom + height + 16); measure(); await wait(100) }
+    if (low()) {
+      extra = Math.ceil(at().bottom + height + 16)
+      measure()
+      await wait(100)
+    }
     if (hidden()) {
       const { top, bottom } = at()
       // Under the field, or over it where the widget ends.

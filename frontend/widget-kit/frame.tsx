@@ -5,7 +5,7 @@
  * and notices when it breaks, floods or hangs.
  */
 import './frame.css'
-import * as React from 'react'
+import { useEffect } from 'react'
 import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import { Direction } from 'radix-ui'
@@ -13,12 +13,12 @@ import { Drawing, checkClasses, script } from './draw'
 import { PRELUDE } from './prelude'
 import { drawing, measure, page, saw, setShortcuts, tell } from './reader'
 
+/** What the page knows of whoever reads: their language and formats, the colors around the widget, and Securo's shortcuts. */
+interface Context { reader: Record<string, string | boolean>; tokens: Record<string, string>; shortcuts: string[] }
+interface Start { script: string; libraries: string[]; data: unknown; context: Context }
+
 /** Seconds without an answer before a script counts as hung. */
 const PATIENCE = 5
-/** Messages a second no honest widget sends. */
-const FLOOD = 1500
-/** The most of three seconds, in ms, that reading and drawing may take. This may be the page's own thread. */
-const BUSY = 2000
 /**
  * The last line of every script. Developer tools fetch the address of a
  * script's source map, whatever the policy says, and the last one counts.
@@ -29,17 +29,14 @@ let worker: Worker | null = null
 /** The list on the screen, and the one that comes next. */
 let latest: unknown[] = []
 let pending: unknown[] | null = null
+/** The last key the script has answered. */
 let answered = 0
+/** Whether it has sent a list, and for how many seconds it hasn't. */
 let sent = false
-let messages = 0
-let since = 0
-let busy = 0
-let busySince = 0
-let silent = 0
-/** What the worker was last asked, which a script can't know. */
-let asked = 0
 let blank = 0
-let setTree: (tree: unknown[]) => void = () => {}
+/** What the worker was last asked, which a script can't know, and for how many seconds it hasn't answered. */
+let asked = 0
+let silent = 0
 
 function fail(kind: 'broken' | 'hung', detail: unknown) {
   if (!worker) return
@@ -48,19 +45,29 @@ function fail(kind: 'broken' | 'hung', detail: unknown) {
   tell({ type: 'failed', kind, detail: typeof detail === 'string' ? detail.slice(0, 300) : '' })
 }
 
-/** Counts the time something takes. The plugin's script decides how often it happens and how much it is. */
+/** Adds up what happens within so many ms, and says whether that is more than `most`. */
+function limit(most: number, within: number) {
+  let since = 0, sum = 0
+  return (at: number, amount: number) => {
+    if (at - since > within) { since = at; sum = 0 }
+    sum += amount
+    return sum > most
+  }
+}
+/** Messages a second no honest widget sends. By the clock: in a hidden tab this page's timers slow down, and the worker's don't. */
+const tooMany = limit(1500, 1000)
+/** The most of three seconds, in ms, that reading and drawing may take. This may be the page's own thread. */
+const tooBusy = limit(2000, 3000)
+
+function flooded() {
+  if (tooMany(performance.now(), 1)) fail('broken', 'The widget sends too many messages')
+  return !worker
+}
+/** The plugin's script decides how often this happens and how much it is. */
 function timed(work: () => void) {
   const from = performance.now()
-  if (from - busySince > 3000) { busySince = from; busy = 0 }
   work()
-  busy += performance.now() - from
-  if (busy > BUSY) fail('broken', 'The widget keeps the page busy')
-}
-/** By the clock: in a hidden tab this page's timers slow down, and the worker's don't. */
-function flooded() {
-  if (performance.now() - since > 1000) { since = performance.now(); messages = 0 }
-  if (++messages > FLOOD) fail('broken', 'The widget sends too many messages')
-  return !worker
+  if (tooBusy(from, performance.now() - from)) fail('broken', 'The widget keeps the page busy')
 }
 
 /** The worker's opening lines send text only. */
@@ -72,14 +79,18 @@ function read(m: { failed?: unknown; pong?: unknown; ack?: unknown; tree?: unkno
   if (!m || typeof m !== 'object') return
   if (m.failed) return fail('broken', m.failed)
   if (m.pong === asked) silent = 0
+  const tree = Array.isArray(m.tree) ? m.tree : null
+  if (tree) sent = true
   // Counts only once its drawing is on the screen: sooner, a field would take back the value from before that key.
   if (typeof m.ack === 'number') answered = m.ack
-  if (Array.isArray(m.tree)) sent = true
-  if (!Array.isArray(m.tree) && typeof m.ack !== 'number') return
+  else if (!tree) return
   // One redraw a frame, of the latest list only. A browser gives no frames to what is off the screen, where the first
   // drawing still has to happen: the page needs its height before someone scrolls there.
-  if (!pending) { requestAnimationFrame(show); setTimeout(show, drawing.done ? 200 : 50) }
-  pending = Array.isArray(m.tree) ? m.tree : (pending ?? latest)
+  if (!pending) {
+    requestAnimationFrame(show)
+    setTimeout(show, drawing.done ? 200 : 50)
+  }
+  pending = tree ?? pending ?? latest
 }
 
 function show() {
@@ -87,15 +98,17 @@ function show() {
   latest = pending
   pending = null
   script.heard = answered
-  timed(() => flushSync(() => setTree([...latest])))
-  const first = !drawing.done && worker
-  drawing.done ||= !!worker
+  timed(() => flushSync(redraw))
+  // That was too much, or can't be drawn.
+  if (!worker) return
+  const first = !drawing.done
+  drawing.done = true
   drawing.empty = !latest.length
   measure()
   if (first) tell({ type: 'drawn' })
 }
 
-function look({ reader, tokens, shortcuts }: { reader: Record<string, string | boolean>; tokens: Record<string, string>; shortcuts: string[] }) {
+function look({ reader, tokens, shortcuts }: Context) {
   const html = document.documentElement
   html.classList.toggle('dark', !!reader.dark)
   html.lang = String(reader.lang)
@@ -105,13 +118,18 @@ function look({ reader, tokens, shortcuts }: { reader: Record<string, string | b
   setShortcuts(shortcuts)
 }
 
-function begin(m: { script: string; libraries: string[]; data: unknown; context: Parameters<typeof look>[0] }) {
+function begin(m: Start) {
   look(m.context)
   const source = [PRELUDE, ...m.libraries, '\n(function(){', m.script, '\n})()', ...NO_MAP]
   worker = new Worker(URL.createObjectURL(new Blob(source, { type: 'text/javascript' })))
   worker.onmessage = heard
-  // Before the first drawing an error leaves nothing to show; after it, what was typed is worth more than a clean stop.
-  worker.onerror = (e) => { e.preventDefault(); if (flooded()) return; if (drawing.done) console.error('Widget:', e.message); else fail('broken', e.message) }
+  worker.onerror = (e) => {
+    e.preventDefault()
+    if (flooded()) return
+    // Before the first drawing an error leaves nothing to show; after it, what was typed is worth more than a clean stop.
+    if (drawing.done) console.error('Widget:', e.message)
+    else fail('broken', e.message)
+  }
   script.tell = (event) => worker?.postMessage(event)
   worker.postMessage({ data: { value: m.data }, reader: m.context.reader })
 }
@@ -131,23 +149,18 @@ setInterval(() => {
 
 addEventListener('message', ({ source, data: m }) => {
   if (source !== page) return
-  if (m.type === 'start' && !worker && !drawing.done) begin(m)
+  if (m.type === 'start' && !worker) begin(m)
   else if (m.type === 'data') worker?.postMessage({ data: { value: m.data } })
-  else if (m.type === 'context') { look(m.context); setTree([...latest]); worker?.postMessage({ reader: m.context.reader }) }
   else if (m.type === 'seen') saw(m)
+  else if (m.type === 'context') {
+    look(m.context)
+    redraw()
+    worker?.postMessage({ reader: m.context.reader })
+  }
 })
 
-class Guard extends React.Component<{ children: React.ReactNode }, { broken: boolean }> {
-  state = { broken: false }
-  static getDerivedStateFromError() { return { broken: true } }
-  componentDidCatch(error: Error) { fail('broken', error.message) }
-  render() { return this.state.broken ? null : this.props.children }
-}
-
-function App() {
-  const [tree, set] = React.useState<unknown[]>([])
-  React.useEffect(() => {
-    setTree = set
+function App({ tree }: { tree: unknown[] }) {
+  useEffect(() => {
     const size = new ResizeObserver(measure)
     size.observe(drawing.box!)
     return () => size.disconnect()
@@ -159,5 +172,13 @@ function App() {
   )
 }
 
-createRoot(document.getElementById('securo')!).render(<Guard><App /></Guard>)
+const root = createRoot(document.getElementById('securo')!, {
+  onUncaughtError: (error) => {
+    console.error(error)
+    fail('broken', (error as Error).message)
+  },
+})
+function redraw() {
+  root.render(<App tree={latest} />)
+}
 tell({ type: 'ready' })
