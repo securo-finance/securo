@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.account import Account
 from app.models.bank_connection import BankConnection
 from app.models.plugin_logo import PluginLogo
-from app.plugins import connections, logos
+from app.plugins import connections, logos, package_files
 from app.plugins.manifest import parse_manifest
 from app.services import account_service, connection_service
 from tests import test_code_plugins as code_plugins
@@ -77,8 +77,13 @@ def test_only_a_plugin_with_code_ships_logos():
 # --- Taking them out of the package -------------------------------------------------
 
 
+def _extract(archive: bytes, paths: dict[str, str]) -> dict[str, tuple[str, bytes]]:
+    found = package_files.read(archive, paths, "logo")
+    return {key: (logos.check(key, data)["content_type"], data) for key, data in found.items()}
+
+
 def test_logos_are_read_from_the_package_by_their_signature():
-    found = logos.extract(
+    found = _extract(
         _package({"logos/a.png": PNG, "logos/b.webp": WEBP}), {"a": "logos/a.png", "b": "logos/b.webp", "c": "logos/a.png"}
     )
     assert {k: kind for k, (kind, _) in found.items()} == {"a": "image/png", "b": "image/webp", "c": "image/png"}
@@ -89,13 +94,13 @@ def test_logos_are_read_from_the_package_by_their_signature():
     [
         ({}, "missing from the package"),
         ({"logos/a.png": b"<svg onload=alert(1)>"}, "not a PNG or WebP"),
-        ({"logos/a.png": PNG + b"\x00" * logos.MAX_LOGO_BYTES}, "larger than"),
+        ({"logos/a.png": PNG + b"\x00" * package_files.MAX_FILE_BYTES}, "larger than"),
     ],
     ids=["missing", "not-an-image", "too-large"],
 )
 def test_a_logo_that_isnt_a_small_image_is_refused(files, message):
-    with pytest.raises(logos.LogoError, match=message):
-        logos.extract(_package(files), {"a": "logos/a.png"})
+    with pytest.raises(package_files.PackageError, match=message):
+        _extract(_package(files), {"a": "logos/a.png"})
 
 
 # --- Installing, syncing and serving -----------------------------------------------
@@ -256,7 +261,7 @@ def test_a_logo_is_named_one_way_only():
 
 
 def test_a_logo_path_may_start_with_a_dot():
-    found = logos.extract(_package({"logos/a.png": PNG}), {"a": "./logos/a.png"})
+    found = _extract(_package({"logos/a.png": PNG}), {"a": "./logos/a.png"})
     assert found["a"][0] == "image/png"
 
 

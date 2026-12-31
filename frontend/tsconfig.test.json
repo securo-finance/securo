@@ -42,6 +42,8 @@
     "src/**/*.test.ts",
     "src/**/*.test.tsx",
     "src/test/**/*",
+    "widget-kit/**/*.test.ts",
+    "widget-kit/**/*.test.tsx",
     "src/vite-env.d.ts"
   ]
 }

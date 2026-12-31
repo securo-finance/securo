@@ -18,6 +18,7 @@ from app.models.workspace_plugin import WorkspacePlugin
 from app.models.workspace_invitation import WorkspaceInvitation
 from app.models.plugin_connection import PluginConnection, PluginConnectionRoutine
 from app.models.plugin_logo import PluginLogo
+from app.models.plugin_script import PluginScript
 from app.models.ui_layout import UiLayout
 from app.models.recurring_transaction import RecurringTransaction
 from app.models.recurring_detection import RecurringDetectionState, RecurringDismissal
@@ -113,6 +114,7 @@ __all__ = [
     "PluginConnection",
     "PluginConnectionRoutine",
     "PluginLogo",
+    "PluginScript",
     "UiLayout",
     "RecurringTransaction",
     "RecurringDetectionState",

@@ -5018,6 +5018,7 @@
     },
     "code": {
       "runsCode": "Este plugin executa código no seu servidor, isolado do Securo e dos seus dados. Os plugins não são revistos pelo Securo: instale apenas código em que confia.",
+      "runsInBrowser": "Também executa código no seu navegador, para desenhar os seus widgets. Esse código não acede a esta página, à sua sessão nem à internet.",
       "network": "Acede a",
       "noNetwork": "Nada: nenhum dado sai do seu servidor.",
       "access": "Utiliza neste espaço de trabalho",
@@ -5940,6 +5941,16 @@
     "taxPlaceholder": "0 ou 15%",
     "rateNeedsAmount": "Indique primeiro o valor para calcular o imposto.",
     "rateWorksOut": "{{rate}} → {{tax}}"
+  },
+  "customWidget": {
+    "broken": "Este widget teve um problema, por isso aqui estão os seus dados.",
+    "hung": "Este widget deixou de responder, por isso aqui estão os seus dados.",
+    "private": "Os valores estão ocultos, e o widget de um plugin não consegue ocultar os seus. Aqui estão os seus dados.",
+    "showAnyway": "Mostrar mesmo assim",
+    "asData": "Ver como dados",
+    "asWidget": "Ver como widget",
+    "updated": "Este plugin foi atualizado. Recarregar abre a nova versão e apaga o que escreveu.",
+    "reload": "Recarregar widget"
   },
   "fiscalDocuments": {
     "title": "Documentos fiscais",

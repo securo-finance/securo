@@ -5000,6 +5000,7 @@
     },
     "code": {
       "runsCode": "此插件会在你的服务器上运行代码，并与 Securo 及你的数据隔离。插件未经 Securo 审核：请仅安装你信任的代码。",
+      "runsInBrowser": "它还会在你的浏览器中运行代码来绘制小组件。该代码无法访问此页面、你的登录会话或互联网。",
       "network": "访问外部网络",
       "noNetwork": "无：不会有任何数据离开你的服务器。",
       "access": "在当前工作区使用的权限",
@@ -5910,6 +5911,16 @@
     "taxPlaceholder": "0 或 15%",
     "rateNeedsAmount": "请先输入金额以计算税款。",
     "rateWorksOut": "{{rate}} → {{tax}}"
+  },
+  "customWidget": {
+    "broken": "此小组件出现问题，因此改为显示其数据。",
+    "hung": "此小组件停止响应，因此改为显示其数据。",
+    "private": "金额已隐藏，而插件的小组件无法隐藏自己的金额，因此改为显示其数据。",
+    "showAnyway": "仍然显示",
+    "asData": "以数据形式查看",
+    "asWidget": "以小组件形式查看",
+    "updated": "此插件已更新。重新加载会打开新版本，并清除你输入的内容。",
+    "reload": "重新加载小组件"
   },
   "fiscalDocuments": {
     "title": "税务单据",

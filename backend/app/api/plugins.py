@@ -8,14 +8,16 @@ Access tokens can't reach these routes.
 """
 import re
 import uuid
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi.responses import PlainTextResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_async_session
 from app.core.feature_flags import feature_flag
 from app.core.workspace_context import WorkspaceContext, current_workspace, current_writable_workspace
-from app.plugins import connections, index, logos, runner, service
+from app.plugins import connections, index, logos, runner, scripts, service
 from app.plugins.index import PluginIndexError
 from app.plugins.manifest import parse_manifest
 from app.services import connection_service, quota_service
@@ -367,13 +369,13 @@ async def _start(session: AsyncSession, connection, *, new_values: bool = False)
         _queue_routines(connection.id, force=new_values)
 
 
-def _image(data: bytes, content_type: str) -> Response:
-    """An image, sent so a browser shows it as one and nothing else, and keeps it: its address is its checksum."""
+def _file(data: bytes, content_type: str, cache: Literal["public", "private"] = "public") -> Response:
+    """A plugin's file, sent so a browser takes it as its type and nothing else, and keeps it: its address is its checksum."""
     return Response(
         content=data,
         media_type=content_type,
         headers={
-            "Cache-Control": "public, max-age=31536000, immutable",
+            "Cache-Control": f"{cache}, max-age=31536000, immutable",
             "X-Content-Type-Options": "nosniff",
             "Content-Security-Policy": "default-src 'none'; sandbox",
         },
@@ -392,7 +394,24 @@ async def plugin_logo(sha256: str, session: AsyncSession = Depends(get_async_ses
     logo = await logos.get(session, sha256)
     if logo is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Logo not found")
-    return _image(logo.data, logo.content_type)
+    return _file(logo.data, logo.content_type)
+
+
+@router.get("/scripts/{sha256}", response_class=PlainTextResponse)
+async def plugin_script(
+    sha256: str,
+    ctx: WorkspaceContext = Depends(current_workspace),
+    session: AsyncSession = Depends(get_async_session),
+) -> Response:
+    """A script an installed plugin draws its widgets with (ADR 0112), by its checksum.
+
+    Sent as plain text: the page hands it to a locked worker, and no browser
+    runs it as a script of this site.
+    """
+    data = await scripts.get(session, ctx.workspace.id, sha256)
+    if data is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Script not found")
+    return _file(data, "text/plain; charset=utf-8", "private")
 
 
 @router.get("/icons/{name}", include_in_schema=False)
@@ -409,7 +428,7 @@ async def plugin_icon(name: str) -> Response:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Icon not found", headers={"Cache-Control": "no-store"}
         )
-    return _image(icon.data, icon.content_type)
+    return _file(icon.data, icon.content_type)
 
 
 @router.get("/catalog", response_model=list[PluginCatalogRead])

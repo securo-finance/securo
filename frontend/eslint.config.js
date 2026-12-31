@@ -43,4 +43,9 @@ export default defineConfig([
       ],
     },
   },
+  {
+    // Built apart, never hot reloaded.
+    files: ['widget-kit/**'],
+    rules: { 'react-refresh/only-export-components': 'off' },
+  },
 ])

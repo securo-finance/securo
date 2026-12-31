@@ -5000,6 +5000,7 @@
     },
     "code": {
       "runsCode": "This plugin runs code on your server, isolated from Securo and your data. Plugins aren't reviewed by Securo: only install code you trust.",
+      "runsInBrowser": "It also runs code in your browser, to draw its widgets. That code can't reach this page, your session or the internet.",
       "network": "Reaches",
       "noNetwork": "Nothing: no data leaves your server.",
       "access": "Uses in this workspace",
@@ -5910,6 +5911,16 @@
     "taxPlaceholder": "0 or 15%",
     "rateNeedsAmount": "Enter the amount first to work out the tax.",
     "rateWorksOut": "{{rate}} → {{tax}}"
+  },
+  "customWidget": {
+    "broken": "This widget ran into a problem, so here is its data instead.",
+    "hung": "This widget stopped responding, so here is its data instead.",
+    "private": "Values are hidden, and a plugin's widget can't hide its own. Here is its data instead.",
+    "showAnyway": "Show anyway",
+    "asData": "View as data",
+    "asWidget": "View as widget",
+    "updated": "This plugin was updated. Reloading opens the new version and clears what you typed.",
+    "reload": "Reload widget"
   },
   "fiscalDocuments": {
     "title": "Fiscal documents",

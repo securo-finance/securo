@@ -14,7 +14,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
-from typing import Any, Callable, Literal, Optional
+from typing import TYPE_CHECKING, Any, Callable, Literal, Optional
 
 from sqlalchemy import case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -50,6 +50,9 @@ from app.services.rule_service import resolve_default_category_keys
 from app.services.admin_service import get_credit_card_accounting_mode
 from app.services.module_service import ModuleId, resolve_modules
 from app.services.viewer_currency import viewer_currency
+
+if TYPE_CHECKING:
+    from app.plugins.report_view import ReportView
 
 #: The key a group's row takes when it has none (no category, no payee).
 NONE_KEY = "none"
@@ -834,3 +837,42 @@ async def run_code_report(
     if view.currency is None:
         view.currency = currency
     return view
+
+
+async def drawable(
+    session: AsyncSession, record: WorkspacePlugin, view: ReportView, *, widgets: bool = True
+) -> dict[str, Any]:
+    """The view as the API sends it (ADR 0112).
+
+    A `custom` block goes out as its fallback, an ordinary block, with what
+    the browser needs for the widget beside it in `custom`: a client that
+    doesn't know widgets draws the fallback. Without `widgets` that is all
+    there is. An access token gets that, as `data` is meant for the plugin's
+    own script and the token may be another plugin's.
+    """
+    from app.plugins import scripts
+    from app.plugins.report_view import CustomBlock
+
+    answer = view.model_dump(exclude_none=True)
+    custom = {i: block for i, block in enumerate(view.blocks) if isinstance(block, CustomBlock)}
+    if not custom:
+        return answer
+    manifest = parse_manifest(record.manifest)
+    kept = await scripts.checksums(session, record.plugin_id, record.commit)
+    for i, block in custom.items():
+        if block.script not in manifest.view_scripts:
+            raise CodeReportFailed(f"the view names a script the plugin doesn't have: {block.script}"[:500])
+        frame = {name: value for name in ("title", "width") if (value := getattr(block, name)) is not None}
+        answer["blocks"][i] = block.fallback.model_dump(exclude_none=True) | frame
+        # A script can be gone, while the plugin is updated for example: then the plain version is all there is.
+        if widgets and block.script in kept:
+            answer["blocks"][i]["custom"] = {
+                "plugin_id": record.plugin_id,
+                "workspace_id": str(record.workspace_id),
+                "commit": record.commit,
+                "script": kept[block.script],
+                "libraries": manifest.view_scripts[block.script].libraries,
+                "height": block.height,
+                "data": block.data,
+            }
+    return answer

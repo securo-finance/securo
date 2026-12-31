@@ -5019,6 +5019,7 @@
     },
     "code": {
       "runsCode": "Ce plugin exécute du code sur votre serveur, isolé de Securo et de vos données. Les plugins ne sont pas vérifiés par Securo : n'installez que du code en lequel vous avez confiance.",
+      "runsInBrowser": "Il exécute aussi du code dans votre navigateur, pour dessiner ses widgets. Ce code n'a accès ni à cette page, ni à votre session, ni à Internet.",
       "network": "Accède à",
       "noNetwork": "Rien : aucune donnée ne quitte votre serveur.",
       "access": "Utilise dans cet espace de travail",
@@ -5941,6 +5942,16 @@
     "taxPlaceholder": "0 ou 15 %",
     "rateNeedsAmount": "Saisissez d'abord le montant pour calculer la retenue.",
     "rateWorksOut": "{{rate}} → {{tax}}"
+  },
+  "customWidget": {
+    "broken": "Ce widget a rencontré un problème, voici donc ses données à la place.",
+    "hung": "Ce widget ne répond plus, voici donc ses données à la place.",
+    "private": "Les valeurs sont masquées, et le widget d'un plugin ne peut pas masquer les siennes. Voici ses données à la place.",
+    "showAnyway": "Afficher quand même",
+    "asData": "Voir les données",
+    "asWidget": "Voir le widget",
+    "updated": "Ce plugin a été mis à jour. Recharger ouvre la nouvelle version et efface ce que vous avez saisi.",
+    "reload": "Recharger le widget"
   },
   "fiscalDocuments": {
     "title": "Documents fiscaux",

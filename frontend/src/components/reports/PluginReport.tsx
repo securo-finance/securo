@@ -8,6 +8,7 @@ import { usePluginView } from '@/hooks/use-plugin-view'
 import { extractApiError } from '@/lib/api-errors'
 import type { PluginReportEntry } from '@/lib/library'
 import { localized } from '@/lib/localized-text'
+import { cn } from '@/lib/utils'
 
 /**
  * A report a plugin adds (ADR 0028): a query Securo adds up, or the plugin's
@@ -32,12 +33,30 @@ export function PluginReport({
   const dateLocale = useDateLocale()
   const { report } = entry
 
-  const { data, isLoading, isError, error, refetch, view, empty, periodRefused } = usePluginView(
+  const { data, isLoading, isError, isPlaceholderData, error, refetch, view, hasWidget, empty, periodRefused } = usePluginView(
     entry, 'reports', startDate, endDate, accountIds,
   )
   const trimmed = !!requestedFrom && !!startDate && requestedFrom !== startDate
   const day = (iso: string) =>
     new Date(`${iso}T00:00:00`).toLocaleDateString(dateLocale, { day: 'numeric', month: 'short', year: 'numeric' })
+
+  const failed = (
+    <div className="flex items-center justify-between gap-3 bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 rounded-lg px-4 py-2.5">
+      <div className="flex items-center gap-2.5 min-w-0">
+        <AlertCircle size={16} className="shrink-0 text-rose-600 dark:text-rose-400" />
+        <span className="text-sm text-rose-900 dark:text-rose-200 truncate">
+          {extractApiError(error, t('reports.loadError'))}
+        </span>
+      </div>
+      <button
+        type="button"
+        onClick={() => refetch()}
+        className="shrink-0 text-sm font-semibold text-rose-600 dark:text-rose-400 hover:underline"
+      >
+        {t('common.retry')}
+      </button>
+    </div>
+  )
 
   return (
     <div className="space-y-5">
@@ -67,24 +86,16 @@ export function PluginReport({
             {t('reports.pluginReport.periodTooLong')}
           </span>
         </div>
-      ) : isError ? (
-        <div className="flex items-center justify-between gap-3 bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 rounded-lg px-4 py-2.5">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <AlertCircle size={16} className="shrink-0 text-rose-600 dark:text-rose-400" />
-            <span className="text-sm text-rose-900 dark:text-rose-200 truncate">
-              {extractApiError(error, t('reports.loadError'))}
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={() => refetch()}
-            className="shrink-0 text-sm font-semibold text-rose-600 dark:text-rose-400 hover:underline"
-          >
-            {t('common.retry')}
-          </button>
-        </div>
+      ) : isError && !hasWidget ? (
+        failed
       ) : view && !empty ? (
-        <ReportView view={view} currency={data?.currency ?? 'USD'} />
+        <>
+          {/* What was typed into a widget is only in there, so a refresh that failed doesn't close it. */}
+          {isError && failed}
+          <div className={cn('transition-opacity', isPlaceholderData && 'opacity-60')} aria-busy={isPlaceholderData}>
+            <ReportView view={view} currency={data?.currency ?? 'USD'} name={localized(entry.plugin.title, i18n.language)} />
+          </div>
+        </>
       ) : (
         <div className="bg-card rounded-xl border border-border shadow-sm">
           <p className="py-16 text-center text-sm text-muted-foreground">{t('reports.noData')}</p>

@@ -5000,6 +5000,7 @@
     },
     "code": {
       "runsCode": "Ez a bővítmény kódot futtat a szervereden, elkülönítve a Securótól és az adataidtól. A Securo nem ellenőrzi a bővítményeket: csak megbízható kódot telepíts.",
+      "runsInBrowser": "A böngésződben is futtat kódot, hogy megrajzolja a widgetjeit. Ez a kód nem éri el ezt az oldalt, a munkamenetedet vagy az internetet.",
       "network": "Elér",
       "noNetwork": "Semmit: semmilyen adat nem hagyja el a szervered.",
       "access": "Ebben a munkaterületben használja",
@@ -5910,6 +5911,16 @@
     "taxPlaceholder": "0 vagy 15%",
     "rateNeedsAmount": "Előbb adja meg az összeget az adó kiszámításához.",
     "rateWorksOut": "{{rate}} → {{tax}}"
+  },
+  "customWidget": {
+    "broken": "Ez a widget hibába ütközött, ezért itt helyette az adatait látod.",
+    "hung": "Ez a widget nem válaszol, ezért itt helyette az adatait látod.",
+    "private": "Az értékek el vannak rejtve, és egy bővítmény widgetje nem tudja elrejteni a sajátjait. Itt helyette az adatait látod.",
+    "showAnyway": "Megjelenítés mégis",
+    "asData": "Megtekintés adatként",
+    "asWidget": "Megtekintés widgetként",
+    "updated": "Ez a bővítmény frissült. Az újratöltés megnyitja az új verziót, és törli, amit beírtál.",
+    "reload": "Widget újratöltése"
   },
   "fiscalDocuments": {
     "title": "Adóügyi bizonylatok",

@@ -5160,6 +5160,7 @@
     },
     "code": {
       "runsCode": "Ta wtyczka uruchamia kod na Twoim serwerze, odizolowany od Securo i Twoich danych. Securo nie weryfikuje wtyczek: instaluj tylko kod, któremu ufasz.",
+      "runsInBrowser": "Uruchamia też kod w Twojej przeglądarce, aby narysować swoje widżety. Ten kod nie ma dostępu do tej strony, Twojej sesji ani internetu.",
       "network": "Łączy się z",
       "noNetwork": "Niczym: żadne dane nie opuszczają Twojego serwera.",
       "access": "Używa w tym obszarze roboczym",
@@ -6098,6 +6099,16 @@
     "taxPlaceholder": "0 lub 15%",
     "rateNeedsAmount": "Najpierw wpisz kwotę, aby obliczyć podatek.",
     "rateWorksOut": "{{rate}} → {{tax}}"
+  },
+  "customWidget": {
+    "broken": "Ten widżet napotkał problem, więc zamiast niego widzisz jego dane.",
+    "hung": "Ten widżet przestał odpowiadać, więc zamiast niego widzisz jego dane.",
+    "private": "Wartości są ukryte, a widżet wtyczki nie potrafi ukryć swoich. Zamiast niego widzisz jego dane.",
+    "showAnyway": "Pokaż mimo to",
+    "asData": "Pokaż jako dane",
+    "asWidget": "Pokaż jako widżet",
+    "updated": "Ta wtyczka została zaktualizowana. Ponowne wczytanie otworzy nową wersję i usunie to, co wpisano.",
+    "reload": "Wczytaj widżet ponownie"
   },
   "fiscalDocuments": {
     "title": "Dokumenty fiskalne",

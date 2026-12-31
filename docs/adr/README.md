@@ -122,3 +122,4 @@ Each file here records one decision about how Securo is built: what we chose, wh
 | [0109](0109-fiscal-documents-through-an-issuer-interface.md) | Fiscal documents are issued through an interface any issuer can implement |
 | [0110](0110-the-national-nfse-system-is-called-only-to-issue.md) | The national NFS-e system is called only for a document someone asked for |
 | [0111](0111-how-an-invoice-becomes-a-dps.md) | How an invoice becomes a DPS |
+| [0112](0112-plugin-widgets-run-locked-in-the-browser.md) | A plugin's widget runs in the browser, locked away from the page |

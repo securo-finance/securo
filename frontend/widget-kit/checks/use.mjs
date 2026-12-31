@@ -1,0 +1,146 @@
+/**
+ * A widget in real browsers, where jsdom can't tell: typing, the caret, the
+ * keyboard's place, lists at the edge, and scripts that hang or flood.
+ *
+ *   frontend/widget-kit/checks/run.sh use.mjs
+ */
+import { HEAVY } from './attack.mjs'
+import { frame, inEveryEngine, LIBRARY, sleep, widget } from './browsers.mjs'
+
+const document = frame('whole')
+const open = (context, script) => widget(context, { document, libraries: [LIBRARY], script })
+/** Playwright now and then loses sight of the inner frame, though it is on the screen: then another tab. */
+async function drawn(context, script) {
+  for (let left = 3; ; left--) {
+    const it = await open(context, script)
+    await it.says(['drawn'])
+    if (!left || await it.inside.locator('#securo > *').first().waitFor({ timeout: 3000 }).then(() => true, () => false)) return it
+    await it.page.close()
+  }
+}
+const PRE = 'const { React, start, ui, useSecuro } = Securo, h = React.createElement, { useState } = React;'
+
+const FIELDS = `${PRE}
+const group = (text) => text.replace(/\\D/g, '').replace(/\\B(?=(\\d{3})+$)/g, ',')
+function Fields() {
+  const [amount, setAmount] = useState(''), [name, setName] = useState(''), [plain, setPlain] = useState(''), [pick, setPick] = useState('b'), [at, setAt] = useState('5')
+  return h('div', { className: 'space-y-2' },
+    h(ui.AmountField, { id: 'amount', className: 'w-40', suffix: 'USD', value: amount, onChange: (text) => setAmount(group(text)) }),
+    h(ui.Input, { id: 'upper', value: name, onChange: (text) => setName(text.toUpperCase()) }),
+    h(ui.Input, { id: 'plain', value: plain, onChange: setPlain }),
+    h(ui.Slider, { id: 'slider', 'aria-label': 'Slider', value: at, onChange: setAt }),
+    h('p', { id: 'at' }, at),
+    h(ui.Select, { id: 'pick', 'aria-label': 'Pick', value: pick, onValueChange: setPick, options: [...'abcdefghij'].map((value) => ({ value, label: 'Option ' + value })) }))
+}
+start(() => h(Fields))`
+
+const failed = await inEveryEngine(async ({ context, must }) => {
+  const same = (got, wanted, what) => must(JSON.stringify(got) === JSON.stringify(wanted), `${what}: ${JSON.stringify(got)}, not ${JSON.stringify(wanted)}`)
+
+  async function typing() {
+    const { page, inside } = await drawn(context, FIELDS)
+    const value = (id) => inside.locator(`#${id}`).inputValue()
+    const caret = (id) => inside.locator(`#${id}`).evaluate((el) => el.selectionStart)
+    const key = (...keys) => keys.reduce((before, k) => before.then(() => page.keyboard.press(k)), Promise.resolve())
+    await inside.locator('#amount').click()
+    await page.keyboard.type('1234567', { delay: 30 })
+    await sleep(200)
+    same([await value('amount'), await caret('amount')], ['1,234,567', 9], 'digits grouped by the script while typing')
+    await inside.locator('#plain').click()
+    await page.keyboard.type('The quick brown fox, àé', { delay: 0 })
+    await sleep(300)
+    same(await value('plain'), 'The quick brown fox, àé', 'typed as fast as it goes')
+    await inside.locator('#upper').click()
+    await page.keyboard.type('abcdef', { delay: 20 })
+    await key('ArrowLeft', 'ArrowLeft')
+    await page.keyboard.type('xy', { delay: 20 })
+    await sleep(200)
+    same([await value('upper'), await caret('upper')], ['ABCDXYEF', 6], 'typed in the middle of a text the script rewrites')
+    // The keyboard alone, from one control to the next.
+    await key('Tab', 'Tab', 'ArrowRight', 'ArrowRight', 'Tab')
+    await sleep(200)
+    same(await inside.locator('#at').innerText(), '7', 'a slider moved with the arrows')
+    await key('Enter')
+    // At the bottom of a low frame: it grows, and the list opens where all of it shows.
+    await inside.getByRole('option', { name: 'Option c' }).waitFor()
+    await sleep(300)
+    const list = await inside.getByRole('listbox').boundingBox(), around = await page.locator('iframe').boundingBox()
+    must(list.height > 200 && list.y >= around.y && list.y + list.height <= around.y + around.height, `a list has no room: ${JSON.stringify([list, around])}`)
+    await key('ArrowDown', 'Enter')
+    // Once the list has faded, which takes WebKit a second the first time.
+    const back = () => inside.locator('body').evaluate(() => globalThis.document.activeElement.id)
+    for (let i = 0; i < 40 && (await back()) !== 'pick'; i++) await sleep(100)
+    same([await inside.locator('#pick').innerText(), await back()], ['Option c', 'pick'], 'an option picked with the keyboard, which then is back at the list')
+    await key('Control+k')
+    must((await page.evaluate(() => window.said)).some((m) => m.type === 'shortcut' && m.key === 'k'), "Securo's search shortcut isn't passed on")
+  }
+
+  async function focus() {
+    // A list that opens a moment after it was asked for, while the person has gone on to type in Securo itself.
+    const { page, inside } = await drawn(context, FIELDS)
+    await page.evaluate(() => { const own = Object.assign(document.createElement('input'), { id: 'own' }); document.body.prepend(own) })
+    await inside.locator('#pick').click()
+    await page.locator('#own').click()
+    await page.keyboard.type('mine', { delay: 80 })
+    await sleep(300)
+    same(await page.locator('#own').inputValue(), 'mine', 'typed in Securo while a list of the widget opens')
+  }
+
+  async function taken() {
+    // The list's field goes while its list is open: the frame had grown for it.
+    const { page, inside, said } = await drawn(context, `${PRE}
+      function Gone() {
+        const [on, set] = useState(true)
+        React.useEffect(() => { setTimeout(() => set(false), 2500) }, [])
+        return on ? h(ui.Select, { value: 'a', options: [...'abcdefgh'].map((value) => ({ value, label: value })) }) : h('p', null, 'gone')
+      }
+      start(() => h(Gone))`)
+    await inside.getByRole('combobox').click()
+    await inside.getByText('gone', { exact: true }).waitFor()
+    await sleep(500)
+    const heights = (await said()).filter((m) => m.type === 'height').map((m) => m.height)
+    must(Math.max(...heights) > 200 && heights.at(-1) < 60, `the room for a list isn't given back: ${heights}`)
+    await page.close()
+  }
+
+  async function stuck() {
+    const { page, says } = await open(context, `${PRE} start(() => { const [on, set] = useState(false); if (on) for (;;); return h(ui.Button, { onClick: () => set(true) }, 'Hang') })`)
+    await says(['drawn'])
+    await page.mouse.click(30, 20)
+    await page.evaluate(() => { window.ticks = 0; setInterval(() => window.ticks++, 50) })
+    const from = Date.now(), { kind } = await says(['failed'], 15_000), took = Date.now() - from, ticks = await page.evaluate(() => window.ticks)
+    must(kind === 'hung' && took > 3000, `a script that hangs: ${kind} after ${took} ms`)
+    must(ticks > took / 50 / 2, `the page stood still while a script hung: ${ticks} ticks in ${took} ms`)
+  }
+
+  async function broken() {
+    for (const [what, script, wanted] of [
+      ['a script that throws', 'throw new Error("on purpose")', ['broken', 'on purpose']],
+      ['a script that floods', 'for (let i = 0; i < 3000; i++) postMessage({ ack: i })', ['broken', 'too many messages']],
+      ['a script that draws too much', 'postMessage({ tree: Array(6000).fill("x") })', ['broken', 'draws too much']],
+      ['a script that never draws', '', ['hung', 'never drew']],
+    ]) {
+      const { kind, detail } = await (await open(context, script)).says(['failed'], 14_000)
+      must(kind === wanted[0] && detail.includes(wanted[1]), `${what}: ${kind} ${detail}`)
+    }
+  }
+
+  /** One at a time: it is the page's own time that counts. */
+  async function heavy() {
+    for (const [what, script] of Object.entries(HEAVY)) {
+      const { page, says } = await open(context, script)
+      await page.evaluate(() => { window.gap = 0; let last = performance.now(); setInterval(() => { window.gap = Math.max(window.gap, performance.now() - last); last = performance.now() }, 20) })
+      const said = await says(['failed'], 12_000), gap = await page.evaluate(() => window.gap)
+      must(said.type === 'failed' && gap < 3500, `${what}: ${JSON.stringify(said)}, and the page stood still for ${Math.round(gap)} ms`)
+      await page.close()
+    }
+  }
+
+  // Only the tab in front has the keyboard, so these come before the others open theirs.
+  await typing()
+  await focus()
+  await taken()
+  await Promise.all([stuck(), broken()])
+  await heavy()
+})
+process.exit(failed ? 1 : 0)

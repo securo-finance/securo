@@ -381,6 +381,55 @@ jobs:
         if: steps.frontend-changes.outputs.run_frontend != 'false'
         run: npm test
 
+  # A plugin's widget is code from someone else in the reader's browser
+  # (ADR 0112). This runs a hostile one in Chromium, Firefox and WebKit and
+  # fails when anything leaves it, or when the check itself has gone blind.
+  widget-lock:
+    name: Widget Lock
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      - name: Detect widget-relevant changes
+        id: widget-changes
+        working-directory: .
+        run: python3 .github/ci/changes.py
+
+      - name: Skip the widget checks
+        if: steps.widget-changes.outputs.run_widget == 'false'
+        run: echo "Nothing a widget is made of changed; skipping its browser checks."
+
+      - name: Set up Node.js
+        if: steps.widget-changes.outputs.run_widget != 'false'
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        if: steps.widget-changes.outputs.run_widget != 'false'
+        run: npm ci
+
+      - name: Build the widget kit
+        if: steps.widget-changes.outputs.run_widget != 'false'
+        run: npm run build:kit
+
+      - name: Check that nothing leaves a widget
+        if: steps.widget-changes.outputs.run_widget != 'false'
+        run: widget-kit/checks/run.sh leaks.mjs
+
+      - name: Check widgets in real browsers
+        if: steps.widget-changes.outputs.run_widget != 'false'
+        run: widget-kit/checks/run.sh use.mjs
+
   helm-checks:
     name: Helm Checks
     runs-on: ubuntu-latest

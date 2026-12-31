@@ -405,7 +405,7 @@ export function AppLayout() {
     <LibraryProvider>
     <div className="min-h-dvh bg-background">
       {/* Mobile header */}
-      <header inert={mobileMenuOpen} className="sticky top-0 z-40 flex h-14 items-center gap-3 bg-sidebar border-b border-sidebar-border px-4 lg:hidden">
+      <header inert={mobileMenuOpen} data-top-bar className="sticky top-0 z-40 flex h-14 items-center gap-3 bg-sidebar border-b border-sidebar-border px-4 lg:hidden">
         <button
           ref={mobileMenuTrigger}
           type="button"
@@ -838,7 +838,7 @@ export function AppLayout() {
           {/* The top bar: what the numbers below cover, and what is at hand
               from any page. Phones have the buttons in their own header, which
               is the one that sticks there. */}
-          <div className="z-30 border-b border-border/60 bg-background/80 backdrop-blur supports-[backdrop-filter]:bg-background/65 lg:sticky lg:top-0">
+          <div data-top-bar className="z-30 border-b border-border/60 bg-background/80 backdrop-blur supports-[backdrop-filter]:bg-background/65 lg:sticky lg:top-0">
             <div className="mx-auto flex h-12 max-w-7xl items-center justify-between gap-3 px-4 lg:h-16 lg:px-6">
               <CollectionSelector />
               <div className="flex shrink-0 items-center gap-2 max-lg:hidden">

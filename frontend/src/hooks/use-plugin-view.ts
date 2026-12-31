@@ -7,6 +7,9 @@ import type { LibraryEntry } from '@/lib/library'
 import { queryReportView } from '@/lib/plugin-report-view'
 import type { PluginReportDefinition, PluginReportResponse } from '@/types'
 
+/** Whether a view holds a widget (ADR 0112), where someone may have typed something. */
+const hasWidget = (data: PluginReportResponse | undefined) => !!data?.view?.blocks.some((block) => block.custom)
+
 /**
  * A plugin's report (ADR 0028) or dashboard widget (ADR 0034) for a period
  * and accounts, as the view Securo draws: a query's rows turned into blocks,
@@ -28,6 +31,8 @@ export function usePluginView(
     enabled: !!startDate && !!endDate,
     // Code runs the plugin each time: no retries on a failure it reported.
     ...(report.code ? { retry: false } : {}),
+    // An open widget stays while another month or other accounts load. Not another workspace: that empties the cache.
+    placeholderData: (previous, before) => (before?.queryKey[2] === entry.id && hasWidget(previous) ? previous : undefined),
   })
   const { data, isError, error } = query
   const view = data ? (data.code ? data.view : queryReportView(report, data, t, { card: surface === 'dashboard' })) : null
@@ -35,5 +40,5 @@ export function usePluginView(
   // A 422 here is the period: the API sends its limit in English, and retrying
   // the same window would only fail again.
   const periodRefused = isError && isAxiosError(error) && error.response?.status === 422
-  return { ...query, view, empty, periodRefused }
+  return { ...query, hasWidget: hasWidget(data), view, empty, periodRefused }
 }
