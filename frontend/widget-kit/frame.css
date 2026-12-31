@@ -1,6 +1,6 @@
 /*
  * The styles of a widget's frame, put into Securo's own (`src/index.css`) by
- * build.mjs. Only what a widget can draw gets a class: the kit's components,
+ * bundle.mjs. Only what a widget can draw gets a class: the kit's components,
  * and the list below, which is securo-ui@1's and only grows.
  */
 @source "../src/components/ui/button.tsx";

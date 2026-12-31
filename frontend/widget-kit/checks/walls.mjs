@@ -1,7 +1,7 @@
 /** Builds the frame as Securo ships it, and once without each of its three walls: `leaks.mjs` must tell them apart. */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
-import { buildFrame } from '../build.mjs'
+import { buildFrame } from '../bundle.mjs'
 
 const out = path.join(import.meta.dirname, '.built')
 
