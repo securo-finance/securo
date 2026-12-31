@@ -44,15 +44,20 @@ there.
 ```python
 class Plugin:
     def widget(self, params, context):
+        amount = 120
         return {"blocks": [{
             "type": "custom",
             "script": "split",
             "height": 170,
-            "data": {"amount": 120},
+            "data": {"amount": amount},
             "fallback": {
                 "type": "table",
-                "columns": [{"key": "people", "label": "People"}, {"key": "each", "label": "Each", "format": "currency"}],
-                "rows": [{"people": n, "each": 120 / n} for n in (2, 3, 4)],
+                "columns": [
+                    {"key": "amount", "label": "Amount", "format": "currency"},
+                    {"key": "people", "label": "People"},
+                    {"key": "each", "label": "Each", "format": "currency"},
+                ],
+                "rows": [{"amount": amount, "people": n, "each": amount / n} for n in (2, 3, 4)],
             },
         }]}
 
@@ -97,9 +102,11 @@ What else they get and return is the same as for any report from code.
 
 **The plain version is a real part of the widget.** People see it when values
 are hidden, under "View as data", and when the script fails to draw or stops
-answering. The Android app and access tokens get it in place of the widget. When
-values are hidden, only number fields are: a title, a label and a text cell show
-as you wrote them, so keep amounts out of them.
+answering. The Android app and access tokens get it in place of the widget. The
+server makes it before anyone types, so let it say what its numbers are for, as
+the column with the amount does above. When values are hidden, only number fields
+are: a title, a label and a text cell show as you wrote them, so keep amounts out
+of them.
 
 **A `title` says which widget it is.** It belongs to the custom block, not to its
 fallback. With the same title for another month the widget stays open, with what
