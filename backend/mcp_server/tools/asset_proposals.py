@@ -697,7 +697,6 @@ async def propose_update_asset(
 
     value_entry: AssetValueCreate | None = None
     same_date_values: list[float] = []
-    later_totals: list[dict[str, Any]] = []
     if current_value is not None:
         try:
             value_date = parse_date(current_value_date) or app_today()
@@ -729,25 +728,41 @@ async def propose_update_asset(
                 )
             )
         ]
-        later = await session.execute(
-            select(AssetValue.date, AssetValue.amount)
-            .where(
-                AssetValue.asset_id == asset.id,
-                AssetValue.workspace_id == ws_id,
-                AssetValue.date > value_date,
-                AssetValue.source == COST_SOURCE,
-            )
-            .order_by(AssetValue.date)
-        )
-        later_totals = [
-            {"date": d.isoformat(), "amount": float(a), "source": COST_SOURCE}
-            for d, a in later.all()
-        ]
     elif current_value_date is not None:
         return {"error": "current_value_date requires current_value"}
 
     if not changes and not regenerate_growth:
         return {"error": "no changes provided"}
+
+    regenerated_from: _date | None = None
+    if regenerate_growth:
+        fields = (
+            "purchase_price",
+            "purchase_date",
+            "growth_type",
+            "growth_rate",
+            "growth_frequency",
+            "growth_start_date",
+        )
+        try:
+            rows = asset_service.regenerated_growth_values(
+                asset.id,
+                **{f: update_kwargs.get(f, getattr(asset, f)) for f in fields},
+            )
+        except (ValueError, ArithmeticError) as exc:
+            return {"error": str(exc)}
+        regenerated_from = min((row.date for row in rows), default=None)
+
+    # Cost totals Apply deletes; the value's own day is in replaced_values.
+    removed_totals: list[dict[str, Any]] = []
+    value_day = value_entry.date if value_entry else None
+    starts = [day for day in (regenerated_from, value_day) if day is not None]
+    if starts:
+        removed_totals = [
+            row
+            for row in await _cost_totals_from(session, asset, min(starts))
+            if value_day is None or row["date"] != value_day.isoformat()
+        ]
 
     target_snap = await _asset_snapshot(session, asset)
     preview: dict[str, Any] = {
@@ -757,7 +772,7 @@ async def propose_update_asset(
         **({"change_labels": change_labels} if change_labels else {}),
         "regenerate_growth": bool(regenerate_growth),
         **({"replaced_values": same_date_values} if same_date_values else {}),
-        **({"removed_values": later_totals} if later_totals else {}),
+        **({"removed_values": removed_totals} if removed_totals else {}),
         **(
             {
                 "warnings": [
@@ -1061,6 +1076,23 @@ def _current_value(
     return float(amounts.pop()) if len(amounts) == 1 else None
 
 
+async def _cost_totals_from(
+    session: AsyncSession, asset: Asset, day: _date
+) -> list[dict[str, Any]]:
+    """The cost totals dated on or after ``day``: what a valuation from then deletes."""
+    rows = await session.execute(
+        select(AssetValue.date, AssetValue.amount)
+        .where(
+            AssetValue.asset_id == asset.id,
+            AssetValue.workspace_id == asset.workspace_id,
+            AssetValue.date >= day,
+            AssetValue.source == COST_SOURCE,
+        )
+        .order_by(AssetValue.date)
+    )
+    return [{"date": d.isoformat(), "amount": float(a), "source": COST_SOURCE} for d, a in rows.all()]
+
+
 async def _resulting_figures(
     session: AsyncSession,
     asset: Asset,
@@ -1316,12 +1348,19 @@ async def propose_asset_purchase_backfill(
     values_preview = [
         {"date": dt.isoformat(), "amount": float(amt)} for dt, amt in parsed_values
     ]
+    # Lot plans list their own deletions.
+    taken_over = (
+        await _cost_totals_from(session, asset, min(d for d, _ in parsed_values))
+        if parsed_values and not from_lots
+        else []
+    )
     preview = {
         "kind": "asset_purchase_backfill",
         "target": await _asset_snapshot(session, asset),
         "changes": changes,
         "values": values_preview,
         **lot_preview,
+        **({"removed_values": taken_over} if taken_over else {}),
         **(
             {}
             if from_lots

@@ -201,6 +201,30 @@ def _generate_growth_values(
     return values
 
 
+def regenerated_growth_values(
+    asset_id: uuid.UUID,
+    *,
+    purchase_price: Optional[Decimal],
+    purchase_date: Optional[date],
+    growth_type: Optional[str],
+    growth_rate: Optional[Decimal],
+    growth_frequency: Optional[str],
+    growth_start_date: Optional[date],
+) -> list[AssetValue]:
+    """The rule rows ``regenerate_growth`` writes for a holding with these fields."""
+    if not (purchase_price and growth_type and growth_rate and growth_frequency):
+        return []
+    return _generate_growth_values(
+        asset_id=asset_id,
+        base_amount=float(purchase_price),
+        base_date=purchase_date or growth_start_date or app_today(),
+        growth_type=growth_type,
+        growth_rate=float(growth_rate),
+        growth_frequency=growth_frequency,
+        growth_start_date=growth_start_date,
+    )
+
+
 def _provider_value_date(
     asset: Asset, latest_value: Optional[AssetValue]
 ) -> Optional[date]:
@@ -1853,21 +1877,19 @@ async def update_asset(
             )
         )
         # Regenerate from purchase_price
-        if asset.purchase_price and asset.growth_type and asset.growth_rate and asset.growth_frequency:
-            base_date = asset.purchase_date or asset.growth_start_date or app_today()
-            backfill = _generate_growth_values(
-                asset_id=asset.id,
-                base_amount=float(asset.purchase_price),
-                base_date=base_date,
-                growth_type=asset.growth_type,
-                growth_rate=float(asset.growth_rate),
-                growth_frequency=asset.growth_frequency,
-                growth_start_date=asset.growth_start_date,
-            )
-            if backfill:
-                await _drop_cost_totals_from(session, asset.id, min(v.date for v in backfill))
-            for v in backfill:
-                session.add(v)
+        backfill = regenerated_growth_values(
+            asset.id,
+            purchase_price=asset.purchase_price,
+            purchase_date=asset.purchase_date,
+            growth_type=asset.growth_type,
+            growth_rate=asset.growth_rate,
+            growth_frequency=asset.growth_frequency,
+            growth_start_date=asset.growth_start_date,
+        )
+        if backfill:
+            await _drop_cost_totals_from(session, asset.id, min(v.date for v in backfill))
+        for v in backfill:
+            session.add(v)
 
     # Re-stamp purchase_price_primary if purchase_price, purchase_date, or currency changed
     if "purchase_price" in update_data or "purchase_date" in update_data or "currency" in update_data:

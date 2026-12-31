@@ -409,6 +409,42 @@ async def test_regenerating_a_growth_rule_takes_over_the_cost_totals(
     assert rows.all() == [(date(2025, 1, 1), "cost"), (date(2026, 1, 1), "rule")]
 
 
+async def test_explicit_backfill_preview_names_the_cost_totals_it_deletes(
+    session, external, test_user, test_workspace
+):
+    asset = await _asset(session, test_user, test_workspace)
+    await _backfill(session, external, asset, [_lot("2025-01-01"), _lot("2025-03-01")])
+
+    preview = await _run(
+        "propose_asset_purchase_backfill",
+        session,
+        external,
+        asset_id=str(asset.id),
+        values=[{"date": "2025-02-01", "amount": 150}],
+    )
+    assert [row["date"] for row in preview["removed_values"]] == ["2025-03-01"]
+
+
+async def test_regenerate_preview_names_the_cost_totals_it_deletes(
+    session, external, test_user, test_workspace
+):
+    asset = await _asset(session, test_user, test_workspace)
+    await _backfill(session, external, asset, [_lot("2025-01-01"), _lot("2026-03-01")])
+    asset.valuation_method = "growth_rule"
+    asset.growth_type, asset.growth_frequency = "percentage", "yearly"
+    asset.growth_rate = Decimal("10")
+    await session.commit()
+
+    preview = await _run(
+        "propose_update_asset",
+        session,
+        external,
+        asset_id=str(asset.id),
+        regenerate_growth=True,
+    )
+    assert [row["date"] for row in preview["removed_values"]] == ["2026-03-01"]
+
+
 async def test_explicit_value_equal_to_a_cost_total_is_saved(
     client, auth_headers, session, external, test_user, test_workspace
 ):
