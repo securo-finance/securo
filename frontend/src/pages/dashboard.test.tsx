@@ -70,8 +70,9 @@ const api = vi.hoisted(() => ({
 }))
 
 vi.mock('@/lib/api', () => api)
+const zone = vi.hoisted(() => ({ value: 'UTC' as string | undefined }))
 vi.mock('@/hooks/use-timezone', () => ({
-  useEffectiveTimezone: () => 'UTC',
+  useEffectiveTimezone: () => zone.value,
   useTimezones: () => ({ isPending: false }),
 }))
 
@@ -2219,6 +2220,25 @@ describe('Dashboard link to a month the spans do not cover', () => {
     expect(api.dashboard.summary.mock.calls[0][0]).toBe('2026-11-01')
     vi.useRealTimers()
   })
+})
+
+it('keeps a month worked out on the browser clock out of the link', async () => {
+  zone.value = undefined
+  const workspace = {
+    current: { id: 'ws-1', financial_month_mode: 'fixed_day', financial_month_day: 21 },
+    canWrite: true,
+    hasModule: () => true,
+  }
+  renderWithProviders(
+    <WorkspaceContext.Provider value={workspace as unknown as React.ContextType<typeof WorkspaceContext>}>
+      <DashboardPage />
+      <LocationProbe />
+    </WorkspaceContext.Provider>,
+  )
+
+  await waitFor(() => expect(api.dashboard.summary).toHaveBeenCalled())
+  expect(screen.getByTestId('location-search')).not.toHaveTextContent('month=')
+  zone.value = 'UTC'
 })
 
 it('closes a dated drill-down when the financial month rule changes', async () => {

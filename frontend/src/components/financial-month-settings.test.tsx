@@ -1,8 +1,9 @@
 import { fireEvent, screen } from '@testing-library/react'
+import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 
 import { FinancialMonthSettings } from '@/components/financial-month-settings'
-import { DEFAULT_FORM, formFromWorkspace, payloadFromForm } from '@/lib/financial-month-form'
+import { DEFAULT_FORM, formFromWorkspace, payloadFromForm, type FinancialMonthForm } from '@/lib/financial-month-form'
 import { renderWithProviders } from '@/test/utils'
 
 const api = vi.hoisted(() => ({
@@ -62,16 +63,17 @@ describe('FinancialMonthSettings', () => {
   })
 
   it('clamps the day to 1-31', () => {
-    const onChange = vi.fn()
-    renderWithProviders(
-      <FinancialMonthSettings
-        value={{ mode: 'fixed_day', day: 5, shiftToBankingDay: false, holidayCalendar: null }}
-        onChange={onChange}
-        today="2026-09-10"
-      />,
-    )
-    fireEvent.change(screen.getByLabelText('Starts on day'), { target: { value: '45' } })
-    expect(onChange).toHaveBeenCalledWith({ mode: 'fixed_day', day: 31, shiftToBankingDay: false, holidayCalendar: null })
+    function Form() {
+      const [value, setValue] = useState<FinancialMonthForm>({ mode: 'fixed_day', day: 5, shiftToBankingDay: false, holidayCalendar: null })
+      return <FinancialMonthSettings value={value} onChange={setValue} today="2026-09-10" />
+    }
+    renderWithProviders(<Form />)
+    const input = screen.getByLabelText<HTMLInputElement>('Starts on day')
+    fireEvent.change(input, { target: { value: '45' } })
+    fireEvent.blur(input)
+
+    expect(input.value).toBe('31')
+    expect(screen.getAllByRole('listitem')[0].textContent).toMatch(/31/)
   })
 
   it('lets the day be cleared while another is typed, and restores it if none is', () => {

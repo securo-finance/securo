@@ -250,7 +250,7 @@ export default function DashboardPage() {
   // Sync selectedMonth and the transactions view back to URL
   useEffect(() => {
     const params = new URLSearchParams(searchParamsRef.current.toString())
-    if (chosenMonth || financialMonth.ready) {
+    if (chosenMonth || (financialMonth.ready && financialMonth.timeZoneKnown)) {
       params.set('month', selectedMonth)
       params.delete('from')
       params.delete('to')
@@ -266,7 +266,7 @@ export default function DashboardPage() {
     }
 
     setSearchParams(params, { replace: true })
-  }, [chosenMonth, selectedMonth, financialMonth.ready, txViewMode, calendarSelectedDate, setSearchParams])
+  }, [chosenMonth, selectedMonth, financialMonth.ready, financialMonth.timeZoneKnown, txViewMode, calendarSelectedDate, setSearchParams])
   const [editingTx, setEditingTx] = useState<Transaction | null>(null)
   // Snapshot of the drill-down rows for "Save & next", so rows a save removes don't shift "next".
   const [editQueue, setEditQueue] = useState<Transaction[]>([])

@@ -2640,3 +2640,25 @@ async def test_credit_pays_the_charges_between_the_last_bill_and_the_month(
     result = await sheet(DECEMBER)
 
     assert [(row.amount, row.remaining) for row in result.cards.rows] == [(Decimal("80.00"), Decimal("30.00"))]
+
+
+async def test_two_bills_of_one_financial_month_do_not_spend_the_later_ones_credit(
+    session, test_workspace, card, checking, add, tx, sheet
+):
+    """Months starting on day 21 hold the bills of 28 October and 11 November
+    together. November's statement includes October's unpaid 100, so the 50
+    paid beyond it is left for December's purchases."""
+    test_workspace.financial_month_mode = "fixed_day"
+    test_workspace.financial_month_day = 21
+    await session.commit()
+    await add(CreditCardBill, account_id=card.id, due_date=date(2026, 10, 28),
+              total_amount=Decimal("100.00"), currency="BRL", external_id="bill-oct")
+    await add(CreditCardBill, account_id=card.id, due_date=date(2026, 11, 11),
+              total_amount=Decimal("150.00"), currency="BRL", external_id="bill-nov")
+    await tx(card, date(2026, 11, 8), "200.00", "credit", description="Payment",
+             card_credit_kind="payment", effective_date=date(2026, 11, 11))
+    await tx(card, date(2026, 11, 20), "80.00", description="Purchase", effective_date=date(2026, 12, 11))
+
+    december = await sheet(date(2026, 12, 1))
+
+    assert [(row.amount, row.remaining) for row in december.cards.rows] == [(Decimal("80.00"), Decimal("30.00"))]

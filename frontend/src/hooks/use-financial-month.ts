@@ -41,6 +41,8 @@ export function useFinancialMonth() {
     [mode, day, shift, holidayCalendar],
   )
   const isDefault = !mode
+  // With the timezone request failed, "today" stays the browser's: fine to show, not to pin.
+  const timeZoneKnown = !workspace || !!timeZone
   const today = todayInTimezone(timeZone)
   const locale = i18n.resolvedLanguage ?? i18n.language
   // The provider holds the spans of the active workspace; outside one, the rule is the calendar month.
@@ -54,6 +56,8 @@ export function useFinancialMonth() {
       table,
       isDefault,
       ready,
+      /** False while "today" is the browser's and may not be the workspace's. */
+      timeZoneKnown,
       /** Today in the workspace's calendar, `YYYY-MM-DD`. */
       today,
       /** Key of the financial month containing today. */
@@ -75,6 +79,6 @@ export function useFinancialMonth() {
           ? monthLabel(key, forLocale)
           : spanLabel(spanOfKey(table, key), forLocale, Number(today.slice(0, 4))),
     }),
-    [rule, table, isDefault, ready, today, locale],
+    [rule, table, isDefault, ready, timeZoneKnown, today, locale],
   )
 }

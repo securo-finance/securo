@@ -1289,13 +1289,15 @@ async def _card_bills(
     # A later statement includes what an earlier one left unpaid.
     newest = {(bill.account_id, bill.currency.upper()): bill for bill in by_month}
     recent = app_today() - timedelta(days=RECENT_BILL_DAYS)
-    for due_month, bills in groupby(by_month, key=lambda bill: months.of(bill.due_date)):
+    # A calendar month at a time: two cycles a financial month takes in are still
+    # settled one after the other, the later one holding what the earlier left.
+    for _, bills in groupby(by_month, key=lambda bill: bill.due_date.replace(day=1)):
         short: list[tuple[CreditCardBill, Decimal]] = []
         for bill in bills:
             _, missing = await _read_bill(session, states[bill.account_id], bill, start)
             short.append((bill, missing))
-        if due_month < month:
-            for bill, missing in short:
+        for bill, missing in short:
+            if bill.due_date < start:
                 code = bill.currency.upper()
                 missing -= _take_ahead(states.values(), code, missing)
                 if missing > 0 and newest[bill.account_id, code] is bill and bill.due_date >= recent:
