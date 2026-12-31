@@ -4210,6 +4210,7 @@
         "assetBackfillValues": "{{count}} wycena(y)",
         "assetBackfillSkipped": "zachowano wycenę z dnia {{dates}}",
         "assetBackfillRemoved": "zastępuje zapisane wartości z dnia {{dates}}",
+        "assetValuesDeleted": "usuwa zapisane wartości z dnia {{dates}}",
         "regenerateGrowth": "ponownie wygeneruj historię wzrostu"
       },
       "routineChange": {

@@ -4094,6 +4094,7 @@
         "assetBackfillValues": "{{count}}件の評価履歴",
         "assetBackfillSkipped": "{{dates}} の評価額は維持",
         "assetBackfillRemoved": "{{dates}} の保存済みの値を置き換え",
+        "assetValuesDeleted": "{{dates}} の保存済みの値を削除",
         "regenerateGrowth": "成長履歴を再生成"
       },
       "routineChange": {

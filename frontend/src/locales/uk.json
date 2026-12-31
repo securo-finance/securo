@@ -4153,6 +4153,7 @@
         "assetBackfillValues": "{{count}} знімок(ів) вартості",
         "assetBackfillSkipped": "оцінку збережено за {{dates}}",
         "assetBackfillRemoved": "замінює збережені значення за {{dates}}",
+        "assetValuesDeleted": "видаляє збережені значення за {{dates}}",
         "regenerateGrowth": "перерахувати історію зростання"
       },
       "routineChange": {

@@ -4094,6 +4094,7 @@
         "assetBackfillValues": "{{count}} मूल्य स्नैपशॉट",
         "assetBackfillSkipped": "{{dates}} का मूल्यांकन रखा गया",
         "assetBackfillRemoved": "{{dates}} के सहेजे गए मान बदलता है",
+        "assetValuesDeleted": "{{dates}} के सहेजे गए मान हटाता है",
         "regenerateGrowth": "वृद्धि इतिहास पुनः बनाएँ"
       },
       "routineChange": {

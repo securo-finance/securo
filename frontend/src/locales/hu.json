@@ -4094,6 +4094,7 @@
         "assetBackfillValues": "{{count}} értékrögzítés",
         "assetBackfillSkipped": "az értékelés megmarad: {{dates}}",
         "assetBackfillRemoved": "lecseréli a tárolt értékeket: {{dates}}",
+        "assetValuesDeleted": "törli a tárolt értékeket: {{dates}}",
         "regenerateGrowth": "növekedési előzmények újragenerálása"
       },
       "routineChange": {

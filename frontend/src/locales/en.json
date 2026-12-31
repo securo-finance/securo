@@ -4094,6 +4094,7 @@
         "assetBackfillValues": "{{count}} value snapshot(s)",
         "assetBackfillSkipped": "valuation kept on {{dates}}",
         "assetBackfillRemoved": "replaces stored values on {{dates}}",
+        "assetValuesDeleted": "removes stored values on {{dates}}",
         "regenerateGrowth": "regenerate growth history"
       },
       "routineChange": {

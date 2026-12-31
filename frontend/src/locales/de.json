@@ -4095,6 +4095,7 @@
         "assetBackfillValues": "{{count}} Wertstand/Wertstände",
         "assetBackfillSkipped": "Bewertung beibehalten am {{dates}}",
         "assetBackfillRemoved": "ersetzt gespeicherte Werte am {{dates}}",
+        "assetValuesDeleted": "löscht gespeicherte Werte am {{dates}}",
         "regenerateGrowth": "Wachstumsverlauf neu generieren"
       },
       "routineChange": {

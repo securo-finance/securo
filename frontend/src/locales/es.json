@@ -4087,6 +4087,7 @@
         "assetBackfillValues": "{{count}} registro(s) de valor",
         "assetBackfillSkipped": "se mantiene la valoración en {{dates}}",
         "assetBackfillRemoved": "reemplaza valores guardados en {{dates}}",
+        "assetValuesDeleted": "elimina valores guardados en {{dates}}",
         "regenerateGrowth": "regenerar historial de crecimiento"
       },
       "routineChange": {

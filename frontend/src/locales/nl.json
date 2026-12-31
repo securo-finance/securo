@@ -4096,6 +4096,7 @@
         "assetBackfillValues": "{{count}} waardemoment(en)",
         "assetBackfillSkipped": "waardering behouden op {{dates}}",
         "assetBackfillRemoved": "vervangt opgeslagen waarden op {{dates}}",
+        "assetValuesDeleted": "verwijdert opgeslagen waarden op {{dates}}",
         "regenerateGrowth": "groeigeschiedenis opnieuw genereren"
       },
       "routineChange": {

@@ -1961,6 +1961,9 @@ async def get_asset_values(
 async def _drop_cost_totals_from(session: AsyncSession, asset_id: uuid.UUID, day: date) -> None:
     """A valuation takes over from cost: drop the totals dated on or after it,
     as a backfill writes none there either."""
+    # The lock a lot backfill plans under: without it, one running now could
+    # write a later total from before this valuation was there to see.
+    await session.execute(select(Asset.id).where(Asset.id == asset_id).with_for_update())
     await session.execute(
         sa_delete(AssetValue).where(
             AssetValue.asset_id == asset_id,
@@ -2317,6 +2320,8 @@ async def backfill_asset_purchase_history(
                     AssetValue.asset_id == asset.id,
                     AssetValue.workspace_id == workspace_id,
                     AssetValue.date.in_(seen_dates),
+                    # A cost total is not the valuation being saved, and goes below.
+                    AssetValue.source != COST_SOURCE,
                 )
             )
         ).all()

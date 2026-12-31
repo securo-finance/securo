@@ -387,6 +387,22 @@ async def test_a_valuation_takes_over_later_cost_totals(
     assert await _figures(client, auth_headers, asset) == (200.0, 150.0, -50.0)
 
 
+async def test_explicit_value_equal_to_a_cost_total_is_saved(
+    client, auth_headers, session, external, test_user, test_workspace
+):
+    asset = await _asset(session, test_user, test_workspace)
+    await _backfill(session, external, asset, [_lot("2025-01-01"), _lot("2025-03-01")])
+
+    response = await client.post(
+        f"/api/assets/{asset.id}/backfill",
+        headers=auth_headers,
+        json={"values": [{"date": "2025-01-01", "amount": 100}]},
+    )
+    assert response.json()["values_created"] == 1
+    assert await _values(session, asset.id) == [(date(2025, 1, 1), Decimal("100"))]
+    assert (await _figures(client, auth_headers, asset))[1] == 100.0
+
+
 async def test_update_preview_names_the_cost_totals_it_replaces(
     session, external, test_user, test_workspace
 ):

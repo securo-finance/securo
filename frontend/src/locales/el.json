@@ -4094,6 +4094,7 @@
         "assetBackfillValues": "{{count}} καταγραφή/ές αξίας",
         "assetBackfillSkipped": "διατηρήθηκε η αποτίμηση στις {{dates}}",
         "assetBackfillRemoved": "αντικαθιστά αποθηκευμένες αξίες στις {{dates}}",
+        "assetValuesDeleted": "διαγράφει αποθηκευμένες αξίες στις {{dates}}",
         "regenerateGrowth": "επαναδημιουργία ιστορικού ανάπτυξης"
       },
       "routineChange": {

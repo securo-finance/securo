@@ -632,7 +632,7 @@ function renderSummary(
         ...(d.regenerate_growth ? [t('agents.proposal.summary.regenerateGrowth')] : []),
         ...(d.removed_values?.length
           ? [
-              t('agents.proposal.summary.assetBackfillRemoved', {
+              t('agents.proposal.summary.assetValuesDeleted', {
                 dates: d.removed_values.map((row) => formatDate(row.date, dateLocale)).join(', '),
               }),
             ]
@@ -684,10 +684,15 @@ function renderSummary(
           t('agents.proposal.summary.assetBackfillSkipped', { dates: dates(d.skipped_values) }),
         )
       }
-      if (d.removed_values?.length) {
-        parts.push(
-          t('agents.proposal.summary.assetBackfillRemoved', { dates: dates(d.removed_values) }),
-        )
+      // A day that gets a new value is replaced; any other is only deleted.
+      const written = new Set((d.values ?? []).map((row) => row.date))
+      const replaced = d.removed_values?.filter((row) => written.has(row.date)) ?? []
+      const deleted = d.removed_values?.filter((row) => !written.has(row.date)) ?? []
+      if (replaced.length) {
+        parts.push(t('agents.proposal.summary.assetBackfillRemoved', { dates: dates(replaced) }))
+      }
+      if (deleted.length) {
+        parts.push(t('agents.proposal.summary.assetValuesDeleted', { dates: dates(deleted) }))
       }
       if (d.result) {
         const money = (amount: number | null) =>

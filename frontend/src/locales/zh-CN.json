@@ -4094,6 +4094,7 @@
         "assetBackfillValues": "{{count}} 条估值快照",
         "assetBackfillSkipped": "保留 {{dates}} 的估值",
         "assetBackfillRemoved": "替换 {{dates}} 的已存数值",
+        "assetValuesDeleted": "删除 {{dates}} 的已存数值",
         "regenerateGrowth": "重新生成增长历史"
       },
       "routineChange": {

@@ -4127,6 +4127,7 @@
         "assetBackfillValues": "{{count}} תיעוד(י) שווי",
         "assetBackfillSkipped": "ההערכה נשמרה בתאריכים {{dates}}",
         "assetBackfillRemoved": "מחליף ערכים שמורים בתאריכים {{dates}}",
+        "assetValuesDeleted": "מוחק ערכים שמורים בתאריכים {{dates}}",
         "regenerateGrowth": "יצירה מחדש של היסטוריית צמיחה"
       },
       "routineChange": {

@@ -4268,6 +4268,7 @@
         "assetBackfillValues": "{{count}} záznam(ov) hodnoty",
         "assetBackfillSkipped": "ocenenie zachované ku dňu {{dates}}",
         "assetBackfillRemoved": "nahrádza uložené hodnoty ku dňu {{dates}}",
+        "assetValuesDeleted": "odstraňuje uložené hodnoty ku dňu {{dates}}",
         "regenerateGrowth": "znova vygenerovať históriu rastu"
       },
       "routineChange": {
