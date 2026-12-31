@@ -963,14 +963,23 @@ export function CardSubscriptionsWidget() {
 export function PluginWidget({ entry, scope }: { entry: PluginWidgetEntry; scope: DashboardScope }) {
   const { t, i18n } = useTranslation()
   const { report } = entry
-  const { from, to } = pluginWidgetWindow(scope.month, report.period)
+  const financialMonth = useFinancialMonth()
+  const dateLocale = useDateLocale()
+  const { from, to } = pluginWidgetWindow(scope.month, report.period, financialMonth.range)
   const { data, isLoading, isError, error, refetch, view, empty, periodRefused } = usePluginView(
     entry,
     'dashboard',
-    scope.noAccounts ? undefined : from,
+    scope.noAccounts || !financialMonth.ready ? undefined : from,
     to,
     scope.activeAccountIds ?? undefined,
   )
+  // A query widget's months are the server's financial months. A code widget
+  // names its own, which are the calendar's.
+  const monthNames = financialMonth.isDefault || data?.code !== false ? undefined : {
+    tick: (key: string) =>
+      new Date(`${financialMonth.range(key).from}T00:00:00`).toLocaleDateString(dateLocale, { day: 'numeric', month: 'short' }),
+    title: (key: string) => financialMonth.label(key, i18n.language),
+  }
   const title = localized(entry.plugin.title, i18n.language)
   const period = report.period !== 'month' ? (
     <span className="shrink-0 text-xs text-muted-foreground">{t(`widgets.plugin.period.${report.period}`)}</span>
@@ -980,14 +989,14 @@ export function PluginWidget({ entry, scope }: { entry: PluginWidgetEntry; scope
     <WidgetCard title={title} action={period}>
       {scope.noAccounts ? (
         <Empty>{t('dashboard.noData')}</Empty>
-      ) : isLoading ? (
+      ) : isLoading || !financialMonth.ready ? (
         <Skeleton className="h-40 w-full" />
       ) : periodRefused ? (
         <Empty>{t('reports.pluginReport.periodTooLong')}</Empty>
       ) : isError ? (
         <Failed onRetry={() => void refetch()} message={extractApiError(error, t('widgets.loadFailed'))} />
       ) : view && !empty ? (
-        <ReportView view={view} currency={data?.currency ?? scope.currency} flat />
+        <ReportView view={view} currency={data?.currency ?? scope.currency} flat monthNames={monthNames} />
       ) : (
         <Empty>{t('dashboard.noData')}</Empty>
       )}
