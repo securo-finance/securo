@@ -1244,12 +1244,12 @@ async def get_transactions(
     # The ids of the rows in scope, for the statements that read them back.
     scope_ids = select(base_query.subquery().c.id) if arms is None else _union_of(arms)
 
-    # Get total count
+    # Get total count. Collapsed transfers count it below, with their pairs.
     if arms is None:
         count_query = select(func.count()).select_from(base_query.subquery())
     else:
         count_query = select(func.count()).select_from(_union_of(arms).subquery())
-    total = await session.scalar(count_query)
+    total = await session.scalar(count_query) if collapse_transfers is None else None
 
     # Filtered summary (issue #185): income / expense / net across ALL
     # rows matching the active filters — not just the current page — so
@@ -1445,10 +1445,15 @@ async def get_transactions(
     own_scope = base_query if arms is None else arms[0]
     if collapse_transfers is not None:
         pairs = _collapsible_pairs(workspace_id, own_scope)
-        collapse_transfers.transaction_total = total or 0
-        total = (total or 0) - (
-            await session.scalar(select(func.count()).select_from(pairs.subquery())) or 0
-        )
+        # In one statement, so a transfer committed meanwhile is in both or none.
+        pair_count = select(func.count()).select_from(pairs.subquery())
+        listed_count, collapsed_count = (
+            await session.execute(
+                select(count_query.scalar_subquery(), pair_count.scalar_subquery())
+            )
+        ).one()
+        collapse_transfers.transaction_total = listed_count
+        total = listed_count - collapsed_count
         pairs = pairs.subquery()
         # A CTE, read again below: the statement of the page decides the
         # pairs once, so a write between two reads cannot lose a leg.
