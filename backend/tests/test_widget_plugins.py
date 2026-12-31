@@ -3,13 +3,18 @@ from __future__ import annotations
 
 import copy
 import json
+import uuid
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 from typing import Any
 
 import pytest
 from httpx import AsyncClient
 from pydantic import ValidationError
+from sqlalchemy import select
 
 from app.core.app_clock import app_today
+from app.models.transaction import Transaction
 from app.plugins.manifest import parse_manifest
 from tests import test_code_plugins as code_plugins
 from tests.test_data_plugins import MANIFEST, PLUGIN, V1, catalog  # noqa: F401  (fixture)
@@ -135,6 +140,40 @@ async def test_a_widget_adds_up_the_month_like_the_report_it_mirrors(
 
     by_category = (await _widget(client, auth_headers, "by-category", start, end)).json()
     assert [(r["label"], r["value"]) for r in by_category["rows"]] == [("Rent", 1500.0), ("Food", 300.0), (None, 170.0)]
+
+
+@pytest.mark.asyncio
+async def test_a_widget_groups_by_financial_month_and_a_report_by_calendar_month(
+    client: AsyncClient, auth_headers: dict, installed, session, test_user, test_workspace
+):
+    this_month = installed["this_month"]
+    last_month = (this_month - timedelta(days=1)).replace(day=1)
+    pet = (await session.scalars(select(Transaction).where(Transaction.payee == "Vet"))).one()
+    # Paid on the 25th, so it belongs to the financial month that starts on the 21st.
+    session.add(Transaction(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id, account_id=pet.account_id,
+        category_id=pet.category_id, description="x", amount=Decimal("7.00"), date=last_month.replace(day=25),
+        type="debit", source="manual", currency="BRL", status="posted", amount_primary=Decimal("7.00"),
+        created_at=datetime.now(timezone.utc),
+    ))
+    test_workspace.financial_month_mode = "fixed_day"
+    test_workspace.financial_month_day = 21
+    await session.commit()
+
+    start = last_month.replace(day=1) - timedelta(days=11)
+    widget = (await _widget(client, auth_headers, "pets-card", start, installed["today"])).json()
+    report = (await client.get(
+        f"/api/reports/plugins/{PLUGIN}/pet-spending",
+        params={"start_date": start.isoformat(), "end_date": installed["today"].isoformat()},
+        headers=auth_headers,
+    )).json()
+
+    by_widget = {r["key"]: r["value"] for r in widget["rows"]}
+    by_report = {r["key"]: r["value"] for r in report["rows"]}
+    this_key, last_key = f"{this_month:%Y-%m}", f"{last_month:%Y-%m}"
+    assert (by_widget[last_key], by_widget[this_key]) == (100.0, 107.0)
+    assert (by_report[last_key], by_report[this_key]) == (107.0, 100.0)
+    assert widget["total"] == report["total"] == 207.0
 
 
 @pytest.mark.asyncio

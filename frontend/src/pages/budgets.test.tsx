@@ -1,9 +1,11 @@
+import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { Toaster } from 'sonner'
 
 import { monthLabel, monthRange } from '@/lib/month-utils'
 
+import { WorkspaceContext } from '@/contexts/workspace-context'
 import BudgetsPage from '@/pages/budgets'
 import { renderWithProviders, t } from '@/test/utils'
 import type { Budget, BudgetVsActual, Category } from '@/types'
@@ -13,6 +15,7 @@ const api = vi.hoisted(() => ({
   locale: 'en-US',
   localeSettled: true,
   canWrite: true,
+  workspaceExtra: {} as object,
   privacyMode: false,
   mask: vi.fn((value: string) => value),
   dashboard: { spendingByCategory: vi.fn(), projectedTransactions: vi.fn() },
@@ -28,9 +31,15 @@ vi.mock('@/lib/api', () => ({
   dashboard: api.dashboard, transactions: api.transactions, admin: api.admin,
 }))
 vi.mock('@/hooks/use-display-locale', () => ({ useDisplayLocale: () => api.locale, useDisplayLocaleSettled: () => api.localeSettled, useDateLocale: () => 'en-US' }))
-vi.mock('@/hooks/use-timezone', () => ({ useEffectiveTimezone: () => 'UTC' }))
+vi.mock('@/hooks/use-timezone', () => ({
+  useEffectiveTimezone: () => 'UTC',
+  useTimezones: () => ({ isPending: false }),
+}))
 vi.mock('@/contexts/auth-context', () => ({ useAuth: () => ({ user: { preferences: { currency_display: 'USD' } } }) }))
-vi.mock('@/contexts/workspace-context', () => ({ useWorkspace: () => ({ canWrite: api.canWrite, current: { id: 'ws-1' } }) }))
+vi.mock('@/contexts/workspace-context', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/contexts/workspace-context')>()),
+  useWorkspace: () => ({ canWrite: api.canWrite, current: { id: 'ws-1' }, ...api.workspaceExtra }),
+}))
 vi.mock('@/contexts/collection-filter-context', () => ({
   useCollectionFilter: () => ({ activeAccountIds: api.activeAccountIds }),
 }))
@@ -76,6 +85,7 @@ const hiddenBudget: Budget = { id: 'b-hidden', user_id: 'u', category_id: 'hidde
 const foodTombstone: Budget = { id: 'b-food-zero', user_id: 'u', category_id: 'food', amount: 0, month: '2026-09-01', is_recurring: true }
 
 beforeEach(() => {
+  api.workspaceExtra = {}
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date(Date.UTC(2026, 9, 10, 12)))
   vi.clearAllMocks()
@@ -761,6 +771,119 @@ describe('Budget spending in the inline editor', () => {
     expect(budgetRow().getByText('$0.00')).toBeInTheDocument()
     expect(budgetRow().getByRole('progressbar')).toHaveAttribute('aria-valuenow', '0')
     expect(api.dashboard.spendingByCategory).toHaveBeenCalledTimes(calls)
+  })
+})
+
+describe('A rule changed while the copy dialog is open', () => {
+  it('keeps the dialog on its month, unable to copy, until the new spans arrive', async () => {
+    // Past the 21st, so the month keyed November, not the calendar October.
+    vi.setSystemTime(new Date(Date.UTC(2026, 9, 25, 12)))
+    const workspace = { current: { id: 'ws-1', financial_month_mode: 'fixed_day', financial_month_day: 21 } }
+    const value = (extra: object) => ({ ...workspace, ...extra }) as unknown as React.ContextType<typeof WorkspaceContext>
+    // No spans yet: the current month would read as the calendar's.
+    const loading = { financialMonthPending: true, financialMonthTable: { rule: { mode: 'fixed_day', day: 21 }, spans: [] } }
+    function Page() {
+      const [extra, setExtra] = useState<object>({})
+      return (
+        <WorkspaceContext.Provider value={value(extra)}>
+          <button onClick={() => setExtra(loading)}>change the rule</button>
+          <button onClick={() => setExtra({ current: { ...workspace.current, financial_month_day: 27 } })}>apply the rule</button>
+          <BudgetsPage />
+        </WorkspaceContext.Provider>
+      )
+    }
+    // Copying November takes from October, which has a category November lacks.
+    api.budgets.list.mockImplementation(async (month?: string) =>
+      month === '2026-10-01' ? [rent, { ...rent, id: 'b-food', category_id: 'food', amount: 300 }] : [rent])
+    const { user } = renderWithProviders(<Page />)
+    await screen.findByRole('textbox', { name: t('budgets.budgetFor', { category: 'Rent' }) })
+    await user.click(screen.getByRole('button', { name: t('budgets.copyAction') }))
+    const confirm = within(await screen.findByRole('dialog')).getByRole('button', { name: t('budgets.copyConfirm') })
+    await waitFor(() => expect(confirm).toBeEnabled())
+    const adjustment = screen.getByLabelText(t('budgets.copyAdjustment'))
+    await user.type(adjustment, '10')
+    await user.click(document.getElementById('budget-copy-source')!)
+    expect(screen.getAllByRole('dialog')).toHaveLength(2)
+    api.budgets.list.mockClear()
+
+    // The dialog covers the button, so it is clicked past the pointer check.
+    fireEvent.click(screen.getByText('change the rule'))
+
+    // The picker is portalled out of the disabled fields, so it is closed.
+    expect(screen.getAllByRole('dialog')).toHaveLength(1)
+    // Still November, copying from October.
+    expect(api.budgets.list).not.toHaveBeenCalledWith('2026-09-01', 'ws-1', '2026-10-01')
+    expect(adjustment).toBeDisabled()
+    expect(confirm).toBeDisabled()
+
+    // Under the new rule today is still in October: the open dialog stays put.
+    fireEvent.click(screen.getByText('apply the rule'))
+    expect(screen.getByLabelText(t('budgets.copyAdjustment'))).toHaveValue('10')
+    expect(screen.getByLabelText(t('budgets.copyAdjustment'))).toBeEnabled()
+    await waitFor(() => expect(confirm).toBeEnabled())
+  })
+})
+
+describe('A rule changed while the suggestions dialog is open', () => {
+  it('cannot create the amounts worked out under the old rule', async () => {
+    const workspace = { current: { id: 'ws-1', financial_month_mode: 'fixed_day', financial_month_day: 21 } }
+    function Page() {
+      const [day, setDay] = useState(21)
+      return (
+        <WorkspaceContext.Provider value={{ current: { ...workspace.current, financial_month_day: day } } as unknown as React.ContextType<typeof WorkspaceContext>}>
+          <button onClick={() => setDay(27)}>apply the rule</button>
+          <BudgetsPage />
+        </WorkspaceContext.Provider>
+      )
+    }
+    const { user } = renderWithProviders(<Page />)
+    await user.click(await screen.findByRole('button', { name: t('budgets.suggest') }))
+    const create = within(await screen.findByRole('dialog')).getByRole('button', { name: t('budgets.suggestCreate') })
+    await waitFor(() => expect(create).toBeEnabled())
+
+    api.budgets.suggestions.mockReturnValue(new Promise(() => {}))
+    fireEvent.click(screen.getByText('apply the rule'))
+
+    await waitFor(() => expect(create).toBeDisabled())
+  })
+})
+
+describe('A failed reload of the spans with a budget dialog open', () => {
+  it('can be retried from inside the copy dialog', async () => {
+    const retry = vi.fn()
+    const value = (extra: object) => ({
+      current: { id: 'ws-1' }, canWrite: true, hasModule: () => true, ...extra,
+    }) as unknown as React.ContextType<typeof WorkspaceContext>
+    function Page() {
+      const [extra, setExtra] = useState<object>({})
+      return (
+        <WorkspaceContext.Provider value={value(extra)}>
+          <button onClick={() => {
+            retry.mockImplementation(() => {
+              api.workspaceExtra = {}
+              setExtra({})
+            })
+            const failure = { financialMonthFailed: true, retryFinancialMonth: retry }
+            api.workspaceExtra = failure
+            setExtra(failure)
+          }}>fail</button>
+          <BudgetsPage />
+        </WorkspaceContext.Provider>
+      )
+    }
+    const { user } = renderWithProviders(<Page />)
+    await screen.findByRole('textbox', { name: t('budgets.budgetFor', { category: 'Rent' }) })
+    await user.click(screen.getByRole('button', { name: t('budgets.copyAction') }))
+    const dialog = await screen.findByRole('dialog')
+    const adjustment = within(dialog).getByLabelText(t('budgets.copyAdjustment'))
+    await user.type(adjustment, '10')
+    fireEvent.click(screen.getByText('fail'))
+
+    await user.click(within(dialog).getByRole('button', { name: t('common.retry') }))
+
+    await waitFor(() => expect(within(dialog).queryByRole('button', { name: t('common.retry') })).not.toBeInTheDocument())
+    expect(adjustment).toHaveValue('10')
+    expect(adjustment).toBeEnabled()
   })
 })
 

@@ -15,6 +15,7 @@ from app.models.transaction import Transaction
 from app.models.bank_connection import BankConnection
 from app.models.user import User
 from app.models.workspace import WorkspaceMember
+from app.services.financial_month import FinancialMonthRule
 from app.services.dashboard_service import (
     _balance_at,
     _baseline_from_deltas,
@@ -1863,6 +1864,17 @@ def test_baseline_omits_source_days_after_today():
     assert baseline[17].median == 20.0  # day 18: Aug, Sep, Oct all count
     assert baseline[18].median == 15.0  # day 19: only Aug and Sep
     assert baseline[18].lower_quartile is None
+
+
+def test_baseline_lines_up_month_ends_of_a_short_financial_month():
+    # Brazilian holidays leave February 2022 with 24 days, fewer than the
+    # tail anchor. Its last day must still read the comparison months' last.
+    rule = FinancialMonthRule(day=1, shift_to_banking_day=True, holiday_calendar="BR")
+    deltas = {date(2021, 12, 30): 100.0, date(2022, 1, 31): 100.0}
+    month_starts = [date(2021, 12, 1), date(2022, 1, 1)]
+    baseline = _baseline_from_deltas(deltas, month_starts, 24, date.max, rule)
+
+    assert baseline[-1].median == 100.0
 
 
 @pytest.mark.asyncio

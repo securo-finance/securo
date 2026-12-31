@@ -14,6 +14,7 @@ import { useMonthSheet } from '@/hooks/use-month-sheet'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { transactions } from '@/lib/api'
 import { extractApiError } from '@/lib/api-errors'
+import { addDays, daysBetween } from '@/lib/financial-month'
 import { formatCurrency } from '@/lib/format'
 import { invalidateFinancialQueries } from '@/lib/invalidate-queries'
 import { cn } from '@/lib/utils'
@@ -130,11 +131,11 @@ export function MonthSheetDetail({ scope, spending, savings, netWorth, accrual, 
     <div className="flex flex-col gap-6">
       {isError && <Failed onRetry={() => void refetch()} />}
       {isLoading && <Skeleton className="h-64 w-full" />}
-      {sheet && sheet.opening_balance !== null && <BalanceLine key={sheet.month} sheet={sheet} movements={cashMovements(movements)} money={money} />}
+      {sheet && sheet.opening_balance !== null && <BalanceLine key={sheet.start} sheet={sheet} movements={cashMovements(movements)} money={money} />}
       <div className="grid items-start gap-6 @3xl:grid-cols-[minmax(0,1fr)_16rem] @5xl:gap-10">
         <div className="min-w-0">
           {isLoading && <Skeleton className="h-64 w-full" />}
-          {sheet && <Movements key={sheet.month} sheet={sheet} movements={movements} money={money} />}
+          {sheet && <Movements key={sheet.start} sheet={sheet} movements={movements} money={money} />}
         </div>
         <aside className="flex flex-col gap-5 rounded-xl bg-muted/50 p-5">
           {/* First in the panel: nothing above the switch changes height when it is used. */}
@@ -212,14 +213,15 @@ function BalanceLine({ sheet, movements, money }: { sheet: MonthSheet; movements
   const { t } = useTranslation()
   const dayLabel = useDayLabel()
   const [active, setActive] = useState<number | null>(null)
-  const [year, month] = sheet.month.split('-').map(Number)
-  const length = new Date(year, month, 0).getDate()
+  // Days are counted from the first one the month covers (ADR 0105), which is
+  // not the 1st under a financial month rule.
+  const length = daysBetween(sheet.start, sheet.end) + 1
   const ahead = sheet.balance === null
   const running = !ahead && sheet.expected_balance !== null
-  const dayOf = (iso: string) => Number(iso.slice(8, 10))
+  const dayOf = (iso: string) => daysBetween(sheet.start, iso) + 1
   const today = ahead ? 0 : running ? dayOf(sheet.today) : length
 
-  const isoOf = (day: number) => `${sheet.month.slice(0, 8)}${String(day).padStart(2, '0')}`
+  const isoOf = (day: number) => addDays(sheet.start, day - 1)
 
   const levels: number[] = [Number(sheet.opening_balance)]
   const real = new Map(sheet.days.map((day) => [dayOf(day.date), Number(day.balance)]))
@@ -227,7 +229,7 @@ function BalanceLine({ sheet, movements, money }: { sheet: MonthSheet; movements
   for (const item of movements) {
     if (!item.upcoming || !item.date) continue
     // What is late can only happen from now on, an earlier month's included.
-    const day = item.date < sheet.month ? today + 1 : Math.max(dayOf(item.date), today + 1)
+    const day = item.date < sheet.start ? today + 1 : Math.max(dayOf(item.date), today + 1)
     expected.set(Math.min(day, length), (expected.get(Math.min(day, length)) ?? 0) + item.amount)
   }
   for (let day = 1; day <= length; day++) {
@@ -363,7 +365,7 @@ function BalanceLine({ sheet, movements, money }: { sheet: MonthSheet; movements
       </div>
       <div aria-hidden="true" className="relative mt-2 h-4 text-xs tabular-nums text-muted-foreground">
         {[1, 8, 15, 22, 29].filter((day) => day <= length).map((day) => (
-          <span key={day} className="absolute" style={{ left: `${x(day)}%` }}>{day}</span>
+          <span key={day} className="absolute" style={{ left: `${x(day)}%` }}>{Number(isoOf(day).slice(8))}</span>
         ))}
       </div>
     </figure>

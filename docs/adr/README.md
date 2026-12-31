@@ -116,6 +116,7 @@ Each file here records one decision about how Securo is built: what we chose, wh
 | [0102](0102-a-read-can-ask-for-the-other-card-accounting-mode.md) | A read can ask for the other card accounting mode |
 | [0103](0103-splits-suggested-from-price-jumps.md) | A price jump a split explains is suggested to the person, and never applied by itself |
 | [0104](0104-prices-stored-on-their-trading-day.md) | A market price is stored on the trading day it is from |
+| [0105](0105-financial-month-is-a-workspace-view-rule.md) | The financial month is a workspace rule that groups money, never a stored period |
 | [0106](0106-a-withdrawal-is-a-sale-only-with-proof.md) | An investment reported as withdrawn is sold only when something proves it |
 | [0108](0108-single-sign-on-returns-to-a-native-app.md) | Single sign-on returns to a native app with a one-time code |
 | [0109](0109-fiscal-documents-through-an-issuer-interface.md) | Fiscal documents are issued through an interface any issuer can implement |

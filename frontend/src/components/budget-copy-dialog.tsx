@@ -7,7 +7,9 @@ import { useDisplayLocale } from '@/hooks/use-display-locale'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { useAuth } from '@/contexts/auth-context'
 import { useWorkspace } from '@/contexts/workspace-context'
-import { monthLabel, shiftMonth } from '@/lib/month-utils'
+import { shiftMonth } from '@/lib/month-utils'
+import { useFinancialMonth } from '@/hooks/use-financial-month'
+import { FinancialMonthError } from '@/components/financial-month-error'
 import { formatCurrency, parseAmountInput } from '@/lib/format'
 import { resolveDateFnsLocale } from '@/lib/date-fns-locale'
 import { extractApiError } from '@/lib/api-errors'
@@ -106,13 +108,14 @@ export function BudgetCopyDialog({ open, onOpenChange, targetMonth, targetBudget
   const { t, i18n } = useTranslation()
   const { mask } = usePrivacyMode()
   const { user } = useAuth()
-  const { current: workspace } = useWorkspace()
+  const { current: workspace, financialMonthFailed, retryFinancialMonth } = useWorkspace()
   const locale = useDisplayLocale()
   const queryClient = useQueryClient()
   // The source read and the copy are pinned to this workspace, so a switch in
   // another tab cannot send one workspace's amounts into another.
   const workspaceId = workspace?.id ?? null
   const uiLocale = i18n.resolvedLanguage ?? i18n.language
+  const financialMonth = useFinancialMonth()
   const dateFnsLocale = resolveDateFnsLocale(uiLocale)
   const currency = user?.preferences?.currency_display ?? 'USD'
 
@@ -187,7 +190,7 @@ export function BudgetCopyDialog({ open, onOpenChange, targetMonth, targetBudget
   }, [sourceBudgets, targetBudgets, overwriteExisting, adjustmentPercent])
   const rowsToCopy = preview.rows
   const copiedTotal = rowsToCopy.reduce((sum, cents) => sum + cents, 0) / 100
-  const targetLabel = capitalize(monthLabel(targetMonth, uiLocale))
+  const targetLabel = capitalize(financialMonth.label(targetMonth, uiLocale))
 
   const copyMutation = useMutation({
     // The options and the workspace come from the confirmation, not from the
@@ -219,14 +222,15 @@ export function BudgetCopyDialog({ open, onOpenChange, targetMonth, targetBudget
         <DialogHeader>
           <DialogTitle>{t('budgets.copyTitle')}</DialogTitle>
         </DialogHeader>
-        <div className="space-y-4">
+        <fieldset disabled={!financialMonth.ready} className="min-w-0 space-y-4">
           <p className="text-sm text-muted-foreground">
             {t('budgets.copyDescription', { month: targetLabel })}
           </p>
 
           <div className="space-y-1">
             <Label htmlFor="budget-copy-source">{t('budgets.copySource')}</Label>
-            <Popover open={monthPickerOpen} onOpenChange={setMonthPickerOpen}>
+            {/* Portalled, so the disabled fieldset does not reach its contents. */}
+            <Popover open={monthPickerOpen && financialMonth.ready} onOpenChange={setMonthPickerOpen}>
               <PopoverTrigger asChild>
                 <button
                   id="budget-copy-source"
@@ -234,7 +238,7 @@ export function BudgetCopyDialog({ open, onOpenChange, targetMonth, targetBudget
                   className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-border bg-card px-3 py-2 text-sm text-foreground transition-all hover:bg-muted/50"
                 >
                   <CalendarIcon className="size-3.5 text-muted-foreground" />
-                  {capitalize(monthLabel(sourceMonth, uiLocale))}
+                  {capitalize(financialMonth.label(sourceMonth, uiLocale))}
                 </button>
               </PopoverTrigger>
               <PopoverContent align="start" className="w-auto p-0">
@@ -319,7 +323,9 @@ export function BudgetCopyDialog({ open, onOpenChange, targetMonth, targetBudget
               </>
             )}
           </div>
-        </div>
+        </fieldset>
+        {/* The page's own retry sits under this dialog. */}
+        {financialMonthFailed && <FinancialMonthError onRetry={() => retryFinancialMonth?.()} />}
         <DialogFooter>
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={copyMutation.isPending}>
             {t('common.cancel')}

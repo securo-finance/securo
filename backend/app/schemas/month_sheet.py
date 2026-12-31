@@ -61,7 +61,12 @@ class MonthSheetDay(BaseModel):
 class MonthSheet(BaseModel):
     """A month of the accounts: see `month_sheet_service`."""
 
+    #: The key date of the month, the first of a calendar month.
     month: _date
+    #: The first and last day the month covers, by the workspace's financial
+    #: month (ADR 0105).
+    start: _date
+    end: _date
     #: The workspace's day, which can differ from the reader's.
     today: _date
     currency: str

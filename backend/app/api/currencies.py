@@ -59,6 +59,7 @@ CURRENCY_META = {
     "ILS": {"symbol": "₪", "name": "Israeli New Shekel", "flag": "\U0001F1EE\U0001F1F1"},
     "TZS": {"symbol": "TSh", "name": "Tanzanian Shilling", "flag": "\U0001F1F9\U0001F1FF"},
     "MAD": {"symbol": "DH", "name": "Moroccan Dirham", "flag": "\U0001F1F2\U0001F1E6"},
+    "ISK": {"symbol": "kr", "name": "Icelandic Króna", "flag": "\U0001F1EE\U0001F1F8"},
 }
 
 

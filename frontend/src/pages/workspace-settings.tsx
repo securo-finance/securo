@@ -7,6 +7,14 @@ import { toast } from 'sonner'
 import { auth as authApi, currencies as currenciesApi, fiscal as fiscalApi, workspaces as workspacesApi } from '@/lib/api'
 import { useTimezones } from '@/hooks/use-timezone'
 import { TimezoneSelect } from '@/components/timezone-select'
+import { FinancialMonthSettings } from '@/components/financial-month-settings'
+import {
+  DEFAULT_FORM,
+  formFromWorkspace,
+  payloadFromForm,
+  type FinancialMonthForm,
+} from '@/lib/financial-month-form'
+import { todayInTimezone } from '@/lib/date-utils'
 import { useAuth } from '@/contexts/auth-context'
 import { useWorkspace } from '@/contexts/workspace-context'
 import { MY_QUOTAS_KEY, useQuotaNotice } from '@/hooks/use-quota'
@@ -103,6 +111,7 @@ export default function WorkspaceSettingsPage() {
   const [editLocale, setEditLocale] = useState('')
   const [editJurisdiction, setEditJurisdiction] = useState('')
   const [editTimezone, setEditTimezone] = useState('')
+  const [editFinancialMonth, setEditFinancialMonth] = useState<FinancialMonthForm>(DEFAULT_FORM)
   const [editIcon, setEditIcon] = useState(DEFAULT_WORKSPACE_ICON)
   const [editColor, setEditColor] = useState(DEFAULT_WORKSPACE_COLOR)
   const [inviteOpen, setInviteOpen] = useState(false)
@@ -126,6 +135,15 @@ export default function WorkspaceSettingsPage() {
       setEditIcon(current.icon ?? DEFAULT_WORKSPACE_ICON)
       setEditColor(current.color ?? DEFAULT_WORKSPACE_COLOR)
     }
+  }
+
+  // The rule draft follows its own key: a rule saved in another tab must not
+  // throw away what is being typed in the other fields.
+  const ruleKey = JSON.stringify([current?.id, current?.financial_month_mode, current?.financial_month_day, current?.financial_month_shift_to_banking_day, current?.financial_month_holiday_calendar])
+  const [previousRuleKey, setPreviousRuleKey] = useState<string | null>(null)
+  if (ruleKey !== previousRuleKey) {
+    setPreviousRuleKey(ruleKey)
+    if (current) setEditFinancialMonth(formFromWorkspace(current))
   }
 
   // Which jurisdictions ship a pack. An empty choice is valid, not missing:
@@ -177,12 +195,17 @@ export default function WorkspaceSettingsPage() {
   const updateMutation = useMutation({
     mutationFn: () => {
       if (!current) throw new Error('No workspace')
+      // Sent only when changed here, so saving a name can't put back a rule
+      // someone else has replaced meanwhile.
+      const rule = payloadFromForm(editFinancialMonth)
+      const ruleChanged = JSON.stringify(rule) !== JSON.stringify(payloadFromForm(formFromWorkspace(current)))
       return workspacesApi.update(current.id, {
         name: editName,
         default_currency: editCurrency,
         locale: editLocale || (null as unknown as string),
         tax_jurisdiction: editJurisdiction || null,
         timezone: editTimezone || null,
+        ...(ruleChanged ? rule : {}),
         icon: editIcon,
         color: editColor,
       })
@@ -566,6 +589,12 @@ export default function WorkspaceSettingsPage() {
                 {t('workspace.timezoneHint')}
               </p>
             </div>
+            <FinancialMonthSettings
+              value={editFinancialMonth}
+              onChange={setEditFinancialMonth}
+              today={todayInTimezone(editTimezone || timezoneOptions?.default)}
+              disabled={!canEdit}
+            />
           </div>
         </div>
       </section>

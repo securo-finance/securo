@@ -12,6 +12,7 @@ from pypdf import PdfReader
 from sqlalchemy import delete, select, update
 
 from app.core.access_token_scopes import required_scope
+from app.core.app_clock import app_today
 from app.core.config import get_settings
 from app.fiscal_documents import registry
 from app.fiscal_documents.contract import (
@@ -1713,8 +1714,8 @@ async def test_receiving_the_rest_settles_the_invoice(
     assert invoice_service.derive_state(loaded, date(2026, 12, 30)) == "paid"
     # Only what arrived counts as received.
     assert invoice_service.allocated_total(loaded) == Decimal("140.77")
-    # The allocation is stamped now, so "this month" is the real one.
-    summary = await invoice_service.aging_summary(session, business.id)
+    # The allocation is stamped with the real clock, so ask as of today.
+    summary = await invoice_service.aging_summary(session, business.id, today=app_today())
     assert summary["received_this_month"] == Decimal("140.77")
 
 
