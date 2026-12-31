@@ -248,6 +248,12 @@ export default function TransactionsPage() {
     : rangeKey ?? financialMonth.currentKey
   const handleMonthChange = (ym: string) => {
     const { from, to } = viewMode === 'calendar' ? monthRange(ym) : financialMonth.range(ym)
+    handleDateRangeChange(from, to)
+  }
+  // Dates picked here follow the rule only if they are the month under way.
+  // "All dates" keeps what was followed, for the range it goes back to.
+  const handleDateRangeChange = (from: string, to: string) => {
+    if (from || to) followsRef.current = from === currentRange.from && to === currentRange.to
     setFilterFrom(from)
     setFilterTo(to)
     setPage(1)
@@ -2011,7 +2017,7 @@ export default function TransactionsPage() {
         onReimbursementChange={(v) => { setFilterReimbursement(v); setPage(1) }}
         filterFrom={filterFrom}
         filterTo={filterTo}
-        onDateRangeChange={(from, to) => { setFilterFrom(from); setFilterTo(to); setPage(1) }}
+        onDateRangeChange={handleDateRangeChange}
         filterMinAmount={filterMinAmount}
         filterMaxAmount={filterMaxAmount}
         onAmountRangeChange={(min, max) => { setFilterMinAmount(min); setFilterMaxAmount(max); setPage(1) }}

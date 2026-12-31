@@ -1,7 +1,7 @@
 import { useNavigate } from 'react-router-dom'
 /** The month navigator follows the workspace's financial month (ADR 0105). */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor } from '@testing-library/react'
 import { useState } from 'react'
 
 import TransactionsPage from '@/pages/transactions'
@@ -40,6 +40,18 @@ vi.mock('@/lib/api', () => ({
   currencies: api.currencies,
   settings: api.settings,
 }))
+// The date picker's answer, handed to the page without driving its calendars.
+const filterBar = vi.hoisted(() => ({ pickDates: (() => {}) as (from: string, to: string) => void }))
+vi.mock('@/components/transactions-filter-bar', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/components/transactions-filter-bar')>()
+  return {
+    ...actual,
+    TransactionsFilterBar: (props: Parameters<typeof actual.TransactionsFilterBar>[0]) => {
+      filterBar.pickDates = props.onDateRangeChange
+      return <actual.TransactionsFilterBar {...props} />
+    },
+  }
+})
 vi.mock('@/hooks/use-mobile', () => ({ useIsMobile: () => false }))
 vi.mock('@/hooks/use-display-locale', () => ({
   useDisplayLocale: () => 'en-US',
@@ -215,6 +227,35 @@ describe('the transactions month under a financial month', () => {
 
     await waitFor(() => expect(screen.getByRole('button', { name: t('transactions.monthPrevious') })).toBeEnabled())
     expect(lastRange()).toEqual({ from: '2026-10-21', to: '2026-11-20' })
+  })
+
+  it('leaves dates picked by hand in place through later rule changes', async () => {
+    const rule = { mode: 'first_working_day', day: null }
+    const ruled = (start: string, end: string) => ({
+      current: { id: 'ws-1', financial_month_mode: 'first_working_day' },
+      isLoading: false,
+      financialMonthTable: { rule, spans: [{ key: '2026-10', start, end }] },
+    }) as unknown as ContextValue
+    function RuleChanges() {
+      const [value, setValue] = useState(day21)
+      return (
+        <WorkspaceContext.Provider value={value}>
+          <button onClick={() => setValue(ruled('2026-10-01', '2026-11-01'))}>first change</button>
+          <button onClick={() => setValue(ruled('2026-10-05', '2026-11-04'))}>second change</button>
+          <TransactionsPage />
+        </WorkspaceContext.Provider>
+      )
+    }
+    const { user } = renderWithProviders(<RuleChanges />, { route: '/transactions', path: '/transactions' })
+    await waitFor(() => expect(lastRange()).toEqual({ from: '2026-10-21', to: '2026-11-20' }))
+    // Dates that happen to be the month a later rule puts today in.
+    act(() => filterBar.pickDates('2026-10-01', '2026-11-01'))
+    await waitFor(() => expect(lastRange()).toEqual({ from: '2026-10-01', to: '2026-11-01' }))
+
+    await user.click(screen.getByRole('button', { name: 'first change' }))
+    await user.click(screen.getByRole('button', { name: 'second change' }))
+
+    expect(lastRange()).toEqual({ from: '2026-10-01', to: '2026-11-01' })
   })
 
   it('keeps a chosen range through a rule change that loads its spans', async () => {
