@@ -14,7 +14,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
-from typing import Any, Literal, Optional
+from typing import Any, Callable, Literal, Optional
 
 from sqlalchemy import case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -44,6 +44,7 @@ from app.services._query_filters import (
     reporting_date_col,
     with_category_lines,
 )
+from app.services import financial_month
 from app.services.category_defaults import default_category_source_keys
 from app.services.rule_service import resolve_default_category_keys
 from app.services.admin_service import get_credit_card_accounting_mode
@@ -180,6 +181,7 @@ async def _owner_share_offsets(
     currency: str,
     account_ids: Optional[list[uuid.UUID]],
     category_ids: Optional[set[uuid.UUID]],
+    month_key: Callable[[date], str],
 ) -> dict[str, Offsets]:
     """The non-owner shares of the viewer's own split rows, per report row.
 
@@ -255,7 +257,7 @@ async def _owner_share_offsets(
         )
         if not share:
             continue
-        key = _month(group) if report.group_by == "month" else (
+        key = month_key(group) if report.group_by == "month" else (
             str(group) if group is not None else NONE_KEY
         )
         credit, debit, returned = offsets.get(key, NO_OFFSETS)
@@ -292,8 +294,13 @@ async def run_report(
     start: date,
     end: date,
     account_ids: Optional[list[uuid.UUID]] = None,
+    month_rule: Optional[financial_month.FinancialMonthRule] = None,
 ) -> ReportResult:
-    """Add up the period's transactions as the report asks."""
+    """Add up the period's transactions as the report asks.
+
+    Rows grouped by month are calendar months, or the financial months of
+    `month_rule` (a dashboard widget's, ADR 0105).
+    """
     if end < start or (end - start).days > MAX_DAYS:
         raise ValueError(f"the period must run forward and span at most {MAX_DAYS} days")
     user = await session.get(User, user_id)
@@ -336,8 +343,12 @@ async def run_report(
         counts_as_user_pnl(line_category_id()),
         *scope,
     ]
+    def month_key(day: date) -> str:
+        return _month(day) if month_rule is None else financial_month.month_of(month_rule, day).key
+
     offsets = await _owner_share_offsets(
-        session, workspace_id, user_id, report, start, end, report_date, currency, account_ids, category_ids
+        session, workspace_id, user_id, report, start, end, report_date, currency, account_ids, category_ids,
+        month_key,
     )
 
     if report.group_by == "month":
@@ -347,8 +358,9 @@ async def run_report(
         month_back: dict[str, Decimal] = defaultdict(Decimal)
         for day, total, back in result.all():
             if day is not None:
-                totals[_month(day)] += Decimal(str(total or 0))
-                month_back[_month(day)] += Decimal(str(back or 0))
+                month = month_key(day)
+                totals[month] += Decimal(str(total or 0))
+                month_back[month] += Decimal(str(back or 0))
         for month, shares in offsets.items():
             adjusted = _less_others(
                 report.measure, totals.get(month, Decimal("0")), month_back.get(month, Decimal("0")), shares
@@ -356,7 +368,12 @@ async def run_report(
             # As the dashboard's period totals: income never goes below zero,
             # expenses can when more came back than was spent.
             totals[month] = max(Decimal("0"), adjusted) if report.measure == "income" else adjusted
-        rows = [ReportRow(m, m, totals.get(m, Decimal("0"))) for m in _months_between(start, end)]
+        months = (
+            _months_between(start, end)
+            if month_rule is None
+            else [m.key for m in financial_month.months_between(month_rule, start, end)]
+        )
+        rows = [ReportRow(m, m, totals.get(m, Decimal("0"))) for m in months]
         return ReportResult(report, currency, rows, sum((r.value for r in rows), Decimal("0")))
 
     base = with_category_lines(select().select_from(Transaction))

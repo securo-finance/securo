@@ -204,7 +204,7 @@ def queue(workspace_id: uuid.UUID, agent_id: uuid.UUID, trigger: str) -> bool:
 
 async def facts(session: AsyncSession, workspace: Workspace, user_id: uuid.UUID) -> dict[str, Any]:
     """What came in and what it says, as numbers the model may quote."""
-    from app.services import asset_service, dashboard_service
+    from app.services import asset_service, dashboard_service, financial_month
     from app.services.recurring_detector_service import detect_recurring_patterns
 
     span = (
@@ -229,7 +229,9 @@ async def facts(session: AsyncSession, workspace: Workspace, user_id: uuid.UUID)
     }
 
     # The full months say more than the one under way.
-    current = app_today().isoformat()[:7]
+    rule = financial_month.rule_for(workspace)
+    span = financial_month.month_of(rule, app_today())
+    current = span.key
     trend = await dashboard_service.get_monthly_trend(session, workspace.id, user_id, months=4)
     full = [m for m in trend if m.month != current and (m.expenses > 0 or m.income > 0)]
     if full:
@@ -239,10 +241,11 @@ async def facts(session: AsyncSession, workspace: Workspace, user_id: uuid.UUID)
             "months": len(full),
         }
 
-    month = app_today().replace(day=1)
+    month = financial_month.key_date(span)
     rows = [r for r in await dashboard_service.get_spending_by_category(session, workspace.id, user_id, month) if r.total > 0 and r.category_id]
     if not rows and full:
-        last = (month - timedelta(days=1)).replace(day=1)
+        previous = financial_month.shift_key(span.key, -1)
+        last = financial_month.key_date(financial_month.span_of_key(rule, previous))
         rows = [r for r in await dashboard_service.get_spending_by_category(session, workspace.id, user_id, last) if r.total > 0 and r.category_id]
         month = last
     if rows:

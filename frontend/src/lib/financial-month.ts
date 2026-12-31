@@ -83,9 +83,16 @@ const DAY_MS = 86_400_000
 
 const pad = (n: number, width = 2) => String(n).padStart(width, '0')
 
+/** `Date.UTC`, without it reading the years 0 to 99 as 1900 to 1999. */
+function utcDate(year: number, monthIndex: number, day: number): Date {
+  const date = new Date(0)
+  date.setUTCFullYear(year, monthIndex, day)
+  return date
+}
+
 function toDate(iso: string): Date {
   const [y, m, d] = iso.split('-').map(Number)
-  return new Date(Date.UTC(y, m - 1, d))
+  return utcDate(y, m - 1, d)
 }
 
 function fromDate(d: Date): string {
@@ -112,7 +119,7 @@ function parseKey(key: string): [number, number] {
 /** The window the server answers for a fixed day with no shift, worked out here (see `needsServer`). */
 export function calendarWindow(rule: FinancialMonthRule, firstYear: number, lastYear: number): FinancialMonthWindow {
   const startIn = (year: number, month: number) => {
-    const last = new Date(Date.UTC(year, month, 0)).getUTCDate()
+    const last = utcDate(year, month, 0).getUTCDate()
     return `${keyOf(year, month)}-${pad(Math.min(rule.day, last))}`
   }
   const keyedByNextMonth = rule.day >= 16
@@ -143,6 +150,9 @@ export function tableFromWindow(rule: FinancialMonthRule, window: FinancialMonth
   return { rule, spans }
 }
 
+/** No spans: every lookup falls back to the calendar month, until the server's answer arrives. */
+export const emptyTable = (rule: FinancialMonthRule): FinancialMonthTable => ({ rule, spans: [] })
+
 /** The table for a rule that needs no server, worked out from today's window. */
 export function localTable(rule: FinancialMonthRule, today: string): FinancialMonthTable {
   return tableFromWindow(rule, calendarWindow(rule, WINDOW_FIRST_YEAR, windowLastYear(today)))
@@ -151,7 +161,7 @@ export function localTable(rule: FinancialMonthRule, today: string): FinancialMo
 /** What stands in for a month the table does not reach: the calendar month with that key. */
 function calendarSpan(key: string): FinancialMonth {
   const [y, m] = parseKey(key)
-  return { key, start: `${key}-01`, end: fromDate(new Date(Date.UTC(y, m, 0))) }
+  return { key, start: `${key}-01`, end: fromDate(utcDate(y, m, 0)) }
 }
 
 const keyIndex = (key: string) => {
@@ -192,6 +202,13 @@ function fallbackOfKey(table: FinancialMonthTable, key: string): FinancialMonth 
   const n = keyIndex(key) - keyIndex(last.key) - 1
   const month = shiftKey(addDays(last.end, 1).slice(0, 7), n)
   return fallbackOfDate(table, n === 0 ? addDays(last.end, 1) : `${month}-01`)
+}
+
+/** Whether the table holds this key, so that its dates are the ones the server totals. */
+export function coversKey(table: FinancialMonthTable, key: string): boolean {
+  const first = table.spans[0]
+  if (!first) return true
+  return key >= first.key && key <= table.spans[table.spans.length - 1].key
 }
 
 /** The financial month with this key. */

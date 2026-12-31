@@ -63,7 +63,17 @@ type Formatter = ReturnType<typeof useFormatter>
 /** Numbers line up on the right; text and dates read from the start. */
 const numeric = (format?: ReportViewFormat) => format === 'currency' || format === 'number' || format === 'percent'
 
-function useFormatter(currency: string) {
+/** How the months of a chart or table read when they aren't calendar months (ADR 0105). */
+export interface MonthNames {
+  /** The short form on an axis. */
+  tick: (key: string) => string
+  /** The whole span, in a tooltip or a table. */
+  title: (key: string) => string
+}
+
+const MONTH_KEY = /^\d{4}-\d{2}$/
+
+function useFormatter(currency: string, monthNames?: MonthNames) {
   const locale = useDisplayLocale()
   const dateLocale = useDateLocale()
   const { mask } = usePrivacyMode()
@@ -73,6 +83,7 @@ function useFormatter(currency: string) {
     if (format === 'text') return String(v)
     if (format === 'date') {
       const text = String(v)
+      if (monthNames && MONTH_KEY.test(text)) return monthNames.title(text)
       const [y, m, d] = text.split('-').map(Number)
       if (!y || !m) return text
       return new Date(y, m - 1, d || 1).toLocaleDateString(dateLocale, d ? { dateStyle: 'medium' } : { month: 'short', year: 'numeric' })
@@ -89,10 +100,14 @@ function useFormatter(currency: string) {
     return mask(new Intl.NumberFormat(locale, { notation: 'compact', maximumFractionDigits: 1 }).format(n))
   }
   const xLabel = (v: string | number, format?: 'text' | 'date' | 'month' | 'number'): string =>
-    format === 'month' || format === 'date' ? value(v, 'date') : String(v)
+    monthNames && format === 'month' && MONTH_KEY.test(String(v))
+      ? monthNames.tick(String(v))
+      : format === 'month' || format === 'date' ? value(v, 'date') : String(v)
+  const xTitle = (v: string | number, format?: 'text' | 'date' | 'month' | 'number'): string | undefined =>
+    monthNames && format === 'month' && MONTH_KEY.test(String(v)) ? monthNames.title(String(v)) : undefined
   // A part's share of a whole, in the reader's format ("12,5%" in pt-BR).
   const share = (n: number): string => formatPercent(n, locale, { digits: 1 })
-  return { value, compact, xLabel, share }
+  return { value, compact, xLabel, xTitle, share }
 }
 
 function Card({ title, children }: { title?: string | null; children: React.ReactNode }) {
@@ -143,6 +158,8 @@ function CartesianView({ block, f }: { block: Block<'chart'>; f: Formatter }) {
   // starts at, so the two join; a bar can't, or it would count that point twice.
   const rows = block.x.map((x, i) => {
     const row: Record<string, string | number | null> = { x: f.xLabel(x, block.x_format) }
+    const title = f.xTitle(x, block.x_format)
+    if (title) row.title = title
     block.series.forEach((series, s) => {
       const from = series.projected_from == null ? -1 : block.x.indexOf(series.projected_from)
       const joins = (series.kind ?? defaultKind) !== 'bar'
@@ -164,6 +181,7 @@ function CartesianView({ block, f }: { block: Block<'chart'>; f: Formatter }) {
       <Tooltip
         contentStyle={tooltipStyle}
         cursor={{ fill: 'var(--muted)' }}
+        labelFormatter={(label, payload) => payload?.[0]?.payload?.title ?? label}
         formatter={(v, _name, item) => {
           const s = Number(String(item.dataKey ?? '').slice(1))
           return f.value(Number(v), block.series[s]?.axis === 'right' ? rightFormat : format)
@@ -620,8 +638,8 @@ function Table({ block, f }: { block: Block<'table'>; f: Formatter }) {
  * treemaps, flows, waterfalls, progress, tables and plain text. Values follow
  * privacy mode and the person's language; nothing in a view is run or fetched.
  */
-export function ReportView({ view, currency, flat = false }: { view: View; currency: string; flat?: boolean }) {
-  const f = useFormatter(view.currency ?? currency)
+export function ReportView({ view, currency, flat = false, monthNames }: { view: View; currency: string; flat?: boolean; monthNames?: MonthNames }) {
+  const f = useFormatter(view.currency ?? currency, monthNames)
   return (
     <Flat.Provider value={flat}>
     <div className="@container">

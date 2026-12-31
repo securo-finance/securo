@@ -25,6 +25,7 @@ vi.mock('@/lib/api', () => api)
 const state = vi.hoisted(() => ({
   status: 'active' as 'active' | 'suspended',
   closingOn: null as string | null,
+  monthDay: null as number | null,
 }))
 
 vi.mock('@/contexts/workspace-context', () => ({
@@ -37,6 +38,8 @@ vi.mock('@/contexts/workspace-context', () => ({
       created_by_user_id: 'user-ana',
       managed_by_user_id: null,
       status: state.status,
+      financial_month_mode: state.monthDay === null ? null : 'fixed_day',
+      financial_month_day: state.monthDay,
     },
     canManage: true,
     canWrite: state.status !== 'suspended' && !state.closingOn,
@@ -106,5 +109,28 @@ describe('WorkspaceSettingsPage archive action', () => {
     expect(screen.queryByRole('button', { name: t('workspace.archive') })).not.toBeInTheDocument()
     // Removing a member stays: it is how the person settles a workspace.
     expect(screen.getByTitle(t('workspace.remove'))).toBeInTheDocument()
+  })
+})
+
+describe('WorkspaceSettingsPage with a rule saved elsewhere', () => {
+  it('keeps what is being typed in the other fields', async () => {
+    vi.clearAllMocks()
+    state.status = 'active'
+    state.closingOn = null
+    state.monthDay = null
+    api.workspaces.listMembers.mockResolvedValue([bruno])
+    api.workspaces.stats.mockResolvedValue({ members: 1, accounts: 0, transactions: 0 })
+    api.fiscal.jurisdictions.mockResolvedValue([])
+    api.currencies.list.mockResolvedValue([])
+    const { user, rerender } = renderWithProviders(<WorkspaceSettingsPage />)
+    await screen.findByText(bruno.email)
+    const name = screen.getByDisplayValue('Family')
+    await user.type(name, ' budget')
+
+    state.monthDay = 21
+    rerender(<WorkspaceSettingsPage />)
+
+    expect(name).toHaveValue('Family budget')
+    state.monthDay = null
   })
 })

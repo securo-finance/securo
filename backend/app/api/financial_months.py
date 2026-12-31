@@ -15,7 +15,11 @@ from pydantic import BaseModel
 
 from app.core.auth import current_active_user
 from app.models.user import User
-from app.schemas.recurring_transaction import _validate_holiday_calendar
+from app.schemas.recurring_transaction import (
+    HolidayCalendarCountry,
+    _validate_holiday_calendar,
+    holiday_calendar_countries,
+)
 from app.services import financial_month as fm
 
 router = APIRouter(prefix="/api/financial-months", tags=["financial-months"])
@@ -63,3 +67,9 @@ async def list_financial_months(
     # Holidays change only with a release of the `holidays` package.
     response.headers["Cache-Control"] = "private, max-age=86400"
     return _window(rule, from_year, to_year)
+
+
+@router.get("/holiday-calendars", response_model=list[HolidayCalendarCountry])
+async def list_holiday_calendars(_user: User = Depends(current_active_user)):
+    """The calendars a financial month can avoid, whether or not recurring is on."""
+    return holiday_calendar_countries()

@@ -1,6 +1,6 @@
 import type { TFunction } from 'i18next'
 
-import { monthRange, shiftMonth } from '@/lib/month-utils'
+import { shiftMonth } from '@/lib/month-utils'
 import type { PluginReportDefinition, PluginReportResponse, PluginWidgetDefinition, ReportView as View, ReportViewBlock } from '@/types'
 
 // What a query report's chart becomes in a view.
@@ -65,10 +65,17 @@ export function queryReportView(
   return { currency: data.currency, blocks }
 }
 
-/** The dates a plugin's widget reads: its period, counted back from the month on screen. */
-export function pluginWidgetWindow(month: string, period: PluginWidgetDefinition['period']): { from: string; to: string } {
-  const { from, to } = monthRange(month)
-  if (period === 'year_to_date') return { from: `${month.slice(0, 4)}-01-01`, to }
-  if (period === 'last_12_months') return { from: monthRange(shiftMonth(month, -11)).from, to }
+/**
+ * The dates a plugin's widget reads: its period, counted back from the month on
+ * screen, with `range` giving the dates of a month key (the financial month, ADR 0105).
+ */
+export function pluginWidgetWindow(
+  month: string,
+  period: PluginWidgetDefinition['period'],
+  range: (key: string) => { from: string; to: string },
+): { from: string; to: string } {
+  const { from, to } = range(month)
+  if (period === 'year_to_date') return { from: range(`${month.slice(0, 4)}-01`).from, to }
+  if (period === 'last_12_months') return { from: range(shiftMonth(month, -11)).from, to }
   return { from, to }
 }
