@@ -24,7 +24,8 @@ MAX_FILE_BYTES = 256 * 1024
 #: Files read from a package before giving up, as the runner counts them.
 _MEMBER_LIMIT = 10_000
 
-Kept = type[PluginLogo] | type[PluginScript]
+#: The table one kind of file is kept in.
+FileTable = type[PluginLogo] | type[PluginScript]
 
 
 class PackageError(ValueError):
@@ -87,18 +88,19 @@ async def _lock(session: AsyncSession, plugin_id: str, commit: str) -> None:
 
 async def keep(
     session: AsyncSession,
-    model: Kept,
+    model: FileTable,
     plugin_id: str,
     commit: str,
     paths: Mapping[str, str],
-    noun: str,
     fetch_archive: Callable[[], Awaitable[bytes]],
+    *,
+    noun: str,
     check: Callable[[str, bytes], dict[str, Any]],
 ) -> None:
     """Keep the commit's files, taking them out of its package unless they're kept already (not committed).
 
-    `check` refuses a file that isn't what it should be, and gives the
-    columns only its table has.
+    `noun` is what to call one of them. `check` refuses a file that isn't
+    what it should be, and gives the columns only its table has.
     """
     if not paths:
         return
@@ -118,7 +120,7 @@ async def keep(
     await session.flush()
 
 
-async def checksums(session: AsyncSession, model: Kept, plugin_id: str, commit: str) -> dict[str, str]:
+async def checksums(session: AsyncSession, model: FileTable, plugin_id: str, commit: str) -> dict[str, str]:
     """The checksum of each file kept for the commit, by its key."""
     rows = await session.execute(
         select(model.key, model.sha256).where(model.plugin_id == plugin_id, model.commit == commit)
@@ -126,7 +128,7 @@ async def checksums(session: AsyncSession, model: Kept, plugin_id: str, commit: 
     return {key: sha256 for key, sha256 in rows.all()}
 
 
-async def release(session: AsyncSession, model: Kept, plugin_id: str, commit: str) -> None:
+async def release(session: AsyncSession, model: FileTable, plugin_id: str, commit: str) -> None:
     """Drop a commit's files once no workspace runs it (not committed)."""
     await _lock(session, plugin_id, commit)
     still_used = await session.scalar(

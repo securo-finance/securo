@@ -36,7 +36,9 @@ async def store(
 ) -> None:
     """Keep the commit's scripts (not committed)."""
     paths = {key: script.path for key, script in manifest.view_scripts.items()}
-    await package_files.keep(session, PluginScript, plugin_id, commit, paths, "script", fetch_archive, check)
+    await package_files.keep(
+        session, PluginScript, plugin_id, commit, paths, fetch_archive, noun="script", check=check
+    )
 
 
 async def checksums(session: AsyncSession, plugin_id: str, commit: str) -> dict[str, str]:

@@ -49,7 +49,9 @@ async def store(
     fetch_archive: Callable[[], Awaitable[bytes]],
 ) -> None:
     """Keep the commit's logos (not committed)."""
-    await package_files.keep(session, PluginLogo, plugin_id, commit, manifest.logos, "logo", fetch_archive, check)
+    await package_files.keep(
+        session, PluginLogo, plugin_id, commit, manifest.logos, fetch_archive, noun="logo", check=check
+    )
 
 
 async def urls(session: AsyncSession, plugin_id: str, commit: str) -> dict[str, str]:

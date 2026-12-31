@@ -352,10 +352,12 @@ class ReportView(_Model):
 
     @model_validator(mode="after")
     def _bounded(self) -> ReportView:
-        drawn = [block.fallback if isinstance(block, CustomBlock) else block for block in self.blocks]
-        if sum(isinstance(block, CustomBlock) for block in self.blocks) > MAX_CUSTOM:
+        custom = [block for block in self.blocks if isinstance(block, CustomBlock)]
+        if len(custom) > MAX_CUSTOM:
             raise ValueError(f"a view holds at most {MAX_CUSTOM} custom blocks")
-        points = sum(len(block.x) * len(block.series) for block in drawn if isinstance(block, ChartBlock))
+        plain = (block.fallback for block in custom)
+        charts = [block for block in (*self.blocks, *plain) if isinstance(block, ChartBlock)]
+        points = sum(len(chart.x) * len(chart.series) for chart in charts)
         if points > MAX_TOTAL_POINTS:
             raise ValueError(f"a view draws at most {MAX_TOTAL_POINTS} chart points across its charts")
         return self

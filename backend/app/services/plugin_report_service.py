@@ -861,12 +861,12 @@ async def drawable(
     kept = await scripts.checksums(session, record.plugin_id, record.commit)
     for i, block in custom.items():
         if block.script not in manifest.view_scripts:
-            raise CodeReportFailed(f"the view names a script the plugin doesn't have: {block.script}"[:500])
-        frame = {name: value for name in ("title", "width") if (value := getattr(block, name)) is not None}
-        answer["blocks"][i] = block.fallback.model_dump(exclude_none=True) | frame
+            raise CodeReportFailed(f"the view names a script the plugin doesn't have: {block.script}")
+        plain = block.fallback.model_dump(exclude_none=True)
+        plain |= block.model_dump(include={"title", "width"}, exclude_none=True)
         # A script can be gone, while the plugin is updated for example: then the plain version is all there is.
         if widgets and block.script in kept:
-            answer["blocks"][i]["custom"] = {
+            plain["custom"] = {
                 "plugin_id": record.plugin_id,
                 "workspace_id": str(record.workspace_id),
                 "commit": record.commit,
@@ -875,4 +875,5 @@ async def drawable(
                 "height": block.height,
                 "data": block.data,
             }
+        answer["blocks"][i] = plain
     return answer
