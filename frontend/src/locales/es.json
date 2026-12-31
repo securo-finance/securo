@@ -1035,6 +1035,8 @@
     "deleted": "Transacción eliminada",
     "confirmDelete": "¿Estás seguro de que quieres eliminar esta transacción?",
     "makeRecurring": "Hacer recurrente",
+    "discardChanges": "Descartar cambios",
+    "discardChangesDescription": "Se perderán los cambios sin guardar de esta transacción.",
     "makeInstallment": "Repetir en cuotas",
     "installmentCount": "Número de cuotas",
     "installmentPostAll": "Marcar todas las cuotas como contabilizadas",

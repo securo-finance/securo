@@ -1032,6 +1032,8 @@
     "deleted": "Transaction deleted",
     "confirmDelete": "Are you sure you want to delete this transaction?",
     "makeRecurring": "Make recurring",
+    "discardChanges": "Discard changes",
+    "discardChangesDescription": "Your unsaved changes to this transaction will be lost.",
     "makeInstallment": "Repeat as installments",
     "installmentCount": "Number of installments",
     "installmentPostAll": "Mark all installments as posted",

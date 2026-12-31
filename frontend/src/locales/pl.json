@@ -1044,6 +1044,8 @@
     "deleted": "Usunięto transakcję",
     "confirmDelete": "Czy na pewno usunąć tę transakcję?",
     "makeRecurring": "Ustaw jako cykliczną",
+    "discardChanges": "Odrzuć zmiany",
+    "discardChangesDescription": "Niezapisane zmiany w tej transakcji zostaną utracone.",
     "makeInstallment": "Powtórz jako raty",
     "installmentCount": "Liczba rat",
     "installmentPostAll": "Oznacz wszystkie raty jako zaksięgowane",

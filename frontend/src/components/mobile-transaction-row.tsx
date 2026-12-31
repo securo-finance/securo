@@ -31,21 +31,25 @@ const CARD_WORDS_AT_END = new RegExp(
 )
 
 /**
- * The account as a card names it. A credit card with known digits, named by the
- * bank or by the person, loses the digits and the words the icon already says at
- * the end of its name; the digits are shown apart so they are never cut.
+ * The account as a card names it. The digits are those of the card the purchase
+ * was made with, as the transaction dialog shows them, else the credit card
+ * account's own. A credit card with known digits, named by the bank or by the
+ * person, loses its own digits and the words the icon already says at the end of
+ * its name; the digits are shown apart so they are never cut.
  */
-function cardAccountName(account: Account): { name: string; digits: string | null } {
+function cardAccountName(account: Account, tx: Transaction): { name: string; digits: string | null } {
   const full = getAccountName(account)
-  const digits = account.type === 'credit_card' ? account.masked_number : null
-  if (!digits) return { name: full, digits: null }
-  const escaped = digits.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const isCard = account.type === 'credit_card'
+  const own = isCard ? account.masked_number : null
+  const digits = tx.card_masked_number || own
+  if (!isCard || !digits) return { name: full, digits: digits || null }
+  const escaped = (own ?? '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   // "Bank 1234", "Bank •••• 1234", "Bank ****-1234", "Bank (final 1234)".
   const trailingDigits = new RegExp(
     `[\\s(–—-]*(?:\\bfinal\\s+)?(?:[•*]+[\\s–—-]*)*(?<![0-9A-Za-z])${escaped}\\)?\\s*$`,
     'i',
   )
-  const name = full.replace(trailingDigits, '').trim()
+  const name = own ? full.replace(trailingDigits, '').trim() : full
   const decomposed = name.normalize('NFD')
   const words = CARD_WORDS_AT_END.exec(decomposed)
   const short = words ? decomposed.slice(0, words.index).normalize('NFC').trim() : ''
@@ -199,7 +203,7 @@ export function MobileTransactionRow({
   const payee = tx.payee_name || tx.payee
   const shownPayee = showPayee && payee !== tx.description ? payee : null
   const shownAccount = showPayee ? undefined : account
-  const accountName = shownAccount && cardAccountName(shownAccount)
+  const accountName = shownAccount && cardAccountName(shownAccount, tx)
   const accountType = shownAccount && getAccountTypeConfig(shownAccount.type)
   // On the card a checking account is the columned bank.
   const AccountTypeIcon = shownAccount?.type === 'checking' ? Landmark : accountType?.icon

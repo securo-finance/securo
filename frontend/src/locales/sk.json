@@ -1046,6 +1046,8 @@
     "deleted": "Transakcia vymazaná",
     "confirmDelete": "Naozaj chceš vymazať túto transakciu?",
     "makeRecurring": "Nastaviť ako opakovanú",
+    "discardChanges": "Zahodiť zmeny",
+    "discardChangesDescription": "Neuložené zmeny tejto transakcie sa stratia.",
     "makeInstallment": "Rozložiť na splátky",
     "installmentCount": "Počet splátok",
     "installmentPostAll": "Označiť všetky splátky ako zaúčtované",

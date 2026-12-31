@@ -215,6 +215,8 @@ describe('a non-credit-card account with more rows than one page', () => {
     ],
   ])('titles each day once, newest first, on a phone with %s', async (_name, rows, days) => {
     viewport.mobile = true
+    // "Today" is the workspace's day, and the workspace here is on UTC.
+    vi.setSystemTime(new Date('2026-09-15T12:00:00Z'))
     api.transactions.list.mockImplementation(async (args) => listPage(rows, args))
 
     await renderPage()

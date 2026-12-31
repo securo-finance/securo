@@ -1032,6 +1032,8 @@
     "deleted": "लेन-देन हटाया गया",
     "confirmDelete": "क्या आप वाकई इस लेन-देन को हटाना चाहते हैं?",
     "makeRecurring": "आवर्ती बनाएँ",
+    "discardChanges": "बदलाव छोड़ें",
+    "discardChangesDescription": "इस लेन-देन के बिना सहेजे बदलाव मिट जाएँगे।",
     "makeInstallment": "किश्तों के रूप में दोहराएँ",
     "installmentCount": "किश्तों की संख्या",
     "installmentPostAll": "सभी किश्तों को पोस्ट किया हुआ चिह्नित करें",

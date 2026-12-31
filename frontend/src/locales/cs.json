@@ -1062,6 +1062,8 @@
     "deleted": "Transakce smazána",
     "confirmDelete": "Opravdu chcete smazat tuto transakci?",
     "makeRecurring": "Nastavit jako opakovanou",
+    "discardChanges": "Zahodit změny",
+    "discardChangesDescription": "Neuložené změny této transakce budou ztraceny.",
     "makeInstallment": "Rozložit na splátky",
     "installmentCount": "Počet splátek",
     "installmentPostAll": "Označit všechny splátky jako zaúčtované",

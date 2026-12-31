@@ -1032,6 +1032,8 @@
     "deleted": "Tranzakció törölve",
     "confirmDelete": "Biztosan törlöd ezt a tranzakciót?",
     "makeRecurring": "Legyen ismétlődő",
+    "discardChanges": "Módosítások elvetése",
+    "discardChangesDescription": "A tranzakció nem mentett módosításai elvesznek.",
     "makeInstallment": "Ismétlés részletekben",
     "installmentCount": "Részletek száma",
     "installmentPostAll": "Minden részlet könyveltként jelölése",

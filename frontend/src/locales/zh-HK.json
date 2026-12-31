@@ -1032,6 +1032,8 @@
     "deleted": "交易已刪除",
     "confirmDelete": "確定要刪除這筆交易嗎？",
     "makeRecurring": "設為週期性交易",
+    "discardChanges": "放棄變更",
+    "discardChangesDescription": "此交易中未儲存的變更將會遺失。",
     "makeInstallment": "設為分期付款",
     "installmentCount": "分期期數",
     "installmentPostAll": "將所有分期標記為已入賬",

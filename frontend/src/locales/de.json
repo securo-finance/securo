@@ -1032,6 +1032,8 @@
     "deleted": "Transaktion gelöscht",
     "confirmDelete": "Möchtest du diese Transaktion wirklich löschen?",
     "makeRecurring": "Als wiederkehrend einrichten",
+    "discardChanges": "Änderungen verwerfen",
+    "discardChangesDescription": "Die nicht gespeicherten Änderungen an dieser Transaktion gehen verloren.",
     "makeInstallment": "Als Raten wiederholen",
     "installmentCount": "Anzahl der Raten",
     "installmentPostAll": "Alle Raten als gebucht markieren",

@@ -1042,6 +1042,8 @@
     "deleted": "Транзакцію видалено",
     "confirmDelete": "Ви впевнені, що хочете видалити цю транзакцію?",
     "makeRecurring": "Зробити регулярною",
+    "discardChanges": "Відкинути зміни",
+    "discardChangesDescription": "Незбережені зміни цієї транзакції буде втрачено.",
     "makeInstallment": "Повторити платежами",
     "installmentCount": "Кількість платежів",
     "installmentPostAll": "Позначити всі платежі як проведені",

@@ -9,7 +9,7 @@
  * Rows whose counterpart the server could not resolve keep the plain badge.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 
 import TransactionsPage from '@/pages/transactions'
 import { MobileTransactionRow } from '@/components/mobile-transaction-row'
@@ -209,6 +209,57 @@ describe('transfer rows in the transactions list', () => {
     await waitFor(() => expect(row).toHaveFocus())
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   }, 10000)
+
+  it('asks before making recurring discards what was typed on a phone', async () => {
+    viewport.mobile = true
+    await renderPage()
+
+    const row = (await screen.findByText('GROCERIES')).closest('button')!
+    fireEvent.click(row)
+    const description = await screen.findByDisplayValue('GROCERIES')
+    fireEvent.change(description, { target: { value: 'GROCERIES and more' } })
+    const recurring = screen.getByRole('button', { name: t('transactions.makeRecurring') })
+    fireEvent.click(recurring)
+
+    const confirm = await screen.findByRole('dialog', { name: t('transactions.discardChanges') })
+    expect(screen.queryByText(t('recurring.makeFromTransaction'))).not.toBeInTheDocument()
+    fireEvent.click(within(confirm).getByRole('button', { name: t('common.cancel') }))
+    await waitFor(() => expect(confirm).not.toBeInTheDocument())
+    expect(description).toHaveValue('GROCERIES and more')
+    expect(screen.queryByText(t('recurring.makeFromTransaction'))).not.toBeInTheDocument()
+
+    fireEvent.click(recurring)
+    fireEvent.click(await screen.findByRole('button', { name: t('transactions.discardChanges') }))
+    expect(await screen.findByText(t('recurring.makeFromTransaction'))).toBeInTheDocument()
+    expect(screen.getByDisplayValue('GROCERIES')).toBeInTheDocument()
+  }, 15000)
+
+  it('does not take a split that only loaded for a change', async () => {
+    viewport.mobile = true
+    const split = tx({
+      id: 'tx-split', description: 'DINNER', amount: 10,
+      splits: [
+        { id: 's-2', group_member_id: 'm-2', share_type: 'equal', share_amount: 5, share_pct: null },
+        { id: 's-1', group_member_id: 'm-1', share_type: 'equal', share_amount: 5, share_pct: null },
+      ] as Transaction['splits'],
+    })
+    api.transactions.list.mockResolvedValue({ items: [split], total: 1, page: 1, limit: 50 })
+    const group = {
+      id: 'g-1', name: 'Home', default_currency: 'BRL',
+      members: [{ id: 'm-1', name: 'Ana', is_self: true }, { id: 'm-2', name: 'Bia', is_self: false }],
+    }
+    api.groups.list.mockResolvedValue([group])
+    api.groups.get.mockResolvedValue(group)
+    await renderPage()
+
+    fireEvent.click((await screen.findByText('DINNER')).closest('button')!)
+    // Save opens up once the section has rebuilt the split from the group.
+    await screen.findByText('Bia')
+    await waitFor(() => expect(screen.getByRole('button', { name: t('common.save') })).toBeEnabled())
+    fireEvent.click(screen.getByRole('button', { name: t('transactions.makeRecurring') }))
+
+    expect(await screen.findByText(t('recurring.makeFromTransaction'))).toBeInTheDocument()
+  }, 15000)
 
   it('toggles cards by their text during a selection on a phone, shared rows aside', async () => {
     viewport.mobile = true

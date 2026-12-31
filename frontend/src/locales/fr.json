@@ -1035,6 +1035,8 @@
     "deleted": "Transaction supprimée",
     "confirmDelete": "Êtes-vous sûr de vouloir supprimer cette transaction ?",
     "makeRecurring": "Rendre récurrente",
+    "discardChanges": "Abandonner les modifications",
+    "discardChangesDescription": "Les modifications non enregistrées de cette transaction seront perdues.",
     "makeInstallment": "Répéter en versements",
     "installmentCount": "Nombre de versements",
     "installmentPostAll": "Marquer tous les versements comme comptabilisés",

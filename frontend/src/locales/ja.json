@@ -1032,6 +1032,8 @@
     "deleted": "取引を削除しました",
     "confirmDelete": "この取引を削除してもよろしいですか?",
     "makeRecurring": "定期取引にする",
+    "discardChanges": "変更を破棄",
+    "discardChangesDescription": "この取引の保存していない変更は失われます。",
     "makeInstallment": "分割払いとして繰り返す",
     "installmentCount": "分割回数",
     "installmentPostAll": "すべての分割払いを計上済みにする",

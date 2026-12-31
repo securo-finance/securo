@@ -400,6 +400,16 @@ describe('MobileTransactionRow account line', () => {
     if (shownDigits) expect(screen.getByText(shownDigits)).toBeInTheDocument()
     else expect(screen.queryByText(/••/)).not.toBeInTheDocument()
   })
+
+  it.each([
+    ['credit_card', 'Blue Bank 1234', '1234', '5678', 'Blue Bank', '••5678'],
+    ['credit_card', 'Blue Bank Cartão de Crédito', null, '5678', 'Blue Bank', '••5678'],
+    ['checking', 'Blue Bank', '1234', '5678', 'Blue Bank', '••5678'],
+  ] as const)('shows the card the purchase was made with: %s account %s ending %s, card %s', (type, name, ending, card, shownName, shownDigits) => {
+    renderRow(makeTx({ card_masked_number: card }), { type, name, masked_number: ending })
+    expect(screen.getByText(shownName)).toBeInTheDocument()
+    expect(screen.getByText(shownDigits)).toBeInTheDocument()
+  })
 })
 
 describe('MobileTransactionRow shared row', () => {

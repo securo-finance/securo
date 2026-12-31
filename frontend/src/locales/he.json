@@ -1045,6 +1045,8 @@
     "deleted": "התנועה נמחקה",
     "confirmDelete": "האם למחוק את התנועה הזו?",
     "makeRecurring": "הגדרה כחוזרת",
+    "discardChanges": "ביטול השינויים",
+    "discardChangesDescription": "השינויים בתנועה זו שלא נשמרו יאבדו.",
     "makeInstallment": "חלוקה לתשלומים",
     "installmentCount": "מספר תשלומים",
     "installmentPostAll": "סימון כל התשלומים כנרשמו",

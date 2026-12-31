@@ -97,7 +97,7 @@ Below 768 px a transaction is a card (`frontend/src/components/mobile-transactio
 - **Grey means money that does not count or has not happened:** ignored (also struck through, shown in full with its sign), projected, and fully reimbursed.
 - **An amount never wraps and is never cut.** It steps down from 15 px to 13, 12 and 11 px as it gets longer.
 - **The icon selects, and so does holding the card.** The icon's button covers the card's left corner; while anything is selected a tap anywhere on a card toggles it (Shift+click selects the range), and the selected card shows a round check in place of its icon, over a `primary` tint. Grey text on that tint takes 30% of `foreground`, which keeps it at 6.03:1 or more in every built-in theme. In light mode the income amount (emerald-800) and the savings (emerald-700), holding (emerald-700) and investment (amber-700) icons take a darker tone there, for 4.5:1 on text and 3:1 on icons.
-- **The account takes one line.** A card with known digits reads "Bank ••1234": "Cartão de Crédito" at the end of its name is dropped, whoever named it. A long name ends in "…"; the digits are never cut.
+- **The account takes one line.** A card with known digits reads "Bank ••1234", the digits being those of the card the purchase was made with, else the account's: "Cartão de Crédito" at the end of its name is dropped, whoever named it. A long name ends in "…"; the digits are never cut.
 
 `frontend/src/components/mobile-transaction-row.test.tsx` covers the order, the amounts and the account names, and `frontend/src/lib/date-utils.test.ts` the day titles.
 

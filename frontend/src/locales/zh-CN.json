@@ -1032,6 +1032,8 @@
     "deleted": "交易已删除",
     "confirmDelete": "确定要删除这笔交易吗？",
     "makeRecurring": "设为周期性交易",
+    "discardChanges": "放弃更改",
+    "discardChangesDescription": "此交易中未保存的更改将会丢失。",
     "makeInstallment": "设为分期付款",
     "installmentCount": "分期期数",
     "installmentPostAll": "将所有分期标记为已入账",

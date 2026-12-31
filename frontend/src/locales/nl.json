@@ -1032,6 +1032,8 @@
     "deleted": "Transactie verwijderd",
     "confirmDelete": "Weet u zeker dat u deze transactie wilt verwijderen?",
     "makeRecurring": "Maak terugkerend",
+    "discardChanges": "Wijzigingen negeren",
+    "discardChangesDescription": "De niet-opgeslagen wijzigingen aan deze transactie gaan verloren.",
     "makeInstallment": "Herhaal als termijnen",
     "installmentCount": "Aantal termijnen",
     "installmentPostAll": "Alle termijnen als geboekt markeren",
