@@ -3115,8 +3115,8 @@ export const plugins = {
     return data
   },
   /** The text of a script an installed plugin draws its widgets with, by its checksum (ADR 0113). */
-  script: async (sha256: string): Promise<string> => {
-    const { data } = await api.get(`/plugins/scripts/${sha256}`, { responseType: 'text' })
+  script: async (sha256: string, signal?: AbortSignal): Promise<string> => {
+    const { data } = await api.get(`/plugins/scripts/${sha256}`, { responseType: 'text', signal })
     return data
   },
   /** The catalog: fetched from the index now, so only call it when the user asks or a plugin's icon is on screen (ADR 0026). */

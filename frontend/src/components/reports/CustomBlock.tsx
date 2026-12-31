@@ -24,13 +24,13 @@ const LIBRARIES: Record<string, string> = { 'securo-ui@1': uiUrl }
 const MAX_HEIGHT = 12000
 /** Seconds without a word from the frame before it counts as hung. The frame itself stops a script after five. */
 const PATIENCE = 8
-/** Seconds the frame may take to load, before its first word. */
+/** Seconds its code may take to arrive, and then the frame to say its first word. */
 const LOADING = 30
 
 type Failure = 'broken' | 'hung'
 
-async function text(url: string): Promise<string> {
-  const answer = await fetch(url)
+async function text(url: string, signal: AbortSignal): Promise<string> {
+  const answer = await fetch(url, { signal })
   if (!answer.ok) throw new Error(`${url} answered ${answer.status}`)
   return answer.text()
 }
@@ -170,8 +170,10 @@ function useCode({ script, libraries }: CustomWidget) {
   const { data: code, isError } = useQuery({
     queryKey: ['plugin-widget-code', script, libraries],
     queryFn: async () => {
+      // A request that never ends would leave the reader without the widget and without its plain version.
+      const signal = AbortSignal.timeout(LOADING * 1000)
       const [frame, own, ...others] = await Promise.all([
-        text(frameUrl), plugins.script(script), ...libraries.map((name) => text(LIBRARIES[name])),
+        text(frameUrl, signal), plugins.script(script, signal), ...libraries.map((name) => text(LIBRARIES[name], signal)),
       ])
       return { frame, script: own, libraries: others }
     },

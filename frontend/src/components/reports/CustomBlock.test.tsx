@@ -53,7 +53,7 @@ describe('CustomBlock', () => {
     expect(start).toMatchObject({ data: { goal: 30 }, script: 'the script' })
     expect(start.libraries).toHaveLength(1)
     expect(start.context.reader).toEqual({ lang: 'en', dir: 'ltr', locale: 'en-US', dateLocale: 'en-GB', guessed: false, currency: 'USD', dark: false, colors: {} })
-    expect(api.plugins.script).toHaveBeenCalledExactlyOnceWith(WIDGET.script)
+    expect(api.plugins.script).toHaveBeenCalledExactlyOnceWith(WIDGET.script, expect.any(AbortSignal))
     expect(iframe()).toHaveAttribute('sandbox', 'allow-scripts')
     expect(iframe()).toHaveAttribute('title', 'Savings')
     expect(screen.queryByText('plain table')).not.toBeInTheDocument()
@@ -206,6 +206,27 @@ describe('CustomBlock', () => {
     renderWithProviders(block(WIDGET))
     expect(await screen.findByText(t('customWidget.broken'))).toBeInTheDocument()
     expect(screen.getByText('plain table')).toBeInTheDocument()
+  })
+
+  it.each(['the script', 'the frame'])('gives the plain block when a download of %s never ends, and loads it afresh on Retry', async (which) => {
+    // The clock for downloads, which ends them all once it is up.
+    const clocks: AbortController[] = []
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => {
+      clocks.push(new AbortController())
+      return clocks.at(-1)!.signal
+    })
+    const never = (signal?: AbortSignal | null) => new Promise<never>((_, reject) => { signal?.addEventListener('abort', () => reject(signal.reason)) })
+    if (which === 'the script') api.plugins.script.mockImplementationOnce((_, signal) => never(signal))
+    else vi.mocked(fetch).mockImplementationOnce((_, init) => never(init?.signal))
+    renderWithProviders(block(WIDGET))
+    await waitFor(() => expect(api.plugins.script).toHaveBeenCalled())
+    expect(AbortSignal.timeout).toHaveBeenCalledExactlyOnceWith(30_000)
+    expect(screen.queryByText('plain table')).not.toBeInTheDocument()
+    await act(async () => { clocks[0].abort(new DOMException('too late', 'TimeoutError')) })
+    expect(await screen.findByText(t('customWidget.broken'))).toBeInTheDocument()
+    expect(screen.getByText('plain table')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: t('common.retry') }))
+    await waitFor(() => expect(iframe()).not.toBeNull())
   })
 
   it('gives the plain block, and loads nothing, when a script needs a library this Securo has not', async () => {
