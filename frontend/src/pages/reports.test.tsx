@@ -1256,6 +1256,43 @@ describe('Reports page controls on a phone', () => {
     await waitFor(() => expect(screen.queryAllByText(/1,000/)).toHaveLength(0))
   })
 
+  it("says which days a financial year took in the chart's tooltip", async () => {
+    const report = emptyReport('net_worth')
+    api.reports.netWorth.mockResolvedValue({
+      ...report,
+      trend: [
+        { date: '2025', value: 900, breakdowns: {}, change: null },
+        { date: '2026', value: 1000, breakdowns: {}, change: null },
+      ],
+      meta: { ...report.meta, interval: 'yearly' },
+    })
+    const workspace = {
+      current: { id: 'ws-1', financial_month_mode: 'fixed_day', financial_month_day: 21 },
+      canWrite: true,
+      hasModule: () => true,
+    }
+    const { container } = renderWithProviders(
+      <WorkspaceContext.Provider value={workspace as unknown as ContextType<typeof WorkspaceContext>}>
+        <ReportsPage />
+      </WorkspaceContext.Provider>,
+    )
+    const chart = await waitFor(() => {
+      const found = container.querySelector<HTMLElement>('.recharts-wrapper')
+      expect(found).not.toBeNull()
+      return found!
+    })
+    // jsdom has no layout: give the chart a box so Recharts can place the pointer.
+    Object.defineProperties(chart, {
+      offsetWidth: { configurable: true, value: 800 },
+      offsetHeight: { configurable: true, value: 300 },
+      getBoundingClientRect: { configurable: true, value: () => DOMRect.fromRect({ width: 800, height: 300 }) },
+    })
+    fireEvent.mouseMove(chart, { clientX: 700, clientY: 100 })
+
+    // 2026 runs from 21 December 2025 to 20 December 2026.
+    expect(await screen.findByText(/^2026 \(Dec 21, 2025 – Dec 20, 2026\)$/)).toBeInTheDocument()
+  })
+
   it('moves the change below a long negative value instead of past the card, and keeps the sign on the value', async () => {
     api.reports.netWorth.mockResolvedValue({
       ...emptyReport('net_worth'),

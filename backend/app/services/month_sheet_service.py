@@ -1412,7 +1412,18 @@ async def _published_gross(session: AsyncSession, state: _CardBills, bill: _Bill
     if later is None:
         return False
     month = later.due.replace(day=1)
-    _, charged = await _bill_from_rows(session, state.card, month, _next_month(month))
+    # What the bank billed, whatever reports leave out, in the statement's currency.
+    card = state.card
+    charged = ZERO
+    for tx in await _card_rows(session, card, month, _next_month(month), ignored_too=True):
+        if later.currency == card.currency.upper():
+            amount = tx_amount_in_account_currency(tx, card.currency)
+        elif tx.currency.upper() == later.currency:
+            amount = tx.amount
+        else:
+            # A row that says nothing of this statement's currency: take it as net.
+            return False
+        charged += amount if tx.type == "debit" else -amount
     return later.total >= bill.total - (bill.paid or ZERO) + charged
 
 
@@ -1607,10 +1618,10 @@ async def _spend_credit(
     return credit
 
 
-async def _bill_from_rows(
-    session: AsyncSession, card: Account, start: date, end: date
-) -> tuple[Optional[date], Decimal]:
-    """The due date and total of the bill the card's own rows add up to."""
+async def _card_rows(
+    session: AsyncSession, card: Account, start: date, end: date, *, ignored_too: bool = False
+) -> list[Transaction]:
+    """The purchases and refunds of the card's bill, its payments left out."""
     result = await session.execute(
         select(Transaction, Category)
         .outerjoin(Category, Transaction.category_id == Category.id)
@@ -1619,15 +1630,24 @@ async def _bill_from_rows(
             Transaction.effective_date >= start,
             Transaction.effective_date < end,
             Transaction.source != "opening_balance",
-            is_not_ignored(),
+            *([] if ignored_too else [is_not_ignored()]),
             or_(Transaction.type == "debit", Transaction.type == "credit"),
         )
     )
+    return [
+        tx
+        for tx, category in result.unique().all()
+        if not (tx.type == "credit" and is_card_payment_credit(tx, category))
+    ]
+
+
+async def _bill_from_rows(
+    session: AsyncSession, card: Account, start: date, end: date
+) -> tuple[Optional[date], Decimal]:
+    """The due date and total of the bill the card's own rows add up to."""
     due: Optional[date] = None
     total = ZERO
-    for tx, category in result.unique().all():
-        if tx.type == "credit" and is_card_payment_credit(tx, category):
-            continue
+    for tx in await _card_rows(session, card, start, end):
         amount = tx_amount_in_account_currency(tx, card.currency)
         total += amount if tx.type == "debit" else -amount
         due = max(due, tx.effective_date) if due else tx.effective_date

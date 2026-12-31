@@ -2727,3 +2727,64 @@ async def test_a_statement_published_net_of_a_sibling_payment_is_not_reduced_twi
     november = await sheet(date(2026, 11, 1))
 
     assert sum(row.remaining for row in november.cards.rows) == Decimal("90.00")
+
+
+@pytest.mark.parametrize("abroad", [False, True], ids=["ignored_purchase", "another_currency"])
+async def test_a_net_statement_stays_net_whatever_its_purchases_are(
+    session, test_workspace, shared_line, add, checking, tx, sheet, abroad
+):
+    """November's 130 is October's 100 and 50 of purchases, less 20 paid on the
+    other card. All 130 are still owed, whether the purchases are ignored in
+    reports or the account is in another currency than its statements."""
+    test_workspace.financial_month_mode = "fixed_day"
+    test_workspace.financial_month_day = 21
+    await session.commit()
+    first, second = await shared_line()
+    if abroad:
+        first.currency = second.currency = "USD"
+        await session.commit()
+        # The other card's own statement, so what was paid beyond it is in BRL.
+        await add(CreditCardBill, account_id=second.id, due_date=date(2026, 10, 28),
+                  total_amount=Decimal("5.00"), currency="BRL", external_id="bill-oct-2")
+    await add(CreditCardBill, account_id=first.id, due_date=date(2026, 10, 28),
+              total_amount=Decimal("100.00"), currency="BRL", external_id="bill-oct")
+    await add(CreditCardBill, account_id=first.id, due_date=date(2026, 11, 11),
+              total_amount=Decimal("130.00"), currency="BRL", external_id="bill-nov")
+    extra = {"amount_account": Decimal("10.00")} if abroad else {"is_ignored": True}
+    await tx(first, date(2026, 10, 30), "50.00", description="Purchase",
+             effective_date=date(2026, 11, 11), **extra)
+    await tx(second, date(2026, 10, 30), "25.00" if abroad else "20.00", "credit", description="Payment",
+             card_credit_kind="payment", effective_date=date(2026, 11, 11),
+             **({"amount_account": Decimal("5.00")} if abroad else {}))
+
+    november = await sheet(date(2026, 11, 1))
+
+    assert sum(row.remaining for row in november.cards.rows) == Decimal("130.00")
+
+
+async def test_a_gross_statement_in_another_currency_takes_the_sibling_payment(
+    session, test_workspace, shared_line, add, checking, tx, sheet
+):
+    """November's 150 holds October's 100 beside 50 of purchases, in the
+    statement's currency, so the 20 paid on the other card is still to come off."""
+    test_workspace.financial_month_mode = "fixed_day"
+    test_workspace.financial_month_day = 21
+    await session.commit()
+    first, second = await shared_line()
+    first.currency = second.currency = "USD"
+    await session.commit()
+    await add(CreditCardBill, account_id=second.id, due_date=date(2026, 10, 28),
+              total_amount=Decimal("5.00"), currency="BRL", external_id="bill-oct-2")
+    await add(CreditCardBill, account_id=first.id, due_date=date(2026, 10, 28),
+              total_amount=Decimal("100.00"), currency="BRL", external_id="bill-oct")
+    await add(CreditCardBill, account_id=first.id, due_date=date(2026, 11, 11),
+              total_amount=Decimal("150.00"), currency="BRL", external_id="bill-nov")
+    await tx(first, date(2026, 10, 30), "50.00", description="Purchase",
+             effective_date=date(2026, 11, 11), amount_account=Decimal("10.00"))
+    await tx(second, date(2026, 10, 30), "25.00", "credit", description="Payment",
+             card_credit_kind="payment", effective_date=date(2026, 11, 11),
+             amount_account=Decimal("5.00"))
+
+    november = await sheet(date(2026, 11, 1))
+
+    assert sum(row.remaining for row in november.cards.rows) == Decimal("130.00")

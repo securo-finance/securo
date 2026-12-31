@@ -707,8 +707,18 @@ export default function ReportsPage() {
     if (!namesSpans || !/^\d{4}-\d{2}$/.test(key)) return key
     return formatDay(spanOfKey(financialMonth.table, key).start)
   }
-  const periodTitle = (key: string) =>
-    namesSpans && /^\d{4}-\d{2}$/.test(key) ? financialMonth.label(key, dateLocale) : key
+  // A financial year keeps its number on the axis, and the tooltip says which days it took.
+  const namesYears = !financialMonth.isDefault && meta?.interval === 'yearly'
+  const periodTitle = (key: string) => {
+    if (namesYears && /^\d{4}$/.test(key)) {
+      const year = {
+        start: spanOfKey(financialMonth.table, `${key}-01`).start,
+        end: spanOfKey(financialMonth.table, `${key}-12`).end,
+      }
+      return `${key} (${spanLabel(year, dateLocale, Number(key))})`
+    }
+    return namesSpans && /^\d{4}-\d{2}$/.test(key) ? financialMonth.label(key, dateLocale) : key
+  }
 
   const allBreakdowns = summary?.breakdowns ?? []
   // The cash flow keeps its starting balance at zero or below: it is where
