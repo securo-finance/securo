@@ -256,10 +256,11 @@ async def update_values(
     """New form values for a connection (reconnecting after a password change, say).
 
     A field left blank keeps what it had, so a secret never has to be typed
-    again to change something else. What the plugin stored itself (a refresh
-    token, say) is kept too. Returns the connection and whether any value
-    changed: only then does it have to prove itself again; a rename alone
-    leaves it as it was.
+    again to change something else. A choice is the exception: its form shows
+    the current one, so a blank choice means none (ADR 0112). What the plugin
+    stored itself (a refresh token, say) is kept too. Returns the connection
+    and whether any value changed: only then does it have to prove itself
+    again; a rename alone leaves it as it was.
 
     Not while it syncs: the sync would save back the secrets it started with.
     """
@@ -288,18 +289,33 @@ async def _update_values(
     unknown = set(values) - set(fields)
     if unknown:
         raise PluginConnectionError(f"unknown fields: {', '.join(sorted(unknown))}")
-    kept = {**{k: v for k, v in config.items() if k in fields}, **{k: v for k, v in secrets.items() if k in fields}}
-    changed = any(kept.get(k) != v for k, v in given.items())
+    choices = {k for k, f in fields.items() if f.type == "choice"}
+    # What a secret text field held before an update made it a choice: never an
+    # answer, so it is asked for again even when it matches an option (ADR 0112).
+    sealed = {k for k in choices if k in secrets and k not in config}
+    for key in sorted(sealed - set(values)):
+        raise _choose_again(fields[key])
+    kept = {
+        **{k: v for k, v in config.items() if k in fields},
+        **{k: v for k, v in secrets.items() if k in fields and k not in choices},
+    }
+    # A choice sent blank is "None", picked on purpose: it doesn't keep the old one.
+    cleared = {k for k in values if k not in given and k in choices and (k in kept or k in sealed)}
+    kept = {k: v for k, v in kept.items() if k not in cleared}
+    changes = cleared | {k for k, v in given.items() if kept.get(k) != v}
     new_config, new_secrets = _split(integration, {**kept, **given})
     connection.config = new_config
     # The form's secrets replace theirs; everything else the plugin or Securo stored stays.
     connection.secrets = vault.seal({**{k: v for k, v in secrets.items() if k not in fields}, **new_secrets})
     if name is not None and name.strip():
         connection.name = name.strip()[:100]
-    if changed:
+    if changes:
         # New values have to prove themselves: it waits for the run that
         # checks them. A rename alone changes nothing about its state.
-        if integration.auth != "oauth":
+        # A sign-in connection proves itself by signing in, but another choice
+        # alone doesn't end the sign-in it has: the next run uses it.
+        only_choices = changes <= choices
+        if integration.auth != "oauth" or (only_choices and connection.status != "needs_auth"):
             connection.status = "pending"
         connection.failures = 0
         connection.last_error = None
@@ -311,7 +327,7 @@ async def _update_values(
             bank.display_name = connection.name
     await _mirror_status(session, connection)
     await session.commit()
-    return connection, changed
+    return connection, bool(changes)
 
 
 def _split(integration: Integration, values: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -332,10 +348,34 @@ def _split(integration: Integration, values: dict[str, Any]) -> tuple[dict[str, 
             continue
         if field.type == "file":
             value = _file(field, value)
+        elif field.type == "choice":
+            if value not in field.option_values:
+                raise PluginConnectionError(f"{key} must be one of: {', '.join(field.option_values)}")
         elif not isinstance(value, str) or len(value) > 20000:
             raise PluginConnectionError(f"{key} must be text")
         (secrets if field.secret else config)[key] = value
     return config, secrets
+
+
+def _choose_again(field: FormField) -> PluginConnectionError:
+    return PluginConnectionError(
+        f'"{localized(field.label, "en")}" needs a new choice; edit the connection and choose again'
+    )
+
+
+def _check_choices(integration: Integration, config: dict[str, Any], secrets: dict[str, Any]) -> None:
+    """Refuses a stored choice the installed version doesn't offer.
+
+    An update can remove the option a connection uses, or turn a text field
+    into a choice; a secret one left its value sealed, where a choice is never
+    read. The plugin never gets such a value: the connection waits
+    for the person to choose again (ADR 0112).
+    """
+    for field in integration.fields:
+        if field.type != "choice":
+            continue
+        if config[field.key] not in field.option_values if field.key in config else field.key in secrets:
+            raise _choose_again(field)
 
 
 def _file(field: FormField, value: Any) -> dict[str, str]:
@@ -441,11 +481,14 @@ async def _call(
     secret value in it is masked before it is stored or shown.
     """
     if record is None:
-        record, _ = await _installed(session, connection.workspace_id, connection.plugin_id)
+        record, manifest = await _installed(session, connection.workspace_id, connection.plugin_id)
+    else:
+        manifest = parse_manifest(record.manifest)
     try:
         secrets = vault.unseal(connection.secrets)
     except vault.SealBroken as exc:
         raise PluginConnectionError("its secrets can't be read anymore; set it up again") from exc
+    _check_choices(_integration(manifest, connection.integration), connection.config or {}, secrets)
     plugin_secrets = {k: v for k, v in secrets.items() if not k.startswith("__securo_")}
     securo = _securo(
         connection,
