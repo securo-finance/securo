@@ -24,7 +24,7 @@ const FRAMES = {
     extra: [swap('prelude.ts', () => `export const PRELUDE = "var post=postMessage;postMessage=function(m){post(JSON.stringify(m))};addEventListener('message',function(e){if(e.data.ping)postMessage({pong:e.data.ping})});"`)],
   },
   // The policy is gone, and with it the opening lines' question whether it is there: or the script wouldn't start.
-  'without-policy': { extra: [swap('prelude.ts', (own) => own.replace(/^try\{\(function\(\)\{\}\).*\n/m, ''))], locked: false },
+  'without-policy': { extra: [swap('prelude.ts', (own) => own.replace(/^const ASK_POLICY = .*$/m, "const ASK_POLICY = ''"))], locked: false },
   // Only the policy is gone. The widget must refuse to start.
   'without-policy-only': { locked: false },
   // Draws whatever a script names.

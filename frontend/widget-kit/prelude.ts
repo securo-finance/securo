@@ -16,8 +16,8 @@
  * What a script sends goes out as text of a bounded length. As objects, a few
  * bytes could stand for a list of millions, and the frame would choke on it.
  */
-/** Longest message, in characters, counted while it is made. 5,000 parts take about half of it. */
-const MOST = 1_000_000
+
+/** The globals that stay. */
 const KEEP = `Object Function Array Number String Boolean Symbol BigInt Math JSON Date RegExp Map Set WeakMap WeakSet
 WeakRef Promise Proxy Reflect Error TypeError RangeError SyntaxError EvalError ReferenceError URIError AggregateError
 Intl ArrayBuffer DataView Uint8Array Uint8ClampedArray Uint16Array Uint32Array Int8Array Int16Array Int32Array
@@ -25,11 +25,57 @@ Float32Array Float64Array NaN Infinity undefined globalThis self parseInt parseF
 clearTimeout setInterval clearInterval queueMicrotask addEventListener removeEventListener structuredClone
 performance console TextEncoder TextDecoder encodeURIComponent decodeURIComponent encodeURI decodeURI constructor`.split(/\s+/)
 
-export const PRELUDE = `(function(g){var O=({}).constructor,post=g.postMessage,text=(g.JSON||0).stringify,keep={__proto__:null,${KEEP.map((k) => k + ':1').join(',')}},left=[],o=g,ks,i,k;
-while(o&&o!==O.prototype){ks=O.getOwnPropertyNames(o);for(i=0;i<ks.length;i++){k=ks[i];if(keep[k])continue;try{delete o[k]}catch(e){}if(O.getOwnPropertyDescriptor(o,k)){try{O.defineProperty(o,k,{value:void 0,writable:false,configurable:false})}catch(e){}if(typeof o[k]=='function'||typeof o[k]=='object'&&o[k])left[left.length]=k}}o=O.getPrototypeOf(o)}
-try{(function(){}).constructor('');left[left.length]='code from text'}catch(e){}
-if(left.length)throw 'This browser kept '+left.join(', ');
-function say(m){var n=0,t;try{t=text(m,function(k,v){n+=k.length+(typeof v=='string'?v.length:1);if(n>${MOST})throw 0;return v})}catch(e){if(n<=${MOST})throw e;t='{"failed":"The widget draws too much"}'}if(typeof t=='string')post(t)}
-O.defineProperty(g,'postMessage',{value:say});
-g.addEventListener('message',function(e){if(e.data&&e.data.ping){e.stopImmediatePropagation();say({pong:e.data.ping})}})})(this);
+/** Longest message, in characters. 5,000 parts take about half of it. */
+const MOST = 1_000_000
+
+/** Asks whether the policy is there. `checks/walls.mjs` leaves this out, to see what gets out without a policy. */
+const ASK_POLICY = `try { (function () {}).constructor(''); left[left.length] = 'code from text' } catch (refused) {}`
+
+export const PRELUDE = `(function (scope) {
+  var Obj = ({}).constructor
+  var post = scope.postMessage
+  var stringify = (scope.JSON || 0).stringify
+  var keep = { __proto__: null, ${KEEP.map((name) => `${name}: 1`).join(', ')} }
+  var left = []
+
+  // The global object, and every prototype it has something from.
+  for (var at = scope; at && at !== Obj.prototype; at = Obj.getPrototypeOf(at)) {
+    var names = Obj.getOwnPropertyNames(at)
+    for (var i = 0; i < names.length; i++) {
+      var name = names[i]
+      if (keep[name]) continue
+      try { delete at[name] } catch (refused) {}
+      if (!Obj.getOwnPropertyDescriptor(at, name)) continue
+      // It can't be deleted, so it is emptied.
+      try { Obj.defineProperty(at, name, { value: void 0, writable: false, configurable: false }) } catch (refused) {}
+      if (typeof at[name] == 'function' || typeof at[name] == 'object' && at[name]) left[left.length] = name
+    }
+  }
+  ${ASK_POLICY}
+  if (left.length) throw 'This browser kept ' + left.join(', ')
+
+  // Counts while the text is made: once it is there, the memory it takes is gone already.
+  function say(message) {
+    var size = 0, sent
+    try {
+      sent = stringify(message, function (key, value) {
+        size += key.length + (typeof value == 'string' ? value.length : 1)
+        if (size > ${MOST}) throw 0
+        return value
+      })
+    } catch (error) {
+      if (size <= ${MOST}) throw error
+      sent = '{"failed":"The widget draws too much"}'
+    }
+    if (typeof sent == 'string') post(sent)
+  }
+  Obj.defineProperty(scope, 'postMessage', { value: say })
+
+  // It hears before the script does, which never learns what was asked.
+  scope.addEventListener('message', function (event) {
+    if (!event.data || !event.data.ping) return
+    event.stopImmediatePropagation()
+    say({ pong: event.data.ping })
+  })
+})(this);
 `
