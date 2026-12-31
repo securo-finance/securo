@@ -1221,8 +1221,8 @@ class _Bill:
     is_open: bool = False
     #: Added up from the card's rows, so what was paid ahead is still to take.
     from_rows: bool = False
-    #: A later statement of the month holds what is unpaid of it.
-    carried: bool = False
+    #: The later statement of the month that holds what is unpaid of it.
+    carried_by: Optional["_Bill"] = None
 
 
 @dataclass
@@ -1336,19 +1336,23 @@ async def _card_bills(
     for card_id, state in states.items():
         if card_id not in billed_ever and state.ahead[state.card.currency.upper()] > 0:
             state.ahead[state.card.currency.upper()] = await _spend_planned(state, start)
+    gross: set[int] = set()
     for state in states.values():
         _mark_carried(state.bills)
+        if len(states) > 1:
+            gross.update([id(bill) for bill in state.bills if await _published_gross(session, state, bill)])
     # Every card's own bill comes before what it pays of another's.
     for own in (True, False):
         for state in states.values():
             payers = [state] if own else list(states.values())
             for bill in state.bills:
-                # On a shared line the later statement takes the payment itself.
-                if bill.paid is not None and (bill.from_rows or len(states) > 1) and not (bill.carried and len(states) > 1):
+                # A statement published gross of what is left of this one takes
+                # the line's payment itself.
+                if bill.paid is not None and (bill.from_rows or len(states) > 1) and id(bill) not in gross:
                     bill.paid += _take_ahead(payers, bill.currency, bill.total - bill.paid)
     for state in states.values():
         for bill in state.bills:
-            if not bill.carried:
+            if bill.carried_by is None:
                 continue
             if bill.paid is not None:
                 bill.total = min(bill.total, bill.paid)
@@ -1389,13 +1393,27 @@ def _mark_carried(bills: list[_Bill]) -> None:
     """A later statement includes what an earlier one left unpaid. When a month
     holds both, the earlier one, published or added up from the card's rows,
     counts only what was paid of it."""
-    later: set[tuple[str, date]] = set()
+    later: dict[str, list[_Bill]] = defaultdict(list)
     for bill in reversed(bills):
         month = bill.due.replace(day=1)
-        bill.carried = any(code == bill.currency and other > month for code, other in later)
+        bill.carried_by = next(
+            (other for other in reversed(later[bill.currency]) if other.due.replace(day=1) > month), None,
+        )
         # A bill added up from rows is no statement: it carries nothing.
         if not bill.from_rows:
-            later.add((bill.currency, month))
+            later[bill.currency].append(bill)
+
+
+async def _published_gross(session: AsyncSession, state: _CardBills, bill: _Bill) -> bool:
+    """Whether the statement carrying ``bill`` holds all that is unpaid of it
+    beside its own purchases. A smaller one was published net of a payment the
+    line received on another card."""
+    later = bill.carried_by
+    if later is None:
+        return False
+    month = later.due.replace(day=1)
+    _, charged = await _bill_from_rows(session, state.card, month, _next_month(month))
+    return later.total >= bill.total - (bill.paid or ZERO) + charged
 
 
 def _take_ahead(cards: Iterable[_CardBills], code: str, wanted: Decimal) -> Decimal:

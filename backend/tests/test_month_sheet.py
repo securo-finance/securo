@@ -2705,3 +2705,25 @@ async def test_a_statement_still_ahead_is_not_added_to_the_one_that_carries_it(
     may = await sheet(date(2027, 5, 1))
 
     assert sum(row.amount for row in may.cards.rows) == Decimal("150.00")
+
+
+async def test_a_statement_published_net_of_a_sibling_payment_is_not_reduced_twice(
+    session, test_workspace, shared_line, add, checking, tx, sheet
+):
+    """November's 90 is what is left of October's 100 after the 60 paid on the
+    other card, plus 50 of purchases: all 90 are still owed."""
+    test_workspace.financial_month_mode = "fixed_day"
+    test_workspace.financial_month_day = 21
+    await session.commit()
+    first, second = await shared_line()
+    await add(CreditCardBill, account_id=first.id, due_date=date(2026, 10, 28),
+              total_amount=Decimal("100.00"), currency="BRL", external_id="bill-oct")
+    await add(CreditCardBill, account_id=first.id, due_date=date(2026, 11, 11),
+              total_amount=Decimal("90.00"), currency="BRL", external_id="bill-nov")
+    await tx(first, date(2026, 10, 30), "50.00", description="Purchase", effective_date=date(2026, 11, 11))
+    await tx(second, date(2026, 10, 30), "60.00", "credit", description="Payment",
+             card_credit_kind="payment", effective_date=date(2026, 11, 11))
+
+    november = await sheet(date(2026, 11, 1))
+
+    assert sum(row.remaining for row in november.cards.rows) == Decimal("90.00")

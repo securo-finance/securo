@@ -1237,6 +1237,25 @@ describe('Reports page controls on a phone', () => {
     expect(label).toHaveTextContent(written(end))
   })
 
+  it('asks again, showing nothing of the old rule, once the rule changes', async () => {
+    const page = (day: number) => (
+      <WorkspaceContext.Provider value={{
+        current: { id: 'ws-1', financial_month_mode: 'fixed_day', financial_month_day: day },
+        canWrite: true,
+        hasModule: () => true,
+      } as unknown as ContextType<typeof WorkspaceContext>}>
+        <ReportsPage />
+      </WorkspaceContext.Provider>
+    )
+    const { rerender } = renderWithProviders(page(21))
+    await screen.findAllByText(/1,000/)
+    api.reports.netWorth.mockReturnValue(new Promise(() => {}))
+
+    rerender(page(25))
+
+    await waitFor(() => expect(screen.queryAllByText(/1,000/)).toHaveLength(0))
+  })
+
   it('moves the change below a long negative value instead of past the card, and keeps the sign on the value', async () => {
     api.reports.netWorth.mockResolvedValue({
       ...emptyReport('net_worth'),
