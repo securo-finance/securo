@@ -3043,7 +3043,26 @@
     "priceHistoryResultTradesDisagree": "Nič pred {{date}} sa nedá doplniť: ceny tohto symbolu pred týmto dátumom nezodpovedajú transakciám pozície. Ak sú transakcie správne, zdroj pravdepodobne upravil staršie ceny o udalosť, ktorú neuvádza ako split, napríklad emisiu s predkupným právom.",
     "performanceIncludesIncome": "Výnosy zahŕňajú dividendy, úroky a ďalšie príjmy zaznamenané pri vašich pozíciách, pred zdanením.",
     "performanceIncomeHint": "Príjmy, ktoré vám pozícia vyplatila, sa počítajú do jej výnosu. Keď sa vypláca dividenda, cena zvyčajne klesne približne o rovnakú sumu, takže sa oboje vyrovná a nevyzerá to ako strata. Počítajú sa k ex-dividendovému dňu alebo ku dňu výplaty, ak ste ho nevyplnili. Zaznamenávajte len príjmy, ktoré vám boli vyplatené: ak zostali v pozícii, jej hodnota ich už ukazuje.",
-    "performanceBenchmarkIncomeHint": "Akcie a fondy, s ktorými porovnávate, svoje dividendy tiež počítajú. Mnohé indexy ich vynechávajú, takže môžu vyzerať horšie, než ako sa im naozaj darilo."
+    "performanceBenchmarkIncomeHint": "Akcie a fondy, s ktorými porovnávate, svoje dividendy tiež počítajú. Mnohé indexy ich vynechávajú, takže môžu vyzerať horšie, než ako sa im naozaj darilo.",
+    "sourceAccrual": "Podľa úrokovej sadzby",
+    "accrualGap": "Žiadne hodnoty pred {{date}}. Dajú sa doplniť podľa úrokovej sadzby.",
+    "accrualFilled": "Niektoré hodnoty boli doplnené podľa úrokovej sadzby.",
+    "accrualFill": "Doplniť podľa úrokovej sadzby",
+    "accrualRemoveConfirm": "Vymaže všetky hodnoty tejto pozície doplnené podľa úrokovej sadzby. Graf sa pre tieto dni vráti k cenám obchodov.",
+    "accrualDialogDescription": "Každý deň pred prvým zostatkom banky sa dopočíta z neho podľa sadzby nižšie. Nič sa nedoplní tam, kde výsledok nezodpovedá zaplatenej cene.",
+    "fillDialogTitle": "Doplniť dni pred pridaním pozícií",
+    "fillDialogDescription": "Pozícia s trhovým symbolom dostane svoje záverečné ceny a pozícia s pevným výnosom sa dopočíta podľa úrokovej sadzby. Nič sa nedoplní tam, kde výsledok nezodpovedá hodnotám a transakciám pozície.",
+    "accrualGrowsAt": "Úročenie",
+    "accrualFixed": "Pevná sadzba",
+    "accrualPercent": "% z indexu",
+    "accrualRate": "% ročne",
+    "accrualPlus": "Plus % ročne",
+    "accrualFromConnection": "Tak, ako ju uvádza banka. Opravte ju, ak zmluva hovorí niečo iné.",
+    "accrualResultNoRate": "Najprv zadajte pevnú sadzbu alebo % z indexu.",
+    "accrualResultTradesDisagree": "Nič pred {{date}} sa nedá doplniť: pri tejto sadzbe skoršie transakcie nezodpovedajú zostatku banky. Skontrolujte sadzbu. Ak je správna, banka možno nahlásila skorší nákup k inému dňu alebo za inú cenu.",
+    "accrualResultNoData": "Index pre tieto dni sa nepodarilo načítať. Skúste to neskôr.",
+    "accrualIndexesOff": "Indexy sú na tomto serveri vypnuté, takže sa dá použiť len pevná sadzba.",
+    "accrualResultError": "Doplnenie sa nepodarilo. Skúste to o minútu znova."
   },
   "reports": {
     "cashScenario": {

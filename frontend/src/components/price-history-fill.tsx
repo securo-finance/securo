@@ -1,29 +1,39 @@
-// Filling in a holding's values for the days before it was added (ADR 0080).
+// Filling in a holding's values for the days before it was added (ADR 0080,
+// ADR 0113).
 //
 // One dialog serves every entry point: on a holding it lists that holding,
-// on the Performance tab every holding whose gap the period reaches. Each
-// row needs a market symbol: a market-priced holding has its own; any
-// other (a synced one) gets a search on what its provider calls it, with
-// the closest match picked and the user free to pick another.
-import { useEffect, useMemo, useRef, useState } from 'react'
+// on the Performance tab every holding whose gap the period reaches. A row
+// needs a market symbol, or the rate it grows at for fixed income. A
+// market-priced holding has its own symbol; any other (a synced one) gets a
+// search on what its provider calls it, with the closest match picked and
+// the user free to pick another. Fixed income gets the rate its connection
+// states, for the user to confirm or correct.
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
+import type { TFunction } from 'i18next'
 import { isAxiosError } from 'axios'
 import { History } from 'lucide-react'
+import { type AmountBounds, amountText, readAmount, unreadableAmount } from '@/lib/amount-bounds'
 import { assets, priceHistory } from '@/lib/api'
+import { formatAmountInput } from '@/lib/format'
+import { cn } from '@/lib/utils'
+import { useDisplayLocale, useDisplayLocaleSettled } from '@/hooks/use-display-locale'
+import { useDraftLocale } from '@/hooks/use-draft-locale'
 import { DeleteConfirmationDialog } from '@/components/delete-confirmation-dialog'
+import { FormDialogBody, FormDialogContent, FormField } from '@/components/form-dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import {
   Dialog,
-  DialogContent,
   DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import type { HoldingGap, PriceHistoryFillResult } from '@/types'
+import type { AccrualRate, HoldingGap, PriceHistoryFillResult } from '@/types'
 
 const GAPS_KEY = ['price-history', 'gaps'] as const
 // The day each market-priced holding was answered ``trades_disagree`` from in
@@ -99,6 +109,8 @@ export function HoldingPriceHistory({ assetId, canWrite, dateLocale }: {
   if (!data) return null
   const gap = data.gaps.find((g) => g.asset_id === assetId)
   const hasFilled = data.filled_asset_ids.includes(assetId)
+  // Fixed income is filled in from its rate, everything else from market history.
+  const fromRate = gap ? !!gap.accrual : data.accrual_asset_ids.includes(assetId)
   const blocked = !!gap && cannotFill(gap, checkedFrom)
   // An open dialog stays while its answers are read, even once a fill took
   // the gap away (it keeps the rows it opened with).
@@ -116,21 +128,21 @@ export function HoldingPriceHistory({ assetId, canWrite, dateLocale }: {
           <History size={14} className="shrink-0 text-muted-foreground" aria-hidden />
           <p className="min-w-0 flex-1 basis-48 text-xs text-muted-foreground">
             {gap
-              ? t(blocked ? 'assets.priceHistoryGapTradesDisagree' : 'assets.priceHistoryGap', {
+              ? t(blocked ? 'assets.priceHistoryGapTradesDisagree' : fromRate ? 'assets.accrualGap' : 'assets.priceHistoryGap', {
                   date: formatDay(gap.end, dateLocale, 1),
                 })
-              : t('assets.priceHistoryFilled')}
+              : t(fromRate ? 'assets.accrualFilled' : 'assets.priceHistoryFilled')}
           </p>
           {canWrite && gap && !blocked && (
-            <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => setOpen(true)}>
-              {t('assets.priceHistoryFill')}
+            <Button size="sm" variant="outline" className="h-11 text-xs sm:h-8" onClick={() => setOpen(true)}>
+              {t(fromRate ? 'assets.accrualFill' : 'assets.priceHistoryFill')}
             </Button>
           )}
           {canWrite && hasFilled && (
             <Button
               size="sm"
               variant="ghost"
-              className="h-7 text-xs"
+              className="h-11 text-xs sm:h-8"
               onClick={() => setConfirmRemove(true)}
             >
               {t('assets.priceHistoryRemove')}
@@ -139,7 +151,7 @@ export function HoldingPriceHistory({ assetId, canWrite, dateLocale }: {
           <DeleteConfirmationDialog
             open={confirmRemove}
             title={t('assets.priceHistoryRemove')}
-            description={t('assets.priceHistoryRemoveConfirm')}
+            description={t(fromRate ? 'assets.accrualRemoveConfirm' : 'assets.priceHistoryRemoveConfirm')}
             isPending={remove.isPending}
             onClose={() => setConfirmRemove(false)}
             onConfirm={() => remove.mutate()}
@@ -184,7 +196,7 @@ export function PerformancePriceHistoryNotice({ periodStart, assetIds, canWrite,
             {t('assets.priceHistoryPerformanceHint', { count: gaps.length })}
           </p>
           {canWrite && (
-            <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
+            <Button size="sm" variant="outline" className="h-11 sm:h-9" onClick={() => setOpen(true)}>
               {t('assets.priceHistoryFillAll')}
             </Button>
           )}
@@ -195,7 +207,7 @@ export function PerformancePriceHistoryNotice({ periodStart, assetIds, canWrite,
   )
 }
 
-function statusText(t: (key: string, options?: Record<string, unknown>) => string, result: PriceHistoryFillResult, dateLocale: string) {
+function statusText(t: TFunction, result: PriceHistoryFillResult, dateLocale: string) {
   switch (result.status) {
     case 'filled':
       return t('assets.priceHistoryResultFilled', { count: result.filled })
@@ -216,8 +228,36 @@ function statusText(t: (key: string, options?: Record<string, unknown>) => strin
   }
 }
 
-// A fill's answer, with the symbol it was given for.
-type RowResult = (PriceHistoryFillResult & { symbol: string }) | { error: 'request' | 'no_symbol' | 'rate_limited' }
+/** `statusText` for a fill from a rate, which blames no symbol. */
+function accrualStatusText(t: TFunction, result: PriceHistoryFillResult, dateLocale: string) {
+  switch (result.status) {
+    case 'trades_disagree':
+      return t('assets.accrualResultTradesDisagree', { date: formatDay(result.checked_from ?? '', dateLocale) })
+    case 'no_data':
+      return t('assets.accrualResultNoData')
+    default:
+      return statusText(t, result, dateLocale)
+  }
+}
+
+type RowError = 'request' | 'no_source' | 'rate_limited'
+// A fill's answer, with the symbol or the rate it was given for.
+type RowResult = (PriceHistoryFillResult | { error: RowError }) & { source: string }
+
+/** Why a row was not filled, when the server never answered for it. */
+function errorText(t: TFunction, error: RowError, fromRate: boolean) {
+  switch (error) {
+    case 'no_source':
+      return t(fromRate ? 'assets.accrualResultNoRate' : 'assets.priceHistoryResultNoSymbol')
+    case 'rate_limited':
+      return t('assets.priceHistoryResultRateLimited')
+    default:
+      return t(fromRate ? 'assets.accrualResultError' : 'assets.priceHistoryResultError')
+  }
+}
+
+/** What a row is filled in from: a symbol, or a rate, null while it is incomplete. */
+type Source = string | AccrualRate | null
 
 function PriceHistoryFillDialog({ gaps: currentGaps, open, onOpenChange, dateLocale }: {
   gaps: HoldingGap[]
@@ -227,7 +267,8 @@ function PriceHistoryFillDialog({ gaps: currentGaps, open, onOpenChange, dateLoc
 }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
-  const [symbols, setSymbols] = useState<Record<string, string>>({})
+  // What each row's picker says to fill in from.
+  const [picked, setPicked] = useState<Record<string, Source>>({})
   const [results, setResults] = useState<Record<string, RowResult>>({})
   const [running, setRunning] = useState(false)
   // While a fill runs: the rows it started with, and the one being filled.
@@ -247,7 +288,7 @@ function PriceHistoryFillDialog({ gaps: currentGaps, open, onOpenChange, dateLoc
       setGaps(currentGaps)
     } else {
       setResults({})
-      setSymbols({})
+      setPicked({})
       setSearched(new Set())
       setSettled({})
     }
@@ -255,14 +296,14 @@ function PriceHistoryFillDialog({ gaps: currentGaps, open, onOpenChange, dateLoc
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
 
-  const chosen = (gap: HoldingGap) => gap.symbol ?? symbols[gap.asset_id] ?? ''
+  const chosen = (gap: HoldingGap): Source => gap.symbol ?? picked[gap.asset_id] ?? ''
   // One stable setter per holding, so a picker reports only real changes.
-  const pickSymbol = useMemo(() => {
-    const setters = new Map<string, (symbol: string) => void>()
+  const pick = useMemo(() => {
+    const setters = new Map<string, (source: Source) => void>()
     return (assetId: string) => {
       let setter = setters.get(assetId)
       if (!setter) {
-        setter = (symbol: string) => setSymbols((prev) => (prev[assetId] === symbol ? prev : { ...prev, [assetId]: symbol }))
+        setter = (source: Source) => setPicked((prev) => (prev[assetId] === source ? prev : { ...prev, [assetId]: source }))
         setters.set(assetId, setter)
       }
       return setter
@@ -282,20 +323,20 @@ function PriceHistoryFillDialog({ gaps: currentGaps, open, onOpenChange, dateLoc
       return setter
     }
   }, [])
-  const toSearch = gaps.filter((g) => !g.symbol)
+  const toSearch = gaps.filter((g) => !g.symbol && !g.accrual)
   const waiting = toSearch.filter((g) => !searched.has(g.asset_id))
   const searchingNow = new Set(waiting.slice(0, SEARCHES_AT_ONCE).map((g) => g.asset_id))
   // Filled, or nothing left to fill (another tab got there first): done either way.
   const isDone = (result: RowResult | undefined) =>
     !!result && !('error' in result) && (result.status === 'filled' || result.status === 'no_gap')
-  // A fill's answer is about the symbol it was given for: it stands while that
-  // symbol is picked, and another pick has none until it is filled.
+  // A fill's answer is about the symbol or the rate it was given for: it stands
+  // while that one is picked, and another has none until it is filled.
   const resultFor = (gap: HoldingGap): RowResult | undefined => {
     const result = results[gap.asset_id]
-    return result && ('error' in result || result.symbol === chosen(gap)) ? result : undefined
+    return result?.source === JSON.stringify(chosen(gap)) ? result : undefined
   }
-  // Filled as far as this symbol's prices agree with the trades: another fill
-  // with it would only repeat that, while another symbol may be the right one.
+  // Filled as far as this symbol or rate agrees with the trades: another fill
+  // with it would only repeat that, while another one may be right.
   const pending = gaps.filter((g) => {
     const result = resultFor(g)
     return !isDone(result) && !(result && !('error' in result) && result.status === 'trades_disagree')
@@ -304,32 +345,37 @@ function PriceHistoryFillDialog({ gaps: currentGaps, open, onOpenChange, dateLoc
   // search typed in after the first included. A row whose search found
   // nothing does not hold up the others: it is reported on its own.
   const searchesRunning = pending.some((g) => !g.symbol && settled[g.asset_id] !== true)
+  const rateRows = gaps.filter((g) => g.accrual).length
+  const kinds = rateRows === 0 ? 'market' : rateRows === gaps.length ? 'accrual' : 'mixed'
 
   async function fillAll() {
     setRunning(true)
     setBatch(pending.map((g) => g.asset_id))
-    let filledAny = false
+    let filledDays = 0
     let settledAny = false
     let failedAny = false
     for (const gap of pending) {
       setFilling(gap.asset_id)
       rowRefs.current.get(gap.asset_id)?.scrollIntoView?.({ block: 'nearest' })
-      const symbol = chosen(gap)
-      if (!symbol) {
+      const source = chosen(gap)
+      const answer = (result: PriceHistoryFillResult | { error: RowError }) =>
+        setResults((prev) => ({ ...prev, [gap.asset_id]: { ...result, source: JSON.stringify(source) } }))
+      if (!source) {
         failedAny = true
-        setResults((prev) => ({ ...prev, [gap.asset_id]: { error: 'no_symbol' } }))
+        answer({ error: 'no_source' })
         continue
       }
       try {
-        const result = await priceHistory.fill(gap.asset_id, symbol)
+        const result = await priceHistory.fill(gap.asset_id, source)
         const done = result.status === 'filled' || result.status === 'no_gap'
-        filledAny ||= result.filled > 0
+        filledDays += result.filled
         // A row filled as far as the trades allow changes what the gaps list
         // shows too, and its answer keeps the dialog open to be read.
         settledAny ||= done || result.status === 'trades_disagree'
         failedAny ||= !done
-        setResults((prev) => ({ ...prev, [gap.asset_id]: { ...result, symbol } }))
+        answer(result)
         if (gap.symbol) {
+          const symbol = gap.symbol
           const day = result.status === 'trades_disagree' ? result.checked_from : null
           queryClient.setQueryData<CheckedFrom>(DISAGREE_KEY, (prev = {}) => {
             const next = { ...prev }
@@ -342,7 +388,7 @@ function PriceHistoryFillDialog({ gaps: currentGaps, open, onOpenChange, dateLoc
         failedAny = true
         // The market source asked to wait: this row stays to be filled later.
         const rateLimited = isAxiosError(error) && error.response?.status === 429
-        setResults((prev) => ({ ...prev, [gap.asset_id]: { error: rateLimited ? 'rate_limited' : 'request' } }))
+        answer({ error: rateLimited ? 'rate_limited' : 'request' })
         if (rateLimited) break
       }
     }
@@ -350,19 +396,33 @@ function PriceHistoryFillDialog({ gaps: currentGaps, open, onOpenChange, dateLoc
     setFilling(null)
     // A row with nothing left to fill still changes what the gaps list shows.
     if (settledAny) refreshValueViews(queryClient)
-    if (filledAny) toast.success(t('assets.priceHistoryFilledToast'))
+    if (filledDays > 0) {
+      toast.success(
+        kinds === 'market' ? t('assets.priceHistoryFilledToast') : t('assets.priceHistoryResultFilled', { count: filledDays }),
+      )
+    }
     if (!failedAny) onOpenChange(false)
   }
 
   return (
     // A fill in progress keeps the dialog open: its results belong to it.
     <Dialog open={open} onOpenChange={(next) => (running && !next ? undefined : onOpenChange(next))}>
-      <DialogContent className="sm:max-w-lg" showCloseButton={!running}>
+      <FormDialogContent className="sm:max-w-lg" showCloseButton={!running}>
         <DialogHeader>
-          <DialogTitle>{t('assets.priceHistoryDialogTitle')}</DialogTitle>
-          <DialogDescription>{t('assets.priceHistoryDialogDescription')}</DialogDescription>
+          <DialogTitle>
+            {t(kinds === 'market' ? 'assets.priceHistoryDialogTitle' : kinds === 'accrual' ? 'assets.accrualFill' : 'assets.fillDialogTitle')}
+          </DialogTitle>
+          <DialogDescription>
+            {t(
+              kinds === 'market'
+                ? 'assets.priceHistoryDialogDescription'
+                : kinds === 'accrual'
+                  ? 'assets.accrualDialogDescription'
+                  : 'assets.fillDialogDescription',
+            )}
+          </DialogDescription>
         </DialogHeader>
-        <div className="max-h-[60vh] space-y-4 overflow-y-auto">
+        <FormDialogBody>
           {gaps.map((gap) => {
             const result = resultFor(gap)
             return (
@@ -382,7 +442,15 @@ function PriceHistoryFillDialog({ gaps: currentGaps, open, onOpenChange, dateLoc
                     {t('assets.priceHistoryRange', { from: formatDay(gap.start, dateLocale), to: formatDay(gap.end, dateLocale) })}
                   </p>
                 </div>
-                {gap.symbol ? (
+                {gap.accrual ? (
+                  <RatePicker
+                    name={gap.name}
+                    accrual={gap.accrual}
+                    disabled={running || isDone(result)}
+                    onSettled={reportSettled(gap.asset_id)}
+                    onChange={pick(gap.asset_id)}
+                  />
+                ) : gap.symbol ? (
                   <p className="text-xs">{t('assets.priceHistorySymbol', { symbol: gap.symbol })}</p>
                 ) : (
                   <SymbolPicker
@@ -390,7 +458,7 @@ function PriceHistoryFillDialog({ gaps: currentGaps, open, onOpenChange, dateLoc
                     disabled={running || isDone(result)}
                     canSearch={searched.has(gap.asset_id) || searchingNow.has(gap.asset_id)}
                     onSettled={reportSettled(gap.asset_id)}
-                    onChange={pickSymbol(gap.asset_id)}
+                    onChange={pick(gap.asset_id)}
                   />
                 )}
                 {result && (
@@ -398,27 +466,23 @@ function PriceHistoryFillDialog({ gaps: currentGaps, open, onOpenChange, dateLoc
                     role="status"
                     className={`text-xs ${
                       !('error' in result) && result.status === 'trades_disagree'
-                        ? 'text-amber-600 dark:text-amber-400'
+                        ? 'text-amber-700 dark:text-amber-400'
                         : isDone(result)
-                          ? 'text-emerald-600'
-                          : 'text-rose-600'
+                          ? 'text-emerald-700 dark:text-emerald-400'
+                          : 'text-rose-700 dark:text-rose-400'
                     }`}
                   >
                     {'error' in result
-                      ? t(
-                          result.error === 'no_symbol'
-                            ? 'assets.priceHistoryResultNoSymbol'
-                            : result.error === 'rate_limited'
-                              ? 'assets.priceHistoryResultRateLimited'
-                              : 'assets.priceHistoryResultError',
-                        )
-                      : statusText(t, result, dateLocale)}
+                      ? errorText(t, result.error, !!gap.accrual)
+                      : gap.accrual
+                        ? accrualStatusText(t, result, dateLocale)
+                        : statusText(t, result, dateLocale)}
                   </p>
                 )}
               </div>
             )
           })}
-        </div>
+        </FormDialogBody>
         <DialogFooter className="sm:items-center">
           <p aria-live="polite" className="text-xs text-muted-foreground sm:mr-auto">
             {running && filling
@@ -433,10 +497,10 @@ function PriceHistoryFillDialog({ gaps: currentGaps, open, onOpenChange, dateLoc
           <Button variant="outline" disabled={running} onClick={() => onOpenChange(false)}>{t('common.cancel')}</Button>
           {/* Every row has its answer before filling, so none is filled without its match. */}
           <Button disabled={running || pending.length === 0 || searchesRunning} onClick={fillAll}>
-            {t('assets.priceHistoryFill')}
+            {t(kinds === 'market' ? 'assets.priceHistoryFill' : kinds === 'accrual' ? 'assets.accrualFill' : 'assets.priceHistoryFillAll')}
           </Button>
         </DialogFooter>
-      </DialogContent>
+      </FormDialogContent>
     </Dialog>
   )
 }
@@ -493,10 +557,9 @@ function SymbolPicker({ gap, disabled, canSearch, onSettled, onChange }: {
         onChange={(e) => setQuery(e.target.value)}
         disabled={disabled}
         aria-label={t('assets.priceHistorySearch', { name: gap.name })}
-        className="h-8 text-sm"
       />
       {search.isError && !search.isFetching ? (
-        <div className="flex items-center gap-2 text-xs text-rose-600">
+        <div className="flex items-center gap-2 text-xs text-rose-700 dark:text-rose-400">
           <span>{t('assets.priceHistorySearchFailed')}</span>
           <Button size="sm" variant="outline" className="h-6 text-xs" onClick={() => search.refetch()}>
             {t('common.retry')}
@@ -528,5 +591,160 @@ function SymbolPicker({ gap, disabled, canSearch, onSettled, onChange }: {
         </div>
       )}
     </div>
+  )
+}
+
+/** Decimals and range of a rate's numbers, in percent (schemas/price_history.py). */
+const RATE_BOUNDS: AmountBounds = { places: 6, min: 0, max: 1000 }
+const INDEX_PERCENT_BOUNDS: AmountBounds = { places: 6, above: 0, max: 1000 }
+
+const FIXED = 'fixed'
+
+/** A rate as typed; `index` is FIXED for one that follows none. */
+type RateDraft = { index: string; percent: string; annual: string }
+
+/** The rate typed, or null while a number it needs is missing or doesn't read. */
+function readRate({ index, percent, annual }: RateDraft, locale: string): AccrualRate | null {
+  const annualRate = readAmount(annual, locale, RATE_BOUNDS)
+  if (index === FIXED) return annualRate == null ? null : { annual_rate: annualRate, index: null, index_percent: 100 }
+  const indexPercent = readAmount(percent, locale, INDEX_PERCENT_BOUNDS)
+  if (indexPercent == null || unreadableAmount(annual, locale, RATE_BOUNDS)) return null
+  // Left empty, the rate on top of an index is none.
+  return { annual_rate: annualRate ?? 0, index, index_percent: indexPercent }
+}
+
+/** A number of the rate, read in the draft's number format. */
+function RateField({ label, value, onChange, locale, bounds, example, placeholder, disabled, className }: {
+  label: string
+  value: string
+  onChange: (value: string) => void
+  locale: string
+  bounds: AmountBounds
+  /** The number an error shows, one the bounds take. */
+  example: number
+  placeholder?: string
+  disabled: boolean
+  className?: string
+}) {
+  const { t } = useTranslation()
+  const id = useId()
+  const invalid = unreadableAmount(value, locale, bounds)
+  return (
+    <FormField
+      id={id}
+      label={label}
+      hint=""
+      error={invalid ? t('common.invalidAmount', { example: formatAmountInput(example, locale) }) : undefined}
+      className={className}
+    >
+      <Input
+        id={id}
+        inputMode="decimal"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+        disabled={disabled}
+        aria-invalid={invalid || undefined}
+        aria-describedby={`${id}-note`}
+      />
+    </FormField>
+  )
+}
+
+/**
+ * The rate a holding grows at: a fixed one, or a percentage of an index plus a
+ * rate on top. Starts from the one its connection states, when it does, and
+ * says so while it is unchanged.
+ */
+function RatePicker({ name, accrual, disabled, onSettled, onChange }: {
+  name: string
+  accrual: NonNullable<HoldingGap['accrual']>
+  // A fill in progress uses the rates shown when it started.
+  disabled: boolean
+  // Whether the number format the rate is written and read in is known.
+  onSettled: (settled: boolean) => void
+  onChange: (rate: AccrualRate | null) => void
+}) {
+  const { t } = useTranslation()
+  const id = useId()
+  const displayLocale = useDisplayLocale()
+  const localeSettled = useDisplayLocaleSettled()
+  // One format for as long as the row is on screen, whatever is typed in it.
+  const locale = useDraftLocale(true, displayLocale, localeSettled)
+  const [typed, setTyped] = useState<RateDraft | null>(null)
+  const stated: RateDraft = {
+    index: accrual.rate?.index ?? FIXED,
+    percent: amountText(accrual.rate?.index_percent ?? 100, locale, INDEX_PERCENT_BOUNDS.places),
+    annual: amountText(accrual.rate?.annual_rate, locale, RATE_BOUNDS.places),
+  }
+  const { index, percent, annual } = typed ?? stated
+  const rate = useMemo(() => readRate({ index, percent, annual }, locale), [index, percent, annual, locale])
+  useEffect(() => {
+    onSettled(localeSettled)
+  }, [localeSettled, onSettled])
+  useEffect(() => {
+    onChange(rate)
+  }, [rate, onChange])
+  const change = (part: Partial<RateDraft>) => setTyped({ index, percent, annual, ...part })
+  const asStated = index === stated.index && percent === stated.percent && annual === stated.annual
+  const closed = disabled || !localeSettled
+
+  return (
+    // One group per holding: on the Performance tab the rows repeat the same labels.
+    <fieldset className="min-w-0 space-y-1.5">
+      <legend className="sr-only">{name}</legend>
+      {/* The index has a row of its own, so choosing one adds a column and not a
+          line; on a phone, where half a row can't hold an error, a line. */}
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+        <FormField id={id} label={t('assets.accrualGrowsAt')} className="sm:col-span-2">
+          <Select
+            value={index}
+            disabled={closed}
+            // A fixed rate and one on top of an index are different numbers:
+            // moving between the two starts the rate over.
+            onValueChange={(next) => change({ index: next, annual: (next === FIXED) === (index === FIXED) ? annual : '' })}
+          >
+            <SelectTrigger id={id} className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={FIXED}>{t('assets.accrualFixed')}</SelectItem>
+              {accrual.indexes.map((option) => (
+                <SelectItem key={option} value={option}>{option}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </FormField>
+        {index !== FIXED && (
+          <RateField
+            label={t('assets.accrualPercent')}
+            value={percent}
+            onChange={(value) => change({ percent: value })}
+            locale={locale}
+            bounds={INDEX_PERCENT_BOUNDS}
+            example={102.5}
+            disabled={closed}
+          />
+        )}
+        <RateField
+          label={t(index === FIXED ? 'assets.accrualRate' : 'assets.accrualPlus')}
+          value={annual}
+          onChange={(value) => change({ annual: value })}
+          locale={locale}
+          bounds={RATE_BOUNDS}
+          example={7.5}
+          placeholder={index === FIXED ? undefined : '0'}
+          disabled={closed}
+          className={index === FIXED ? 'sm:col-span-2' : undefined}
+        />
+      </div>
+      {/* Keeps its place once the rate is corrected, so the dialog doesn't move. */}
+      {accrual.rate && (
+        <p className={cn('text-xs text-muted-foreground', !asStated && 'invisible')}>{t('assets.accrualFromConnection')}</p>
+      )}
+      {accrual.indexes.length === 0 && (
+        <p className="text-xs text-muted-foreground">{t('assets.accrualIndexesOff')}</p>
+      )}
+    </fieldset>
   )
 }

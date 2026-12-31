@@ -3018,7 +3018,26 @@
     "priceHistoryResultTradesDisagree": "Nie można uzupełnić niczego przed {{date}}: ceny tego symbolu sprzed tej daty nie zgadzają się z transakcjami pozycji. Jeśli transakcje są poprawne, źródło prawdopodobnie skorygowało starsze ceny o zdarzenie, którego nie podaje jako podziału, na przykład emisję z prawem poboru.",
     "performanceIncludesIncome": "Stopy zwrotu obejmują dywidendy, odsetki i inne przychody zapisane przy Twoich pozycjach, przed opodatkowaniem.",
     "performanceIncomeHint": "Przychody, które wypłaciła Ci pozycja, liczą się do jej stopy zwrotu. Gdy wypłacana jest dywidenda, cena zwykle spada o mniej więcej tę samą kwotę, więc jedno równoważy drugie i nie wygląda to na stratę. Liczą się w dniu bez prawa do dywidendy albo w dniu wypłaty, jeśli go nie podano. Zapisuj tylko przychody, które Ci wypłacono: jeśli zostały w pozycji, jej wartość już je pokazuje.",
-    "performanceBenchmarkIncomeHint": "Akcje i fundusze, z którymi porównujesz, też uwzględniają swoje dywidendy. Wiele indeksów je pomija, więc mogą wyglądać gorzej, niż było naprawdę."
+    "performanceBenchmarkIncomeHint": "Akcje i fundusze, z którymi porównujesz, też uwzględniają swoje dywidendy. Wiele indeksów je pomija, więc mogą wyglądać gorzej, niż było naprawdę.",
+    "sourceAccrual": "Według oprocentowania",
+    "accrualGap": "Brak wartości przed {{date}}. Można je uzupełnić według oprocentowania.",
+    "accrualFilled": "Niektóre wartości uzupełniono według oprocentowania.",
+    "accrualFill": "Uzupełnij według oprocentowania",
+    "accrualRemoveConfirm": "Usuwa wszystkie wartości tej pozycji uzupełnione według oprocentowania. Wykres wróci dla tych dni do cen transakcji.",
+    "accrualDialogDescription": "Każdy dzień przed pierwszym saldem banku jest wyliczany z niego według oprocentowania poniżej. Nic nie zostanie uzupełnione tam, gdzie wynik nie zgadza się z zapłaconą ceną.",
+    "fillDialogTitle": "Uzupełnij dni sprzed dodania pozycji",
+    "fillDialogDescription": "Pozycja z symbolem rynkowym otrzymuje ceny zamknięcia, a instrument o stałym dochodzie jest wyliczany według oprocentowania. Nic nie zostanie uzupełnione tam, gdzie wynik nie zgadza się z wartościami i transakcjami samej pozycji.",
+    "accrualGrowsAt": "Rodzaj oprocentowania",
+    "accrualFixed": "Stałe oprocentowanie",
+    "accrualPercent": "% indeksu",
+    "accrualRate": "% rocznie",
+    "accrualPlus": "Plus % rocznie",
+    "accrualFromConnection": "Tak, jak podaje bank. Popraw, jeśli umowa mówi co innego.",
+    "accrualResultNoRate": "Najpierw podaj stałe oprocentowanie lub % indeksu.",
+    "accrualResultTradesDisagree": "Nie można uzupełnić niczego przed {{date}}: przy tym oprocentowaniu wcześniejsze transakcje nie zgadzają się z saldem banku. Sprawdź oprocentowanie. Jeśli jest poprawne, bank mógł podać wcześniejszy zakup z innym dniem lub po innej cenie.",
+    "accrualResultNoData": "Nie udało się wczytać indeksu dla tych dni. Spróbuj ponownie później.",
+    "accrualIndexesOff": "Indeksy są wyłączone na tym serwerze, więc można użyć tylko stałego oprocentowania.",
+    "accrualResultError": "Nie udało się uzupełnić. Spróbuj ponownie za minutę."
   },
   "reports": {
     "cashScenario": {

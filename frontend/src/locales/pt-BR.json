@@ -2922,7 +2922,26 @@
     "priceHistoryResultTradesDisagree": "Nada antes de {{date}} pode ser preenchido: os preços deste símbolo antes dessa data não batem com as operações do ativo. Se as operações estiverem certas, a fonte provavelmente ajustou os preços antigos por um evento que não informa como desdobramento, como uma subscrição de ações.",
     "performanceIncludesIncome": "Os retornos incluem dividendos, juros e outros proventos registrados nos seus ativos, antes dos impostos.",
     "performanceIncomeHint": "Os proventos que um ativo pagou a você contam como parte do retorno dele. Quando um dividendo é pago, o preço costuma cair mais ou menos o mesmo valor, então os dois se compensam em vez de parecer um prejuízo. Eles contam na data ex, ou na data do pagamento se você não preencheu a data ex. Registre só os proventos que foram pagos a você: se ficaram no ativo, o valor dele já mostra isso.",
-    "performanceBenchmarkIncomeHint": "As ações e os fundos que você compara também contam os dividendos deles. Muitos índices deixam os dividendos de fora, então podem parecer piores do que foram de verdade."
+    "performanceBenchmarkIncomeHint": "As ações e os fundos que você compara também contam os dividendos deles. Muitos índices deixam os dividendos de fora, então podem parecer piores do que foram de verdade.",
+    "sourceAccrual": "Pela taxa de juros",
+    "accrualGap": "Sem valores antes de {{date}}. Eles podem ser preenchidos pela taxa de juros.",
+    "accrualFilled": "Alguns valores foram preenchidos pela taxa de juros.",
+    "accrualFill": "Preencher pela taxa de juros",
+    "accrualRemoveConfirm": "Isso apaga todos os valores preenchidos pela taxa de juros deste ativo. O gráfico volta aos preços das negociações nesses dias.",
+    "accrualDialogDescription": "Cada dia antes do primeiro saldo do banco é calculado a partir dele, pela taxa abaixo. Nada é preenchido onde o resultado não bate com o que foi pago.",
+    "fillDialogTitle": "Preencher os dias antes de os ativos serem adicionados",
+    "fillDialogDescription": "Um ativo com símbolo de mercado recebe os preços de fechamento, e a renda fixa é calculada pela taxa. Nada é preenchido onde o resultado não bate com os valores e as operações do próprio ativo.",
+    "accrualGrowsAt": "Rentabilidade",
+    "accrualFixed": "Prefixado",
+    "accrualPercent": "% do índice",
+    "accrualRate": "% ao ano",
+    "accrualPlus": "Mais % ao ano",
+    "accrualFromConnection": "Como o banco informa. Corrija se o seu contrato disser outra coisa.",
+    "accrualResultNoRate": "Informe primeiro a taxa prefixada ou a % do índice.",
+    "accrualResultTradesDisagree": "Nada antes de {{date}} pode ser preenchido: com essa taxa, as operações anteriores não batem com o saldo do banco. Confira a taxa. Se ela estiver certa, o banco pode ter informado uma compra anterior em outro dia ou por outro preço.",
+    "accrualResultNoData": "Não foi possível carregar o índice desses dias. Tente de novo mais tarde.",
+    "accrualIndexesOff": "Os índices estão desativados neste servidor, então só uma taxa prefixada pode ser usada.",
+    "accrualResultError": "Não foi possível preencher. Tente de novo em um minuto."
   },
   "reports": {
     "cashScenario": {

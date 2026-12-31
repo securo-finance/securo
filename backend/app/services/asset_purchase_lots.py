@@ -13,7 +13,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.asset_value import COST_SOURCE, MARKET_HISTORY_SOURCE
+from app.models.asset_value import COST_SOURCE, is_filled
 from app.models.transaction import Transaction
 
 _CENT = Decimal("0.01")
@@ -133,7 +133,7 @@ def plan_cost_history(
             )
 
     valuations = sorted(
-        (row for row in stored if row[2] not in (COST_SOURCE, MARKET_HISTORY_SOURCE)),
+        (row for row in stored if row[2] != COST_SOURCE and not is_filled(row[2])),
         key=lambda row: row[0],
     )
     synced_days = {day for day, _, source in valuations if source == "sync"}

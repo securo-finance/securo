@@ -2910,7 +2910,26 @@
     "priceHistoryResultTradesDisagree": "Vor dem {{date}} kann nichts ergänzt werden: Die Kurse dieses Symbols davor passen nicht zu den Transaktionen der Position. Wenn die Transaktionen stimmen, hat die Quelle ihre älteren Kurse wahrscheinlich für ein Ereignis angepasst, das sie nicht als Split meldet, etwa eine Bezugsrechtsemission.",
     "performanceIncludesIncome": "Die Renditen enthalten Dividenden, Zinsen und andere Erträge, die bei deinen Positionen erfasst sind, vor Steuern.",
     "performanceIncomeHint": "Erträge, die dir eine Position ausgezahlt hat, zählen zu ihrer Rendite. Wird eine Dividende gezahlt, fällt der Kurs meist um etwa denselben Betrag. Beides gleicht sich aus und sieht nicht wie ein Verlust aus. Sie zählen am Ex-Tag oder am Zahlungstag, wenn kein Ex-Tag eingetragen ist. Erfasse nur Erträge, die dir ausgezahlt wurden: Was in der Position geblieben ist, steckt schon in ihrem Wert.",
-    "performanceBenchmarkIncomeHint": "Aktien und Fonds, mit denen du vergleichst, zählen ihre Dividenden ebenfalls mit. Viele Indizes lassen sie weg und können deshalb schlechter aussehen, als sie waren."
+    "performanceBenchmarkIncomeHint": "Aktien und Fonds, mit denen du vergleichst, zählen ihre Dividenden ebenfalls mit. Viele Indizes lassen sie weg und können deshalb schlechter aussehen, als sie waren.",
+    "sourceAccrual": "Aus dem Zinssatz",
+    "accrualGap": "Keine Werte vor dem {{date}}. Sie können anhand des Zinssatzes ergänzt werden.",
+    "accrualFilled": "Einige Werte wurden anhand des Zinssatzes ergänzt.",
+    "accrualFill": "Anhand des Zinssatzes ergänzen",
+    "accrualRemoveConfirm": "Damit werden alle anhand des Zinssatzes ergänzten Werte dieser Position gelöscht. Ihr Diagramm zeigt für diese Tage wieder die Handelspreise.",
+    "accrualDialogDescription": "Jeder Tag vor dem ersten Saldo der Bank wird aus diesem mit dem Zinssatz unten berechnet. Wo das nicht zum gezahlten Preis passt, wird nichts ergänzt.",
+    "fillDialogTitle": "Die Tage vor dem Hinzufügen der Positionen ergänzen",
+    "fillDialogDescription": "Eine Position mit Marktsymbol erhält ihre Schlusskurse, Zinsanlagen werden nach ihrem Zinssatz berechnet. Wo das nicht zu den eigenen Werten und Transaktionen der Position passt, wird nichts ergänzt.",
+    "accrualGrowsAt": "Verzinsung",
+    "accrualFixed": "Fester Zinssatz",
+    "accrualPercent": "% des Index",
+    "accrualRate": "% pro Jahr",
+    "accrualPlus": "Plus % pro Jahr",
+    "accrualFromConnection": "So wie die Bank ihn angibt. Korrigiere ihn, wenn dein Vertrag etwas anderes sagt.",
+    "accrualResultNoRate": "Gib zuerst den festen Zinssatz oder den Prozentsatz des Index ein.",
+    "accrualResultTradesDisagree": "Vor dem {{date}} kann nichts ergänzt werden: Mit diesem Zinssatz passen die Transaktionen davor nicht zum Saldo der Bank. Prüfe den Zinssatz. Wenn er stimmt, hat die Bank einen früheren Kauf vielleicht an einem anderen Tag oder zu einem anderen Preis gemeldet.",
+    "accrualResultNoData": "Der Index für diese Tage konnte nicht geladen werden. Versuche es später erneut.",
+    "accrualIndexesOff": "Indexwerte sind auf diesem Server deaktiviert, daher kann nur ein fester Zinssatz verwendet werden.",
+    "accrualResultError": "Konnte nicht ergänzt werden. Versuche es in einer Minute erneut."
   },
   "reports": {
     "cashScenario": {

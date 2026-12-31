@@ -22,7 +22,7 @@ from app.core.money import bounded_asset_value, bounded_money
 from app.models.asset import Asset
 from app.models.asset_group import AssetGroup
 from app.models.asset_transaction import AssetTransaction
-from app.models.asset_value import COST_SOURCE, MARKET_HISTORY_SOURCE, AssetValue
+from app.models.asset_value import COST_SOURCE, AssetValue, is_filled, reported_values
 from app.models.user import User
 from app.schemas.asset import AssetCreate, AssetUpdate, AssetValueCreate
 from app.services import asset_service
@@ -1052,7 +1052,7 @@ async def _plan_from_lots(
                     [
                         (d, a)
                         for d, a, s in rows
-                        if (d, a, s) not in removed and s != MARKET_HISTORY_SOURCE
+                        if (d, a, s) not in removed and not is_filled(s)
                     ]
                     + plan.new_points,
                     plan.purchase_price,
@@ -1104,7 +1104,7 @@ async def _resulting_figures(
         select(AssetValue.date, AssetValue.amount, AssetValue.source).where(
             AssetValue.asset_id == asset.id,
             AssetValue.workspace_id == asset.workspace_id,
-            AssetValue.source != MARKET_HISTORY_SOURCE,
+            reported_values(),
         )
     )
     first_added = min((day for day, _ in added), default=None)
