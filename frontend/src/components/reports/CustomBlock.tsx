@@ -178,6 +178,8 @@ function useCode({ script, libraries }: CustomWidget) {
       return { frame, script: own, libraries: others }
     },
     enabled: known,
+    // The plain version has a button for it, and would come only after twice as long.
+    retry: false,
     // Its address is its checksum.
     staleTime: Infinity,
   })

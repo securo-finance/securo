@@ -208,7 +208,7 @@ describe('CustomBlock', () => {
     expect(screen.getByText('plain table')).toBeInTheDocument()
   })
 
-  it.each(['the script', 'the frame'])('gives the plain block when a download of %s never ends, and loads it afresh on Retry', async (which) => {
+  it.each(['the script', 'the frame', 'the library'])('gives the plain block when a download of %s never ends, and loads it afresh on Retry', async (which) => {
     // The clock for downloads, which ends them all once it is up.
     const clocks: AbortController[] = []
     vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => {
@@ -217,8 +217,12 @@ describe('CustomBlock', () => {
     })
     const never = (signal?: AbortSignal | null) => new Promise<never>((_, reject) => { signal?.addEventListener('abort', () => reject(signal.reason)) })
     if (which === 'the script') api.plugins.script.mockImplementationOnce((_, signal) => never(signal))
-    else vi.mocked(fetch).mockImplementationOnce((_, init) => never(init?.signal))
-    renderWithProviders(block(WIDGET))
+    if (which === 'the library') vi.mocked(fetch).mockResolvedValueOnce(new Response('the frame'))
+    if (which !== 'the script') vi.mocked(fetch).mockImplementationOnce((_, init) => never(init?.signal))
+    // The app tries most things twice, which would take twice as long.
+    const queryClient = createTestQueryClient()
+    queryClient.setDefaultOptions({ queries: { retry: 1 } })
+    renderWithProviders(block(WIDGET), { queryClient })
     await waitFor(() => expect(api.plugins.script).toHaveBeenCalled())
     expect(AbortSignal.timeout).toHaveBeenCalledExactlyOnceWith(30_000)
     expect(screen.queryByText('plain table')).not.toBeInTheDocument()
