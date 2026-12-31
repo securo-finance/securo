@@ -289,9 +289,18 @@ async def _update_values(
     unknown = set(values) - set(fields)
     if unknown:
         raise PluginConnectionError(f"unknown fields: {', '.join(sorted(unknown))}")
-    kept = {**{k: v for k, v in config.items() if k in fields}, **{k: v for k, v in secrets.items() if k in fields}}
+    choices = {k for k, f in fields.items() if f.type == "choice"}
+    # What a secret text field held before an update made it a choice: never an
+    # answer, so it is asked for again even when it matches an option (ADR 0112).
+    sealed = {k for k in choices if k in secrets and k not in config}
+    for key in sorted(sealed - set(values)):
+        raise _choose_again(fields[key])
+    kept = {
+        **{k: v for k, v in config.items() if k in fields},
+        **{k: v for k, v in secrets.items() if k in fields and k not in choices},
+    }
     # A choice sent blank is "None", picked on purpose: it doesn't keep the old one.
-    cleared = {k for k in values if k not in given and k in kept and fields[k].type == "choice"}
+    cleared = {k for k in values if k not in given and k in choices and (k in kept or k in sealed)}
     kept = {k: v for k, v in kept.items() if k not in cleared}
     changes = cleared | {k for k, v in given.items() if kept.get(k) != v}
     new_config, new_secrets = _split(integration, {**kept, **given})
@@ -305,7 +314,7 @@ async def _update_values(
         # checks them. A rename alone changes nothing about its state.
         # A sign-in connection proves itself by signing in, but another choice
         # alone doesn't end the sign-in it has: the next run uses it.
-        only_choices = all(fields[k].type == "choice" for k in changes)
+        only_choices = changes <= choices
         if integration.auth != "oauth" or (only_choices and connection.status != "needs_auth"):
             connection.status = "pending"
         connection.failures = 0
@@ -348,6 +357,12 @@ def _split(integration: Integration, values: dict[str, Any]) -> tuple[dict[str, 
     return config, secrets
 
 
+def _choose_again(field: FormField) -> PluginConnectionError:
+    return PluginConnectionError(
+        f'"{localized(field.label, "en")}" needs a new choice; edit the connection and choose again'
+    )
+
+
 def _check_choices(integration: Integration, config: dict[str, Any], secrets: dict[str, Any]) -> None:
     """Refuses a stored choice the installed version doesn't offer.
 
@@ -360,9 +375,7 @@ def _check_choices(integration: Integration, config: dict[str, Any], secrets: di
         if field.type != "choice":
             continue
         if config[field.key] not in field.option_values if field.key in config else field.key in secrets:
-            raise PluginConnectionError(
-                f'the option chosen for "{localized(field.label, "en")}" is no longer offered; edit the connection and choose again'
-            )
+            raise _choose_again(field)
 
 
 def _file(field: FormField, value: Any) -> dict[str, str]:

@@ -328,3 +328,67 @@ async def test_a_sign_in_connection_takes_another_choice_without_signing_in_agai
     await _update_plugin(session, ids, installed, lambda fields: fields[1]["options"].pop(1))
     with pytest.raises(connections.PluginConnectionError, match="choose again"):
         await connections.authorize_url(session, connection, user_id=ids[1])
+
+
+async def _with_a_sealed_value(session, ids_, installed, choice) -> PluginConnection:
+    """A connection whose secret text field, holding "business" or "eu", an update turned into `choice`."""
+    key = choice["key"]
+    installed.manifests[V1] = _manifest(TOKEN, {"key": key, "label": "Before", "secret": True})
+    await _apply(session, *ids_)
+    value = "business" if key == "accounts" else "eu"
+    connection = await _connect(session, ids_, {"token": "hunter22", key: value})
+    await _update_plugin(session, ids_, installed, lambda fields: fields.__setitem__(1, copy.deepcopy(choice)))
+    await connections.sync(session, connection)
+    assert connection.status == "error"
+    return connection
+
+
+@pytest.mark.asyncio
+async def test_choosing_the_value_a_secret_field_held_is_a_change(session, ids, installed):
+    connection = await _with_a_sealed_value(session, ids, installed, ACCOUNTS)
+    _, changed = await connections.update_values(session, connection, name=None, values={"accounts": "business"})
+    assert changed and connection.status == "pending"
+    assert connection.last_error is None and connection.failures == 0
+    assert connection.config == {"accounts": "business"} and "accounts" not in vault.unseal(connection.secrets)
+
+
+@pytest.mark.asyncio
+async def test_none_clears_what_a_secret_field_held(session, ids, installed):
+    connection = await _with_a_sealed_value(session, ids, installed, REGION)
+    _, changed = await connections.update_values(session, connection, name=None, values={"region": ""})
+    assert changed and connection.status == "pending"
+    assert connection.config == {} and "region" not in vault.unseal(connection.secrets)
+
+
+@pytest.mark.parametrize("choice", [ACCOUNTS, REGION], ids=["required", "optional"])
+@pytest.mark.asyncio
+async def test_what_a_secret_field_held_is_never_moved_to_the_settings(session, ids, installed, choice):
+    connection = await _with_a_sealed_value(session, ids, installed, choice)
+    with pytest.raises(connections.PluginConnectionError, match="choose again"):
+        await connections.update_values(session, connection, name="Renamed", values={})
+    assert connection.config == {} and choice["key"] in vault.unseal(connection.secrets)
+
+
+@pytest.mark.asyncio
+async def test_choosing_what_a_secret_field_held_runs_a_sign_in_connection_too(session, ids, installed):
+    connection = await _with_a_sealed_value(session, ids, installed, ACCOUNTS)
+    record, _ = await connections._installed(session, connection.workspace_id, connection.plugin_id)
+    manifest = copy.deepcopy(record.manifest)
+    assert manifest is not None
+    manifest["contributes"]["integrations"][0]["auth"] = "oauth"
+    record.manifest = manifest
+    await session.commit()
+    await connections.update_values(session, connection, name=None, values={"accounts": "business"})
+    assert connection.status == "pending" and connection.last_error is None
+
+
+@pytest.mark.asyncio
+async def test_a_choice_made_wins_over_a_secret_of_the_same_name(session, ids, installed):
+    await _apply(session, *ids)
+    connection = await _connect(session, ids)
+    # The plugin may hand back a secret under any name, a choice's included.
+    connection.secrets = vault.seal({**vault.unseal(connection.secrets), "accounts": "business"})
+    await session.commit()
+    _, changed = await connections.update_values(session, connection, name="Renamed", values={})
+    assert not changed and connection.name == "Renamed"
+    assert connection.config == {"accounts": "personal", "region": "eu"}
