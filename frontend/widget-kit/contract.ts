@@ -42,15 +42,15 @@ export interface Sent {
 }
 
 /** Every part takes these, and any `aria-` attribute. */
-export const COMMON = ['id', 'className', 'role', 'dir', 'style']
+export const COMMON: readonly string[] = ['id', 'className', 'role', 'dir', 'style']
 
-export const STYLES = ['background', 'backgroundColor', 'accentColor', 'color', 'width', 'height']
+export const STYLES: readonly string[] = ['background', 'backgroundColor', 'accentColor', 'color', 'width', 'height']
 /** What a style's value may call. Not `url` or anything else that fetches. */
-export const STYLE_FUNCTIONS = ['var', 'rgb', 'rgba', 'hsl', 'oklch', 'color-mix', 'linear-gradient', 'conic-gradient', 'calc']
+export const STYLE_FUNCTIONS: readonly string[] = ['var', 'rgb', 'rgba', 'hsl', 'oklch', 'color-mix', 'linear-gradient', 'conic-gradient', 'calc']
 
 /** What `Securo` holds in the worker, and what `useSecuro()` gives. */
-export const LIBRARY = ['React', 'jsx', 'start', 'ui', 'useSecuro']
-export const READER = ['lang', 'dir', 'locale', 'currency', 'dark', 'colors', 'format', 'parseAmount']
+export const LIBRARY: readonly string[] = ['React', 'jsx', 'start', 'ui', 'useSecuro']
+export const READER: readonly string[] = ['lang', 'dir', 'locale', 'currency', 'dark', 'colors', 'format', 'parseAmount']
 /** The names in `colors`: the theme's own, as CSS variables of the same name. */
 export const COLORS = [
   'background', 'foreground', 'card', 'card-foreground', 'primary', 'primary-foreground', 'secondary', 'secondary-foreground',

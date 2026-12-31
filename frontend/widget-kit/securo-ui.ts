@@ -7,7 +7,7 @@ import * as jsx from 'react/jsx-runtime'
 import Reconciler from 'react-reconciler'
 import { DefaultEventPriority, DiscreteEventPriority, NoEventPriority } from 'react-reconciler/constants'
 import { formatAmountInput, formatCurrency, formatPercent, ltrAmount, readTypedAmount } from '@/lib/format'
-import { COMPONENTS } from './contract'
+import { COMPONENTS, type Sent } from './contract'
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- the renderer's own shapes, and whatever a script passes */
 
@@ -61,10 +61,9 @@ let sent = false
 const sendable = (props: any) => Object.fromEntries(Object.entries(props)
   .filter(([name, value]) => name !== 'children' && name !== 'ref' && value !== undefined)
   .map(([name, value]) => [name, typeof value === 'function' ? { fn: 1 } : value]))
-/** As `Sent` in contract.ts. */
-const toSend = (nodes: Node[]): unknown[] => nodes
+const toSend = (nodes: Node[]): (string | Sent)[] => nodes
   .filter((node) => !node.hidden)
-  .map((node) => node.text ?? { i: node.id, c: node.type, p: sendable(node.props), k: toSend(node.children) })
+  .map((node) => node.text ?? { i: node.id, c: node.type!, p: sendable(node.props), k: toSend(node.children) })
 
 function redraw() {
   sent = true

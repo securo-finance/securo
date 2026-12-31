@@ -38,7 +38,8 @@ export const script = {
 let keys = 0
 
 const listens = (node: Sent, on: string) => (node.p[on] as { fn?: unknown } | null | undefined)?.fn === 1
-function happen(node: Sent, on: string, v?: unknown) {
+/** Sends the script an event, if it listens for that one. */
+function emit(node: Sent, on: string, v?: unknown) {
   if (listens(node, on)) script.tell({ i: node.i, on, v })
 }
 
@@ -72,10 +73,11 @@ function styleOf(asked: object) {
   return style
 }
 
-/** The `className`s a script has used: those nobody has looked at yet, and the rest. */
-const newClasses = new Set<string>()
-const checkedClasses = new Set<string>()
-/** Every class in the frame's own styles. */
+/** Each `className` a script has used and nobody has looked at yet. */
+const newClassNames = new Set<string>()
+/** Each one that `checkClasses` has looked at. */
+const checkedClassNames = new Set<string>()
+/** Each class in the frame's own styles, by itself. */
 const knownClasses = new Set<string>()
 
 function propsOf(node: Sent) {
@@ -91,7 +93,7 @@ function propsOf(node: Sent) {
     else if (scalar(value)) props[name] = value
   }
   if (typeof props.className !== 'string') delete props.className
-  else if (!checkedClasses.has(props.className)) newClasses.add(props.className)
+  else if (!checkedClassNames.has(props.className)) newClassNames.add(props.className)
   return props
 }
 
@@ -103,13 +105,13 @@ function learnClasses(rules: Iterable<any>) {
 }
 /** Names the classes that aren't in the frame's styles. Once a second, not while drawing: it is only for the plugin's author. */
 export function checkClasses() {
-  if (!newClasses.size) return
+  if (!newClassNames.size) return
   if (!knownClasses.size) for (const sheet of document.styleSheets) learnClasses(sheet.cssRules)
-  for (const className of newClasses) {
-    checkedClasses.add(className)
+  for (const className of newClassNames) {
+    checkedClassNames.add(className)
     for (const name of className.split(/\s+/)) if (name && !knownClasses.has(name)) unknown(`class "${name}"`)
   }
-  newClasses.clear()
+  newClassNames.clear()
 }
 
 // Fields -----------------------------------------------------------------------
@@ -118,13 +120,14 @@ export function checkClasses() {
 const caretIn = (given: string, text: string, caret: number) =>
   given.endsWith(text.slice(caret)) ? given.length - (text.length - caret) : Math.min(caret, given.length)
 
-/** What every field does: it shows each key at once, and takes the script's value only once that has answered the same key. */
+/** What every field does: it shows each key at once, and takes the script's value only once the script has answered that key. */
 function useField(node: Sent) {
-  const { value, className, ...props } = propsOf(node)
+  const { value, className, maxLength, ...props } = propsOf(node)
   const given = String(value ?? '')
   const [text, setText] = useState(given)
-  /** Whether an input method, such as a Japanese one, is in the middle of a word. */
-  const [composing, setComposing] = useState(false)
+  /** Whether an input method, such as a Japanese one, is in the middle of a word. No state: that would redraw the field just as a word begins. */
+  const composing = useRef(false)
+  const [, again] = useState(0)
   const ref = useRef<HTMLInputElement>(null)
   const lastKey = useRef(0)
   const caret = useRef<number | null>(null)
@@ -132,7 +135,7 @@ function useField(node: Sent) {
   // there is nothing left to do.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useLayoutEffect(() => {
-    if (script.heard < lastKey.current || given === text || composing) return
+    if (script.heard < lastKey.current || given === text || composing.current) return
     const { selectionEnd } = ref.current!
     // A slider has none.
     if (selectionEnd !== null && ref.current === document.activeElement) caret.current = caretIn(given, text, selectionEnd)
@@ -150,20 +153,22 @@ function useField(node: Sent) {
     script.tell({ i: node.i, on: 'onChange', v: next, seq: lastKey.current })
   }
   return {
-    props, text, take,
+    props, maxLength, text, take,
     // Text smaller than Securo's makes iPhones zoom in on a field.
     className: className?.replace(/(^|\s)(\w+:)*text-(xs|sm|base|lg|xl|\dxl)(?=\s|$)/g, ' '),
     input: { ref, value: text, onChange: (e: React.ChangeEvent<HTMLInputElement>) => take(e.target.value) },
     /** Beside `input`, for a field someone types in. */
     typing: {
       type: 'text', autoComplete: 'off',
-      onCompositionStart: () => setComposing(true),
+      onCompositionStart: () => { composing.current = true },
       onCompositionEnd: (e: React.CompositionEvent<HTMLInputElement>) => {
-        setComposing(false)
+        composing.current = false
         if (e.currentTarget.value !== text) take(e.currentTarget.value)
+        // Redraws, to take what the script has written meanwhile.
+        else again((n) => n + 1)
       },
-      onBlur: (e: React.FocusEvent<HTMLInputElement>) => happen(node, 'onBlur', e.target.value),
-      onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) happen(node, 'onEnter') },
+      onBlur: (e: React.FocusEvent<HTMLInputElement>) => emit(node, 'onBlur', e.target.value),
+      onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) emit(node, 'onEnter') },
     },
   }
 }
@@ -171,13 +176,13 @@ function useField(node: Sent) {
 const lettersIn = (maxLength: unknown, most: number) => Math.min(most, Math.max(1, Number(maxLength) || most))
 
 function TextField({ node }: { node: Sent }) {
-  const { props, className, input, typing } = useField(node)
-  return <Input {...props} {...input} {...typing} maxLength={lettersIn(props.maxLength, 1000)} className={className} />
+  const { props, maxLength, className, input, typing } = useField(node)
+  return <Input {...props} {...input} {...typing} maxLength={lettersIn(maxLength, 1000)} className={className} />
 }
 
 /** `components/amount-field.tsx` for a script: the same input and the same check, and the message is the script's to write. */
 function AmountField({ node }: { node: Sent }) {
-  const { props: { suffix: asked, ...props }, text, className, input, typing } = useField(node)
+  const { props: { suffix: asked, ...props }, maxLength, text, className, input, typing } = useField(node)
   const suffix = typeof asked === 'string' ? asked.slice(0, 12) : ''
   const unreadable = unreadableAmount(text, script.locale, { places: 8 })
   const mark = useRef<HTMLSpanElement>(null)
@@ -198,7 +203,7 @@ function AmountField({ node }: { node: Sent }) {
   return (
     <span className={cn('relative inline-block', className)}>
       <Input
-        {...props} {...input} {...typing} inputMode="decimal" maxLength={lettersIn(props.maxLength, 40)} className="w-full text-end tabular-nums"
+        {...props} {...input} {...typing} inputMode="decimal" maxLength={lettersIn(maxLength, 40)} className="w-full text-end tabular-nums"
         aria-invalid={props['aria-invalid'] ?? (unreadable || undefined)}
       />
       {suffix && <span ref={mark} className="pointer-events-none absolute inset-y-0 end-2.5 flex items-center text-sm text-muted-foreground">{suffix}</span>}
@@ -251,7 +256,7 @@ function Choice({ node }: { node: Sent }) {
     void room.then(() => setOpen(true))
   }
   return (
-    <Select value={String(value ?? '')} disabled={!!disabled} open={open} onOpenChange={change} onValueChange={(picked) => happen(node, 'onValueChange', picked)}>
+    <Select value={String(value ?? '')} disabled={!!disabled} open={open} onOpenChange={change} onValueChange={(picked) => emit(node, 'onValueChange', picked)}>
       <SelectTrigger ref={field} {...props} role="combobox" className={cn('max-w-full', className)}><SelectValue placeholder={placeholder} /></SelectTrigger>
       <SelectContent collisionPadding={edges} className="max-w-[calc(100vw-1rem)]">
         {options.map((option) => <SelectItem key={option.value} value={option.value}>{option.label.slice(0, MAX_TEXT)}</SelectItem>)}
@@ -269,7 +274,7 @@ function Press({ node, children }: { node: Sent; children: React.ReactNode }) {
     <Button
       {...props} type="button" disabled={!!disabled && !focused} aria-disabled={keeps || undefined}
       className={cn(className, keeps && 'cursor-not-allowed opacity-50')}
-      onClick={() => { if (!disabled) happen(node, 'onClick') }}
+      onClick={() => { if (!disabled) emit(node, 'onClick') }}
       onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
     >
       {children}
@@ -279,7 +284,7 @@ function Press({ node, children }: { node: Sent; children: React.ReactNode }) {
 
 // Drawing ----------------------------------------------------------------------
 
-/** They read their node themselves, and have nothing inside. */
+/** The parts with a component that reads the node itself. Nothing goes inside them. */
 const FIELDS: Record<string, (props: { node: Sent }) => React.ReactNode> = { Input: TextField, AmountField, Slider, Select: Choice }
 
 const isPart = (node: any): node is Sent =>

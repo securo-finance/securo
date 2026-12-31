@@ -31,11 +31,13 @@ let latest: unknown[] = []
 let pending: unknown[] | null = null
 /** The last key the script has answered. */
 let answered = 0
-/** Whether it has sent a list, and for how many seconds it hasn't. */
+/** Whether it has sent a list. */
 let sent = false
+/** For how many seconds there has been no list. */
 let blank = 0
-/** What the worker was last asked, which a script can't know, and for how many seconds it hasn't answered. */
+/** What the worker was last asked, which a script can't know. */
 let asked = 0
+/** For how many seconds the worker hasn't answered. */
 let silent = 0
 
 function fail(kind: 'broken' | 'hung', detail: unknown) {
@@ -63,7 +65,7 @@ function flooded() {
   if (tooMany(performance.now(), 1)) fail('broken', 'The widget sends too many messages')
   return !worker
 }
-/** The plugin's script decides how often this happens and how much it is. */
+/** Does something and counts the time it takes: the plugin's script decides how often that is, and how much. */
 function timed(work: () => void) {
   const from = performance.now()
   work()
@@ -83,7 +85,7 @@ function read(m: { failed?: unknown; pong?: unknown; ack?: unknown; tree?: unkno
   if (tree) sent = true
   // Counts only once its drawing is on the screen: sooner, a field would take back the value from before that key.
   if (typeof m.ack === 'number') answered = m.ack
-  else if (!tree) return
+  if (!tree && typeof m.ack !== 'number') return
   // One redraw a frame, of the latest list only. A browser gives no frames to what is off the screen, where the first
   // drawing still has to happen: the page needs its height before someone scrolls there.
   if (!pending) {
@@ -99,7 +101,7 @@ function show() {
   pending = null
   script.heard = answered
   timed(() => flushSync(redraw))
-  // That was too much, or can't be drawn.
+  // `fail` has stopped the script: this took too long, or can't be drawn.
   if (!worker) return
   const first = !drawing.done
   drawing.done = true
@@ -149,13 +151,15 @@ setInterval(() => {
 
 addEventListener('message', ({ source, data: m }) => {
   if (source !== page) return
-  if (m.type === 'start' && !worker) begin(m)
+  if (m.type === 'start' && !worker && !drawing.done) begin(m)
   else if (m.type === 'data') worker?.postMessage({ data: { value: m.data } })
   else if (m.type === 'seen') saw(m)
   else if (m.type === 'context') {
     look(m.context)
+    // Stopped, perhaps because of this very list: it isn't drawn again.
+    if (!worker) return
     redraw()
-    worker?.postMessage({ reader: m.context.reader })
+    worker.postMessage({ reader: m.context.reader })
   }
 })
 

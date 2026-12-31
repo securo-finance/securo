@@ -54,7 +54,7 @@ export const PRELUDE = `(function (scope) {
   ${ASK_POLICY}
   if (left.length) throw 'This browser kept ' + left.join(', ')
 
-  // Counts while the text is made: once it is there, the memory it takes is gone already.
+  // Counts while the text is made: once it is there, the memory for it is used up already.
   function say(message) {
     var size = 0, sent
     try {

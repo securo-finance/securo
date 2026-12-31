@@ -20,7 +20,7 @@ const listen = (events: string[], heard: (e: Event) => void) => {
 // The part on the screen -------------------------------------------------------
 
 /** The part of the frame on the screen and not under Securo's own bar, and how much of it could be (`most`). */
-export interface Seen { top: number; bottom: number; most: number }
+interface Seen { top: number; bottom: number; most: number }
 let seen: Seen | null = null
 const part = () => seen ?? { top: 0, bottom: innerHeight, most: innerHeight }
 const followers = new Set<() => void>()
