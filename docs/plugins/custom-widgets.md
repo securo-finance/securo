@@ -223,7 +223,8 @@ Commit the built script: Securo takes it from the package and builds nothing.
 ## Before a release
 
 [Test your plugin locally](https://github.com/securo-finance/plugins#test-your-plugin-locally)
-says how to install it on a Securo of your own. Look at the widget:
+says how to install it on a Securo of your own, which has to be version 0.31.0 or
+newer: an older one refuses the plugin. Look at the widget:
 
 - on a phone, 320 pixels wide, and in a narrow card on the dashboard
 - with the keyboard alone, and by touch
