@@ -110,15 +110,20 @@ export function CustomBlock({ widget, currency, fallback, label }: { widget: Cus
     setFailure(null)
   }
 
-  const sameWorkspace = widget.workspace_id === shown.workspace_id
-  const sameRelease = sameWorkspace && widget.commit === shown.commit
-  // A newer release waits until it is asked for, or it would clear what was typed. Another workspace doesn't: the one
-  // before it mustn't stay on the screen.
-  const updated = drawn && !failure && sameWorkspace && !sameRelease
+  const samePlugin = widget.plugin_id === shown.plugin_id && widget.workspace_id === shown.workspace_id
+  const sameRelease = samePlugin && widget.commit === shown.commit
+  // A newer release waits until it is asked for, or it would clear what was typed. Another plugin or workspace doesn't:
+  // the one before it mustn't stay on the screen.
+  const updated = drawn && !failure && samePlugin && !sameRelease
   if (widget !== shown && !updated) {
     // Blocks take each other's place when a view has fewer of them for another month, so the script may be another one.
     if (sameRelease && widget.script === shown.script) setShown(widget)
-    else start()
+    else {
+      start()
+      // "Show anyway" was said of the one before.
+      setAnyway(false)
+      setOpened(false)
+    }
   }
   const hiding = privacyMode && !anyway
   const plain = hiding || asData || failure !== null

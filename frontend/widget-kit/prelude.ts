@@ -65,8 +65,9 @@ export const PRELUDE = `(function (scope) {
       })
     } catch (error) {
       if (size <= ${MOST}) throw error
-      sent = '{"failed":"The widget draws too much"}'
     }
+    // Written out, one character can take six.
+    if (size > ${MOST} || sent && sent.length > ${MOST}) sent = '{"failed":"The widget draws too much"}'
     if (typeof sent == 'string') post(sent)
   }
   Obj.defineProperty(scope, 'postMessage', { value: say })

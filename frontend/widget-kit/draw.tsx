@@ -185,13 +185,13 @@ function AmountField({ node }: { node: Sent }) {
   const { props: { suffix: asked, ...props }, maxLength, text, className, input, typing } = useField(node)
   const suffix = typeof asked === 'string' ? asked.slice(0, 12) : ''
   const unreadable = unreadableAmount(text, script.locale, { places: 8 })
-  const mark = useRef<HTMLSpanElement>(null)
+  const box = useRef<HTMLSpanElement>(null)
   // Where the number needs the whole field, the suffix goes: a number cut short looks like another one.
   useLayoutEffect(() => {
     const fit = () => {
-      const after = mark.current, field = after?.parentElement?.querySelector('input')
-      if (!after || !field) return
-      field.style.paddingInlineEnd = `${after.offsetWidth + 18}px`
+      const field = box.current!.querySelector('input')!, after = box.current!.querySelector('span')
+      field.style.paddingInlineEnd = after ? `${after.offsetWidth + 18}px` : ''
+      if (!after) return
       const tight = field.scrollWidth > field.clientWidth
       after.style.visibility = tight ? 'hidden' : ''
       if (tight) field.style.paddingInlineEnd = ''
@@ -201,12 +201,12 @@ function AmountField({ node }: { node: Sent }) {
     return () => removeEventListener('resize', fit)
   })
   return (
-    <span className={cn('relative inline-block', className)}>
+    <span ref={box} className={cn('relative inline-block', className)}>
       <Input
         {...props} {...input} {...typing} inputMode="decimal" maxLength={lettersIn(maxLength, 40)} className="w-full text-end tabular-nums"
         aria-invalid={props['aria-invalid'] ?? (unreadable || undefined)}
       />
-      {suffix && <span ref={mark} className="pointer-events-none absolute inset-y-0 end-2.5 flex items-center text-sm text-muted-foreground">{suffix}</span>}
+      {suffix && <span className="pointer-events-none absolute inset-y-0 end-2.5 flex items-center text-sm text-muted-foreground">{suffix}</span>}
     </span>
   )
 }

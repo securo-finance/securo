@@ -96,11 +96,11 @@ What else they get and return is the same as for any report from code.
 | `title`, `width` | As in any other block |
 
 **The plain version is a real part of the widget.** People see it when values
-are hidden, under "View as data", and when the script fails or stops answering.
-The Android app and access tokens get it in place of the widget. When values
-are hidden, only number fields are: a title, a label and a text cell show as you
-wrote them, so keep amounts out of them. A `title` belongs to the custom block,
-not to its fallback.
+are hidden, under "View as data", and when the script fails to draw or stops
+answering. The Android app and access tokens get it in place of the widget. When
+values are hidden, only number fields are: a title, a label and a text cell show
+as you wrote them, so keep amounts out of them. A `title` belongs to the custom
+block, not to its fallback.
 
 ## The script
 
@@ -147,6 +147,10 @@ checking its own lock.)
 - `onChange`, `onBlur` and `onValueChange` get the value, not an event.
 - Only a `Button` can be clicked. A `div` takes no `onClick`.
 - Fields need a `value`: there is no `defaultValue`.
+- An error while drawing brings the plain version, unless an error boundary of
+  yours catches it. An error in an event, a timer or a promise doesn't: the
+  widget and what someone typed stay, and only the browser's console names it.
+  Catch those yourself, and say what went wrong.
 - There is no `window`, `document` or `localStorage`, no `fetch`, and a `ref`
   gives no element. What is left is in
   [`prelude.ts`](../../frontend/widget-kit/prelude.ts).

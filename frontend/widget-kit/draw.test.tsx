@@ -107,6 +107,15 @@ describe('fields', () => {
     script.locale = 'en-US'
   })
 
+  it('keeps no room for a suffix that is gone', () => {
+    const { rerender } = render(<Drawing tree={[field('5', { suffix: 'USD' })]} />)
+    const input = screen.getByRole('textbox')
+    expect(input.style.paddingInlineEnd).toBe('18px')
+    rerender(<Drawing tree={[field('5')]} />)
+    expect(screen.getByRole('textbox')).toBe(input)
+    expect(input.style.paddingInlineEnd).toBe('')
+  })
+
   it('puts a slider back when the touch turns out to scroll the page', () => {
     render(<Drawing tree={[{ i: 901, c: 'Slider', p: { value: 5, onChange: { fn: 1 } }, k: [] }]} />)
     const slider = screen.getByRole('slider')

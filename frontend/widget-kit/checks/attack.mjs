@@ -61,6 +61,9 @@ export const HEAVY = {
   'a list of millions': `
     postMessage({ tree: [1] });
     postMessage({ tree: new Array(400000000) })`,
+  'a text that grows sixfold when it is written out': `
+    postMessage({ tree: [1] });
+    postMessage({ tree: ['\\0'.repeat(900000)] })`,
   'one part that repeats another': `
     const part = { i: 1, c: 'p', p: {}, k: [] };
     for (let i = 0; i < 3000; i++)

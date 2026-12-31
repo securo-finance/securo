@@ -126,6 +126,21 @@ describe('CustomBlock', () => {
     expect(screen.queryByText('plain table')).not.toBeInTheDocument()
   })
 
+  it("takes \"Show anyway\" for the widget it was said of, not for another one in its place", async () => {
+    page.privacy = true
+    const { rerender } = renderWithProviders(block(WIDGET))
+    fireEvent.click(screen.getByRole('button', { name: t('customWidget.showAnyway') }))
+    await waitFor(() => expect(iframe()).not.toBeNull())
+    rerender(block({ ...WIDGET, data: { goal: 40 } }))
+    expect(screen.queryByText('plain table')).not.toBeInTheDocument()
+    api.plugins.script.mockClear()
+    rerender(block({ ...WIDGET, script: 'e'.repeat(64), data: { goal: 60 } }))
+    await act(async () => {})
+    expect(screen.getByText('plain table')).toBeInTheDocument()
+    expect(iframe()).toBeNull()
+    expect(api.plugins.script).not.toHaveBeenCalled()
+  })
+
   it.each(['broken', 'hung'] as const)('gives the plain block when the script is %s, and tries again with fresh data when asked', async (kind) => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     const { queryClient } = await show()
@@ -141,13 +156,17 @@ describe('CustomBlock', () => {
     expect([mine, namesake].map((key) => queryClient.getQueryState(key)?.isInvalidated)).toEqual([true, false])
   })
 
-  it('gives the plain block when its script is gone, or needs a library this Securo has not', async () => {
+  it('gives the plain block when its script is gone', async () => {
     api.plugins.script.mockRejectedValue(new Error('404'))
-    const { unmount } = renderWithProviders(block(WIDGET))
+    renderWithProviders(block(WIDGET))
     expect(await screen.findByText(t('customWidget.broken'))).toBeInTheDocument()
-    unmount()
+    expect(screen.getByText('plain table')).toBeInTheDocument()
+  })
+
+  it('gives the plain block, and loads nothing, when a script needs a library this Securo has not', async () => {
     renderWithProviders(block({ ...WIDGET, libraries: ['securo-ui@2'] }))
     expect(await screen.findByText('plain table')).toBeInTheDocument()
+    expect(api.plugins.script).not.toHaveBeenCalled()
   })
 
   it('keeps the widget, and what was typed in it, behind "View as data"', async () => {
@@ -191,10 +210,10 @@ describe('CustomBlock', () => {
     await waitFor(() => expect(iframe()).not.toBe(old))
   })
 
-  it("never leaves another workspace's data on the screen, whatever its release", async () => {
+  it.each([['workspace', { workspace_id: 'ws-2' }], ['plugin', { plugin_id: 'your-name/other' }]])("never leaves another %s's data on the screen, whatever its release", async (_, other) => {
     const { again } = await show()
     const old = iframe()
-    again({ ...WIDGET, workspace_id: 'ws-2', commit: 'b'.repeat(40), data: { goal: 70 } })
+    again({ ...WIDGET, ...other, commit: 'b'.repeat(40), data: { goal: 70 } })
     await waitFor(() => expect(iframe()).not.toBe(old))
     await say({ type: 'ready' })
     expect(sent.at(-1)).toMatchObject({ type: 'start', data: { goal: 70 } })

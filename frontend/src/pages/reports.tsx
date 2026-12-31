@@ -1134,7 +1134,9 @@ export default function ReportsPage() {
         // A collection with no accounts: nothing to add up, as on Securo's own tabs.
         <p className="py-10 text-center text-sm text-muted-foreground">{t('reports.noData')}</p>
       ) : (
+        // Each report is its own: what someone typed or chose to show in one must not carry over to the next.
         <PluginReport
+          key={pluginReport.id}
           entry={pluginReport}
           startDate={pluginWindow?.from}
           endDate={pluginWindow?.to}
