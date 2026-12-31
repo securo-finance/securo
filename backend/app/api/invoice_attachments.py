@@ -43,6 +43,9 @@ async def upload_attachment(
     session: AsyncSession = Depends(get_async_session),
 ):
     try:
+        await invoice_attachment_service.assert_not_reserved(
+            session, ctx.workspace.id, source, external_id
+        )
         return await invoice_attachment_service.upload(
             session=session,
             workspace_id=ctx.workspace.id,
@@ -132,3 +135,5 @@ async def delete_attachment(
         await invoice_attachment_service.delete(session, attachment_id, ctx.workspace.id)
     except LookupError:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Attachment not found")
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))

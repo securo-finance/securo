@@ -32,7 +32,9 @@ from app.api.reconciliation import router as reconciliation_router
 from app.api.rules import router as rules_router
 from app.api.assets import router as assets_router
 from app.api.asset_groups import router as asset_groups_router
+from app.api.asset_classes import router as asset_classes_router
 from app.api.asset_incomes import router as asset_incomes_router
+from app.api.asset_split_suggestions import router as asset_split_suggestions_router
 from app.api.price_history import router as price_history_router
 from app.api.collections import router as collections_router
 from app.api.reports import router as reports_router
@@ -307,7 +309,8 @@ app.add_middleware(
     allow_headers=["*"],
     # A frontend on another origin reads the session handed back after a
     # password change (ADR 0063).
-    expose_headers=[SESSION_TOKEN_HEADER],
+    # `X-Files-Missing` says what an archive of fiscal documents left out.
+    expose_headers=[SESSION_TOKEN_HEADER, "X-Files-Missing"],
 )
 
 
@@ -404,8 +407,11 @@ app.include_router(budgets_router)
 
 app.include_router(goals_router)
 app.include_router(groups_router)
+# Before assets_router: its GET /{asset_id} would take /split-suggestions.
+app.include_router(asset_split_suggestions_router)
 app.include_router(assets_router)
 app.include_router(asset_groups_router)
+app.include_router(asset_classes_router)
 app.include_router(asset_incomes_router)
 app.include_router(price_history_router)
 app.include_router(collections_router)
@@ -448,6 +454,12 @@ if settings.pluggy_webhook_enabled:
     from app.api.webhooks import router as webhooks_router
 
     app.include_router(webhooks_router)
+
+# Fiscal documents issued from invoices (ADR 0109).
+if settings.fiscal_documents_enabled:
+    from app.api.fiscal_documents import router as fiscal_documents_router
+
+    app.include_router(fiscal_documents_router)
 
 
 

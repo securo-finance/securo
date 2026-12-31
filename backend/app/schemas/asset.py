@@ -51,6 +51,7 @@ class AssetCreate(BaseModel):
     is_archived: bool = False
     position: ListPosition = 0
     group_id: Optional[uuid.UUID] = None
+    asset_class_id: Optional[uuid.UUID] = None
     external_id: Optional[str] = None
     # Market-priced assets: ticker is enough to create one. The service
     # fetches the live quote on create and seeds the first AssetValue.
@@ -125,6 +126,7 @@ class AssetUpdate(BaseModel):
     # from "remove from group" (explicit null). Pydantic's exclude_unset
     # already handles this via model_dump.
     group_id: Optional[uuid.UUID] = None
+    asset_class_id: Optional[uuid.UUID] = None
     ticker: Optional[str] = None
     ticker_exchange: Optional[str] = None
 
@@ -189,6 +191,8 @@ class AssetRead(BaseModel):
     isin: Optional[str] = None
     maturity_date: Optional[_date] = None
     group_id: Optional[uuid.UUID] = None
+    asset_class_id: Optional[uuid.UUID] = None
+    asset_class_source: Optional[str] = None
     ticker: Optional[str] = None
     ticker_exchange: Optional[str] = None
     last_price: Optional[float] = None
@@ -197,6 +201,11 @@ class AssetRead(BaseModel):
     # Date the sync provider says current_value refers to. Lets the UI flag a
     # synced position whose provider stopped updating the value.
     provider_value_date: Optional[_date] = None
+    # The provider reports this open holding as withdrawn with no record of a
+    # sale: it is held at its last known value until the person confirms.
+    unconfirmed_withdrawal: bool = False
+    # A synced holding whose sale date the person entered, so they can clear it.
+    sale_can_be_undone: bool = False
     # Ledger-derived fields (issue #235). average_price = weighted-average cost
     # per unit (preço médio); total_invested = cost basis of the held units;
     # realized_gain = cumulative gain/loss from sells; transaction_count lets
@@ -308,10 +317,20 @@ class MarketSymbolQuote(BaseModel):
     exchange: Optional[str] = None
     currency: str
     price: float
+    # The trading day the price is from, None when the provider can't say.
+    # For the server's own use: it dates the stored value.
+    price_on: Optional[_date] = Field(default=None, exclude=True)
+    # The day of a split after it that the price is already divided by.
+    split_on: Optional[_date] = Field(default=None, exclude=True)
     quote_type: Optional[str] = None  # EQUITY, ETF, CRYPTOCURRENCY, MUTUALFUND, ...
     # Fully-formed logo URL if the provider can derive one. Caller stores
     # this verbatim on the asset; no further processing required.
     logo_url: Optional[str] = None
+
+    @property
+    def units_on(self) -> Optional[_date]:
+        """The day whose units the price is quoted in, as `LatestClose.units_on`."""
+        return self.split_on or self.price_on
 
 
 class AssetPriceRefreshResult(BaseModel):

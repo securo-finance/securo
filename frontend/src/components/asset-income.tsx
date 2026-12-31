@@ -356,10 +356,12 @@ export function IncomeTypeSelect({
 /** Whether a credit is the payout before tax or what was left after it. */
 export function CashBasisSwitch({
   id,
+  label,
   value,
   onChange,
 }: {
   id: string
+  label?: string
   value: AssetIncomeCashBasis
   onChange: (value: AssetIncomeCashBasis) => void
 }) {
@@ -373,7 +375,7 @@ export function CashBasisSwitch({
         aria-labelledby={`${id}-label`}
       />
       <div className="min-w-0">
-        <Label id={`${id}-label`} htmlFor={id}>{t('assetIncome.grossBasis')}</Label>
+        <Label id={`${id}-label`} htmlFor={id}>{label ?? t('assetIncome.grossBasis')}</Label>
         <span className="block text-xs text-muted-foreground">
           {value === 'gross' ? t('assetIncome.grossBasisHint') : t('assetIncome.netBasisHint')}
         </span>

@@ -62,6 +62,7 @@ Open [http://localhost:3000](http://localhost:3000) and create an account. That'
 - Asset management with valuation tracking and growth rules
 - Portfolio performance: time-weighted returns, compared against market indices from Yahoo Finance and the Índice DI from the Central Bank of Brazil (Ipeadata as a fallback). These are only contacted when you search for or compare against an index; `PERFORMANCE_BENCHMARKS_ENABLED=false` turns them off
 - Holdings added after they were bought can have the missing days filled in from their symbol's daily closes on Yahoo Finance, on request, so their value and return follow the market from the first purchase.
+- When a refresh sees a holding's price jump by a ratio a stock split explains, Securo suggests the split on the holding, with the units and average price it would give. It asks Yahoo Finance for that symbol's closes and splits only then, and records nothing until you confirm.
 - Reports: Net Worth and Income vs Expenses with category sparklines
 - Notifications in the app for what needs you, each kind on or off per person
 - Multi-currency support with automatic FX conversion
@@ -92,10 +93,11 @@ retain their original bank date in the transaction list.
 Everything beyond the core is off by default and costs nothing until you turn it on. Full setup guides live in the [documentation](https://docs.usesecuro.com/):
 
 - **Bank sync**: Pluggy (Brazil) and Enable Banking (European PSD2 banks), with credentials in `.env` or under **Admin Settings → Bank connections**; a native app returns from a bank's page to an address listed in `PLUGGY_APP_OAUTH_REDIRECT_URIS` (comma-separated, default `com.usesecuro.securoapp://pluggy-oauth`, empty turns it off); SimpleFIN (US and international) with `SIMPLEFIN_ENABLED=true` and a setup token per connection. [Guides](https://docs.usesecuro.com/docs/features/bank-sync/)
-- **Login & security**: passkeys, TOTP two-factor and OIDC single sign-on; password recovery by email with `EMAIL_ENABLED`. [Guide](https://docs.usesecuro.com/docs/features/security/)
+- **Login & security**: passkeys, TOTP two-factor and OIDC single sign-on; a native app returns from the provider to an address listed in `OIDC_APP_REDIRECT_URIS` (comma-separated, default `com.usesecuro.securoapp://oidc`, empty turns it off); password recovery by email with `EMAIL_ENABLED`. [Guide](https://docs.usesecuro.com/docs/features/security/)
 - **Exchange rates**: automatic currency conversion with an Open Exchange Rates app id in `OPENEXCHANGERATES_APP_ID`. [Details](https://docs.usesecuro.com/docs/deployment/docker/)
 - **Timezone**: the day turns over at midnight in the application timezone, set in Admin Settings, with per-workspace overrides. [Details](https://docs.usesecuro.com/docs/features/workspaces/)
 - **Attachment storage**: local disk by default, or a private S3-compatible bucket with `STORAGE_PROVIDER=s3`. [Guide](https://docs.usesecuro.com/docs/deployment/docker/#storing-attachments-in-s3)
+- **Fiscal documents**: issue the fiscal document of an invoice from Securo, through an issuer for the workspace's country, with `FISCAL_DOCUMENTS_ENABLED=true`. Each workspace turns it on for itself, issues by hand or together with the invoice, and says which products and services need a document. The issuer contacts the country's official system only for the documents you issue, check or cancel. ([ADR 0109](docs/adr/0109-fiscal-documents-through-an-issuer-interface.md))
 - **Plugins**: community plugins from a catalog with `PLUGINS_ENABLED=true`; plugins with code also need the `plugins` Compose profile and `PLUGINS_RUNNER_URL`. [Guide](https://docs.usesecuro.com/docs/features/plugins/)
 - **AI agents**: self-hosted assistants over your data, with tools, MCP servers, routines and memory, with `AGENTS_ENABLED=true`. [Guide](https://docs.usesecuro.com/docs/features/agents/)
 - **Document reading**: PDF statements and receipt photos read by one of your AI providers, picked in the workspace settings. [Guide](https://docs.usesecuro.com/docs/features/agents/#document-reading)

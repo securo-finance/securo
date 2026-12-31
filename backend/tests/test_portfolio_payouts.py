@@ -10,7 +10,7 @@ from decimal import Decimal
 
 import pytest
 import pytest_asyncio
-from sqlalchemy import event
+from sqlalchemy import event, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.asset import Asset
@@ -24,6 +24,7 @@ from app.schemas.asset import PortfolioPerformanceRead
 from app.services import asset_service
 from app.services.portfolio_invested_service import get_invested_capital
 from app.services.portfolio_performance_service import get_portfolio_performance_multi
+from tests.test_market_price_day import close, quote
 
 END = date.today()
 D0 = END - timedelta(days=40)
@@ -151,6 +152,38 @@ async def test_a_price_that_drops_by_its_payout_is_no_loss(book):
     assert holding(result, "ACME").period_return_pct == pytest.approx(0.0, abs=1e-6)
     assert holding(result, "ACME").contribution_pct == pytest.approx(0.0, abs=1e-6)
     assert result.risk is not None and result.risk.max_drawdown == pytest.approx(0.0, abs=1e-6)
+
+
+@pytest.mark.parametrize("run", ["sweep", "one holding"])
+@pytest.mark.parametrize("ex_days_ago, price", [(0, "10"), (1, "9.5")], ids=["on the ex-date", "the day after"])
+async def test_a_refresh_before_the_open_keeps_a_payout_with_its_drop(book, run, ex_days_ago, price):
+    # 0.50 a share, and the price drops from 10 to 9.50. Before the market
+    # opens the latest close is yesterday's: still 10 on the ex-date itself,
+    # and 9.50 the day after, which belongs to the ex-date (ADR 0104).
+    end = (END - D0).days
+    ex, yesterday = end - ex_days_ago, end - 1
+    acme = await book.stock("ACME", {0: "10", end - 3: "10"})
+    acme.last_price, acme.last_price_on = Decimal("10"), day(end - 3)
+    await book.pay(acme, "50", on=end + 20, ex=ex)
+
+    if run == "sweep":
+        await asset_service.refresh_all_market_prices(book.session, market_provider=close(price, day(yesterday)))
+    else:
+        feed = quote(float(price), day(yesterday))
+        assert feed.quote is not None
+        feed.quote = feed.quote.model_copy(update={"symbol": "ACME", "currency": "BRL"})
+        await asset_service.refresh_market_price_asset(book.session, acme, market_provider=feed)
+        await book.session.commit()
+
+    stored = await book.session.scalar(
+        select(AssetValue.price).where(AssetValue.asset_id == acme.id, AssetValue.date == day(yesterday))
+    )
+    assert stored == Decimal(price)
+    # No gain on the ex-date for a drop still to come, and no loss the day after.
+    for cut in (yesterday, end):
+        result = await book.performance(end=cut)
+        assert [p.portfolio for p in result.points] == pytest.approx([0.0] * len(result.points), abs=1e-6)
+        assert holding(result, "ACME").period_return_pct == pytest.approx(0.0, abs=1e-6)
 
 
 async def test_a_payout_is_a_return_on_top_of_the_price(book):

@@ -29,6 +29,8 @@ from app.schemas.asset_income import (
     AssetIncomeRead,
     AssetIncomeSummary,
     AssetIncomeUpdate,
+    CreditsLinked,
+    CreditsLinkInput,
     TransactionAssetLinksRead,
 )
 from app.services import asset_income_service, asset_income_summary_service, transaction_service
@@ -117,6 +119,31 @@ async def create_asset_income(
         raise _invalid(e)
     await session.commit()
     return _credit_side(ctx, read)
+
+
+@router.post("/{asset_id}/income-links", response_model=CreditsLinked)
+async def link_credits(
+    asset_id: uuid.UUID,
+    data: CreditsLinkInput,
+    ctx: WorkspaceContext = Depends(current_writable_workspace),
+    session: AsyncSession = Depends(get_async_session),
+):
+    """Link several credits to one holding, each for its whole amount.
+
+    One already linked, or that cannot be linked, is skipped, never
+    overwritten: splitting a credit or changing its links goes through
+    `PUT /income-links/{transaction_id}`.
+    """
+    _reads_transactions(ctx)
+    try:
+        linked = await asset_income_service.link_credits(
+            session, ctx.workspace.id, asset_id, data.transaction_ids,
+            data.income_type, data.withholding_rate, data.cash_basis,
+        )
+    except LookupError as e:
+        raise _not_found(e)
+    await session.commit()
+    return linked
 
 
 @router.patch("/incomes/{income_id}", response_model=AssetIncomeRead)

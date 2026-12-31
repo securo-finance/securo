@@ -41,6 +41,7 @@ class AssetValue(Base):
     # split is a ledger entry that changes the quantity from its date on, so
     # quantity(date) × price(date) only adds up while these prices stay unadjusted.
     # Backfilling history from a split-adjusted series would break that.
+    # One exception: a pre-open quote stored on a split's own day (`rescale_old_prices`, ADR 0103).
     price: Mapped[Optional[Decimal]] = mapped_column(Numeric(precision=18, scale=6), nullable=True)
     date: Mapped[_date] = mapped_column(Date)
     # manual, rule, sync: a value someone reported for the holding. "history":

@@ -27,6 +27,7 @@ from sqlalchemy.pool import NullPool
 from app.agents.services import crypto
 from app.core import instance_secrets as instance
 from app.core.config import Settings, resolve_secret_key
+from app.core.fernet_keys import fiscal_credentials_fernet
 from app.plugins import vault
 
 PUBLIC_DEFAULTS = [
@@ -219,6 +220,7 @@ def seed_credentials(url: str, old_key: str) -> dict:
         "setting": agents_old.encrypt(b"pluggy-client-secret").decode(),
         "workspace": agents_old.encrypt(b"workspace-client-secret").decode(),
         "unreadable": unrelated.encrypt(b"lost-already").decode(),
+        "fiscal": fiscal_credentials_fernet(old_key).encrypt(b"certificate-bytes").decode(),
     }
     run(execute(
         url,
@@ -233,6 +235,8 @@ def seed_credentials(url: str, old_key: str) -> dict:
         ("INSERT INTO agent_llm_connections VALUES (1, :v), (2, NULL), (3, :u)",
          {"v": values["llm"], "u": values["unreadable"]}),
         ("INSERT INTO plugin_connections VALUES (1, :v)", {"v": values["plugin"]}),
+        ("CREATE TABLE fiscal_credentials (id INTEGER PRIMARY KEY, sealed TEXT)", {}),
+        ("INSERT INTO fiscal_credentials VALUES (1, :v)", {"v": values["fiscal"]}),
         ("INSERT INTO bank_connections VALUES (1, :a), (2, :b), (3, :c), (4, NULL)", {
             "a": json.dumps({"access_url_enc": values["simplefin"], "other": "kept"}),
             "b": json.dumps({"session_id_enc": values["enable_banking"], "valid_until": "2027-01-01"}),
@@ -249,6 +253,7 @@ def read_credentials(url: str) -> dict:
     return {
         "llm": dict(run(fetch(url, "SELECT id, api_key_encrypted FROM agent_llm_connections"))),
         "plugin": run(fetch(url, "SELECT secrets FROM plugin_connections"))[0][0],
+        "fiscal": run(fetch(url, "SELECT sealed FROM fiscal_credentials"))[0][0],
         "bank": {i: (json.loads(c) if c else None) for i, c in run(fetch(url, "SELECT id, credentials FROM bank_connections"))},
         "settings": dict(run(fetch(url, "SELECT key, value FROM app_settings"))),
         "workspace": dict(run(fetch(url, "SELECT workspace_id, value FROM workspace_provider_credentials"))),
@@ -268,6 +273,7 @@ def test_credentials_under_a_public_default_move_to_the_new_key(db_url, monkeypa
     assert after["llm"][2] is None
     assert after["llm"][3] == seeded["unreadable"]  # never readable: left alone
     assert json.loads(vault.fernet_for(new_key).decrypt(after["plugin"].encode())) == {"token": "plugin-token"}
+    assert fiscal_credentials_fernet(new_key).decrypt(after["fiscal"].encode()) == b"certificate-bytes"
     assert agents_new.decrypt(after["bank"][1]["access_url_enc"].encode()) == (
         b"https://user:pass@bridge.example/simplefin"
     )
@@ -416,6 +422,7 @@ def pg_url():
         ("DROP TABLE IF EXISTS instance_secrets", {}),
         ("DROP TABLE IF EXISTS agent_llm_connections", {}),
         ("DROP TABLE IF EXISTS plugin_connections", {}),
+        ("DROP TABLE IF EXISTS fiscal_credentials", {}),
         ("DROP TABLE IF EXISTS bank_connections", {}),
         ("DROP TABLE IF EXISTS app_settings", {}),
     ]

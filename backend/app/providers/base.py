@@ -532,6 +532,9 @@ class TransactionData:
     # The type an older parser gave this same payload, when it differs: a row
     # synced back then still holds the provider's value, not the user's.
     previous_type: Optional[str] = None
+    # The day an older parser gave this same payload, when it differs: a row
+    # synced back then is still stored on it.
+    previous_date: Optional[date] = None
     # Text a provider keeps beside the description: searched and matched by rules, not shown in the list.
     notes: Optional[str] = None
     raw_data: Optional[dict] = None
@@ -642,6 +645,14 @@ class HoldingData:
     # None = not reported by this provider.
     value_date: Optional[date] = None
     is_withdrawn: bool = False  # provider signaled the position was sold/transferred
+    # True when `is_withdrawn` was read from a status that also shows up while
+    # the provider can't read the bank, so on its own it proves no sale. The
+    # sync then closes the holding only with proof (ADR 0106). False: the
+    # provider states the closure and it is taken at its word.
+    withdrawal_needs_proof: bool = False
+    # The day the sync found this withdrawn holding was sold, set with the
+    # proof. Providers leave it None.
+    closed_on: Optional[date] = None
     metadata: Optional[dict] = None
     # Owning-account hint (SimpleFIN — issue #345): holdings are reported per
     # account, so each investment account gets its own wallet ("401(k)" apart
@@ -950,6 +961,15 @@ class BankProvider(ABC):
         already serve live data on every read don't need to override.
         """
         return "skipped"
+
+    async def last_full_read(self, credentials: dict) -> Optional[date]:
+        """The day the provider last read the whole bank without a failure.
+
+        None when that is unknown or the latest read failed or left accounts,
+        transactions or investments behind. A holding whose withdrawal needs
+        proof closes on its maturity only after a full read past that date.
+        """
+        return None
 
     async def get_institution_logo(self, credentials: dict) -> Optional[str]:
         """Return the institution logo URL for an existing connection, or None.
