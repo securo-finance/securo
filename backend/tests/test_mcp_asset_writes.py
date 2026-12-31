@@ -387,6 +387,28 @@ async def test_a_valuation_takes_over_later_cost_totals(
     assert await _figures(client, auth_headers, asset) == (200.0, 150.0, -50.0)
 
 
+async def test_regenerating_a_growth_rule_takes_over_the_cost_totals(
+    client, auth_headers, session, external, test_user, test_workspace
+):
+    asset = await _asset(session, test_user, test_workspace)
+    await _backfill(session, external, asset, [_lot("2025-01-01"), _lot("2026-03-01")])
+    asset.valuation_method = "growth_rule"
+    asset.growth_type, asset.growth_rate, asset.growth_frequency = "percentage", Decimal("10"), "yearly"
+    await session.commit()
+
+    response = await client.patch(
+        f"/api/assets/{asset.id}?regenerate_growth=true", headers=auth_headers, json={}
+    )
+    assert response.is_success
+    rows = await session.execute(
+        select(AssetValue.date, AssetValue.source)
+        .where(AssetValue.asset_id == asset.id, AssetValue.date <= date(2026, 3, 1))
+        .order_by(AssetValue.date)
+    )
+    # The first growth value is a year after the purchase: the total before it stays.
+    assert rows.all() == [(date(2025, 1, 1), "cost"), (date(2026, 1, 1), "rule")]
+
+
 async def test_explicit_value_equal_to_a_cost_total_is_saved(
     client, auth_headers, session, external, test_user, test_workspace
 ):

@@ -1864,6 +1864,8 @@ async def update_asset(
                 growth_frequency=asset.growth_frequency,
                 growth_start_date=asset.growth_start_date,
             )
+            if backfill:
+                await _drop_cost_totals_from(session, asset.id, min(v.date for v in backfill))
             for v in backfill:
                 session.add(v)
 
