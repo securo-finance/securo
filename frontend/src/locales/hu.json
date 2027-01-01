@@ -438,6 +438,7 @@
     "allYears": "Minden év",
     "emptyYear": "Nincs kiállított számla ebben az évben: {{year}}.",
     "showAllYears": "Minden év mutatása",
+    "openOtherYears": "Nyitott más évekből: {{count}}",
     "label": {
       "invoice": "Számla",
       "billTo": "Vevő",

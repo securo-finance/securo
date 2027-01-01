@@ -3472,7 +3472,8 @@ export interface InvoiceShareLink {
 }
 
 /** What the filter bar needs to render itself: which years have
- *  invoices, and how many sit in each state for the selected year. */
+ *  invoices, and how many sit in each state for the selected year.
+ *  `open` and `overdue` count every year: what is owed is owed today. */
 export interface InvoiceFacets {
   years: number[]
   counts: {
@@ -3484,6 +3485,8 @@ export interface InvoiceFacets {
     /** Without a fiscal document. Null where none is issued. */
     no_document?: number | null
   }
+  /** Open invoices the selected year leaves out. */
+  open_other_years: number
 }
 
 // ---------------------------------------------------------------------------

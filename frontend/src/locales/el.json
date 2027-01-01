@@ -438,6 +438,7 @@
     "allYears": "Όλα τα έτη",
     "emptyYear": "Δεν εκδόθηκε τίποτα το {{year}}.",
     "showAllYears": "Εμφάνιση όλων των ετών",
+    "openOtherYears": "Σε εκκρεμότητα από άλλα έτη: {{count}}",
     "label": {
       "invoice": "Τιμολόγιο",
       "billTo": "Χρέωση σε",

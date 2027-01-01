@@ -438,6 +438,7 @@
     "allYears": "All years",
     "emptyYear": "В {{year}} ничего не выставлено.",
     "showAllYears": "Show all years",
+    "openOtherYears": "Открытые за другие годы: {{count}}",
     "label": {
       "invoice": "Invoice",
       "billTo": "Bill to",

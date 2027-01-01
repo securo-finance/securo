@@ -440,6 +440,7 @@
     "allYears": "כל השנים",
     "emptyYear": "לא הופק דבר ב-{{year}}.",
     "showAllYears": "הצגת כל השנים",
+    "openOtherYears": "פתוחות משנים אחרות: {{count}}",
     "label": {
       "invoice": "חשבונית",
       "billTo": "לכבוד",

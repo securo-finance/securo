@@ -438,6 +438,7 @@
     "allYears": "सभी वर्ष",
     "emptyYear": "{{year}} में कुछ जारी नहीं हुआ।",
     "showAllYears": "सभी वर्ष दिखाएँ",
+    "openOtherYears": "अन्य वर्षों के बकाया: {{count}}",
     "label": {
       "invoice": "इनवॉइस",
       "billTo": "बिल पाने वाला",

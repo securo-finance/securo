@@ -438,6 +438,7 @@
     "allYears": "All years",
     "emptyYear": "Rien n'a été émis en {{year}}.",
     "showAllYears": "Show all years",
+    "openOtherYears": "En attente d'autres années : {{count}}",
     "label": {
       "invoice": "Invoice",
       "billTo": "Bill to",

@@ -524,3 +524,87 @@ describe('fiscal document setup', () => {
     expect(screen.queryByTestId('invoice-fiscal-button')).not.toBeInTheDocument()
   })
 })
+
+describe('open invoices from another year', () => {
+  const year = new Date().getFullYear()
+  const old = {
+    id: 'inv-old', payee: { id: 'payee-old', name: 'Last Year Ltd' }, state: 'overdue', number: 1,
+    total: '700.00', balance: '700.00', currency: 'USD', due_date: `${year - 1}-12-20`,
+    next_due_date: null, days_overdue: 9, schedule_id: null, installments: [],
+  }
+  const recent = { ...old, id: 'inv-new', payee: { id: 'payee-new', name: 'This Year Ltd' }, state: 'paid', balance: '0', days_overdue: 0 }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    localStorage.clear()
+    api.invoices.settings.mockResolvedValue({ default_payment_terms_days: 30, tax_fields: 'hidden' })
+    api.invoices.summary.mockResolvedValue({
+      outstanding: '700', overdue_amount: '700', overdue_count: 1, received_this_month: '0', buckets: {}, upcoming: [],
+    })
+    api.invoices.facets.mockImplementation(async (picked?: number) => ({
+      years: [year, year - 1],
+      counts: { all: picked ? 1 : 2, open: 1, overdue: 1, paid: 1, draft: 0 },
+      open_other_years: picked === year ? 1 : 0,
+    }))
+    api.invoices.list.mockImplementation(async (params: { state?: string; year?: number }) => {
+      const found = params.year === year ? [recent] : [recent, old]
+      if (params.state === 'outstanding' || params.state === 'overdue') return found.filter((row) => row === old)
+      return params.state ? found.filter((row) => row.state === params.state) : found
+    })
+  })
+
+  it.each(['receivable', 'payable'])('lists them under open and overdue in the %s ledger, and says it is every year', async (direction) => {
+    const { user } = renderWithProviders(<InvoicesPage />, { route: '/invoices' })
+    await user.click(await screen.findByTestId(`invoice-direction-${direction}`))
+    const picker = screen.getByTestId('invoice-year-trigger')
+
+    for (const filter of ['open', 'overdue']) {
+      await user.click(screen.getByTestId(`invoice-filter-${filter}`))
+      expect(await screen.findByText('Last Year Ltd')).toBeInTheDocument()
+      expect(picker).toHaveTextContent(t('invoices.allYears'))
+      expect(picker).toBeDisabled()
+      expect(screen.queryByTestId('invoice-open-other-years')).not.toBeInTheDocument()
+    }
+
+    // The year picked before is still there for the filters it narrows.
+    await user.click(screen.getByTestId('invoice-filter-paid'))
+    expect(await screen.findByText('This Year Ltd')).toBeInTheDocument()
+    expect(picker).toHaveTextContent(t('invoices.fiscalYear', { year }))
+    expect(picker).toBeEnabled()
+    expect(api.invoices.list).toHaveBeenLastCalledWith(expect.objectContaining({ direction, state: 'paid', year }))
+  })
+
+  it('loads the rest of every year, a page at a time', async () => {
+    const all = Array.from({ length: 101 }, (_, i) => ({ ...old, id: `old-${i}`, payee: { id: `p-${i}`, name: `Client ${i}` } }))
+    api.invoices.list.mockImplementation(async ({ limit, offset, year: asked }: { limit: number; offset: number; year?: number }) =>
+      asked ? [recent] : all.slice(offset, offset + limit))
+    const { user } = renderWithProviders(<InvoicesPage />, { route: '/invoices' })
+
+    for (const [filter, state] of [['open', 'outstanding'], ['overdue', 'overdue']]) {
+      await user.click(await screen.findByTestId(`invoice-filter-${filter}`))
+      expect(await screen.findByText('Client 99')).toBeInTheDocument()
+      expect(screen.queryByText('Client 100')).not.toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: t('accessLog.loadMore') }))
+      expect(await screen.findByText('Client 100')).toBeInTheDocument()
+      expect(api.invoices.list).toHaveBeenLastCalledWith({ direction: 'receivable', state, limit: 100, offset: 100 })
+      expect(screen.queryByRole('button', { name: t('accessLog.loadMore') })).not.toBeInTheDocument()
+    }
+  })
+
+  it.each([
+    ['has invoices of its own', [recent]],
+    ['is empty', []],
+  ])('warns in All when the year %s, and opens every year', async (_, thisYear) => {
+    api.invoices.list.mockImplementation(async (params: { year?: number }) => (params.year ? thisYear : [recent, old]))
+    const { user } = renderWithProviders(<InvoicesPage />, { route: '/invoices' })
+
+    const notice = await screen.findByTestId('invoice-open-other-years')
+    expect(notice).toHaveTextContent(t('invoices.openOtherYears', { count: 1 }))
+    expect(screen.queryByText('Last Year Ltd')).not.toBeInTheDocument()
+    // One way out, not the same button twice.
+    await user.click(await screen.findByRole('button', { name: t('invoices.showAllYears') }))
+
+    expect(await screen.findByText('Last Year Ltd')).toBeInTheDocument()
+    expect(screen.queryByTestId('invoice-open-other-years')).not.toBeInTheDocument()
+  })
+})

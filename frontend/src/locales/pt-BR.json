@@ -438,6 +438,7 @@
     "allYears": "Todos os exercícios",
     "emptyYear": "Nenhuma cobrança emitida no {{year}}.",
     "showAllYears": "Ver todos os anos",
+    "openOtherYears": "Em aberto de outros anos: {{count}}",
     "label": {
       "invoice": "Fatura",
       "billTo": "Cliente",
