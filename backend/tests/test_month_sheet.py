@@ -2762,8 +2762,9 @@ async def test_a_net_statement_stays_net_whatever_its_purchases_are(
     assert sum(row.remaining for row in november.cards.rows) == Decimal("130.00")
 
 
+@pytest.mark.parametrize("beside_usd", [False, True], ids=["alone", "beside_a_usd_statement"])
 async def test_a_gross_statement_in_another_currency_takes_the_sibling_payment(
-    session, test_workspace, shared_line, add, checking, tx, sheet
+    session, test_workspace, shared_line, add, checking, tx, sheet, beside_usd
 ):
     """November's 150 holds October's 100 beside 50 of purchases, in the
     statement's currency, so the 20 paid on the other card is still to come off."""
@@ -2784,7 +2785,13 @@ async def test_a_gross_statement_in_another_currency_takes_the_sibling_payment(
     await tx(second, date(2026, 10, 30), "25.00", "credit", description="Payment",
              card_credit_kind="payment", effective_date=date(2026, 11, 11),
              amount_account=Decimal("5.00"))
+    if beside_usd:
+        usd = await add(CreditCardBill, account_id=first.id, due_date=date(2026, 11, 12),
+                        total_amount=Decimal("5.00"), currency="USD", external_id="bill-nov-usd")
+        await tx(first, date(2026, 10, 30), "5.00", description="Abroad", currency="USD",
+                 effective_date=date(2026, 11, 12), bill_id=usd.id)
 
     november = await sheet(date(2026, 11, 1))
 
-    assert sum(row.remaining for row in november.cards.rows) == Decimal("130.00")
+    brl = [row for row in november.cards.rows if row.date != date(2026, 11, 12)]  # the USD one
+    assert sum(row.remaining for row in brl) == Decimal("130.00")

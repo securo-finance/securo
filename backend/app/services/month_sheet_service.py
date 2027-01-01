@@ -1223,6 +1223,8 @@ class _Bill:
     from_rows: bool = False
     #: The later statement of the month that holds what is unpaid of it.
     carried_by: Optional["_Bill"] = None
+    #: The published statement's id; None for one added up from rows.
+    id: Optional[uuid.UUID] = None
 
 
 @dataclass
@@ -1416,6 +1418,8 @@ async def _published_gross(session: AsyncSession, state: _CardBills, bill: _Bill
     card = state.card
     charged = ZERO
     for tx in await _card_rows(session, card, month, _next_month(month), ignored_too=True):
+        if tx.bill_id not in (None, later.id):
+            continue  # Billed on another statement.
         if later.currency == card.currency.upper():
             amount = tx_amount_in_account_currency(tx, card.currency)
         elif tx.currency.upper() == later.currency:
@@ -1490,7 +1494,7 @@ async def _read_bill(
                 used = paid_ahead if billed > 0 else min(paid_ahead, charged)
                 state.ahead[code] = paid_ahead - used + max(ZERO, received - billed)
             paid = min(total, (paid or ZERO) + credit)
-        state.bills.append(_Bill(bill.due_date, total, paid, code))
+        state.bills.append(_Bill(bill.due_date, total, paid, code, id=bill.id))
     return code, short
 
 
