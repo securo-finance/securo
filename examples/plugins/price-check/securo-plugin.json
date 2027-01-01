@@ -1,0 +1,40 @@
+{
+  "id": "your-name/price-check",
+  "name": {"en": "Price check", "pt-BR": "Consulta de preço"},
+  "description": {
+    "en": "Type a price and see what it would leave in one of your accounts.",
+    "pt-BR": "Digite um preço e veja quanto sobraria em uma das suas contas."
+  },
+  "version": "1.0.0",
+  "repository": "https://github.com/your-name/securo-price-check",
+  "license": "AGPL-3.0-only",
+  "min_securo_version": "0.31.0",
+  "runtime": {
+    "entrypoint": "price_check:plugin"
+  },
+  "api_scopes": [
+    {"scope": "accounts:read", "purpose": {"en": "The balance of the account you pick.", "pt-BR": "O saldo da conta que você escolher."}}
+  ],
+  "view_scripts": {
+    "check": {"path": "widget.js", "libraries": ["securo-ui@1"]}
+  },
+  "actions": [
+    {
+      "key": "check",
+      "name": {"en": "Work out what a price leaves in an account", "pt-BR": "Calcular quanto um preço deixa em uma conta"},
+      "inputs": ["accounts"]
+    }
+  ],
+  "contributes": {
+    "widgets": [
+      {
+        "key": "price-check",
+        "name": {"en": "Can I buy it?", "pt-BR": "Posso comprar?"},
+        "description": {"en": "What a price would leave in an account.", "pt-BR": "Quanto um preço deixaria em uma conta."},
+        "code": true,
+        "inputs": ["accounts"],
+        "width": "third"
+      }
+    ]
+  }
+}

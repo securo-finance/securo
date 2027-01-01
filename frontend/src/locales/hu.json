@@ -5028,6 +5028,8 @@
     "code": {
       "runsCode": "Ez a bővítmény kódot futtat a szervereden, elkülönítve a Securótól és az adataidtól. A Securo nem ellenőrzi a bővítményeket: csak megbízható kódot telepíts.",
       "runsInBrowser": "A böngésződben is futtat kódot, hogy megrajzolja a widgetjeit. Ez a kód nem éri el ezt az oldalt, a munkamenetedet vagy az internetet.",
+      "actions": "Műveletek a widgetjeiben",
+      "actionsHint": "Amit az emberek a widgetjeibe írnak, a bővítmény kódjához kerül a szervereden. Azok is használhatják, akik csak megtekinthetnek.",
       "network": "Elér",
       "noNetwork": "Semmit: semmilyen adat nem hagyja el a szervered.",
       "access": "Ebben a munkaterületben használja",
@@ -5978,7 +5980,16 @@
     "asData": "Megtekintés adatként",
     "asWidget": "Megtekintés widgetként",
     "updated": "Ez a bővítmény frissült. Az újratöltésig a régi verziót látod a régi számaival. Az újratöltés törli, amit beírtál.",
-    "reload": "Widget újratöltése"
+    "reload": "Widget újratöltése",
+    "action": {
+      "failed": "Ez nem sikerült: a bővítmény hibába ütközött.",
+      "slow": "A bővítmény túl sokáig nem válaszolt. Próbáld újra egy pillanat múlva.",
+      "busy": "Még túl sok válasz van úton. Várj egy kicsit, és próbáld újra.",
+      "updated": "Ez a bővítmény frissült. Töltsd újra a widgetet, majd próbáld újra.",
+      "gone": "Ez a bővítmény már nem aktív ebben a munkaterületben.",
+      "unavailable": "A bővítmény most nem érhető el. Próbáld újra egy pillanat múlva.",
+      "unasked": "A widget ezt magától próbálta megtenni. Előbb nyomj meg vagy módosíts benne valamit."
+    }
   },
   "fiscalDocuments": {
     "title": "Adóügyi bizonylatok",

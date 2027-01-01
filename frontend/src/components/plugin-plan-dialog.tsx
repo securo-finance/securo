@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { FolderCode, Globe, KeyRound, Landmark, RefreshCw, Server, ShieldAlert, ShieldCheck, Trash2 } from 'lucide-react'
+import { Calculator, FolderCode, Globe, KeyRound, Landmark, RefreshCw, Server, ShieldAlert, ShieldCheck, Trash2 } from 'lucide-react'
 
 import { PluginWhatsNew } from '@/components/plugin-whats-new'
 import { Button } from '@/components/ui/button'
@@ -413,6 +413,24 @@ function CodeConsent({ code, action }: { code: PluginCodeConsent; action: Plugin
           </ul>
         )}
       </section>
+
+      {code.actions && code.actions.length > 0 && (
+        <section className="space-y-1.5" data-testid="plugin-actions">
+          <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            <Calculator size={12} />
+            {t('plugins.code.actions')}
+          </h3>
+          <ul className="space-y-1.5">
+            {code.actions.map((action) => (
+              <li key={action.key} className="text-xs font-medium">
+                {localized(action.name, lang)}
+                {isNew(action.key, code.new_actions ?? [])}
+              </li>
+            ))}
+          </ul>
+          <p className="text-xs text-muted-foreground">{t('plugins.code.actionsHint')}</p>
+        </section>
+      )}
     </div>
   )
 }

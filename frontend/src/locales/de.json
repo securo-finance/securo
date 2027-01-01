@@ -5029,6 +5029,8 @@
     "code": {
       "runsCode": "Dieses Plugin führt Code auf deinem Server aus, isoliert von Securo und deinen Daten. Plugins werden von Securo nicht geprüft: Installiere nur Code, dem du vertraust.",
       "runsInBrowser": "Es führt auch Code in deinem Browser aus, um seine Widgets zu zeichnen. Dieser Code erreicht weder diese Seite noch deine Anmeldung noch das Internet.",
+      "actions": "Aktionen in seinen Widgets",
+      "actionsHint": "Was Personen in die Widgets eingeben, geht an den Code des Plugins auf deinem Server. Auch wer nur lesen darf, kann sie nutzen.",
       "network": "Erreicht",
       "noNetwork": "Nichts: Keine Daten verlassen deinen Server.",
       "access": "Nutzt in diesem Arbeitsbereich",
@@ -5979,7 +5981,16 @@
     "asData": "Als Daten anzeigen",
     "asWidget": "Als Widget anzeigen",
     "updated": "Dieses Plugin wurde aktualisiert. Bis du neu lädst, siehst du die alte Version mit ihren alten Zahlen. Beim Neuladen gehen deine Eingaben verloren.",
-    "reload": "Widget neu laden"
+    "reload": "Widget neu laden",
+    "action": {
+      "failed": "Das hat nicht geklappt: Im Plugin ist ein Problem aufgetreten.",
+      "slow": "Das Plugin hat zu lange für eine Antwort gebraucht. Versuche es gleich noch einmal.",
+      "busy": "Es sind noch zu viele Antworten unterwegs. Warte einen Moment und versuche es noch einmal.",
+      "updated": "Dieses Plugin wurde aktualisiert. Lade das Widget neu und versuche es noch einmal.",
+      "gone": "Dieses Plugin ist in diesem Arbeitsbereich nicht mehr aktiv.",
+      "unavailable": "Das Plugin ist gerade nicht erreichbar. Versuche es gleich noch einmal.",
+      "unasked": "Das Widget wollte das von sich aus tun. Klicke darin zuerst etwas an oder ändere etwas."
+    }
   },
   "fiscalDocuments": {
     "title": "Steuerdokumente",

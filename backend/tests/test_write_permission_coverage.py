@@ -46,6 +46,9 @@ ALLOWLIST: dict[tuple[str, str], str] = {
     ("POST", "/api/agents/memory"): "the requester's own memory entries; general ones checked in the route",
     ("PATCH", "/api/agents/memory/{memory_id}"): "the requester's own memory entries; general ones checked in the route",
     ("DELETE", "/api/agents/memory/{memory_id}"): "the requester's own memory entries; general ones checked in the route",
+    # A widget's action (ADR 0116) has the plugin's code work something out and
+    # answer: a calculation with data the requester can read anyway.
+    ("POST", "/api/plugins/{owner}/{name}/actions/{key}"): "calculates and changes nothing; viewers included",
     # An address an administrator asked for, applied or declined by the person
     # whose account it is. Account-level like the one above, never a workspace.
     ("POST", "/api/users/me/email-change"): "the requester's own account address",

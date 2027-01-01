@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import uuid
 from collections import defaultdict
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
@@ -751,6 +752,34 @@ async def _asset_transactions_input(session: AsyncSession, workspace_id: uuid.UU
     ]
 
 
+async def read_inputs(
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    inputs: Sequence[str],
+    currency: str,
+    account_ids: Optional[list[uuid.UUID]] = None,
+) -> dict[str, Any]:
+    """The data a plugin's view or action asked for in its manifest, read now. All but transactions, which need a period."""
+    data: dict[str, Any] = {}
+    if "accounts" in inputs:
+        data["accounts"] = await _accounts_input(session, workspace_id, account_ids)
+    if "categories" in inputs:
+        data["categories"] = await _categories_input(session, workspace_id)
+    if "goals" in inputs:
+        data["goals"] = await _goals_input(session, workspace_id, user_id)
+    if "assets" in inputs or "asset_transactions" in inputs:
+        # A workspace without the assets module has its holdings closed to
+        # the API (ADR 0054), so a plugin doesn't get them this way either.
+        workspace = await session.get(Workspace, workspace_id)
+        has_assets = workspace is not None and ModuleId.ASSETS.value in resolve_modules(workspace)
+        if "assets" in inputs:
+            data["assets"] = await _assets_input(session, workspace_id, currency) if has_assets else []
+        if "asset_transactions" in inputs:
+            data["asset_transactions"] = await _asset_transactions_input(session, workspace_id) if has_assets else []
+    return data
+
+
 async def run_code_report(
     session: AsyncSession,
     workspace_id: uuid.UUID,
@@ -780,26 +809,11 @@ async def run_code_report(
     currency = user.primary_currency if user else get_settings().default_currency
     report_date = reporting_date_col(await get_credit_card_accounting_mode(session))
 
-    data: dict[str, Any] = {}
+    data = await read_inputs(session, workspace_id, user_id, report.inputs, currency, account_ids)
     if "transactions" in report.inputs:
         data["transactions"] = await _transactions_input(
             session, workspace_id, user_id, currency, start, end, account_ids, report_date
         )
-    if "accounts" in report.inputs:
-        data["accounts"] = await _accounts_input(session, workspace_id, account_ids)
-    if "categories" in report.inputs:
-        data["categories"] = await _categories_input(session, workspace_id)
-    if "goals" in report.inputs:
-        data["goals"] = await _goals_input(session, workspace_id, user_id)
-    if "assets" in report.inputs or "asset_transactions" in report.inputs:
-        # A workspace without the assets module has its holdings closed to
-        # the API (ADR 0054), so a plugin doesn't get them this way either.
-        workspace = await session.get(Workspace, workspace_id)
-        has_assets = workspace is not None and ModuleId.ASSETS.value in resolve_modules(workspace)
-        if "assets" in report.inputs:
-            data["assets"] = await _assets_input(session, workspace_id, currency) if has_assets else []
-        if "asset_transactions" in report.inputs:
-            data["asset_transactions"] = await _asset_transactions_input(session, workspace_id) if has_assets else []
     params = {
         report.METHOD: report.key,
         "start_date": start.isoformat(),
@@ -814,7 +828,9 @@ async def run_code_report(
 
     async def call() -> Any:
         async with runner.RunnerClient() as client:
-            return await client.call(record.plugin_id, report.METHOD, params, securo=securo, commit=record.commit)
+            return await client.call(
+                record.plugin_id, report.METHOD, params, securo=securo, commit=record.commit, queue="views"
+            )
 
     try:
         try:
@@ -823,7 +839,7 @@ async def run_code_report(
             # The runner lost this commit (a new volume): put it back once, as a sync does.
             from app.plugins.connections import _reinstall
 
-            if exc.status != 404 or not await _reinstall(record):
+            if exc.status != 404 or not await _reinstall(session, record):
                 raise
             result = await call()
     except runner.PluginCallFailed as exc:

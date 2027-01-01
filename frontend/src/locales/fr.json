@@ -5047,6 +5047,8 @@
     "code": {
       "runsCode": "Ce plugin exécute du code sur votre serveur, isolé de Securo et de vos données. Les plugins ne sont pas vérifiés par Securo : n'installez que du code en lequel vous avez confiance.",
       "runsInBrowser": "Il exécute aussi du code dans votre navigateur, pour dessiner ses widgets. Ce code n'a accès ni à cette page, ni à votre session, ni à Internet.",
+      "actions": "Actions dans ses widgets",
+      "actionsHint": "Ce que les gens saisissent dans ses widgets est envoyé au code du plugin sur votre serveur. Les lecteurs peuvent aussi les utiliser.",
       "network": "Accède à",
       "noNetwork": "Rien : aucune donnée ne quitte votre serveur.",
       "access": "Utilise dans cet espace de travail",
@@ -6009,7 +6011,16 @@
     "asData": "Voir les données",
     "asWidget": "Voir le widget",
     "updated": "Ce plugin a été mis à jour. Tant que vous n'avez pas rechargé, vous voyez l'ancienne version et ses anciens chiffres. Recharger efface ce que vous avez saisi.",
-    "reload": "Recharger le widget"
+    "reload": "Recharger le widget",
+    "action": {
+      "failed": "Cela n'a pas fonctionné : le plugin a rencontré un problème.",
+      "slow": "Le plugin a mis trop de temps à répondre. Réessayez dans un instant.",
+      "busy": "Trop de réponses sont encore en route. Patientez un instant, puis réessayez.",
+      "updated": "Ce plugin a été mis à jour. Rechargez le widget, puis réessayez.",
+      "gone": "Ce plugin n'est plus actif dans cet espace de travail.",
+      "unavailable": "Le plugin est inaccessible pour le moment. Réessayez dans un instant.",
+      "unasked": "Le widget a essayé de le faire tout seul. Appuyez d'abord sur un élément ou modifiez-en un."
+    }
   },
   "fiscalDocuments": {
     "title": "Documents fiscaux",

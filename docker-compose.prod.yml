@@ -354,6 +354,11 @@ services:
       PLUGINS_RUNNER_TOKEN: ${PLUGINS_RUNNER_TOKEN:-}
       PLUGINS_EGRESS_SECRET: ${PLUGINS_EGRESS_SECRET:-}
       PLUGINS_EGRESS_PROXY: plugins-egress:3128
+      # Blank: the runner's own defaults (see .env.example).
+      PLUGINS_MAX_CALLS: ${PLUGINS_MAX_CALLS:-}
+      PLUGINS_CALLS_PER_PLUGIN: ${PLUGINS_CALLS_PER_PLUGIN:-}
+      PLUGINS_MEMORY_MB: ${PLUGINS_MEMORY_MB:-}
+      PLUGINS_CALL_TIMEOUT: ${PLUGINS_CALL_TIMEOUT:-}
       PYTHONDONTWRITEBYTECODE: "1"
     volumes:
       - plugins:/var/lib/securo-plugins

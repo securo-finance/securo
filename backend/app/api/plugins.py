@@ -1,9 +1,9 @@
 """Plugins from the catalog or a folder on the server, installed per workspace, and their connections.
 
 All of it answers 404 while PLUGINS_ENABLED is off. Reading the catalog
-or a plan only needs to see the workspace; applying needs write access,
-and for a plugin with code, the owner or a manager. Connections need write
-access.
+or a plan only needs to see the workspace, and so does running a widget's
+action; applying needs write access, and for a plugin with code, the owner or
+a manager. Connections need write access.
 Access tokens can't reach these routes.
 """
 import base64
@@ -15,18 +15,21 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from fastapi.responses import PlainTextResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.auth import stored_language
 from app.core.database import get_async_session
 from app.core.feature_flags import feature_flag
 from app.core.workspace_context import WorkspaceContext, current_workspace, current_writable_workspace
 from app.plugins import connections, index, local, logos, runner, scripts, service
 from app.plugins.index import PluginIndexError
 from app.plugins.manifest import parse_manifest
-from app.services import connection_service, quota_service
+from app.services import connection_service, plugin_action_service, quota_service
 from app.services.access_token_service import AccessTokenError
 from app.plugins.sync import SyncPlanChanged
 from app.schemas.plugin import (
     InstalledPluginRead,
     LocalPluginsRead,
+    PluginActionRequest,
+    PluginActionResult,
     PluginApplyRequest,
     PluginAuthorizeRead,
     PluginConnectionCreate,
@@ -539,3 +542,36 @@ async def apply_plan(
         )
     )
     return _plan_read(plan)
+
+
+#: No 502 or 504: a proxy in front may answer with a page of its own instead, and the reason would be lost.
+_ACTION_STATUS: dict[plugin_action_service.Problem, int] = {
+    "refused": 422, "failed": 422, "slow": 503, "busy": 429, "updated": 409, "gone": 404, "unavailable": 503,
+}
+
+
+@router.post("/{owner}/{name}/actions/{key}", response_model=PluginActionResult)
+async def run_action(
+    owner: str,
+    name: str,
+    key: str,
+    body: PluginActionRequest,
+    ctx: WorkspaceContext = Depends(current_workspace),
+    session: AsyncSession = Depends(get_async_session),
+):
+    """Have an installed plugin's code work something out for its widget (ADR 0116).
+
+    For whoever can open the widget, viewers too: an action gets data and
+    answers, and changes nothing of the workspace.
+    """
+    try:
+        result = await plugin_action_service.run_action(
+            session, ctx.id, ctx.user_id, f"{owner}/{name}", key,
+            commit=body.commit, args=body.args, lang=stored_language(ctx.user.preferences),
+        )
+    except plugin_action_service.ActionFailed as exc:
+        raise HTTPException(
+            status_code=_ACTION_STATUS[exc.problem], detail={"code": f"plugin_action_{exc.problem}", "message": exc.message}
+        ) from None
+    # As it was made and measured. Written again, one nested deep enough would fail.
+    return Response(b'{"result":' + result + b"}", media_type="application/json")

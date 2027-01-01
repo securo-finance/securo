@@ -4,13 +4,21 @@
     <data dir>/plugins/                      root, 0711
         <owner>__<name>/                     root, 0711: a plugin passes through, can't list or write
             commits/<commit>/                root, read-only to the plugin: its source and deps/
-            home/                            the plugin's own (0700): the only place it may write
+            home/                            the plugin's own (0700), for its syncs
+            home-views1/, ...                the same for each place its views run in
+            .calls/<random>/                 the same for one action of a widget, deleted when it ends
             .install/<random>/               root, 0711: where a commit is put together
 
 Nothing the plugin can write is ever walked, chmod-ed or chown-ed by the
-runner, which runs as root: the plugin owns only `home/`, created once and
-checked with lstat before every call. Its code and wheels belong to root, so
-a plugin can't rewrite them after the checksum and the owner's consent.
+runner, which runs as root, except to delete it, which follows no links: the
+plugin owns only its homes, created by the runner and checked with lstat
+before every call. Its code and wheels belong to root, so a plugin can't
+rewrite them after the checksum and the owner's consent.
+
+What a plugin does is kept apart in three queues: its syncs, one at a time,
+the views people open and the actions of its widgets, each of these two with
+`calls_per_plugin` places. Every place has a user of its own, as the end of a
+call kills whatever its user still runs (ADR 0116).
 
 The backend hands over the archive it downloaded and checked against the
 catalog; the runner checks the sha256 again, unpacks it without following
@@ -25,6 +33,7 @@ commit its owner agreed to, and a commit is removed when no workspace uses it.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import io
 import json
@@ -33,13 +42,15 @@ import os
 import re
 import shutil
 import stat
+import subprocess
 import sys
 import tarfile
 import time
 import uuid
+from collections.abc import AsyncGenerator
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
-from typing import Any
+from typing import Any, Literal, get_args
 from urllib.parse import urlsplit
 
 from plugin_runner import egress_token, sandbox
@@ -53,6 +64,12 @@ ENTRYPOINT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*:[A-
 HOST_SCRIPT = str(Path(__file__).with_name("host.py"))
 UNPACKED_LIMIT = 200 * 1024 * 1024
 MEMBER_LIMIT = 10000
+#: Seconds to delete what a plugin wrote. What takes longer stays until the runner starts again.
+DELETE_TIMEOUT = 20
+#: The same after an action, whose answer waits for it: the backend waits 15 seconds longer than the action may take.
+ACTION_DELETE_TIMEOUT = 8
+#: What a call is for: a plugin's connections (syncs, routines, signing in), a view being opened, or a widget's action.
+Queue = Literal["syncs", "views", "actions"]
 
 
 class StoreError(Exception):
@@ -92,8 +109,43 @@ class InstallRequest:
     hosts: list[str]
 
 
+class _Places:
+    """Where a plugin's calls of one queue run: so many at once, the others in line, first come first served."""
+
+    def __init__(self, count: int):
+        self.count = count
+        self._free = list(range(1, count + 1))
+        self._line = asyncio.Semaphore(count)
+
+    async def take(self) -> int:
+        await self._line.acquire()
+        # The lowest: a quiet plugin keeps to one user and one home.
+        place = min(self._free)
+        self._free.remove(place)
+        return place
+
+    def give_back(self, place: int) -> None:
+        self._free.append(place)
+        self._line.release()
+
+
 def _slug(plugin_id: str) -> str:
     return plugin_id.replace("/", "__")
+
+
+def _delete(path: Path, timeout: int = DELETE_TIMEOUT) -> None:
+    """Delete a folder a plugin may have written in. Links in it aren't followed.
+
+    By `rm`, in a process that can be stopped: a plugin can nest folders so
+    deep that Python's rmtree runs out of open files, or of memory.
+    """
+    try:
+        done = subprocess.run(["rm", "-rf", "--", str(path)], capture_output=True, timeout=timeout)
+        problem = done.stderr.decode(errors="replace")[-200:] if done.returncode else None
+    except subprocess.TimeoutExpired:
+        problem = f"not done after {timeout}s"
+    if problem:
+        logger.warning("couldn't delete %s: %s", path, problem)
 
 
 def _mkdir_root(path: Path, mode: int = 0o711) -> None:
@@ -112,12 +164,17 @@ class Store:
         self.plugins_dir = self.root / "plugins"
         self.registry_path = self.root / "registry.json"
         self._calls = asyncio.Semaphore(settings.max_calls)
+        # Syncs and views, which may take a minute, leave one slot for actions.
+        self._long_calls = asyncio.Semaphore(max(1, settings.max_calls - 1))
         self._locks: dict[str, asyncio.Lock] = {}
-        self._call_locks: dict[str, asyncio.Lock] = {}
+        self._places: dict[tuple[str, Queue], _Places] = {}
         self._registry_lock = asyncio.Lock()
         # pip runs as one installer user, and each run ends by killing that
         # user's processes: two at once would kill each other.
         self._pip_lock = asyncio.Lock()
+        # Of actions that the end of the runner cut off.
+        for left in self.plugins_dir.glob("*/.calls"):
+            _delete(left)
 
     @property
     def installer_uid(self) -> int:
@@ -179,9 +236,9 @@ class Store:
         _mkdir_root(base / "commits")
         return base
 
-    def _home(self, base: Path, uid: int) -> Path:
-        """The plugin's only writable folder. Created once; refused if it isn't a plain folder of its own."""
-        home = base / "home"
+    def _home(self, base: Path, uid: int, name: str = "home") -> Path:
+        """The only folder a call may write in. Refused if it isn't a plain folder of its own."""
+        home = base / name
         if not os.path.lexists(home):
             # The parent is root's, so nothing can swap `home` between these calls.
             os.mkdir(home, 0o700)
@@ -219,7 +276,7 @@ class Store:
                 await asyncio.to_thread(_seal, staging)
                 target = base / "commits" / request.commit
                 # Swapped while no call of this plugin runs from the folder.
-                async with self._call_lock(request.plugin_id):
+                async with self._idle(request.plugin_id):
                     if os.path.lexists(target):
                         await asyncio.to_thread(shutil.rmtree, target)
                     staging.rename(target)
@@ -243,8 +300,8 @@ class Store:
             return installed
 
     async def remove(self, plugin_id: str, commit: str | None = None) -> None:
-        """One commit, or with none given the plugin and its home."""
-        async with self._lock(plugin_id), self._call_lock(plugin_id):
+        """One commit, or with none given the plugin and its homes."""
+        async with self._lock(plugin_id):
             async with self._registry_lock:
                 registry = self._read_registry()
                 entry = registry["plugins"].get(plugin_id)
@@ -258,13 +315,14 @@ class Store:
                     registry["plugins"].pop(plugin_id)
                 self._write_registry(registry)
             base = self.plugins_dir / _slug(plugin_id)
-            # rmtree unlinks symlinks instead of following them, so `home` is safe to drop.
             target = base if gone else base / "commits" / str(commit)
-            await asyncio.to_thread(shutil.rmtree, target, True)
+            # No call in line starts any more. Those that run may end first.
+            async with self._idle(plugin_id):
+                await asyncio.to_thread(_delete, target)
             logger.info("removed %s%s", plugin_id, "" if gone else f" at {commit}")
 
     async def _uid(self, plugin_id: str) -> int:
-        """The plugin's own user, kept for good: a reinstall gets the same one."""
+        """The user of a plugin, or of one of its places, kept for good: a reinstall gets the same one."""
         async with self._registry_lock:
             registry = self._read_registry()
             uids = registry.setdefault("uids", {})
@@ -313,8 +371,24 @@ class Store:
 
     # Calls ------------------------------------------------------------------
 
-    def _call_lock(self, plugin_id: str) -> asyncio.Lock:
-        return self._call_locks.setdefault(plugin_id, asyncio.Lock())
+    def _places_of(self, plugin_id: str, queue: Queue) -> _Places:
+        # Two syncs at once could fetch the same data twice.
+        count = 1 if queue == "syncs" else max(1, self.settings.calls_per_plugin)
+        return self._places.setdefault((plugin_id, queue), _Places(count))
+
+    @contextlib.asynccontextmanager
+    async def _idle(self, plugin_id: str) -> AsyncGenerator[None]:
+        """While no call of this plugin runs, in any of its places. Only one at a time, under the plugin's `_lock`."""
+        taken: list[tuple[_Places, int]] = []
+        try:
+            for queue in get_args(Queue):
+                places = self._places_of(plugin_id, queue)
+                for _ in range(places.count):
+                    taken.append((places, await places.take()))
+            yield
+        finally:
+            for places, place in taken:
+                places.give_back(place)
 
     async def call(
         self,
@@ -327,8 +401,9 @@ class Store:
         securo: dict[str, Any] | None = None,
         commit: str | None = None,
         timeout: int | None = None,
+        queue: Queue = "syncs",
     ) -> Any:
-        plugin = self.get(plugin_id, commit)
+        self.get(plugin_id, commit)  # nothing to wait for when it isn't there
         timeout = min(timeout or self.settings.call_timeout, self.settings.call_timeout)
         securo = securo or {}
         request = json.dumps(
@@ -337,44 +412,62 @@ class Store:
         # The deadline counts from now, waiting included: the caller gives up
         # after `timeout`, so a call that waited too long must not start late.
         deadline = time.monotonic() + timeout
+        places = self._places_of(plugin_id, queue)
+        slots = [self._calls] if queue == "actions" else [self._long_calls, self._calls]
         try:
-            await asyncio.wait_for(self._admit(plugin_id), timeout)
+            place = await asyncio.wait_for(self._admit(places, slots), timeout)
         except TimeoutError as exc:
             raise PluginFailed("Timeout", f"waited {timeout}s for the plugin to be free") from exc
         try:
+            # Again: it may have been removed while this call waited.
+            plugin = self.get(plugin_id, commit)
             remaining = max(int(deadline - time.monotonic()), 1)
-            return await self._run_call(plugin_id, plugin, method, request, securo, remaining)
+            return await self._run_call(plugin, queue, place, method, request, securo, remaining)
         finally:
-            self._call_lock(plugin_id).release()
-            self._calls.release()
+            places.give_back(place)
+            for slot in slots:
+                slot.release()
 
-    async def _admit(self, plugin_id: str) -> None:
-        """The plugin, then a slot: one call of a plugin at a time.
+    async def _admit(self, places: _Places, slots: list[asyncio.Semaphore]) -> int:
+        """The plugin's own place, then the slots that all plugins share.
 
         In this order a call waiting for its own plugin takes no slot that
         another plugin's call could use.
         """
-        lock = self._call_lock(plugin_id)
-        await lock.acquire()
+        place = await places.take()
+        passed: list[asyncio.Semaphore] = []
         try:
-            await self._calls.acquire()
+            for slot in slots:
+                await slot.acquire()
+                passed.append(slot)
         except BaseException:
-            lock.release()
+            places.give_back(place)
+            for slot in passed:
+                slot.release()
             raise
+        return place
 
     async def _run_call(
-        self, plugin_id: str, plugin: Installed, method: str, request: bytes, securo: dict[str, Any], timeout: int
+        self, plugin: Installed, queue: Queue, place: int, method: str, request: bytes, securo: dict[str, Any], timeout: int
     ) -> Any:
-        # Afterwards every process of its user is killed, so nothing it started outlives the call.
+        plugin_id = plugin.plugin_id
         base = self._base(plugin_id)
-        home = self._home(base, plugin.uid)
+        uid = plugin.uid if queue == "syncs" else await self._uid(f"{plugin_id}#{queue}{place}")
+        if queue == "actions":
+            # What people type in a widget isn't kept. A new name each time, so nothing one call does to its home
+            # can get in the way of the next.
+            _mkdir_root(base / ".calls")
+            home = self._home(base / ".calls", uid, uuid.uuid4().hex)
+        else:
+            home = self._home(base, uid, "home" if queue == "syncs" else f"home-{queue}{place}")
+        # Afterwards every process of its user is killed, so nothing it started outlives the call.
         try:
             result = await sandbox.run(
                 [sys.executable, "-I", "-S", HOST_SCRIPT, str(base / "commits" / plugin.commit), plugin.entrypoint],
                 cwd=str(home),
                 env=self._env(home, plugin_id, plugin.hosts, timeout, api_url=securo.get("api_url")),
-                limits=sandbox.Limits(timeout=timeout, memory_mb=self.settings.memory_mb),
-                uid=plugin.uid,
+                limits=sandbox.Limits(timeout=timeout, memory_mb=self.settings.memory_mb, processes=self.settings.processes),
+                uid=uid,
                 stdin=request,
             )
         except sandbox.CallTimeout as exc:
@@ -382,7 +475,9 @@ class Store:
         except sandbox.SandboxError as exc:
             raise PluginFailed("SandboxError", str(exc)) from exc
         finally:
-            sandbox.kill_user(plugin.uid)
+            sandbox.kill_user(uid)
+            if queue == "actions":
+                await asyncio.to_thread(_delete, home, ACTION_DELETE_TIMEOUT)
         if result.stderr:
             logger.info("%s.%s: %s", plugin_id, method, result.stderr.decode(errors="replace")[-2000:])
         try:

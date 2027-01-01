@@ -130,6 +130,9 @@ class CodeConsent:
     """On an update: MCP servers the new version no longer brings."""
     runs_in_browser: bool = False
     """It ships scripts that draw its widgets in the viewer's browser (ADR 0114)."""
+    actions: list[dict[str, Any]] = field(default_factory=list)
+    """What those widgets can have its code on the server work out, with what people type in them (ADR 0116)."""
+    new_actions: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -586,6 +589,8 @@ async def _consent(
         runs_code=manifest.has_code if manifest is not None else shown.has_code,
         removed_mcp_servers=removed_servers,
         runs_in_browser=manifest is not None and bool(manifest.view_scripts),
+        actions=[{"key": a.key, "name": a.name} for a in manifest.actions] if manifest else [],
+        new_actions=sorted({a.key for a in manifest.actions} - {a.key for a in current.actions}) if current and manifest else [],
         new_hosts=sorted({h.host for h in shown.network} - old_hosts) if current and manifest else [],
         new_scopes=sorted({a.scope for a in shown.api_scopes} - old_scopes) if current and manifest else [],
         # What an update without code says it removes is what goes, not what waits.

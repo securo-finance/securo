@@ -1,8 +1,9 @@
 /** @vitest-environment jsdom */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { InternalAxiosRequestConfig } from 'axios'
-import { api, assets, notifications, reports, rules } from '@/lib/api'
+import { api, assets, notifications, plugins, reports, rules } from '@/lib/api'
 import { DATA_CHANGED_KEY } from '@/lib/data-changed'
+import type { CustomWidget } from '@/types'
 
 // The interceptor under test only looks at method + success, so a fake
 // adapter that always resolves 200 is all the transport it needs.
@@ -38,6 +39,16 @@ describe('api data-change signal (issue #763)', () => {
 
   it('does not bump on a read-only POST such as the rule preview', async () => {
     await rules.preview({ conditions: [], actions: [] } as unknown as Parameters<typeof rules.preview>[0])
+    expect(localStorage.getItem(DATA_CHANGED_KEY)).toBeNull()
+  })
+
+  it("sends a widget's action where its data came from, and tells other tabs nothing", async () => {
+    localStorage.setItem('workspace_id', 'ws-now')
+    const sent = vi.spyOn(api, 'post')
+    const widget = { plugin_id: 'acme/price', workspace_id: 'ws-then', commit: 'c' } as CustomWidget
+    await plugins.runAction(widget, 'check', { price: 1 })
+    expect(sent.mock.lastCall!.slice(0, 2)).toEqual(['/plugins/acme/price/actions/check', { commit: 'c', args: { price: 1 } }])
+    expect((await sent.mock.results[0].value).config.headers['X-Workspace-Id']).toBe('ws-then')
     expect(localStorage.getItem(DATA_CHANGED_KEY)).toBeNull()
   })
 

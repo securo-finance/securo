@@ -64,6 +64,13 @@ declare module 'securo' {
     parseAmount(text: string): number | null
   }
 
+  /**
+   * Has the plugin's code on the server work something out: runs its `action` for one of the manifest's `actions`, with
+   * any JSON up to 64 KB as `args`, and gives the answer. Only after something the person did in the widget: each click,
+   * key or change is good for one action, within five seconds. When it fails, the error's `message` is a sentence for the reader.
+   */
+  export function run<T = unknown>(action: string, args?: unknown): Promise<T>
+
   /** Draws the widget, as a component: again whenever Securo has new `data`. */
   export function start<T>(view: (data: T) => ReactNode): void
 }

@@ -147,6 +147,7 @@ import type {
   MarketSymbolQuote,
   BenchmarkMatch,
   CustomBenchmark,
+  CustomWidget,
   CustomBenchmarkInput,
   HoldingTradeImport,
   PerformanceMethod,
@@ -3123,6 +3124,17 @@ export const plugins = {
   script: async (sha256: string, signal?: AbortSignal): Promise<string> => {
     const { data } = await api.get(`/plugins/scripts/${sha256}`, { responseType: 'text', signal })
     return data
+  },
+  /**
+   * Have the plugin's code work something out for an open widget (ADR 0116): in the workspace and at the release its
+   * data came from. With a timeout: a widget waits for the answer, and a broken connection may never say a word.
+   */
+  runAction: async (widget: CustomWidget, action: string, args: unknown): Promise<unknown> => {
+    const { data } = await api.post(
+      `/plugins/${widget.plugin_id}/actions/${encodeURIComponent(action)}`, { commit: widget.commit, args },
+      { ...readOnly, headers: { 'X-Workspace-Id': widget.workspace_id }, timeout: 60_000 },
+    )
+    return data.result
   },
   /** The catalog: fetched from the index now, so only call it when the user asks or a plugin's icon is on screen (ADR 0026). */
   catalog: async (): Promise<PluginCatalogEntry[]> => {

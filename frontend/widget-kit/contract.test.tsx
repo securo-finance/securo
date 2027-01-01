@@ -75,6 +75,7 @@ it("has what a button's looks are called", () => {
 
 it('gives the worker what it says, and no more', async () => {
   const { Securo, tell, listen, sent } = await library()
+  expect(contract.LIBRARY).toEqual(['React', 'jsx', 'run', 'start', 'ui', 'useSecuro'])
   expect(Object.keys(Securo).sort()).toEqual([...contract.LIBRARY].sort())
   const given = vi.fn()
   const { React, start, useSecuro } = Securo as unknown as { React: typeof import('react'); start: (view: () => unknown) => void; useSecuro: () => Record<string, unknown> }
@@ -98,6 +99,10 @@ it('describes all of it to authors', () => {
     for (const prop of [...props, ...events]) expect(types).toMatch(new RegExp(`\\b${prop}\\??: `))
   }
   for (const name of [...contract.STYLES, ...contract.READER]) expect(types).toMatch(new RegExp(`\\b${name}\\b`))
+  // React has types of its own, and `jsx` is the module after this one.
+  const [own] = types.split("declare module 'securo/jsx-runtime'")
+  expect([...own.matchAll(/export (?:const|function) (\w+)/g)].map(([, name]) => name).sort())
+    .toEqual(contract.LIBRARY.filter((name) => name !== 'React' && name !== 'jsx').sort())
   expect([...types.matchAll(/^ {4}([A-Z]\w+): Part</gm)].map(([, name]) => name).sort())
     .toEqual(Object.keys(contract.PARTS).filter((name) => /^[A-Z]/.test(name)).sort())
 })
