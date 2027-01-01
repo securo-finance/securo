@@ -702,16 +702,18 @@ jobs:
               }
 
               // A push made with GITHUB_TOKEN starts no workflow run, so the
-              // `push` run on main that ci.yml describes never fires here. The
-              // head was verified before the merge; this validates the squash
-              // commit itself, and a failure is visible in Actions.
-              try {
-                await github.rest.actions.createWorkflowDispatch({
-                  owner: OWNER, repo: REPO, workflow_id: 'ci.yml',
-                  ref: 'main',
-                });
-              } catch (e) {
-                core.warning(`could not dispatch CI on main: ${e.message}`);
+              // `push` runs on main that ci.yml and release-please.yml describe
+              // never fire here. The head was verified before the merge; CI
+              // validates the squash commit itself, and release-please adds it
+              // to the release PR. A failure is visible in Actions.
+              for (const workflow_id of ['ci.yml', 'release-please.yml']) {
+                try {
+                  await github.rest.actions.createWorkflowDispatch({
+                    owner: OWNER, repo: REPO, workflow_id, ref: 'main',
+                  });
+                } catch (e) {
+                  core.warning(`could not dispatch ${workflow_id} on main: ${e.message}`);
+                }
               }
 
               // An earlier evaluation may have refused this pull request and be
