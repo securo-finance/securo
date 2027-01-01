@@ -2,8 +2,9 @@ import { useState, useMemo, useEffect, useEffectEvent, useRef } from 'react'
 import { useRegisterPageChatContext } from '@/lib/page-chat-context'
 import { getAccountName } from '@/lib/account-utils'
 import { AccountIcon } from '@/components/account-icon'
-import { currentMonth, monthRange, monthFromRange } from '@/lib/month-utils'
-import { loadRange, saveRange } from '@/lib/remembered-range'
+import { useFinancialMonth } from '@/hooks/use-financial-month'
+import { monthFromRange, monthRange } from '@/lib/month-utils'
+import { loadRange, remembersOwnRange, saveRange } from '@/lib/remembered-range'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { PaybackBadge } from '@/components/payback-badge'
@@ -164,11 +165,14 @@ export default function TransactionsPage() {
   // (issue #1053), else the current month. Done in the initializer so it
   // survives effect re-runs (e.g. React StrictMode's double-invoke in
   // development).
+  const financialMonth = useFinancialMonth()
+  const currentRange = financialMonth.range(financialMonth.currentKey)
   const [initialRange] = useState(() => {
     const f = searchParams.get('from')
     const t = searchParams.get('to')
-    if (f || t) return { from: f ?? '', to: t ?? '', restore: null }
-    const usual = loadRange('transactions') ?? monthRange(currentMonth())
+    if (f || t) return { from: f ?? '', to: t ?? '', restore: null, follows: false }
+    const follows = !remembersOwnRange('transactions')
+    const usual = loadRange('transactions', currentRange) ?? currentRange
     // A flag is something to come back to, often from months ago: the
     // flagged views open on the whole history, not the current month.
     // The review queue holds whatever arrived unread, and an import early in
@@ -177,9 +181,9 @@ export default function TransactionsPage() {
       parseFlagFilter(searchParams.get('flagged')) ||
       searchParams.get('unread_only') === 'true'
     ) {
-      return { from: '', to: '', restore: usual }
+      return { from: '', to: '', restore: usual, follows }
     }
-    return { ...usual, restore: null }
+    return { ...usual, restore: null, follows }
   })
   const [filterFrom, setFilterFrom] = useState<string>(initialRange.from)
   const [filterTo, setFilterTo] = useState<string>(initialRange.to)
@@ -190,15 +194,29 @@ export default function TransactionsPage() {
   const rangeBeforeAllDatesRef = useRef<{ from: string; to: string } | null>(
     initialRange.restore,
   )
-  // Month reflected by the stepper: the active range when it spans exactly one
-  // full month, otherwise the current month (custom ranges still navigable).
-  const steppedMonth = monthFromRange(filterFrom, filterTo) ?? currentMonth()
-  const handleMonthChange = (ym: string) => {
-    const { from, to } = monthRange(ym)
-    setFilterFrom(from)
-    setFilterTo(to)
-    setPage(1)
-  }
+  // The page can render before the workspace, and so its financial month, is
+  // known. A range that was only ever "the current month" moves with it.
+  const followedRangeRef = useRef(currentRange)
+  // Until a link asks for dates of its own, even those of the month under way.
+  const followsRef = useRef(initialRange.follows)
+  useEffect(() => {
+    // While a changed rule loads its spans the current month reads as the
+    // calendar's: a range that only matches that stand-in is not following it.
+    if (!financialMonth.ready) return
+    const before = followedRangeRef.current
+    const next = { from: currentRange.from, to: currentRange.to }
+    if (before.from === next.from && before.to === next.to) return
+    followedRangeRef.current = next
+    if (!followsRef.current) return
+    const wasCurrent = (range: { from: string; to: string }) => range.from === before.from && range.to === before.to
+    if (rangeBeforeAllDatesRef.current && wasCurrent(rangeBeforeAllDatesRef.current)) {
+      rangeBeforeAllDatesRef.current = next
+    }
+    if (wasCurrent({ from: filterFrom, to: filterTo })) {
+      setFilterFrom(next.from)
+      setFilterTo(next.to)
+    }
+  }, [financialMonth.ready, currentRange.from, currentRange.to, filterFrom, filterTo])
   const [searchInput, setSearchInput] = useState(() => searchParams.get('q') ?? '')
   const [searchQuery, setSearchQuery] = useState(() => searchParams.get('q') ?? '')
   const [dialogOpen, setDialogOpen] = useState(false)
@@ -209,6 +227,37 @@ export default function TransactionsPage() {
   const [viewMode, setViewMode] = useState<'list' | 'calendar'>(() => (
     searchParams.get('view') === 'calendar' ? 'calendar' : 'list'
   ))
+  // Month reflected by the stepper: the active range when it spans exactly one
+  // full month, otherwise the current month (custom ranges still navigable).
+  // The list steps by financial month and the calendar grid by calendar month,
+  // which under a custom rule are not the same dates.
+  const rangeKey = financialMonth.keyOfRange(filterFrom, filterTo)
+  // The month a link to the calendar named, for as long as the range it came
+  // with is the active one.
+  const [linkedMonth, setLinkedMonth] = useState(() => ({
+    month: searchParams.get('month') ?? '', from: initialRange.from, to: initialRange.to,
+  }))
+  const namedMonth = linkedMonth.from === filterFrom && linkedMonth.to === filterTo
+    && /^\d{4}-(0[1-9]|1[0-2])$/.test(linkedMonth.month)
+    ? linkedMonth.month
+    : null
+  const steppedMonth = viewMode === 'calendar'
+    ? namedMonth
+      ?? monthFromRange(filterFrom, filterTo)
+      ?? (rangeKey && rangeKey !== financialMonth.currentKey ? rangeKey : financialMonth.today.slice(0, 7))
+    : rangeKey ?? financialMonth.currentKey
+  const handleMonthChange = (ym: string) => {
+    const { from, to } = viewMode === 'calendar' ? monthRange(ym) : financialMonth.range(ym)
+    handleDateRangeChange(from, to)
+  }
+  // Dates picked here follow the rule only if they are the month under way.
+  // "All dates" keeps what was followed, for the range it goes back to.
+  const handleDateRangeChange = (from: string, to: string) => {
+    if (from || to) followsRef.current = from === currentRange.from && to === currentRange.to
+    setFilterFrom(from)
+    setFilterTo(to)
+    setPage(1)
+  }
   const [calendarSelectedDate, setCalendarSelectedDate] = useState<string>(() => searchParams.get('day') ?? '')
   const [calendarDateBasis, setCalendarDateBasis] = useState(readCalendarDateBasis)
   const [filterPayee, setFilterPayee] = useState<string>(searchParams.get('payee_id') ?? '')
@@ -244,9 +293,11 @@ export default function TransactionsPage() {
   useEffect(() => {
     // The flagged views and the review queue drop the range for their own
     // sake; keep the one the user picked for the next visit.
-    if (filterFlag || onlyUnread) return
-    saveRange('transactions', filterFrom, filterTo)
-  }, [filterFrom, filterTo, filterFlag, onlyUnread])
+    // While a changed rule loads its spans a chosen range can look like the
+    // current month, and would be remembered as just that.
+    if (filterFlag || onlyUnread || !financialMonth.ready) return
+    saveRange('transactions', filterFrom, filterTo, { from: currentRange.from, to: currentRange.to })
+  }, [filterFrom, filterTo, filterFlag, onlyUnread, financialMonth.ready, currentRange.from, currentRange.to])
   const [filterMinAmount, setFilterMinAmount] = useState<string>(searchParams.get('min_amount') ?? '')
   const [filterMaxAmount, setFilterMaxAmount] = useState<string>(searchParams.get('max_amount') ?? '')
   const [tagFilters, setTagFilters] = useState<string[]>([])
@@ -353,8 +404,10 @@ export default function TransactionsPage() {
     setFilterLinkedCardIds(linkedCards ? linkedCards.split(',') : []);
     const urlFrom = searchParams.get('from')
     const urlTo = searchParams.get('to')
+    if (!isInitial) setLinkedMonth({ month: searchParams.get('month') ?? '', from: urlFrom ?? '', to: urlTo ?? '' })
     if (urlFrom || urlTo) {
       // Explicit range in the URL (shared/bookmarked link) wins.
+      if (!isInitial) followsRef.current = false
       setFilterFrom(urlFrom ?? '')
       setFilterTo(urlTo ?? '')
     } else if (!isInitial) {
@@ -367,6 +420,14 @@ export default function TransactionsPage() {
     setFilterMaxAmount(searchParams.get('max_amount') ?? '');
     setPage(1)
   }, [searchParams])
+
+  // A link to the calendar names the month on screen beside the filter: a
+  // financial span alone would be read against whichever day it is opened on.
+  // A month a link already named is kept even once the rule has changed and its
+  // range is no financial month any more, and through the list view, so that a
+  // reload there does not lose it.
+  const urlMonth = namedMonth
+    ?? (viewMode === 'calendar' && rangeKey !== null && !monthFromRange(filterFrom, filterTo) ? steppedMonth : '')
 
   // Keep the URL in sync with the current filters, so that the current page can be
   // refreshed, bookmarked or shared.
@@ -390,6 +451,7 @@ export default function TransactionsPage() {
         ['linked_card_id', filterLinkedCardIds.join(',')],
         ['from', filterFrom],
         ['to', filterTo],
+        ['month', urlMonth],
         ['min_amount', filterMinAmount],
         ['max_amount', filterMaxAmount],
         ['hide_ignored', hideIgnored ? 'true' : ''],
@@ -420,6 +482,7 @@ export default function TransactionsPage() {
     filterLinkedCardIds,
     filterFrom,
     filterTo,
+    urlMonth,
     filterMinAmount,
     filterMaxAmount,
     hideIgnored,
@@ -1858,6 +1921,7 @@ export default function TransactionsPage() {
             month={{
               value: steppedMonth,
               onChange: handleMonthChange,
+              formatLabel: financialMonth.isDefault || viewMode === 'calendar' ? undefined : financialMonth.label,
               locale: i18n.resolvedLanguage ?? i18n.language,
               prevLabel: t('transactions.monthPrevious'),
               nextLabel: t('transactions.monthNext'),
@@ -1953,7 +2017,7 @@ export default function TransactionsPage() {
         onReimbursementChange={(v) => { setFilterReimbursement(v); setPage(1) }}
         filterFrom={filterFrom}
         filterTo={filterTo}
-        onDateRangeChange={(from, to) => { setFilterFrom(from); setFilterTo(to); setPage(1) }}
+        onDateRangeChange={handleDateRangeChange}
         filterMinAmount={filterMinAmount}
         filterMaxAmount={filterMaxAmount}
         onAmountRangeChange={(min, max) => { setFilterMinAmount(min); setFilterMaxAmount(max); setPage(1) }}

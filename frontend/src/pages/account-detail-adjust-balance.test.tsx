@@ -23,7 +23,10 @@ vi.mock('@/hooks/use-display-locale', () => ({
 vi.mock('@/contexts/auth-context', () => ({
   useAuth: () => ({ user: { preferences: { currency_display: 'BRL' } } }),
 }))
-vi.mock('@/contexts/workspace-context', () => ({ useWorkspace: () => workspace }))
+vi.mock('@/contexts/workspace-context', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/contexts/workspace-context')>()),
+  useWorkspace: () => workspace,
+}))
 
 const account = {
   id: 'acc-1', name: 'Cash', type: 'checking', currency: 'BRL', balance: 300,

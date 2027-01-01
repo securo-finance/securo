@@ -1,6 +1,6 @@
 import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import {
   AlertCircle,
   ArrowDownRight,
@@ -13,7 +13,7 @@ import {
 import { reports } from '@/lib/api'
 import { extractApiError } from '@/lib/api-errors'
 import { formatCurrency } from '@/lib/format'
-import { monthLabel, monthRange } from '@/lib/month-utils'
+import { useFinancialMonth } from '@/hooks/use-financial-month'
 import { todayInTimezone } from '@/lib/date-utils'
 import { useEffectiveTimezone } from '@/hooks/use-timezone'
 import { cn } from '@/lib/utils'
@@ -76,9 +76,11 @@ export function StatementControls({ month, onMonthChange, settings, onSettingsCh
   const { t, i18n } = useTranslation()
   // Month names follow the app language, like the other month steppers.
   const dateLocale = i18n.resolvedLanguage ?? i18n.language
+  const financialMonth = useFinancialMonth()
   return (
     <div className="flex items-center gap-2">
       <MonthStepper
+        formatLabel={financialMonth.isDefault ? undefined : financialMonth.label}
         value={month}
         onChange={onMonthChange}
         locale={dateLocale}
@@ -170,13 +172,22 @@ export function IncomeExpenseStatement({ accountIds, month, settings }: IncomeEx
   const { user } = useAuth()
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set())
   const [drillDown, setDrillDown] = useState<DrillDownFilter | null>(null)
+  const financialMonth = useFinancialMonth()
+  // An open panel holds the dates and title of the rule it was opened under.
+  const ruleKey = JSON.stringify(financialMonth.rule)
+  const [drillDownRule, setDrillDownRule] = useState(ruleKey)
+  if (ruleKey !== drillDownRule) {
+    setDrillDownRule(ruleKey)
+    if (drillDown) setDrillDown(null)
+  }
 
   // One extra month so the oldest visible column still has a change to show.
   const fetchMonths = settings.columns + 1
   const { data, isLoading, isError, error, refetch } = useQuery({
-    queryKey: ['reports', 'category_statement', month, fetchMonths, accountIds ?? null],
+    // The rule is part of the key: figures grouped by another one are never shown under its dates.
+    queryKey: ['reports', 'category_statement', month, fetchMonths, accountIds ?? null, ruleKey],
     queryFn: () => reports.categoryStatement(month, fetchMonths, accountIds),
-    placeholderData: keepPreviousData,
+    placeholderData: (previous, previousQuery) => (previousQuery?.queryKey.at(-1) === ruleKey ? previous : undefined),
   })
 
   const currency = data?.currency ?? user?.preferences?.currency_display ?? 'USD'
@@ -213,9 +224,9 @@ export function IncomeExpenseStatement({ accountIds, month, settings }: IncomeEx
 
   const today = todayInTimezone(useEffectiveTimezone())
   const openDrillDown = (row: CategoryStatementRow, ym: string) => {
-    const { from, to } = monthRange(ym)
+    const { from, to } = financialMonth.range(ym)
     setDrillDown({
-      title: `${rowLabel(row)} · ${capitalize(monthLabel(ym, dateLocale))}`,
+      title: `${rowLabel(row)} · ${capitalize(financialMonth.label(ym, dateLocale))}`,
       ...(row.kind === 'uncategorized'
         ? { uncategorized: true, sharedAsUncategorized: true, type: row.txn_type ?? undefined }
         : { category_ids: row.category_ids }),
@@ -324,7 +335,7 @@ export function IncomeExpenseStatement({ accountIds, month, settings }: IncomeEx
           </th>
           {columnIndexes.map((i) => (
             <th key={data!.months[i]} scope="col" className="px-3 py-2 text-end text-xs font-semibold text-foreground whitespace-nowrap">
-              {capitalize(monthLabel(data!.months[i], dateLocale))}
+              {capitalize(financialMonth.label(data!.months[i], dateLocale))}
             </th>
           ))}
         </tr>

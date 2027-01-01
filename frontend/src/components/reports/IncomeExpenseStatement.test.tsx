@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 
-import { useState } from 'react'
+import { useState, type ContextType } from 'react'
 import { IncomeExpenseStatement, StatementControls } from '@/components/reports/IncomeExpenseStatement'
 import {
   STATEMENT_SETTINGS_KEY,
@@ -11,6 +11,7 @@ import {
   statementChange,
   type StatementSettings,
 } from '@/lib/category-statement'
+import { WorkspaceContext } from '@/contexts/workspace-context'
 import { renderWithProviders, t } from '@/test/utils'
 import type { CategoryStatementResponse, CategoryStatementRow } from '@/types'
 
@@ -25,7 +26,10 @@ vi.mock('@/hooks/use-display-locale', () => ({
   useDateLocale: () => 'en-US',
 }))
 
-vi.mock('@/hooks/use-timezone', () => ({ useEffectiveTimezone: () => undefined }))
+vi.mock('@/hooks/use-timezone', () => ({
+  useEffectiveTimezone: () => undefined,
+  useTimezones: () => ({ isPending: false }),
+}))
 
 vi.mock('@/contexts/auth-context', () => ({
   useAuth: () => ({ user: { preferences: { currency_display: 'USD' } } }),
@@ -191,6 +195,47 @@ describe('IncomeExpenseStatement', () => {
       from: '2026-08-01',
       to: '2026-08-31',
     })
+  })
+
+  it('closes the drill-down when the financial month rule changes', async () => {
+    function RuleChange() {
+      const [day, setDay] = useState(21)
+      const workspace = { current: { id: 'ws-1', financial_month_mode: 'fixed_day', financial_month_day: day } }
+      return (
+        <WorkspaceContext.Provider value={workspace as unknown as ContextType<typeof WorkspaceContext>}>
+          <button type="button" onClick={() => setDay(25)}>change rule</button>
+          <Statement />
+        </WorkspaceContext.Provider>
+      )
+    }
+    const { user } = renderWithProviders(<RuleChange />)
+    const living = (await screen.findByText('Living')).closest('tr')!
+    await user.click(within(living).getAllByRole('button', { name: t('reports.statementViewTransactions') }).at(-1)!)
+    expect(screen.getByTestId('drill-down')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'change rule' }))
+
+    expect(screen.queryByTestId('drill-down')).not.toBeInTheDocument()
+  })
+
+  it('drops the figures of the old rule while those of the new one are read', async () => {
+    function RuleChange() {
+      const [day, setDay] = useState(21)
+      const workspace = { current: { id: 'ws-1', financial_month_mode: 'fixed_day', financial_month_day: day } }
+      return (
+        <WorkspaceContext.Provider value={workspace as unknown as ContextType<typeof WorkspaceContext>}>
+          <button type="button" onClick={() => setDay(25)}>change rule</button>
+          <Statement />
+        </WorkspaceContext.Provider>
+      )
+    }
+    const { user } = renderWithProviders(<RuleChange />)
+    await screen.findByText('Living')
+    api.reports.categoryStatement.mockReturnValue(new Promise(() => {}))
+
+    await user.click(screen.getByRole('button', { name: 'change rule' }))
+
+    expect(screen.queryByText('Living')).not.toBeInTheDocument()
   })
 
   it('lists shares from other workspaces under uncategorized expenses', async () => {

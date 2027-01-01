@@ -45,3 +45,20 @@ describe('TransactionsPageActions refresh action', () => {
     expect(screen.queryByRole('button', { name: 'Refresh' })).toBeNull()
   })
 })
+
+describe('TransactionsPageActions month stepper', () => {
+  const wrapper = () => screen.getByRole('button', { name: 'Next' }).closest('[class*="flex-1 max-"]')
+
+  it('lets a month named by its dates shrink on a phone', () => {
+    renderWithProviders(
+      <TransactionsPageActions {...base} month={{ ...base.month, formatLabel: () => 'Dec 25, 2026 – Jan 24, 2027' }} />,
+    )
+    expect(wrapper()).toHaveClass('min-w-0', 'sm:min-w-max')
+    expect(wrapper()).not.toHaveClass('min-w-max')
+  })
+
+  it('keeps a calendar month at its own width', () => {
+    renderWithProviders(<TransactionsPageActions {...base} />)
+    expect(wrapper()).toHaveClass('min-w-max')
+  })
+})

@@ -1221,6 +1221,10 @@ class _Bill:
     is_open: bool = False
     #: Added up from the card's rows, so what was paid ahead is still to take.
     from_rows: bool = False
+    #: The later statement of the month that holds what is unpaid of it.
+    carried_by: Optional["_Bill"] = None
+    #: The published statement's id; None for one added up from rows.
+    id: Optional[uuid.UUID] = None
 
 
 @dataclass
@@ -1334,15 +1338,29 @@ async def _card_bills(
     for card_id, state in states.items():
         if card_id not in billed_ever and state.ahead[state.card.currency.upper()] > 0:
             state.ahead[state.card.currency.upper()] = await _spend_planned(state, start)
+    gross: set[int] = set()
+    for state in states.values():
+        _mark_carried(state.bills)
+        if len(states) > 1:
+            gross.update([id(bill) for bill in state.bills if await _published_gross(session, state, bill)])
     # Every card's own bill comes before what it pays of another's.
     for own in (True, False):
         for state in states.values():
             payers = [state] if own else list(states.values())
             for bill in state.bills:
-                if bill.paid is not None and (bill.from_rows or len(states) > 1):
+                # A statement published gross of what is left of this one takes
+                # the line's payment itself.
+                if bill.paid is not None and (bill.from_rows or len(states) > 1) and id(bill) not in gross:
                     bill.paid += _take_ahead(payers, bill.currency, bill.total - bill.paid)
     for state in states.values():
-        _leave_to_the_later_statement(state.bills)
+        for bill in state.bills:
+            if bill.carried_by is None:
+                continue
+            if bill.paid is not None:
+                bill.total = min(bill.total, bill.paid)
+            elif bill.due >= app_today():
+                # Not due yet, so nothing was paid of it: all of it is in the later one.
+                bill.total = ZERO
 
     return list(states.values())
 
@@ -1373,18 +1391,44 @@ async def _card_windows(
     return windows or [(start, end)]
 
 
-def _leave_to_the_later_statement(bills: list[_Bill]) -> None:
+def _mark_carried(bills: list[_Bill]) -> None:
     """A later statement includes what an earlier one left unpaid. When a month
     holds both, the earlier one, published or added up from the card's rows,
     counts only what was paid of it."""
-    later: set[tuple[str, date]] = set()
+    later: dict[str, list[_Bill]] = defaultdict(list)
     for bill in reversed(bills):
         month = bill.due.replace(day=1)
-        if bill.paid is not None and any(code == bill.currency and other > month for code, other in later):
-            bill.total = min(bill.total, bill.paid)
+        bill.carried_by = next(
+            (other for other in reversed(later[bill.currency]) if other.due.replace(day=1) > month), None,
+        )
         # A bill added up from rows is no statement: it carries nothing.
         if not bill.from_rows:
-            later.add((bill.currency, month))
+            later[bill.currency].append(bill)
+
+
+async def _published_gross(session: AsyncSession, state: _CardBills, bill: _Bill) -> bool:
+    """Whether the statement carrying ``bill`` holds all that is unpaid of it
+    beside its own purchases. A smaller one was published net of a payment the
+    line received on another card."""
+    later = bill.carried_by
+    if later is None:
+        return False
+    month = later.due.replace(day=1)
+    # What the bank billed, whatever reports leave out, in the statement's currency.
+    card = state.card
+    charged = ZERO
+    for tx in await _card_rows(session, card, month, _next_month(month), ignored_too=True):
+        if tx.bill_id not in (None, later.id):
+            continue  # Billed on another statement.
+        if tx.currency.upper() == later.currency:
+            amount = abs(tx.amount)
+        elif later.currency == card.currency.upper() and tx.amount_account is not None:
+            amount = abs(tx.amount_account)
+        else:
+            # A row that says nothing of this statement's currency: take it as net.
+            return False
+        charged += amount if tx.type == "debit" else -amount
+    return later.total >= bill.total - (bill.paid or ZERO) + charged
 
 
 def _take_ahead(cards: Iterable[_CardBills], code: str, wanted: Decimal) -> Decimal:
@@ -1450,7 +1494,7 @@ async def _read_bill(
                 used = paid_ahead if billed > 0 else min(paid_ahead, charged)
                 state.ahead[code] = paid_ahead - used + max(ZERO, received - billed)
             paid = min(total, (paid or ZERO) + credit)
-        state.bills.append(_Bill(bill.due_date, total, paid, code))
+        state.bills.append(_Bill(bill.due_date, total, paid, code, id=bill.id))
     return code, short
 
 
@@ -1578,10 +1622,10 @@ async def _spend_credit(
     return credit
 
 
-async def _bill_from_rows(
-    session: AsyncSession, card: Account, start: date, end: date
-) -> tuple[Optional[date], Decimal]:
-    """The due date and total of the bill the card's own rows add up to."""
+async def _card_rows(
+    session: AsyncSession, card: Account, start: date, end: date, *, ignored_too: bool = False
+) -> list[Transaction]:
+    """The purchases and refunds of the card's bill, its payments left out."""
     result = await session.execute(
         select(Transaction, Category)
         .outerjoin(Category, Transaction.category_id == Category.id)
@@ -1590,15 +1634,24 @@ async def _bill_from_rows(
             Transaction.effective_date >= start,
             Transaction.effective_date < end,
             Transaction.source != "opening_balance",
-            is_not_ignored(),
+            *([] if ignored_too else [is_not_ignored()]),
             or_(Transaction.type == "debit", Transaction.type == "credit"),
         )
     )
+    return [
+        tx
+        for tx, category in result.unique().all()
+        if not (tx.type == "credit" and is_card_payment_credit(tx, category))
+    ]
+
+
+async def _bill_from_rows(
+    session: AsyncSession, card: Account, start: date, end: date
+) -> tuple[Optional[date], Decimal]:
+    """The due date and total of the bill the card's own rows add up to."""
     due: Optional[date] = None
     total = ZERO
-    for tx, category in result.unique().all():
-        if tx.type == "credit" and is_card_payment_credit(tx, category):
-            continue
+    for tx in await _card_rows(session, card, start, end):
         amount = tx_amount_in_account_currency(tx, card.currency)
         total += amount if tx.type == "debit" else -amount
         due = max(due, tx.effective_date) if due else tx.effective_date

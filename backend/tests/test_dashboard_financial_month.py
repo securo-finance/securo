@@ -5,6 +5,7 @@ from decimal import Decimal
 
 import pytest
 
+from app.models.account import Account
 from app.models.transaction import Transaction
 from app.services import budget_service, dashboard_service
 from tests.test_net_worth_future_installments import _card, _charge
@@ -224,3 +225,29 @@ async def test_budget_suggestions_and_rollover_use_financial_months(
     )
     assert resp.status_code == 200, resp.text
     assert Decimal(resp.json()["total_spent"]) == Decimal("60.00")
+
+
+@pytest.mark.asyncio
+async def test_a_row_of_another_account_does_not_bound_the_months_listed(
+    session, test_user, test_workspace, test_account, test_categories
+):
+    """A date no month can be named for, on an account the read leaves out."""
+    test_workspace.financial_month_mode = "fixed_day"
+    test_workspace.financial_month_day = 21
+    other = Account(id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id, name="Old",
+                    type="checking", balance=Decimal("0"), currency="BRL")
+    session.add(other)
+    await session.flush()
+    for account, on in ((other, date(1, 1, 1)), (test_account, date(2026, 1, 5))):
+        session.add(Transaction(
+            id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id, account_id=account.id,
+            description="row", amount=Decimal("5"), date=on, effective_date=on, type="debit",
+            source="manual", status="posted", currency="BRL", created_at=datetime.now(timezone.utc),
+        ))
+    await session.commit()
+    only = [test_account.id]
+
+    trend = await dashboard_service.get_monthly_trend(session, test_workspace.id, test_user.id, account_ids=only)
+    months = await dashboard_service.get_balance_history_months(session, test_workspace.id, account_ids=only)
+
+    assert trend and months

@@ -1215,6 +1215,85 @@ describe('Reports page controls on a phone', () => {
     expect(within(interval).queryByRole('option', { name: t('assets.yearly') })).not.toBeInTheDocument()
   })
 
+  it('names the stepped window by the financial month dates it asks for', async () => {
+    const workspace = {
+      current: { id: 'ws-1', financial_month_mode: 'fixed_day', financial_month_day: 21 },
+      canWrite: true,
+      hasModule: () => true,
+    }
+    const { user } = renderWithProviders(
+      <WorkspaceContext.Provider value={workspace as unknown as ContextType<typeof WorkspaceContext>}>
+        <ReportsPage />
+      </WorkspaceContext.Provider>,
+    )
+    await user.click(screen.getByRole('button', { name: t('reports.periodPrev') }))
+    await waitFor(() => expect(api.reports.netWorth.mock.lastCall?.[6]).toBeDefined())
+    const [start, end] = api.reports.netWorth.mock.lastCall!.slice(5, 7) as string[]
+    const written = (day: string) =>
+      new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(`${day}T00:00:00`))
+    const label = screen.getByTestId('reports-period-label')
+    expect(end.slice(-2)).toBe('20')
+    expect(label).toHaveTextContent(written(start))
+    expect(label).toHaveTextContent(written(end))
+  })
+
+  it('asks again, showing nothing of the old rule, once the rule changes', async () => {
+    const page = (day: number) => (
+      <WorkspaceContext.Provider value={{
+        current: { id: 'ws-1', financial_month_mode: 'fixed_day', financial_month_day: day },
+        canWrite: true,
+        hasModule: () => true,
+      } as unknown as ContextType<typeof WorkspaceContext>}>
+        <ReportsPage />
+      </WorkspaceContext.Provider>
+    )
+    const { rerender } = renderWithProviders(page(21))
+    await screen.findAllByText(/1,000/)
+    api.reports.netWorth.mockReturnValue(new Promise(() => {}))
+
+    rerender(page(25))
+
+    await waitFor(() => expect(screen.queryAllByText(/1,000/)).toHaveLength(0))
+  })
+
+  it("says which days a financial year took in the chart's tooltip", async () => {
+    const report = emptyReport('net_worth')
+    api.reports.netWorth.mockResolvedValue({
+      ...report,
+      trend: [
+        { date: '2025', value: 900, breakdowns: {}, change: null },
+        { date: '2026', value: 1000, breakdowns: {}, change: null },
+      ],
+      meta: { ...report.meta, interval: 'yearly' },
+    })
+    const workspace = {
+      current: { id: 'ws-1', financial_month_mode: 'fixed_day', financial_month_day: 21 },
+      canWrite: true,
+      hasModule: () => true,
+    }
+    const { container } = renderWithProviders(
+      <WorkspaceContext.Provider value={workspace as unknown as ContextType<typeof WorkspaceContext>}>
+        <ReportsPage />
+      </WorkspaceContext.Provider>,
+    )
+    const chart = await waitFor(() => {
+      const found = container.querySelector<HTMLElement>('.recharts-wrapper')
+      expect(found).not.toBeNull()
+      return found!
+    })
+    // jsdom has no layout: give the chart a box so Recharts can place the pointer.
+    Object.defineProperties(chart, {
+      offsetWidth: { configurable: true, value: 800 },
+      offsetHeight: { configurable: true, value: 300 },
+      getBoundingClientRect: { configurable: true, value: () => DOMRect.fromRect({ width: 800, height: 300 }) },
+    })
+    fireEvent.mouseMove(chart, { clientX: 700, clientY: 100 })
+
+    // 2026 runs from 21 December 2025 to 20 December 2026.
+    // Capped on a phone, so that the dates wrap rather than run off the screen.
+    expect(await screen.findByText(/^2026 \(Dec 21, 2025 – Dec 20, 2026\)$/)).toHaveClass('max-w-44', 'sm:max-w-none')
+  })
+
   it('moves the change below a long negative value instead of past the card, and keeps the sign on the value', async () => {
     api.reports.netWorth.mockResolvedValue({
       ...emptyReport('net_worth'),
@@ -1344,6 +1423,28 @@ describe('Reports page: a plugin\'s report', () => {
       reports: [{ key: 'pets', name: { en: 'Pet spending' }, measure: 'expenses', group_by: 'category', chart: 'table' }],
     }])
     expect(await screen.findByText('Vet')).toBeInTheDocument()
+  })
+
+  it('gives a plugin report the calendar year under a financial month', async () => {
+    api.reports.dataRange.mockResolvedValue({ min_date: '2023-04-10', max_date: '2026-09-12' })
+    layouts.saved = { reports: [{ id: 'net_worth' }, { id: 'plugin:maria/casa:pets' }] }
+    const workspace = {
+      current: { id: 'ws-1', financial_month_mode: 'fixed_day', financial_month_day: 21 },
+      canWrite: true,
+      hasModule: () => true,
+    }
+    const { user } = renderWithProviders(
+      <WorkspaceContext.Provider value={workspace as unknown as React.ContextType<typeof WorkspaceContext>}>
+        <ReportsPage />
+      </WorkspaceContext.Provider>,
+    )
+    await user.click(await screen.findByRole('button', { name: 'Pet spending' }))
+    await user.click(await screen.findByRole('button', { name: t('reports.year') }))
+    await user.click(await screen.findByRole('button', { name: '2025' }))
+
+    await waitFor(() => expect(api.reports.plugin).toHaveBeenLastCalledWith(
+      'maria/casa', 'pets', '2025-01-01', '2025-12-31', undefined, 'reports',
+    ))
   })
 
   it('trims a custom range older than the two years a plugin report reads', async () => {
