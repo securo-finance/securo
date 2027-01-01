@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Drawing, fitSuffixes, script } from './draw'
 
 /** jsdom has no fonts that load. */
@@ -20,6 +20,8 @@ beforeEach(() => {
   script.heard = 0
 })
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
+// A tenth of a second after a press or a key, `reader.ts` asks where the reader is, and by then the page must still be there.
+afterAll(() => new Promise((done) => { setTimeout(done, 150) }))
 
 describe('what a script may draw', () => {
   // These two first, since only so many things are named.
