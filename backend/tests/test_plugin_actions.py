@@ -17,6 +17,7 @@ import pytest
 from pydantic import ValidationError
 from redis.exceptions import ConnectionError as RedisDown
 from sqlalchemy import delete, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.workspace_plugin import WorkspacePlugin
 from app.plugins import runner
@@ -460,6 +461,45 @@ def line(monkeypatch) -> Line:
     return fake
 
 
+@pytest.mark.parametrize("ends", ["the code can't be put back", "putting it back takes too long"])
+async def test_a_failed_second_try_holds_no_connection_while_the_action_is_let_go(
+    plugin, plugin_runner, click, line, request_session, monkeypatch, ends
+):
+    monkeypatch.setattr(plugin_action_service, "TIMEOUT", 1)
+
+    async def lost(self, *args, **kwargs):
+        raise runner.RunnerRefused("not installed", 404)
+
+    async def reinstall(session, record):
+        await session.scalar(select(WorkspacePlugin.id))  # as the real one asks first
+        if ends == "putting it back takes too long":
+            await asyncio.sleep(2)
+        return False
+
+    held: list[bool] = []
+    let_go = line.zrem
+
+    async def zrem(key, member):
+        held.append(request_session[0].in_transaction())
+        await let_go(key, member)
+
+    monkeypatch.setattr(plugin_runner, "call", lost)
+    monkeypatch.setattr("app.plugins.connections._reinstall", reinstall)
+    monkeypatch.setattr(line, "zrem", zrem)
+    assert _problem(await click()) == ((503, "unavailable") if ends == "the code can't be put back" else (503, "slow"))
+    assert held == [False]
+
+
+async def test_a_rollback_that_fails_doesnt_replace_what_went_wrong(plugin, plugin_runner, click, monkeypatch):
+    plugin.error = runner.RunnerTimedOut("no answer")
+
+    async def refuses(self):
+        raise RuntimeError("another operation is in progress")
+
+    monkeypatch.setattr(AsyncSession, "rollback", refuses)
+    assert _problem(await click()) == (503, "slow")
+
+
 async def test_one_person_cant_fill_the_line_for_everybody(plugin, click, line, viewer_auth_headers, auth_headers):
     most = plugin_action_service.MAX_UNDER_WAY
     answers: list[tuple[int, str]] = []
@@ -510,6 +550,8 @@ async def test_a_count_left_behind_runs_out(plugin, click, line, monkeypatch):
         (runner.PluginCallFailed("SandboxError", "SECRET-5150"), (422, "failed")),
         (runner.PluginCallFailed("Timeout", "timed out after 15s"), (503, "slow")),
         (runner.RunnerUnavailable("no route to SECRET-5150"), (503, "unavailable")),
+        # The runner took it and never answered: slow, not out of reach.
+        (runner.RunnerTimedOut("SECRET-5150 took too long"), (503, "slow")),
         (runner.RunnerRefused("SECRET-5150", 500), (503, "unavailable")),
     ],
 )

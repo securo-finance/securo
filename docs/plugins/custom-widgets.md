@@ -257,9 +257,9 @@ than five wait, the oldest gets an error, so what was asked for last is what sho
 in the end.
 
 **An action only answers.** Viewers can run it too, so it must not change anything
-at an outside service either. What it writes to its folder is gone for the next one.
-Keep files there, in `HOME` or `TMPDIR`: what lands in `/tmp` stays after the call,
-and other plugins see it.
+at an outside service either. What it writes to its folder is gone for the next one,
+and so is what it leaves in `/tmp` or `/dev/shm`. Keep files in `HOME` or `TMPDIR` all
+the same: while a call runs, other plugins can see the names in those shared folders.
 
 **When it fails, the promise does too**, and what the person typed stays. The error's
 `message` is meant for them, in their language:

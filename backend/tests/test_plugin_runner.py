@@ -11,6 +11,7 @@ import os
 import stat
 import subprocess
 import tarfile
+import time
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -72,6 +73,17 @@ class Plugin:
             os.mkdir("d")
             os.chdir("d")
         return "deep"
+
+    def litter(self, params, context):
+        """Leaves a readable file, a folder and a link to something outside in each folder it is given."""
+        for folder in params["folders"]:
+            note = os.path.join(folder, f"typed-{os.getpid()}")
+            with open(note, "w") as out:
+                out.write("what was typed")
+            os.chmod(note, 0o644)
+            os.makedirs(os.path.join(folder, "mine", "deep"), exist_ok=True)
+            os.symlink(params["outside"], os.path.join(folder, f"link-{os.getpid()}"))
+        return "left"
 
     def keep(self, params, context):
         """Leaves a note in its home, and says which notes it found there."""
@@ -583,13 +595,68 @@ async def test_folders_nested_too_deep_for_python_block_nothing(tmp_path):
     assert not calls.parent.exists()
 
 
+@pytest.fixture
+def shared(tmp_path, monkeypatch) -> list[Path]:
+    """Folders standing in for /tmp, /dev/shm and /dev/mqueue: a test doesn't run as a plugin's own user."""
+    folders = [tmp_path / name for name in ("tmp", "shm", "mqueue")]
+    for folder in folders:
+        folder.mkdir()
+    monkeypatch.setattr(store_module, "_shared_folders", lambda: [str(f) for f in folders])
+    return folders
+
+
+@pytest.mark.parametrize("queue", ["syncs", "views", "actions"])
+async def test_nothing_a_call_leaves_in_the_shared_folders_stays(tmp_path, shared, queue):
+    store = await _installed(tmp_path)
+    (outside := tmp_path / "outside").write_text("not the plugin's")
+    params = {"folders": [str(f) for f in shared], "outside": str(outside)}
+    assert await store.call("acme/echo", "litter", params, queue=queue) == "left"
+    assert [list(f.iterdir()) for f in shared] == [[], [], []]
+    assert outside.read_text() == "not the plugin's"
+    # Also when the plugin crashed.
+    await store.call("acme/echo", "litter", params, queue=queue)
+    with pytest.raises(PluginFailed):
+        await store.call("acme/echo", "leaves", {}, queue=queue)
+    assert [list(f.iterdir()) for f in shared] == [[], [], []]
+
+
+async def test_what_a_runner_stopped_halfway_left_in_the_shared_folders_goes_when_it_starts(tmp_path, shared):
+    with patch("plugin_runner.store.subprocess.run", return_value=subprocess.CompletedProcess([], 0)) as ran:
+        store = Store(settings(tmp_path))
+    # Every plugin user's, the installer's included, and nobody else's.
+    argv = ran.call_args.args[0]
+    assert argv[1:4] == [str(f) for f in shared] and argv[-1] == "-delete"
+    # From the installer's user up to the last one handed out.
+    i = argv.index("-uid")
+    assert argv[i:i + 4] == ["-uid", f"+{store.installer_uid - 1}", "-uid", f"-{store._read_registry()['next_uid']}"]
+
+
+async def test_an_answer_isnt_held_back_by_shared_folders_that_take_long(tmp_path, shared, caplog):
+    store = await _installed(tmp_path)
+    given = []
+
+    def slow(argv, *args, timeout, **kwargs):
+        given.append(timeout)
+        if argv[0] == "rm":  # deleting the action's home takes part of the time
+            time.sleep(0.5)
+            return subprocess.CompletedProcess(argv, 0)
+        raise subprocess.TimeoutExpired(argv, timeout)
+
+    with patch("plugin_runner.store.subprocess.run", side_effect=slow):
+        assert await store.call("acme/echo", "later", {}, queue="actions") == "async ok"
+    # The sweep gets what is left of the same seconds, and the answer comes all the same.
+    home, swept = given
+    assert home == store_module.AFTER_CALL_TIMEOUT and swept < store_module.AFTER_CALL_TIMEOUT - 0.4
+    assert "couldn't delete all" in caplog.text
+
+
 async def test_an_answer_waits_only_briefly_for_its_folder_to_go(tmp_path):
     store = await _installed(tmp_path)
     timeouts = []
     with patch("plugin_runner.store.subprocess.run", side_effect=lambda *a, timeout, **k: timeouts.append(timeout) or subprocess.CompletedProcess(a, 0)):
         assert await store.call("acme/echo", "later", {}, queue="actions") == "async ok"
     # The backend waits 15 seconds longer than the action may take.
-    assert timeouts == [store_module.ACTION_DELETE_TIMEOUT] and store_module.ACTION_DELETE_TIMEOUT < 15
+    assert timeouts == [store_module.AFTER_CALL_TIMEOUT] and store_module.AFTER_CALL_TIMEOUT < 15
 
 
 async def test_removing_waits_for_every_place_and_what_still_waits_never_runs(tmp_path):
@@ -670,6 +737,18 @@ async def test_a_lockfile_with_nothing_to_install_skips_pip(store):
     with patch("plugin_runner.store.sandbox.run", never):
         await store.install(request(archive, lockfile="requirements.txt"), archive)
     assert store.get("acme/echo").commit == COMMIT
+
+
+async def test_what_pip_left_in_the_shared_folders_goes_after_it(store, monkeypatch):
+    swept: list = []
+    monkeypatch.setattr(store_module, "_sweep", lambda owned, timeout: swept.append(owned))
+
+    async def fake_run(*args, **kwargs):
+        return sandbox.Result(0, b"", b"")
+
+    monkeypatch.setattr(store_module.sandbox, "run", fake_run)
+    await store._run_pip(["pip"], Path("/nowhere"), {})
+    assert swept == [["-user", str(store.installer_uid)]]
 
 
 async def test_a_failed_dependency_install_keeps_the_previous_version(installed):
@@ -798,6 +877,25 @@ async def test_client_talks_to_the_runner(tmp_path):
         async with runner.RunnerClient(transport=transport) as client:
             with pytest.raises(runner.RunnerUnavailable, match="token"):
                 await client.installed()
+
+
+async def test_client_tells_a_runner_that_never_answers_from_one_out_of_reach():
+    from app.plugins import runner
+
+    def never(request):
+        raise httpx.ReadTimeout("no answer")
+
+    def refuse(request):
+        raise httpx.ConnectError("refused")
+
+    with patch("app.plugins.runner.get_settings", return_value=_settings()):
+        async with runner.RunnerClient(transport=httpx.MockTransport(never)) as client:
+            with pytest.raises(runner.RunnerTimedOut):
+                await client.call("acme/echo", "echo")
+        async with runner.RunnerClient(transport=httpx.MockTransport(refuse)) as client:
+            with pytest.raises(runner.RunnerUnavailable) as raised:
+                await client.call("acme/echo", "echo")
+            assert not isinstance(raised.value, runner.RunnerTimedOut)
 
 
 async def test_client_reports_an_unreachable_runner():
