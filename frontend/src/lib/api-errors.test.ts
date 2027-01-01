@@ -205,6 +205,19 @@ describe('localized API errors', () => {
   })
 
   it.each([
+    ['en', 'This member connected banks with their own provider account. Disconnect them first: Nubank, Itaú'],
+    ['pt-BR', 'Este membro conectou bancos com a própria conta do provedor. Desconecte-os primeiro: Nubank, Itaú'],
+  ])('names the banks that keep a member in the workspace, in %s', async (language, expected) => {
+    await i18n.changeLanguage(language)
+
+    expect(extractApiError(apiError({
+      code: 'member_bank_connections',
+      message: 'English text the API built',
+      banks: 'Nubank, Itaú',
+    }))).toBe(expected)
+  })
+
+  it.each([
     ['en', "This import can't be undone: the holding left without it is too large to store."],
     ['pt-BR', 'Não é possível desfazer esta importação: a posição que sobra sem ela é grande demais para armazenar.'],
   ])('shows the too-large undo refusal in %s', async (language, expected) => {

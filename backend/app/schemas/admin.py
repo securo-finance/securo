@@ -199,6 +199,17 @@ class ProviderSettingRead(BaseModel):
     redirect_uri: Optional[str] = None
 
 
+class MemberProviderCredentialRead(BaseModel):
+    """Credential values and ciphertext are intentionally excluded."""
+
+    user_id: uuid.UUID
+    email: str
+    #: Connections under this member's own account.
+    connections: int
+    has_credentials: bool
+    invalid: bool
+
+
 class WorkspaceProviderCredentialRead(BaseModel):
     """Credential values and ciphertext are intentionally excluded."""
 
@@ -206,9 +217,11 @@ class WorkspaceProviderCredentialRead(BaseModel):
     name: str
     #: Who created the workspace, not necessarily who owns it now.
     creator_email: Optional[str] = None
+    #: Connections under the workspace's account, not a member's own.
     connections: int
     has_credentials: bool
     invalid: bool
+    members: list[MemberProviderCredentialRead] = []
 
 
 class TimezoneSettingRead(BaseModel):

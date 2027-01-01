@@ -63,7 +63,7 @@ async def get_available_providers(
     ctx: WorkspaceContext = Depends(current_workspace),
     session: AsyncSession = Depends(get_async_session),
 ):
-    """List all known open finance providers, configured as this workspace sees them.
+    """List all known open finance providers, configured as this member of the workspace sees them.
 
     `managed` tells the connect dialog it speaks to a customer of a hosted
     instance, whose operator sets the providers up (ADR 0045).
@@ -71,7 +71,7 @@ async def get_available_providers(
     from app.services.provider_settings import resolve_settings
 
     return {
-        "providers": all_known_providers(await resolve_settings(session, ctx.workspace.id)),
+        "providers": all_known_providers(await resolve_settings(session, ctx.workspace.id, ctx.user_id)),
         "managed": get_settings().managed_instance,
     }
 
@@ -178,7 +178,7 @@ async def list_provider_institutions(
 ):
     try:
         return await connection_service.list_provider_institutions(
-            provider, country, session=session, workspace_id=ctx.workspace.id
+            provider, country, session=session, workspace_id=ctx.workspace.id, user_id=ctx.user_id
         )
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
@@ -360,6 +360,7 @@ async def get_reconnect_token(
             connection.provider, ctx.user_id, item_id=item_id, session=session,
             workspace_id=ctx.workspace.id,
             oauth_redirect_uri=data.oauth_redirect_uri if data else None,
+            connection=connection,
         )
         return ReconnectTokenResponse(**token_data)
     except ValueError as e:

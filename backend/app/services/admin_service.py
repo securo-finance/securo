@@ -230,6 +230,7 @@ async def delete_user(
     if user_id == current_user_id:
         raise ValueError("Cannot delete your own account")
 
+    await user_removal_service.hold_own_provider_accounts(session, user_id)
     # Locked, not just read: two deletions of the same account used to both
     # find it and both write their record, and the loser died on the log's
     # foreign key with a 500 (#557). Taking the row first makes them queue, so

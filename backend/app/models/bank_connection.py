@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Optional
 
-from sqlalchemy import DateTime, ForeignKey, JSON, String
+from sqlalchemy import Boolean, DateTime, ForeignKey, JSON, String, false
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -25,6 +25,12 @@ class BankConnection(Base):
     )
     provider: Mapped[str] = mapped_column(String(128))  # "pluggy", "belvo", "plugin:<plugin id>", etc.
     external_id: Mapped[str] = mapped_column(String(255))  # Provider's item ID
+    # Whether external_id lives under the provider account of `user_id`, saved
+    # for them in this workspace, instead of the workspace's or the instance's
+    # (ADR 0118). The connection keeps that account whoever syncs it.
+    uses_member_credentials: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=false()
+    )
     institution_name: Mapped[str] = mapped_column(String(255))
     display_name: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     # Fully-formed institution logo URL captured from the provider (Pluggy
@@ -73,6 +79,9 @@ class BankConnection(Base):
             return {**value, "detail": None}
         return value
 
+
+# Status of a connection the user disconnected while keeping its accounts.
+DISCONNECTED_STATUS = "disconnected"
 
 # Key in BankConnection.settings holding the last sync failure, and its codes.
 LAST_SYNC_FAILURE_KEY = "last_sync_failure"

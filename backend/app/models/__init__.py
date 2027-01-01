@@ -42,6 +42,7 @@ from app.models.notification import Notification, NotificationDelivery, Notifica
 from app.models.payee import Payee, PayeeMapping, PayeeTaxId
 from app.models.app_settings import AppSetting
 from app.models.admin_access_log import AdminAccessLog, AdminAccessLogViewer
+from app.models.member_provider_credential import MemberProviderCredential
 from app.models.workspace_provider_credential import WorkspaceProviderCredential
 from app.models.goal import Goal
 from app.models.credit_card_bill import CreditCardBill
@@ -139,6 +140,7 @@ __all__ = [
     "AppSetting",
     "AdminAccessLog",
     "AdminAccessLogViewer",
+    "MemberProviderCredential",
     "WorkspaceProviderCredential",
     "Goal",
     "CreditCardBill",

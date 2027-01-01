@@ -34,6 +34,7 @@
     "revokeError": "Das Token konnte nicht widerrufen werden."
   },
   "workspace": {
+    "memberBankConnections": "Dieses Mitglied hat Banken mit seinem eigenen Anbieterkonto verbunden. Trenne sie zuerst: {{banks}}",
     "settingsTitle": "Workspace-Einstellungen",
     "settingsDescription": "Verwalte Workspace-Details und den Zugriff.",
     "settingsMenu": "Workspace-Einstellungen",
@@ -4717,18 +4718,26 @@
     "workspaces": {
       "pluggy": {
         "title": "Pluggy-Clients pro Arbeitsbereich",
-        "description": "Ein Arbeitsbereich mit eigenem Client verbindet Banken über dieses Pluggy-Konto. Andere nutzen die Zugangsdaten der Instanz.",
+        "description": "Arbeitsbereiche nutzen den Client aus dem Tab „{{tab}}“, bis du ihnen einen eigenen gibst.",
         "own": "Eigener Client",
         "shared": "Gemeinsamer Client",
         "invalid": "Nicht lesbar",
-        "connections": "Pluggy-Verbindungen: {{count}}",
-        "set": "Client festlegen",
-        "replace": "Ersetzen",
+        "connections_one": "{{count}} Bank",
+        "connections_other": "{{count}} Banken",
         "remove": "Entfernen",
         "removeTitle": "Pluggy-Client von {{workspace}} entfernen?",
-        "removeDescription": "Dieser Arbeitsbereich nutzt für neue Vorgänge wieder die gemeinsamen Zugangsdaten.",
-        "dialogDescription": "Diese Zugangsdaten gelten nur für diesen Arbeitsbereich. Lege sie fest, bevor hier jemand eine Bank verbindet.",
-        "clientChanged": "Dieser Arbeitsbereich hat Verbindungen unter einem anderen Pluggy-Client. Lösche diese Verbindungen zuerst."
+        "removeDescription": "Dieser Arbeitsbereich nutzt dann wieder den Client aus dem Tab „{{tab}}“.",
+        "dialogDescription": "Banken, die in diesem Arbeitsbereich verbunden werden, nutzen diesen Client, außer bei Mitgliedern mit eigenem. Lege ihn fest, bevor hier jemand eine Bank verbindet.",
+        "clientChanged": "Dieser Arbeitsbereich hat Verbindungen unter einem anderen Pluggy-Client. Lösche diese Verbindungen zuerst.",
+        "memberDescription": "Mitglieder nutzen den gemeinsamen Client, bis du ihnen einen eigenen gibst.",
+        "memberShared": "Nutzt den gemeinsamen Client",
+        "memberDialogDescription": "Banken, die dieses Mitglied ab jetzt verbindet, nutzen diesen Client. Bereits verbundene Banken bleiben, wo sie sind.",
+        "memberRemoveDescription": "Banken, die dieses Mitglied ab jetzt verbindet, nutzen den gemeinsamen Client.",
+        "memberClientChanged": "Dieses Mitglied hat Verbindungen unter seinem eigenen Pluggy-Client. Lösche diese Verbindungen zuerst.",
+        "instanceDescription": "Jeder Arbeitsbereich nutzt diesen Client, außer denen mit eigenem.",
+        "sharedInherited": "Aus dem Tab „{{tab}}“",
+        "sharedOwn": "Für diesen Arbeitsbereich festgelegt",
+        "ownMembers": "Mitglieder mit eigenem Client: {{count}}"
       }
     },
     "catalog": {

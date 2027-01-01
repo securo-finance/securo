@@ -34,6 +34,7 @@
     "revokeError": "No se pudo revocar el token."
   },
   "workspace": {
+    "memberBankConnections": "Este miembro conectó bancos con su propia cuenta del proveedor. Desconéctalos primero: {{banks}}",
     "settingsTitle": "Configuración del espacio de trabajo",
     "settingsDescription": "Gestiona los detalles del espacio de trabajo y quién tiene acceso.",
     "settingsMenu": "Configuración del espacio de trabajo",
@@ -4735,18 +4736,26 @@
     "workspaces": {
       "pluggy": {
         "title": "Clientes de Pluggy por espacio de trabajo",
-        "description": "Un espacio con cliente propio conecta bancos en esa cuenta de Pluggy. Los demás usan las credenciales de la instancia.",
+        "description": "Los espacios usan el cliente de la pestaña «{{tab}}» hasta que les des uno propio.",
         "own": "Cliente propio",
         "shared": "Cliente compartido",
         "invalid": "No se puede leer",
-        "connections": "Conexiones de Pluggy: {{count}}",
-        "set": "Definir cliente",
-        "replace": "Reemplazar",
+        "connections_one": "{{count}} banco",
+        "connections_other": "{{count}} bancos",
         "remove": "Eliminar",
         "removeTitle": "¿Eliminar el cliente de Pluggy de {{workspace}}?",
-        "removeDescription": "Este espacio volverá a usar las credenciales compartidas en las nuevas operaciones.",
-        "dialogDescription": "Estas credenciales solo se aplican a este espacio. Defínelas antes de que alguien conecte un banco aquí.",
-        "clientChanged": "Este espacio tiene conexiones con otro cliente de Pluggy. Elimina primero esas conexiones."
+        "removeDescription": "Este espacio volverá a usar el cliente de la pestaña «{{tab}}».",
+        "dialogDescription": "Los bancos conectados en este espacio usarán este cliente, salvo los de miembros con uno propio. Defínelo antes de que alguien conecte un banco aquí.",
+        "clientChanged": "Este espacio tiene conexiones con otro cliente de Pluggy. Elimina primero esas conexiones.",
+        "memberDescription": "Los miembros usan el cliente compartido hasta que les des uno propio.",
+        "memberShared": "Usa el cliente compartido",
+        "memberDialogDescription": "Los bancos que este miembro conecte a partir de ahora usarán este cliente. Los ya conectados se quedan donde están.",
+        "memberRemoveDescription": "Los bancos que este miembro conecte a partir de ahora usarán el cliente compartido.",
+        "memberClientChanged": "Este miembro tiene conexiones con su propio cliente de Pluggy. Elimina primero esas conexiones.",
+        "instanceDescription": "Todos los espacios usan este cliente, salvo los que tienen uno propio.",
+        "sharedInherited": "De la pestaña «{{tab}}»",
+        "sharedOwn": "Definido para este espacio",
+        "ownMembers": "Miembros con cliente propio: {{count}}"
       }
     },
     "catalog": {

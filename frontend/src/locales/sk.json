@@ -34,6 +34,7 @@
     "revokeError": "Token sa nepodarilo zrušiť."
   },
   "workspace": {
+    "memberBankConnections": "Tento člen pripojil banky cez vlastný účet u poskytovateľa. Najprv ich odpojte: {{banks}}",
     "settingsTitle": "Nastavenia pracovného priestoru",
     "settingsDescription": "Spravuj údaje pracovného priestoru a to, kto má prístup.",
     "settingsMenu": "Nastavenia pracovného priestoru",
@@ -4892,18 +4893,28 @@
     "workspaces": {
       "pluggy": {
         "title": "Klienti Pluggy podľa pracovného priestoru",
-        "description": "Priestor s vlastným klientom pripája banky cez tento účet Pluggy. Ostatné používajú údaje inštancie.",
+        "description": "Priestory používajú klienta z karty „{{tab}}“, kým im nedáte vlastného.",
         "own": "Vlastný klient",
         "shared": "Zdieľaný klient",
         "invalid": "Nedá sa prečítať",
-        "connections": "Pripojenia Pluggy: {{count}}",
-        "set": "Nastaviť klienta",
-        "replace": "Nahradiť",
+        "connections_one": "{{count}} banka",
+        "connections_few": "{{count}} banky",
+        "connections_many": "{{count}} banky",
+        "connections_other": "{{count}} bánk",
         "remove": "Odstrániť",
         "removeTitle": "Odstrániť klienta Pluggy priestoru {{workspace}}?",
-        "removeDescription": "Tento priestor bude pre nové operácie opäť používať zdieľané údaje.",
-        "dialogDescription": "Tieto údaje platia len pre tento priestor. Nastavte ich skôr, než tu niekto pripojí banku.",
-        "clientChanged": "Tento priestor má pripojenia pod iným klientom Pluggy. Najprv tieto pripojenia odstráňte."
+        "removeDescription": "Tento priestor sa vráti ku klientovi z karty „{{tab}}“.",
+        "dialogDescription": "Banky pripojené v tomto priestore budú používať tohto klienta, okrem členov s vlastným klientom. Nastavte ho skôr, než tu niekto pripojí banku.",
+        "clientChanged": "Tento priestor má pripojenia pod iným klientom Pluggy. Najprv tieto pripojenia odstráňte.",
+        "memberDescription": "Členovia používajú zdieľaného klienta, kým im nedáte vlastného.",
+        "memberShared": "Používa zdieľaného klienta",
+        "memberDialogDescription": "Banky, ktoré tento člen odteraz pripojí, budú používať tohto klienta. Už pripojené banky zostanú, kde sú.",
+        "memberRemoveDescription": "Banky, ktoré tento člen odteraz pripojí, budú používať zdieľaného klienta.",
+        "memberClientChanged": "Tento člen má pripojenia pod vlastným klientom Pluggy. Najprv tieto pripojenia odstráňte.",
+        "instanceDescription": "Tohto klienta používajú všetky priestory okrem tých s vlastným.",
+        "sharedInherited": "Z karty „{{tab}}“",
+        "sharedOwn": "Nastavený pre tento priestor",
+        "ownMembers": "Členovia s vlastným klientom: {{count}}"
       }
     },
     "catalog": {

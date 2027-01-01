@@ -2684,6 +2684,15 @@ export interface ProviderSettingStatus {
   redirect_uri?: string | null
 }
 
+export interface MemberProviderCredentialStatus {
+  user_id: string
+  email: string
+  /** Connections under this member's own account. */
+  connections: number
+  has_credentials: boolean
+  invalid: boolean
+}
+
 export interface WorkspaceProviderCredentialStatus {
   workspace_id: string
   name: string
@@ -2691,6 +2700,7 @@ export interface WorkspaceProviderCredentialStatus {
   connections: number
   has_credentials: boolean
   invalid: boolean
+  members: MemberProviderCredentialStatus[]
 }
 
 export interface TimezoneSetting {
@@ -2830,6 +2840,17 @@ export const admin = {
   },
   removeWorkspaceProviderCredentials: async (provider: string, workspaceId: string): Promise<void> => {
     await api.delete(`/admin/provider-settings/${encodeURIComponent(provider)}/workspaces/${encodeURIComponent(workspaceId)}`)
+  },
+  setMemberProviderCredentials: async (provider: string, workspaceId: string, userId: string, values: Record<string, string>): Promise<void> => {
+    await api.put(
+      `/admin/provider-settings/${encodeURIComponent(provider)}/workspaces/${encodeURIComponent(workspaceId)}/members/${encodeURIComponent(userId)}`,
+      { values },
+    )
+  },
+  removeMemberProviderCredentials: async (provider: string, workspaceId: string, userId: string): Promise<void> => {
+    await api.delete(
+      `/admin/provider-settings/${encodeURIComponent(provider)}/workspaces/${encodeURIComponent(workspaceId)}/members/${encodeURIComponent(userId)}`,
+    )
   },
   getSetting: async (key: string): Promise<AppSetting> => {
     const { data } = await api.get(`/admin/settings/${key}`)

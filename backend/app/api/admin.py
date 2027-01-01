@@ -1,6 +1,8 @@
 import json
 import re
 import uuid
+from collections.abc import Generator
+from contextlib import contextmanager
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
@@ -306,6 +308,30 @@ async def get_workspace_provider_credentials(
         raise HTTPException(status_code=404, detail="Provider not found") from None
 
 
+async def _submitted_credentials(request: Request) -> dict:
+    """Parsed by hand, so a schema validation error can't echo a submitted secret."""
+    body = await request.json()
+    if not isinstance(body, dict) or set(body) != {"values"} or not isinstance(body["values"], dict):
+        raise ValueError("Invalid provider settings")
+    return body["values"]
+
+
+@contextmanager
+def _credential_refusals() -> Generator[None]:
+    """Why a workspace's or a member's credentials were refused, never with a submitted value."""
+    try:
+        yield
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from None
+    except provider_settings.ProviderAccountChangeError:
+        raise HTTPException(status_code=409, detail="provider_account_change") from None
+    except provider_settings.SecretStorageUnavailable as exc:
+        # Fixed server-side text, never the submitted values.
+        raise HTTPException(status_code=409, detail=str(exc)) from None
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid provider settings") from None
+
+
 @router.put(
     "/provider-settings/{provider}/workspaces/{workspace_id}",
     status_code=status.HTTP_204_NO_CONTENT,
@@ -318,23 +344,9 @@ async def set_workspace_provider_credentials(
     _user: User = Depends(current_superuser),
 ):
     _refuse_managed_write(provider)
-    # Parse explicitly so schema validation errors cannot echo submitted secrets.
-    try:
-        body = await request.json()
-        if not isinstance(body, dict) or set(body) != {"values"} or not isinstance(body["values"], dict):
-            raise ValueError("Invalid provider settings")
-        await provider_settings.set_workspace_credentials(
-            session, provider, workspace_id, body["values"]
-        )
-    except LookupError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from None
-    except provider_settings.ProviderAccountChangeError:
-        raise HTTPException(status_code=409, detail="provider_account_change") from None
-    except provider_settings.SecretStorageUnavailable as exc:
-        # Fixed server-side text, never the submitted values.
-        raise HTTPException(status_code=409, detail=str(exc)) from None
-    except ValueError:
-        raise HTTPException(status_code=400, detail="Invalid provider settings") from None
+    with _credential_refusals():
+        values = await _submitted_credentials(request)
+        await provider_settings.set_workspace_credentials(session, provider, workspace_id, values)
 
 
 @router.delete(
@@ -348,12 +360,42 @@ async def remove_workspace_provider_credentials(
     _user: User = Depends(current_superuser),
 ):
     _refuse_managed_write(provider)
-    try:
+    with _credential_refusals():
         await provider_settings.remove_workspace_credentials(session, provider, workspace_id)
-    except LookupError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from None
-    except provider_settings.ProviderAccountChangeError:
-        raise HTTPException(status_code=409, detail="provider_account_change") from None
+
+
+@router.put(
+    "/provider-settings/{provider}/workspaces/{workspace_id}/members/{user_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def set_member_provider_credentials(
+    provider: str,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    request: Request,
+    session: AsyncSession = Depends(get_async_session),
+    _user: User = Depends(current_superuser),
+):
+    _refuse_managed_write(provider)
+    with _credential_refusals():
+        values = await _submitted_credentials(request)
+        await provider_settings.set_member_credentials(session, provider, workspace_id, user_id, values)
+
+
+@router.delete(
+    "/provider-settings/{provider}/workspaces/{workspace_id}/members/{user_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def remove_member_provider_credentials(
+    provider: str,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    session: AsyncSession = Depends(get_async_session),
+    _user: User = Depends(current_superuser),
+):
+    _refuse_managed_write(provider)
+    with _credential_refusals():
+        await provider_settings.remove_member_credentials(session, provider, workspace_id, user_id)
 
 
 @router.patch("/settings/{key}", response_model=AppSettingRead)

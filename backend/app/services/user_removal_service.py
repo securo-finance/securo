@@ -15,6 +15,7 @@ from sqlalchemy import delete, or_, select, update
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import row_security
 from app.core.database import Base
 from app.models.account import Account
 from app.models.bank_connection import BankConnection
@@ -23,6 +24,7 @@ from app.models.group_settlement import GroupSettlement
 from app.models.transaction_split import TransactionSplit
 from app.models.user import User
 from app.models.workspace import Workspace, WorkspaceMember
+from app.services import provider_settings
 
 # Reserved by RFC 2606: no account can be registered or receive mail there.
 _REMOVED_EMAIL = "removed-{id}@removed.invalid"
@@ -36,6 +38,7 @@ PERSONAL_TABLES = (
     "agent_llm_usage",
     # A routine acts as the person who set it up (ADR 0070): it goes with them.
     "agent_routines",
+    "member_provider_credentials",
     "notification_preferences",
     "notifications",
     "ui_layouts",
@@ -185,6 +188,43 @@ async def _delete_workspaces(session: AsyncSession, workspace_ids: list[uuid.UUI
     await session.execute(delete(Workspace).where(Workspace.id.in_(workspace_ids)))
 
 
+async def hold_own_provider_accounts(session: AsyncSession, user_id: uuid.UUID) -> None:
+    """Lock what `remove_user` ends in the person's own provider accounts (ADR 0118).
+
+    Call it before locking the person's row. A bank being connected holds the
+    provider's lock, and a sync its connection's row, while each still has rows
+    to write that name the person: the other order would deadlock with them.
+    """
+    await provider_settings.lock_every_provider_account(session)
+    joined = select(WorkspaceMember.workspace_id).where(WorkspaceMember.user_id == user_id)
+    for workspace_id in sorted((await session.scalars(joined)).all()):
+        async with row_security.bound(session, workspace_id):
+            await provider_settings.member_account_connections(
+                session, workspace_id, user_id, for_update=True
+            )
+
+
+async def _end_own_provider_accounts(session: AsyncSession, user_id: uuid.UUID) -> None:
+    """Disconnect the banks that synced through the person's own provider account.
+
+    That account is theirs and goes with them (ADR 0118). The accounts and
+    their history stay with the workspace, like after any disconnect.
+    """
+    # Imported here: connection_service reaches this module through admin_service.
+    from app.services import connection_service
+
+    joined = select(WorkspaceMember.workspace_id).where(WorkspaceMember.user_id == user_id)
+    for workspace_id in (await session.scalars(joined)).all():
+        async with row_security.bound(session, workspace_id):
+            for connection in await provider_settings.member_account_connections(
+                session, workspace_id, user_id
+            ):
+                await connection_service.delete_connection(
+                    session, connection.id, workspace_id, keep_accounts=True, commit=False
+                )
+            await provider_settings.forget_member(session, workspace_id, user_id)
+
+
 async def _is_author(session: AsyncSession, user_id: uuid.UUID) -> bool:
     for name in AUTHORED_TABLES:
         table = _table(name)
@@ -213,11 +253,13 @@ def _close(user: User) -> None:
 
 
 async def remove_user(session: AsyncSession, user: User) -> None:
-    """Delete the person; the caller has locked their row and checked that they may be deleted."""
+    """Delete the person; the caller has checked that they may be deleted and holds, in this
+    order, `hold_own_provider_accounts` and their row."""
     user_id = user.id
     workspace_ids = await workspaces_to_delete(session, user_id)
     if workspace_ids:
         await _delete_workspaces(session, workspace_ids)
+    await _end_own_provider_accounts(session, user_id)
     for name in (*PERSONAL_TABLES, *PERSONAL_OPTIONAL_TABLES):
         table = _table(name)
         await session.execute(delete(table).where(table.c.user_id == user_id))

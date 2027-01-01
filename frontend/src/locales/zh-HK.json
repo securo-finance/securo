@@ -34,6 +34,7 @@
     "revokeError": "無法撤銷權杖。"
   },
   "workspace": {
+    "memberBankConnections": "該成員以自己的供應商帳戶連接了銀行。請先中斷這些銀行的連接：{{banks}}",
     "settingsTitle": "工作區設定",
     "settingsDescription": "管理工作區資訊及成員訪問權限。",
     "settingsMenu": "工作區設定",
@@ -4716,18 +4717,26 @@
     "workspaces": {
       "pluggy": {
         "title": "按工作區設定 Pluggy 客戶端",
-        "description": "設有自己客戶端的工作區會以該 Pluggy 帳戶連接銀行。其他工作區使用實例憑據。",
+        "description": "在您為工作區設定專屬客戶端之前，工作區會使用「{{tab}}」分頁的客戶端。",
         "own": "自有客戶端",
         "shared": "共用客戶端",
         "invalid": "無法讀取",
-        "connections": "Pluggy 連接：{{count}}",
-        "set": "設定客戶端",
-        "replace": "更換",
+        "connections_one": "{{count}} 間銀行",
+        "connections_other": "{{count}} 間銀行",
         "remove": "移除",
         "removeTitle": "移除 {{workspace}} 的 Pluggy 客戶端？",
-        "removeDescription": "此工作區的新操作將改回使用共用憑據。",
-        "dialogDescription": "這些憑據只適用於此工作區。請在任何人於此連接銀行之前設定。",
-        "clientChanged": "此工作區有連接屬於另一個 Pluggy 客戶端。請先刪除這些連接。"
+        "removeDescription": "此工作區將改回使用「{{tab}}」分頁的客戶端。",
+        "dialogDescription": "在此工作區連接的銀行會使用此客戶端，擁有自己客戶端的成員除外。請在任何人於此連接銀行之前設定。",
+        "clientChanged": "此工作區有連接屬於另一個 Pluggy 客戶端。請先刪除這些連接。",
+        "memberDescription": "在您為成員設定專屬客戶端之前，成員會使用共用客戶端。",
+        "memberShared": "使用共用客戶端",
+        "memberDialogDescription": "該成員日後連接的銀行會使用此客戶端。已連接的銀行維持不變。",
+        "memberRemoveDescription": "該成員日後連接的銀行會使用共用客戶端。",
+        "memberClientChanged": "該成員在自己的 Pluggy 客戶端下有連接。請先刪除這些連接。",
+        "instanceDescription": "所有工作區都使用此客戶端，擁有自己客戶端的工作區除外。",
+        "sharedInherited": "來自「{{tab}}」分頁",
+        "sharedOwn": "已為此工作區設定",
+        "ownMembers": "擁有自己客戶端的成員：{{count}}"
       }
     },
     "catalog": {

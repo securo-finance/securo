@@ -28,6 +28,7 @@ from app.core.config import get_settings
 from app.core.database import Base, get_async_session
 from app.main import app
 from app.models import *  # noqa: F401,F403
+from app.models.bank_connection import BankConnection
 from app.models.transaction import Transaction
 from tests.pg_teardown import run_teardown
 from tests.test_workspace_boundary_schema import VIA_PARENT as BOUNDARY_VIA_PARENT
@@ -872,5 +873,67 @@ async def test_admin_workspace_credentials_see_each_workspace(stack, monkeypatch
         async with stack.bound(A)() as session:
             resolved = await provider_settings.resolve_settings(session, A)
             assert resolved.pluggy_client_id == "instance-client"
+    finally:
+        _fernet.cache_clear()
+
+
+async def test_a_members_provider_account_is_read_under_the_restricted_role(stack, monkeypatch):
+    """The admin list, the refusals and a removal all bind the workspace themselves (ADR 0118)."""
+    import secrets as token_secrets
+
+    from fastapi import HTTPException
+    from pydantic import SecretStr
+
+    from app.agents.services.crypto import _fernet
+    from app.services import provider_settings, user_removal_service, workspace_service
+
+    monkeypatch.setattr(get_settings(), "secret_key", SecretStr(token_secrets.token_hex(32)))
+    monkeypatch.setattr(get_settings(), "pluggy_client_id", "instance-client")
+    monkeypatch.setattr(get_settings(), "pluggy_client_secret", SecretStr("instance-secret"))
+    _fernet.cache_clear()
+    await _seed(stack)
+    member = uuid.uuid4()
+    own = {"pluggy_client_id": "own-client", "pluggy_client_secret": "own-secret"}
+    try:
+        async with _unchecked(stack) as session:
+            users, members = TABLES["users"], TABLES["workspace_members"]
+            banks = TABLES["bank_connections"]
+            await session.execute(insert(users).values(**_row(users, id=member, email="m@example.com")))
+            await session.execute(
+                insert(members).values(**_row(members, workspace_id=A, user_id=member, role="editor"))
+            )
+            bank_row = _row(
+                banks, workspace_id=A, user_id=member, provider="pluggy", uses_member_credentials=True
+            )
+            await session.execute(insert(banks).values(**bank_row))
+        async with stack.app() as session:
+            await provider_settings.set_member_credentials(session, "pluggy", A, member, own)
+        async with stack.app() as session:
+            listed = {
+                row["workspace_id"]: row
+                for row in await provider_settings.workspace_provider_status(session, "pluggy")
+            }
+            found = next(m for m in listed[A]["members"] if m["user_id"] == member)
+            assert (found["has_credentials"], found["connections"]) == (True, 1)
+            assert listed[A]["connections"] == 0
+        async with stack.app() as session:
+            with pytest.raises(provider_settings.ProviderAccountChangeError):
+                await provider_settings.remove_member_credentials(session, "pluggy", A, member)
+        async with stack.bound(A)() as session:
+            connection = await session.get(BankConnection, bank_row["id"])
+            resolved = await provider_settings.resolve_connection_settings(session, connection)
+            assert resolved.pluggy_client_id == "own-client"
+        # Removing a member comes from a request bound to no workspace.
+        async with stack.app() as session:
+            with pytest.raises(HTTPException) as refused:
+                await workspace_service.remove_member(session, A, member)
+            assert refused.value.status_code == 409
+        async with stack.app() as session:
+            await user_removal_service._end_own_provider_accounts(session, member)
+            await session.commit()
+        async with stack.bound(A)() as session:
+            connection = await session.get(BankConnection, bank_row["id"])
+            assert connection.status == "disconnected"
+            assert not await provider_settings._member_overrides(session, A, member, "pluggy")
     finally:
         _fernet.cache_clear()

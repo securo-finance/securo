@@ -34,6 +34,7 @@
     "revokeError": "Não foi possível revogar o token."
   },
   "workspace": {
+    "memberBankConnections": "Este membro ligou bancos com a própria conta do fornecedor. Desligue-os primeiro: {{banks}}",
     "settingsTitle": "Definições do espaço de trabalho",
     "settingsDescription": "Gere os detalhes do espaço de trabalho e quem tem acesso.",
     "settingsMenu": "Espaço de trabalho",
@@ -4734,18 +4735,26 @@
     "workspaces": {
       "pluggy": {
         "title": "Clientes Pluggy por área de trabalho",
-        "description": "Uma área de trabalho com cliente próprio liga bancos nessa conta Pluggy. As restantes usam as credenciais da instância.",
+        "description": "As áreas de trabalho usam o cliente do separador “{{tab}}” até lhes dar um próprio.",
         "own": "Cliente próprio",
         "shared": "Cliente partilhado",
         "invalid": "Não é possível ler",
-        "connections": "Ligações Pluggy: {{count}}",
-        "set": "Definir cliente",
-        "replace": "Substituir",
+        "connections_one": "{{count}} banco",
+        "connections_other": "{{count}} bancos",
         "remove": "Remover",
         "removeTitle": "Remover o cliente Pluggy de {{workspace}}?",
-        "removeDescription": "Esta área de trabalho voltará a usar as credenciais partilhadas nas novas operações.",
-        "dialogDescription": "Estas credenciais aplicam-se apenas a esta área de trabalho. Defina-as antes de alguém ligar um banco aqui.",
-        "clientChanged": "Esta área de trabalho tem ligações noutro cliente Pluggy. Elimine primeiro essas ligações."
+        "removeDescription": "Esta área de trabalho voltará a usar o cliente do separador “{{tab}}”.",
+        "dialogDescription": "Os bancos ligados nesta área de trabalho usarão este cliente, exceto os de membros que têm o seu. Defina-o antes de alguém ligar um banco aqui.",
+        "clientChanged": "Esta área de trabalho tem ligações noutro cliente Pluggy. Elimine primeiro essas ligações.",
+        "memberDescription": "Os membros usam o cliente partilhado até lhes dar um próprio.",
+        "memberShared": "Usa o cliente partilhado",
+        "memberDialogDescription": "Os bancos que este membro ligar a partir de agora usarão este cliente. Os já ligados continuam onde estão.",
+        "memberRemoveDescription": "Os bancos que este membro ligar a partir de agora usarão o cliente partilhado.",
+        "memberClientChanged": "Este membro tem ligações no próprio cliente Pluggy. Elimine primeiro essas ligações.",
+        "instanceDescription": "Todas as áreas de trabalho usam este cliente, exceto as que têm o seu.",
+        "sharedInherited": "Do separador “{{tab}}”",
+        "sharedOwn": "Definido para esta área de trabalho",
+        "ownMembers": "Membros com cliente próprio: {{count}}"
       }
     },
     "catalog": {

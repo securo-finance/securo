@@ -16,6 +16,7 @@ import {
 } from '@/lib/financial-month-form'
 import { todayInTimezone } from '@/lib/date-utils'
 import { useAuth } from '@/contexts/auth-context'
+import { extractApiError } from '@/lib/api-errors'
 import { useWorkspace } from '@/contexts/workspace-context'
 import { MY_QUOTAS_KEY, useQuotaNotice } from '@/hooks/use-quota'
 import { Button } from '@/components/ui/button'
@@ -296,10 +297,7 @@ export default function WorkspaceSettingsPage() {
       queryClient.invalidateQueries({ queryKey: MY_QUOTAS_KEY })
     },
     onError: (e: unknown) => {
-      const detail =
-        (e as { response?: { data?: { detail?: string } } })?.response?.data?.detail ||
-        (e instanceof Error ? e.message : 'Failed')
-      toast.error(detail)
+      toast.error(extractApiError(e, t('common.error')))
     },
   })
 

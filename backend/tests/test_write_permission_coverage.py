@@ -81,6 +81,8 @@ ALLOWLIST: dict[tuple[str, str], str] = {
     ("PUT", "/api/admin/email"): "superuser-gated instance administration",
     ("PUT", "/api/admin/provider-settings/{provider}/workspaces/{workspace_id}"): "superuser-gated instance administration",
     ("DELETE", "/api/admin/provider-settings/{provider}/workspaces/{workspace_id}"): "superuser-gated instance administration",
+    ("PUT", "/api/admin/provider-settings/{provider}/workspaces/{workspace_id}/members/{user_id}"): "superuser-gated instance administration",
+    ("DELETE", "/api/admin/provider-settings/{provider}/workspaces/{workspace_id}/members/{user_id}"): "superuser-gated instance administration",
     ("PATCH", "/api/admin/workspaces/{workspace_id}/status"): "superuser-gated instance administration",
     # Workspace administration: uses its own, stricter owner floor via
     # `require_membership(min_role="owner")` inside the handler. Converting
