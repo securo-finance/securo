@@ -257,6 +257,15 @@ function Slider({ node }: { node: Sent }) {
   )
 }
 
+/**
+ * For someone who reads from right to left: a text with no such letter goes from left to right, or "1 year" in English
+ * would end as "year 1". The span keeps it on the reader's side, also in a grid, which `dir="auto"` wouldn't.
+ */
+function inOrder(text: string) {
+  const turned = document.documentElement.dir === 'rtl' && /\p{L}/u.test(text) && !/[\u0590-\u08ff\ufb1d-\ufefc]/.test(text)
+  return turned ? <span><bdi>{text}</bdi></span> : text
+}
+
 const usable = (option: any) => typeof option?.value === 'string' && option.value !== '' && typeof option.label === 'string'
 function Choice({ node }: { node: Sent }) {
   const { value, placeholder, disabled, className, ...props } = propsOf(node)
@@ -286,9 +295,9 @@ function Choice({ node }: { node: Sent }) {
   }
   return (
     <Select value={String(value ?? '')} disabled={!!disabled} open={open} onOpenChange={change} onValueChange={(picked) => emit(node, 'onValueChange', picked)}>
-      <SelectTrigger ref={field} {...props} role="combobox" className={cn('max-w-full', className)}><SelectValue placeholder={placeholder} /></SelectTrigger>
+      <SelectTrigger ref={field} {...props} role="combobox" className={cn('max-w-full', className)}><SelectValue placeholder={typeof placeholder === 'string' ? inOrder(placeholder) : placeholder} /></SelectTrigger>
       <SelectContent collisionPadding={edges} className="max-w-[calc(100vw-1rem)]">
-        {options.map((option) => <SelectItem key={option.value} value={option.value}>{option.label.slice(0, MAX_TEXT)}</SelectItem>)}
+        {options.map((option) => <SelectItem key={option.value} value={option.value}>{inOrder(option.label.slice(0, MAX_TEXT))}</SelectItem>)}
       </SelectContent>
     </Select>
   )
@@ -323,7 +332,9 @@ function draw(node: unknown, around: Around, count: ReturnType<typeof counter>):
   if (!Object.hasOwn(PARTS, node.c)) return unknown(`<${node.c}>`)
   const Field = FIELDS[node.c]
   if (Field) return <Field key={node.i} node={node} />
-  const inside = Array.isArray(node.k) && node.k.length ? node.k.map((each) => draw(each, within, count)) : undefined
+  const drawn = Array.isArray(node.k) && node.k.length ? node.k.map((each) => draw(each, within, count)) : undefined
+  // A text beside other parts is one line with them, and a part with a direction has its author's.
+  const inside = drawn?.every((each) => typeof each === 'string') && node.p.dir === undefined ? inOrder(drawn.join('')) : drawn
   if (node.c === 'Button') return <Press key={node.i} node={node}>{inside}</Press>
   const Part = node.c === 'Label' ? Label : PLAIN.find((name) => name === node.c)!
   return <Part key={node.i} {...propsOf(node)}>{inside}</Part>

@@ -10,13 +10,13 @@ const h = React.createElement
 
 const WORDS = {
   en: {
-    goal: 'I want to have', have: 'I already have', monthly: 'I save each month', growth: 'It grows each year by', reset: 'Start again',
+    lang: 'en', goal: 'I want to have', have: 'I already have', monthly: 'I save each month', growth: 'It grows each year by', reset: 'Start again',
     time: 'You get there in', now: 'You are already there.', never: 'That takes more than 100 years.', type: 'Type how much you want to have.',
     year: ['year', 'years'], month: ['month', 'months'], and: 'and',
     when: (month, saved, earned) => `In ${month}: ${saved} saved and ${earned} of growth.`,
   },
   pt: {
-    goal: 'Quero ter', have: 'Já tenho', monthly: 'Guardo por mês', growth: 'Rende por ano', reset: 'Recomeçar',
+    lang: 'pt', goal: 'Quero ter', have: 'Já tenho', monthly: 'Guardo por mês', growth: 'Rende por ano', reset: 'Recomeçar',
     time: 'Você chega lá em', now: 'Você já chegou lá.', never: 'Isso leva mais de 100 anos.', type: 'Digite quanto você quer ter.',
     year: ['ano', 'anos'], month: ['mês', 'meses'], and: 'e',
     when: (month, saved, earned) => `Em ${month}: ${saved} guardados e ${earned} de rendimento.`,
@@ -51,7 +51,8 @@ function Answer({ answer, today, words }) {
   if (answer.months === 0) return h('p', { className: 'text-sm font-medium' }, words.now)
 
   const day = new Date(`${today}T00:00`)
-  const month = format.date(new Date(day.getFullYear(), day.getMonth() + answer.months, 1), { month: 'long', year: 'numeric' })
+  // In the language of the sentence around it, which may not be the reader's: `format.date` would write it in theirs.
+  const month = new Intl.DateTimeFormat(words.lang, { month: 'long', year: 'numeric' }).format(new Date(day.getFullYear(), day.getMonth() + answer.months, 1))
   return h(React.Fragment, null,
     h('p', { className: 'text-sm text-muted-foreground' }, words.time),
     h('p', { className: 'text-2xl font-bold' }, spell(answer.months, words)),

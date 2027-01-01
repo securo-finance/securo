@@ -36,6 +36,19 @@ describe('what a script may draw', () => {
     expect(vi.mocked(console.warn).mock.calls.flat()).toContain('Widget: Securo has no class "securo-aurora", so it is left out')
   })
 
+  it('draws an English text in order for someone who reads from right to left', () => {
+    document.documentElement.dir = 'rtl'
+    const { container } = render(<Drawing tree={[
+      node('p', {}, '1 year', ' and 7 months'), node('p', {}, 'All ', node('strong', {}, '7'), ' months'), node('p'),
+      node('Select', { value: 'a', options: [{ value: 'a', label: '7 months (all)' }] }), node('Select', { value: '', placeholder: '1 or more', options: [] }),
+      // Left as they are: a text in the reader's own writing, whatever it starts with, one without letters, and one whose author chose.
+      node('p', {}, 'Netflix חיוב חודשי'), node('p', {}, 'USD ', 'نتفليكس'), node('p', {}, '1,234.50'), node('p', { dir: 'rtl' }, '1 year'),
+    ]} />)
+    document.documentElement.dir = ''
+    // A text beside other parts is one line with them, and stays so.
+    expect([...container.querySelectorAll('bdi')].map((el) => el.textContent)).toEqual(['1 year and 7 months', '7 months (all)', '1 or more'])
+  })
+
   it('leaves out every element, attribute and style that is not on the list', () => {
     const { container } = render(<Drawing tree={[
       ...['script', 'link', 'img', 'iframe', 'a', 'style', 'object', 'video', 'svg', 'form', 'constructor', '__proto__', 'Dialog'].map((c) => node(c, { src: URL_, href: URL_ }, 'no')),
