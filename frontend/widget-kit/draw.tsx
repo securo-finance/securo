@@ -267,6 +267,8 @@ function inOrder(text: string) {
 }
 
 const usable = (option: any) => typeof option?.value === 'string' && option.value !== '' && typeof option.label === 'string'
+/** The field whose list is open or waits for room, the last one asked for. All lists share that room. */
+let wanted: React.RefObject<HTMLButtonElement | null> | null = null
 function Choice({ node }: { node: Sent }) {
   const { value, placeholder, disabled, className, ...props } = propsOf(node)
   // The list is read below. Anything else a script gives as `options` isn't for the trigger.
@@ -279,11 +281,10 @@ function Choice({ node }: { node: Sent }) {
   const field = useRef<HTMLButtonElement>(null)
   const [open, setOpen] = useState(false)
   const edges = useEdges(open)
-  /** Whether this list is open, or waits for room. All lists share one room, so only then may it be given back. */
-  const wanted = useRef(false)
   const close = useCallback(() => {
-    if (wanted.current) giveBack()
-    wanted.current = false
+    if (wanted !== field) return
+    wanted = null
+    giveBack()
   }, [])
   const off = !!disabled
   // The script may switch it off while its list is open, or on its way.
@@ -296,13 +297,13 @@ function Choice({ node }: { node: Sent }) {
       close()
       return setOpen(false)
     }
-    wanted.current = true
+    wanted = field
     const room = makeRoom(field.current!, Math.min(384, options.length * 36 + 12))
     if (!room) return setOpen(true)
     // The list closes by itself when the frame changes size, so it opens after that. The keyboard comes along now:
     // later the press would be too long ago.
     field.current!.focus({ preventScroll: true })
-    void room.then(() => { if (wanted.current) setOpen(true) })
+    void room.then(() => { if (wanted === field) setOpen(true) })
   }
   return (
     <Select value={String(value ?? '')} disabled={off} open={open} onOpenChange={change} onValueChange={(picked) => emit(node, 'onValueChange', picked)}>

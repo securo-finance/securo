@@ -70,6 +70,8 @@ export function useEdges(open: boolean) {
 export const drawing: { box: HTMLElement | null; done: boolean; empty: boolean } = { box: null, done: false, empty: false }
 /** Height a low frame is given while a list is open in it. */
 let extra = 0
+/** When it last asked for that. */
+let asked = -Infinity
 let told = -1
 /** Tells the page how tall the widget is. Never the frame around it, which would only grow. */
 export function measure() {
@@ -90,13 +92,16 @@ export function makeRoom(field: HTMLElement, height: number): Promise<void> | un
   const low = () => Math.max(at().top, innerHeight - at().bottom) < height + 16
   const least = Math.min(height, 200) + 16
   const hidden = () => Math.max(at().top - part().top, part().bottom - at().bottom) < least
-  if (!low() && !hidden()) return
+  // The frame may have grown for another list just now. Its `resize` is still to come, and would close this one.
+  const growing = performance.now() - asked < 150
+  if (!low() && !hidden() && !growing) return
   return (async () => {
     if (low()) {
+      asked = performance.now()
       extra = Math.ceil(at().bottom + height + 16)
       measure()
       await wait(100)
-    }
+    } else if (growing) await wait(100)
     if (hidden()) {
       const { top, bottom } = at()
       // Under the field, or over it where the widget ends.

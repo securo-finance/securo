@@ -134,6 +134,29 @@ const failed = await inEveryEngine(async ({ context, must }) => {
     await page.close()
   }
 
+  async function quick() {
+    // Two lists asked for right after one another: only the second opens, and keeps its room when the first is switched off.
+    for (const todo = ['left alone', 'switched off']; todo.length;) {
+      const first = todo[0]
+      const { page, inside, send, said } = await drawn(context, `${PRE} start((data) => h('div', { className: 'flex gap-2' }, ...['one', 'two'].map((name) =>
+        h(ui.Select, { key: name, 'aria-label': name, value: 'a', disabled: name === 'one' && !!data.off, options: [...'abcdefgh'].map((value) => ({ value, label: name + value })) }))))`)
+      const at = async (name) => { const { x, y } = await inside.getByRole('combobox', { name }).boundingBox(); return [x + 15, y + 15] }
+      const one = await at('one'), two = await at('two')
+      const from = Date.now()
+      await page.mouse.click(...one)
+      await sleep(40)
+      await page.mouse.click(...two)
+      // By then the first may be open, and the second press only closes it: this machine was too slow, so once more.
+      if (Date.now() - from > 200) { await page.close(); continue }
+      todo.shift()
+      if (first === 'switched off') await send({ type: 'data', data: { off: true } })
+      await sleep(1500)
+      const lists = await inside.locator('[role=listbox][data-state=open]').allInnerTexts(), heights = (await said()).filter((m) => m.type === 'height').map((m) => m.height)
+      same([lists.map((text) => text.slice(0, 4)), heights.at(-1) > 200], [['twoa'], true], `two lists clicked one after the other, the first ${first} (${heights})`)
+      await page.close()
+    }
+  }
+
   async function suffix() {
     // Its room fits it, also when the font comes after the first drawing, and when the page had hidden the widget meanwhile.
     const { page, inside, send } = await drawn(context, `${PRE} start((data) => h(ui.AmountField, { id: 'amount', className: 'w-40', suffix: data.suffix ?? 'USD', value: '25' }))`)
@@ -197,6 +220,7 @@ const failed = await inEveryEngine(async ({ context, must }) => {
   await suffix()
   await off()
   await others()
+  await quick()
   await Promise.all([stuck(), broken()])
   await heavy()
 })

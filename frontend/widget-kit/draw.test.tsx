@@ -253,6 +253,16 @@ describe('fields', () => {
     expect(shown()).not.toBeNull()
   })
 
+  it('opens only the list that was asked for last, when two wait for room', async () => {
+    vi.stubGlobal('innerHeight', 50)
+    render(<Drawing tree={['One', 'Two'].map((label, n) => ({ i: 904 + n, c: 'Select', p: { value: 'a', options: [{ value: 'a', label }] }, k: [] }))} />)
+    for (const field of screen.getAllByRole('combobox')) fireEvent.keyDown(field, { key: 'Enter' })
+    await screen.findAllByRole('option', undefined, { timeout: 3000 })
+    // The other one was asked for first, so it would be there soon after at the latest.
+    await act(() => new Promise((done) => { setTimeout(done, 100) }))
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['Two'])
+  })
+
   it('puts a slider back when the touch turns out to scroll the page', () => {
     render(<Drawing tree={[{ i: 901, c: 'Slider', p: { value: 5, onChange: { fn: 1 } }, k: [] }]} />)
     const slider = screen.getByRole('slider')
