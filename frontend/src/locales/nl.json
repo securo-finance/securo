@@ -4872,7 +4872,9 @@
     "planTitle": {
       "install": "{{name}} installeren?",
       "update": "{{name}} bijwerken?",
-      "remove": "{{name}} verwijderen?"
+      "remove": "{{name}} verwijderen?",
+      "use_local": "Lokale kopie van {{name}} gebruiken?",
+      "disable": "Lokale kopie van {{name}} uitschakelen?"
     },
     "planIntro": "Dit verandert er in deze workspace:",
     "planFailed": "Kon niet laden wat dit zou veranderen.",
@@ -4883,12 +4885,16 @@
     "confirm": {
       "install": "Installeren",
       "update": "Bijwerken",
-      "remove": "Verwijderen"
+      "remove": "Verwijderen",
+      "use_local": "Lokale kopie gebruiken",
+      "disable": "Uitschakelen"
     },
     "done": {
       "install": "{{name}} geïnstalleerd",
       "update": "{{name}} bijgewerkt",
-      "remove": "{{name}} verwijderd"
+      "remove": "{{name}} verwijderd",
+      "use_local": "{{name}} gebruikt nu de lokale kopie",
+      "disable": "Lokale kopie van {{name}} uitgeschakeld"
     },
     "kind": {
       "category_groups_one": "{{count}} groep",
@@ -4924,7 +4930,8 @@
       },
       "status": {
         "installed": "Geïnstalleerd",
-        "updates": "Update beschikbaar"
+        "updates": "Update beschikbaar",
+        "local": "Lokaal"
       },
       "clear": "Filters wissen",
       "trendingHint": "Snelst groeiend, naar verhouding van hun grootte",
@@ -5151,7 +5158,35 @@
       "serviceError": "De dienst meldde een fout: {{message}}"
     },
     "onlyForBusiness": "Alleen zakelijke workspaces",
-    "onlyForPersonal": "Alleen persoonlijke workspaces"
+    "onlyForPersonal": "Alleen persoonlijke workspaces",
+    "local": {
+      "mark": "Lokaal",
+      "markHint": "Uit een map op deze server, niet uit de catalogus",
+      "available": "Lokale kopie beschikbaar",
+      "off": "Uit",
+      "use": "Lokale kopie gebruiken",
+      "disable": "Lokale kopie uitschakelen",
+      "installPublic": "Openbare versie installeren",
+      "inUse": "Deze workspace gebruikt de lokale kopie. Uitschakelen gaat terug naar versie {{version}}.",
+      "inUseAlone": "Deze workspace gebruikt de lokale kopie. Uitschakelen stopt de plugin en behoudt de koppelingen.",
+      "newerPublic": "De catalogus heeft versie {{version}}.",
+      "isOff": "Deze plugin staat uit. De koppelingen en instellingen blijven bewaard.",
+      "folderGone": "De map op deze server kan niet worden gelezen. De geïnstalleerde kopie blijft zoals die is.",
+      "problems": "Mappen die niet als plugin te gebruiken zijn",
+      "directory": "Map met lokale plugins",
+      "localOff": "Lokaal, uit",
+      "paused": "Gepauzeerd",
+      "pausedOff": "De plugin staat uit.",
+      "pausedWaiting": "De gebruikte versie ondersteunt deze niet. Hij gaat verder met de versie die dat wel doet.",
+      "plan": {
+        "use": "Deze workspace gaat de kopie uit de map van deze server gebruiken, versie {{version}}.",
+        "off": "De plugin stopt in deze workspace. Koppelingen, instellingen, categorieën en regels blijven, en de regels blijven werken.",
+        "back": "Deze workspace gaat terug naar versie {{version}}. Gegevens die de lokale kopie heeft opgeslagen, blijven zoals ze zijn.",
+        "waiting": "Koppelingen die pauzeren en bewaard blijven: {{count}}",
+        "lost": "Versie {{version}} kan niet worden teruggezet: die staat niet meer op deze server en ook niet in de catalogus."
+      },
+      "failed": "De plugins uit de map van deze server konden niet worden geladen."
+    }
   },
   "library": {
     "title": "Bibliotheek",

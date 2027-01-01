@@ -93,7 +93,9 @@ async def installed_report(
     """The report, or dashboard widget (ADR 0034), as the workspace installed it: never from the catalog."""
     record = await session.scalar(
         select(WorkspacePlugin).where(
-            WorkspacePlugin.workspace_id == workspace_id, WorkspacePlugin.plugin_id == plugin_id
+            WorkspacePlugin.workspace_id == workspace_id,
+            WorkspacePlugin.plugin_id == plugin_id,
+            WorkspacePlugin.enabled.is_(True),
         )
     )
     if record is None or not record.manifest:

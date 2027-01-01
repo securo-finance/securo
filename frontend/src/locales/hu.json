@@ -4870,7 +4870,9 @@
     "planTitle": {
       "install": "Telepíted: {{name}}?",
       "update": "Frissíted: {{name}}?",
-      "remove": "Eltávolítod: {{name}}?"
+      "remove": "Eltávolítod: {{name}}?",
+      "use_local": "Használja a(z) {{name}} helyi példányát?",
+      "disable": "Kikapcsolja a(z) {{name}} helyi példányát?"
     },
     "planIntro": "Ez változik ebben a munkaterületben:",
     "planFailed": "Nem sikerült betölteni, mi változna.",
@@ -4881,12 +4883,16 @@
     "confirm": {
       "install": "Telepítés",
       "update": "Frissítés",
-      "remove": "Eltávolítás"
+      "remove": "Eltávolítás",
+      "use_local": "Helyi példány használata",
+      "disable": "Kikapcsolás"
     },
     "done": {
       "install": "{{name}} telepítve",
       "update": "{{name}} frissítve",
-      "remove": "{{name}} eltávolítva"
+      "remove": "{{name}} eltávolítva",
+      "use_local": "A(z) {{name}} mostantól a helyi példányt használja",
+      "disable": "A(z) {{name}} helyi példánya kikapcsolva"
     },
     "kind": {
       "category_groups_one": "{{count}} csoport",
@@ -4922,7 +4928,8 @@
       },
       "status": {
         "installed": "Telepítve",
-        "updates": "Frissíthető"
+        "updates": "Frissíthető",
+        "local": "Helyi"
       },
       "clear": "Szűrők törlése",
       "trendingHint": "A leggyorsabban növekvők a méretükhöz képest",
@@ -5149,7 +5156,35 @@
       "serviceError": "A szolgáltatás hibát jelzett: {{message}}"
     },
     "onlyForBusiness": "Csak üzleti munkaterületek",
-    "onlyForPersonal": "Csak személyes munkaterületek"
+    "onlyForPersonal": "Csak személyes munkaterületek",
+    "local": {
+      "mark": "Helyi",
+      "markHint": "A kiszolgáló egyik mappájából, nem a katalógusból",
+      "available": "Helyi példány elérhető",
+      "off": "Kikapcsolva",
+      "use": "Helyi példány használata",
+      "disable": "Helyi példány kikapcsolása",
+      "installPublic": "Nyilvános verzió telepítése",
+      "inUse": "Ez a munkaterület a helyi példányt használja. Kikapcsoláskor visszatér a(z) {{version}} verzióhoz.",
+      "inUseAlone": "Ez a munkaterület a helyi példányt használja. Kikapcsoláskor a bővítmény leáll, a kapcsolatai megmaradnak.",
+      "newerPublic": "A katalógusban a(z) {{version}} verzió érhető el.",
+      "isOff": "Ez a bővítmény ki van kapcsolva. A kapcsolatai és beállításai megmaradnak.",
+      "folderGone": "A mappája ezen a kiszolgálón nem olvasható. A telepített példány változatlan marad.",
+      "problems": "Bővítményként nem használható mappák",
+      "directory": "Helyi bővítmények mappája",
+      "localOff": "Helyi, kikapcsolva",
+      "paused": "Szünetel",
+      "pausedOff": "A bővítménye ki van kapcsolva.",
+      "pausedWaiting": "A használt verzió nem támogatja. Azzal a verzióval folytatódik, amelyik igen.",
+      "plan": {
+        "use": "Ez a munkaterület a kiszolgáló mappájában lévő példányt fogja használni, {{version}} verzió.",
+        "off": "A bővítmény leáll ezen a munkaterületen. A kapcsolatok, beállítások, kategóriák és szabályok megmaradnak, a szabályok tovább működnek.",
+        "back": "Ez a munkaterület visszatér a(z) {{version}} verzióhoz. A helyi példány által mentett adatok változatlanok maradnak.",
+        "waiting": "Szünetelő, megőrzött kapcsolatok: {{count}}",
+        "lost": "A(z) {{version}} verzió nem állítható vissza: már nincs meg ezen a kiszolgálón, sem a katalógusban."
+      },
+      "failed": "Nem sikerült betölteni a kiszolgáló mappájában lévő bővítményeket."
+    }
   },
   "library": {
     "title": "Könyvtár",

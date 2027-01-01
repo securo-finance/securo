@@ -2,7 +2,7 @@
 
 On install they are taken out of the package (the same archive the runner
 gets, checked against the catalog's checksum), checked and small, and kept
-per commit until no workspace runs it.
+per commit until no workspace runs it, or has it to go back to.
 """
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from pathlib import PurePosixPath
 from typing import Any
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.plugin_logo import PluginLogo
@@ -128,13 +128,21 @@ async def checksums(session: AsyncSession, model: FileTable, plugin_id: str, com
     return {key: sha256 for key, sha256 in rows.all()}
 
 
-async def release(session: AsyncSession, model: FileTable, plugin_id: str, commit: str) -> None:
-    """Drop a commit's files once no workspace runs it (not committed)."""
-    await _lock(session, plugin_id, commit)
-    still_used = await session.scalar(
+async def in_use(session: AsyncSession, plugin_id: str, commit: str) -> bool:
+    """Some workspace runs that commit, or goes back to it when it disables its local copy (ADR 0115)."""
+    found = await session.scalar(
         select(WorkspacePlugin.id)
-        .where(WorkspacePlugin.plugin_id == plugin_id, WorkspacePlugin.commit == commit)
+        .where(
+            WorkspacePlugin.plugin_id == plugin_id,
+            or_(WorkspacePlugin.commit == commit, WorkspacePlugin.public_commit == commit),
+        )
         .limit(1)
     )
-    if still_used is None:
+    return found is not None
+
+
+async def release(session: AsyncSession, model: FileTable, plugin_id: str, commit: str) -> None:
+    """Drop a commit's files once no workspace runs it, or has it to go back to (not committed)."""
+    await _lock(session, plugin_id, commit)
+    if not await in_use(session, plugin_id, commit):
         await session.execute(delete(model).where(model.plugin_id == plugin_id, model.commit == commit))

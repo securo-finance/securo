@@ -224,7 +224,9 @@ Commit the built script: Securo takes it from the package and builds nothing.
 
 [Test your plugin locally](https://github.com/securo-finance/plugins#test-your-plugin-locally)
 says how to install it on a Securo of your own, which has to be version 0.31.0 or
-newer: an older one refuses the plugin. Look at the widget:
+newer: an older one refuses the plugin. Or put its folder on your server, where each
+edit is offered as an update ([ADR 0115](../adr/0115-plugins-from-a-folder-on-the-server.md)).
+Look at the widget:
 
 - on a phone, 320 pixels wide, and in a narrow card on the dashboard
 - with the keyboard alone, and by touch

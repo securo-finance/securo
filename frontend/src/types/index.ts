@@ -1030,7 +1030,11 @@ export interface RulePackRemoval {
 /** Text per locale; always has `en`. */
 export type LocalizedText = Record<string, string>
 
-export type PluginAction = 'install' | 'update' | 'remove'
+/** `use_local` puts the copy in the server's folder in the place of the public one; `disable` goes back. */
+export type PluginAction = 'install' | 'update' | 'remove' | 'use_local' | 'disable'
+
+/** The public catalog, or a folder on the server. */
+export type PluginSource = 'catalog' | 'local'
 export type PluginItemKind = 'category_groups' | 'categories' | 'rules'
 
 /** One field of an integration's connection form. */
@@ -1120,6 +1124,12 @@ export interface InstalledPlugin {
   name: LocalizedText
   version: string
   commit: string
+  /** Where the installed copy came from. */
+  source?: PluginSource
+  /** False for a local copy someone disabled: nothing of it runs. */
+  enabled?: boolean
+  /** The public version a local copy stands in for. */
+  public_version?: string | null
   installed_at: string
   /** For plugins with code. */
   integrations: PluginIntegration[]
@@ -1142,6 +1152,10 @@ export interface PluginConnection {
   id: string
   plugin_id: string
   integration: string
+  /** The integration's name, when only the plugin's other copy has it. */
+  integration_name?: LocalizedText | null
+  /** It has a bank connection, whatever the copy in use provides. */
+  syncs_as_bank?: boolean
   name: string
   status: PluginConnectionStatus
   /** Settings as typed; a file shows only its name and size. */
@@ -1172,6 +1186,8 @@ export interface PluginCodeConsent {
   connections: number
   /** An update to a version without code: its connections go, as on removal. */
   drops_code?: boolean
+  /** Connections that stay but don't run: only the other copy, public or local, has their integration. */
+  waiting?: number
   /** Bank connections the change ends: their accounts stay, as manual ones. */
   unlinks?: number
   /** MCP servers the agents would call, and on which host (ADR 0069). */
@@ -1187,7 +1203,8 @@ export interface PluginCodeConsent {
 export interface PluginCatalogEntry {
   id: string
   owner: string
-  repository: string
+  /** Null for a plugin in a folder on the server that names none. */
+  repository: string | null
   release: string
   commit: string
   name: LocalizedText
@@ -1217,12 +1234,27 @@ export interface PluginCatalogEntry {
   fits_workspace: boolean
   /** Where Securo serves the plugin's icon; null draws the generated badge. */
   icon_url: string | null
+  /** Whether the catalog offers this, or a folder on the server. */
+  source?: PluginSource
+  /** An installed local copy whose folder is gone or can't be used: not for installing. */
+  folder_missing?: boolean
+  /** What the workspace has, whichever source it came from. */
   installed_version: string | null
+  installed_source?: PluginSource | null
+  /** False when what the workspace has is turned off. */
+  enabled?: boolean
   update_available: boolean
   /** A newer release this Securo can't run yet; null when the one offered is the newest. */
   newer_version?: string | null
   /** The Securo that newer release needs. */
   newer_min_securo_version?: string | null
+}
+
+/** The plugins in folders on the server, and for an administrator the folders left out. */
+export interface LocalPlugins {
+  plugins: PluginCatalogEntry[]
+  /** `folder` is null when it's the whole directory that can't be read. */
+  problems: { folder: string | null; reason: string }[]
 }
 
 /** An item a plugin points at: one of its own, or a built-in default. */
@@ -1423,6 +1455,8 @@ export interface PluginPlan {
   action: PluginAction
   plugin_id: string
   version: string | null
+  /** A disable with no public version to go back to. */
+  turns_off?: boolean
   commit: string | null
   token: string
   create: PluginItem[]

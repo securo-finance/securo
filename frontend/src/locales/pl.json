@@ -5016,7 +5016,9 @@
     "planTitle": {
       "install": "Zainstalować {{name}}?",
       "update": "Zaktualizować {{name}}?",
-      "remove": "Usunąć {{name}}?"
+      "remove": "Usunąć {{name}}?",
+      "use_local": "Użyć kopii lokalnej {{name}}?",
+      "disable": "Wyłączyć kopię lokalną {{name}}?"
     },
     "planIntro": "Oto co zmieni się w tym obszarze roboczym:",
     "planFailed": "Nie udało się wczytać, co by się zmieniło.",
@@ -5027,12 +5029,16 @@
     "confirm": {
       "install": "Zainstaluj",
       "update": "Zaktualizuj",
-      "remove": "Usuń"
+      "remove": "Usuń",
+      "use_local": "Użyj kopii lokalnej",
+      "disable": "Wyłącz"
     },
     "done": {
       "install": "Zainstalowano {{name}}",
       "update": "Zaktualizowano {{name}}",
-      "remove": "Usunięto {{name}}"
+      "remove": "Usunięto {{name}}",
+      "use_local": "{{name}} używa teraz kopii lokalnej",
+      "disable": "Kopia lokalna {{name}} wyłączona"
     },
     "kind": {
       "category_groups_one": "{{count}} grupa",
@@ -5076,7 +5082,8 @@
       },
       "status": {
         "installed": "Zainstalowane",
-        "updates": "Z aktualizacją"
+        "updates": "Z aktualizacją",
+        "local": "Lokalna"
       },
       "clear": "Wyczyść filtry",
       "trendingHint": "Najszybciej rosnące względem swojej wielkości",
@@ -5309,7 +5316,35 @@
       "serviceError": "Usługa zgłosiła błąd: {{message}}"
     },
     "onlyForBusiness": "Tylko firmowe obszary robocze",
-    "onlyForPersonal": "Tylko osobiste obszary robocze"
+    "onlyForPersonal": "Tylko osobiste obszary robocze",
+    "local": {
+      "mark": "Lokalna",
+      "markHint": "Z folderu na tym serwerze, nie z katalogu",
+      "available": "Dostępna kopia lokalna",
+      "off": "Wyłączona",
+      "use": "Użyj kopii lokalnej",
+      "disable": "Wyłącz kopię lokalną",
+      "installPublic": "Zainstaluj wersję publiczną",
+      "inUse": "Ten obszar roboczy używa kopii lokalnej. Jej wyłączenie przywraca wersję {{version}}.",
+      "inUseAlone": "Ten obszar roboczy używa kopii lokalnej. Jej wyłączenie zatrzymuje wtyczkę i zachowuje połączenia.",
+      "newerPublic": "W katalogu jest wersja {{version}}.",
+      "isOff": "Ta wtyczka jest wyłączona. Jej połączenia i ustawienia są zachowane.",
+      "folderGone": "Nie można odczytać jej folderu na tym serwerze. Zainstalowana kopia pozostaje bez zmian.",
+      "problems": "Foldery, których nie można użyć jako wtyczek",
+      "directory": "Folder wtyczek lokalnych",
+      "localOff": "Lokalna, wyłączona",
+      "paused": "Wstrzymane",
+      "pausedOff": "Wtyczka jest wyłączona.",
+      "pausedWaiting": "Używana wersja go nie obsługuje. Wznowi się z wersją, która je obsługuje.",
+      "plan": {
+        "use": "Ten obszar roboczy będzie używać kopii z folderu tego serwera, wersja {{version}}.",
+        "off": "Wtyczka przestaje działać w tym obszarze roboczym. Połączenia, ustawienia, kategorie i reguły zostają, a reguły nadal działają.",
+        "back": "Ten obszar roboczy wraca do wersji {{version}}. Dane zapisane przez kopię lokalną pozostają bez zmian.",
+        "waiting": "Połączenia wstrzymane i zachowane: {{count}}",
+        "lost": "Nie można przywrócić wersji {{version}}: nie ma jej już na tym serwerze ani w katalogu."
+      },
+      "failed": "Nie udało się wczytać wtyczek z folderu tego serwera."
+    }
   },
   "library": {
     "title": "Biblioteka",

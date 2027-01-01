@@ -22,7 +22,7 @@ describe('usePluginReports', () => {
     const { result, rerender } = renderHook(() => usePluginReports(), {
       wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
     })
-    expect(result.current).toEqual({ entries: null, settled: false })
+    expect(result.current).toEqual({ entries: null, settled: false, off: [] })
 
     // Reconnected: the flags say plugins are on, and the list comes in.
     flags.isKnown = true

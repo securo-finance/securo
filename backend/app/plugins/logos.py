@@ -65,5 +65,5 @@ async def get(session: AsyncSession, sha256: str) -> PluginLogo | None:
 
 
 async def release(session: AsyncSession, plugin_id: str, commit: str) -> None:
-    """Drop a commit's logos once no workspace runs it (not committed)."""
+    """Drop a commit's logos once no workspace runs it, or has it to go back to (not committed)."""
     await package_files.release(session, PluginLogo, plugin_id, commit)

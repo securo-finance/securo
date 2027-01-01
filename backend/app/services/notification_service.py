@@ -554,10 +554,22 @@ async def _check_connections(session: AsyncSession, workspace: Workspace) -> Non
         (await session.execute(select(BankConnection).where(BankConnection.workspace_id == workspace.id))).scalars()
     )
     if feature_flag("PLUGINS_ENABLED"):
+        from app.models.workspace_plugin import WorkspacePlugin
+
+        # What nothing runs for now, on purpose, isn't a problem to act on, whatever its last
+        # sync said: its plugin is off, or only the other copy of it has the integration.
+        off = set(
+            await session.scalars(
+                select(WorkspacePlugin.plugin_id).where(
+                    WorkspacePlugin.workspace_id == workspace.id, WorkspacePlugin.enabled.is_(False)
+                )
+            )
+        )
+        manifests = await _manifests(session, workspace.id)
+        runs = {id_: {i.key for i in manifest.contributes.integrations} for id_, manifest in manifests.items()}
+        rows = await session.scalars(select(PluginConnection).where(PluginConnection.workspace_id == workspace.id))
         found.extend(
-            (
-                await session.execute(select(PluginConnection).where(PluginConnection.workspace_id == workspace.id))
-            ).scalars()
+            c for c in rows if c.plugin_id not in off and c.integration in runs.get(c.plugin_id, {c.integration})
         )
     wanted = [item for connection in found for item in _connection_wanted(connection, recipients)]
     await _reconcile(session, workspace.id, CONNECTION_ERROR, wanted)
@@ -1258,7 +1270,7 @@ class PluginKind:
 
 
 async def _manifests(session: AsyncSession, workspace_id: uuid.UUID) -> dict[str, Manifest]:
-    """The installed plugins' manifests, by plugin id; none while plugins are off."""
+    """The manifests of the installed plugins that are on, by plugin id; none while plugins are off."""
     from pydantic import ValidationError
 
     from app.models.workspace_plugin import WorkspacePlugin
@@ -1268,7 +1280,7 @@ async def _manifests(session: AsyncSession, workspace_id: uuid.UUID) -> dict[str
         return {}
     records = await session.scalars(
         select(WorkspacePlugin)
-        .where(WorkspacePlugin.workspace_id == workspace_id)
+        .where(WorkspacePlugin.workspace_id == workspace_id, WorkspacePlugin.enabled.is_(True))
         .order_by(WorkspacePlugin.plugin_id)
     )
     found = {}

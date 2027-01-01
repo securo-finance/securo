@@ -11,14 +11,21 @@ import {
 } from '@/lib/library'
 import type { InstalledPlugin } from '@/types'
 
+interface PluginEntries<T> {
+  entries: T[] | null
+  settled: boolean
+  off: readonly string[]
+}
+
 /**
  * What the workspace's installed plugins add to one surface of the library.
  * Read from what was installed, never the catalog; none while plugins are off.
  * `entries` is null while it isn't known (still loading, or the read
  * failed), so a saved item is never dropped for it; `settled` turns true once
- * there's nothing more to wait for. `toEntries` must be a stable function.
+ * there's nothing more to wait for. `off` are the plugins that are turned off,
+ * which add nothing now. `toEntries` must be a stable function.
  */
-function usePluginEntries<T>(toEntries: (plugins: InstalledPlugin[]) => T[]): { entries: T[] | null; settled: boolean } {
+function usePluginEntries<T>(toEntries: (plugins: InstalledPlugin[]) => T[]): PluginEntries<T> {
   const { pluginsEnabled, isLoading: flagsLoading, isError: flagsFailed, isKnown: flagsKnown } = useFeatureFlags()
   const { data, isError } = useQuery({
     queryKey: ['plugins', 'installed'],
@@ -38,15 +45,16 @@ function usePluginEntries<T>(toEntries: (plugins: InstalledPlugin[]) => T[]): { 
   // flags are paused offline, so the page waits to open on a saved plugin item.
   const flagsRead = flagsKnown !== false
   const settled = !flagsLoading && (flagsFailed || (flagsRead && (!pluginsEnabled || data !== undefined || isError)))
-  return { entries, settled }
+  const off = useMemo(() => (data ?? []).filter((p) => p.enabled === false).map((p) => p.plugin_id), [data])
+  return { entries, settled, off }
 }
 
 /** The reports the workspace's installed plugins add to the library (ADR 0028). */
-export function usePluginReports(): { entries: PluginReportEntry[] | null; settled: boolean } {
+export function usePluginReports(): PluginEntries<PluginReportEntry> {
   return usePluginEntries(pluginReportEntries)
 }
 
 /** The dashboard widgets the workspace's installed plugins add to the library (ADR 0034). */
-export function usePluginWidgets(): { entries: PluginWidgetEntry[] | null; settled: boolean } {
+export function usePluginWidgets(): PluginEntries<PluginWidgetEntry> {
   return usePluginEntries(pluginWidgetEntries)
 }

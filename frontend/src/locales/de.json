@@ -4871,7 +4871,9 @@
     "planTitle": {
       "install": "{{name}} installieren?",
       "update": "{{name}} aktualisieren?",
-      "remove": "{{name}} entfernen?"
+      "remove": "{{name}} entfernen?",
+      "use_local": "Lokale Kopie von {{name}} verwenden?",
+      "disable": "Lokale Kopie von {{name}} deaktivieren?"
     },
     "planIntro": "Das ändert sich in diesem Workspace:",
     "planFailed": "Konnte nicht laden, was sich ändern würde.",
@@ -4882,12 +4884,16 @@
     "confirm": {
       "install": "Installieren",
       "update": "Aktualisieren",
-      "remove": "Entfernen"
+      "remove": "Entfernen",
+      "use_local": "Lokale Kopie verwenden",
+      "disable": "Deaktivieren"
     },
     "done": {
       "install": "{{name}} installiert",
       "update": "{{name}} aktualisiert",
-      "remove": "{{name}} entfernt"
+      "remove": "{{name}} entfernt",
+      "use_local": "{{name}} nutzt jetzt die lokale Kopie",
+      "disable": "Lokale Kopie von {{name}} deaktiviert"
     },
     "kind": {
       "category_groups_one": "{{count}} Gruppe",
@@ -4923,7 +4929,8 @@
       },
       "status": {
         "installed": "Installiert",
-        "updates": "Update verfügbar"
+        "updates": "Update verfügbar",
+        "local": "Lokal"
       },
       "clear": "Filter zurücksetzen",
       "trendingHint": "Am schnellsten wachsend, gemessen an ihrer Größe",
@@ -5150,7 +5157,35 @@
       "serviceError": "Der Dienst meldete einen Fehler: {{message}}"
     },
     "onlyForBusiness": "Nur geschäftliche Workspaces",
-    "onlyForPersonal": "Nur persönliche Workspaces"
+    "onlyForPersonal": "Nur persönliche Workspaces",
+    "local": {
+      "mark": "Lokal",
+      "markHint": "Aus einem Ordner auf diesem Server, nicht aus dem Katalog",
+      "available": "Lokale Kopie verfügbar",
+      "off": "Aus",
+      "use": "Lokale Kopie verwenden",
+      "disable": "Lokale Kopie deaktivieren",
+      "installPublic": "Öffentliche Version installieren",
+      "inUse": "Dieser Workspace nutzt die lokale Kopie. Beim Deaktivieren geht er zu Version {{version}} zurück.",
+      "inUseAlone": "Dieser Workspace nutzt die lokale Kopie. Beim Deaktivieren stoppt das Plugin, seine Verbindungen bleiben erhalten.",
+      "newerPublic": "Der Katalog hat Version {{version}}.",
+      "isOff": "Dieses Plugin ist aus. Seine Verbindungen und Einstellungen bleiben erhalten.",
+      "folderGone": "Sein Ordner auf diesem Server ist nicht lesbar. Die installierte Kopie bleibt, wie sie ist.",
+      "problems": "Ordner, die nicht als Plugins verwendet werden können",
+      "directory": "Ordner für lokale Plugins",
+      "localOff": "Lokal, aus",
+      "paused": "Pausiert",
+      "pausedOff": "Das Plugin ist aus.",
+      "pausedWaiting": "Die verwendete Version unterstützt sie nicht. Mit der passenden Version läuft sie weiter.",
+      "plan": {
+        "use": "Dieser Workspace nutzt dann die Kopie aus dem Ordner dieses Servers, Version {{version}}.",
+        "off": "Das Plugin läuft in diesem Workspace nicht mehr. Verbindungen, Einstellungen, Kategorien und Regeln bleiben, und die Regeln wirken weiter.",
+        "back": "Dieser Workspace geht zu Version {{version}} zurück. Daten, die die lokale Kopie gespeichert hat, bleiben unverändert.",
+        "waiting": "Verbindungen, die pausieren und erhalten bleiben: {{count}}",
+        "lost": "Version {{version}} lässt sich nicht wiederherstellen: Sie ist weder auf diesem Server noch im Katalog vorhanden."
+      },
+      "failed": "Die Plugins aus dem Ordner dieses Servers konnten nicht geladen werden."
+    }
   },
   "library": {
     "title": "Bibliothek",

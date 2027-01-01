@@ -4889,7 +4889,9 @@
     "planTitle": {
       "install": "Instalar {{name}}?",
       "update": "Atualizar {{name}}?",
-      "remove": "Remover {{name}}?"
+      "remove": "Remover {{name}}?",
+      "use_local": "Usar a cópia local de {{name}}?",
+      "disable": "Desativar a cópia local de {{name}}?"
     },
     "planIntro": "Isto é o que muda neste workspace:",
     "planFailed": "Não foi possível carregar o que isso mudaria.",
@@ -4900,12 +4902,16 @@
     "confirm": {
       "install": "Instalar",
       "update": "Atualizar",
-      "remove": "Remover"
+      "remove": "Remover",
+      "use_local": "Usar cópia local",
+      "disable": "Desativar"
     },
     "done": {
       "install": "{{name}} instalado",
       "update": "{{name}} atualizado",
-      "remove": "{{name}} removido"
+      "remove": "{{name}} removido",
+      "use_local": "{{name}} agora usa a cópia local",
+      "disable": "Cópia local de {{name}} desativada"
     },
     "kind": {
       "category_groups_one": "{{count}} grupo",
@@ -4941,7 +4947,8 @@
       },
       "status": {
         "installed": "Instalados",
-        "updates": "Com atualização"
+        "updates": "Com atualização",
+        "local": "Local"
       },
       "clear": "Limpar filtros",
       "trendingHint": "Os que mais cresceram, proporcional ao tamanho",
@@ -5168,7 +5175,35 @@
       "serviceError": "O serviço informou um erro: {{message}}"
     },
     "onlyForBusiness": "Só workspaces de negócios",
-    "onlyForPersonal": "Só workspaces pessoais"
+    "onlyForPersonal": "Só workspaces pessoais",
+    "local": {
+      "mark": "Local",
+      "markHint": "De uma pasta neste servidor, não do catálogo",
+      "available": "Cópia local disponível",
+      "off": "Desativado",
+      "use": "Usar cópia local",
+      "disable": "Desativar cópia local",
+      "installPublic": "Instalar versão pública",
+      "inUse": "Este workspace usa a cópia local. Ao desativá-la, ele volta à versão {{version}}.",
+      "inUseAlone": "Este workspace usa a cópia local. Ao desativá-la, o plugin para e as conexões são mantidas.",
+      "newerPublic": "O catálogo tem a versão {{version}}.",
+      "isOff": "Este plugin está desativado. As conexões e configurações são mantidas.",
+      "folderGone": "Não foi possível ler a pasta dele neste servidor. A cópia instalada continua como está.",
+      "problems": "Pastas que não podem ser usadas como plugins",
+      "directory": "Pasta de plugins locais",
+      "localOff": "Local, desativado",
+      "paused": "Pausada",
+      "pausedOff": "O plugin dela está desativado.",
+      "pausedWaiting": "A versão em uso não tem suporte a ela. Ela volta com a versão que tem.",
+      "plan": {
+        "use": "Este workspace vai usar a cópia da pasta deste servidor, versão {{version}}.",
+        "off": "O plugin para de rodar neste workspace. As conexões, configurações, categorias e regras ficam, e as regras continuam funcionando.",
+        "back": "Este workspace volta à versão {{version}}. Os dados que a cópia local salvou ficam como estão.",
+        "waiting": "Conexões que pausam e são mantidas: {{count}}",
+        "lost": "Não é possível voltar à versão {{version}}: ela não está mais neste servidor nem no catálogo."
+      },
+      "failed": "Não foi possível carregar os plugins da pasta deste servidor."
+    }
   },
   "library": {
     "title": "Biblioteca",

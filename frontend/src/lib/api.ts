@@ -105,11 +105,13 @@ import type {
   RulePack,
   RulePackRemoval,
   InstalledPlugin,
+  LocalPlugins,
   PluginConnection,
   PluginFileValue,
   PluginAction,
   PluginCatalogEntry,
   PluginPlan,
+  PluginSource,
   PluginDetail,
   RuleImportResponse,
   RulePreviewResponse,
@@ -3127,21 +3129,28 @@ export const plugins = {
     const { data } = await api.get('/plugins/catalog')
     return data
   },
-  /** One plugin with its README and contents: fetched from the catalog when it's opened. */
+  /** The plugins in folders on the server: never a request beyond it. */
+  local: async (): Promise<LocalPlugins> => {
+    const { data } = await api.get('/plugins/local')
+    return data
+  },
+  /** One plugin with its README and contents: read from the catalog, or its folder, when it's opened. */
   details: async (pluginId: string): Promise<PluginDetail> => {
     const { data } = await api.get(`/plugins/${pluginId}`)
     return data
   },
-  plan: async (pluginId: string, action: PluginAction): Promise<PluginPlan> => {
-    const { data } = await api.get(`/plugins/${pluginId}/plan`, { params: { action } })
+  /** `source` says which copy to install, when both the catalog and a folder have the plugin. */
+  plan: async (pluginId: string, action: PluginAction, source?: PluginSource): Promise<PluginPlan> => {
+    const { data } = await api.get(`/plugins/${pluginId}/plan`, { params: { action, source } })
     return data
   },
   /** Applies the plan the user saw; the server answers 409 if it changed since. */
-  apply: async (pluginId: string, plan: PluginPlan): Promise<PluginPlan> => {
+  apply: async (pluginId: string, plan: PluginPlan, source?: PluginSource): Promise<PluginPlan> => {
     const { data } = await api.post(`/plugins/${pluginId}/apply`, {
       action: plan.action,
       commit: plan.commit,
       token: plan.token,
+      source,
     })
     return data
   },
