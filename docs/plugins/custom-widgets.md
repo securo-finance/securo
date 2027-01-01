@@ -8,12 +8,15 @@ dashboard and as a report
 The widget is a script that runs in the reader's browser, in a web worker
 without a page, a session or a network. It sends Securo a list of components,
 and Securo draws them with its own buttons and fields. So a widget looks like
-Securo in every theme, and the script never touches the page.
+Securo in every theme, and the script never touches the page. What it can't work
+out in the browser it asks your code on the server, with an [action](#actions).
 
-The working reference is
-[`examples/plugins/savings-time/`](../../examples/plugins/savings-time/): how
-long it takes to save an amount. Copy that folder to start. General plugin docs
-are on the docs site:
+The working references are
+[`examples/plugins/savings-time/`](../../examples/plugins/savings-time/), how
+long it takes to save an amount, all in the browser, and
+[`examples/plugins/price-check/`](../../examples/plugins/price-check/), what a
+price would leave in an account, which needs the server. Copy one of the folders
+to start. General plugin docs are on the docs site:
 [Writing a plugin](https://docs.usesecuro.com/docs/features/plugins/authoring) and
 [Writing a plugin with code](https://docs.usesecuro.com/docs/features/plugins/code).
 
@@ -34,7 +37,7 @@ Three files. The plugin splits an amount between people.
 }
 ```
 
-An older Securo can't read a manifest with `view_scripts`. So
+An older Securo can't read a manifest with `view_scripts` or `actions`. So
 `min_securo_version` must be at least 0.31.0, the first with custom widgets.
 People on an older one are then offered your newest release that still runs
 there.
@@ -126,6 +129,7 @@ have ten. `libraries` names what it uses, and `securo-ui@1` is the one there is.
 | `start(view)` | Draws `view(data)`, and again whenever Securo has new `data`, for example for another month. What people typed is kept then, unless your code on the server fails for it or the title is another one. So read `data` where you need it: a copy in a state would stay the old one |
 | `ui` | The components below |
 | `useSecuro()` | The reader's side, see below |
+| `run(action, args)` | Has your code on the server work something out, see [Actions](#actions) |
 | `jsx` | For a build with JSX, see [With JSX](#with-jsx-and-types) |
 
 ### Components
@@ -180,6 +184,92 @@ checking its own lock.)
 | `format.date(when, options?)` | A day (`2026-12-30`) or a time. `options` are those of `Intl.DateTimeFormat` |
 | `parseAmount(text)` | What someone typed as a number, or null. People write numbers their own way: `1,234.5` or `1.234,5` |
 | `dark`, `colors` | The theme, and its colors by name |
+
+## Actions
+
+Do a sum in the browser where you can: it is there at once. Ask the server for
+what the browser hasn't got, such as a balance as it is right now, or an answer
+from a host the plugin may reach. The manifest declares what can be asked:
+
+```json
+{
+  "api_scopes": [{ "scope": "accounts:read", "purpose": "The balance of the account you pick." }],
+  "actions": [{ "key": "check", "name": "Work out what a price leaves in an account", "inputs": ["accounts"] }]
+}
+```
+
+The `name` is shown to the owner before installing. `inputs` are those of a code
+report, each covered by `api_scopes`, without `transactions`, since an action has
+no period. They are read when the action runs, for the whole workspace, also when
+the dashboard shows only some accounts.
+
+In the script, `run` gives a promise:
+
+```js
+const { run } = Securo
+
+async function check() {
+  setBusy(true) // turns the button off
+  try {
+    setAnswer(await run('check', { account, price }))
+  } catch (error) {
+    setProblem(error.message) // a sentence for the reader
+  }
+  setBusy(false)
+}
+```
+
+On the server, your `action` method answers with any JSON. A float that is `NaN` or
+infinite arrives as `null`:
+
+```python
+class Refused(Exception):
+    pass
+
+
+class Plugin:
+    def action(self, params, context):
+        sent = params["args"]
+        account = next((a for a in params["data"]["accounts"] if a["id"] == sent["account"]), None)
+        if account is None:
+            raise Refused("This account isn't there any more. Pick another one.")
+        return {"left": float(account["balance"]) - sent["price"]}
+```
+
+| In `params` | |
+|---|---|
+| `action` | Which one, by its key |
+| `args` | What the script sent. It comes from a browser, so check it |
+| `data` | The `inputs` |
+| `today`, `currency`, `lang` | As a view gets them |
+
+**An action follows something the person did**: a click, Enter, a picked option, a
+change in a field. Each is good for one action, within five seconds. Leaving a field
+counts only after a change in it. So an action can't run when the widget opens, long
+after a click, or twice for one.
+
+**Turn the button off before you call `run`**, as above. The second click of a
+double click then does nothing.
+
+**While someone types or drags a slider, wait until they pause**, for 300 ms say,
+and then ask once. Securo runs a widget's actions one after the other. When more
+than five wait, the oldest gets an error, so what was asked for last is what shows
+in the end.
+
+**An action only answers.** Viewers can run it too, so it must not change anything
+at an outside service either. What it writes to its folder is gone for the next one.
+
+**When it fails, the promise does too**, and what the person typed stays. The error's
+`message` is meant for them, in their language:
+
+- An error of a class named `Refused` is for what they can put right. Its text is
+  shown as you wrote it, up to 500 characters.
+- For any other error Securo has a sentence of its own. The browser's console names
+  the reason, and the backend's log the kind of error. What your code prints is in
+  the log of `plugins-runner`.
+- The same goes for an action that takes too long, a plugin that was switched off or
+  removed, and one that was updated while the widget was open. Then Securo also
+  offers to reload the widget.
 
 ## With JSX and types
 
@@ -240,6 +330,7 @@ Look at the widget:
 | One drawing | 5,000 elements and texts, 20 levels deep, with 100,000 characters of text, also in fields, and a million in all. A list counts as twelve and each of its options as one, an amount field as three |
 | One element | 60 props, 5,000 characters in a text, 1,000 in an attribute, 200 in a style |
 | A script | Stopped when it doesn't answer for 5 seconds, sends over 1,500 messages in one, or keeps Securo drawing for most of 3 seconds |
+| An action | 64 KB sent, 256 KB back, 15 seconds with the time it waits for others. One person can have three of a plugin under way |
 | An open widget | Keeps its release. After an update, Securo offers to reload it |
 
 What is too long in one element is cut. Past the limits of a drawing or a script,

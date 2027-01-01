@@ -313,6 +313,20 @@ class PluginCodeIntegrationRead(BaseModel):
     provides: list[str] | None = None
 
 
+class PluginActionNameRead(BaseModel):
+    key: str
+    name: dict[str, str]
+
+
+class PluginActionRequest(BaseModel):
+    commit: str = Field(pattern=r"^[0-9a-f]{40}$", description="The release the open widget is from.")
+    args: Any = Field(default=None, description="What the widget sends along: any JSON, up to 64 KB.")
+
+
+class PluginActionResult(BaseModel):
+    result: Any = Field(description="What the plugin's code answered: any JSON, up to 256 KB.")
+
+
 class PluginCodeConsentRead(BaseModel):
     network: list[PluginHostRead]
     api_scopes: list[PluginScopeRead]
@@ -336,6 +350,10 @@ class PluginCodeConsentRead(BaseModel):
     runs_in_browser: bool = Field(
         default=False, description="It ships scripts that draw its widgets in the viewer's browser (ADR 0114)."
     )
+    actions: list[PluginActionNameRead] = Field(
+        default=[], description="What its widgets can have its code on the server work out, with what people type in them (ADR 0116)."
+    )
+    new_actions: list[str] = Field(default=[], description="On an update: actions the installed version didn't have.")
 
 
 class PluginConnectionRead(BaseModel):

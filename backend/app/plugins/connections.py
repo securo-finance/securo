@@ -590,7 +590,7 @@ async def _call(
         except runner.RunnerRefused as exc:
             # The runner lost this commit (a new volume, a race with a removal):
             # put it back from the catalog or its folder when they still have it, once.
-            if exc.status != 404 or not await _reinstall(record):
+            if exc.status != 404 or not await _reinstall(session, record):
                 raise
             result = await run()
     except runner.PluginCallFailed as exc:
@@ -619,15 +619,24 @@ def mask(message: str, secrets: dict[str, Any]) -> str:
     return message.replace("\x00", "")
 
 
-async def _reinstall(record: WorkspacePlugin) -> bool:
+async def _reinstall(session: AsyncSession, record: WorkspacePlugin) -> bool:
     """Put the installed copy's code back on the runner from where it came; False when that can't be done.
+
+    Only what the workspace still runs: a call that waited while its plugin was
+    updated or removed finds the code gone too, and it must stay gone.
 
     Only the very same code: a folder edited since holds something the owner
     hasn't agreed to, so that one waits for an update, and says so.
     """
     from app.plugins import index, local, service
 
-    if not record.manifest:
+    # Asked again, and not through `record`, which may have been read before the wait.
+    still = await session.scalar(
+        select(WorkspacePlugin.id).where(
+            WorkspacePlugin.id == record.id, WorkspacePlugin.commit == record.commit, WorkspacePlugin.enabled.is_(True)
+        )
+    )
+    if still is None or not record.manifest:
         return False
     entry: service.Entry | None
     try:

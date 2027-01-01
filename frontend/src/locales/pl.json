@@ -5187,6 +5187,8 @@
     "code": {
       "runsCode": "Ta wtyczka uruchamia kod na Twoim serwerze, odizolowany od Securo i Twoich danych. Securo nie weryfikuje wtyczek: instaluj tylko kod, któremu ufasz.",
       "runsInBrowser": "Uruchamia też kod w Twojej przeglądarce, aby narysować swoje widżety. Ten kod nie ma dostępu do tej strony, Twojej sesji ani internetu.",
+      "actions": "Działania w jego widżetach",
+      "actionsHint": "To, co ludzie wpisują w widżetach, trafia do kodu wtyczki na Twoim serwerze. Mogą z nich korzystać także osoby z dostępem tylko do podglądu.",
       "network": "Łączy się z",
       "noNetwork": "Niczym: żadne dane nie opuszczają Twojego serwera.",
       "access": "Używa w tym obszarze roboczym",
@@ -6165,7 +6167,16 @@
     "asData": "Pokaż jako dane",
     "asWidget": "Pokaż jako widżet",
     "updated": "Ta wtyczka została zaktualizowana. Do czasu ponownego wczytania widać starą wersję i jej stare liczby. Ponowne wczytanie usunie to, co wpisano.",
-    "reload": "Wczytaj widżet ponownie"
+    "reload": "Wczytaj widżet ponownie",
+    "action": {
+      "failed": "Nie udało się: wtyczka napotkała problem.",
+      "slow": "Wtyczka zbyt długo nie odpowiadała. Spróbuj ponownie za chwilę.",
+      "busy": "Zbyt wiele odpowiedzi jest jeszcze w drodze. Poczekaj chwilę i spróbuj ponownie.",
+      "updated": "Ta wtyczka została zaktualizowana. Wczytaj widżet ponownie i spróbuj jeszcze raz.",
+      "gone": "Ta wtyczka nie jest już aktywna w tym obszarze roboczym.",
+      "unavailable": "Nie można teraz połączyć się z wtyczką. Spróbuj ponownie za chwilę.",
+      "unasked": "Widżet próbował zrobić to sam. Najpierw naciśnij lub zmień w nim coś."
+    }
   },
   "fiscalDocuments": {
     "title": "Dokumenty fiskalne",

@@ -3,11 +3,13 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import contextlib
 import hashlib
 import io
 import json
 import os
 import stat
+import subprocess
 import tarfile
 from pathlib import Path
 from types import SimpleNamespace
@@ -21,7 +23,7 @@ from plugin_runner import egress_token, sandbox
 from plugin_runner.config import RunnerSettings
 from plugin_runner.egress import EgressProxy, is_public
 from plugin_runner.main import create_app
-from plugin_runner.store import InstallRequest, PluginFailed, Store, StoreError, unpack
+from plugin_runner.store import InstallRequest, NotInstalled, PluginFailed, Store, StoreError, unpack
 
 SECRET = "egress-secret-for-tests-0123456789abcdef"
 TOKEN = "runner-token-for-tests-0123456789abcdef"
@@ -55,6 +57,26 @@ class Plugin:
 
     def leaves(self, params, context):
         os._exit(3)
+
+    def meet(self, params, context):
+        """Waits until so many calls are in the room at once, and says how many came."""
+        open(os.path.join(params["room"], str(os.getpid())), "w").close()
+        until = time.monotonic() + params.get("patience", 5)
+        while len(os.listdir(params["room"])) < params["guests"] and time.monotonic() < until:
+            time.sleep(0.02)
+        return len(os.listdir(params["room"]))
+
+    def dig(self, params, context):
+        for _ in range(params["levels"]):
+            os.mkdir("d")
+            os.chdir("d")
+        return "deep"
+
+    def keep(self, params, context):
+        """Leaves a note in its home, and says which notes it found there."""
+        found = os.listdir()
+        open(params["note"], "w").close()
+        return {"home": os.path.basename(os.environ["HOME"]), "found": found}
 
 plugin = Plugin()
 '''
@@ -417,15 +439,16 @@ async def test_a_busy_plugin_does_not_hold_up_another(tmp_path):
         await asyncio.gather(*busy, return_exceptions=True)
 
 
+@pytest.mark.parametrize("queue", ["syncs", "views", "actions"])
 @pytest.mark.parametrize("ends", ["cancelled", "timed out"])
-async def test_a_call_that_gives_up_waiting_for_a_slot_frees_its_plugin(tmp_path, ends):
+async def test_a_call_that_gives_up_waiting_for_a_slot_frees_its_plugin(tmp_path, ends, queue):
     store = Store(settings(tmp_path, max_calls=1))
     archive = tarball({"echo_plugin.py": PLUGIN_SOURCE})
     for plugin_id in ("acme/echo", "acme/other"):
         await store.install(request(archive, plugin_id=plugin_id), archive)
     running = asyncio.create_task(store.call("acme/other", "slow", {}))
     await asyncio.sleep(0)
-    waiting = asyncio.create_task(store.call("acme/echo", "later", {}, timeout=1))
+    waiting = asyncio.create_task(store.call("acme/echo", "later", {}, timeout=1, queue=queue))
     if ends == "cancelled":
         await asyncio.sleep(0)
         waiting.cancel()
@@ -437,7 +460,144 @@ async def test_a_call_that_gives_up_waiting_for_a_slot_frees_its_plugin(tmp_path
     running.cancel()
     await asyncio.gather(running, return_exceptions=True)
     # Both the plugin and the only slot are free again.
-    assert await store.call("acme/echo", "later", {}, timeout=5) == "async ok"
+    assert await store.call("acme/echo", "later", {}, timeout=5, queue=queue) == "async ok"
+
+
+# Queues and places -----------------------------------------------------------
+
+
+@contextlib.asynccontextmanager
+async def _running(*calls):
+    """These calls, well under way, and cancelled at the end."""
+    tasks = [asyncio.create_task(call) for call in calls]
+    await asyncio.sleep(0.05)
+    try:
+        yield tasks
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+
+async def _installed(tmp_path: Path, *plugin_ids: str, **overrides) -> Store:
+    store = Store(settings(tmp_path, **{"max_calls": 4, **overrides}))
+    archive = tarball({"echo_plugin.py": PLUGIN_SOURCE})
+    for plugin_id in plugin_ids or ("acme/echo",):
+        await store.install(request(archive, plugin_id=plugin_id), archive)
+    return store
+
+
+async def test_an_action_waits_for_neither_a_sync_nor_a_view_of_its_plugin(tmp_path):
+    store = await _installed(tmp_path)
+    async with _running(store.call("acme/echo", "slow", {})) as [sync]:
+        assert await store.call("acme/echo", "later", {}, timeout=5, queue="views") == "async ok"
+        async with _running(store.call("acme/echo", "slow", {}, queue="views")) as [view]:
+            assert await store.call("acme/echo", "later", {}, timeout=5, queue="actions") == "async ok"
+            assert not sync.done() and not view.done()
+
+
+@pytest.mark.parametrize("queue", ["syncs", "views", "actions"])
+async def test_a_plugin_runs_as_many_views_and_actions_at_once_as_the_setting_says(tmp_path, queue):
+    store = await _installed(tmp_path, calls_per_plugin=2, max_calls=6)
+    (room := tmp_path / "room").mkdir()
+    guests = {"room": str(room), "guests": 3, "patience": 1}
+    came = await asyncio.gather(*(store.call("acme/echo", "meet", guests, queue=queue) for _ in range(3)))
+    # The third comes in only once one of the first two has left. Syncs come one by one.
+    assert min(came) == (1 if queue == "syncs" else 2)
+
+
+@pytest.mark.parametrize("calls_per_plugin", [0, 1])
+async def test_one_at_a_time_unless_the_setting_says_otherwise(tmp_path, calls_per_plugin):
+    store = await _installed(tmp_path, calls_per_plugin=calls_per_plugin)
+    async with _running(store.call("acme/echo", "slow", {}, queue="actions")):
+        with pytest.raises(PluginFailed, match="waited 1s"):
+            await store.call("acme/echo", "later", {}, timeout=1, queue="actions")
+
+
+async def test_syncs_and_views_leave_one_slot_for_actions(tmp_path):
+    store = await _installed(tmp_path, "acme/one", "acme/two", "acme/echo", max_calls=3)
+    async with _running(*(store.call(plugin, "slow", {}, queue="views") for plugin in ("acme/one", "acme/two"))):
+        assert await store.call("acme/echo", "later", {}, timeout=5, queue="actions") == "async ok"
+        for queue in ("views", "syncs"):
+            with pytest.raises(PluginFailed, match="waited 1s"):
+                await store.call("acme/echo", "later", {}, timeout=1, queue=queue)
+
+
+@pytest.mark.parametrize(("max_calls", "each"), [(1, 128), (4, 120), (8, 60), (100, 16)])
+def test_all_calls_together_stay_below_the_containers_process_limit(tmp_path, max_calls, each):
+    assert settings(tmp_path, max_calls=max_calls).processes == each
+
+
+async def test_each_place_has_a_user_and_a_home_of_its_own(tmp_path):
+    store = await _installed(tmp_path, calls_per_plugin=2)
+    used: list[tuple[int, str]] = []
+    run = sandbox.run
+
+    async def watched(*args, **kwargs):
+        used.append((kwargs["uid"], os.path.basename(kwargs["cwd"])))
+        return await run(*args, **kwargs)
+
+    with patch.object(sandbox, "run", watched):
+        for queue in ("syncs", "views", "actions"):
+            (room := tmp_path / queue).mkdir()
+            together = 1 if queue == "syncs" else 2
+            guests = {"room": str(room), "guests": together}
+            await asyncio.gather(*(store.call("acme/echo", "meet", guests, queue=queue) for _ in range(together)))
+    named = [home for _, home in used if home.startswith("home")]
+    assert sorted(named) == ["home", "home-views1", "home-views2"] and len({home for _, home in used}) == 5
+    assert len({uid for uid, _ in used}) == 5 and min(uid for uid, _ in used) == 20000
+
+
+async def test_what_an_action_leaves_in_its_home_is_gone_for_the_next(tmp_path):
+    store = await _installed(tmp_path)
+    for queue, found in (("actions", []), ("views", ["typed"]), ("syncs", ["typed"])):
+        await store.call("acme/echo", "keep", {"note": "typed"}, queue=queue)
+        assert (await store.call("acme/echo", "keep", {"note": "typed"}, queue=queue))["found"] == found
+    with pytest.raises(PluginFailed):
+        await store.call("acme/echo", "leaves", {}, queue="actions")
+    calls = tmp_path / "data/plugins/acme__echo/.calls"
+    assert list(calls.iterdir()) == []
+    # What a runner that was stopped in the middle left behind goes when it starts again.
+    (calls / "cut-off").mkdir()
+    Store(settings(tmp_path))
+    assert not calls.exists()
+
+
+async def test_folders_nested_too_deep_for_python_block_nothing(tmp_path):
+    store = await _installed(tmp_path)
+    calls = tmp_path / "data/plugins/acme__echo/.calls"
+    assert await store.call("acme/echo", "dig", {"levels": 3000}, queue="actions") == "deep"
+    assert list(calls.iterdir()) == []
+    # One that can't be deleted stays, and the next action has its own.
+    with patch("plugin_runner.store.subprocess.run", side_effect=subprocess.TimeoutExpired("rm", 1)):
+        assert await store.call("acme/echo", "dig", {"levels": 3000}, queue="actions") == "deep"
+    assert len(list(calls.iterdir())) == 1
+    assert (await store.call("acme/echo", "keep", {"note": "x"}, queue="actions"))["found"] == []
+    await store.remove("acme/echo")
+    assert not calls.parent.exists()
+
+
+async def test_removing_waits_for_every_place_and_what_still_waits_never_runs(tmp_path):
+    store = await _installed(tmp_path, calls_per_plugin=2)
+    (room := tmp_path / "room").mkdir()
+    # Two actions that end together, and a view that is slower.
+    running = [
+        asyncio.create_task(store.call("acme/echo", "meet", {"room": str(room), "guests": 9, "patience": 1}, queue=queue))
+        for queue in ("actions", "actions", "views")
+    ]
+    await asyncio.sleep(0.05)
+    # In line behind those before it is removed, and asked for after.
+    early = [asyncio.create_task(store.call("acme/echo", "later", {}, queue="actions")) for _ in range(2)]
+    await asyncio.sleep(0.05)
+    removing = asyncio.create_task(store.remove("acme/echo"))
+    await asyncio.sleep(0.05)
+    late = [asyncio.create_task(store.call("acme/echo", "later", {}, queue=queue)) for queue in ("actions", "views", "syncs")]
+    await asyncio.sleep(0.2)
+    assert not removing.done()
+    assert await asyncio.gather(*running) == [3, 3, 3]
+    await removing
+    assert all(isinstance(end, NotInstalled) for end in await asyncio.gather(*early, *late, return_exceptions=True))
+    assert not (tmp_path / "data/plugins/acme__echo").exists()
 
 
 async def test_call_environment_has_no_core_secrets_and_no_site_packages(installed, monkeypatch):
@@ -571,6 +731,11 @@ async def test_runner_api(tmp_path):
     failed = await client.post("/plugins/acme/echo/call", headers=auth, json={"method": "boom"})
     assert failed.json() == {"ok": False, "error": {"type": "ValueError", "message": "bad input"}}
     assert (await client.post("/plugins/acme/other/call", headers=auth, json={"method": "echo"})).status_code == 404
+    for queue, named in (("views", True), ("actions", False)):
+        call = {"method": "keep", "params": {"note": "x"}, "queue": queue}
+        home = (await client.post("/plugins/acme/echo/call", headers=auth, json=call)).json()["result"]["home"]
+        assert (home == "home-views1") is named
+    assert (await client.post("/plugins/acme/echo/call", headers=auth, json={"method": "echo", "queue": "vip"})).status_code == 422
 
     assert (await client.delete("/plugins/acme/echo", headers=auth)).status_code == 204
     assert (await client.delete("/plugins/acme/echo", headers=auth)).status_code == 404

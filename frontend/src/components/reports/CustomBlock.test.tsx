@@ -1,9 +1,11 @@
 import { startTransition, useState } from 'react'
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
+import { AxiosError } from 'axios'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { CustomBlock } from '@/components/reports/CustomBlock'
 import { ReportView } from '@/components/reports/ReportView'
+import { pluginItemId } from '@/lib/library'
 import { createTestQueryClient, renderWithProviders, t } from '@/test/utils'
 import type { CustomWidget } from '@/types'
 
@@ -14,7 +16,7 @@ vi.mock('@/hooks/use-display-locale', () => ({
 vi.mock('@/hooks/use-privacy-mode', () => ({ usePrivacyMode: () => ({ privacyMode: page.privacy, mask: (v: string) => v }) }))
 vi.mock('@/hooks/use-feature-flags', () => ({ useFeatureFlags: () => ({ agentsEnabled: page.agents }) }))
 vi.mock('@/contexts/workspace-context', () => ({ useWorkspace: () => ({ canWrite: true }) }))
-const api = vi.hoisted(() => ({ plugins: { script: vi.fn() } }))
+const api = vi.hoisted(() => ({ plugins: { script: vi.fn(), runAction: vi.fn() } }))
 vi.mock('@/lib/api', () => api)
 
 const WIDGET: CustomWidget = {
@@ -41,6 +43,7 @@ beforeEach(() => {
   sent = []
   Object.assign(page, { privacy: false, settled: true, failed: false, agents: true, locale: 'en-US' })
   api.plugins.script.mockReset().mockResolvedValue('the script')
+  api.plugins.runAction.mockReset()
   vi.stubGlobal('fetch', vi.fn(async (url: string) => new Response(`text of ${url}`)))
   vi.spyOn(HTMLIFrameElement.prototype, 'contentWindow', 'get').mockReturnValue([frame] as unknown as Window)
 })
@@ -304,6 +307,130 @@ describe('CustomBlock', () => {
     await show()
     await say({ type: 'ready' })
     expect(sent.filter((m) => m.type === 'start')).toHaveLength(2)
+  })
+
+  describe('actions', () => {
+    const ask = (id: number, more: object = {}) => say({ type: 'run', id, action: 'split', args: JSON.stringify({ n: id }), asked: true, ...more })
+    const answers = () => sent.filter((m) => m.type === 'answer').map(({ id, result, error }) => (error === undefined ? [id, result] : [id, 'error', error]))
+    const refusal = (status: number, detail?: unknown) => Object.assign(new AxiosError('x'), { response: detail === undefined && !status ? undefined : { status, data: { detail } } })
+    /** Calls that stay open until they are answered by hand. */
+    function byHand() {
+      const open: ((result: unknown) => void)[] = []
+      api.plugins.runAction.mockImplementation(() => new Promise((resolve) => { open.push(resolve) }))
+      return { open, answer: (at: number, result: unknown) => act(async () => { open[at](result) }) }
+    }
+
+    it("runs one where the widget's data came from, and hands back the answer", async () => {
+      api.plugins.runAction.mockResolvedValue({ left: 3 })
+      await show()
+      await ask(1)
+      expect(api.plugins.runAction).toHaveBeenCalledExactlyOnceWith(WIDGET, 'split', { n: 1 })
+      expect(answers()).toEqual([[1, { left: 3 }]])
+    })
+
+    it('runs none that nobody asked for, none that is too long, and none whose name could be another address', async () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {})
+      await show()
+      await ask(1, { asked: false })
+      await ask(2, { args: undefined })
+      await ask(3, { action: '..' })
+      await ask(4, { action: 'x/../../apply' })
+      const failed = t('customWidget.action.failed')
+      expect(answers()).toEqual([[1, 'error', t('customWidget.action.unasked')], [2, 'error', failed], [3, 'error', failed], [4, 'error', failed]])
+      expect(api.plugins.runAction).not.toHaveBeenCalled()
+    })
+
+    it("keeps the person's place in the line from what nobody asked for", async () => {
+      const { open, answer } = byHand()
+      await show()
+      await ask(1)
+      await ask(2)
+      for (let id = 3; id <= 9; id++) await ask(id, { asked: false })
+      expect(answers()).toHaveLength(7)
+      await answer(0, 'a')
+      await answer(1, 'b')
+      expect(answers().slice(7)).toEqual([[1, 'a'], [2, 'b']])
+      expect(open).toHaveLength(2)
+    })
+
+    it('runs them one by one, and lets the oldest go when too many wait', async () => {
+      const { open, answer } = byHand()
+      await show()
+      for (let id = 1; id <= 7; id++) await ask(id)
+      expect(open).toHaveLength(1)
+      expect(answers()).toEqual([[2, 'error', t('customWidget.action.busy')]])
+      await answer(0, 'a')
+      await answer(1, 'b')
+      expect(answers().slice(1)).toEqual([[1, 'a'], [3, 'b']])
+      expect(api.plugins.runAction.mock.calls.map(([, , { n }]) => n)).toEqual([1, 3, 4])
+    })
+
+    it.each([
+      ['refused', 422, { code: 'plugin_action_refused', message: 'Only up to 100%.' }, 'Only up to 100%.'],
+      ['failed', 422, { code: 'plugin_action_failed', message: 'for the author' }, 'customWidget.action.failed'],
+      ['slow', 503, { code: 'plugin_action_slow', message: 'for the author' }, 'customWidget.action.slow'],
+      ['busy', 429, { code: 'plugin_action_busy', message: 'for the author' }, 'customWidget.action.busy'],
+      ['unavailable', 503, { code: 'plugin_action_unavailable', message: 'for the author' }, 'customWidget.action.unavailable'],
+      ['an answer of another kind', 404, 'Workspace not found', 'customWidget.action.failed'],
+      ["a proxy's own page", 502, undefined, 'customWidget.action.unavailable'],
+      ['a broken connection', 0, undefined, 'customWidget.action.unavailable'],
+    ])('says in plain words what went wrong: %s', async (_, status, detail, said) => {
+      const warned = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      api.plugins.runAction.mockRejectedValue(refusal(status, detail))
+      await show()
+      await ask(1)
+      expect(answers()).toEqual([[1, 'error', said.startsWith('customWidget') ? t(said) : said]])
+      expect(warned).toHaveBeenCalledTimes(said.startsWith('customWidget') ? 1 : 0)
+      // The widget stays, and with it what was typed.
+      expect(iframe()).not.toBeNull()
+      expect(screen.queryByText('plain table')).not.toBeInTheDocument()
+    })
+
+    it.each(['updated', 'gone'])('reads the view again when the plugin is %s, so that the page says so', async (problem) => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {})
+      api.plugins.runAction.mockRejectedValue(refusal(409, { code: `plugin_action_${problem}`, message: 'x' }))
+      const queryClient = createTestQueryClient()
+      const again = vi.spyOn(queryClient, 'invalidateQueries')
+      renderWithProviders(block(WIDGET), { queryClient })
+      await waitFor(() => expect(iframe()).not.toBeNull())
+      await say({ type: 'ready' })
+      await ask(1)
+      expect(answers()).toEqual([[1, 'error', t(`customWidget.action.${problem}`)]])
+      expect(again).toHaveBeenCalledWith({ queryKey: ['plugins', 'installed'] })
+      const [{ predicate }] = again.mock.calls.find(([filters]) => filters?.predicate)! as [{ predicate: (query: object) => boolean }]
+      expect([WIDGET.plugin_id, 'other/one'].map((id) => predicate({ queryKey: ['dashboard', 'plugin', pluginItemId(id, 'key')] }))).toEqual([true, false])
+    })
+
+    it('keeps an open widget to its own release', async () => {
+      api.plugins.runAction.mockResolvedValue(null)
+      const { again } = await show()
+      again({ ...WIDGET, commit: 'b'.repeat(40) })
+      await ask(1)
+      expect(api.plugins.runAction.mock.lastCall![0]).toMatchObject({ commit: WIDGET.commit })
+    })
+
+    it.each(['the widget starts again', 'another widget takes its place', 'the widget is gone'])('tells nobody the answer when %s meanwhile', async (what) => {
+      const { open, answer } = byHand()
+      const { again, unmount } = await show()
+      await ask(1)
+      await ask(2)
+      if (what === 'the widget starts again') await say({ type: 'ready' })
+      else if (what === 'the widget is gone') unmount()
+      else {
+        again({ ...WIDGET, workspace_id: 'ws-2' })
+        await waitFor(() => expect(iframe()).not.toBeNull())
+        await say({ type: 'ready' })
+      }
+      await answer(0, 'late')
+      expect(answers()).toEqual([])
+      // Nor is the one that waited sent any more.
+      expect(open).toHaveLength(1)
+      if (what === 'the widget is gone') return
+      await ask(1)
+      await answer(1, 'new')
+      expect(answers()).toEqual([[1, 'new']])
+      expect(api.plugins.runAction.mock.lastCall![0].workspace_id).toBe(what === 'the widget starts again' ? 'ws-1' : 'ws-2')
+    })
   })
 
   it('closes a panel of the page when someone presses in the widget', async () => {

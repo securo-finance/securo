@@ -580,6 +580,8 @@ REPORT_INPUTS: dict[str, str] = {
     "asset_transactions": "assets:read",
 }
 ReportInput = Literal["transactions", "accounts", "categories", "goals", "assets", "asset_transactions"]
+#: The same for an action, which has no period to read transactions over.
+ActionInput = Literal["accounts", "categories", "goals", "assets", "asset_transactions"]
 
 
 class Report(_Model):
@@ -738,6 +740,30 @@ class ViewScript(_Model):
         return self
 
 
+#: The most actions a plugin may declare.
+MAX_ACTIONS = 20
+
+
+class WidgetAction(_Model):
+    """Something a widget can ask the plugin's code on the server to work out (ADR 0116).
+
+    Runs the plugin's `action` method, only after something the person did in
+    the widget, and viewers can run it too.
+    """
+
+    key: str = Field(pattern=KEY_PATTERN)
+    name: Name
+    """Shown to the owner before installing."""
+    inputs: list[ActionInput] = Field(default=[], max_length=len(REPORT_INPUTS) - 1)
+    """The workspace data it gets, read when it runs, each covered by a read scope in `api_scopes`."""
+
+    @model_validator(mode="after")
+    def _unique_inputs(self) -> WidgetAction:
+        if len(self.inputs) != len(set(self.inputs)):
+            raise ValueError(f"action {self.key}: inputs must be unique")
+        return self
+
+
 def _every_workspace_kind() -> list[WorkspaceKind]:
     return [cast(WorkspaceKind, kind) for kind in WORKSPACE_KINDS]
 
@@ -767,14 +793,17 @@ class Manifest(_Model):
     view_scripts: dict[Annotated[str, Field(pattern=KEY_PATTERN)], ViewScript] = Field(
         default={}, max_length=MAX_SCRIPTS
     )
+    #: What those scripts can ask the plugin's code to work out.
+    actions: list[WidgetAction] = Field(default=[], max_length=MAX_ACTIONS)
 
     @model_serializer(mode="wrap")
-    def _without_empty_scripts(self, handler):
-        # An installed plugin's manifest is kept as written here, and a Securo from before widgets refuses this field.
-        # Going back to one then breaks only the workspaces that have a plugin with scripts.
+    def _without_empty_widget_fields(self, handler):
+        # An installed plugin's manifest is kept as written here, and a Securo from before widgets refuses these fields.
+        # Going back to one then breaks only the workspaces that have a plugin with a widget.
         data = handler(self)
-        if not data.get("view_scripts"):
-            data.pop("view_scripts", None)
+        for name in ("view_scripts", "actions"):
+            if not data.get(name):
+                data.pop(name, None)
         return data
 
     @property
@@ -807,12 +836,17 @@ class Manifest(_Model):
             raise ValueError("a runtime needs something to run: add an integration, or a code report or widget")
         if self.view_scripts and not code_reports:
             raise ValueError("view_scripts draw what a code report or widget returns: add one")
+        if self.actions and not self.view_scripts:
+            raise ValueError("actions are run by a widget's script: add view_scripts")
+        if len({a.key for a in self.actions}) != len(self.actions):
+            raise ValueError("actions: keys must be unique")
         granted = {a.scope for a in self.api_scopes}
-        for report in code_reports:
-            for name in report.inputs:
+        asking = [(f"{r.NOUN} {r.key}", r.inputs) for r in code_reports] + [(f"action {a.key}", a.inputs) for a in self.actions]
+        for it, inputs in asking:
+            for name in inputs:
                 read = REPORT_INPUTS[name]
                 if read not in granted and read.replace(":read", ":write") not in granted:
-                    raise ValueError(f"{report.NOUN} {report.key}: input {name} needs {read} in api_scopes")
+                    raise ValueError(f"{it}: input {name} needs {read} in api_scopes")
         if len(self.workspaces) != len(set(self.workspaces)):
             raise ValueError("workspaces must be unique")
         hosts = [h.host for h in self.network]

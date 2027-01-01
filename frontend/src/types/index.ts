@@ -1198,6 +1198,9 @@ export interface PluginCodeConsent {
   removed_mcp_servers?: { key: string; name: Record<string, string>; host: string }[] | null
   /** It ships scripts that draw its widgets in the viewer's browser (ADR 0114). */
   runs_in_browser?: boolean
+  /** What those widgets can have its code on the server work out, with what people type in them (ADR 0116). */
+  actions?: { key: string; name: LocalizedText }[]
+  new_actions?: string[]
 }
 
 export interface PluginCatalogEntry {

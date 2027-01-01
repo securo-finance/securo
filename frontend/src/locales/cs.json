@@ -5235,6 +5235,8 @@
     "code": {
       "runsCode": "Tento plugin spouští kód na vašem serveru, oddělený od Securo a vašich dat. Securo pluginy nekontroluje: instalujte jen kód, kterému důvěřujete.",
       "runsInBrowser": "Spouští také kód ve vašem prohlížeči, aby vykreslil své widgety. Tento kód nemá přístup k této stránce, k vašemu přihlášení ani k internetu.",
+      "actions": "Akce v jeho widgetech",
+      "actionsHint": "To, co lidé zadají do jeho widgetů, se pošle kódu pluginu na vašem serveru. Používat je mohou i ti, kdo mají přístup jen pro čtení.",
       "network": "Připojuje se k",
       "noNetwork": "Ničemu: žádná data neopouštějí váš server.",
       "access": "Používá v tomto pracovním prostoru",
@@ -6213,7 +6215,16 @@
     "asData": "Zobrazit jako data",
     "asWidget": "Zobrazit jako widget",
     "updated": "Tento plugin byl aktualizován. Dokud ho znovu nenačtete, vidíte starou verzi a její stará čísla. Opětovné načtení smaže, co jste zadali.",
-    "reload": "Znovu načíst widget"
+    "reload": "Znovu načíst widget",
+    "action": {
+      "failed": "Nepovedlo se to: v pluginu nastal problém.",
+      "slow": "Plugin odpovídal příliš dlouho. Zkuste to za chvíli znovu.",
+      "busy": "Na cestě je ještě příliš mnoho odpovědí. Chvíli počkejte a zkuste to znovu.",
+      "updated": "Tento plugin byl aktualizován. Načtěte widget znovu a zkuste to ještě jednou.",
+      "gone": "Tento plugin už v tomto pracovním prostoru není aktivní.",
+      "unavailable": "Plugin teď není dostupný. Zkuste to za chvíli znovu.",
+      "unasked": "Widget se o to pokusil sám od sebe. Nejdřív v něm něco stiskněte nebo změňte."
+    }
   },
   "fiscalDocuments": {
     "title": "Daňové doklady",

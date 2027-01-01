@@ -1,13 +1,13 @@
 /**
  * securo-ui@1, the worker's side: React, a small renderer that turns each
- * redraw into a list for Securo to draw, and what `useSecuro()` gives.
+ * redraw into a list for Securo to draw, what `useSecuro()` gives, and `run()`.
  */
 import * as React from 'react'
 import * as jsx from 'react/jsx-runtime'
 import Reconciler from 'react-reconciler'
 import { DefaultEventPriority, DiscreteEventPriority, NoEventPriority } from 'react-reconciler/constants'
 import { formatAmountInput, formatCurrency, formatPercent, ltrAmount, readTypedAmount } from '@/lib/format'
-import { COMPONENTS, type Sent } from './contract'
+import { COMPONENTS, MAX_ARGS, type Sent } from './contract'
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- the renderer's own shapes, and whatever a script passes */
 
@@ -131,6 +131,23 @@ function reader({ lang, dir, locale, dateLocale, guessed, currency, dark, colors
   }
 }
 
+/** The actions whose answer isn't there yet. */
+const asked = new Map<number, { resolve: (result: any) => void; reject: (error: Error) => void }>()
+let lastRun = 0
+/** Has the plugin's code on the server work something out. What is too long goes without its `args`: as a whole it could end the widget. */
+const run = (action: string, args: unknown = null) => new Promise((resolve, reject) => {
+  const text = JSON.stringify(args)
+  send({ run: ++lastRun, action: String(action), args: text.length > MAX_ARGS ? undefined : text })
+  asked.set(lastRun, { resolve, reject })
+})
+addEventListener('message', ({ data: m }: MessageEvent) => {
+  const waiting = asked.get(m.answer)
+  if (!waiting) return
+  asked.delete(m.answer)
+  if (m.error === undefined) waiting.resolve(m.result)
+  else waiting.reject(new Error(m.error))
+})
+
 /** Something happened to a part: `on` names the event, `v` is what it brings, and `seq` numbers a key that was typed. */
 function happened({ i, on, v, seq }: any) {
   if (seq) ack = seq
@@ -170,4 +187,4 @@ const ui = new Proxy(parts, {
     return all[name as string]
   },
 })
-;(globalThis as any).Securo = { React, jsx, start, ui, useSecuro }
+;(globalThis as any).Securo = { React, jsx, run, start, ui, useSecuro }
