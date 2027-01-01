@@ -49,12 +49,14 @@ from sqlalchemy.orm import selectinload
 
 from app.core.app_clock import app_today
 from app.core.money import as_stored_amount
+from app.models.account import Account
 from app.models.invoice import Invoice, InvoiceAllocation
 from app.models.recurring_transaction import RecurringTransaction
 from app.models.reconciliation import ReconciliationSuggestion
 from app.models.transaction import Transaction
 from app.models.workspace import Workspace
 from app.services import (
+    goal_allocation_service,
     invoice_service,
     reconciliation_history_service,
     reconciliation_policy,
@@ -616,6 +618,22 @@ async def accept_recurring(
     if transaction is None:
         raise invoice_service.InvoiceError("transaction_missing", "The transaction is no longer there")
     nominal, occurrence = nearest_occurrence(bill, transaction.date, include_past=True)
+    account_id = bill.account_id
+    # Follow the account-before-transaction order used by Pocket writes and
+    # transaction mutations so clearing a placeholder's Pocket assignments
+    # cannot deadlock with a concurrent Pocket update. Credit cards cannot hold
+    # Pockets and stay unlocked to match sync.
+    locked_account_id: uuid.UUID | None = None
+    if account_id is not None:
+        locked_account_id = await session.scalar(
+            select(Account.id)
+            .where(
+                Account.id == account_id,
+                Account.workspace_id == workspace_id,
+                Account.type != "credit_card",
+            )
+            .with_for_update(key_share=True)
+        )
     # Normalisation locks the actual transaction before following a bill.
     # Take the same order here, including its generated row, to avoid a cycle
     # with a concurrent placeholder upgrade waiting for this bill.
@@ -627,7 +645,7 @@ async def accept_recurring(
                 Transaction.id == transaction_id,
                 and_(
                     Transaction.recurring_transaction_id == bill.id,
-                    Transaction.account_id == bill.account_id,
+                    Transaction.account_id == account_id,
                     Transaction.date == occurrence,
                     Transaction.source == "recurring",
                 ),
@@ -667,6 +685,7 @@ async def accept_recurring(
             != as_stored_amount(asked_amount)
         )
         or (asked_currency is not None and (transaction.currency or "") != asked_currency)
+        or bill.account_id != account_id
         or transaction.account_id != bill.account_id
         or transaction.type != bill.type
         or transaction.recurring_transaction_id not in (None, bill.id)
@@ -698,12 +717,29 @@ async def accept_recurring(
         raise invoice_service.InvoiceError(
             "suggestion_stale", "These transactions changed since we asked. Check them again."
         )
+    placeholders = [row for row in by_id.values() if row.source == "recurring"]
+    if placeholders:
+        if locked_account_id != bill.account_id:
+            account_type = await session.scalar(
+                select(Account.type).where(
+                    Account.id == bill.account_id,
+                    Account.workspace_id == workspace_id,
+                )
+            )
+            if account_type != "credit_card":
+                raise invoice_service.InvoiceError(
+                    "suggestion_stale",
+                    "These transactions changed since we asked. Check them again.",
+                )
+        else:
+            await goal_allocation_service.clear_transactions_allocations(
+                session, workspace_id, placeholders
+            )
     transaction.recurring_transaction_id = bill.id
     # Keep any notes, category edits and references on the generated row, but
     # count only the accepted real charge for this occurrence.
-    for placeholder in by_id.values():
-        if placeholder.source == "recurring":
-            placeholder.is_ignored = True
+    for placeholder in placeholders:
+        placeholder.is_ignored = True
     await recurring_match_service.follow_last_amount(session, bill, transaction)
     if nominal >= bill.next_occurrence:
         recurring_match_service.advance_past(bill, transaction.date, target=nominal)

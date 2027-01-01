@@ -1882,18 +1882,26 @@ async def preview_rule(
     )
 
 
+class _RetryRuleUpdate(Exception):
+    """Signal that a concurrent account or allocation change requires retrying."""
+
+
 async def _transactions_for_rule_update(
     session: AsyncSession, workspace_id: uuid.UUID
-) -> list[Transaction]:
+) -> tuple[list[Transaction], set[uuid.UUID]]:
     # Use the same account-before-transaction order as Pocket writes and sync.
     # Credit cards cannot hold Pockets; skipping them matches sync's account
     # locks so a rule run cannot lock a card before a checking account while
     # sync holds the checking account and updates the card.
-    await session.execute(
-        select(Account.id)
-        .where(Account.workspace_id == workspace_id, Account.type != "credit_card")
-        .order_by(Account.id)
-        .with_for_update(key_share=True)
+    locked_account_ids = set(
+        (
+            await session.scalars(
+                select(Account.id)
+                .where(Account.workspace_id == workspace_id, Account.type != "credit_card")
+                .order_by(Account.id)
+                .with_for_update(key_share=True)
+            )
+        ).all()
     )
     query = (
         select(Transaction)
@@ -1903,8 +1911,10 @@ async def _transactions_for_rule_update(
         .execution_options(populate_existing=True)
     )
     # Every pocket write takes an account lock first, so while these are held
-    # no assignment can appear. Without one now, no rule change can invalidate
-    # an assignment and the rows need no lock of their own.
+    # no assignment can appear on those accounts. Without one now, no rule
+    # change can invalidate an assignment on a locked account and the rows need
+    # no lock of their own; rows on unlocked accounts (e.g. a card converted to
+    # checking mid-run) are rechecked after flush before commit.
     has_assignments = await session.scalar(
         select(GoalAllocation.id)
         .where(
@@ -1915,7 +1925,57 @@ async def _transactions_for_rule_update(
     )
     if has_assignments is not None:
         query = query.with_for_update(of=Transaction)
-    return list((await session.scalars(query)).all())
+    transactions = list((await session.scalars(query)).all())
+    # If an account was converted from credit_card to a pocket-capable type and
+    # assigned between our account lock query and transaction load, retry from
+    # a fresh savepoint so that account is locked in ID order before transactions.
+    if any(
+        tx.goal_allocations and tx.account_id not in locked_account_ids
+        for tx in transactions
+    ):
+        raise _RetryRuleUpdate()
+    return transactions, locked_account_ids
+
+
+async def _ensure_no_new_unlocked_assignments(
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    transactions: list[Transaction],
+    locked_account_ids: set[uuid.UUID],
+    modified_ids: set[uuid.UUID],
+) -> None:
+    """Recheck modified rows from unlocked accounts after flushing rule writes.
+
+    Flushing ``UPDATE transactions`` acquires row locks on every modified
+    transaction, waiting for any in-flight allocation write to commit first and
+    blocking subsequent allocation writes until we commit. If a card was
+    converted to a pocket-capable account and one of its modified rows gained an
+    assignment mid-run, retry from a fresh savepoint so the account is locked in
+    order before validating or clearing its allocations.
+    """
+    if not modified_ids:
+        return
+    unlocked_modified_ids = [
+        tx.id
+        for tx in transactions
+        if tx.id in modified_ids and tx.account_id not in locked_account_ids
+    ]
+    if not unlocked_modified_ids:
+        return
+    await session.flush()
+    batch_size = 5000
+    for start in range(0, len(unlocked_modified_ids), batch_size):
+        batch = unlocked_modified_ids[start : start + batch_size]
+        stale = await session.scalar(
+            select(GoalAllocation.id)
+            .where(
+                GoalAllocation.workspace_id == workspace_id,
+                GoalAllocation.transaction_id.in_(batch),
+            )
+            .limit(1)
+        )
+        if stale is not None:
+            raise _RetryRuleUpdate()
 
 
 async def _has_invalid_pocket_assignments(
@@ -1945,29 +2005,21 @@ async def _clear_pocket_assignments(
     )
 
 
-async def apply_single_rule(
+async def _apply_single_rule_once(
     session: AsyncSession,
     workspace_id: uuid.UUID,
     rule: Rule,
-    overwrite_existing_categories: bool = False,
-    *,
-    commit: bool = True,
-) -> int:
-    """Apply one rule to existing workspace transactions and count modifications.
+    overwrite_existing_categories: bool,
+    attempt: int,
+) -> tuple[set[uuid.UUID], list[Transaction]]:
+    if attempt > 0:
+        await session.refresh(rule)
+        if not rule.is_active:
+            return set(), []
 
-    Used after rule creation or editing so it can affect history without the
-    destructive reset performed by `apply_all_rules`. Existing categories are
-    protected unless the caller opts into replacement; other actions still
-    apply. Conditions first inspect the current transaction state so rules can
-    depend on earlier normalization. If that does not match, the preserved
-    imported description is tried as a fallback so edited normalization rules
-    can still find transactions they previously changed. A description the user
-    typed themselves is left alone, exactly as `apply_all_rules` leaves it.
-    """
-    if not rule.is_active:
-        return 0
-
-    transactions = await _transactions_for_rule_update(session, workspace_id)
+    transactions, locked_account_ids = await _transactions_for_rule_update(
+        session, workspace_id
+    )
     invalid_assignments: list[Transaction] = []
     conditions = rule.conditions or []
     actions = rule.actions or []
@@ -1989,6 +2041,7 @@ async def apply_single_rule(
         session, workspace_id, transactions
     )
     changed: set[uuid.UUID] = set()
+    modified_ids: set[uuid.UUID] = set()
     to_link: list[Transaction] = []
     shared: list[Transaction] = []
     for tx in transactions:
@@ -2049,6 +2102,8 @@ async def apply_single_rule(
             tx.is_ignored,
             tx.hide_from_dashboard,
         )
+        if before != after:
+            modified_ids.add(tx.id)
         if await share_by_rule(session, tx, rule, tell=False):
             shared.append(tx)
             changed.add(tx.id)
@@ -2056,7 +2111,51 @@ async def apply_single_rule(
             changed.add(tx.id)
 
     await _clear_pocket_assignments(session, workspace_id, invalid_assignments)
+    await _ensure_no_new_unlocked_assignments(
+        session, workspace_id, transactions, locked_account_ids, modified_ids
+    )
     changed |= await rule_asset_links.link_rows(session, to_link)
+    return changed, shared
+
+
+async def apply_single_rule(
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    rule: Rule,
+    overwrite_existing_categories: bool = False,
+    *,
+    commit: bool = True,
+) -> int:
+    """Apply one rule to existing workspace transactions and count modifications.
+
+    Used after rule creation or editing so it can affect history without the
+    destructive reset performed by `apply_all_rules`. Existing categories are
+    protected unless the caller opts into replacement; other actions still
+    apply. Conditions first inspect the current transaction state so rules can
+    depend on earlier normalization. If that does not match, the preserved
+    imported description is tried as a fallback so edited normalization rules
+    can still find transactions they previously changed. A description the user
+    typed themselves is left alone, exactly as `apply_all_rules` leaves it.
+    """
+    if not rule.is_active:
+        return 0
+
+    changed: set[uuid.UUID] = set()
+    shared: list[Transaction] = []
+    for attempt in range(3):
+        try:
+            async with session.begin_nested():
+                changed, shared = await _apply_single_rule_once(
+                    session,
+                    workspace_id,
+                    rule,
+                    overwrite_existing_categories,
+                    attempt,
+                )
+            break
+        except _RetryRuleUpdate:
+            if attempt == 2:
+                raise ValueError("Transaction account changed; retry this operation")
     if shared:
         await notification_service.expenses_shared(session, rule.user_id, shared)
     if commit:
@@ -2066,17 +2165,12 @@ async def apply_single_rule(
     return len(changed)
 
 
-async def apply_all_rules(
-    session: AsyncSession, workspace_id: uuid.UUID, *, link_assets: bool = True
-) -> int:
-    """Reset rule-managed fields and reapply active rules in priority order.
-
-    Notes are rebuilt only when a matching rule appends note text.
-    A share among people is never reset; a matching row not shared yet is added.
-    Neither is a link to a holding: a credit with none yet is linked, unless
-    `link_assets` is off (a caller that may not write the holdings).
-    """
-    transactions = await _transactions_for_rule_update(session, workspace_id)
+async def _apply_all_rules_once(
+    session: AsyncSession, workspace_id: uuid.UUID, *, link_assets: bool
+) -> tuple[int, dict[uuid.UUID, list[Transaction]]]:
+    transactions, locked_account_ids = await _transactions_for_rule_update(
+        session, workspace_id
+    )
     invalid_assignments: list[Transaction] = []
 
     rules_result = await session.execute(
@@ -2103,6 +2197,7 @@ async def apply_all_rules(
         session, workspace_id, transactions
     )
     count = 0
+    modified_ids: set[uuid.UUID] = set()
     shared: dict[uuid.UUID, list[Transaction]] = {}
     for tx in transactions:
         preserve_manual_description = _has_manual_description(tx)
@@ -2183,12 +2278,42 @@ async def apply_all_rules(
             tx.is_ignored,
             tx.hide_from_dashboard,
         )
+        if before != after:
+            modified_ids.add(tx.id)
         if matched or before != after:
             count += 1
 
     await _clear_pocket_assignments(session, workspace_id, invalid_assignments)
+    await _ensure_no_new_unlocked_assignments(
+        session, workspace_id, transactions, locked_account_ids, modified_ids
+    )
     # Every row linked was counted already: a rule matched it.
     await rule_asset_links.link_rows(session, transactions)
+    return count, shared
+
+
+async def apply_all_rules(
+    session: AsyncSession, workspace_id: uuid.UUID, *, link_assets: bool = True
+) -> int:
+    """Reset rule-managed fields and reapply active rules in priority order.
+
+    Notes are rebuilt only when a matching rule appends note text.
+    A share among people is never reset; a matching row not shared yet is added.
+    Neither is a link to a holding: a credit with none yet is linked, unless
+    `link_assets` is off (a caller that may not write the holdings).
+    """
+    count = 0
+    shared: dict[uuid.UUID, list[Transaction]] = {}
+    for attempt in range(3):
+        try:
+            async with session.begin_nested():
+                count, shared = await _apply_all_rules_once(
+                    session, workspace_id, link_assets=link_assets
+                )
+            break
+        except _RetryRuleUpdate:
+            if attempt == 2:
+                raise ValueError("Transaction account changed; retry this operation")
     for user_id, txs in shared.items():
         await notification_service.expenses_shared(session, user_id, txs)
     await session.commit()

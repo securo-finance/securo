@@ -612,7 +612,6 @@ async def test_sync_does_not_block_checking_edit_during_bills_and_reread_fetches
 
 @pytest.mark.parametrize("mode", ["delete", "unlink"])
 async def test_concurrent_removal_of_mutually_linked_joint_connections_does_not_deadlock(
-    monkeypatch,
     session: AsyncSession,
     postgres_sessions,
     test_user,
@@ -667,21 +666,6 @@ async def test_concurrent_removal_of_mutually_linked_joint_connections_does_not_
     )
     await session.commit()
 
-    holding = asyncio.Event()
-    release = asyncio.Event()
-    orig_lock = connection_service._lock_connection_for_removal
-
-    async def pausing_lock(db, connection_id, workspace_id):
-        result = await orig_lock(db, connection_id, workspace_id)
-        if connection_id == conn_high_id and not holding.is_set():
-            holding.set()
-            await release.wait()
-        return result
-
-    monkeypatch.setattr(
-        connection_service, "_lock_connection_for_removal", pausing_lock
-    )
-
     async def remove(db: AsyncSession, target_id: uuid.UUID) -> bool:
         if mode == "delete":
             return await delete_connection(db, target_id, test_workspace.id)
@@ -694,14 +678,22 @@ async def test_concurrent_removal_of_mutually_linked_joint_connections_does_not_
         postgres_sessions() as worker_low,
         postgres_sessions() as observer,
     ):
-        low_pid = await _backend_pid(worker_low)
+        high_pid = await _backend_pid(worker_high)
+        # Pre-lock conn_low in worker_low, then start high removal and wait until
+        # it blocks on conn_low. Under target-first locking worker_high would
+        # already hold conn_high and deadlock when worker_low acquires conn_high;
+        # under ascending ID-ordered locking worker_high blocks on conn_low
+        # before touching conn_high, so worker_low finishes and commits cleanly.
+        await worker_low.execute(
+            select(BankConnection.id)
+            .where(BankConnection.id == conn_low_id)
+            .with_for_update()
+        )
         async with asyncio.timeout(30):
             async with asyncio.TaskGroup() as tasks:
                 high_task = tasks.create_task(remove(worker_high, conn_high_id))
-                await holding.wait()
+                await _wait_for_lock(observer, high_pid)
                 low_task = tasks.create_task(remove(worker_low, conn_low_id))
-                await _wait_for_lock(observer, low_pid)
-                release.set()
 
         assert high_task.result() is True
         assert low_task.result() is True

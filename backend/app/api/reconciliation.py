@@ -459,6 +459,11 @@ async def accept_suggestion(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail={"code": exc.code, "message": str(exc)},
         )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "pocket_allocation_conflict", "message": str(exc)},
+        )
 
     for member in members:
         await suggestions.mark_accepted(session, member, ctx.user_id)

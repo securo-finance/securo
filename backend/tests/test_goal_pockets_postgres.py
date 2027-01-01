@@ -1241,7 +1241,7 @@ async def test_rule_runs_lock_transactions_only_when_a_workspace_has_assignments
         )
         # No assignments: a row another writer holds does not stall the run.
         async with asyncio.timeout(5):
-            rows = await _transactions_for_rule_update(runner, workspace_id)
+            rows, _ = await _transactions_for_rule_update(runner, workspace_id)
         assert [row.id for row in rows] == [transaction_id]
         await runner.rollback()
         await editor.rollback()
@@ -1261,7 +1261,8 @@ async def test_rule_runs_lock_transactions_only_when_a_workspace_has_assignments
             run = tasks.create_task(_transactions_for_rule_update(runner, workspace_id))
             await _wait_for_lock(editor, runner_pid)
             await editor.rollback()
-        assert [row.id for row in run.result()] == [transaction_id]
+        rows, _ = run.result()
+        assert [row.id for row in rows] == [transaction_id]
         await runner.rollback()
 
 
