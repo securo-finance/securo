@@ -923,6 +923,8 @@ async def test_a_members_provider_account_is_read_under_the_restricted_role(stac
             connection = await session.get(BankConnection, bank_row["id"])
             resolved = await provider_settings.resolve_connection_settings(session, connection)
             assert resolved.pluggy_client_id == "own-client"
+            (mine,) = await provider_settings.own_credentials(session, A, member)
+            assert (mine["has_credentials"], mine["shared_available"]) == (True, True)
         # Removing a member comes from a request bound to no workspace.
         async with stack.app() as session:
             with pytest.raises(HTTPException) as refused:

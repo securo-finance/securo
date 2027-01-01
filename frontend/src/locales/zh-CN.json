@@ -4736,7 +4736,20 @@
         "instanceDescription": "所有工作区都使用此客户端，拥有自己客户端的工作区除外。",
         "sharedInherited": "来自“{{tab}}”标签页",
         "sharedOwn": "已为此工作区设置",
-        "ownMembers": "拥有自己客户端的成员：{{count}}"
+        "ownMembers": "拥有自己客户端的成员：{{count}}",
+        "yours": {
+          "title": "您的 Pluggy 客户端",
+          "shared": "使用共享客户端连接",
+          "own": "使用您自己的客户端连接",
+          "none": "尚未设置",
+          "useOwn": "使用自己的",
+          "change": "更改",
+          "formDescription": "您今后连接的银行将使用此客户端。已连接的银行保持不变。它会加密保存，绝不显示，管理员也看不到。",
+          "clientChanged": "您有银行在此 Pluggy 客户端下。请先断开并删除它们。",
+          "removeTitle": "移除您的 Pluggy 客户端？",
+          "removeDescription": "您今后连接的银行将使用共享客户端。",
+          "removeWithoutShared": "在重新设置客户端之前，您将无法通过 Pluggy 连接银行。"
+        }
       }
     },
     "catalog": {

@@ -199,6 +199,18 @@ class ProviderSettingRead(BaseModel):
     redirect_uri: Optional[str] = None
 
 
+class OwnProviderCredentialRead(BaseModel):
+    """A member's own provider account, as they see it. Never a value."""
+
+    provider: str
+    fields: list[str]
+    has_credentials: bool
+    invalid: bool
+    #: Whether there is a client to fall back to without their own.
+    shared_available: bool
+    can_store_secrets: bool
+
+
 class MemberProviderCredentialRead(BaseModel):
     """Credential values and ciphertext are intentionally excluded."""
 
@@ -222,6 +234,8 @@ class WorkspaceProviderCredentialRead(BaseModel):
     has_credentials: bool
     invalid: bool
     members: list[MemberProviderCredentialRead] = []
+    #: Someone outside the members works in it too, under the workspace's account.
+    has_manager: bool = False
 
 
 class TimezoneSettingRead(BaseModel):

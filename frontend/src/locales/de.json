@@ -4737,7 +4737,20 @@
         "instanceDescription": "Jeder Arbeitsbereich nutzt diesen Client, außer denen mit eigenem.",
         "sharedInherited": "Aus dem Tab „{{tab}}“",
         "sharedOwn": "Für diesen Arbeitsbereich festgelegt",
-        "ownMembers": "Mitglieder mit eigenem Client: {{count}}"
+        "ownMembers": "Mitglieder mit eigenem Client: {{count}}",
+        "yours": {
+          "title": "Dein Pluggy-Client",
+          "shared": "Verbindet über den gemeinsamen Client",
+          "own": "Verbindet über deinen eigenen Client",
+          "none": "Noch nicht eingerichtet",
+          "useOwn": "Eigenen nutzen",
+          "change": "Ändern",
+          "formDescription": "Banken, die du ab jetzt verbindest, nutzen diesen Client. Bereits verbundene Banken bleiben, wo sie sind. Er wird verschlüsselt gespeichert und nie angezeigt, auch keinem Admin.",
+          "clientChanged": "Du hast Banken über diesen Pluggy-Client verbunden. Trenne und lösche sie zuerst.",
+          "removeTitle": "Deinen Pluggy-Client entfernen?",
+          "removeDescription": "Banken, die du ab jetzt verbindest, nutzen den gemeinsamen Client.",
+          "removeWithoutShared": "Du kannst über Pluggy erst wieder Banken verbinden, wenn du einen Client festlegst."
+        }
       }
     },
     "catalog": {

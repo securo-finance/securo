@@ -21,7 +21,13 @@ A connection exists only under the account that created it (ADR 0058). With more
 - Changing a member to another account, or removing it, is refused with `409 provider_account_change` while connections live under it, disconnected ones included, since reopening one needs that account. A new secret for the same account and the replacement of an unreadable value are allowed. The refusals of ADR 0058 count only the connections under the account being changed. All of it takes `lock_provider_accounts` first, before any row.
 - A member can't be removed from the workspace, or leave it, while banks sync under their account: `409` with the code `member_bank_connections` and the banks' names. Any writer can disconnect them, which keeps the accounts and their history. The member's credentials are deleted as they leave.
 - Deleting a person's account ([0047](0047-deleting-a-user-keeps-workspace-data.md)) is not held up by this: their own credentials go with them, and the connections under them are disconnected, keeping the accounts. `hold_own_provider_accounts` in `backend/app/services/user_removal_service.py` locks them before the person's row, in the order a sync and a new connection do.
-- Every provider in `WORKSPACE_PROVIDERS` takes member values too. Only an instance admin sets them, under `/api/admin/provider-settings/{provider}/workspaces/{workspace_id}/members/{user_id}`, and they are read-only on a managed instance.
+- Every provider in `WORKSPACE_PROVIDERS` takes member values too. Two people can set a member's:
+  - the member, for themselves, where they connect a bank: `/api/own-provider-credentials` (`backend/app/api/own_provider_credentials.py`). It takes write access to the workspace, and the person is the one signed in, never one the request names. ADR 0058 kept provider secrets from members because the workspace's are everyone's. These are only theirs, and asking an admin to type them in would mean handing the secret over.
+  - an instance admin, for anyone: `/api/admin/provider-settings/{provider}/workspaces/{workspace_id}/members/{user_id}`.
+
+  Both go through the same checks, and neither ever returns a value. On a managed instance neither can write.
+- No access token sets or reads any of it. The member's routes sit outside `/api/connections` for that: with `connections:write`, a leaked token could send its owner's next bank to another provider account.
+- Whoever manages a workspace from outside isn't one of its members ([0003](0003-workspace-roles-and-write-gates.md)), so the banks they connect go under the workspace's account.
 
 ## Consequences
 
@@ -33,6 +39,7 @@ A connection exists only under the account that created it (ADR 0058). With more
 
 ## Enforced by
 
+- `backend/tests/test_provider_client_authorization.py`: who can set a client and who can't, asked of the API as each role, as someone outside, with someone else's id in the request, and with access tokens.
 - `backend/tests/test_member_provider_credentials.py`: whose account each path uses, no fallback, the refusals, the routes, and what happens to a member who leaves or is deleted.
 - `backend/tests/test_workspace_provider_wiring.py`: connections under the workspace's account keep using it.
 - `backend/tests/test_provider_settings_postgres.py`: each change waits for the lock, a member can't leave while their bank is being connected, and a deletion waits for a connection or a sync in progress.

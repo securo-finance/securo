@@ -558,6 +558,73 @@ async def test_the_list_shows_each_members_client_and_never_a_value(
     assert row["members"][0]["invalid"] is True
 
 
+async def test_the_list_says_when_someone_manages_the_workspace_from_outside(
+    client, admin_auth_headers, session, test_workspace, partner
+):
+    """Not when it is one of its members, as whoever created it usually is."""
+
+    async def has_manager():
+        listing = await client.get(
+            "/api/admin/provider-settings/pluggy/workspaces", headers=admin_auth_headers
+        )
+        return next(
+            w["has_manager"] for w in listing.json() if w["workspace_id"] == str(test_workspace.id)
+        )
+
+    assert await has_manager() is False
+    test_workspace.managed_by_user_id = partner.id
+    await session.commit()
+    assert await has_manager() is False
+    await session.execute(delete(WorkspaceMember).where(WorkspaceMember.user_id == partner.id))
+    await session.commit()
+    assert await has_manager() is True
+
+
+async def test_a_member_sees_how_their_own_client_stands(
+    client, session, test_workspace, partner, monkeypatch
+):
+    headers = await _headers(partner, test_workspace)
+
+    async def mine():
+        response = await client.get("/api/own-provider-credentials", headers=headers)
+        assert response.status_code == 200
+        return response.json()
+
+    nothing = {
+        "provider": "pluggy", "fields": ["pluggy_client_id", "pluggy_client_secret"],
+        "has_credentials": False, "invalid": False,
+        "shared_available": True, "can_store_secrets": True,
+    }
+    assert await mine() == [nothing]
+
+    body = {"values": _values("partner-client")}
+    saved = await client.put("/api/own-provider-credentials/pluggy", json=body, headers=headers)
+    assert saved.status_code == 204
+    assert await mine() == [{**nothing, "has_credentials": True}]
+
+    # An ID without its secret connects nothing.
+    monkeypatch.setattr(get_settings(), "pluggy_client_secret", None)
+    assert (await mine())[0]["shared_available"] is False
+    await session.execute(update(MemberProviderCredential).values(value="not-a-token"))
+    await session.commit()
+    assert (await mine())[0]["invalid"] is True
+
+
+async def test_a_member_keeps_a_client_their_banks_live_under(
+    client, session, test_workspace, partner, partner_client
+):
+    await _connection(session, test_workspace, partner, own=True)
+    url, headers = "/api/own-provider-credentials/pluggy", await _headers(partner, test_workspace)
+    for request in (client.put(url, json={"values": _values("other")}, headers=headers), client.delete(url, headers=headers)):
+        refused = await request
+        assert (refused.status_code, refused.json()["detail"]) == (409, "provider_account_change")
+    # A new secret for the same client is fine, and an unknown provider isn't there.
+    rotated = {"values": _values("partner-client", "new-secret")}
+    assert (await client.put(url, json=rotated, headers=headers)).status_code == 204
+    unknown = await client.put("/api/own-provider-credentials/simplefin", json=rotated, headers=headers)
+    assert unknown.status_code == 404
+
+
 async def test_member_routes_are_for_admins_and_real_members(
     client, admin_auth_headers, auth_headers, session, test_workspace, partner, test_superuser, monkeypatch
 ):

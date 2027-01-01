@@ -4736,7 +4736,20 @@
         "instanceDescription": "Minden munkaterület ezt a klienst használja, kivéve amelyiknek sajátja van.",
         "sharedInherited": "A(z) „{{tab}}” lapról",
         "sharedOwn": "Ehhez a munkaterülethez beállítva",
-        "ownMembers": "Saját klienssel rendelkező tagok: {{count}}"
+        "ownMembers": "Saját klienssel rendelkező tagok: {{count}}",
+        "yours": {
+          "title": "Az Ön Pluggy-kliense",
+          "shared": "A közös klienssel csatlakozik",
+          "own": "A saját kliensével csatlakozik",
+          "none": "Még nincs beállítva",
+          "useOwn": "Saját használata",
+          "change": "Módosítás",
+          "formDescription": "A mostantól csatlakoztatott bankjai ezt a klienst használják. A már csatlakoztatott bankok a helyükön maradnak. Titkosítva tároljuk, és soha nem jelenik meg, még rendszergazdának sem.",
+          "clientChanged": "Vannak bankjai ezen a Pluggy-kliensen. Előbb válassza le és törölje őket.",
+          "removeTitle": "Eltávolítja a Pluggy-kliensét?",
+          "removeDescription": "A mostantól csatlakoztatott bankjai a közös klienst használják.",
+          "removeWithoutShared": "Nem tud bankot csatlakoztatni a Pluggyn keresztül, amíg újra be nem állít egy klienst."
+        }
       }
     },
     "catalog": {

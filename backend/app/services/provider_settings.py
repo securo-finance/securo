@@ -450,7 +450,7 @@ async def workspace_provider_status(session: AsyncSession, provider: str) -> lis
     _workspace_provider(provider)
     workspaces = (
         await session.execute(
-            select(Workspace.id, Workspace.name, User.email)
+            select(Workspace.id, Workspace.name, User.email, Workspace.managed_by_user_id)
             .outerjoin(User, User.id == Workspace.created_by_user_id)
             .where(Workspace.is_archived.is_(False))
             .order_by(Workspace.name)
@@ -468,8 +468,11 @@ async def workspace_provider_status(session: AsyncSession, provider: str) -> lis
             "has_credentials": workspace_id in saved,
             "invalid": not all(decrypt(value) for value in saved.get(workspace_id, [])),
             "members": members.get(workspace_id, []),
+            # Whoever creates a workspace is its manager too, usually as a member.
+            "has_manager": manager_id is not None
+            and all(member["user_id"] != manager_id for member in members.get(workspace_id, [])),
         }
-        for workspace_id, name, email in workspaces
+        for workspace_id, name, email, manager_id in workspaces
     ]
 
 
@@ -652,6 +655,35 @@ async def remove_member_credentials(
         )
     )
     await session.commit()
+
+
+async def own_credentials(
+    session: AsyncSession, workspace_id: uuid.UUID, user_id: uuid.UUID
+) -> list[dict]:
+    """What one member sees of their own provider accounts in a workspace, never a value.
+
+    Empty for someone who works in it without being a member.
+    """
+    membership = select(WorkspaceMember.user_id).where(
+        WorkspaceMember.workspace_id == workspace_id, WorkspaceMember.user_id == user_id
+    )
+    if await session.scalar(membership) is None:
+        return []
+    shared = await resolve_settings(session, workspace_id)
+    result = []
+    for name, spec in WORKSPACE_PROVIDERS.items():
+        saved = await _member_overrides(session, workspace_id, user_id, name)
+        result.append(
+            {
+                "provider": name,
+                "fields": list(spec.fields),
+                "has_credentials": bool(saved),
+                "invalid": not all(decrypt(value) for value in saved.values()),
+                "shared_available": is_configured(name, shared),
+                "can_store_secrets": can_store_secrets(),
+            }
+        )
+    return result
 
 
 async def member_account_connections(

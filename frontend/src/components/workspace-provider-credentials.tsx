@@ -1,12 +1,12 @@
-import { useState, type ReactNode } from 'react'
+import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { AlertCircle, ArrowLeft, Check, ChevronRight, Loader2, Search } from 'lucide-react'
+import { AlertCircle, Loader2, Search } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
+import { BackTo, ClientForm, Row } from '@/components/provider-client-form'
 import { DeleteConfirmationDialog } from '@/components/delete-confirmation-dialog'
 import { admin, type MemberProviderCredentialStatus, type WorkspaceProviderCredentialStatus } from '@/lib/api'
 import { workspaceCredentialsMutation } from '@/lib/workspace-credentials'
@@ -39,66 +39,6 @@ function useErrorToast(provider: string) {
     )
 }
 
-/** One line of the lists: a name, whose account it connects under, and the whole of it opens what is behind. */
-function Row({
-  name,
-  detail,
-  status,
-  invalid,
-  disabled,
-  onOpen,
-  takesFocus = false,
-}: {
-  name: string
-  detail?: ReactNode
-  status: string | null
-  invalid: boolean
-  disabled: boolean
-  onOpen: () => void
-  /** The row someone comes back to. */
-  takesFocus?: boolean
-}) {
-  return (
-    <li>
-      <button
-        type="button"
-        autoFocus={takesFocus}
-        disabled={disabled}
-        onClick={onOpen}
-        className="flex min-h-14 w-full items-center gap-3 px-4 py-2.5 text-start transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
-      >
-        <span className="min-w-0 flex-1">
-          <span className="block break-words text-sm font-medium text-foreground">{name}</span>
-          {detail && <span className="mt-0.5 block break-words text-xs text-muted-foreground">{detail}</span>}
-        </span>
-        {status && <span className={`flex max-w-[45%] items-center gap-1.5 text-end text-xs ${invalid ? 'text-destructive' : 'text-muted-foreground'}`}>
-          {invalid && <AlertCircle className="size-3.5 shrink-0" aria-hidden="true" />}
-          {status}
-        </span>}
-        <ChevronRight className="size-4 shrink-0 text-muted-foreground rtl:rotate-180" aria-hidden="true" />
-      </button>
-    </li>
-  )
-}
-
-/** The title of what was opened, and the way back. */
-function BackTo({ name, disabled = false, takesFocus = false, onBack }: { name: string; disabled?: boolean; takesFocus?: boolean; onBack: () => void }) {
-  const { t } = useTranslation()
-  return (
-    <button
-      type="button"
-      autoFocus={takesFocus}
-      disabled={disabled}
-      aria-label={`${t('common.back')}: ${name}`}
-      onClick={onBack}
-      className="-ms-2 -mt-3 flex min-h-11 max-w-full items-center gap-2 rounded-md px-2 text-start text-sm font-semibold transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
-    >
-      <ArrowLeft className="size-4 shrink-0 text-muted-foreground rtl:rotate-180" aria-hidden="true" />
-      <span className="min-w-0 break-words">{name}</span>
-    </button>
-  )
-}
-
 /** One client's form, in place of the list it was opened from. */
 function CredentialsForm({
   title,
@@ -123,12 +63,11 @@ function CredentialsForm({
   const { workspace, member } = target
   const current = member ?? workspace
   const name = targetName(target)
-  const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(fields.map((field) => [field, ''])))
 
   const save = useMutation({
     mutationKey: workspaceCredentialsMutation,
     gcTime: 0,
-    mutationFn: async () => {
+    mutationFn: async (values: Record<string, string>) => {
       try {
         if (member) await admin.setMemberProviderCredentials(provider, workspace.workspace_id, member.user_id, values)
         else await admin.setWorkspaceProviderCredentials(provider, workspace.workspace_id, values)
@@ -145,7 +84,6 @@ function CredentialsForm({
     },
     onError: (error) => showError(error, target),
   })
-  const canSave = canStoreSecrets && fields.every((field) => values[field].trim()) && !save.isPending
 
   return (
     <>
@@ -153,58 +91,16 @@ function CredentialsForm({
       <p className="-mt-2 text-sm leading-relaxed text-muted-foreground">
         {t(`providerSettings.workspaces.${provider}.${member ? 'memberDialogDescription' : 'dialogDescription'}`)}
       </p>
-      <form
-        aria-label={name}
-        className="space-y-4 pt-1"
-        onSubmit={(event) => { event.preventDefault(); if (canSave) save.mutate() }}
-      >
-        {fields.map((field, index) => (
-          <div key={field} className="space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <Label htmlFor={`workspace-${field}`}>{t(`providerSettings.fields.${field}`)}</Label>
-              <span
-                id={`workspace-${field}-state`}
-                className={`inline-flex items-center gap-1.5 text-xs ${current.invalid ? 'text-destructive' : 'text-muted-foreground'}`}
-              >
-                {current.invalid ? <AlertCircle className="size-3" aria-hidden="true" /> : current.has_credentials && <Check className="size-3" aria-hidden="true" />}
-                {current.invalid
-                  ? t(`providerSettings.workspaces.${provider}.invalid`)
-                  : t(`providerSettings.catalog.${current.has_credentials ? 'savedValue' : 'notSet'}`)}
-              </span>
-            </div>
-            <Input
-              id={`workspace-${field}`}
-              aria-describedby={`workspace-${field}-state`}
-              aria-invalid={current.invalid && !values[field]}
-              type="password"
-              autoComplete="new-password"
-              spellCheck={false}
-              autoFocus={index === 0}
-              disabled={save.isPending || !canStoreSecrets}
-              value={values[field]}
-              placeholder={t(`providerSettings.catalog.${current.has_credentials ? 'replacementPlaceholder' : 'valuePlaceholder'}`)}
-              onChange={(event) => setValues((typed) => ({ ...typed, [field]: event.target.value }))}
-            />
-          </div>
-        ))}
-        <div className="flex items-center justify-between gap-3 pt-1">
-          {current.has_credentials ? (
-            <Button
-              type="button"
-              variant="ghost"
-              className="-ms-4 text-destructive hover:text-destructive"
-              disabled={save.isPending}
-              onClick={onRemove}
-            >
-              {t(`providerSettings.workspaces.${provider}.remove`)}
-            </Button>
-          ) : <span />}
-          <Button type="submit" disabled={!canSave}>
-            {save.isPending && <Loader2 className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />}
-            {t(`providerSettings.catalog.${save.isPending ? 'saving' : 'saveChanges'}`)}
-          </Button>
-        </div>
-      </form>
+      <ClientForm
+        label={name}
+        provider={provider}
+        fields={fields}
+        current={current}
+        canStoreSecrets={canStoreSecrets}
+        isSaving={save.isPending}
+        onSave={save.mutate}
+        onRemove={onRemove}
+      />
     </>
   )
 }
@@ -251,8 +147,8 @@ export function WorkspaceProviderCredentials({
       [workspace.name, workspace.creator_email ?? '', ...workspace.members.map((member) => member.email)].some((value) => value.toLocaleLowerCase().includes(term)),
   )
   // One person's workspace has nobody to tell apart.
-  const isShared = ({ members }: WorkspaceProviderCredentialStatus) =>
-    members.length > 1 || members.some((member) => member.has_credentials)
+  const isShared = ({ members, has_manager }: WorkspaceProviderCredentialStatus) =>
+    members.length > 1 || (has_manager && members.length > 0) || members.some((member) => member.has_credentials)
   // Without a place to keep secrets, all that is left to do is remove what is there.
   const isFixed = (status: { has_credentials: boolean }) => disabled || (!canStoreSecrets && !status.has_credentials)
   const text = (key: string, options?: Record<string, unknown>) => t(`providerSettings.workspaces.${provider}.${key}`, options)

@@ -4755,7 +4755,20 @@
         "instanceDescription": "Todos los espacios usan este cliente, salvo los que tienen uno propio.",
         "sharedInherited": "De la pestaña «{{tab}}»",
         "sharedOwn": "Definido para este espacio",
-        "ownMembers": "Miembros con cliente propio: {{count}}"
+        "ownMembers": "Miembros con cliente propio: {{count}}",
+        "yours": {
+          "title": "Tu cliente de Pluggy",
+          "shared": "Conecta con el cliente compartido",
+          "own": "Conecta con tu propio cliente",
+          "none": "Aún sin configurar",
+          "useOwn": "Usar el tuyo",
+          "change": "Cambiar",
+          "formDescription": "Los bancos que conectes a partir de ahora usarán este cliente. Los ya conectados se quedan donde están. Se guarda cifrado y nunca se muestra, ni siquiera a un administrador.",
+          "clientChanged": "Tienes bancos en este cliente de Pluggy. Desconéctalos y elimínalos primero.",
+          "removeTitle": "¿Quitar tu cliente de Pluggy?",
+          "removeDescription": "Los bancos que conectes a partir de ahora usarán el cliente compartido.",
+          "removeWithoutShared": "No podrás conectar bancos con Pluggy hasta que vuelvas a definir un cliente."
+        }
       }
     },
     "catalog": {

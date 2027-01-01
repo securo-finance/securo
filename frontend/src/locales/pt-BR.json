@@ -4755,7 +4755,20 @@
         "instanceDescription": "Todos os workspaces usam este cliente, exceto os que têm o próprio.",
         "sharedInherited": "Da aba “{{tab}}”",
         "sharedOwn": "Definido para este workspace",
-        "ownMembers": "Membros com cliente próprio: {{count}}"
+        "ownMembers": "Membros com cliente próprio: {{count}}",
+        "yours": {
+          "title": "Seu cliente Pluggy",
+          "shared": "Conecta com o cliente compartilhado",
+          "own": "Conecta com o seu próprio cliente",
+          "none": "Ainda não configurado",
+          "useOwn": "Usar o seu",
+          "change": "Alterar",
+          "formDescription": "Os bancos que você conectar a partir de agora usarão este cliente. Os já conectados continuam onde estão. Ele é salvo criptografado e nunca é exibido, nem para um administrador.",
+          "clientChanged": "Você tem bancos neste cliente Pluggy. Desconecte e exclua esses bancos primeiro.",
+          "removeTitle": "Remover seu cliente Pluggy?",
+          "removeDescription": "Os bancos que você conectar a partir de agora usarão o cliente compartilhado.",
+          "removeWithoutShared": "Você não poderá conectar bancos pelo Pluggy até definir um cliente novamente."
+        }
       }
     },
     "catalog": {

@@ -4736,7 +4736,20 @@
         "instanceDescription": "Every workspace uses this client, except those with their own.",
         "sharedInherited": "From the {{tab}} tab",
         "sharedOwn": "Set for this workspace",
-        "ownMembers": "Members with their own client: {{count}}"
+        "ownMembers": "Members with their own client: {{count}}",
+        "yours": {
+          "title": "Your Pluggy client",
+          "shared": "Connects with the shared client",
+          "own": "Connects with your own client",
+          "none": "Not set up yet",
+          "useOwn": "Use your own",
+          "change": "Change",
+          "formDescription": "Banks you connect from now on will use this client. Banks already connected stay where they are. It is saved encrypted and never shown, not even to an admin.",
+          "clientChanged": "You have banks under this Pluggy client. Disconnect and delete them first.",
+          "removeTitle": "Remove your Pluggy client?",
+          "removeDescription": "Banks you connect from now on will use the shared client.",
+          "removeWithoutShared": "You won't be able to connect banks through Pluggy until you set a client again."
+        }
       }
     },
     "catalog": {

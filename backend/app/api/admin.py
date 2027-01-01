@@ -68,7 +68,7 @@ ALLOWED_SETTINGS = {
 INSTANCE_SETTINGS = frozenset(ALLOWED_SETTINGS)
 
 
-def _refuse_managed_write(what: str) -> None:
+def refuse_managed_write(what: str) -> None:
     """403 with a code the admin screen reads, when the operator owns `what`."""
     if get_settings().managed_instance:
         raise HTTPException(
@@ -277,7 +277,7 @@ async def update_provider_settings(
     session: AsyncSession = Depends(get_async_session),
     _user: User = Depends(current_superuser),
 ):
-    _refuse_managed_write(provider)
+    refuse_managed_write(provider)
     # Parse explicitly so schema validation errors cannot echo submitted secrets.
     try:
         body = await request.json()
@@ -308,7 +308,7 @@ async def get_workspace_provider_credentials(
         raise HTTPException(status_code=404, detail="Provider not found") from None
 
 
-async def _submitted_credentials(request: Request) -> dict:
+async def submitted_credentials(request: Request) -> dict:
     """Parsed by hand, so a schema validation error can't echo a submitted secret."""
     body = await request.json()
     if not isinstance(body, dict) or set(body) != {"values"} or not isinstance(body["values"], dict):
@@ -317,7 +317,7 @@ async def _submitted_credentials(request: Request) -> dict:
 
 
 @contextmanager
-def _credential_refusals() -> Generator[None]:
+def credential_refusals() -> Generator[None]:
     """Why a workspace's or a member's credentials were refused, never with a submitted value."""
     try:
         yield
@@ -343,9 +343,9 @@ async def set_workspace_provider_credentials(
     session: AsyncSession = Depends(get_async_session),
     _user: User = Depends(current_superuser),
 ):
-    _refuse_managed_write(provider)
-    with _credential_refusals():
-        values = await _submitted_credentials(request)
+    refuse_managed_write(provider)
+    with credential_refusals():
+        values = await submitted_credentials(request)
         await provider_settings.set_workspace_credentials(session, provider, workspace_id, values)
 
 
@@ -359,8 +359,8 @@ async def remove_workspace_provider_credentials(
     session: AsyncSession = Depends(get_async_session),
     _user: User = Depends(current_superuser),
 ):
-    _refuse_managed_write(provider)
-    with _credential_refusals():
+    refuse_managed_write(provider)
+    with credential_refusals():
         await provider_settings.remove_workspace_credentials(session, provider, workspace_id)
 
 
@@ -376,9 +376,9 @@ async def set_member_provider_credentials(
     session: AsyncSession = Depends(get_async_session),
     _user: User = Depends(current_superuser),
 ):
-    _refuse_managed_write(provider)
-    with _credential_refusals():
-        values = await _submitted_credentials(request)
+    refuse_managed_write(provider)
+    with credential_refusals():
+        values = await submitted_credentials(request)
         await provider_settings.set_member_credentials(session, provider, workspace_id, user_id, values)
 
 
@@ -393,8 +393,8 @@ async def remove_member_provider_credentials(
     session: AsyncSession = Depends(get_async_session),
     _user: User = Depends(current_superuser),
 ):
-    _refuse_managed_write(provider)
-    with _credential_refusals():
+    refuse_managed_write(provider)
+    with credential_refusals():
         await provider_settings.remove_member_credentials(session, provider, workspace_id, user_id)
 
 
@@ -410,7 +410,7 @@ async def update_setting(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Setting '{key}' is not configurable",
         )
-    _refuse_managed_write(key)
+    refuse_managed_write(key)
     if key == "timezone" and not is_valid_timezone(data.value):
         raise HTTPException(status_code=400, detail="Invalid IANA timezone")
     SETTING_VALIDATORS = {
@@ -452,7 +452,7 @@ async def delete_setting(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Setting '{key}' is not configurable",
         )
-    _refuse_managed_write(key)
+    refuse_managed_write(key)
     await admin_service.delete_app_setting(session, key)
     if key == "timezone":
         invalidate_timezone_cache()
@@ -499,7 +499,7 @@ async def update_email_state(
     """
     # The message goes out from the operator's sender to every user of the
     # instance, so on a hosted instance its text is the operator's (ADR 0045).
-    _refuse_managed_write("email")
+    refuse_managed_write("email")
     try:
         body = json.loads(await request.body())
     except (ValueError, RecursionError):

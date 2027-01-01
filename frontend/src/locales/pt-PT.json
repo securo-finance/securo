@@ -4754,7 +4754,20 @@
         "instanceDescription": "Todas as áreas de trabalho usam este cliente, exceto as que têm o seu.",
         "sharedInherited": "Do separador “{{tab}}”",
         "sharedOwn": "Definido para esta área de trabalho",
-        "ownMembers": "Membros com cliente próprio: {{count}}"
+        "ownMembers": "Membros com cliente próprio: {{count}}",
+        "yours": {
+          "title": "O seu cliente Pluggy",
+          "shared": "Liga com o cliente partilhado",
+          "own": "Liga com o seu próprio cliente",
+          "none": "Ainda não configurado",
+          "useOwn": "Usar o seu",
+          "change": "Alterar",
+          "formDescription": "Os bancos que ligar a partir de agora usarão este cliente. Os já ligados continuam onde estão. É guardado cifrado e nunca é mostrado, nem a um administrador.",
+          "clientChanged": "Tem bancos neste cliente Pluggy. Desligue-os e elimine-os primeiro.",
+          "removeTitle": "Remover o seu cliente Pluggy?",
+          "removeDescription": "Os bancos que ligar a partir de agora usarão o cliente partilhado.",
+          "removeWithoutShared": "Não poderá ligar bancos através do Pluggy até definir novamente um cliente."
+        }
       }
     },
     "catalog": {

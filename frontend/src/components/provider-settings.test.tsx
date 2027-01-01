@@ -110,7 +110,7 @@ describe('provider settings', () => {
       { ...pluggy, name: 'enable_banking', workspace_fields: null },
     ])
     vi.mocked(admin.workspaceProviderCredentials).mockResolvedValue([{
-      workspace_id: 'ws-1', name: 'Family', creator_email: null, connections: 0, has_credentials: false, invalid: false, members: []
+      workspace_id: 'ws-1', name: 'Family', creator_email: null, connections: 0, has_credentials: false, invalid: false, members: [], has_manager: false
     }])
     const { user } = renderWithProviders(<ProviderSettings />)
 
@@ -140,7 +140,7 @@ describe('provider settings', () => {
       { ...pluggy, workspace_fields: ['pluggy_client_id', 'pluggy_client_secret'] },
     ])
     vi.mocked(admin.workspaceProviderCredentials).mockResolvedValue([{
-      workspace_id: 'ws-1', name: 'Family', creator_email: null, connections: 0, has_credentials: false, invalid: false, members: []
+      workspace_id: 'ws-1', name: 'Family', creator_email: null, connections: 0, has_credentials: false, invalid: false, members: [], has_manager: false
     }])
     vi.mocked(admin.setWorkspaceProviderCredentials).mockResolvedValue()
     const { user } = renderWithProviders(<ProviderSettings />)
@@ -165,7 +165,7 @@ describe('provider settings', () => {
       { ...pluggy, workspace_fields: ['pluggy_client_id', 'pluggy_client_secret'] },
     ])
     vi.mocked(admin.workspaceProviderCredentials).mockResolvedValue([{
-      workspace_id: 'ws-1', name: 'Family', creator_email: null, connections: 0, has_credentials: false, invalid: false, members: []
+      workspace_id: 'ws-1', name: 'Family', creator_email: null, connections: 0, has_credentials: false, invalid: false, members: [], has_manager: false
     }])
     let refuse: (reason: Error) => void = () => {}
     vi.mocked(admin.setWorkspaceProviderCredentials).mockReturnValue(new Promise((_, reject) => { refuse = reject }))

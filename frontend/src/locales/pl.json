@@ -4882,7 +4882,20 @@
         "instanceDescription": "Tego klienta używają wszystkie obszary oprócz tych, które mają własnego.",
         "sharedInherited": "Z karty „{{tab}}”",
         "sharedOwn": "Ustawiony dla tego obszaru",
-        "ownMembers": "Członkowie z własnym klientem: {{count}}"
+        "ownMembers": "Członkowie z własnym klientem: {{count}}",
+        "yours": {
+          "title": "Twój klient Pluggy",
+          "shared": "Łączy przez wspólnego klienta",
+          "own": "Łączy przez Twojego klienta",
+          "none": "Jeszcze nie ustawiono",
+          "useOwn": "Użyj własnego",
+          "change": "Zmień",
+          "formDescription": "Banki, które połączysz od teraz, będą używać tego klienta. Już połączone banki pozostają tam, gdzie są. Jest zapisywany w postaci zaszyfrowanej i nigdy nie jest pokazywany, nawet administratorowi.",
+          "clientChanged": "Masz banki na tym kliencie Pluggy. Najpierw je odłącz i usuń.",
+          "removeTitle": "Usunąć Twojego klienta Pluggy?",
+          "removeDescription": "Banki, które połączysz od teraz, będą używać wspólnego klienta.",
+          "removeWithoutShared": "Nie połączysz banków przez Pluggy, dopóki ponownie nie ustawisz klienta."
+        }
       }
     },
     "catalog": {

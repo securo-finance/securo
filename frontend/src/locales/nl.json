@@ -4738,7 +4738,20 @@
         "instanceDescription": "Elke werkruimte gebruikt deze client, behalve die met een eigen client.",
         "sharedInherited": "Van het tabblad ‘{{tab}}’",
         "sharedOwn": "Ingesteld voor deze werkruimte",
-        "ownMembers": "Leden met een eigen client: {{count}}"
+        "ownMembers": "Leden met een eigen client: {{count}}",
+        "yours": {
+          "title": "Jouw Pluggy-client",
+          "shared": "Koppelt met de gedeelde client",
+          "own": "Koppelt met je eigen client",
+          "none": "Nog niet ingesteld",
+          "useOwn": "Eigen client gebruiken",
+          "change": "Wijzigen",
+          "formDescription": "Banken die je vanaf nu koppelt, gebruiken deze client. Al gekoppelde banken blijven waar ze zijn. Hij wordt versleuteld opgeslagen en nooit getoond, ook niet aan een beheerder.",
+          "clientChanged": "Je hebt banken onder deze Pluggy-client. Ontkoppel en verwijder die eerst.",
+          "removeTitle": "Jouw Pluggy-client verwijderen?",
+          "removeDescription": "Banken die je vanaf nu koppelt, gebruiken de gedeelde client.",
+          "removeWithoutShared": "Je kunt geen banken via Pluggy koppelen totdat je opnieuw een client instelt."
+        }
       }
     },
     "catalog": {

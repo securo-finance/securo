@@ -4736,7 +4736,20 @@
         "instanceDescription": "専用クライアントを持つワークスペースを除き、すべてのワークスペースがこのクライアントを使用します。",
         "sharedInherited": "「{{tab}}」タブから",
         "sharedOwn": "このワークスペース用に設定済み",
-        "ownMembers": "専用クライアントを持つメンバー: {{count}}"
+        "ownMembers": "専用クライアントを持つメンバー: {{count}}",
+        "yours": {
+          "title": "あなたの Pluggy クライアント",
+          "shared": "共有クライアントで接続します",
+          "own": "あなた専用のクライアントで接続します",
+          "none": "まだ設定されていません",
+          "useOwn": "自分のものを使う",
+          "change": "変更",
+          "formDescription": "今後あなたが接続する銀行は、このクライアントを使用します。接続済みの銀行はそのままです。暗号化して保存され、管理者を含め誰にも表示されません。",
+          "clientChanged": "この Pluggy クライアントで接続した銀行があります。先に接続を解除して削除してください。",
+          "removeTitle": "あなたの Pluggy クライアントを削除しますか？",
+          "removeDescription": "今後あなたが接続する銀行は、共有クライアントを使用します。",
+          "removeWithoutShared": "クライアントを再び設定するまで、Pluggy で銀行を接続できません。"
+        }
       }
     },
     "catalog": {

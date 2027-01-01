@@ -4930,7 +4930,20 @@
         "instanceDescription": "Tohoto klienta používají všechny prostory kromě těch s vlastním.",
         "sharedInherited": "Z karty „{{tab}}“",
         "sharedOwn": "Nastaveno pro tento prostor",
-        "ownMembers": "Členové s vlastním klientem: {{count}}"
+        "ownMembers": "Členové s vlastním klientem: {{count}}",
+        "yours": {
+          "title": "Váš klient Pluggy",
+          "shared": "Připojuje přes sdíleného klienta",
+          "own": "Připojuje přes vašeho klienta",
+          "none": "Zatím nenastaveno",
+          "useOwn": "Použít vlastního",
+          "change": "Změnit",
+          "formDescription": "Banky, které odteď připojíte, budou používat tohoto klienta. Již připojené banky zůstanou, kde jsou. Ukládá se šifrovaně a nikdy se nezobrazuje, ani správci.",
+          "clientChanged": "Přes tohoto klienta Pluggy máte připojené banky. Nejprve je odpojte a odstraňte.",
+          "removeTitle": "Odebrat vašeho klienta Pluggy?",
+          "removeDescription": "Banky, které odteď připojíte, budou používat sdíleného klienta.",
+          "removeWithoutShared": "Dokud znovu nenastavíte klienta, nebudete moci přes Pluggy připojovat banky."
+        }
       }
     },
     "catalog": {

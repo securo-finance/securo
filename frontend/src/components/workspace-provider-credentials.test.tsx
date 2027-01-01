@@ -25,6 +25,7 @@ const shared: WorkspaceProviderCredentialStatus = {
   connections: 0,
   has_credentials: false,
   invalid: false,
+  has_manager: false,
   members: [{ user_id: 'u-mom', email: 'mom@example.com', connections: 0, has_credentials: false, invalid: false }],
 }
 const FIELDS = ['pluggy_client_id', 'pluggy_client_secret']
@@ -318,6 +319,14 @@ describe('Clients of the members of a shared workspace', () => {
     const { user } = show()
     await user.click(await screen.findByRole('button', { name: /^Mom/ }))
     expect(screen.getByRole('form', { name: 'Mom' })).toBeInTheDocument()
+  })
+
+  it('lists the one member of a workspace someone else manages', async () => {
+    vi.mocked(admin.workspaceProviderCredentials).mockResolvedValue([{ ...shared, has_manager: true }])
+    const { user } = show()
+    await user.click(await screen.findByRole('button', { name: /^Mom/ }))
+    await user.click(within(screen.getByRole('list', { name: 'Members: Mom' })).getByRole('button', { name: /^mom@/ }))
+    expect(screen.getByRole('form', { name: 'mom@example.com (Mom)' })).toBeInTheDocument()
   })
 
   it('still lists a member with their own client once they are alone', async () => {

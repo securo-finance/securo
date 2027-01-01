@@ -4755,7 +4755,20 @@
         "instanceDescription": "Tutte le aree usano questo client, tranne quelle che ne hanno uno proprio.",
         "sharedInherited": "Dalla scheda «{{tab}}»",
         "sharedOwn": "Impostato per quest'area",
-        "ownMembers": "Membri con un client proprio: {{count}}"
+        "ownMembers": "Membri con un client proprio: {{count}}",
+        "yours": {
+          "title": "Il tuo client Pluggy",
+          "shared": "Si collega con il client condiviso",
+          "own": "Si collega con il tuo client",
+          "none": "Non ancora configurato",
+          "useOwn": "Usa il tuo",
+          "change": "Cambia",
+          "formDescription": "Le banche che colleghi d'ora in poi useranno questo client. Quelle già collegate restano dove sono. Viene salvato cifrato e non viene mai mostrato, nemmeno a un amministratore.",
+          "clientChanged": "Hai banche su questo client Pluggy. Prima scollegale ed eliminale.",
+          "removeTitle": "Rimuovere il tuo client Pluggy?",
+          "removeDescription": "Le banche che colleghi d'ora in poi useranno il client condiviso.",
+          "removeWithoutShared": "Non potrai collegare banche con Pluggy finché non imposti di nuovo un client."
+        }
       }
     },
     "catalog": {

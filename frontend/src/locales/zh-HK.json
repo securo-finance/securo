@@ -4736,7 +4736,20 @@
         "instanceDescription": "所有工作區都使用此客戶端，擁有自己客戶端的工作區除外。",
         "sharedInherited": "來自「{{tab}}」分頁",
         "sharedOwn": "已為此工作區設定",
-        "ownMembers": "擁有自己客戶端的成員：{{count}}"
+        "ownMembers": "擁有自己客戶端的成員：{{count}}",
+        "yours": {
+          "title": "您的 Pluggy 客戶端",
+          "shared": "使用共用客戶端連接",
+          "own": "使用您自己的客戶端連接",
+          "none": "尚未設定",
+          "useOwn": "使用自己的",
+          "change": "更改",
+          "formDescription": "您日後連接的銀行會使用此客戶端。已連接的銀行維持不變。它會加密儲存，絕不顯示，管理員也看不到。",
+          "clientChanged": "您有銀行在此 Pluggy 客戶端下。請先中斷連接並刪除它們。",
+          "removeTitle": "移除您的 Pluggy 客戶端？",
+          "removeDescription": "您日後連接的銀行會使用共用客戶端。",
+          "removeWithoutShared": "重新設定客戶端之前，您將無法透過 Pluggy 連接銀行。"
+        }
       }
     },
     "catalog": {
