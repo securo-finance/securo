@@ -914,6 +914,7 @@ def _created_holding(quote: Optional[MarketSymbolQuote]) -> Asset:
         valuation_method='market_price',
         last_price=Decimal(str(quote.price)) if quote is not None else None,
         last_price_at=datetime.now(timezone.utc) if quote is not None else None,
+        last_price_on=quote.units_on if quote is not None else None,
         # Only so a message naming the converted price names its currency.
         currency=quote.currency if quote is not None else None,
     )
@@ -1416,6 +1417,7 @@ async def import_orders(
                 ticker_exchange=quote.exchange,
                 last_price=Decimal(str(quote.price)),
                 last_price_at=datetime.now(timezone.utc),
+                last_price_on=quote.units_on,
                 logo_url=quote.logo_url,
                 source='yfinance',
             )

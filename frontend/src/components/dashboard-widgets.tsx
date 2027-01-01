@@ -11,7 +11,9 @@ import { getAccountLabel } from '@/lib/account-utils'
 import { dueDateToPay } from '@/lib/card-bill-status'
 import { formatCurrency } from '@/lib/format'
 import { foldIntoSlots, rowsThatFit } from '@/lib/breakdown-rows'
-import { monthLastDay, shiftMonth } from '@/lib/month-utils'
+import { shiftMonth } from '@/lib/month-utils'
+import { daysBetween } from '@/lib/financial-month'
+import { useFinancialMonth } from '@/hooks/use-financial-month'
 import { useDisplayLocale, useDateLocale } from '@/hooks/use-display-locale'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { useAssistant } from '@/contexts/assistant-context'
@@ -71,7 +73,7 @@ function Empty({ children }: { children: ReactNode }) {
 }
 
 /** A load that failed: said so, with a retry, never shown as an empty result. */
-function Failed({ onRetry, message }: { onRetry: () => void; message?: string }) {
+export function Failed({ onRetry, message }: { onRetry: () => void; message?: string }) {
   const { t } = useTranslation()
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-2 py-6 text-center">
@@ -96,11 +98,6 @@ function useSummary(scope: DashboardScope, month = scope.month) {
 const expensesOf = (summary?: DashboardSummary) => Number(summary?.monthly_expenses_primary ?? summary?.monthly_expenses ?? 0)
 const incomeOf = (summary?: DashboardSummary) => Number(summary?.monthly_income_primary ?? summary?.monthly_income ?? 0)
 
-function todayMonth() {
-  const today = new Date()
-  return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`
-}
-
 /** This month's spending against the sum of its budgets, and how much a day is left. */
 export function SpendingPaceWidget({ scope }: { scope: DashboardScope }) {
   const { t } = useTranslation()
@@ -117,9 +114,14 @@ export function SpendingPaceWidget({ scope }: { scope: DashboardScope }) {
   const spent = expensesOf(summary)
   const budget = (comparison ?? []).reduce((sum, row) => sum + Number(row.budget_amount ?? 0), 0)
 
-  const lastDay = monthLastDay(scope.month)
-  const isCurrent = scope.month === todayMonth()
-  const today = isCurrent ? new Date().getDate() : scope.month < todayMonth() ? lastDay : 0
+  // Days of the financial month, and how many of them have passed.
+  const financialMonth = useFinancialMonth()
+  const { from, to } = financialMonth.range(scope.month)
+  const lastDay = daysBetween(from, to) + 1
+  const isCurrent = scope.month === financialMonth.currentKey
+  const today = isCurrent
+    ? daysBetween(from, financialMonth.today) + 1
+    : scope.month < financialMonth.currentKey ? lastDay : 0
   const used = budget > 0 ? (spent / budget) * 100 : 0
   // Where spending would be today if it went evenly through the month.
   const pace = (today / lastDay) * 100
@@ -961,37 +963,57 @@ export function CardSubscriptionsWidget() {
 export function PluginWidget({ entry, scope }: { entry: PluginWidgetEntry; scope: DashboardScope }) {
   const { t, i18n } = useTranslation()
   const { report } = entry
-  const { from, to } = pluginWidgetWindow(scope.month, report.period)
-  const { data, isLoading, isError, error, refetch, view, empty, periodRefused } = usePluginView(
+  const financialMonth = useFinancialMonth()
+  const dateLocale = useDateLocale()
+  const { from, to } = pluginWidgetWindow(scope.month, report.period, financialMonth.range)
+  const { data, isLoading, isError, isPlaceholderData, error, refetch, view, hasWidget, empty, periodRefused } = usePluginView(
     entry,
     'dashboard',
-    scope.noAccounts ? undefined : from,
+    scope.noAccounts || !financialMonth.ready ? undefined : from,
     to,
     scope.activeAccountIds ?? undefined,
   )
+  // A query widget's months are the server's financial months. A code widget
+  // names its own, which are the calendar's.
+  const monthNames = financialMonth.isDefault || data?.code !== false ? undefined : {
+    tick: (key: string) =>
+      new Date(`${financialMonth.range(key).from}T00:00:00`).toLocaleDateString(dateLocale, { day: 'numeric', month: 'short' }),
+    title: (key: string) => financialMonth.label(key, i18n.language),
+  }
   const title = localized(entry.plugin.title, i18n.language)
   const period = report.period !== 'month' ? (
     <span className="shrink-0 text-xs text-muted-foreground">{t(`widgets.plugin.period.${report.period}`)}</span>
   ) : undefined
 
+  const failed = <Failed onRetry={() => void refetch()} message={extractApiError(error, t('widgets.loadFailed'))} />
+  // Above a widget the plugin draws itself (ADR 0114): whoever types into it should know first whose it is.
+  const source = (
+    <p className={cn('truncate text-[11px] text-muted-foreground', hasWidget ? 'mb-3' : 'mt-3')}>
+      {t('library.fromPlugin', { name: localized(entry.plugin.name, i18n.language) })}
+    </p>
+  )
+
   return (
     <WidgetCard title={title} action={period}>
+      {hasWidget && source}
       {scope.noAccounts ? (
         <Empty>{t('dashboard.noData')}</Empty>
-      ) : isLoading ? (
+      ) : isLoading || !financialMonth.ready ? (
         <Skeleton className="h-40 w-full" />
       ) : periodRefused ? (
         <Empty>{t('reports.pluginReport.periodTooLong')}</Empty>
-      ) : isError ? (
-        <Failed onRetry={() => void refetch()} message={extractApiError(error, t('widgets.loadFailed'))} />
+      ) : isError && !hasWidget ? (
+        failed
       ) : view && !empty ? (
-        <ReportView view={view} currency={data?.currency ?? scope.currency} flat />
+        <>
+          {/* What was typed into a widget is only in there, so a refresh that failed doesn't close it. */}
+          {isError && failed}
+          <ReportView view={view} currency={data?.currency ?? scope.currency} name={title} flat fading={isPlaceholderData} monthNames={monthNames} />
+        </>
       ) : (
         <Empty>{t('dashboard.noData')}</Empty>
       )}
-      <p className="mt-3 truncate text-[11px] text-muted-foreground">
-        {t('library.fromPlugin', { name: localized(entry.plugin.name, i18n.language) })}
-      </p>
+      {!hasWidget && source}
     </WidgetCard>
   )
 }

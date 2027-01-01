@@ -81,6 +81,7 @@ from app.services import (
     split_service,
 )
 from app.services.account_service import get_account, get_running_balances
+from app.services.deleted_synced_service import remember_deleted
 from app.services.primary_restamp_service import RATE_SCALE, typed_primary_amount
 from app.services.credit_card_service import (
     apply_effective_date,
@@ -3695,6 +3696,17 @@ async def update_transaction(
                 "non-credit-card transactions"
             )
 
+    # A synced row moved to another account keeps its provider id, but its
+    # feed still lists the entry on the account it left: recorded there, it
+    # stays out of that account as a deleted one does (#2277).
+    leaving = [
+        row
+        for row, row_update, _ in prepared_rows
+        if row_update.get("account_id") not in (None, row.account_id)
+    ]
+    if leaving:
+        await remember_deleted(session, leaving)
+
     # Undoing a split happens before the column updates, so a category sent
     # in the same request wins over the one the split hands back.
     unsplitting = lines_payload is not None and not lines_payload.lines
@@ -4418,6 +4430,9 @@ async def delete_transaction(
 
     rows = await _lock_mutated_transactions(session, workspace_id, rows)
     await goal_allocation_service.clear_transactions_allocations(session, workspace_id, rows)
+    # Recorded before the files go: a failed record rolls the delete back,
+    # and the files must still be there then.
+    await remember_deleted(session, rows)
     await cleanup_attachment_files(session, [row.id for row in rows])
     for row in rows:
         await session.delete(row)
@@ -4450,6 +4465,9 @@ async def bulk_delete_transactions(
     all_ids = [row.id for row in rows]
     await goal_allocation_service.clear_transactions_allocations(session, workspace_id, rows)
 
+    # Recorded before the files go: a failed record rolls the delete back,
+    # and the files must still be there then.
+    await remember_deleted(session, rows)
     # Storage files must go before the rows: the DB cascade removes the
     # attachment records, and after that their storage keys are unreachable.
     await cleanup_attachment_files(session, all_ids)

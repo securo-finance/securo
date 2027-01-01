@@ -6,6 +6,7 @@ import { shiftMonth, monthLabel } from '@/lib/month-utils'
 import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover'
 import { MonthPicker } from '@/components/ui/monthpicker'
 import { resolveDateFnsLocale } from '@/lib/date-fns-locale'
+import { cn } from '@/lib/utils'
 
 interface MonthStepperProps {
   /** Selected month as `"YYYY-MM"`. */
@@ -14,6 +15,8 @@ interface MonthStepperProps {
   onChange: (yearMonth: string) => void
   /** BCP-47 locale for the month label (e.g. "pt-BR", "en-US"). */
   locale?: string
+  /** Names a month otherwise than by its calendar name (ADR 0105: its dates). */
+  formatLabel?: (yearMonth: string, locale: string) => string
   /** Accessible labels for the prev/next buttons. */
   prevLabel?: string
   nextLabel?: string
@@ -24,17 +27,19 @@ interface MonthStepperProps {
  * given month and emits onChange. Wiring (URL/date-range/query) lives in the
  * parent so the stepper stays a single source of truth on top of existing filters.
  */
-export function MonthStepper({ value, onChange, locale = 'pt-BR', prevLabel, nextLabel }: MonthStepperProps) {
+export function MonthStepper({ value, onChange, locale = 'pt-BR', prevLabel, nextLabel, formatLabel }: MonthStepperProps) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   const previousLabel = prevLabel ?? t('common.previous')
   const followingLabel = nextLabel ?? t('common.next')
-  const label = monthLabel(value, locale).replace(/^\w/, (c) => c.toUpperCase())
+  const label = (formatLabel ?? monthLabel)(value, locale).replace(/^\w/, (c) => c.toUpperCase())
   const [year, month] = value.split('-').map(Number)
-  const compactLabel = new Date(year, month - 1, 2).toLocaleDateString(locale, {
-    month: '2-digit',
-    year: 'numeric',
-  })
+  const compactLabel = formatLabel
+    ? label
+    : new Date(year, month - 1, 2).toLocaleDateString(locale, {
+        month: '2-digit',
+        year: 'numeric',
+      })
   const dateFnsLocale = resolveDateFnsLocale(locale)
 
   return (
@@ -55,7 +60,12 @@ export function MonthStepper({ value, onChange, locale = 'pt-BR', prevLabel, nex
             <button
               type="button"
               aria-label={label}
-              className="inline-flex min-h-10 flex-1 items-center justify-center whitespace-nowrap rounded-lg border border-border bg-card px-2 py-1.5 text-sm text-foreground transition-all hover:bg-muted/50 sm:min-h-0 sm:min-w-[160px] sm:flex-none sm:px-3"
+              // Dates are longer than a month and a year: on a phone they wrap
+              // rather than push the next button off the screen.
+              className={cn(
+                'inline-flex min-h-10 min-w-0 flex-1 items-center justify-center rounded-lg border border-border bg-card px-2 py-1.5 text-center text-sm text-foreground transition-all hover:bg-muted/50 sm:min-h-0 sm:min-w-[160px] sm:flex-none sm:px-3 sm:whitespace-nowrap',
+                !formatLabel && 'whitespace-nowrap',
+              )}
             >
               <span className="sm:hidden">{compactLabel}</span>
               <span className="hidden sm:inline">{label}</span>

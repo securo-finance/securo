@@ -1,8 +1,9 @@
 /** @vitest-environment jsdom */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { InternalAxiosRequestConfig } from 'axios'
-import { api, assets, notifications, reports, rules, transactions } from '@/lib/api'
+import { api, assets, notifications, plugins, reports, rules, transactions } from '@/lib/api'
 import { DATA_CHANGED_KEY } from '@/lib/data-changed'
+import type { CustomWidget } from '@/types'
 
 // The interceptor under test only looks at method + success, so a fake
 // adapter that always resolves 200 is all the transport it needs.
@@ -38,6 +39,16 @@ describe('api data-change signal (issue #763)', () => {
 
   it('does not bump on a read-only POST such as the rule preview', async () => {
     await rules.preview({ conditions: [], actions: [] } as unknown as Parameters<typeof rules.preview>[0])
+    expect(localStorage.getItem(DATA_CHANGED_KEY)).toBeNull()
+  })
+
+  it("sends a widget's action where its data came from, and tells other tabs nothing", async () => {
+    localStorage.setItem('workspace_id', 'ws-now')
+    const sent = vi.spyOn(api, 'post')
+    const widget = { plugin_id: 'acme/price', workspace_id: 'ws-then', commit: 'c' } as CustomWidget
+    await plugins.runAction(widget, 'check', { price: 1 })
+    expect(sent.mock.lastCall!.slice(0, 2)).toEqual(['/plugins/acme/price/actions/check', { commit: 'c', args: { price: 1 } }])
+    expect((await sent.mock.results[0].value).config.headers['X-Workspace-Id']).toBe('ws-then')
     expect(localStorage.getItem(DATA_CHANGED_KEY)).toBeNull()
   })
 
@@ -193,5 +204,21 @@ describe('the cash flow scenario request', () => {
     // Two tabs with a comparison open would otherwise refetch each other forever.
     await reports.cashFlowScenario(body, 'ws-1')
     expect(localStorage.getItem(DATA_CHANGED_KEY)).toBeNull()
+  })
+})
+
+describe('setDayValue', () => {
+  it('asks the server to replace that day', async () => {
+    let sent: InternalAxiosRequestConfig | undefined
+    api.defaults.adapter = (config: InternalAxiosRequestConfig) => {
+      sent = config
+      return okAdapter(config)
+    }
+
+    await assets.setDayValue('asset-1', { amount: 25, date: '2026-01-05' })
+
+    expect(sent?.url).toBe('/assets/asset-1/values')
+    expect(sent?.params).toEqual({ replace_day: true })
+    expect(JSON.parse(sent?.data as string)).toEqual({ amount: 25, date: '2026-01-05' })
   })
 })

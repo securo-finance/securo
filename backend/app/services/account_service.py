@@ -21,7 +21,7 @@ from sqlalchemy.orm import contains_eager
 
 from app.core import row_security
 from app.core.app_clock import app_today
-from app.core.money import MoneyOutOfRange
+from app.core.money import MoneyOutOfRange, bounded_money
 from app.models.account import Account, account_shown_name
 from app.models.account_card import AccountCard
 from app.models.account_connection_link import AccountConnectionLink
@@ -31,6 +31,7 @@ from app.models.credit_card_bill import CreditCardBill
 from app.models.mortgage_payment_allocation import MortgagePaymentAllocation
 from app.models.transaction import Transaction
 from app.schemas.account import (
+    AccountBalanceUpdate,
     AccountCardLabelUpdate,
     AccountCreate,
     AccountUpdate,
@@ -61,6 +62,7 @@ from app.services._query_filters import (
 )
 from app.services import loan_schedule, mortgage_service
 from app.services.card_bill_status_service import (
+    RECENT_BILL_DAYS,
     Settlement,
     get_bill_settlements,
     get_current_settlements,
@@ -75,7 +77,12 @@ from app.services.credit_card_service import (
     get_cycle_dates,
     start_after_published_bill,
 )
-from app.services.fx_rate_service import _resolve_rate, convert_or_none, stamp_primary_amount
+from app.services.fx_rate_service import (
+    _resolve_rate,
+    convert_or_none,
+    rates_in_callers_transaction,
+    stamp_primary_amount,
+)
 from app.services.dashboard_service import (
     _held_installment_clause,
     _holds_future_installments,
@@ -430,26 +437,123 @@ def _cycle_to_pay(
     return close_date_for_bill(close, close_day), close - timedelta(days=1)
 
 
+async def _single_card_lines_without_open_bill(
+    session: AsyncSession, workspace_id: uuid.UUID, cards: list[Account], today: _Date,
+) -> tuple[set[uuid.UUID], set[uuid.UUID]]:
+    """Return cycle-fallback and overdue-recovery eligible card IDs.
+
+    Both require one active card and no published upcoming bill. Recovering
+    an overdue statement also requires no closed sibling: its payment may
+    have landed on that sibling. Count across the workspace, not just the
+    requested cards (ADR 0002).
+    """
+    shared = [
+        card for card in cards
+        if card.type == "credit_card" and not card.is_closed and card.shared_balance_group
+    ]
+    if not shared:
+        return set(), set()
+    in_scope = await _account_ids_in_scope(session, workspace_id, include_closed=True)
+    single_groups = {
+        group: count
+        for group, count in await session.execute(
+            select(Account.shared_balance_group, func.count(Account.id))
+            .where(
+                Account.id.in_(in_scope),
+                Account.type == "credit_card",
+                Account.shared_balance_group.in_([card.shared_balance_group for card in shared]),
+            )
+            .group_by(Account.shared_balance_group)
+            .having(func.count(Account.id).filter(Account.is_closed.is_(False)) == 1)
+        )
+    }
+    single_ids = {card.id for card in shared if card.shared_balance_group in single_groups}
+    if not single_ids:
+        return set(), set()
+    published = set(await session.scalars(
+        select(CreditCardBill.account_id).where(
+            CreditCardBill.account_id.in_(single_ids),
+            CreditCardBill.due_date >= today,
+        )
+    ))
+    fallback_ids = single_ids - published
+    overdue_ids = {
+        card.id for card in shared
+        if card.id in fallback_ids and single_groups[card.shared_balance_group] == 1
+    }
+    return fallback_ids, overdue_ids
+
+
+async def _latest_overdue_settlement(
+    session: AsyncSession, card: Account, today: _Date,
+) -> Optional[Settlement]:
+    """Recover a singleton line's newest overdue statement.
+
+    get_current_settlements intentionally hides unpaid overdue statements on
+    shared lines, since payment may land on another card. A singleton has no
+    other card, so consult the published bill before forecasting a new cycle.
+    """
+    latest_due = (
+        select(func.max(CreditCardBill.due_date))
+        .where(
+            CreditCardBill.account_id == card.id,
+            CreditCardBill.due_date >= today - timedelta(days=RECENT_BILL_DAYS),
+            CreditCardBill.due_date < today,
+        )
+        .correlate(None)
+        .scalar_subquery()
+    )
+    bills = (await session.scalars(
+        select(CreditCardBill).where(
+            CreditCardBill.account_id == card.id,
+            CreditCardBill.due_date == latest_due,
+        )
+    )).all()
+    settlements = await get_bill_settlements(session, card, bills)
+    return max(
+        settlements.values(),
+        key=lambda settlement: (
+            settlement.due_date, settlement.currency.upper() == card.currency.upper(),
+        ),
+        default=None,
+    )
+
+
 async def _open_bill_totals(
     session: AsyncSession,
     workspace_id: uuid.UUID,
     cards: list[Account],
     current_bills: dict[uuid.UUID, Settlement],
 ) -> dict[uuid.UUID, Decimal]:
-    """What each card outside a shared credit line pays on its next due date
-    (issue #2519), by account id, in the card's currency.
+    """What each card pays on its next due date (issue #2519), by account id,
+    in the card's currency, unless the shared-line bill calculation owns it.
 
     The newest closed bill while it is still to pay: what is left of it. Then
     the cycle due next, as the card's page totals it (`get_account_summary`
     on that cycle's window, less the credit carried into it when the card has
-    no bills from the bank). A card without cycle days has neither."""
+    no bills from the bank). A card without cycle days has neither.
+    A consolidated line with only one card can use this same fallback when
+    no upcoming bill has been published. Recover overdue statements only
+    when there is no other card, active or closed, on the line.
+    When a hidden overdue settlement is recovered, record it in current_bills
+    too, so the serialized amount and due date describe the same statement."""
     today = app_today()
+    single_cards, overdue_cards = await _single_card_lines_without_open_bill(
+        session, workspace_id, cards, today,
+    )
     totals: dict[uuid.UUID, Decimal] = {}
     pending: list[tuple[Account, tuple[_Date, _Date], int]] = []
     for card in cards:
-        if card.type != "credit_card" or card.is_closed or card.shared_balance_group:
+        if card.type != "credit_card" or card.is_closed:
+            continue
+        if card.shared_balance_group and card.id not in single_cards:
             continue
         bill = current_bills.get(card.id)
+        if bill is None and card.id in overdue_cards:
+            overdue = await _latest_overdue_settlement(session, card, today)
+            if overdue is not None and not _settlement_covered(overdue):
+                bill = overdue
+                current_bills[card.id] = overdue
         if bill is not None and not _settlement_covered(bill):
             # A bill in another currency than the card's, in the card's: the
             # API converts this figure from the card's currency. With no
@@ -636,6 +740,19 @@ async def _load_active_connection_links(
     return by_account
 
 
+def _line_bill_total(
+    card: Account,
+    line_bills: dict[str, Optional[Decimal]],
+    computed_bills: dict[uuid.UUID, Decimal],
+) -> Optional[Decimal]:
+    if not card.shared_balance_group:
+        return None
+    settled = line_bills.get(card.shared_balance_group)
+    # A computed shared bill is only available for an otherwise unknown
+    # single-card line. Preserve a known settlement, including zero.
+    return settled if settled is not None else computed_bills.get(card.id)
+
+
 async def get_accounts(session: AsyncSession, workspace_id: uuid.UUID, include_closed: bool = False) -> list[dict]:
     account_ids = await _account_ids_in_scope(
         session, workspace_id, include_closed=include_closed
@@ -662,7 +779,7 @@ async def get_accounts(session: AsyncSession, workspace_id: uuid.UUID, include_c
             connection,
             future_charges=future_charges,
             open_bill_total=open_bills.get(acc.id, open_bill_total),
-            line_open_bill_total=line_bills.get(acc.shared_balance_group or ""),
+            line_open_bill_total=_line_bill_total(acc, line_bills, open_bills),
             balance_date=balance_date,
             connection_links=links_by_account.get(acc.id, []),
             current_bill=current_bills.get(acc.id),
@@ -712,7 +829,7 @@ async def get_account_with_balances(
         connection,
         future_charges=future_charges,
         open_bill_total=open_bills.get(acc.id, open_bill_total),
-        line_open_bill_total=line_bills.get(acc.shared_balance_group or ""),
+        line_open_bill_total=_line_bill_total(acc, line_bills, open_bills),
         balance_date=balance_date,
         connection_links=links_by_account.get(acc.id, []),
         current_bill=current_bills.get(acc.id),
@@ -2746,6 +2863,40 @@ async def get_loan_schedule(
     return payload
 
 
+async def _record_balance_difference(
+    session: AsyncSession,
+    account: Account,
+    user_id: uuid.UUID,
+    difference: Decimal,
+    *,
+    workspace_id: uuid.UUID,
+    on: _Date,
+    description: str,
+    category_id: Optional[uuid.UUID] = None,
+    exclude_from_pnl: bool,
+) -> Transaction:
+    """Add the transaction that moves the balance by `difference`. Does not commit."""
+    transaction = Transaction(
+        user_id=user_id,
+        workspace_id=workspace_id,
+        account_id=account.id,
+        category_id=category_id,
+        description=description,
+        amount=abs(difference),
+        currency=account.currency,
+        date=on,
+        type="credit" if difference > 0 else "debit",
+        source="manual",
+        status="posted",
+        exclude_from_pnl=exclude_from_pnl,
+    )
+    apply_effective_date(transaction, account)
+    session.add(transaction)
+    await session.flush()
+    await stamp_primary_amount(session, user_id, transaction)
+    return transaction
+
+
 async def adjust_loan_balance(
     session: AsyncSession,
     account_id: uuid.UUID,
@@ -2782,24 +2933,18 @@ async def adjust_loan_balance(
             )
             if found.scalar_one_or_none() is None:
                 raise ValueError("Category not found")
-        transaction = Transaction(
-            user_id=user_id,
+        transaction = await _record_balance_difference(
+            session,
+            account,
+            user_id,
+            # A debt that grew lowers the loan's balance.
+            -difference,
             workspace_id=workspace_id,
-            account_id=account.id,
-            category_id=category_id,
+            on=data.date,
             description=data.description,
-            amount=abs(difference),
-            currency=account.currency,
-            date=data.date,
-            type="debit" if grew else "credit",
-            source="manual",
-            status="posted",
+            category_id=category_id,
             exclude_from_pnl=not grew,
         )
-        apply_effective_date(transaction, account)
-        session.add(transaction)
-        await session.flush()
-        await stamp_primary_amount(session, user_id, transaction)
         await session.commit()
 
     refreshed = await get_account_with_balances(session, account.id, workspace_id)
@@ -2807,5 +2952,67 @@ async def adjust_loan_balance(
     return {
         "adjustment": float(difference),
         "current_debt": float(max(Decimal("0"), -Decimal(str(refreshed["current_balance"])))),
+        "transaction_id": transaction.id if transaction else None,
+    }
+
+
+async def adjust_account_balance(
+    session: AsyncSession,
+    account_id: uuid.UUID,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    data: AccountBalanceUpdate,
+) -> Optional[dict]:
+    """Record the gap between a manual account's real balance and the ledger's.
+
+    The difference becomes one ordinary transaction dated today. The balance
+    sent is absolute, so a page that is out of date still lands on it.
+
+    None when the account does not exist in this workspace.
+    """
+    account = await get_account(session, account_id, workspace_id)
+    if not account:
+        return None
+    # Held until the commit: a second request waits, then reads a balance that
+    # already includes this adjustment and records nothing.
+    await session.refresh(account, with_for_update=True)
+    if account.connection_id:
+        raise ValueError("The balance of a connected account comes from the bank")
+    if account.type == "loan":
+        raise ValueError("Use the loan balance adjustment for a loan")
+    if account.is_closed:
+        raise ValueError("A closed account cannot be adjusted")
+    target = data.balance
+    if account.type == "credit_card":
+        if target < 0:
+            raise ValueError("The amount owed on a card cannot be negative")
+        target = -target
+
+    today = app_today()
+    _, balance = await get_account_closing_balance(session, account, today)
+    difference = (target - Decimal(str(balance))).quantize(Decimal("0.01"))
+    transaction = None
+    with rates_in_callers_transaction():
+        if difference != 0:
+            bounded_money(abs(difference))
+            transaction = await _record_balance_difference(
+                session,
+                account,
+                user_id,
+                difference,
+                workspace_id=workspace_id,
+                on=today,
+                description=data.description,
+                exclude_from_pnl=data.exclude_from_pnl,
+            )
+            # Money that already moved, like an opening balance: nothing to pay.
+            transaction.is_paid = True
+        await session.commit()
+
+    refreshed = await get_account_with_balances(session, account.id, workspace_id)
+    assert refreshed is not None
+    return {
+        "adjustment": float(difference),
+        "current_balance": float(refreshed["current_balance"]),
         "transaction_id": transaction.id if transaction else None,
     }

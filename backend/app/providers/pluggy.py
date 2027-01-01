@@ -7,10 +7,11 @@ import logging
 import re
 import time
 import unicodedata
-from datetime import date
+from datetime import date, datetime
 from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Literal, NamedTuple, Optional
 from urllib.parse import parse_qs, urlparse
+from zoneinfo import ZoneInfo
 
 import httpx
 
@@ -19,6 +20,7 @@ from app.providers.base import (
     ACCOUNT_READ_KEY,
     AccountData,
     AccountHolder,
+    AccrualRate,
     BankProvider,
     BillData,
     BillPaymentData,
@@ -67,6 +69,10 @@ PLUGGY_API_BASE = "https://api.pluggy.ai"
 # Products in an item's ``statusDetail`` whose staleness leaves rows out of
 # the sync: transactions for every account, card data for credit cards.
 _PARTIAL_PRODUCTS = ("transactions", "creditCards")
+
+# Products an item has to have updated for its read to count as a full one:
+# the holdings and the accounts their money goes to.
+_FULL_READ_PRODUCTS = ("accounts", "transactions", "investments")
 
 
 class PartialProducts(NamedTuple):
@@ -352,6 +358,27 @@ def _date_or_none(value) -> Optional[date]:
         return None
 
 
+_BRAZIL = ZoneInfo("America/Sao_Paulo")
+
+
+def transaction_day(value: str) -> date:
+    """The day a transaction happened in Brazil, from Pluggy's UTC timestamp.
+
+    A purchase at 22:00 in Brasília arrives as 01:00Z of the next day (#2717).
+    Midnight UTC stands for a day without a time, so it stays that day.
+    """
+    day = date.fromisoformat(value[:10])
+    if len(value) <= 10:
+        return day
+    try:
+        moment = datetime.fromisoformat(value)
+    except ValueError:
+        return day
+    if moment.tzinfo is None or moment.time().replace(microsecond=0) == datetime.min.time():
+        return day
+    return moment.astimezone(_BRAZIL).date()
+
+
 # Fields from Pluggy /investments we promote to HoldingData top-level.
 # Everything else is preserved verbatim in `metadata` so we don't lose
 # information we might want later (status, rates, issuer, institution,
@@ -366,6 +393,13 @@ _HOLDING_PROMOTED_KEYS = {
 # — potentially years before the user bought in. Using it as purchase_date
 # would produce badly-wrong evolution charts, so we skip it for those.
 _ISSUE_DATE_IS_PURCHASE_DATE = {"FIXED_INCOME", "COE"}
+
+# Pluggy `subtype` values of the fixed income that grows at its rate until it
+# matures: the deposits and notes a bank or a finance company issues. The
+# market prices the rest (TREASURY, DEBENTURES, CRI, CRA).
+_ACCRUING_SUBTYPES = {"CDB", "LC", "LCI", "LCA", "LF", "LIG"}
+# How their interest is counted (`accrual_model.CONVENTIONS`).
+_ACCRUAL_CONVENTION = "BR"
 
 # Pluggy `type` values of exchange-traded positions (stocks, units, FIIs,
 # BDRs and ETFs): their `quantity` is a share count, their trades replay
@@ -574,6 +608,31 @@ def _split_note_fees(rows: list[tuple[HoldingTradeData, object]]) -> None:
             trade.fee = share
 
 
+def _accrual_rate(inv: dict) -> Optional[AccrualRate]:
+    """The rate a fixed-income position's own terms state, else None.
+
+    `rateType` is the index, none for a fixed rate, `rate` the percentage of
+    it and `fixedAnnualRate` the rate on top, or the whole rate without one.
+    One sent but not readable leaves the rate unknown: read as zero, a part of
+    it would pass for the whole.
+    """
+    for sent in (inv.get("rate"), inv.get("fixedAnnualRate")):
+        if sent not in (None, "") and _finite_decimal_or_none(sent) is None:
+            return None
+    rate_type = inv.get("rateType")
+    if rate_type is not None and not isinstance(rate_type, str):
+        return None
+    index = _upper_text(rate_type).strip()
+    percent = _finite_decimal_or_none(inv.get("rate")) or Decimal("0")
+    annual_rate = _finite_decimal_or_none(inv.get("fixedAnnualRate")) or Decimal("0")
+    if not index:
+        return AccrualRate(annual_rate) if percent == 0 and annual_rate > 0 else None
+    if index in ("CDI", "SELIC"):
+        return AccrualRate(annual_rate, index, percent) if percent > 0 else None
+    # On a price index `rate` can be the rate on top: only 100 is a percentage of it.
+    return AccrualRate(annual_rate, index) if percent == 100 or (percent == 0 and annual_rate > 0) else None
+
+
 def _build_holding_data(inv: dict) -> HoldingData:
     """Map a Pluggy investment payload to HoldingData.
 
@@ -603,6 +662,7 @@ def _build_holding_data(inv: dict) -> HoldingData:
     is_withdrawn = pluggy_status == "TOTAL_WITHDRAWAL" and not position_has_value
     ticker = _b3_market_ticker(inv)
     asset_type = _asset_type(inv)
+    accrues = pluggy_type == "FIXED_INCOME" and _upper_text(inv.get("subtype")) in _ACCRUING_SUBTYPES
 
     return HoldingData(
         external_id=str(inv["id"]),
@@ -621,7 +681,11 @@ def _build_holding_data(inv: dict) -> HoldingData:
         maturity_date=_date_or_none(inv.get("dueDate")),
         value_date=_date_or_none(inv.get("date")),
         is_withdrawn=is_withdrawn,
+        # Pluggy also reports it for investments it could not read.
+        withdrawal_needs_proof=is_withdrawn,
         metadata=metadata or None,
+        accrual_convention=_ACCRUAL_CONVENTION if accrues else None,
+        accrual_rate=_accrual_rate(inv) if accrues else None,
     )
 
 
@@ -1488,6 +1552,27 @@ class PluggyProvider(BankProvider):
         item = resp.json()
         return item if isinstance(item, dict) else {}
 
+    async def last_full_read(self, credentials: dict) -> Optional[date]:
+        """The day in Brazil of the item's last sync, when it updated everything.
+
+        Pluggy sends ``statusDetail`` only for a partial success or a product
+        with warnings, so an UPDATED item without it was read in full.
+        """
+        item = await self.get_item(credentials["item_id"])
+        if item is None or _upper_text(item.get("status")) != "UPDATED":
+            return None
+        status_detail = item.get("statusDetail")
+        detail = status_detail if isinstance(status_detail, dict) else {}
+        for product in _FULL_READ_PRODUCTS:
+            state = detail.get(product)
+            if isinstance(state, dict) and state.get("isUpdated") is False:
+                return None
+        try:
+            moment = datetime.fromisoformat(str(item.get("lastUpdatedAt")))
+        except ValueError:
+            return None
+        return moment.astimezone(_BRAZIL).date() if moment.tzinfo else None
+
     async def handle_oauth_callback(self, code: str) -> ConnectionData:
         """Handle widget callback. The 'code' parameter is the Pluggy Item ID."""
         item_id = code
@@ -2073,7 +2158,8 @@ class PluggyProvider(BankProvider):
         txn_type = _direction(txn, account_type)
         legacy_type = _direction(txn, None)
 
-        txn_date = date.fromisoformat(txn["date"][:10])
+        utc_date = date.fromisoformat(txn["date"][:10])
+        txn_date = transaction_day(txn["date"])
 
         # Pending vs booked status
         status = "pending" if txn.get("status") == "PENDING" else "posted"
@@ -2118,7 +2204,8 @@ class PluggyProvider(BankProvider):
             and inst_purchase_date is not None
             and txn.get("date") == inst_purchase_date_raw
         ):
-            txn_date = _add_months(inst_purchase_date, inst_number - 1)
+            utc_date = _add_months(utc_date, inst_number - 1)
+            txn_date = _add_months(txn_date, inst_number - 1)
         inst_total_amount_dec = (
             Decimal(str(abs(inst_total_amount)))
             if inst_total_amount is not None
@@ -2161,6 +2248,7 @@ class PluggyProvider(BankProvider):
                 if legacy_type != txn_type and not txn.get(ACCOUNT_READ_KEY)
                 else None
             ),
+            previous_date=utc_date if utc_date != txn_date else None,
             raw_data=txn,
             installment_number=inst_number if isinstance(inst_number, int) else None,
             total_installments=inst_total if isinstance(inst_total, int) else None,

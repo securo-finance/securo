@@ -12,19 +12,17 @@ import {
   isInvalidAssetLinkAction,
   isInvalidDescriptionAction,
   isInvalidGroupShareAction,
+  NEW_ASSET_LINK,
   parseRulePriority,
   previewableActions,
 } from '@/lib/rule-form-utils'
-import { assets as assetsApi, groups as groupsApi, rules as rulesApi } from '@/lib/api'
+import { groups as groupsApi, rules as rulesApi } from '@/lib/api'
 import { formatCurrency, formatSignedAmount } from '@/lib/format'
-import { TAX_RATE_BOUNDS } from '@/lib/withholding'
-import { amountText, readAmount, relocaleDraft } from '@/lib/amount-bounds'
 import { useHasModule } from '@/contexts/workspace-context'
-import { sortHoldings } from '@/lib/asset-label'
-import { AssetLinkChip, CashBasisSwitch, HoldingPicker, IncomeTypeSelect } from '@/components/asset-income'
-import { useDisplayLocale, useDisplayLocaleSettled, useDateLocale } from '@/hooks/use-display-locale'
+import { AssetLinkChip } from '@/components/asset-income'
+import { AssetLinkFields } from '@/components/asset-link-fields'
+import { useDisplayLocale, useDateLocale } from '@/hooks/use-display-locale'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
-import { AmountField } from '@/components/amount-field'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Button } from '@/components/ui/button'
@@ -41,7 +39,6 @@ import { CategorySelect } from '@/components/category-select'
 import { flattenConditions, isConditionGroup } from '@/lib/rule-conditions'
 import { CONDITION_FIELDS, getOpsForField } from '@/lib/rule-summary'
 import type {
-  AssetLinkAction,
   Category,
   CategoryGroup,
   GroupShareAction,
@@ -593,95 +590,6 @@ function GroupShareFields({
   )
 }
 
-const NEW_ASSET_LINK: AssetLinkAction = { asset_id: '', income_type: 'dividend', cash_basis: 'net' }
-
-/** The value of a `link_to_asset` action: the holding a matching credit is
- * income from, the payout's type, whether the credit is before tax, and an
- * optional flat rate of tax withheld. */
-function AssetLinkFields({
-  index,
-  value,
-  onChange,
-}: {
-  index: number
-  value: AssetLinkAction | null
-  onChange: (value: AssetLinkAction) => void
-}) {
-  const { t } = useTranslation()
-  const locale = useDisplayLocale()
-  const localeSettled = useDisplayLocaleSettled()
-  const holdingsQuery = useQuery({
-    queryKey: ['assets', 'archived'],
-    queryFn: () => assetsApi.list(true),
-  })
-  const options = useMemo(() => sortHoldings(holdingsQuery.data ?? []), [holdingsQuery.data])
-  const current: AssetLinkAction = value ?? NEW_ASSET_LINK
-  // The rate as typed, in the display format; the action keeps the decimal.
-  const [rate, setRate] = useState(() => ({
-    locale,
-    text: amountText(value?.withholding_rate, locale, TAX_RATE_BOUNDS.places),
-    stale: false,
-  }))
-  // The number format can land, or change, with the dialog open.
-  if (rate.locale !== locale) {
-    // Text that lost its meaning stays as typed, refused, until it is edited.
-    setRate(rate.stale
-      ? { ...rate, locale }
-      : { locale, ...relocaleDraft(rate.text, rate.locale, locale, TAX_RATE_BOUNDS.places) })
-  }
-  const changeRate = (text: string) => {
-    setRate({ locale, text, stale: false })
-    const percent = readAmount(text, locale, TAX_RATE_BOUNDS)
-    onChange({
-      ...current,
-      // Text that does not read stays NaN in the action, so Save waits.
-      withholding_rate: text.trim() && percent == null ? NaN : percent || null,
-    })
-  }
-  const id = `action-${index}-link`
-  const status = holdingsQuery.data ? 'success' : holdingsQuery.isError ? 'error' : 'pending'
-
-  return (
-    <div className="w-full min-w-0 space-y-2 sm:w-0 sm:flex-1">
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-        <HoldingPicker
-          id={`${id}-holding`}
-          ariaLabel={t('assetIncome.holding')}
-          value={current.asset_id ?? ''}
-          holding={options.find((a) => a.id === current.asset_id)}
-          options={options}
-          status={status}
-          onChange={(assetId) => onChange({ ...current, asset_id: assetId })}
-        />
-        <IncomeTypeSelect
-          id={`${id}-type`}
-          ariaLabel={t('assetIncome.type')}
-          value={current.income_type}
-          onChange={(income_type) => onChange({ ...current, income_type })}
-        />
-        <div className="space-y-1">
-          <AmountField
-            label={`${t('rules.linkTaxRate')} (%)`}
-            value={rate.text}
-            onChange={changeRate}
-            locale={locale}
-            bounds={TAX_RATE_BOUNDS}
-            stale={rate.stale}
-            placeholder="0"
-            disabled={!localeSettled}
-          />
-        </div>
-      </div>
-      <CashBasisSwitch
-        id={`${id}-basis`}
-        value={current.cash_basis ?? 'net'}
-        onChange={(cash_basis) => onChange({ ...current, cash_basis })}
-      />
-      <p className="text-xs text-muted-foreground">{t('rules.linkHint')}</p>
-    </div>
-  )
-}
-
 export interface RuleDialogInitialData {
   name?: string
   conditions?: RuleConditionNode[]
@@ -1101,11 +1009,14 @@ export function RuleDialog({
                           onChange={(val) => updateAction(i, 'value', val)}
                         />
                       ) : action.op === 'link_to_asset' ? (
-                        <AssetLinkFields
-                          index={i}
-                          value={assetLinkValue(action)}
-                          onChange={(val) => updateAction(i, 'value', val)}
-                        />
+                        <div className="w-full min-w-0 space-y-2 sm:w-0 sm:flex-1">
+                          <AssetLinkFields
+                            id={`action-${i}-link`}
+                            value={assetLinkValue(action) ?? NEW_ASSET_LINK}
+                            onChange={(val) => updateAction(i, 'value', val)}
+                          />
+                          <p className="text-xs text-muted-foreground">{t('rules.linkHint')}</p>
+                        </div>
                       ) : action.op === 'set_category' ? (
                         <div className="w-full min-w-0 sm:w-0 sm:flex-1">
                           <CategorySelect

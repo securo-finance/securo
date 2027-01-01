@@ -55,4 +55,5 @@ export const CURRENCIES = [
   { code: 'ILS', flag: '\u{1F1EE}\u{1F1F1}', symbol: '₪' },
   { code: 'TZS', flag: '\u{1F1F9}\u{1F1FF}', symbol: 'TSh' },
   { code: 'MAD', flag: '\u{1F1F2}\u{1F1E6}', symbol: 'DH' },
+  { code: 'ISK', flag: '\u{1F1EE}\u{1F1F8}', symbol: 'kr' },
 ] as const

@@ -67,6 +67,7 @@ How Securo's screens behave, for anyone changing the frontend. This is a living 
 - **The page does not move sideways when its height changes.** The document scrolls and the content is centred, so `html` reserves the scrollbar's gutter (`scrollbar-gutter: stable` in `frontend/src/index.css`). Without it, a page short enough to lose its scrollbar (a tab while it loads, or a short one) sits half a scrollbar to the right of the others.
 - **A dialog does not squeeze the page.** Radix stands in for the scrollbar it hides with a `margin-right` on `body[data-scroll-locked]`; with the gutter reserved that would count it twice, so `index.css` sets it back to 0, inside `@supports (scrollbar-gutter: stable)`: a browser that cannot reserve the gutter (Safari before 18.2) keeps Radix's margin.
 - **Text that changes while the user drags does not move the layout.** Whether a control wraps onto its own line must not depend on text that a drag changes (dates, a figure); otherwise it wraps on and off as the text changes and moves what is under the pointer or finger. The performance chart's "Clear selection" sits on the label line above the figure, with a negative margin so it doesn't make that line taller. It stays laid out with no period, only hidden, and the label reserves the width of its other state's text, so the button wraps (on a narrow phone) or doesn't the same way whether a period is selected or not (`frontend/src/components/portfolio-performance.tsx`).
+- **A form in a dialog keeps its size while it is filled in.** Build it with `FormDialogContent`, `FormDialogBody` and `FormField` from `frontend/src/components/form-dialog.tsx`. The width is one class for the life of the form, never one that depends on what was typed or added; the title and the buttons stay put and only the body scrolls, with the room of its scrollbar kept. A form that grows (line items, installments, prices) is `steady`: it opens at its full height. Fields share a grid whose columns are `minmax(0, 1fr)`, and a picker fills its column, so a long name is cut short instead of widening it. A field that can show an error keeps the line under it from the start, for its hint or for the error, so nothing beside or below moves. The invoice, recurring invoice, product and fiscal document forms do this.
 - **A component that sizes itself from its own width keeps its height until it has measured.** Before the first measurement it reserves the height it will have at least, and it measures in a layout effect, so it never paints an empty frame. An empty frame collapses the page for that moment, and the browser sends a scrolled page back to the top. `CashflowSankey` in `frontend/src/components/reports/CashflowSankey.tsx` does this.
 
 - **A calendar reserves room for six weeks.** Changing between five- and six-week months keeps the day grid’s height, so the navigation arrows stay in place and a constrained popup does not switch sides just because the month changed. `frontend/src/components/ui/calendar.tsx` reserves this space. Date-picker popups are bounded by the available viewport height and scroll internally on short windows.
@@ -84,6 +85,28 @@ How Securo's screens behave, for anyone changing the frontend. This is a living 
 ## Dashboard widgets
 
 - **A credit card's figure is what it asks for on its next due date.** The card's open bill (`open_bill_total`, the figure the card's page shows for that bill) leads, and the widget's total and what is left after paying add up those bills. The card's balance is a second line in `text-muted-foreground` (4.76:1 light, 5.53:1 dark on `--card`), shown only when it differs from the bill. It is labelled as the balance, not as the used limit: a connected card's balance is its used limit, installments due on later bills included, but a manual card's leaves out charges dated after today. A card with no known bill shows its balance. A shared credit line is one row: it owes what is left of its cards' open bills once the line's payments are counted (`line_open_bill_total`), and its balance while that is unknown. `CreditCardsWidget` in `frontend/src/components/dashboard-widgets.tsx` does this, covered by `frontend/src/components/dashboard-widgets.test.tsx`.
+
+## Plugin widgets
+
+A plugin can draw its own widget (ADR 0114), with the parts in `frontend/widget-kit/draw.tsx`. They are Securo's own components, so what this guide says of a control holds there too.
+
+- **The page says whose it is before someone types.** On the dashboard, "From ..." sits above a widget the plugin draws, and below everything else.
+- **What replaces a widget is never silent.** A short notice says why the plain version is there and has the one button that changes it. "View as data" and "View as widget" stay below the block.
+- **A bar that sticks to the top of the page carries `data-top-bar`.** A widget asks the page which part of it can be seen, to open a list where the reader looks, and the page counts what such a bar covers. The bars in `frontend/src/components/app-layout.tsx` have it.
+- **The slider** is the browser's own `range` input in Securo's look. The thumb carries a ring in `--muted-foreground` (4.76:1 light, 5.53:1 dark), whatever color the plugin gives it. A touch that turns out to scroll the page puts the value back.
+
+## Fiscal documents
+
+- **One place says how a document is.** The card on the invoice shows a single state (on its way, waiting, being checked, issued, refused, cancelled) with one main action. Earlier documents stay folded under it.
+- **A test never looks real.** The button that issues a test says so, and the card of a test document carries the test badge in every state.
+- **What is missing is asked where it is missing.** The issue dialog opens with the missing fields in sight and the rest folded under what is already known. A failed submit moves the focus to the first field to fix, and nothing typed is lost.
+- **A refusal is a sentence and a next step.** The issuer's own message stays available, folded.
+- **A fiscal document is read on the page and goes by its number.** "View document" opens it among the invoice's files, without a download. Each of its files is titled with the document's number, never with the file's name, and carries the test and cancelled marks there too. A file made for the accountant (the XML) says so and offers its download, and none of them offers remove. `frontend/src/pages/invoice-fiscal-files.test.tsx` covers this.
+
+## Plugins
+
+- **Paused is not a failure.** A connection whose plugin is off, or that only the other copy of the plugin supports, shows a muted "Paused" and why, on the plugin's page and on Accounts. It keeps no error colour from its last sync and offers no sync, sign-in or edit, only its removal (`connectionPause` in `frontend/src/lib/plugin-connectors.ts`).
+- **A plugin from a folder on the server says so** wherever it is offered or installed, with the "Local" mark (`LocalMark` in `frontend/src/components/plugin-meta.tsx`) and its hint. It has no stars or dates to show, and a source link only when its manifest names a repository.
 
 ## Keeping this current
 

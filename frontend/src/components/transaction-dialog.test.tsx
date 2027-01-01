@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { TransactionDialog } from '@/components/transaction-dialog'
 import { CollectionFilterContext, type CollectionFilterValue } from '@/contexts/collection-filter-context'
+import { WorkspaceContext } from '@/contexts/workspace-context'
 import { accounts, assets, categories, categoryGroups, currencies, groups, mortgagePayments, payees, rules, transactions } from '@/lib/api'
 import { renderWithProviders, t } from '@/test/utils'
 import type { Account, RecurringTransaction, Rule, Transaction } from '@/types'
@@ -141,25 +142,41 @@ function renderNewTransaction(defaultAccountId?: string) {
       error={null}
     />,
   )
-  return screen.getByRole('option', { name: 'Zeta Bank' }).closest('select') as HTMLSelectElement
+  return screen.getByRole('combobox', { name: t('transactions.account') })
 }
 
-it('starts a new transaction with no account selected, so one must be chosen', () => {
-  const accountSelect = renderNewTransaction()
+it('starts a new transaction with no account selected, so one must be chosen', async () => {
+  const onSave = vi.fn()
+  vi.spyOn(currencies, 'list').mockResolvedValue([])
+  vi.spyOn(payees, 'list').mockResolvedValue([])
+  vi.spyOn(groups, 'list').mockResolvedValue([])
+  const { user } = renderWithProviders(
+    <TransactionDialog
+      open
+      onClose={vi.fn()}
+      transaction={null}
+      categories={[]}
+      categoryGroups={[]}
+      accounts={accountFixtures}
+      onSave={onSave}
+      loading={false}
+      error={null}
+    />,
+  )
+  const accountSelect = screen.getByRole('combobox', { name: t('transactions.account') })
 
-  expect(accountSelect).toHaveValue('')
-  // The placeholder shows in the closed field but is hidden from the open list.
-  const placeholder = accountSelect.selectedOptions[0]
-  expect(placeholder).toHaveTextContent(t('transactions.createCounterpartSelectAccount'))
-  expect(placeholder).toBeDisabled()
-  expect(placeholder).toHaveAttribute('hidden')
-  expect(accountSelect.validity.valueMissing).toBe(true)
+  expect(accountSelect).toHaveTextContent(t('transactions.createCounterpartSelectAccount'))
+
+  await user.type(screen.getByLabelText(t('transactions.description')), 'Groceries')
+  await user.type(screen.getByLabelText(t('transactions.amount')), '12')
+  await user.click(screen.getByRole('button', { name: t('common.save') }))
+  expect(onSave).not.toHaveBeenCalled()
 })
 
 it('keeps preselecting the account the form was opened from', () => {
   const accountSelect = renderNewTransaction('acc-z')
 
-  expect(accountSelect).toHaveValue('acc-z')
+  expect(accountSelect).toHaveTextContent('Zeta Bank')
   expect(screen.queryByText(t('transactions.createCounterpartSelectAccount'))).not.toBeInTheDocument()
 })
 
@@ -188,12 +205,13 @@ it('forgets a save variant the browser blocked, so a later plain Save just saves
   expect(onSave).not.toHaveBeenCalled()
 
   // Complete the form and use the plain Save button.
-  const accountSelect = screen.getByRole('option', { name: 'Zeta Bank' }).closest('select') as HTMLSelectElement
+  const accountSelect = screen.getByRole('combobox', { name: t('transactions.account') })
   const form = accountSelect.closest('form') as HTMLFormElement
   const [description, amount] = Array.from(form.querySelectorAll<HTMLInputElement>('input[required]'))
   await user.type(description, 'Groceries')
   await user.type(amount, '12')
-  await user.selectOptions(accountSelect, 'acc-z')
+  await user.click(accountSelect)
+  await user.click(await screen.findByRole('option', { name: 'Zeta Bank' }))
   await user.click(screen.getByRole('button', { name: t('common.save') }))
 
   expect(onSave).toHaveBeenCalledTimes(1)
@@ -989,7 +1007,7 @@ describe('TransactionDialog reporting date override', () => {
 
     expect(screen.getByDisplayValue('2026-10-01')).toBeDisabled()
     expect(screen.getByRole('combobox', { name: t('transactions.colStatus') })).toBeDisabled()
-    expect(screen.getByRole('combobox', { name: t('transactions.colStatus') })).toHaveValue('posted')
+    expect(screen.getByRole('combobox', { name: t('transactions.colStatus') })).toHaveTextContent(t('transactions.statusPosted'))
     fireEvent.change(
       screen.getByLabelText(t('transactions.reportingDatePlaceholder')),
       { target: { value: '2026-09-30' } },
@@ -1138,6 +1156,12 @@ describe('TransactionDialog scroll region gutter (#458)', () => {
   it('leaves room for a classic scrollbar inside the padding', () => {
     const region = renderWithScrollbar(11)
     expect(region.style.getPropertyValue('--scrollbar-w')).toBe('11px')
+  })
+
+  it('insets the fields so a focused control keeps its ring', () => {
+    const region = renderWithScrollbar(0)
+    expect(region.className).toContain('ps-1')
+    expect(region.className).toContain('-ms-1')
   })
 })
 
@@ -1805,4 +1829,31 @@ it('sends Hide from dashboard only when the checkbox changed (#2056)', async () 
   await user.click(screen.getByRole('button', { name: t('common.save') }))
   await vi.waitFor(() => expect(onSave).toHaveBeenCalledTimes(2))
   expect(onSave.mock.calls[1][0].hide_from_dashboard).toBe(false)
+})
+
+it('offers the retry inside the editor when the financial month could not be loaded', () => {
+  vi.spyOn(currencies, 'list').mockResolvedValue([])
+  vi.spyOn(payees, 'list').mockResolvedValue([])
+  vi.spyOn(groups, 'list').mockResolvedValue([])
+  const retryFinancialMonth = vi.fn()
+  const workspace = { current: { id: 'ws-1' }, canWrite: true, financialMonthFailed: true, retryFinancialMonth }
+  renderWithProviders(
+    <WorkspaceContext.Provider value={workspace as never}>
+      <TransactionDialog
+        open
+        onClose={vi.fn()}
+        transaction={null}
+        categories={[]}
+        categoryGroups={[]}
+        accounts={[]}
+        onSave={vi.fn()}
+        loading={false}
+        error={null}
+      />
+    </WorkspaceContext.Provider>,
+  )
+
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: t('common.retry') }))
+
+  expect(retryFinancialMonth).toHaveBeenCalled()
 })

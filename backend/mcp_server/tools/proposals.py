@@ -825,7 +825,9 @@ def _budget_target(budget: Budget, category_name: str | None) -> dict[str, Any]:
         "of 200 as 120 groceries + 80 household. Two or more lines; "
         "`share_type='exact'` with an `amount` per line adding up to "
         "`amount`, or `'percent'` with `share_pct` adding up to 100. Cannot "
-        "be combined with `group_id`."
+        "be combined with `group_id`.\n\n"
+        "A new transaction starts unpaid. Set `is_paid` only when the user "
+        "says the money has already left or entered the account."
     ),
     parameters={
         "type": "object",
@@ -847,6 +849,10 @@ def _budget_target(budget: Budget, category_name: str | None) -> dict[str, Any]:
             "date": {"type": "string", "format": "date", "description": "Defaults to today"},
             "currency": {"type": "string", "description": "Defaults to the account's currency"},
             "notes": {"type": "string"},
+            "is_paid": {
+                "type": "boolean",
+                "description": "Whether the money has already moved. Defaults to false",
+            },
             "group_id": {
                 "type": "string",
                 "format": "uuid",
@@ -905,6 +911,7 @@ async def propose_create_transaction(
     group_id: str | None = None,
     splits: dict[str, Any] | None = None,
     category_lines: dict[str, Any] | None = None,
+    is_paid: bool | None = None,
     apply: bool = False,
 ) -> dict[str, Any]:
     if type not in ("debit", "credit"):
@@ -1048,6 +1055,7 @@ async def propose_create_transaction(
         "category_id": str(cat.id) if cat else None,
         "category_name": cat.name if cat else None,
         "notes": (notes or None),
+        "is_paid": bool(is_paid),
     }
     if lines_preview is not None and lines_payload is not None:
         proposed["category_lines"] = {
@@ -1103,6 +1111,7 @@ async def propose_create_transaction(
                     category_id=cat.id if cat else None,
                     currency=proposed["currency"],
                     notes=notes,
+                    is_paid=is_paid,
                     splits=splits_payload,
                     category_lines=lines_payload,
                 ),

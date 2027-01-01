@@ -16,6 +16,7 @@ const pendingWrites = new Map<string, number>()
 const confirmed = new Map<string, LayoutItem[] | null>()
 // One empty list for every caller without plugin items, so the arrangement stays the same object.
 const NO_EXTRA: LibraryEntry[] = []
+const NONE_OFF: readonly string[] = []
 
 interface LayoutWrite {
   next: LayoutItem[] | null
@@ -65,9 +66,14 @@ function rememberLayouts(workspaceId: string | null, layouts: UiLayouts) {
  * that may turn out not to be there.
  *
  * `extra` are the plugins' items for the surface, or null while they're still
- * being read (a plugin's saved item is then kept as it is).
+ * being read (a plugin's saved item is then kept as it is). `off` are the
+ * plugins that are turned off: their saved items stay in the arrangement.
  */
-export function useLayout(surface: Surface, extra: LibraryEntry[] | null = NO_EXTRA) {
+export function useLayout(
+  surface: Surface,
+  extra: LibraryEntry[] | null = NO_EXTRA,
+  off: readonly string[] = NONE_OFF,
+) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   // Read through the context object so a page still renders outside a WorkspaceProvider.
@@ -91,7 +97,7 @@ export function useLayout(surface: Surface, extra: LibraryEntry[] | null = NO_EX
     if (data && !isPlaceholderData) rememberLayouts(workspaceId, data)
   }, [data, isPlaceholderData, workspaceId])
   const saved = data?.[surface] ?? null
-  const items = useMemo(() => resolveLayout(surface, saved, extra), [surface, saved, extra])
+  const items = useMemo(() => resolveLayout(surface, saved, extra, off), [surface, saved, extra, off])
   const ids = useMemo(() => items.map((item) => item.id), [items])
 
   /**

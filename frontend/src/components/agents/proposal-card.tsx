@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { AlertCircle, Check, ChevronDown, ChevronRight, Loader2, Sparkles } from 'lucide-react'
 import { toast } from 'sonner'
@@ -9,7 +9,7 @@ import { extractApiError } from '@/lib/api-errors'
 import { cn } from '@/lib/utils'
 import { formatDate } from '@/lib/date-range-format'
 import { formatCurrency } from '@/lib/format'
-import { invalidateCategoryQueries } from '@/lib/invalidate-queries'
+import { invalidateCategoryQueries, invalidateFinancialQueries } from '@/lib/invalidate-queries'
 import { payeeErrorCodeMessage, payeeErrorMessage } from '@/lib/payee-error-message'
 import { useDateLocale, useDisplayLocale } from '@/hooks/use-display-locale'
 import {
@@ -66,6 +66,24 @@ class StaleArchiveProposalError extends Error {
   }
 }
 
+// The money views (with the holdings list and the Performance and Income tabs
+// of the Assets page), plus the holdings' wallets, values, trades and charts.
+function refreshHoldingViews(qc: QueryClient) {
+  invalidateFinancialQueries(qc)
+  for (const key of [
+    'asset-groups',
+    'asset-values',
+    'asset-trend',
+    'asset-transactions',
+    'portfolio-trend',
+  ]) {
+    qc.invalidateQueries({ queryKey: [key] })
+  }
+  // Only the gaps: a proposal does not change the symbol searches or the
+  // answers kept for the session under the same prefix.
+  qc.invalidateQueries({ queryKey: ['price-history', 'gaps'] })
+}
+
 export function ProposalCard({ toolCallId, data, showRaw = true }: Props) {
   const { t } = useTranslation()
   const dateLocale = useDateLocale()
@@ -84,24 +102,24 @@ export function ProposalCard({ toolCallId, data, showRaw = true }: Props) {
       setAppliedAt(Date.now())
       toast.success(t('agents.proposal.applied'))
       // Invalidate the broad surface that proposals may have changed.
+      refreshHoldingViews(qc)
       invalidateCategoryQueries(qc)
-      ;[
-        'transactions',
+      for (const key of [
         'payees',
-        'accounts',
-        'recurring-transactions',
-        'budgets',
+        'recurring',
         'rules',
-        'goals',
-        'dashboard',
-        'reports',
-        'assets',
-        'asset-groups',
-        'portfolio-trend',
-        'asset-values',
-        'asset-trend',
+        'rule-packs',
+        'groups',
+        'transfer-candidates',
+        'reimbursements',
+        'reimbursement-candidates',
+        'reconciliation-suggestions',
+        'reconciliation-history',
+        'category-suggestions',
         'agent-routines',
-      ].forEach((key) => qc.invalidateQueries({ queryKey: [key] }))
+      ]) {
+        qc.invalidateQueries({ queryKey: [key] })
+      }
     },
     onError: (err: unknown) => {
       if (err instanceof StaleArchiveProposalError) {
@@ -114,17 +132,7 @@ export function ProposalCard({ toolCallId, data, showRaw = true }: Props) {
             : t('agents.proposal.staleTargets', { count: err.missingCount })
         setStaleMessage(msg)
         toast.error(msg)
-        if (err.updatedCount > 0) {
-          ;[
-            'dashboard',
-            'reports',
-            'assets',
-            'asset-groups',
-            'portfolio-trend',
-            'asset-values',
-            'asset-trend',
-          ].forEach((key) => qc.invalidateQueries({ queryKey: [key] }))
-        }
+        if (err.updatedCount > 0) refreshHoldingViews(qc)
         return
       }
       toast.error(payeeErrorMessage(err, t) ?? extractApiError(err, t('agents.proposal.applyFailed')))
@@ -308,6 +316,10 @@ function assetFieldLabel(
       return t('assets.growthStartDate')
     case 'group_id':
       return t('assets.wallet')
+    case 'ticker':
+      return t('assets.ticker')
+    case 'ticker_exchange':
+      return t('assets.tickerExchange')
     default:
       return field
   }
@@ -322,11 +334,20 @@ function formatChangeEntries(
   displayLocale: string,
   moneyFields: Set<string>,
   dateFields: Set<string>,
+  replacedValues: number[] = [],
 ): string {
   const beforeCurrency = target.currency
   const afterCurrency = changes.currency ?? target.currency
   return Object.entries(changes)
     .map(([k, v]) => {
+      if (k === 'value_entry') {
+        const entry = v as { amount: number; date: string }
+        // What that day holds, not what the holding is worth today.
+        const before = replacedValues.at(-1)
+        return `${t('assets.currentValue')}: ${
+          before == null ? '∅' : formatAssetMoney(before, beforeCurrency, displayLocale)
+        } → ${formatAssetMoney(entry.amount, afterCurrency, displayLocale)} (${formatDate(entry.date, dateLocale)})`
+      }
       const fieldLabel = assetFieldLabel(k, t)
       const labelPair = changeLabels?.[k]
       if (labelPair) {
@@ -445,7 +466,7 @@ function renderSummary(
         type: String(p.type ?? '?'),
         date: String(p.date ?? ''),
         account: String((p.account_name as string) ?? '?'),
-      }) + splitSummary(p as Record<string, unknown>, fmt)
+      }) + (p.is_paid ? ` — ${t('transactions.paid')}` : '') + splitSummary(p as Record<string, unknown>, fmt)
     case 'create_recurring_transaction':
       return t('agents.proposal.summary.createRecurring', {
         description: String(p.description ?? '?'),
@@ -575,11 +596,23 @@ function renderSummary(
       }) + (d.name_collision ? ` — ${t('agents.proposal.collision', { name: d.name_collision.name })}` : '')
     case 'create_asset': {
       const val = p.current_value ?? p.purchase_price
+      const gain = d.implied_gain_loss
+      const extras = [
+        ...(p.sell_date
+          ? [`${t('assets.sellDate')}: ${formatDate(String(p.sell_date), dateLocale)}`]
+          : []),
+        ...(p.sell_price != null
+          ? [`${t('assets.sellPrice')}: ${formatAssetMoney(p.sell_price, p.currency, displayLocale)}`]
+          : []),
+        ...(gain
+          ? [`${t('assets.gainLoss')}: ${formatAssetMoney(gain.amount, gain.currency, displayLocale)}`]
+          : []),
+      ]
       return t('agents.proposal.summary.createAsset', {
         name: String(p.name ?? '?'),
         type: assetTypeLabel(p.type, t),
         amount: val != null ? formatAssetMoney(val, p.currency, displayLocale) : '—',
-      }) + (d.name_collision ? ` — ${t('agents.proposal.collision', { name: d.name_collision.name })}` : '')
+      }) + extras.map((extra) => ` · ${extra}`).join('') + (d.name_collision ? ` — ${t('agents.proposal.collision', { name: d.name_collision.name })}` : '')
     }
     case 'update_asset': {
       const changes = (d.changes || {}) as Record<string, unknown>
@@ -592,10 +625,18 @@ function renderSummary(
         displayLocale,
         new Set(['purchase_price', 'sell_price']),
         new Set(['purchase_date', 'sell_date', 'growth_start_date']),
+        d.replaced_values,
       )
       const parts = [
         ...(formattedChanges ? [formattedChanges] : []),
         ...(d.regenerate_growth ? [t('agents.proposal.summary.regenerateGrowth')] : []),
+        ...(d.removed_values?.length
+          ? [
+              t('agents.proposal.summary.assetValuesDeleted', {
+                dates: d.removed_values.map((row) => formatDate(row.date, dateLocale)).join(', '),
+              }),
+            ]
+          : []),
       ]
       return t('agents.proposal.summary.updateAsset', {
         name: String(tgt.name ?? '?'),
@@ -636,10 +677,35 @@ function renderSummary(
       if (entries.length > 0) {
         parts.push(t('agents.proposal.summary.assetBackfillValues', { count: entries.length }))
       }
+      const dates = (rows: { date: string }[]) =>
+        rows.map((row) => formatDate(row.date, dateLocale)).join(', ')
+      if (d.skipped_values?.length) {
+        parts.push(
+          t('agents.proposal.summary.assetBackfillSkipped', { dates: dates(d.skipped_values) }),
+        )
+      }
+      // A day that gets a new value is replaced; any other is only deleted.
+      const written = new Set((d.values ?? []).map((row) => row.date))
+      const replaced = d.removed_values?.filter((row) => written.has(row.date)) ?? []
+      const deleted = d.removed_values?.filter((row) => !written.has(row.date)) ?? []
+      if (replaced.length) {
+        parts.push(t('agents.proposal.summary.assetBackfillRemoved', { dates: dates(replaced) }))
+      }
+      if (deleted.length) {
+        parts.push(t('agents.proposal.summary.assetValuesDeleted', { dates: dates(deleted) }))
+      }
+      if (d.result) {
+        const money = (amount: number | null) =>
+          amount == null ? '—' : formatAssetMoney(amount, tgt.currency, displayLocale)
+        parts.push(
+          `${t('assets.purchasePrice')}: ${money(d.result.purchase_price)}`,
+          `${t('assets.currentValue')}: ${money(d.result.current_value)}`,
+        )
+      }
       return t('agents.proposal.summary.assetPurchaseBackfill', {
         name: String(tgt.name ?? '?'),
         details: parts.join(' · ') || '—',
-      })
+      }) + (d.force ? ` — ${t('assets.synced')}` : '')
     }
     default:
       return ''
@@ -827,6 +893,7 @@ async function applyProposal(data: ProposalData): Promise<string | void> {
         account_id: (p.account_id as string) || undefined,
         category_id: (p.category_id as string) || undefined,
         notes: (p.notes as string) || undefined,
+        ...(p.is_paid ? { is_paid: true } : {}),
         ...(splitsPayload ? { splits: splitsPayload } : {}),
         ...(linesPayload ? { category_lines: linesPayload, category_id: undefined } : {}),
       } as Parameters<typeof transactions.create>[0])
@@ -995,7 +1062,7 @@ async function applyProposal(data: ProposalData): Promise<string | void> {
         )
       }
       if (valueEntry) {
-        await assets.addValue(id, {
+        await assets.setDayValue(id, {
           amount: Number(valueEntry.amount),
           date: String(valueEntry.date),
         })
@@ -1020,7 +1087,15 @@ async function applyProposal(data: ProposalData): Promise<string | void> {
       const id = String((data.target as Record<string, unknown>).id)
       const raw: Record<string, unknown> = { ...((data.changes || {}) as Record<string, unknown>) }
       const entries = data.value_entries ?? data.values ?? []
+      if (data.lot_backfill) {
+        await assets.backfill(id, {
+          ...(data.force ? { force: true } : {}),
+          ...data.lot_backfill,
+        })
+        return id
+      }
       await assets.backfill(id, {
+        ...(data.force ? { force: true } : {}),
         ...(raw.purchase_date !== undefined ? { purchase_date: String(raw.purchase_date) } : {}),
         ...(raw.purchase_price !== undefined ? { purchase_price: Number(raw.purchase_price) } : {}),
         values: entries.map((entry) => ({

@@ -17,7 +17,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.invoices import _http, _serialize as _serialize_invoice
+from app.api.invoices import _http, _serialize as _serialize_invoice, start_fiscal_documents
 from app.core.database import get_async_session
 from app.core.module_gate import require_module, require_module_write
 from app.core.workspace_context import WorkspaceContext
@@ -286,6 +286,7 @@ async def generate_now(
             await session.commit()
         raise _http(exc)
     await session.commit()
+    await start_fiscal_documents(session, ctx)
     out = []
     for emitted_invoice in emitted:
         loaded = await invoice_service.get_invoice(session, emitted_invoice.id, ctx.workspace.id)

@@ -26,6 +26,7 @@ import anyio
 import httpx
 
 from app.core.config import Settings, get_settings
+from app.services.email_layout import render_html
 
 logger = logging.getLogger(__name__)
 
@@ -94,6 +95,8 @@ class Email:
     to: str
     subject: str
     text: str
+    #: Sent next to the text when there is one (ADR 0117).
+    html: str | None = None
 
 
 DEFAULT_TEMPLATES: dict[str, dict[str, str]] = {
@@ -118,6 +121,30 @@ DEFAULT_TEMPLATES: dict[str, dict[str, str]] = {
         ),
     },
 }
+
+
+#: What the button says in each message. Not part of a template: an admin
+#: rewrites the text around the link, not where the click goes (ADR 0117).
+BUTTON_LABELS: dict[str, dict[str, str]] = {
+    "password_reset": {"en": "Choose a new password", "pt": "Escolher uma nova senha"},
+    "first_access": {"en": "Choose your password", "pt": "Escolher sua senha"},
+    "invitation": {"en": "See the invitation", "pt": "Ver o convite"},
+}
+
+
+def _compose(
+    kind: str, to: str, subject: str, text: str, *, link: str, language: str, app_name: str
+) -> Email:
+    """The message with both parts, the HTML one drawn from the finished text."""
+    html = render_html(
+        text,
+        app_name=app_name,
+        logo_url=f"{get_settings().frontend_url.rstrip('/')}/email-logo.png",
+        language=language,
+        link=link,
+        button=BUTTON_LABELS[kind][language],
+    )
+    return Email(to=to, subject=subject, text=text, html=html)
 
 
 def template_language(language: object) -> str:
@@ -390,11 +417,14 @@ def password_reset_email(
     templates: dict[str, dict[str, str]] | None = None,
 ) -> Email:
     """The recovery message in the account's language."""
-    template = effective_templates(templates)[template_language(language)]
+    language = template_language(language)
+    template = effective_templates(templates)[language]
     subject, text = render_template(
         template, app_name=app_name, link=link, minutes=token_minutes
     )
-    return Email(to=to, subject=subject, text=text)
+    return _compose(
+        "password_reset", to, subject, text, link=link, language=language, app_name=app_name
+    )
 
 
 #: The message an account the operator opened gets, to set its first password
@@ -451,8 +481,14 @@ def first_access_email(
     language = template_language(language)
     template = effective_first_access_templates(templates)[language]
     values = {"app_name": app_name, "link": link, "lifetime": _lifetime(language, token_minutes)}
-    return Email(
-        to=to, subject=template["subject"].format(**values), text=template["body"].format(**values)
+    return _compose(
+        "first_access",
+        to,
+        template["subject"].format(**values),
+        template["body"].format(**values),
+        link=link,
+        language=language,
+        app_name=app_name,
     )
 
 
@@ -495,8 +531,14 @@ def invitation_email(
     language = template_language(language)
     template = INVITATION_TEMPLATES[language]
     values = {"app_name": app_name, "link": link, "lifetime": _DAYS[language].format(n=days)}
-    return Email(
-        to=to, subject=template["subject"].format(**values), text=template["body"].format(**values)
+    return _compose(
+        "invitation",
+        to,
+        template["subject"].format(**values),
+        template["body"].format(**values),
+        link=link,
+        language=language,
+        app_name=app_name,
     )
 
 
@@ -561,6 +603,8 @@ async def _send_via_api(settings: Settings, message: Email) -> None:
         "subject": message.subject,
         "text": message.text,
     }
+    if message.html is not None:
+        payload["html"] = message.html
     headers = {
         "Authorization": f"Bearer {settings.resend_api_key.get_secret_value()}",
         "Content-Type": "application/json",
@@ -576,6 +620,8 @@ def _send_now(settings: Settings, message: Email) -> None:
     email["To"] = message.to
     email["Subject"] = message.subject
     email.set_content(message.text)
+    if message.html is not None:
+        email.add_alternative(message.html, subtype="html")
 
     # An explicit context: smtplib's own default skips certificate checks for
     # STARTTLS, which would let anything on the path take the relay's place.

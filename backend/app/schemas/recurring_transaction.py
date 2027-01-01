@@ -40,9 +40,14 @@ def _validate_holiday_calendar(value):
         return None
     from app.services.business_days import is_supported_holiday_calendar
 
-    country, _, subdivision = str(value).strip().partition("-")
-    if not country:
+    text = str(value).strip()
+    if not text:
         return None
+    country, _, subdivision = text.partition("-")
+    if not country:
+        # A subdivision alone names no calendar; taking it for "none" would
+        # silently drop the holidays.
+        raise ValueError(f"Unsupported holiday calendar: {value}")
     code = country.upper() + (f"-{subdivision}" if subdivision else "")
     if not is_supported_holiday_calendar(code):
         # Subdivision codes are mostly upper case (SP, NY) but not all of
@@ -187,6 +192,19 @@ class HolidayCalendarCountry(BaseModel):
     subdivisions: list[HolidaySubdivision]
 
 
+def holiday_calendar_countries() -> list[HolidayCalendarCountry]:
+    """Every holiday calendar a rule can avoid, by country."""
+    from app.services.business_days import supported_holiday_calendars
+
+    return [
+        HolidayCalendarCountry(
+            country=country,
+            subdivisions=[{"code": code, "name": name} for code, name in subdivisions.items()],
+        )
+        for country, subdivisions in supported_holiday_calendars().items()
+    ]
+
+
 class RecurringTransactionRead(BaseModel):
     id: uuid.UUID
     user_id: uuid.UUID
@@ -239,6 +257,29 @@ class RecurringTransactionRead(BaseModel):
             count_saturdays=self.count_saturdays,
             holiday_calendar=self.holiday_calendar,
         )
+
+
+class RecurringGenerateNow(BaseModel):
+    """Which occurrence the caller is asking for: the bill's ``next_occurrence``
+    as it was shown. The request is refused when the bill has moved on."""
+
+    next_occurrence: _Date
+
+
+class RecurringGenerateNowRead(BaseModel):
+    """One bill's next occurrence, generated on request.
+
+    Exactly one of the two counts is 1: a row was written, or a real charge
+    that already paid the occurrence is linked to the bill instead, by this
+    request or since before it. ``due_date`` is the day that occurrence was
+    due: the request names the nominal date, and the bill's weekend or
+    business-day rule may have changed since the caller read it.
+    """
+
+    generated: int
+    linked: int
+    due_date: _Date
+    recurring: RecurringTransactionRead
 
 
 class RecurringMonthSummary(BaseModel):

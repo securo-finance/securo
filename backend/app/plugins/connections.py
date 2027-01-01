@@ -27,6 +27,8 @@ import logging
 import re
 import secrets as secrets_module
 import uuid
+from collections.abc import Collection
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Literal
 from urllib.parse import urlsplit
@@ -42,11 +44,12 @@ from app.models.access_token import AccessToken
 from app.models.bank_connection import LAST_SYNC_FAILURE_KEY, BankConnection
 from app.models.plugin_connection import PluginConnection, PluginConnectionRoutine
 from app.models.workspace_plugin import WorkspacePlugin
-from app.plugins import logos, runner, vault
+from app.plugins import logos, notifications, runner, vault
 from app.plugins.contract import PayloadError, parse_payload
 from app.plugins.manifest import FormField, Integration, Manifest, localized, parse_manifest
 from app.plugins.provider import PluginPayloadProvider, provider_name
 from app.services import access_token_service, notification_service, oauth_state, quota_service
+from app.services.workspace_status_service import SUSPENDED_DETAIL, hold_active
 
 logger = logging.getLogger(__name__)
 
@@ -64,6 +67,22 @@ _BANK_GONE = "its bank connection is gone; remove it and connect again"
 
 class PluginConnectionError(Exception):
     """The request can't be carried out; the message is safe to show."""
+
+
+class PluginOff(PluginConnectionError):
+    """Nothing runs for this connection now: its plugin is off, or only the other copy of it has this integration.
+
+    Not a failure: the connection stays as it was. `waiting` tells the second
+    case from the first.
+    """
+
+    def __init__(self, message: str, *, waiting: bool = False):
+        super().__init__(message)
+        self.waiting = waiting
+
+    def detail(self) -> dict[str, Any]:
+        """For the API: a code, so a screen can say it's paused rather than that something failed."""
+        return {"code": "plugin_off", "waiting": self.waiting, "message": str(self)}
 
 
 class ConnectionBusy(PluginConnectionError):
@@ -95,7 +114,56 @@ async def _installed(session: AsyncSession, workspace_id: uuid.UUID, plugin_id: 
     )
     if record is None or not record.manifest:
         raise PluginConnectionError(f"{plugin_id} isn't installed in this workspace")
+    if not record.enabled:
+        raise PluginOff("its plugin is off; use its local copy again to run this")
     return record, parse_manifest(record.manifest)
+
+
+def _call_of(record: WorkspacePlugin, connection: PluginConnection) -> tuple[str, uuid.UUID | None]:
+    """What a call runs with: the copy of the plugin, and the connection's key into the workspace."""
+    return record.commit, connection.access_token_id
+
+
+async def _check_current(
+    session: AsyncSession, connection: PluginConnection, called: tuple[str, uuid.UUID | None] | None
+) -> None:
+    """Before a failure is recorded: that it is a failure of what runs this connection now.
+
+    A change to the plugin while the call ran can revoke the call's token, so
+    how it ended says nothing of the connection then. `PluginOff` when nothing
+    runs it anymore, `ConnectionBusy` when something else does, another copy
+    or the same one with another token: the next run is that one's. `called`
+    is what the call ran with (`_call_of`), None when it never began.
+    """
+    with session.no_autoflush:
+        # Held until the failure is saved, so no change lands in between.
+        await hold_active(session, [connection.workspace_id])
+        record = await session.scalar(
+            select(WorkspacePlugin)
+            .where(
+                WorkspacePlugin.workspace_id == connection.workspace_id,
+                WorkspacePlugin.plugin_id == connection.plugin_id,
+            )
+            .execution_options(populate_existing=True)
+        )
+        await session.refresh(connection, attribute_names=["access_token_id"])
+    if record is None or (record.enabled and called in (None, _call_of(record, connection))):
+        return
+    # Nothing to save, so let go: the caller may go on to another call with this session.
+    await session.commit()
+    await _runnable(session, connection)
+    raise ConnectionBusy("its plugin changed while this ran; try again in a moment")
+
+
+async def _runnable(
+    session: AsyncSession, connection: PluginConnection
+) -> tuple[WorkspacePlugin, Manifest, Integration]:
+    """What runs this connection; `PluginOff` when nothing does for now."""
+    record, manifest = await _installed(session, connection.workspace_id, connection.plugin_id)
+    integration = _find(manifest, connection.integration)
+    if integration is None:
+        raise PluginOff("the version in use doesn't have this integration; it waits for the one that does", waiting=True)
+    return record, manifest, integration
 
 
 def _integration(manifest: Manifest, key: str) -> Integration:
@@ -134,6 +202,10 @@ async def create(
     lang: str,
 ) -> tuple[PluginConnection, str | None]:
     """A new connection, and the sign-in link when the integration uses OAuth."""
+    # Held until the commit: turning the plugin off meanwhile would miss this
+    # connection, and leave it a token nobody revokes.
+    if workspace_id not in await hold_active(session, [workspace_id]):
+        raise PluginConnectionError(SUSPENDED_DETAIL)
     record, manifest = await _installed(session, workspace_id, plugin_id)
     integration = _integration(manifest, integration_key)
     if integration.is_provider:
@@ -255,10 +327,11 @@ async def update_values(
     """New form values for a connection (reconnecting after a password change, say).
 
     A field left blank keeps what it had, so a secret never has to be typed
-    again to change something else. What the plugin stored itself (a refresh
-    token, say) is kept too. Returns the connection and whether any value
-    changed: only then does it have to prove itself again; a rename alone
-    leaves it as it was.
+    again to change something else. A choice is the exception: its form shows
+    the current one, so a blank choice means none (ADR 0112). What the plugin
+    stored itself (a refresh token, say) is kept too. Returns the connection
+    and whether any value changed: only then does it have to prove itself
+    again; a rename alone leaves it as it was.
 
     Not while it syncs: the sync would save back the secrets it started with.
     """
@@ -266,7 +339,11 @@ async def update_values(
     if not await _acquire(lock):
         raise PluginConnectionError("this connection is syncing right now; try again in a moment")
     try:
-        await session.refresh(connection)
+        # The workspace, then the connection, held until the save: a change to
+        # the plugin may be giving it another token.
+        if connection.workspace_id not in await hold_active(session, [connection.workspace_id]):
+            raise PluginConnectionError(SUSPENDED_DETAIL)
+        await session.refresh(connection, with_for_update=True)
         return await _update_values(session, connection, name=name, values=values)
     finally:
         await _release(lock)
@@ -275,8 +352,7 @@ async def update_values(
 async def _update_values(
     session: AsyncSession, connection: PluginConnection, *, name: str | None, values: dict[str, Any]
 ) -> tuple[PluginConnection, bool]:
-    _, manifest = await _installed(session, connection.workspace_id, connection.plugin_id)
-    integration = _integration(manifest, connection.integration)
+    _, _, integration = await _runnable(session, connection)
     try:
         secrets = vault.unseal(connection.secrets)
     except vault.SealBroken:
@@ -287,18 +363,33 @@ async def _update_values(
     unknown = set(values) - set(fields)
     if unknown:
         raise PluginConnectionError(f"unknown fields: {', '.join(sorted(unknown))}")
-    kept = {**{k: v for k, v in config.items() if k in fields}, **{k: v for k, v in secrets.items() if k in fields}}
-    changed = any(kept.get(k) != v for k, v in given.items())
+    choices = {k for k, f in fields.items() if f.type == "choice"}
+    # What a secret text field held before an update made it a choice: never an
+    # answer, so it is asked for again even when it matches an option (ADR 0112).
+    sealed = {k for k in choices if k in secrets and k not in config}
+    for key in sorted(sealed - set(values)):
+        raise _choose_again(fields[key])
+    kept = {
+        **{k: v for k, v in config.items() if k in fields},
+        **{k: v for k, v in secrets.items() if k in fields and k not in choices},
+    }
+    # A choice sent blank is "None", picked on purpose: it doesn't keep the old one.
+    cleared = {k for k in values if k not in given and k in choices and (k in kept or k in sealed)}
+    kept = {k: v for k, v in kept.items() if k not in cleared}
+    changes = cleared | {k for k, v in given.items() if kept.get(k) != v}
     new_config, new_secrets = _split(integration, {**kept, **given})
     connection.config = new_config
     # The form's secrets replace theirs; everything else the plugin or Securo stored stays.
     connection.secrets = vault.seal({**{k: v for k, v in secrets.items() if k not in fields}, **new_secrets})
     if name is not None and name.strip():
         connection.name = name.strip()[:100]
-    if changed:
+    if changes:
         # New values have to prove themselves: it waits for the run that
         # checks them. A rename alone changes nothing about its state.
-        if integration.auth != "oauth":
+        # A sign-in connection proves itself by signing in, but another choice
+        # alone doesn't end the sign-in it has: the next run uses it.
+        only_choices = changes <= choices
+        if integration.auth != "oauth" or (only_choices and connection.status != "needs_auth"):
             connection.status = "pending"
         connection.failures = 0
         connection.last_error = None
@@ -310,7 +401,7 @@ async def _update_values(
             bank.display_name = connection.name
     await _mirror_status(session, connection)
     await session.commit()
-    return connection, changed
+    return connection, bool(changes)
 
 
 def _split(integration: Integration, values: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -331,10 +422,34 @@ def _split(integration: Integration, values: dict[str, Any]) -> tuple[dict[str, 
             continue
         if field.type == "file":
             value = _file(field, value)
+        elif field.type == "choice":
+            if value not in field.option_values:
+                raise PluginConnectionError(f"{key} must be one of: {', '.join(field.option_values)}")
         elif not isinstance(value, str) or len(value) > 20000:
             raise PluginConnectionError(f"{key} must be text")
         (secrets if field.secret else config)[key] = value
     return config, secrets
+
+
+def _choose_again(field: FormField) -> PluginConnectionError:
+    return PluginConnectionError(
+        f'"{localized(field.label, "en")}" needs a new choice; edit the connection and choose again'
+    )
+
+
+def _check_choices(integration: Integration, config: dict[str, Any], secrets: dict[str, Any]) -> None:
+    """Refuses a stored choice the installed version doesn't offer.
+
+    An update can remove the option a connection uses, or turn a text field
+    into a choice; a secret one left its value sealed, where a choice is never
+    read. The plugin never gets such a value: the connection waits
+    for the person to choose again (ADR 0112).
+    """
+    for field in integration.fields:
+        if field.type != "choice":
+            continue
+        if config[field.key] not in field.option_values if field.key in config else field.key in secrets:
+            raise _choose_again(field)
 
 
 def _file(field: FormField, value: Any) -> dict[str, str]:
@@ -440,11 +555,14 @@ async def _call(
     secret value in it is masked before it is stored or shown.
     """
     if record is None:
-        record, _ = await _installed(session, connection.workspace_id, connection.plugin_id)
+        record, manifest, _ = await _runnable(session, connection)
+    else:
+        manifest = parse_manifest(record.manifest)
     try:
         secrets = vault.unseal(connection.secrets)
     except vault.SealBroken as exc:
         raise PluginConnectionError("its secrets can't be read anymore; set it up again") from exc
+    _check_choices(_integration(manifest, connection.integration), connection.config or {}, secrets)
     plugin_secrets = {k: v for k, v in secrets.items() if not k.startswith("__securo_")}
     securo = _securo(
         connection,
@@ -471,8 +589,8 @@ async def _call(
             result = await run()
         except runner.RunnerRefused as exc:
             # The runner lost this commit (a new volume, a race with a removal):
-            # put it back from the catalog when the catalog still pins it, once.
-            if exc.status != 404 or not await _reinstall(record):
+            # put it back from the catalog or its folder when they still have it, once.
+            if exc.status != 404 or not await _reinstall(session, record):
                 raise
             result = await run()
     except runner.PluginCallFailed as exc:
@@ -501,29 +619,55 @@ def mask(message: str, secrets: dict[str, Any]) -> str:
     return message.replace("\x00", "")
 
 
-async def _reinstall(record: WorkspacePlugin) -> bool:
-    from app.plugins import index, service
+async def _reinstall(session: AsyncSession, record: WorkspacePlugin) -> bool:
+    """Put the installed copy's code back on the runner from where it came; False when that can't be done.
 
-    if not record.manifest:
+    Only what the workspace still runs: a call that waited while its plugin was
+    updated or removed finds the code gone too, and it must stay gone.
+
+    Only the very same code: a folder edited since holds something the owner
+    hasn't agreed to, so that one waits for an update, and says so.
+    """
+    from app.plugins import index, local, service
+
+    # Asked again, and not through `record`, which may have been read before the wait.
+    still = await session.scalar(
+        select(WorkspacePlugin.id).where(
+            WorkspacePlugin.id == record.id, WorkspacePlugin.commit == record.commit, WorkspacePlugin.enabled.is_(True)
+        )
+    )
+    if still is None or not record.manifest:
         return False
+    entry: service.Entry | None
     try:
-        async with index.http_client() as http:
-            releases = (await index.fetch_releases(http)).get(record.plugin_id, [])
-        entry = next((e for e in releases if e.commit == record.commit), None)
-        if entry is None:
-            return False  # the catalog no longer lists that release: the owner has to update
-        await service.install_on_runner(entry, parse_manifest(record.manifest))
-        logger.info("Reinstalled %s at %s on the plugin runner", record.plugin_id, record.commit)
-        return True
+        if record.source == "local":
+            plugin = (await local.read_all()).get(record.plugin_id)
+            entry = local.LocalEntry.of(plugin) if plugin and plugin.content_id == record.commit else None
+        else:
+            async with index.http_client() as http:
+                releases = (await index.fetch_releases(http)).get(record.plugin_id, [])
+            # None: the catalog no longer lists that release, so the owner has to update.
+            entry = next((e for e in releases if e.commit == record.commit), None)
+        if entry is not None:
+            await service.install_on_runner(entry, parse_manifest(record.manifest))
+            logger.info("Reinstalled %s at %s on the plugin runner", record.plugin_id, record.commit)
+            return True
     except (index.PluginIndexError, runner.RunnerUnavailable, runner.RunnerRefused) as exc:
         logger.warning("Couldn't reinstall %s on the plugin runner: %s", record.plugin_id, exc)
         return False
+    if record.source == "local":
+        raise runner.RunnerRefused(
+            "the plugin runner lost its code, and its folder has changed or is gone: update the plugin", 404
+        )
+    return False
 
 
 async def authorize_url(
     session: AsyncSession, connection: PluginConnection, *, user_id: uuid.UUID, record: WorkspacePlugin | None = None
 ) -> str:
     """The service's sign-in link for this connection, built by the plugin."""
+    if record is None:
+        record, _, _ = await _runnable(session, connection)
     state = await oauth_state.store_state(
         {
             "kind": "plugin",
@@ -552,7 +696,7 @@ async def finish_oauth(
         raise PluginConnectionError("this sign-in link expired or wasn't started here; try again")
     connection = await get_connection(session, workspace_id, uuid.UUID(payload["connection_id"]))
     result, secrets = await _call(session, connection, "oauth_exchange", {"code": code, "redirect_uri": redirect_uri()})
-    signed_in = _keep(connection, result, secrets)
+    signed_in = await _keep(session, connection, result, secrets)
     connection.status = "pending"
     connection.last_error = None
     if signed_in:
@@ -572,23 +716,40 @@ async def _forget_bank_failure(session: AsyncSession, connection: PluginConnecti
         bank.settings = {k: v for k, v in settings.items() if k != LAST_SYNC_FAILURE_KEY}
 
 
-def _keep(connection: PluginConnection, result: Any, secrets: dict[str, Any]) -> bool:
+async def _keep(session: AsyncSession, connection: PluginConnection, result: Any, secrets: dict[str, Any]) -> bool:
     """Store what a call handed back: new secrets (merged) and a new cursor.
 
     True when the call handed back secrets of its own to store."""
     if not isinstance(result, dict):
         return False
-    stored = False
-    new_secrets = result.get("secrets")
-    if isinstance(new_secrets, dict):
-        own = {k: v for k, v in new_secrets.items() if not str(k).startswith("__securo_")}
-        if own:
-            connection.secrets = vault.seal({**secrets, **own})
-            stored = True
+    stored = await _keep_secrets(session, connection, result.get("secrets"), secrets)
     new_state = result.get("state")
     if isinstance(new_state, dict):
         connection.state = new_state
     return stored
+
+
+async def _keep_secrets(session: AsyncSession, connection: PluginConnection, new: Any, known: dict[str, Any]) -> bool:
+    """Merge the secrets a call handed back into the connection's; True when there were any.
+
+    Into what is stored now, not into what the call started with (`known`):
+    the plugin can be turned off and used again, or updated, while it runs,
+    which revokes Securo's own token there and puts another. Both rows stay
+    locked until the commit, the workspace first as everywhere else, so
+    neither overwrites the other.
+    """
+    own = {k: v for k, v in new.items() if not str(k).startswith("__securo_")} if isinstance(new, dict) else {}
+    if not own:
+        return False
+    with session.no_autoflush:  # what the caller wrote would lock the connection before the workspace
+        await hold_active(session, [connection.workspace_id])
+        await session.refresh(connection, attribute_names=["secrets"], with_for_update=True)
+    try:
+        current = vault.unseal(connection.secrets)
+    except vault.SealBroken:
+        current = {k: v for k, v in known.items() if not k.startswith("__securo_")}
+    connection.secrets = vault.seal({**current, **own})
+    return True
 
 
 async def sync(session: AsyncSession, connection: PluginConnection) -> PluginConnection:
@@ -603,7 +764,8 @@ async def sync(session: AsyncSession, connection: PluginConnection) -> PluginCon
     Raises `quota_service.SyncPausedError` before the plugin runs while the
     workspace's creator is above the connection number past the operator's
     date (ADR 0055), and the same when that date comes while the plugin
-    runs; the connection is left as it is.
+    runs; the connection is left as it is. Raises `PluginOff`, also leaving
+    it as it is, when nothing runs it for now.
     """
     await quota_service.check_sync(session, connection.workspace_id)
     lock = f"plugin-sync:{connection.id}"
@@ -617,30 +779,36 @@ async def sync(session: AsyncSession, connection: PluginConnection) -> PluginCon
             "last_sync_at": connection.last_sync_at.isoformat() if connection.last_sync_at else None,
         }
         provides: list[str] | None = None
+        called: tuple[str, uuid.UUID | None] | None = None
         requested_since: date | None = None
         try:
             # One read of the installed version for the whole sync: an update
             # committed while the plugin runs must not change how its reply is read.
-            record, manifest = await _installed(session, connection.workspace_id, connection.plugin_id)
-            commit = record.commit
+            record, manifest, _ = await _runnable(session, connection)
+            commit, called = record.commit, _call_of(record, connection)
             provides = _provides(connection, manifest)
             if provides is not None:
                 since_str = await _since(session, connection)
                 params["since"] = since_str
                 requested_since = date.fromisoformat(since_str) if since_str else None
             result, secrets = await _call(session, connection, "sync", params, record)
+        except PluginOff:
+            raise
         except runner.PluginCallFailed as exc:
+            await _check_current(session, connection, called)
             if provides is not None and exc.kind == "RateLimited":
                 _rate_limited(connection, f"{exc.kind}: {exc.message}")
             else:
                 _failed(connection, f"{exc.kind}: {exc.message}", needs_auth=exc.kind in ("NeedsAuth", "AuthError"))
         except (runner.RunnerUnavailable, runner.RunnerRefused, PluginConnectionError) as exc:
+            await _check_current(session, connection, called)
             _failed(connection, str(exc), needs_auth=False)
         else:
             if provides is None:
                 await _recheck_quota(session, connection, result, secrets)
-                _keep(connection, result, secrets)
+                await _keep(session, connection, result, secrets)
                 _succeeded(connection)
+                await notifications.raise_from(session, connection, manifest, "sync", result)
             else:
                 await _write_payload(
                     session,
@@ -763,7 +931,7 @@ async def _write_payload(
     from app.services import connection_service
 
     reply = result if isinstance(result, dict) else {}
-    _keep(connection, {"secrets": reply.get("secrets")}, secrets)
+    await _keep(session, connection, {"secrets": reply.get("secrets")}, secrets)
     await session.commit()
     logo_urls = await logos.urls(session, connection.plugin_id, commit)
     try:
@@ -810,8 +978,10 @@ async def _write_payload(
     else:
         # No records, so the pipeline's check never ran: check here before the cursor moves.
         await _recheck_quota(session, connection, reply, secrets)
-    _keep(connection, {"state": reply.get("state")}, secrets)
+    await _keep(session, connection, {"state": reply.get("state")}, secrets)
     _succeeded(connection)
+    # Once its records are written, so a notification can lead to one of them.
+    await notifications.raise_from(session, connection, manifest, "sync", reply)
 
 
 async def _recheck_quota(session: AsyncSession, connection: PluginConnection, result: Any, secrets: dict[str, Any]) -> None:
@@ -824,7 +994,7 @@ async def _recheck_quota(session: AsyncSession, connection: PluginConnection, re
         await quota_service.check_sync(session, connection.workspace_id)
     except quota_service.SyncPausedError:
         reply = result if isinstance(result, dict) else {}
-        _keep(connection, {"secrets": reply.get("secrets")}, secrets)
+        await _keep(session, connection, {"secrets": reply.get("secrets")}, secrets)
         await session.commit()
         raise
 
@@ -851,6 +1021,10 @@ def rate_limited(connection: PluginConnection) -> bool:
 
 async def _mirror_status(session: AsyncSession, connection: PluginConnection) -> None:
     """The bank connection shows the plugin connection's health (its last sync is the pipeline's)."""
+    with session.no_autoflush:
+        # Before what the caller wrote locks the connection: a notification needs
+        # the workspace, which a change to the plugin holds while it waits for this connection.
+        await hold_active(session, [connection.workspace_id])
     await notification_service.connection_changed(session, connection)
     if connection.bank_connection_id is None:
         return
@@ -939,15 +1113,23 @@ async def get_routine(session: AsyncSession, connection: PluginConnection, key: 
     return routine
 
 
-async def _follow_routines(session: AsyncSession, connection: PluginConnection, integration: Integration) -> None:
-    """One row per routine the integration declares now: new ones added, gone ones removed (not committed).
+async def _follow_routines(
+    session: AsyncSession,
+    connection: PluginConnection,
+    integration: Integration,
+    *,
+    dropped: Collection[str] = (),
+) -> None:
+    """One row per routine the integration declares now: new ones added, `dropped` ones removed (not committed).
 
-    A routine that stays keeps its state and history; its schedule follows the manifest.
+    A routine that stays keeps its state and history; its schedule follows the
+    manifest. One that is neither declared nor dropped waits for the version
+    that has it (`ManifestChange`).
     """
     existing = {r.routine: r for r in await list_routines(session, [connection.id])}
     declared = {r.key: r for r in integration.routines}
     for key, row in existing.items():
-        if key not in declared:
+        if key in dropped and key not in declared:
             await session.delete(row)
     for key, routine in declared.items():
         row = existing.get(key)
@@ -984,9 +1166,11 @@ async def run_routine(
     tries again on its next round.
 
     The plugin's `routine` method gets the routine's key and its own state, and
-    returns `{"state": ..., "secrets": ...}` as `sync` does (both optional).
+    returns `{"state": ..., "secrets": ..., "notifications": ...}` as `sync`
+    does (all optional; ADR 0098 for the last).
     Signing in again (NeedsAuth) stops the whole connection; any other failure
-    is the routine's own and backs it off.
+    is the routine's own and backs it off. Raises `PluginOff`, with nothing
+    recorded, when nothing runs it for now.
     """
     lock = f"plugin-sync:{connection.id}"
     if not await _acquire(lock):
@@ -1003,13 +1187,21 @@ async def run_routine(
             "state": dict(routine.state or {}),
             "last_run_at": routine.last_run_at.isoformat() if routine.last_run_at else None,
         }
+        called: tuple[str, uuid.UUID | None] | None = None
         try:
-            record, manifest = await _installed(session, connection.workspace_id, connection.plugin_id)
-            integration = _integration(manifest, connection.integration)
+            record, manifest, integration = await _runnable(session, connection)
+            called = _call_of(record, connection)
+            if all(r.key != routine.routine for r in integration.routines):
+                raise PluginOff(
+                    "the version in use doesn't have this routine; it waits for the one that does", waiting=True
+                )
             result, secrets = await _call(
                 session, connection, "routine", params, record, timeout=routine.timeout_seconds
             )
+        except PluginOff:
+            raise
         except runner.PluginCallFailed as exc:
+            await _check_current(session, connection, called)
             message = f"{exc.kind}: {exc.message}"
             _routine_failed(routine, message)
             if exc.kind in ("NeedsAuth", "AuthError"):
@@ -1017,14 +1209,11 @@ async def run_routine(
                 connection.last_error = message.replace("\x00", "")[:500]
                 await _mirror_status(session, connection)
         except (runner.RunnerUnavailable, runner.RunnerRefused, PluginConnectionError) as exc:
+            await _check_current(session, connection, called)
             _routine_failed(routine, str(exc))
         else:
             if isinstance(result, dict):
-                new_secrets = result.get("secrets")
-                if isinstance(new_secrets, dict):
-                    own = {k: v for k, v in new_secrets.items() if not str(k).startswith("__securo_")}
-                    if own:
-                        connection.secrets = vault.seal({**secrets, **own})
+                await _keep_secrets(session, connection, result.get("secrets"), secrets)
                 if isinstance(result.get("state"), dict):
                     routine.state = result["state"]
             routine.last_run_at = _now()
@@ -1033,8 +1222,11 @@ async def run_routine(
             # A connection with no sync of its own is working once a routine ran.
             if connection.status == "pending" and integration.sync_minutes is None:
                 connection.status = "active"
+            await notifications.raise_from(session, connection, manifest, f"routine:{routine.routine}", result)
         await session.commit()
         return "ran"
+    except ConnectionBusy:
+        return "busy"
     finally:
         await _release(lock)
 
@@ -1052,25 +1244,37 @@ def _routine_failed(routine: PluginConnectionRoutine, message: str) -> None:
     routine.last_run_at = _now()
 
 
-async def delete(session: AsyncSession, connection: PluginConnection, *, keep_records: bool = True) -> None:
-    """Remove a connection; `keep_records=False` also deletes the accounts and transactions it synced."""
+async def delete(session: AsyncSession, connection: PluginConnection, *, keep_records: bool = True) -> bool:
+    """Remove a connection; `keep_records=False` also deletes the accounts and transactions it synced.
+
+    False when it was already gone, with nothing deleted."""
+    # The workspace, then the connection, then what hangs off it: a call that
+    # reports and the hourly run lock in this order too, and any other order
+    # deadlocks with them. So does a change to the plugin.
+    await hold_active(session, [connection.workspace_id])
+    # Read again: a change to the plugin this waited for may have given it
+    # another token or bank connection, or removed it.
+    locked = await session.scalar(
+        select(PluginConnection)
+        .where(PluginConnection.id == connection.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if locked is None:
+        return False
     await _drop_bank(session, connection, keep_records=keep_records)
     await _revoke_token(session, connection)
     await _drop_routines(session, connection)
     await notification_service.connection_changed(session, connection, removed=True)
     await session.delete(connection)
     await session.commit()
+    return True
 
 
 async def delete_all(session: AsyncSession, workspace_id: uuid.UUID, plugin_id: str) -> int:
     """Every connection of a plugin being removed from a workspace (not committed)."""
-    rows = await session.scalars(
-        select(PluginConnection).where(
-            PluginConnection.workspace_id == workspace_id, PluginConnection.plugin_id == plugin_id
-        )
-    )
     count = 0
-    for connection in rows.all():
+    for connection in await of_plugin(session, workspace_id, plugin_id):
         await _drop_bank(session, connection, keep_records=True)
         await _revoke_token(session, connection)
         await _drop_routines(session, connection)
@@ -1080,50 +1284,107 @@ async def delete_all(session: AsyncSession, workspace_id: uuid.UUID, plugin_id: 
     return count
 
 
-async def follow_manifest(session: AsyncSession, workspace_id: uuid.UUID, manifest: Manifest, *, lang: str) -> None:
-    """After an update the owner agreed to, connections act with the new scopes (not committed).
+@dataclass(frozen=True)
+class ManifestChange:
+    """What becomes of connections, routines and MCP servers when the installed manifest changes.
 
-    Each connection's token gets exactly the manifest's scopes. A plugin that
+    An update takes away what the version it replaces had and the new one
+    dropped. Anything else the new version doesn't have belongs to the other
+    copy, the public version or the one in the server's folder: it stays as it
+    is, runs nothing, and waits for that copy to be used again.
+    """
+
+    new: Manifest
+    old: Manifest | None = None
+    """The version an update replaces; None between a public version and a local copy, which drops nothing."""
+    public: Manifest | None = None
+    """The public version under a local copy that is being updated: what that one has is never dropped."""
+    current: Manifest | None = None
+    """What is installed until now, whatever the change: it names the integrations it leaves waiting."""
+
+    def dropped(self, connection: PluginConnection) -> bool:
+        """The update removes this connection: nothing can run it as it was set up anymore."""
+        key = connection.integration
+        had, has = _find(self.old, key), _find(self.new, key)
+        if had is None or _find(self.public, key) is not None:
+            return False
+        stops_providing = connection.bank_connection_id is not None and had.is_provider
+        return has is None or (stops_providing and not has.is_provider)
+
+    def waits(self, connection: PluginConnection) -> bool:
+        return _find(self.new, connection.integration) is None and not self.dropped(connection)
+
+    def dropped_servers(self) -> set[str]:
+        """The MCP servers the update removes, with the values filled in for them."""
+        def keys(manifest: Manifest | None) -> set[str]:
+            return {m.key for m in manifest.contributes.mcp_servers} if manifest is not None else set()
+
+        return keys(self.old) - keys(self.new) - keys(self.public)
+
+    def dropped_routines(self, key: str) -> set[str]:
+        """The routines of an integration the update removes."""
+        had, public = _find(self.old, key), _find(self.public, key)
+        kept = {r.key for r in public.routines} if public is not None else set()
+        return {r.key for r in had.routines} - kept if had is not None else set()
+
+
+def _find(manifest: Manifest | None, key: str) -> Integration | None:
+    integrations = manifest.contributes.integrations if manifest is not None else []
+    return next((i for i in integrations if i.key == key), None)
+
+
+async def of_plugin(
+    session: AsyncSession, workspace_id: uuid.UUID, plugin_id: str, *, lock: bool = False
+) -> list[PluginConnection]:
+    """The plugin's connections; `lock` reads them again and holds them, to change what a running call may too."""
+    query = (
+        select(PluginConnection)
+        .where(PluginConnection.workspace_id == workspace_id, PluginConnection.plugin_id == plugin_id)
+        .order_by(PluginConnection.id)
+    )
+    if lock:
+        query = query.with_for_update().execution_options(populate_existing=True)
+    return list((await session.scalars(query)).all())
+
+
+async def follow_manifest(session: AsyncSession, workspace_id: uuid.UUID, change: ManifestChange, *, lang: str) -> None:
+    """After a change the owner agreed to, connections act with the new scopes (not committed).
+
+    Each connection's token gets exactly the manifest's scopes, one that waits
+    included: it never keeps more than what is installed may do. A plugin that
     starts declaring scopes gets a token per connection; one that stops has
     its tokens revoked. A connection whose integration starts providing
-    records gets its bank connection; one whose integration stops is removed,
-    as is one whose integration is gone.
+    records gets its bank connection; one the change drops is removed.
     """
+    manifest = change.new
     scopes = [s.scope for s in manifest.api_scopes]
-    rows = await session.scalars(
-        select(PluginConnection).where(
-            PluginConnection.workspace_id == workspace_id, PluginConnection.plugin_id == manifest.id
-        )
-    )
-    integrations = {i.key: i for i in manifest.contributes.integrations}
-    for connection in rows.all():
-        integration = integrations.get(connection.integration)
-        if integration is None or (connection.bank_connection_id is not None and not integration.is_provider):
-            # The new version dropped this integration, or no longer syncs it
-            # as a bank: nothing can run it as it was set up anymore.
+    for connection in await of_plugin(session, workspace_id, manifest.id, lock=True):
+        if change.dropped(connection):
             await _drop_bank(session, connection, keep_records=True)
             await _revoke_token(session, connection)
             await _drop_routines(session, connection)
             await notification_service.connection_changed(session, connection, removed=True)
             await session.delete(connection)
             continue
-        if integration.is_provider and connection.bank_connection_id is None and connection.created_by is not None:
-            await _add_bank(session, connection, localized(manifest.name, lang), connection.created_by)
-        connection.sync_minutes = integration.sync_minutes
-        await _follow_routines(session, connection, integration)
+        integration = _find(manifest, connection.integration)
+        left = _find(change.current, connection.integration)
+        if integration is None and left is not None:
+            connection.integration_name = dict(left.name)
+        if integration is not None:
+            connection.integration_name = None
+            if integration.is_provider and connection.bank_connection_id is None and connection.created_by is not None:
+                await _add_bank(session, connection, localized(manifest.name, lang), connection.created_by)
+            connection.sync_minutes = integration.sync_minutes
+            dropped = change.dropped_routines(integration.key)
+            await _follow_routines(session, connection, integration, dropped=dropped)
         token = await session.get(AccessToken, connection.access_token_id) if connection.access_token_id else None
         if token is not None and token.revoked_at is None and scopes:
             token.scopes = list(scopes)
             continue
         # Revoked before anything else, so a token never outlives the scopes it was for.
-        await _revoke_token(session, connection)
-        connection.access_token_id = None
-        try:
-            secrets = vault.unseal(connection.secrets)
-        except vault.SealBroken:
+        secrets = await _drop_token(session, connection)
+        if secrets is None:
             continue  # set up again anyway; nothing to hand a token to
-        secrets.pop(_API_TOKEN, None)
-        connection.access_token_id = None
         if scopes and connection.created_by is not None:
             raw = access_token_service.TOKEN_PREFIX + secrets_module.token_urlsafe(32)
             fresh = AccessToken(
@@ -1140,6 +1401,25 @@ async def follow_manifest(session: AsyncSession, workspace_id: uuid.UUID, manife
             connection.access_token_id = fresh.id
             secrets[_API_TOKEN] = raw
         connection.secrets = vault.seal(secrets)
+
+
+async def drop_tokens(session: AsyncSession, workspace_id: uuid.UUID, plugin_id: str) -> None:
+    """A plugin that is turned off keeps no key into the workspace (not committed); using it again makes new ones."""
+    for connection in await of_plugin(session, workspace_id, plugin_id, lock=True):
+        await _drop_token(session, connection)
+
+
+async def _drop_token(session: AsyncSession, connection: PluginConnection) -> dict[str, Any] | None:
+    """Revoke the connection's token and forget it; the secrets without it, or None when they can't be read."""
+    await _revoke_token(session, connection)
+    connection.access_token_id = None
+    try:
+        secrets = vault.unseal(connection.secrets)
+    except vault.SealBroken:
+        return None
+    if secrets.pop(_API_TOKEN, None) is not None:
+        connection.secrets = vault.seal(secrets)
+    return secrets
 
 
 async def _revoke_token(session: AsyncSession, connection: PluginConnection) -> None:

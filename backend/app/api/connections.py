@@ -428,11 +428,11 @@ async def delete_connection(
     plugin_connection = await _plugin_connection(session, connection_id, ctx.workspace.id)
     if plugin_connection is not None:
         # The plugin's connection goes with it: nothing would sync into it anymore.
-        await plugin_connections.delete(session, plugin_connection, keep_records=keep_accounts)
-        return
-    deleted = await connection_service.delete_connection(
-        session, connection_id, ctx.workspace.id, keep_accounts=keep_accounts
-    )
+        deleted = await plugin_connections.delete(session, plugin_connection, keep_records=keep_accounts)
+    else:
+        deleted = await connection_service.delete_connection(
+            session, connection_id, ctx.workspace.id, keep_accounts=keep_accounts
+        )
     if not deleted:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Connection not found")
 
@@ -485,6 +485,8 @@ async def _sync_through_plugin(session: AsyncSession, plugin_connection, connect
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail={"code": "connection_busy", "message": str(exc)}
         )
+    except plugin_connections.PluginOff as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=exc.detail())
     except quota_service.SyncPausedError as exc:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=exc.detail())
     except connection_service.WorkspaceSuspendedError as e:

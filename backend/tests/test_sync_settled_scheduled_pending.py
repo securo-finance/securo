@@ -652,3 +652,26 @@ async def test_a_pending_credit_that_left_the_feed_stays(
                 _provider(listed=[credit], reread=[credit]))
 
     assert set(await _rows(session, account)) == {"sched-1", "credit-1"}
+
+
+@pytest.mark.asyncio
+async def test_an_equal_debit_the_person_deleted_still_makes_it_ambiguous(
+    session: AsyncSession, test_user, test_workspace,
+):
+    # The person deleted debit-2 (#2277): it is not imported again, but the
+    # provider still returns it, so it could be the payer as well and the
+    # scheduled row stays.
+    from app.models.deleted_synced_transaction import DeletedSyncedTransaction
+
+    conn, account = await _setup(session, test_user.id)
+    _scheduled(session, test_user.id, account, source_connection_id=conn.id)
+    session.add(DeletedSyncedTransaction(
+        workspace_id=test_workspace.id, account_id=account.id, external_id="debit-2"
+    ))
+    await session.commit()
+
+    debit, deleted = _debit(), _debit("debit-2", days_ago=2)
+    await _sync(session, conn, test_workspace.id, test_user.id,
+                _provider(listed=[debit, deleted], reread=[debit, deleted]))
+
+    assert set(await _rows(session, account)) == {"sched-1", "debit-1"}

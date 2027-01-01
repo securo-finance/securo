@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_async_session
 from app.core.workspace_context import WorkspaceContext, current_workspace
 from app.schemas.notification import (
-    NotificationKind,
+    AnyNotificationKind,
     NotificationList,
     NotificationPreferenceRead,
     NotificationPreferenceUpdate,
@@ -57,18 +57,33 @@ async def list_preferences(
     """The kinds the requester can get in this workspace, and where they want each."""
     chosen = await notification_channels.preferences(session, ctx.id, ctx.user_id)
     available = await notification_channels.available_to(session, ctx.user)
-    return [
-        NotificationPreferenceRead(
-            kind=kind,
-            channels={name: notification_channels.wants(chosen, kind, name) for name in available},
-        )
+
+    def channels(kind: str) -> dict[str, bool]:
+        return {name: notification_channels.wants(chosen, kind, name) for name in available}
+
+    built_in = [
+        NotificationPreferenceRead(kind=kind, channels=channels(kind))
         for kind in notification_service.kinds_for(ctx.workspace, can_write=ctx.can_write)
+    ]
+    # A plugin's own go to who can act on its connections (ADR 0098).
+    plugins = await notification_service.plugin_kinds(session, ctx.id) if ctx.can_write else []
+    return built_in + [
+        NotificationPreferenceRead(
+            kind=item.kind,
+            channels=channels(item.kind),
+            plugin_id=item.plugin_id,
+            plugin=item.plugin,
+            name=item.name,
+            description=item.description,
+        )
+        for item in plugins
     ]
 
 
-@router.put("/preferences/{kind}/{channel}", status_code=status.HTTP_204_NO_CONTENT)
+# `path`: a plugin's kind holds its id, `owner/name`.
+@router.put("/preferences/{kind:path}/{channel}", status_code=status.HTTP_204_NO_CONTENT)
 async def set_preference(
-    kind: NotificationKind,
+    kind: AnyNotificationKind,
     channel: str,
     body: NotificationPreferenceUpdate,
     ctx: WorkspaceContext = Depends(current_workspace),
@@ -76,6 +91,10 @@ async def set_preference(
 ):
     if channel not in await notification_channels.available_to(session, ctx.user):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Channel not found")
+    if kind.startswith(notification_service.PLUGIN_PREFIX) and (
+        not ctx.can_write or kind not in {item.kind for item in await notification_service.plugin_kinds(session, ctx.id)}
+    ):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Notification kind not found")
     await notification_channels.set_preference(
         session, ctx.id, ctx.user_id, kind, channel, enabled=body.enabled
     )

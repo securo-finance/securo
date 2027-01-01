@@ -115,6 +115,7 @@ def test_closed_position_of_a_single_round_trip():
         _tx("sell", "10", "120", date(2026, 2, 1), fee="3"),
     ])
     assert pos == {
+        "sold_units": Decimal("10"),
         "average_buy_price": Decimal("100.5"),
         "average_sell_price": Decimal("120"),
         "sold_cost": Decimal("1005.00"),
@@ -293,6 +294,17 @@ def test_detect_oversell_counts_the_units_after_a_split():
     assert _detect_oversell(ledger + [_tx("sell", "21", "60", date(2026, 3, 1))]) == (
         Decimal("21"), Decimal("20"),
     )
+
+
+def test_a_buy_and_sell_entered_together_replay_the_buy_first():
+    # Written in one transaction, as migration 059 wrote a sold holding's
+    # buy and sell: the same date and the same entry time, the sell read first.
+    day = date(2023, 8, 1)
+    ledger = [_tx("sell", "10", "65", day), _tx("buy", "10", "60", day)]
+    assert _detect_oversell(ledger) is None
+    pos = _recompute(ledger)
+    assert pos["units"] == Decimal("0")
+    assert pos["realized_gain"] == Decimal("50")
 
 
 def test_detect_oversell_after_a_reverse_split():

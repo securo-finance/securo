@@ -1,28 +1,35 @@
-"""Plugins from the catalog, installed per workspace, and their connections.
+"""Plugins from the catalog or a folder on the server, installed per workspace, and their connections.
 
 All of it answers 404 while PLUGINS_ENABLED is off. Reading the catalog
-or a plan only needs to see the workspace; applying needs write access,
-and for a plugin with code, the owner or a manager. Connections need write
-access.
+or a plan only needs to see the workspace, and so does running a widget's
+action; applying needs write access, and for a plugin with code, the owner or
+a manager. Connections need write access.
 Access tokens can't reach these routes.
 """
+import base64
 import re
 import uuid
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi.responses import PlainTextResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.auth import stored_language
 from app.core.database import get_async_session
 from app.core.feature_flags import feature_flag
 from app.core.workspace_context import WorkspaceContext, current_workspace, current_writable_workspace
-from app.plugins import connections, index, logos, runner, service
+from app.plugins import connections, index, local, logos, runner, scripts, service
 from app.plugins.index import PluginIndexError
 from app.plugins.manifest import parse_manifest
-from app.services import connection_service, quota_service
+from app.services import connection_service, plugin_action_service, quota_service
 from app.services.access_token_service import AccessTokenError
 from app.plugins.sync import SyncPlanChanged
 from app.schemas.plugin import (
     InstalledPluginRead,
+    LocalPluginsRead,
+    PluginActionRequest,
+    PluginActionResult,
     PluginApplyRequest,
     PluginAuthorizeRead,
     PluginConnectionCreate,
@@ -33,8 +40,10 @@ from app.schemas.plugin import (
     PluginOAuthCallback,
     PluginCatalogRead,
     PluginDetailRead,
+    PluginFolderProblemRead,
     PluginItemRead,
     PluginPlanRead,
+    PluginReleaseNotesRead,
 )
 
 
@@ -57,21 +66,35 @@ _ICONS = "/api/plugins/icons/"
 WIDGET_FIELDS = {"key", "name", "description", "code", "inputs", "measure", "group_by", "chart", "width", "period"}
 
 
+def _icon_url(entry: service.Entry | local.MissingEntry) -> str | None:
+    if isinstance(entry, local.LocalEntry):
+        # Small, and read with the folder: sent along, so no route has to find it again.
+        icon = entry.plugin.icon
+        return f"data:{logos.content_type(icon)};base64,{base64.b64encode(icon).decode()}" if icon else None
+    if isinstance(entry, local.MissingEntry) or not entry.icon_name:
+        return None
+    return f"{_ICONS}{entry.icon_name}"
+
+
 def _catalog_read(item: service.CatalogItem) -> PluginCatalogRead:
     entry = item.entry
     return PluginCatalogRead(
         **entry.model_dump(
             exclude={
                 "manifest", "manifest_sha256", "readme", "readme_sha256", "archive", "archive_sha256",
-                "icon",
+                "release_notes", "release_notes_sha256", "icon",
             }
         ),
         owner=entry.owner,
-        icon_url=f"{_ICONS}{entry.icon_name}" if entry.icon_name else None,
+        icon_url=_icon_url(entry),
         compatible=entry.compatible,
         supported=item.supported,
         fits_workspace=item.fits_workspace,
+        source=entry.source,
+        folder_missing=isinstance(entry, local.MissingEntry),
         installed_version=item.installed.version if item.installed else None,
+        installed_source=None if item.installed is None else "local" if item.installed.source == "local" else "catalog",
+        enabled=item.installed.enabled if item.installed else True,
         update_available=item.update_available,
     )
 
@@ -84,11 +107,14 @@ def _plan_read(plan: service.PluginPlan) -> PluginPlanRead:
         action=plan.action,
         plugin_id=plan.plugin_id,
         version=plan.sync.version,
+        turns_off=plan.turns_off,
         commit=plan.commit,
         token=plan.sync.token,
         default_categories=list(plan.sync.default_categories),
         code=plan.code.__dict__ if plan.code else None,
         themes=plan.themes,
+        whats_new=[PluginReleaseNotesRead.model_validate(release) for release in plan.whats_new],
+        repository=plan.repository,
         **{b: items(b) for b in ("create", "update", "delete", "keep", "release", "existing", "unresolved")},
     )
 
@@ -105,6 +131,11 @@ async def _guarded(call):
         )
     except service.PluginRunnerUnavailable as exc:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=f"Plugin unavailable: {exc}")
+    except service.PublicVersionLost as exc:
+        # With a code: the way out is installing the version the catalog has now.
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail={"code": "public_version_lost", "message": str(exc)}
+        )
     except service.PluginUnavailable as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Plugin unavailable: {exc}")
     except (service.PluginChanged, SyncPlanChanged):
@@ -128,11 +159,16 @@ async def list_installed(
 
 def _installed_read(record) -> InstalledPluginRead:
     manifest = parse_manifest(record.manifest) if record.manifest else None
+    # What it adds to the library is there only while it's on; its connections stay listed.
+    offered = manifest.contributes if manifest and record.enabled else None
     return InstalledPluginRead(
         plugin_id=record.plugin_id,
         name=record.name,
         version=record.version,
         commit=record.commit,
+        source=record.source,
+        enabled=record.enabled,
+        public_version=record.public_version,
         installed_at=record.installed_at,
         integrations=[i.model_dump() for i in manifest.contributes.integrations] if manifest else [],
         network=[h.model_dump() for h in manifest.network] if manifest else [],
@@ -140,19 +176,14 @@ def _installed_read(record) -> InstalledPluginRead:
         redirect_uri=connections.redirect_uri()
         if manifest and any(i.auth == "oauth" for i in manifest.contributes.integrations)
         else None,
-        themes=[t.model_dump() for t in manifest.contributes.themes] if manifest else [],
+        themes=[t.model_dump() for t in offered.themes] if offered else [],
         reports=[
             r.model_dump(include={"key", "name", "description", "code", "inputs", "measure", "group_by", "chart"})
-            for r in manifest.contributes.reports
+            for r in offered.reports
         ]
-        if manifest
+        if offered
         else [],
-        widgets=[
-            r.model_dump(include=WIDGET_FIELDS)
-            for r in manifest.contributes.widgets
-        ]
-        if manifest
-        else [],
+        widgets=[r.model_dump(include=WIDGET_FIELDS) for r in offered.widgets] if offered else [],
     )
 
 
@@ -167,6 +198,7 @@ def _connection_read(connection, routines: list | None = None) -> PluginConnecti
     return PluginConnectionRead.model_validate(connection).model_copy(
         update={
             "secret_fields": secret_fields,
+            "syncs_as_bank": connection.bank_connection_id is not None,
             # A file field shows its name and size; its content goes only to the plugin.
             "config": {k: connections.file_summary(v) for k, v in (connection.config or {}).items()},
             "routines": [PluginConnectionRoutineRead.model_validate(r) for r in routines or []],
@@ -183,6 +215,8 @@ async def _connection_guarded(call):
         return await call
     except connections.ConnectionNotFound:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Connection not found")
+    except connections.PluginOff as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=exc.detail())
     except (connections.PluginConnectionError, AccessTokenError) as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc))
     except runner.PluginCallFailed as exc:
@@ -291,6 +325,8 @@ async def sync_connection(
         synced = await connections.sync(session, connection)
     except connections.ConnectionBusy as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
+    except connections.PluginOff as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=exc.detail())
     except quota_service.SyncPausedError as exc:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=exc.detail())
     except connection_service.WorkspaceSuspendedError as exc:
@@ -308,7 +344,7 @@ async def run_connection_routine(
     """Run one routine now, and wait for it (its timeout bounds the wait). 409 while the connection is busy."""
     connection = await _connection_guarded(connections.get_connection(session, ctx.workspace.id, connection_id))
     row = await _connection_guarded(connections.get_routine(session, connection, routine))
-    outcome = await connections.run_routine(session, connection, row)
+    outcome = await _connection_guarded(connections.run_routine(session, connection, row))
     if outcome == "needs_auth":
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="The connection needs signing in again")
     if outcome == "busy":
@@ -364,13 +400,13 @@ async def _start(session: AsyncSession, connection, *, new_values: bool = False)
         _queue_routines(connection.id, force=new_values)
 
 
-def _image(data: bytes, content_type: str) -> Response:
-    """An image, sent so a browser shows it as one and nothing else, and keeps it: its address is its checksum."""
+def _file(data: bytes, content_type: str, cache: Literal["public", "private"] = "public") -> Response:
+    """A plugin's file, sent so a browser takes it as its type and nothing else, and keeps it: its address is its checksum."""
     return Response(
         content=data,
         media_type=content_type,
         headers={
-            "Cache-Control": "public, max-age=31536000, immutable",
+            "Cache-Control": f"{cache}, max-age=31536000, immutable",
             "X-Content-Type-Options": "nosniff",
             "Content-Security-Policy": "default-src 'none'; sandbox",
         },
@@ -389,7 +425,24 @@ async def plugin_logo(sha256: str, session: AsyncSession = Depends(get_async_ses
     logo = await logos.get(session, sha256)
     if logo is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Logo not found")
-    return _image(logo.data, logo.content_type)
+    return _file(logo.data, logo.content_type)
+
+
+@router.get("/scripts/{sha256}", response_class=PlainTextResponse)
+async def plugin_script(
+    sha256: str,
+    ctx: WorkspaceContext = Depends(current_workspace),
+    session: AsyncSession = Depends(get_async_session),
+) -> Response:
+    """A script an installed plugin draws its widgets with (ADR 0114), by its checksum.
+
+    Sent as plain text: the page hands it to a locked worker, and no browser
+    runs it as a script of this site.
+    """
+    data = await scripts.get(session, ctx.workspace.id, sha256)
+    if data is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Script not found")
+    return _file(data, "text/plain; charset=utf-8", "private")
 
 
 @router.get("/icons/{name}", include_in_schema=False)
@@ -406,7 +459,7 @@ async def plugin_icon(name: str) -> Response:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Icon not found", headers={"Cache-Control": "no-store"}
         )
-    return _image(icon.data, icon.content_type)
+    return _file(icon.data, icon.content_type)
 
 
 @router.get("/catalog", response_model=list[PluginCatalogRead])
@@ -419,16 +472,42 @@ async def get_catalog(
     return [_catalog_read(item) for item in items]
 
 
+@router.get("/local", response_model=LocalPluginsRead)
+async def get_local(
+    ctx: WorkspaceContext = Depends(current_workspace),
+    session: AsyncSession = Depends(get_async_session),
+):
+    """The plugins in folders on this server (`PLUGINS_LOCAL_DIR`), read now; no request anywhere."""
+    items, problems = await service.local_catalog(session, ctx.workspace.id)
+    return LocalPluginsRead(
+        plugins=[_catalog_read(item) for item in items],
+        # Folders are the operator's business, not every member's.
+        problems=[PluginFolderProblemRead(folder=p.folder, reason=p.reason) for p in problems]
+        if ctx.user.is_superuser
+        else [],
+    )
+
+
 @router.get("/{owner}/{name}", response_model=PluginDetailRead)
 async def get_details(
     owner: str,
     name: str,
+    source: index.Source | None = Query(
+        default=None,
+        description="Where to read it. By default where the installed copy came from, else a folder, else the catalog.",
+    ),
     ctx: WorkspaceContext = Depends(current_workspace),
     session: AsyncSession = Depends(get_async_session),
 ):
-    """One plugin from the catalog: its README and what it contains, fetched when it's opened."""
-    details = await _guarded(service.details(session, ctx.workspace.id, f"{owner}/{name}"))
-    return PluginDetailRead(plugin=_catalog_read(details.item), readme=details.readme, contents=details.contents)
+    """One plugin: its README, what it contains and its releases, fetched when it's opened."""
+    details = await _guarded(service.details(session, ctx.workspace.id, f"{owner}/{name}", source=source))
+    return PluginDetailRead(
+        plugin=_catalog_read(details.item),
+        readme=details.readme,
+        contents=details.contents,
+        releases=[PluginReleaseNotesRead.model_validate(release) for release in details.releases],
+        whats_new=[release.version for release in details.whats_new],
+    )
 
 
 @router.get("/{owner}/{name}/plan", response_model=PluginPlanRead)
@@ -436,11 +515,14 @@ async def get_plan(
     owner: str,
     name: str,
     action: service.Action = Query(...),
+    source: index.Source | None = Query(default=None, description="For an install: which of the two copies."),
     ctx: WorkspaceContext = Depends(current_workspace),
     session: AsyncSession = Depends(get_async_session),
 ):
-    """What installing, updating or removing the plugin would do here, and the token to confirm it."""
-    plan = await _guarded(service.plan(session, ctx.workspace.id, f"{owner}/{name}", action, lang=_lang(ctx)))
+    """What an action on the plugin would do here, and the token to confirm it."""
+    plan = await _guarded(
+        service.plan(session, ctx.workspace.id, f"{owner}/{name}", action, lang=_lang(ctx), source=source)
+    )
     return _plan_read(plan)
 
 
@@ -456,7 +538,40 @@ async def apply_plan(
     plan = await _guarded(
         service.apply(
             session, ctx.workspace.id, ctx.user_id, f"{owner}/{name}", body.action,
-            commit=body.commit, token=body.token, lang=_lang(ctx), is_owner=ctx.is_owner,
+            commit=body.commit, token=body.token, lang=_lang(ctx), is_owner=ctx.is_owner, source=body.source,
         )
     )
     return _plan_read(plan)
+
+
+#: No 502 or 504: a proxy in front may answer with a page of its own instead, and the reason would be lost.
+_ACTION_STATUS: dict[plugin_action_service.Problem, int] = {
+    "refused": 422, "failed": 422, "slow": 503, "busy": 429, "updated": 409, "gone": 404, "unavailable": 503,
+}
+
+
+@router.post("/{owner}/{name}/actions/{key}", response_model=PluginActionResult)
+async def run_action(
+    owner: str,
+    name: str,
+    key: str,
+    body: PluginActionRequest,
+    ctx: WorkspaceContext = Depends(current_workspace),
+    session: AsyncSession = Depends(get_async_session),
+):
+    """Have an installed plugin's code work something out for its widget (ADR 0116).
+
+    For whoever can open the widget, viewers too: an action gets data and
+    answers, and changes nothing of the workspace.
+    """
+    try:
+        result = await plugin_action_service.run_action(
+            session, ctx.id, ctx.user_id, f"{owner}/{name}", key,
+            commit=body.commit, args=body.args, lang=stored_language(ctx.user.preferences),
+        )
+    except plugin_action_service.ActionFailed as exc:
+        raise HTTPException(
+            status_code=_ACTION_STATUS[exc.problem], detail={"code": f"plugin_action_{exc.problem}", "message": exc.message}
+        ) from None
+    # As it was made and measured. Written again, one nested deep enough would fail.
+    return Response(b'{"result":' + result + b"}", media_type="application/json")

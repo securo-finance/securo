@@ -1,0 +1,37 @@
+{
+  "id": "your-name/savings-time",
+  "name": {"en": "Savings time", "pt-BR": "Tempo para juntar"},
+  "description": {
+    "en": "Works out how long it takes to save an amount. Move the slider and the answer changes at once.",
+    "pt-BR": "Calcula quanto tempo leva para juntar um valor. Mova o controle e a resposta muda na hora."
+  },
+  "version": "1.0.0",
+  "repository": "https://github.com/your-name/securo-savings-time",
+  "license": "AGPL-3.0-only",
+  "min_securo_version": "0.31.0",
+  "runtime": {
+    "entrypoint": "savings_time:plugin"
+  },
+  "view_scripts": {
+    "calculator": {"path": "widget.js", "libraries": ["securo-ui@1"]}
+  },
+  "contributes": {
+    "widgets": [
+      {
+        "key": "savings-time",
+        "name": {"en": "Savings time", "pt-BR": "Tempo para juntar"},
+        "description": {"en": "How long until you have an amount.", "pt-BR": "Quanto tempo até ter um valor."},
+        "code": true,
+        "width": "half"
+      }
+    ],
+    "reports": [
+      {
+        "key": "savings-time",
+        "name": {"en": "Savings time", "pt-BR": "Tempo para juntar"},
+        "description": {"en": "How long until you have an amount.", "pt-BR": "Quanto tempo até ter um valor."},
+        "code": true
+      }
+    ]
+  }
+}

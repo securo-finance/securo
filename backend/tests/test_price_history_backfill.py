@@ -622,7 +622,7 @@ async def test_a_backdated_buy_is_filled_in_from_its_market_history(
     assert abs(series[FIRST_VALUE] - series[date(2026, 5, 29)]) < 0.02 * series[FIRST_VALUE]
 
     gaps = (await client.get("/api/price-history/gaps", headers=auth_headers)).json()
-    assert gaps == {"gaps": [], "filled_asset_ids": [str(asset.id)]}
+    assert gaps == {"gaps": [], "filled_asset_ids": [str(asset.id)], "accrual_asset_ids": []}
 
     # Filling again has nothing to do and stores nothing twice.
     again = await client.post(
@@ -875,6 +875,109 @@ async def test_a_provider_buy_before_the_placeholder_does_not_turn_it_into_a_val
         series = dict((await _load_asset_native_values(session, [asset], use_gross=True))[str(asset.id)])
         assert series[date(2026, 3, 2)] == 600.0
         assert series[date(2026, 2, 2)] == 300.0
+    finally:
+        set_market_price_provider(None)
+
+
+@pytest.mark.asyncio
+async def test_a_close_filled_in_for_the_purchase_day_is_not_taken_for_the_placeholder(
+    client: AsyncClient, auth_headers, session: AsyncSession, test_user, test_workspace
+):
+    """A connection that sends no purchase date leaves no placeholder: only a
+    value of the holding's own is ever one, so the purchase day's close counts."""
+    set_market_price_provider(
+        FakeHistory({"PETR4.SA": ("BRL", [(d, D("31.50")) for d in weekdays(date(2026, 1, 1), FIRST_VALUE)])})
+    )
+    try:
+        asset = Asset(
+            id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id, name="PETROBRAS PN",
+            type="investment", currency="BRL", valuation_method="manual", source="pluggy", external_id="h1",
+            connection_id=await _connection_id(session, test_user, test_workspace),
+            units=D("100"), purchase_date=date(2026, 1, 5), purchase_price=D("3000"),
+        )
+        session.add(asset)
+        await session.flush()
+        session.add_all([
+            AssetValue(asset_id=asset.id, workspace_id=test_workspace.id, amount=D("3200"), date=FIRST_VALUE, source="sync"),
+            AssetValue(asset_id=asset.id, workspace_id=test_workspace.id, amount=D("3200"), date=FIRST_VALUE + timedelta(days=1),
+                       source="sync"),
+            AssetTransaction(asset_id=asset.id, workspace_id=test_workspace.id, kind="buy", quantity=D("100"),
+                             price=D("30"), date=date(2026, 1, 5), source="pluggy", external_id="t1"),
+        ])
+        await session.commit()
+        resp = await client.post(
+            f"/api/price-history/assets/{asset.id}/fill", json={"symbol": "PETR4.SA"}, headers=auth_headers
+        )
+        assert resp.json()["status"] == "filled", resp.text
+        series = dict((await _load_asset_native_values(session, [asset]))[str(asset.id)])
+        assert series[date(2026, 1, 5)] == series[date(2026, 1, 6)] == 3150.0
+    finally:
+        set_market_price_provider(None)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("source,price", [("sync", None), ("sync", D("33")), ("manual", None)])
+async def test_without_a_fill_the_first_value_on_the_purchase_day_is_left_out(
+    session: AsyncSession, test_user, test_workspace, source, price
+):
+    """Whoever it is from: that day is worth what the trade paid, with or without this."""
+    asset = Asset(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id, name="PETROBRAS PN",
+        type="investment", currency="BRL", valuation_method="manual", source="pluggy", external_id="h1",
+        connection_id=await _connection_id(session, test_user, test_workspace),
+        units=D("100"), purchase_date=date(2026, 1, 5), purchase_price=D("3000"),
+    )
+    session.add(asset)
+    await session.flush()
+    session.add_all([
+        AssetValue(asset_id=asset.id, workspace_id=test_workspace.id, amount=D("3300"), price=price, date=date(2026, 1, 5), source=source),
+        AssetValue(asset_id=asset.id, workspace_id=test_workspace.id, amount=D("3200"), date=FIRST_VALUE, source="sync"),
+        AssetTransaction(asset_id=asset.id, workspace_id=test_workspace.id, kind="buy", quantity=D("100"),
+                         price=D("30"), date=date(2026, 1, 5), source="pluggy", external_id="t1"),
+    ])
+    await session.commit()
+    series = dict((await _load_asset_native_values(session, [asset]))[str(asset.id)])
+    assert series == {date(2026, 1, 5): 3000.0, FIRST_VALUE: 3200.0}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("source,price,counts", [
+    ("sync", None, False), ("sync", D("33"), True), ("manual", None, True),
+])
+async def test_only_the_placeholder_is_left_out_after_filled_in_days(
+    client: AsyncClient, auth_headers, session: AsyncSession, test_user, test_workspace, source, price, counts
+):
+    """A provider can date the purchase later than the first trade, and the sync
+    writes its placeholder on that day, without a unit price. A balance the
+    provider reported on it and a value someone enters for it count."""
+    dated = date(2026, 1, 20)
+    set_market_price_provider(
+        FakeHistory({"PETR4.SA": ("BRL", [(d, D("31.50")) for d in weekdays(date(2026, 1, 1), FIRST_VALUE)])})
+    )
+    try:
+        asset = Asset(
+            id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id, name="PETROBRAS PN",
+            type="investment", currency="BRL", valuation_method="manual", source="pluggy", external_id="h1",
+            connection_id=await _connection_id(session, test_user, test_workspace),
+            units=D("100"), purchase_date=dated, purchase_price=D("3300"),
+        )
+        session.add(asset)
+        await session.flush()
+        session.add_all([
+            AssetValue(asset_id=asset.id, workspace_id=test_workspace.id, amount=D("3300"), price=price, date=dated, source=source),
+            AssetValue(asset_id=asset.id, workspace_id=test_workspace.id, amount=D("3200"), price=D("32"), date=FIRST_VALUE,
+                       source="sync"),
+            AssetTransaction(asset_id=asset.id, workspace_id=test_workspace.id, kind="buy", quantity=D("100"),
+                             price=D("30"), date=date(2026, 1, 5), source="pluggy", external_id="t1"),
+        ])
+        await session.commit()
+        resp = await client.post(
+            f"/api/price-history/assets/{asset.id}/fill", json={"symbol": "PETR4.SA"}, headers=auth_headers
+        )
+        assert resp.json()["status"] == "filled", resp.text
+        series = dict((await _load_asset_native_values(session, [asset]))[str(asset.id)])
+        assert series[dated - timedelta(days=1)] == series[dated + timedelta(days=1)] == 3150.0
+        assert series.get(dated) == (3300.0 if counts else None)
     finally:
         set_market_price_provider(None)
 

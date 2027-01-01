@@ -20,11 +20,13 @@ from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.account import Account
-from app.models.invoice import Invoice
+from app.models.invoice import Invoice, InvoiceDeduction
+from app.models.invoice_schedule import InvoiceSchedule
 from app.models.payee import Payee
 from app.models.transaction import Transaction
 from app.models.workspace import WorkspaceMember
 from app.services import invoice_forecast_service as forecast
+from app.services import invoice_schedule_service as schedules
 from app.services import invoice_service as svc
 from app.services.invoice_service import InvoiceError
 
@@ -292,6 +294,111 @@ class TestDeductions:
         await session.commit()
         claims = await forecast.claims_in_range(session, ws_id, date(2026, 9, 1), date(2027, 1, 1))
         assert sorted(c.due_date for c in claims) == [date(2026, 11, 1), date(2026, 12, 1)]
+
+
+async def withhold(session, invoice, *amounts: str) -> None:
+    """What an issued NFS-e writes on its invoice."""
+    document_id = uuid.uuid4()
+    for amount in amounts:
+        session.add(InvoiceDeduction(
+            id=uuid.uuid4(), invoice_id=invoice.id, workspace_id=invoice.workspace_id,
+            kind="withholding_tax", amount=Decimal(amount), fiscal_document_id=document_id,
+        ))
+    await session.commit()
+    await session.refresh(invoice, ["deductions"])
+
+
+DOWN_PAYMENT = [
+    {"due_date": date(2026, 10, 1), "amount": "50.00"},
+    {"due_date": date(2026, 11, 1), "amount": "950.00"},
+]
+
+
+class TestWithheldByTheFiscalDocument:
+    """Tax the document withholds was never going to arrive, so it can't
+    make an installment read as paid or received."""
+
+    @pytest_asyncio.fixture
+    async def inv(self, session, ws_id, test_user) -> Invoice:
+        invoice = await an_invoice(
+            session, ws_id, test_user.id, total=Decimal("1000.00"), installments=DOWN_PAYMENT
+        )
+        await withhold(session, invoice, "15.00", "46.50")
+        return invoice
+
+    @pytest.mark.asyncio
+    async def test_no_installment_reads_as_paid_before_money_arrives(self, inv):
+        states = svc.installment_states(inv, today=TODAY)
+        assert [(s["state"], s["settled"], s["withheld"]) for s in states] == [
+            ("open", Decimal("3.08"), Decimal("3.08")),
+            ("open", Decimal("58.42"), Decimal("58.42")),
+        ]
+        assert svc.derive_state(inv, TODAY) == "open"
+        assert sum(left for _, left in svc.open_installments(inv)) == svc.balance(inv)
+
+    @pytest.mark.asyncio
+    async def test_a_first_installment_smaller_than_the_tax_is_late(self, inv):
+        late = date(2026, 10, 2)
+        assert [s["state"] for s in svc.installment_states(inv, today=late)] == ["overdue", "open"]
+        assert svc.first_unpaid_due(inv) == date(2026, 10, 1)
+        assert svc.derive_state(inv, late) == "overdue"
+        assert svc.days_overdue(inv, late) == 1
+
+    @pytest.mark.asyncio
+    async def test_the_net_amounts_settle_it(self, session, ws_id, test_user, account, inv):
+        first = await credit(session, ws_id, test_user.id, account, "46.92")
+        await svc.allocate(session, inv, first.id)
+        assert [s["state"] for s in svc.installment_states(inv, today=TODAY)] == ["paid", "open"]
+        assert svc.derive_state(inv, TODAY) == "partial"
+        rest = await credit(session, ws_id, test_user.id, account, "891.58")
+        await svc.allocate(session, inv, rest.id)
+        assert [s["state"] for s in svc.installment_states(inv, today=TODAY)] == ["paid", "paid"]
+        assert svc.balance(inv) == Decimal("0.00")
+        assert svc.first_unpaid_due(inv) is None
+
+    @pytest.mark.asyncio
+    async def test_cancelling_the_document_puts_them_back(self, session, inv):
+        for deduction in list(inv.deductions):
+            await session.delete(deduction)
+        await session.commit()
+        await session.refresh(inv, ["deductions"])
+        assert [(s["state"], s["settled"]) for s in svc.installment_states(inv, today=TODAY)] == [
+            ("open", Decimal("0")), ("open", Decimal("0")),
+        ]
+
+    @pytest.mark.asyncio
+    async def test_the_forecast_promises_the_net_of_each(self, session, ws_id, inv):
+        claims = await forecast.claims_in_range(session, ws_id, date(2026, 9, 1), date(2027, 1, 1))
+        assert sorted((c.due_date, c.amount) for c in claims) == [
+            (date(2026, 10, 1), Decimal("46.92")), (date(2026, 11, 1), Decimal("891.58")),
+        ]
+
+    @pytest.mark.asyncio
+    async def test_the_agreement_counts_it_as_past_due(self, session, ws_id, test_user, inv):
+        schedule = InvoiceSchedule(
+            id=uuid.uuid4(), workspace_id=ws_id, user_id=test_user.id, name="Retainer",
+            currency="USD", frequency="monthly", start_date=ISSUE,
+        )
+        session.add(schedule)
+        await session.flush()
+        inv.schedule_id = schedule.id
+        inv.sequence, inv.period_start, inv.period_end = 1, ISSUE, date(2026, 9, 30)
+        await session.commit()
+        for day, late in ((date(2026, 10, 1), 0), (date(2026, 10, 2), 1)):
+            found = await schedules.figures_for(session, ws_id, [schedule.id], today=day)
+            assert found[schedule.id].past_due_count == late
+
+    @pytest.mark.parametrize("amounts, tax", [
+        (["333.33", "333.33", "333.34"], "61.50"),
+        (["0.01", "999.99"], "184.50"),
+        (["500.00", "500.00"], "0.01"),
+        (["10.00", "20.00"], "30.00"),
+    ])
+    def test_the_shares_add_up_to_the_cent(self, amounts, tax):
+        parts = [Decimal(a) for a in amounts]
+        shares = svc.spread_over_schedule(parts, Decimal(tax), Decimal(tax))
+        assert sum(t for _, t in shares) == Decimal(tax)
+        assert all(0 <= t <= part for part, (_, t) in zip(parts, shares))
 
 
 # ---------------------------------------------------------------------------

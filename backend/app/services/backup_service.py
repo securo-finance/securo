@@ -31,7 +31,9 @@ from app.models.account_reserved_balance import AccountReservedBalance
 from app.models.app_settings import AppSetting
 from app.models.asset import Asset
 from app.models.asset_group import AssetGroup
+from app.models.asset_class import AssetClass
 from app.models.asset_income import AssetIncome
+from app.models.asset_split_suggestion import AssetSplitSuggestion
 from app.models.asset_transaction import AssetTransaction
 from app.models.asset_value import AssetValue
 from app.models.budget import Budget
@@ -40,6 +42,7 @@ from app.models.category_group import CategoryGroup
 from app.models.collection import Collection, collection_accounts, collection_asset_groups
 from app.models.credit_card_bill import CreditCardBill
 from app.models.custom_benchmark import CustomBenchmark, CustomBenchmarkComponent
+from app.models.fiscal_document import FiscalDocument, FiscalIssuerSettings, FiscalNumberSeries
 from app.models.goal import Goal, GoalAllocation
 from app.models.group import Group, GroupMember
 from app.models.group_settlement import GroupSettlement
@@ -89,8 +92,14 @@ from app.schemas.backup import (
     BackupRestoreResult,
 )
 
-FORMAT_VERSION = "1.4"
-# 1.4 adds pocket allocations (`goal_allocations`).
+FORMAT_VERSION = "1.7"
+# 1.7 adds pocket allocations (`goal_allocations`).
+# 1.6 adds fiscal documents, their number series and the issuers' settings.
+# 1.5 adds asset classes (`asset_classes`, and `asset_class_id` on assets,
+# #2452).
+# 1.4 adds the splits a price refresh suggested (`asset_split_suggestions`,
+# ADR 0103): a dismissed one must stay dismissed after a restore, or the same
+# jump would be offered again.
 # 1.3 adds the payouts holdings made (`asset_incomes`, #2457). A release
 # restores no format newer than its own: it would skip the tables it does not
 # know and report the restore as done.
@@ -157,6 +166,7 @@ RESTORE_ORDER: list[str] = [
     "payee_tax_ids",
     "payee_mappings",
     "asset_groups",
+    "asset_classes",
     "assets",
     "accounts",
     "account_reserved_balances",
@@ -180,6 +190,7 @@ RESTORE_ORDER: list[str] = [
     "invoice_schedule_terms",
     "asset_values",
     "asset_transactions",
+    "asset_split_suggestions",
     "transactions",
     "transaction_category_lines",
     "mortgage_payment_allocations",
@@ -189,6 +200,7 @@ RESTORE_ORDER: list[str] = [
     "group_settlements",
     "transaction_attachments",
     "invoices",
+    "fiscal_documents",
     "invoice_lines",
     "invoice_installments",
     "invoice_deductions",
@@ -200,6 +212,8 @@ RESTORE_ORDER: list[str] = [
     "custom_benchmark_components",
     "goals",
     "goal_allocations",
+    "fiscal_issuer_settings",
+    "fiscal_number_series",
 ]
 
 MODEL_SPECS: dict[str, EntitySpec] = {
@@ -215,6 +229,7 @@ MODEL_SPECS: dict[str, EntitySpec] = {
     ),
     "account_cards": EntitySpec("account_cards", AccountCard),
     "asset_groups": EntitySpec("asset_groups", AssetGroup),
+    "asset_classes": EntitySpec("asset_classes", AssetClass),
     "collections": EntitySpec("collections", Collection),
     "rules": EntitySpec("rules", Rule),
     "reconciliation_rules": EntitySpec("reconciliation_rules", ReconciliationRule),
@@ -235,6 +250,7 @@ MODEL_SPECS: dict[str, EntitySpec] = {
     "assets": EntitySpec("assets", Asset),
     "asset_values": EntitySpec("asset_values", AssetValue),
     "asset_transactions": EntitySpec("asset_transactions", AssetTransaction),
+    "asset_split_suggestions": EntitySpec("asset_split_suggestions", AssetSplitSuggestion),
     "transactions": EntitySpec("transactions", Transaction),
     "transaction_category_lines": EntitySpec(
         "transaction_category_lines", TransactionCategoryLine
@@ -265,6 +281,9 @@ MODEL_SPECS: dict[str, EntitySpec] = {
     ),
     "goals": EntitySpec("goals", Goal),
     "goal_allocations": EntitySpec("goal_allocations", GoalAllocation),
+    "fiscal_issuer_settings": EntitySpec("fiscal_issuer_settings", FiscalIssuerSettings),
+    "fiscal_number_series": EntitySpec("fiscal_number_series", FiscalNumberSeries),
+    "fiscal_documents": EntitySpec("fiscal_documents", FiscalDocument),
 }
 
 
@@ -321,6 +340,7 @@ CONFIG_NAMES = [
     "custom_benchmarks",
     "custom_benchmark_components",
     "goals",
+    "fiscal_issuer_settings",
 ]
 DATA_NAMES = [
     "workspace_tax_ids",
@@ -333,6 +353,7 @@ DATA_NAMES = [
     "account_reserved_balances",
     "account_cards",
     "asset_groups",
+    "asset_classes",
     "collections",
     "collection_accounts",
     "collection_asset_groups",
@@ -351,6 +372,7 @@ DATA_NAMES = [
     "assets",
     "asset_values",
     "asset_transactions",
+    "asset_split_suggestions",
     "transactions",
     "transaction_category_lines",
     "mortgage_payment_allocations",
@@ -360,6 +382,7 @@ DATA_NAMES = [
     "group_settlements",
     "transaction_attachments",
     "invoices",
+    "fiscal_documents",
     "invoice_lines",
     "invoice_installments",
     "invoice_deductions",
@@ -371,6 +394,8 @@ DATA_NAMES = [
     "custom_benchmark_components",
     "goals",
     "goal_allocations",
+    "fiscal_issuer_settings",
+    "fiscal_number_series",
 ]
 BOTH_NAMES = list(dict.fromkeys([*DATA_NAMES, *CONFIG_NAMES]))
 
@@ -391,6 +416,8 @@ EXCLUDED_WORKSPACE_TABLES: dict[str, str] = {
     "category_fallback_settings": "which agent categorizes what the rules miss; agents are not backed up either",
     "category_suggestions": "what an agent answered for an uncategorized row; the categories it set are on the transactions",
     "plugin_connections": "plugin secrets",
+    "fiscal_credentials": "what fiscal document issuers sign with; sent again after a restore",
+    "fiscal_automatic_requests": "fiscal documents about to be asked for; restored, they would be issued again",
     "agent_routines": "routines of the optional agents module, tied to its agents",
     "agent_routine_runs": "what routines of the optional agents module ran and reported",
     "agent_memories": "what agents of the optional agents module remember, tied to its agents",
@@ -404,6 +431,7 @@ EXCLUDED_WORKSPACE_TABLES: dict[str, str] = {
     "notification_deliveries": "messages already sent, or about to be, about this instance's state",
     "recurring_detection_states": "when the recurring detection last ran; the next run starts it again",
     "recurring_dismissals": "detected recurring patterns a person deleted; at worst one is detected again and deleted once more",
+    "deleted_synced_transactions": "provider ids of synced rows a person deleted; bank connections are not backed up, so at worst a new connection's sync brings one back to delete again",
 }
 
 
@@ -1544,6 +1572,10 @@ def _prepare_model_data(
             rewritten = id_maps.groupings[(table_name, key)][str(value)]
         elif key == "connection_id" and "connection_id" in columns:
             rewritten = None
+        elif key == "automatic" and model is FiscalIssuerSettings:
+            # Real documents start being issued by themselves only when a
+            # person says so in this workspace.
+            rewritten = False
         elif key == "import_log_id" and model is RecurringTransaction:
             # The restored import log, which comes first in RESTORE_ORDER, or
             # the target workspace's own log when a configuration-only restore
@@ -1662,6 +1694,7 @@ async def _clear_workspace_entities(
     stale_storage_keys: list[str] = []
     preserved_references: list[PreservedReference] = []
     preserved_attachment_keys: dict[tuple[str, str], str] = {}
+    preserved_rows: list[tuple[Any, list[dict[str, Any]]]] = []
     attachment_models: list[tuple[str, Any]] = []
     if "transaction_attachments" in name_set:
         attachment_models.append(("transaction_attachments", TransactionAttachment))
@@ -1747,6 +1780,51 @@ async def _clear_workspace_entities(
                     )
                 )
 
+    # An archive from before 1.6 brings the invoices back and says nothing of
+    # their fiscal documents: those stay, each with its invoice and its files.
+    if "invoices" in name_set and "fiscal_documents" not in name_set:
+        result = await session.execute(
+            select(FiscalDocument).where(
+                FiscalDocument.workspace_id == workspace_id,
+                FiscalDocument.invoice_id.is_not(None),
+            )
+        )
+        kept = [each for each in result.scalars() if str(each.invoice_id) in archived_ids]
+        preserved_references.extend(
+            PreservedReference(FiscalDocument, each.id, {"invoice_id": each.invoice_id})
+            for each in kept
+        )
+        owners = {(each.issuer, str(each.request_id)) for each in kept}
+        result = await session.execute(
+            select(InvoiceAttachment).where(
+                InvoiceAttachment.workspace_id == workspace_id,
+                InvoiceAttachment.source.is_not(None),
+                InvoiceAttachment.external_id.is_not(None),
+            )
+        )
+        files = [
+            {column.key: getattr(file, column.key) for column in InvoiceAttachment.__table__.columns}
+            # The archive says which file is the invoice.
+            | {"is_primary": False}
+            for file in result.scalars()
+            if (file.source, (file.external_id or "").partition(":")[0]) in owners
+            and str(file.id) not in archived_ids
+        ]
+        if files:
+            preserved_rows.append((InvoiceAttachment, files))
+            in_storage = {file["storage_key"] for file in files}
+            stale_storage_keys = [key for key in stale_storage_keys if key not in in_storage]
+            await session.execute(
+                delete(InvoiceAttachment).where(
+                    InvoiceAttachment.id.in_([file["id"] for file in files])
+                )
+            )
+        await session.execute(
+            update(FiscalDocument)
+            .where(FiscalDocument.workspace_id == workspace_id)
+            .values(invoice_id=None)
+        )
+
     product_fields: set[str] = set()
     if "invoice_lines" not in name_set:
         if "products" in name_set:
@@ -1765,6 +1843,26 @@ async def _clear_workspace_entities(
             }
             if values:
                 preserved_references.append(PreservedReference(InvoiceLine, line.id, values))
+
+    if "asset_classes" in name_set and "assets" not in name_set:
+        in_a_class = (Asset.workspace_id == workspace_id, Asset.asset_class_id.is_not(None))
+        result = await session.execute(
+            select(Asset.id, Asset.asset_class_id, Asset.asset_class_source).where(*in_a_class)
+        )
+        for asset_id, class_id, class_source in result.all():
+            if str(class_id) in archived_ids:
+                preserved_references.append(
+                    PreservedReference(
+                        Asset,
+                        asset_id,
+                        {"asset_class_id": class_id, "asset_class_source": class_source},
+                    )
+                )
+        # The source goes too: left behind, it would read as someone having
+        # chosen "no class" for an asset whose class is not in the archive.
+        await session.execute(
+            update(Asset).where(*in_a_class).values(asset_class_id=None, asset_class_source=None)
+        )
 
     if "categories" in name_set and "transactions" not in name_set:
         await session.execute(
@@ -1810,7 +1908,6 @@ async def _clear_workspace_entities(
     # bills) lifts their lines out first and puts them back afterwards. A line
     # whose category is not in the archive would be left dangling: refuse the
     # restore instead, which rolls everything back.
-    preserved_rows: list[tuple[Any, list[dict[str, Any]]]] = []
     if "categories" in name_set:
         line_owners = (
             (TransactionCategoryLine, "transactions"),
@@ -1870,6 +1967,9 @@ async def _clear_workspace_entities(
 
     delete_order = [
         "goal_allocations",
+        "fiscal_documents",
+        "fiscal_number_series",
+        "fiscal_issuer_settings",
         "reconciliation_events",
         "reconciliation_suggestions",
         "invoice_attachments",
@@ -1892,12 +1992,14 @@ async def _clear_workspace_entities(
         "products",
         "credit_card_bills",
         "import_logs",
+        "asset_split_suggestions",
         "asset_transactions",
         "asset_values",
         "custom_benchmark_components",
         "custom_benchmarks",
         "goals",
         "assets",
+        "asset_classes",
         "collections",
         "budgets",
         "recurring_transaction_category_lines",

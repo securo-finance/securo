@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { useState } from 'react'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { useLocation, useNavigate } from 'react-router-dom'
 
 import DashboardPage from '@/pages/dashboard'
@@ -29,7 +31,9 @@ const api = vi.hoisted(() => ({
     balanceHistory: vi.fn(),
     balanceHistoryMonths: vi.fn(),
     projectedTransactions: vi.fn(),
+    monthSheet: vi.fn(),
   },
+  admin: { accountingMode: vi.fn() },
   transactions: {
     list: vi.fn(), calendar: vi.fn(), update: vi.fn(), get: vi.fn(),
     attachments: { list: async () => [] },
@@ -66,6 +70,11 @@ const api = vi.hoisted(() => ({
 }))
 
 vi.mock('@/lib/api', () => api)
+const zone = vi.hoisted(() => ({ value: 'UTC' as string | undefined }))
+vi.mock('@/hooks/use-timezone', () => ({
+  useEffectiveTimezone: () => zone.value,
+  useTimezones: () => ({ isPending: false }),
+}))
 
 vi.mock('@/hooks/use-display-locale', () => ({
   useDisplayLocale: () => 'en-US',
@@ -194,6 +203,7 @@ beforeEach(() => {
   })
   api.dashboard.balanceHistoryMonths.mockResolvedValue([])
   api.dashboard.projectedTransactions.mockResolvedValue([])
+  api.admin.accountingMode.mockResolvedValue({ mode: 'cash' })
   api.transactions.list.mockResolvedValue({ items: [], total: 0 })
   api.budgets.comparison.mockResolvedValue([])
   api.categories.list.mockResolvedValue([])
@@ -221,6 +231,69 @@ beforeEach(() => {
   api.settings.attachments.mockResolvedValue({ enabled: false })
   // Unread flags, as before plugins joined the dashboard: plugin items are kept but not drawn.
   api.info.get.mockRejectedValue(new Error('no info'))
+})
+
+describe('Dashboard detailed balance', () => {
+  const openMarch = () => renderWithProviders(
+    <WorkspaceContext.Provider value={{ canWrite: true, hasModule: () => true } as never}>
+      <TooltipProvider><DashboardPage /></TooltipProvider>
+    </WorkspaceContext.Provider>,
+    { route: '/?month=2026-03' },
+  )
+
+  beforeEach(() => {
+    localStorage.clear()
+    const empty = { rows: [], total: '0' }
+    api.dashboard.monthSheet.mockResolvedValue({
+      month: '2026-03-01', start: '2026-03-01', end: '2026-03-31', today: '2026-09-12', currency: 'USD', income: empty, fixed: empty, cards: empty, variable: empty,
+      opening_balance: '100.00', result: '0', outside: '0', outside_items: [], outside_ahead: [], days: [],
+      balance: '1000.00', expected_balance: '750.00',
+    })
+  })
+
+  afterEach(() => localStorage.clear())
+
+  it('leads with what the month should leave, beside what the accounts hold', async () => {
+    openMarch()
+
+    await userEvent.click(await screen.findByRole('button', { name: t('dashboard.detailedView') }))
+
+    const heading = await screen.findByText(t('widgets.monthSheet.leftExpected'))
+    expect(heading.parentElement!.nextElementSibling).toHaveTextContent(formatCurrency(750, 'USD', 'en-US'))
+    expect(screen.getByText(t('widgets.monthSheet.inAccounts')).nextElementSibling).toHaveTextContent(formatCurrency(1000, 'USD', 'en-US'))
+  })
+
+  it('does not read the month sheet once the balance card is off the dashboard', async () => {
+    localStorage.setItem('securo.dashboard.overviewDetailed', 'true')
+    layouts.saved = { dashboard: [{ id: 'uncategorized' }] }
+    openMarch()
+
+    await waitFor(() => expect(api.dashboard.summary).toHaveBeenCalled())
+    expect(api.dashboard.monthSheet).not.toHaveBeenCalled()
+  })
+
+  it('asks for the chosen accounting mode only while detailed, keeps the figures meanwhile, and remembers both', async () => {
+    const { unmount } = openMarch()
+    await userEvent.click(await screen.findByRole('button', { name: t('dashboard.detailedView') }))
+    const accrual = await screen.findByRole('switch', { name: t('widgets.monthSheet.accrual') })
+    const modes = () => api.dashboard.summary.mock.calls.map((call) => call[4])
+    expect(modes()).not.toContain('accrual')
+
+    api.dashboard.summary.mockReturnValueOnce(new Promise(() => {}))
+    await userEvent.click(accrual)
+
+    await waitFor(() => expect(modes()).toContain('accrual'))
+    // Still loading: the headline did not give way to a skeleton.
+    expect(screen.getByText(t('widgets.monthSheet.leftExpected')).parentElement!.nextElementSibling)
+      .toHaveTextContent(formatCurrency(750, 'USD', 'en-US'))
+    unmount()
+
+    openMarch()
+    expect(await screen.findByRole('switch', { name: t('widgets.monthSheet.accrual') })).toBeChecked()
+    api.dashboard.summary.mockClear()
+    await userEvent.click(screen.getByRole('button', { name: t('dashboard.summaryView') }))
+    await waitFor(() => expect(modes()).toContain(undefined))
+  })
 })
 
 describe('Dashboard net worth breakdown', () => {
@@ -330,7 +403,7 @@ describe('Dashboard net worth breakdown', () => {
 
     await screen.findByText(formatCurrency(500, 'USD', 'en-US'))
     const heading = screen.getByText(t('dashboard.availableBalance'))
-    expect(heading.nextElementSibling).toHaveTextContent(formatCurrency(300, 'USD', 'en-US'))
+    expect(heading.parentElement!.nextElementSibling).toHaveTextContent(formatCurrency(300, 'USD', 'en-US'))
     const chip = screen.getByText('Checking').closest('a')!
     expect(chip).toHaveTextContent(formatCurrency(300, 'USD', 'en-US'))
 
@@ -381,7 +454,7 @@ describe('Dashboard net worth breakdown', () => {
 
     await screen.findByText(formatCurrency(500, 'USD', 'en-US'))
     const heading = screen.getByText(t('dashboard.availableBalance'))
-    expect(heading.nextElementSibling).toHaveTextContent(formatCurrency(0, 'USD', 'en-US'))
+    expect(heading.parentElement!.nextElementSibling).toHaveTextContent(formatCurrency(0, 'USD', 'en-US'))
     await user.hover(screen.getByRole('button', { name: 'i' }))
 
     const tooltip = await screen.findByRole('tooltip')
@@ -493,7 +566,7 @@ describe('Dashboard available balance with reserves', () => {
     const currency = values.balance_primary == null ? values.currency : 'USD'
     expect(chip).toHaveTextContent(formatCurrency(values.expected, currency, 'en-US'))
     const heading = screen.getByText(t('dashboard.availableBalance'))
-    expect(heading.nextElementSibling).toHaveTextContent(formatCurrency(values.expected, 'USD', 'en-US'))
+    expect(heading.parentElement!.nextElementSibling).toHaveTextContent(formatCurrency(values.expected, 'USD', 'en-US'))
     await user.hover(screen.getByRole('button', { name: 'i' }))
     const tooltip = await screen.findByRole('tooltip')
     const row = within(tooltip).getByText(t('dashboard.cashBalance')).parentElement!
@@ -1051,6 +1124,30 @@ describe('Dashboard balance comparisons', () => {
     renderDashboard('/?month=2026-04')
 
     expect(await selectorButton()).toBeDisabled()
+  })
+
+  it("names the date of the day the balance chart's sentence counts", async () => {
+    const workspace = {
+      current: { id: 'ws-1', financial_month_mode: 'fixed_day', financial_month_day: 21 },
+      canWrite: true,
+      hasModule: () => true,
+    }
+    api.dashboard.balanceHistoryMonths.mockResolvedValue(['2026-02', '2026-03'])
+    mockHistory({
+      current: [{ day: 1, balance: 1100 }, { day: 2, balance: 1200 }],
+      comparison: [{ day: 1, balance: 1000 }, { day: 2, balance: 1000 }],
+      comparison_month: '2026-02',
+      comparison_opening_balance: 1000,
+    })
+    renderWithProviders(
+      <WorkspaceContext.Provider value={workspace as unknown as React.ContextType<typeof WorkspaceContext>}>
+        <DashboardPage />
+      </WorkspaceContext.Provider>,
+      { route: '/?month=2026-04&comparison_month=2026-02' },
+    )
+
+    // April starts on 21 March, so its day 2 is 22 March.
+    expect(await screen.findByText(/^Day 2 \(Mar 22\):/)).toBeInTheDocument()
   })
 })
 
@@ -2027,4 +2124,167 @@ describe('Dashboard month outflows card', () => {
     expect(within(card).getByText('+$65.14')).toHaveClass('text-emerald-600')
     expect(within(card).getByText('+$65.14')).not.toHaveClass('text-rose-500')
   })
+})
+
+describe('Dashboard under a financial month', () => {
+  it('asks for the month by key and lists the rows of its span', async () => {
+    const workspace = {
+      current: { id: 'ws-1', financial_month_mode: 'fixed_day', financial_month_day: 21 },
+      canWrite: true,
+      hasModule: () => true,
+    }
+    const row = (id: string, description: string, date: string) => ({
+      id, user_id: 'user-1', account_id: 'checking', category_id: null,
+      category: null, external_id: null, description, original_description: null,
+      amount: 10, currency: 'USD', date, type: 'debit', source: 'manual',
+      status: 'posted', payee: null, payee_id: null, payee_name: null, notes: null,
+      transfer_pair_id: null, amount_primary: null, fx_rate_used: null, fx_fallback: false,
+      installment_number: null, total_installments: null, installment_total_amount: null,
+      installment_purchase_date: null, installment_series_id: null, bill_id: null,
+      effective_bill_date: null, splits: [], is_ignored: false,
+    })
+    api.transactions.list.mockResolvedValue({
+      items: [row('first', 'First day of the span', '2026-09-21'), row('last', 'Last day of the span', '2026-10-20')],
+      total: 2,
+      page: 1,
+      limit: 500,
+    })
+    renderWithProviders(
+      <WorkspaceContext.Provider value={workspace as unknown as React.ContextType<typeof WorkspaceContext>}>
+        <DashboardPage />
+      </WorkspaceContext.Provider>,
+      { route: '/?month=2026-10' },
+    )
+
+    await waitFor(() => expect(api.dashboard.summary).toHaveBeenCalled())
+    expect(api.dashboard.summary.mock.calls[0][0]).toBe('2026-10-01')
+    await waitFor(() => expect(api.transactions.list).toHaveBeenCalledWith(
+      expect.objectContaining({ from: '2026-09-21', to: '2026-10-20' }),
+    ))
+    expect(await screen.findByText('First day of the span')).toBeInTheDocument()
+    expect(screen.getByText('Last day of the span')).toBeInTheDocument()
+  })
+})
+
+describe('Dashboard opened before the workspace has loaded', () => {
+  it('moves to the current financial month once the rule arrives', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-10-25T12:00:00Z'))
+    const value = (current: object | null, isLoading: boolean) =>
+      ({ current, isLoading, canWrite: true, hasModule: () => true }) as unknown as React.ContextType<typeof WorkspaceContext>
+    function LateWorkspace() {
+      const [loaded, setLoaded] = useState(false)
+      return (
+        <WorkspaceContext.Provider
+          value={loaded
+            ? value({ id: 'ws-1', financial_month_mode: 'fixed_day', financial_month_day: 21 }, false)
+            : value(null, true)}
+        >
+          <button onClick={() => setLoaded(true)}>load workspace</button>
+          <DashboardPage />
+          <LocationProbe />
+        </WorkspaceContext.Provider>
+      )
+    }
+    try {
+      const { user } = renderWithProviders(<LateWorkspace />)
+      expect(screen.getByTestId('location-search').textContent).not.toContain('month=')
+      await user.click(screen.getByRole('button', { name: 'load workspace' }))
+
+      await waitFor(() => expect(screen.getByTestId('location-search').textContent).toContain('month=2026-11'))
+      expect(api.dashboard.summary).toHaveBeenLastCalledWith('2026-11-01', undefined, undefined, undefined, undefined)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
+describe('Dashboard link to a month the spans do not cover', () => {
+  it('shows the current financial month instead', async () => {
+    // Past the 21st, so the month keyed November, not the calendar October.
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-10-25T12:00:00Z'))
+    const workspace = {
+      current: { id: 'ws-1', financial_month_mode: 'fixed_day', financial_month_day: 21, timezone: 'UTC' },
+      canWrite: true,
+      hasModule: () => true,
+    }
+    renderWithProviders(
+      <WorkspaceContext.Provider value={workspace as unknown as React.ContextType<typeof WorkspaceContext>}>
+        <DashboardPage />
+      </WorkspaceContext.Provider>,
+      { route: '/?month=1899-11' },
+    )
+
+    await waitFor(() => expect(api.dashboard.summary).toHaveBeenCalled())
+    expect(api.dashboard.summary.mock.calls[0][0]).toBe('2026-11-01')
+    vi.useRealTimers()
+  })
+})
+
+it('keeps a month worked out on the browser clock out of the link', async () => {
+  zone.value = undefined
+  const workspace = {
+    current: { id: 'ws-1', financial_month_mode: 'fixed_day', financial_month_day: 21 },
+    canWrite: true,
+    hasModule: () => true,
+  }
+  renderWithProviders(
+    <WorkspaceContext.Provider value={workspace as unknown as React.ContextType<typeof WorkspaceContext>}>
+      <DashboardPage />
+      <LocationProbe />
+    </WorkspaceContext.Provider>,
+  )
+
+  await waitFor(() => expect(api.dashboard.summary).toHaveBeenCalled())
+  expect(screen.getByTestId('location-search')).not.toHaveTextContent('month=')
+  zone.value = 'UTC'
+})
+
+it('closes a dated drill-down when the financial month rule changes', async () => {
+  const page = (day: number) => (
+    <WorkspaceContext.Provider value={{
+      current: { id: 'ws-1', financial_month_mode: 'fixed_day', financial_month_day: day, timezone: 'UTC' },
+      canWrite: true,
+      hasModule: () => true,
+    } as unknown as React.ContextType<typeof WorkspaceContext>}>
+      <TooltipProvider><DashboardPage /></TooltipProvider>
+    </WorkspaceContext.Provider>
+  )
+  const { user, rerender } = renderWithProviders(page(21))
+  await user.click(await screen.findByRole('button', { name: /Income/ }))
+  expect(screen.getByRole('complementary')).toBeInTheDocument()
+
+  rerender(page(25))
+  await waitFor(() => expect(screen.queryByRole('complementary')).not.toBeInTheDocument())
+})
+
+it('does not open a row still being read when the rule change closes its drill-down', async () => {
+  const row = {
+    id: 'late', description: 'Late row', amount: 12, currency: 'USD', type: 'debit', date: '2026-09-01',
+    account_id: 'acc-1', category_id: null, source: 'manual', status: 'posted',
+  }
+  api.transactions.list.mockResolvedValue({ items: [row], total: 1 })
+  let answer: (value: unknown) => void = () => {}
+  api.transactions.get.mockImplementation(() => new Promise((resolve) => { answer = resolve }))
+  const page = (day: number) => (
+    <WorkspaceContext.Provider value={{
+      current: { id: 'ws-1', financial_month_mode: 'fixed_day', financial_month_day: day, timezone: 'UTC' },
+      canWrite: true,
+      hasModule: () => true,
+    } as unknown as React.ContextType<typeof WorkspaceContext>}>
+      <TooltipProvider><DashboardPage /></TooltipProvider>
+    </WorkspaceContext.Provider>
+  )
+  const { user, rerender } = renderWithProviders(page(21))
+  await user.click(await screen.findByRole('button', { name: /Income/ }))
+  const panel = screen.getByRole('complementary')
+  await user.click(await within(panel).findByRole('button', { name: t('dashboard.drillDownOpenTransaction') }))
+  expect(api.transactions.get).toHaveBeenCalled()
+
+  rerender(page(25))
+  await waitFor(() => expect(screen.queryByRole('complementary')).not.toBeInTheDocument())
+  await act(async () => { answer(row) })
+
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 })

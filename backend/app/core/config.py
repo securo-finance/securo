@@ -225,7 +225,7 @@ class Settings(BaseSettings):
 
     # FX Rates
     openexchangerates_app_id: str = ""
-    supported_currencies: str = "USD,EUR,GBP,BRL,CAD,AUD,CHF,ARS,JPY,MXN,INR,SEK,DKK,NOK,PLN,CZK,HUF,RON,CRC,IDR,COP,PEN,UYU,CLP,DOP,KZT,RUB,GTQ,PHP,UAH,NZD,VND,SGD,AZN,TRY,PKR,MDL,AED,THB,EGP,MYR,CNY,SAR,QAR,JMD,RSD,MKD,HKD,TWD,ZAR,GEL,ILS,TZS,MAD"  # comma-separated list
+    supported_currencies: str = "USD,EUR,GBP,BRL,CAD,AUD,CHF,ARS,JPY,MXN,INR,SEK,DKK,NOK,PLN,CZK,HUF,RON,CRC,IDR,COP,PEN,UYU,CLP,DOP,KZT,RUB,GTQ,PHP,UAH,NZD,VND,SGD,AZN,TRY,PKR,MDL,AED,THB,EGP,MYR,CNY,SAR,QAR,JMD,RSD,MKD,HKD,TWD,ZAR,GEL,ILS,TZS,MAD,ISK"  # comma-separated list
     fx_sync_mode: str = "on_demand"  # "on_demand" or "scheduled"
 
     # Storage
@@ -332,6 +332,9 @@ class Settings(BaseSettings):
     oidc_client_id: str = ""
     oidc_client_secret: SecretStr = SecretStr("")
     oidc_redirect_uri: str = ""  # defaults to {FRONTEND_URL}/api/auth/oidc/callback
+    # Where a native app may ask to be sent back to after the provider's page
+    # (comma-separated, exact match). Empty refuses every app (ADR 0108).
+    oidc_app_redirect_uris: str = "com.usesecuro.securoapp://oidc"
     oidc_scopes: str = "openid email profile"
     oidc_auto_register: bool = True
     oidc_existing_user_link_mode: str = "disabled"  # disabled|verified_email|email
@@ -427,8 +430,10 @@ class Settings(BaseSettings):
     # Market indices for the Performance tab: Yahoo Finance, and the B3
     # Índice DI from the Central Bank of Brazil with Ipeadata as a fallback.
     # They are only contacted when someone searches for or compares against
-    # an index. Set PERFORMANCE_BENCHMARKS_ENABLED=false to avoid those
-    # external hosts; portfolio returns keep working without them.
+    # an index, or fills in a fixed-income holding's days at an indexed rate
+    # (the CDI, SELIC or IPCA from the Central Bank, ADR 0113). Set
+    # PERFORMANCE_BENCHMARKS_ENABLED=false to avoid those external hosts;
+    # portfolio returns, and fills at a fixed rate, keep working without them.
     performance_benchmarks_enabled: bool = True
 
     # Data plugins (categories and rules) from the plugin catalog. Gated by
@@ -438,6 +443,10 @@ class Settings(BaseSettings):
     # never in the background; manifests come from the same host, checked
     # against the index's sha256. Point it at a mirror to host your own.
     plugins_index_url: str = "https://plugins.usesecuro.com/v1/index.json"
+    # A directory of plugin folders on this server, offered next to the catalog.
+    # Blank: none, and nothing is read. It's the path as the backend and the
+    # Celery worker see it; the plugin runner never does.
+    plugins_local_dir: str = ""
     # Plugins with code run in the `securo-plugins` runner (Compose profile
     # `plugins`), never in this process. Blank URL: no runner, so no plugin
     # with code can be installed. The token is shared with the runner only.
@@ -451,6 +460,11 @@ class Settings(BaseSettings):
     # model are set by an admin in Admin Settings, not here.
     document_ai_max_pages: int = 20
     document_ai_max_file_size_mb: int = 10
+
+    # Issuing fiscal documents from invoices (ADR 0109). While off, no route,
+    # module or job of it is loaded. An issuer may contact a government system
+    # or another service, only for a document someone asked for.
+    fiscal_documents_enabled: bool = False
 
     @property
     def oidc_login_available(self) -> bool:

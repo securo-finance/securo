@@ -167,7 +167,7 @@ async def _link(
         try:
             await asset_income_service.link_whole_credit(
                 session, workspace_id, tx, link.asset_id, link.income_type,
-                link.withholding_rate, link.cash_basis,
+                link.withholding_rate, link.cash_basis, posted_only=True,
             )
             return True
         # Refused links (IncomeLinkError), figures no column holds and a

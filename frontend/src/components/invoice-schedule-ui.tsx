@@ -83,13 +83,13 @@ export function EndConditionFields({
   const { t } = useTranslation()
   return (
     <div className="grid grid-cols-2 gap-3">
-      <div className="space-y-1.5">
-        <Label>{t('invoices.schedules.field.ends')}</Label>
+      <div className="min-w-0 space-y-1.5">
+        <Label htmlFor={`${idPrefix}-end-type`}>{t('invoices.schedules.field.ends')}</Label>
         <Select
           value={endType}
           onValueChange={(value) => onChange({ endType: value as InvoiceScheduleEndType, endDate, endCount })}
         >
-          <SelectTrigger className="w-full" data-testid={`${idPrefix}-end-type`}>
+          <SelectTrigger id={`${idPrefix}-end-type`} className="w-full min-w-0" data-testid={`${idPrefix}-end-type`}>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -102,7 +102,7 @@ export function EndConditionFields({
         </Select>
       </div>
       {endType === 'on_date' && (
-        <div className="space-y-1.5">
+        <div className="min-w-0 space-y-1.5">
           <Label htmlFor={`${idPrefix}-end-date`}>{t('invoices.schedules.field.endDate')}</Label>
           <Input
             id={`${idPrefix}-end-date`}
@@ -114,7 +114,7 @@ export function EndConditionFields({
         </div>
       )}
       {endType === 'after_count' && (
-        <div className="space-y-1.5">
+        <div className="min-w-0 space-y-1.5">
           <Label htmlFor={`${idPrefix}-end-count`}>{t('invoices.schedules.field.endCount')}</Label>
           <Input
             id={`${idPrefix}-end-count`}

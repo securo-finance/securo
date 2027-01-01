@@ -6,7 +6,7 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-libra
 import { WorkspaceContext } from '@/contexts/workspace-context'
 import ReportsPage from '@/pages/reports'
 import { loadReportsRange, saveReportsRange } from '@/lib/remembered-range'
-import { i18n, renderWithProviders, t } from '@/test/utils'
+import { createTestQueryClient, i18n, renderWithProviders, t } from '@/test/utils'
 import type { ReportResponse } from '@/types'
 
 const layouts = vi.hoisted(() => ({
@@ -56,6 +56,8 @@ const display = vi.hoisted(() => ({ locale: 'en-US' }))
 vi.mock('@/hooks/use-display-locale', () => ({
   useDisplayLocale: () => display.locale,
   useDateLocale: () => dateFormat.locale,
+  // A plugin's own widget waits for it, and its script is no part of these tests.
+  useDisplayLocaleSettled: () => false,
 }))
 
 vi.mock('@/contexts/auth-context', () => ({
@@ -1295,6 +1297,32 @@ describe('Reports page: a plugin\'s report', () => {
     // The default 1Y preset, sent as dates like every stepped window.
     expect(api.reports.plugin).toHaveBeenCalledWith('maria/casa', 'pets', '2025-09-01', '2026-09-12', undefined, 'reports')
     expect(api.reports.netWorth).toHaveBeenCalledTimes(1)
+  })
+
+  it('takes "Show anyway" for one report only, also when the next one is loaded already', async () => {
+    privacy.on = true
+    const reports = ['pets', 'plants'].map((key) => ({ key, name: { en: `The ${key}` }, code: true }))
+    api.plugins.installed.mockResolvedValue([{ plugin_id: 'maria/casa', name: { en: 'Home' }, themes: [], reports }])
+    // Both are drawn by the same script: nothing in the widget itself tells them apart.
+    const custom = { plugin_id: 'maria/casa', workspace_id: 'ws', commit: 'a'.repeat(40), script: 'f'.repeat(64), libraries: [], height: 100, data: {} }
+    api.reports.plugin.mockImplementation(async (_plugin: string, key: string) => (
+      { key, code: true, currency: 'USD', rows: [], total: 0, view: { blocks: [{ type: 'text', text: `Plain ${key}`, custom }] } }
+    ))
+    layouts.saved = { reports: reports.map(({ key }) => ({ id: `plugin:maria/casa:${key}` })) }
+    // The app keeps a report for a while. Tests don't, unless told to.
+    const queryClient = createTestQueryClient()
+    queryClient.setDefaultOptions({ queries: { retry: false, gcTime: Infinity, staleTime: Infinity } })
+    renderWithProviders(<ReportsPage />, { queryClient })
+    expect(await screen.findByText('Plain pets')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'The plants' }))
+    expect(await screen.findByText('Plain plants')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: t('customWidget.showAnyway') }))
+    expect(screen.queryByText('Plain plants')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'The pets' }))
+    expect(screen.getByText('Plain pets')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: t('customWidget.showAnyway') })).toBeInTheDocument()
+    expect(api.reports.plugin).toHaveBeenCalledTimes(2)
   })
 
   it("isn't a tab until someone adds it, and a removed plugin's tab is left out", async () => {

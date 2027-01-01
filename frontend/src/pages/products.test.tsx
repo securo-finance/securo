@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { screen, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 
 import ProductsPage from '@/pages/products'
 import { InvoiceLineEditor } from '@/components/invoice-line-editor'
@@ -19,12 +19,16 @@ const api = vi.hoisted(() => ({
   },
   invoices: { settings: vi.fn() },
   fiscal: { productFields: vi.fn() },
+  fiscalDocuments: { issuers: vi.fn(), choices: vi.fn() },
+  info: { get: vi.fn() },
 }))
 
 vi.mock('@/lib/api', () => ({
   products: api.products,
   invoices: api.invoices,
   fiscal: api.fiscal,
+  fiscalDocuments: api.fiscalDocuments,
+  info: api.info,
 }))
 
 const shown = vi.hoisted(() => ({ locale: 'en-US', settled: true, failed: false }))
@@ -40,7 +44,8 @@ vi.mock('@/contexts/auth-context', () => ({
 }))
 
 let canWrite = true
-vi.mock('@/contexts/workspace-context', () => ({
+vi.mock('@/contexts/workspace-context', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/contexts/workspace-context')>()),
   useWorkspace: () => ({ canWrite }),
 }))
 
@@ -61,6 +66,7 @@ function product(overrides: Partial<Product> = {}): Product {
     external_id: null,
     custom_fields: null,
     fiscal_refs: null,
+    fiscal_document_type: null,
     prices: [
       {
         id: 'usd', product_id: 'hour', currency: 'USD', unit_price: '200.00', tax_rate: null,
@@ -595,5 +601,79 @@ describe('InvoiceLineEditor with the catalog', () => {
     await user.click(option)
     expect(screen.getByTestId('invoice-line-description-0')).toHaveValue('Consulting hour')
     expect(screen.getByTestId('invoice-line-price-0')).toHaveValue('50')
+  })
+})
+
+describe('ProductsPage fiscal document', () => {
+  const NFSE = { key: 'nfse', document_type: 'nfse', document_name: 'NFS-e', kinds: ['service'] }
+  const says = (key: string, what?: Record<string, string>) => t(`fiscalDocuments.choices.${key}`, what)
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    canWrite = true
+    api.products.list.mockResolvedValue([product({ prices: [] })])
+    api.products.create.mockResolvedValue(product())
+    api.products.update.mockResolvedValue(product())
+    api.invoices.settings.mockResolvedValue({ tax_fields: 'hidden' })
+    api.fiscal.productFields.mockResolvedValue({ jurisdiction: null, fields: [] })
+    api.info.get.mockResolvedValue({ features: { fiscal_documents: true } })
+    api.fiscalDocuments.issuers.mockResolvedValue([NFSE])
+    api.fiscalDocuments.choices.mockResolvedValue({
+      enabled: true, service_document: 'nfse', product_document: 'none',
+    })
+  })
+
+  const open = async () => {
+    const rendered = renderWithProviders(<ProductsPage />, { route: '/invoices/products' })
+    await screen.findAllByTestId('product-row')
+    await rendered.user.click(screen.getByTestId('product-new-button'))
+    await rendered.user.type(await screen.findByTestId('product-name-input'), 'Site')
+    return rendered
+  }
+  const select = () => screen.findByTestId('product-fiscal-document')
+
+  it('follows the workspace, or says that it needs none', async () => {
+    const { user } = await open()
+    expect(await select()).toHaveTextContent(says('pick.workspace', { what: 'NFS-e' }))
+    await user.click(await select())
+    await user.click(await screen.findByRole('option', { name: says('pick.none') }))
+    await user.click(screen.getByTestId('product-save'))
+    await waitFor(() =>
+      expect(api.products.create).toHaveBeenCalledWith(expect.objectContaining({ fiscal_document_type: 'none' })),
+    )
+  })
+
+  it('never offers a document nobody issues, and offers it once someone does', async () => {
+    api.fiscalDocuments.issuers.mockResolvedValue([
+      NFSE,
+      { key: 'goods', document_type: 'goods', document_name: 'Goods note', kinds: ['product'] },
+    ])
+    const { user } = await open()
+    await user.click(await select())
+    expect(await screen.findByRole('option', { name: 'NFS-e' })).toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: 'Goods note' })).not.toBeInTheDocument()
+    await user.keyboard('{Escape}')
+    await user.click(screen.getByTestId('product-kind-select'))
+    await user.click(await screen.findByRole('option', { name: t('invoices.products.kind.product') }))
+    expect(await select()).toHaveTextContent(says('pick.workspace', { what: says('defaults.none') }))
+    await user.click(await select())
+    expect(await screen.findByRole('option', { name: 'Goods note' })).toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: 'NFS-e' })).not.toBeInTheDocument()
+  })
+
+  it('does not ask where the workspace has them off, and keeps what was there', async () => {
+    api.products.list.mockResolvedValue([product({ prices: [], fiscal_document_type: 'none' })])
+    api.fiscalDocuments.choices.mockResolvedValue({
+      enabled: false, service_document: 'nfse', product_document: 'none',
+    })
+    const { user, queryClient } = renderWithProviders(<ProductsPage />, { route: '/invoices/products' })
+    await user.click(await screen.findByLabelText(t('common.edit')))
+    await screen.findByTestId('product-name-input')
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0))
+    expect(screen.queryByTestId('product-fiscal-document')).not.toBeInTheDocument()
+    await user.type(screen.getByTestId('product-name-input'), '!')
+    await user.click(screen.getByTestId('product-save'))
+    await waitFor(() => expect(api.products.update).toHaveBeenCalled())
+    expect(api.products.update.mock.calls[0][1].fiscal_document_type ?? 'none').toBe('none')
   })
 })

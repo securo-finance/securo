@@ -30,6 +30,8 @@ _ROUTE_RESOURCES: dict[str, tuple[str, ...]] = {
         "/api/mortgage-payments",
         "/api/import-logs",
         "/api/reconciliation",
+        # Lists the month's transactions, ids and descriptions included.
+        "/api/dashboard/month-sheet",
     ),
     "categories": ("/api/categories", "/api/category-groups"),
     "payees": ("/api/payees",),
@@ -37,7 +39,12 @@ _ROUTE_RESOURCES: dict[str, tuple[str, ...]] = {
     "budgets": ("/api/budgets",),
     "goals": ("/api/goals",),
     "recurring": ("/api/recurring-transactions",),
-    "assets": ("/api/assets", "/api/asset-groups", "/api/price-history"),
+    "assets": (
+        "/api/assets",
+        "/api/asset-classes",
+        "/api/asset-groups",
+        "/api/price-history",
+    ),
     "reports": ("/api/reports", "/api/dashboard"),
     "invoices": ("/api/invoices", "/api/invoice-schedules"),
 }
@@ -49,6 +56,8 @@ _READ_ONLY_RESOURCES = frozenset({"reports"})
 _OPEN_TO_ANY_TOKEN: tuple[str, ...] = (
     "/api/currencies",
     "/api/timezones",
+    "/api/financial-months",
+    "/api/financial-months/holiday-calendars",
     "/api/auth/token-info",
 )
 

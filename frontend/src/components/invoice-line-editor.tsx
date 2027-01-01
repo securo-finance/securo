@@ -4,11 +4,13 @@ import { Package, Plus, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Hint } from '@/components/ui/tooltip'
 import { formatAmountInput, formatCurrency } from '@/lib/format'
 import { useDisplayLocale } from '@/hooks/use-display-locale'
 import { useAmountNotation, type AmountNotation } from '@/hooks/use-amount-reader'
 import { lineNumbers, linesTotal } from '@/lib/invoice-utils'
 import { lineFromProduct } from '@/lib/product-utils'
+import { cn } from '@/lib/utils'
 import { ProductPicker } from '@/components/product-picker'
 import type { InvoiceLineInput } from '@/types'
 
@@ -43,6 +45,7 @@ export function InvoiceLineEditor({
   currency,
   showTax,
   required = false,
+  totalShownAbove = false,
   notation,
 }: {
   lines: InvoiceLineInput[]
@@ -53,6 +56,8 @@ export function InvoiceLineEditor({
    *  one empty row so the requirement is visible before the submit, not
    *  after it. */
   required?: boolean
+  /** The form already has a field that says what the lines add up to. */
+  totalShownAbove?: boolean
   /** The form's notation, so the rows and what the form sends read the
    *  same text the same way. */
   notation?: AmountNotation
@@ -110,7 +115,7 @@ export function InvoiceLineEditor({
         <div className="rounded-lg border border-border overflow-hidden">
           {/* Headers on the wide layout only: on a narrow screen the rows
               stack and each field carries its own label instead. */}
-          <div className="hidden sm:grid grid-cols-[1fr_4.5rem_5rem_7rem_6rem_2rem] gap-2 px-3 pt-2.5 bg-muted/40">
+          <div className="hidden sm:grid grid-cols-[minmax(0,1fr)_4.5rem_5rem_7rem_6rem_2rem] gap-2 px-3 pt-2.5 bg-muted/40">
             <span className={TH}>{t('invoices.field.lineDescription')}</span>
             <span className={`${TH} text-end`}>{t('invoices.column.quantity')}</span>
             <span className={TH}>{t('invoices.field.unit')}</span>
@@ -124,7 +129,7 @@ export function InvoiceLineEditor({
               <div
                 key={index}
                 data-testid="invoice-line-row"
-                className="grid grid-cols-2 sm:grid-cols-[1fr_4.5rem_5rem_7rem_6rem_2rem] gap-2 px-3 py-2.5 items-center"
+                className="grid grid-cols-2 sm:grid-cols-[minmax(0,1fr)_4.5rem_5rem_7rem_6rem_2rem] gap-2 px-3 py-2.5 items-center"
               >
                 <div className="col-span-2 sm:col-span-1 flex items-center gap-1.5">
                   {/* The catalog, one click away and never in the way: the
@@ -138,24 +143,30 @@ export function InvoiceLineEditor({
                       )
                     }
                   />
-                  <Input
-                    className="h-9"
-                    placeholder={t('invoices.field.lineDescription')}
-                    value={line.description}
-                    onChange={(e) => update(index, { description: e.target.value })}
-                    data-testid={`invoice-line-description-${index}`}
-                    aria-label={t('invoices.field.lineDescription')}
-                  />
-                  {line.product_id && (
-                    <span
-                      className="inline-flex shrink-0 items-center text-muted-foreground"
-                      title={t('invoices.products.fromCatalog')}
-                      aria-label={t('invoices.products.fromCatalog')}
-                      data-testid={`invoice-line-from-catalog-${index}`}
-                    >
-                      <Package className="h-3.5 w-3.5" />
-                    </span>
-                  )}
+                  {/* What says it came from the catalog sits inside the
+                      field, so picking a product doesn't narrow it. */}
+                  <div className="relative min-w-0 flex-1">
+                    <Input
+                      className={cn('h-9', line.product_id && 'pe-9')}
+                      placeholder={t('invoices.field.lineDescription')}
+                      value={line.description}
+                      onChange={(e) => update(index, { description: e.target.value })}
+                      data-testid={`invoice-line-description-${index}`}
+                      aria-label={t('invoices.field.lineDescription')}
+                    />
+                    {line.product_id && (
+                      <Hint label={t('invoices.products.fromCatalog')}>
+                        <span
+                          role="img"
+                          className="absolute inset-y-0 end-0 flex w-9 items-center justify-center text-muted-foreground"
+                          aria-label={t('invoices.products.fromCatalog')}
+                          data-testid={`invoice-line-from-catalog-${index}`}
+                        >
+                          <Package className="h-3.5 w-3.5" />
+                        </span>
+                      </Hint>
+                    )}
+                  </div>
                 </div>
 
                 <Field label={t('invoices.column.quantity')}>
@@ -230,12 +241,12 @@ export function InvoiceLineEditor({
                     do: a price that can't be read holds the buttons, and
                     greyed buttons alone don't say why. */}
                 {quantityInvalid(line.quantity) && (
-                  <p id={`invoice-line-quantity-error-${index}`} role="alert" className="col-span-2 sm:col-span-6 text-xs text-destructive">
+                  <p id={`invoice-line-quantity-error-${index}`} role="alert" className="col-span-2 sm:col-span-6 text-xs text-rose-700 dark:text-rose-400">
                     {t('common.invalidAmount', { example: formatAmountInput(1.5, textLocale, 2) })}
                   </p>
                 )}
                 {read(line.unit_price) === null && (
-                  <p id={`invoice-line-price-error-${index}`} role="alert" className="col-span-2 sm:col-span-6 text-xs text-destructive">
+                  <p id={`invoice-line-price-error-${index}`} role="alert" className="col-span-2 sm:col-span-6 text-xs text-rose-700 dark:text-rose-400">
                     {t('common.invalidAmount', { example: formatAmountInput(1234.56, textLocale, 2, 2) })}
                   </p>
                 )}
@@ -267,12 +278,14 @@ export function InvoiceLineEditor({
             <span className="text-xs text-muted-foreground">
               {t('invoices.field.lineCount', { count: rows.length })}
             </span>
-            <span className="text-sm">
-              <span className="text-muted-foreground me-2">{t('invoices.column.total')}</span>
-              <span className="font-semibold tabular-nums" data-testid="invoice-lines-total">
-                {money(total)}
+            {!totalShownAbove && (
+              <span className="text-sm">
+                <span className="text-muted-foreground me-2">{t('invoices.column.total')}</span>
+                <span className="font-semibold tabular-nums" data-testid="invoice-lines-total">
+                  {money(total)}
+                </span>
               </span>
-            </span>
+            )}
           </div>
         </div>
       )}

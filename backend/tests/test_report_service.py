@@ -40,6 +40,7 @@ from app.services.report_service import (
     _net_worth_at,
     _report_start_date,
     get_cash_flow_report,
+    get_income_expenses_report,
     get_net_worth_report,
 )
 from app.models.recurring_transaction import RecurringTransaction
@@ -147,8 +148,25 @@ def test_date_points_yearly():
     start = date(2023, 1, 1)
     end = date(2025, 6, 15)
     points = _date_points(start, end, "yearly")
-    assert points[0] == start
-    assert points[-1] == end
+    assert points == [date(2023, 12, 31), date(2024, 12, 31), end]
+
+
+@pytest.mark.parametrize(
+    ("start", "end", "expected"),
+    [
+        # A leap day has no counterpart in the next year.
+        (date(2024, 2, 29), date(2026, 12, 29),
+         [date(2024, 12, 31), date(2025, 12, 31), date(2026, 12, 29)]),
+        # Fourteen months that touch three calendar years.
+        (date(2024, 11, 15), date(2026, 1, 10),
+         [date(2024, 12, 31), date(2025, 12, 31), date(2026, 1, 10)]),
+        (date(2025, 3, 1), date(2025, 12, 31), [date(2025, 12, 31)]),
+        (date(2025, 3, 1), date(2025, 3, 1), [date(2025, 3, 1)]),
+        (date(2025, 3, 2), date(2025, 3, 1), []),
+    ],
+)
+def test_date_points_yearly_snapshots_at_year_end(start, end, expected):
+    assert _date_points(start, end, "yearly") == expected
 
 
 def test_date_points_empty_range():
@@ -413,6 +431,70 @@ async def test_net_worth_report_custom_range_pins_window(
                 for point in _date_points(start, end, interval)]
     assert [point.date for point in report.trend] == expected
     assert report.trend[-1].date == _format_date_label(end, interval)
+
+
+async def _four_deposits(session: AsyncSession, user_id) -> None:
+    account = await _create_manual_account(session, user_id, "Yearly savings")
+    for amount, day in [
+        (1000, date(2023, 11, 10)),
+        (4000, date(2024, 3, 10)),
+        (5000, date(2024, 12, 15)),
+        (10000, date(2025, 2, 10)),
+    ]:
+        await _create_transaction(session, user_id, account.id, amount, "credit", day)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "start", [date(2023, 1, 1), date(2023, 11, 20), date(2023, 12, 1), date(2024, 1, 1), date(2024, 2, 29)]
+)
+async def test_net_worth_yearly_matches_december_of_the_monthly_view(
+    session: AsyncSession, test_user, test_workspace, start
+):
+    """A past year shows its December 31 balance, wherever the period starts."""
+    await _four_deposits(session, test_user.id)
+    end = date(2025, 11, 29)
+
+    async def values(interval: str) -> dict[str, float]:
+        report = await get_net_worth_report(
+            session, test_workspace.id, test_user.id, interval=interval,
+            start_date=start, end_date=end,
+        )
+        return {point.date: point.value for point in report.trend}
+
+    yearly = await values("yearly")
+    monthly = await values("monthly")
+
+    expected = {"2023": 1000.0, "2024": 10000.0, "2025": 20000.0}
+    assert yearly == {y: v for y, v in expected.items() if int(y) >= start.year}
+    for year in yearly:
+        assert yearly[year] == monthly.get(f"{year}-12", monthly["2025-11"])
+
+
+@pytest.mark.asyncio
+async def test_income_expenses_yearly_keeps_every_year_of_the_period(
+    session: AsyncSession, test_user, test_workspace
+):
+    await _four_deposits(session, test_user.id)
+    report = await get_income_expenses_report(
+        session, test_workspace.id, test_user.id, interval="yearly",
+        start_date=date(2023, 11, 1), end_date=date(2025, 1, 10),
+    )
+    assert [(p.date, p.breakdowns["income"]) for p in report.trend] == [
+        ("2023", 1000.0), ("2024", 9000.0), ("2025", 0.0),
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("path", ["net-worth", "income-expenses"])
+async def test_yearly_reports_accept_a_period_starting_on_leap_day(client, auth_headers, path):
+    response = await client.get(
+        f"/api/reports/{path}",
+        params={"start_date": "2024-02-29", "end_date": "2025-11-29", "interval": "yearly"},
+        headers=auth_headers,
+    )
+    assert response.status_code == 200
+    assert [point["date"] for point in response.json()["trend"]] == ["2024", "2025"]
 
 
 # ---------------------------------------------------------------------------

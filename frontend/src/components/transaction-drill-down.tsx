@@ -22,6 +22,9 @@ import { getAccountLabel } from '@/lib/account-utils'
 
 export type DrillDownFilter = {
   title: string
+  // The key of the financial month the panel belongs to, for its projections;
+  // without it the month is read off `from`, which is only right for calendar months.
+  month?: string
   category_id?: string
   // Any of several categories (e.g. every category of a group).
   category_ids?: string[]
@@ -58,6 +61,8 @@ export type DrillDownFilter = {
   ownShareCredits?: boolean
   // Total the panel as credits minus debits, for rows that show a net amount.
   netTotal?: boolean
+  // Count card purchases this way instead of the instance's accounting mode.
+  accountingMode?: 'cash' | 'accrual'
   // Write the totals as the expenses card writes its figure: a minus for
   // money out, a plus when more came back than went out (#1049).
   outflowTotal?: boolean
@@ -156,6 +161,7 @@ export function TransactionDrillDown({
         status: filter?.realizedOnly ? 'posted' : undefined,
         limit: 200,
         user_pnl_only: true,
+        accounting_mode: filter?.accountingMode,
       }
       const first = await transactionsApi.list({ ...params, page: 1 })
       const items = [...first.items]
@@ -170,12 +176,13 @@ export function TransactionDrillDown({
     enabled: !!filter && !noAccounts,
   })
 
-  // Derive month param from filter.from for projected transactions
-  const monthParam = filter?.from ? filter.from.slice(0, 7) + '-01' : undefined
+  // Projections are asked for by month; the range then narrows them below.
+  const monthKey = filter?.from ? filter.month ?? filter.from.slice(0, 7) : undefined
+  const monthParam = monthKey ? `${monthKey}-01` : undefined
 
   const { data: projectedTxs, isLoading: projectionsLoading, isError: projectionsError, refetch: refetchProjections } = useQuery({
-    queryKey: ['dashboard', 'projected-transactions', monthParam],
-    queryFn: () => dashboard.projectedTransactions({ month: monthParam }),
+    queryKey: ['dashboard', 'projected-transactions', monthParam, filter?.accountingMode],
+    queryFn: () => dashboard.projectedTransactions({ month: monthParam, accounting_mode: filter?.accountingMode }),
     enabled: !!filter && !!monthParam && !noAccounts && !filter.realizedOnly,
   })
 
@@ -184,7 +191,7 @@ export function TransactionDrillDown({
     queryFn: () => admin.accountingMode(),
     staleTime: 5 * 60 * 1000,
   })
-  const isAccrual = accountingModeData?.mode === 'accrual'
+  const isAccrual = (filter?.accountingMode ?? accountingModeData?.mode) === 'accrual'
   const loading = !noAccounts && (isLoading || projectionsLoading)
   const loadError = !noAccounts && (isError || projectionsError)
 

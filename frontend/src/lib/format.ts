@@ -84,6 +84,7 @@ const CURRENCY_LOCALE: Record<string, string> = {
   ILS: 'en-IL',
   TZS: 'en-TZ',
   MAD: 'de-DE',
+  ISK: 'da-DK',
 }
 
 /**
@@ -209,9 +210,8 @@ function compactCurrencyFormatter(currency: string, locale: string): Intl.Number
  * keeps the sign in front of the number. Left-to-right pages get the string
  * untouched.
  */
-export function ltrAmount(text: string): string {
-  if (typeof document === 'undefined' || document.documentElement.dir !== 'rtl') return text
-  return `\u2066${text}\u2069`
+export function ltrAmount(text: string, rtl = typeof document !== 'undefined' && document.documentElement.dir === 'rtl'): string {
+  return rtl ? `\u2066${text}\u2069` : text
 }
 
 /** "→" for left-to-right pages, "←" for right-to-left ones: for arrows inside plain strings. */

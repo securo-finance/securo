@@ -1,12 +1,11 @@
 # backend/app/schemas/rule.py
 import datetime
 import uuid
-from decimal import Decimal
 from typing import Any, Literal, Optional, Union
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from app.schemas.asset_income import CashBasis, IncomeType, TransactionAssetLink
+from app.schemas.asset_income import CashBasis, IncomeType, TransactionAssetLink, WithholdingRate
 from app.schemas.transaction_split import TransactionSplitInput
 
 
@@ -106,7 +105,7 @@ class RuleAssetLink(BaseModel):
     asset_id: uuid.UUID
     income_type: IncomeType
     cash_basis: CashBasis = "net"
-    withholding_rate: Optional[Decimal] = Field(default=None, gt=0, lt=100, decimal_places=6)
+    withholding_rate: Optional[WithholdingRate] = None
 
 
 class RuleCreate(BaseModel):

@@ -9,12 +9,16 @@ const api = vi.hoisted(() => ({
   invoices: { allocate: vi.fn(), deduct: vi.fn(), update: vi.fn() },
   payees: { list: vi.fn() },
   transactions: { list: vi.fn() },
+  fiscalDocuments: { issuers: vi.fn(), choices: vi.fn() },
+  info: { get: vi.fn() },
 }))
 
 vi.mock('@/lib/api', () => ({
   invoices: api.invoices,
   payees: api.payees,
   transactions: api.transactions,
+  fiscalDocuments: api.fiscalDocuments,
+  info: api.info,
 }))
 
 const display = vi.hoisted(() => ({ locale: 'en-US' }))
@@ -44,6 +48,7 @@ function draftInvoice(patch: Partial<Invoice> = {}): Invoice {
     payee_id: null,
     payee: null,
     document_type: 'invoice',
+    fiscal_document_type: null,
     direction: 'receivable',
     origin: 'local',
     external_source: null,
@@ -88,6 +93,7 @@ function draftInvoice(patch: Partial<Invoice> = {}): Invoice {
 
 beforeEach(() => {
   display.locale = 'en-US'
+  api.info.get.mockResolvedValue({ features: {} })
 })
 
 describe('EditDraftDialog', () => {
@@ -101,6 +107,7 @@ describe('EditDraftDialog', () => {
       product_id: 'product-1',
       price_id: 'price-1',
       fiscal_refs: { service_code: 'design' },
+      fiscal_document_type: 'nfse',
     }
     const invoice = draftInvoice({ lines: [{ ...line, id: 'line-1', total: '275.00', position: 0 }] })
     api.payees.list.mockResolvedValue([])
@@ -130,10 +137,36 @@ describe('EditDraftDialog', () => {
     })
   })
 
+  it('changes which fiscal document it generates, where the workspace issues them', async () => {
+    api.info.get.mockResolvedValue({ features: { fiscal_documents: true } })
+    api.fiscalDocuments.issuers.mockResolvedValue([
+      { key: 'nfse', document_type: 'nfse', document_name: 'NFS-e', kinds: ['service'] },
+    ])
+    api.fiscalDocuments.choices.mockResolvedValue({
+      enabled: true, service_document: 'nfse', product_document: 'none',
+    })
+    const invoice = draftInvoice({ lines: [] })
+    api.payees.list.mockResolvedValue([])
+    api.invoices.update.mockResolvedValue(invoice)
+    const { user } = renderWithProviders(
+      <EditDraftDialog open onOpenChange={vi.fn()} invoice={invoice} showTax={false} currency="BRL" onSaved={vi.fn()} />,
+    )
+    const select = await screen.findByTestId('edit-fiscal-document')
+    expect(select).toHaveTextContent(t('fiscalDocuments.choices.pick.items'))
+    await user.click(select)
+    await user.click(await screen.findByRole('option', { name: t('fiscalDocuments.choices.pick.none') }))
+    await user.click(screen.getByTestId('edit-submit'))
+    await waitFor(() =>
+      expect(api.invoices.update).toHaveBeenCalledWith(
+        'draft-1', expect.objectContaining({ fiscal_document_type: 'none' }),
+      ),
+    )
+  })
+
   it('shows the installments in the reader\'s notation and sends them as plain decimals', async () => {
     display.locale = 'pt-BR'
     const row = (id: string, due_date: string, amount: string) => ({
-      id, position: 0, label: null, due_date, amount, settled: '0.00', state: 'draft' as const,
+      id, position: 0, label: null, due_date, amount, settled: '0.00', withheld: '0.00', state: 'draft' as const,
     })
     const invoice = draftInvoice({
       total: '3000.00',
@@ -160,10 +193,53 @@ describe('EditDraftDialog', () => {
     ])
   })
 
+  it('holds Save while an installment has no date or is worth nothing', async () => {
+    const row = (id: string, due_date: string, amount: string) => ({
+      id, position: 0, label: null, due_date, amount, settled: '0.00', withheld: '0.00', state: 'draft' as const,
+    })
+    const invoice = draftInvoice({
+      total: '100.00',
+      installments: [row('i-1', '2026-10-31', '50.00'), row('i-2', '2026-11-30', '50.00')],
+    })
+    api.payees.list.mockResolvedValue([])
+    const { user } = renderWithProviders(
+      <EditDraftDialog open onOpenChange={vi.fn()} invoice={invoice} showTax={false} currency="USD" onSaved={vi.fn()} />,
+    )
+    expect(screen.getByTestId('edit-submit')).toBeEnabled()
+
+    await user.clear(screen.getByTestId('installment-due-1'))
+    expect(screen.getByTestId('edit-submit')).toBeDisabled()
+    expect(screen.getByRole('alert')).toHaveTextContent(t('invoices.errors.installment_due_required'))
+    await user.type(screen.getByTestId('installment-due-1'), '2026-11-30')
+    expect(screen.getByTestId('edit-submit')).toBeEnabled()
+
+    for (const [index, amount] of [[0, '0'], [1, '100']] as const) {
+      await user.clear(screen.getByTestId(`installment-amount-${index}`))
+      await user.type(screen.getByTestId(`installment-amount-${index}`), amount)
+    }
+    expect(screen.getByTestId('edit-submit')).toBeDisabled()
+    expect(screen.getByRole('alert')).toHaveTextContent(t('invoices.errors.installment_amount_not_positive'))
+  })
+
+  it('scrolls the body and keeps the title and Save outside it', () => {
+    api.payees.list.mockResolvedValue([])
+    renderWithProviders(
+      <EditDraftDialog open onOpenChange={vi.fn()} invoice={draftInvoice()} showTax={false} currency="USD" onSaved={vi.fn()} />,
+    )
+    const dialog = screen.getByRole('dialog')
+    const body = screen.getByTestId('edit-draft-dialog-body')
+    expect(body).toHaveClass('min-h-0', 'flex-1', 'overflow-y-auto')
+    expect(body.parentElement).toBe(dialog)
+    expect(dialog).toHaveClass('flex', 'flex-col', 'max-h-[calc(100dvh-2rem)]')
+    expect(body).toContainElement(screen.getByTestId('edit-notes-input'))
+    expect(body).not.toContainElement(screen.getByRole('heading'))
+    expect(body).not.toContainElement(screen.getByTestId('edit-submit'))
+  })
+
   it('opens a stored four-place price without a padded digit once the format is known', () => {
     display.locale = 'pt-BR'
     const invoice = draftInvoice({
-      lines: [{ id: 'line-1', position: 0, product_id: null, price_id: null, fiscal_refs: null, description: 'Bolts', quantity: '1000.0000', unit: null, unit_price: '0.1250', tax_rate: null, total: '125.00' }],
+      lines: [{ id: 'line-1', position: 0, product_id: null, price_id: null, fiscal_refs: null, fiscal_document_type: null, description: 'Bolts', quantity: '1000.0000', unit: null, unit_price: '0.1250', tax_rate: null, total: '125.00' }],
     })
     api.payees.list.mockResolvedValue([])
     renderWithProviders(

@@ -10,7 +10,19 @@ import { plugins as pluginsApi } from '@/lib/api'
  */
 export const pluginCatalogQuery = {
   queryKey: ['plugins', 'catalog'],
-  queryFn: pluginsApi.catalog,
+  // Read only when fetching, so a screen that never asks doesn't touch the API.
+  queryFn: () => pluginsApi.catalog(),
   staleTime: 5 * 60 * 1000,
+  retry: 1,
+} as const
+
+/**
+ * The plugins in folders on the server. Read afresh each time a page asks, and
+ * when its window gets the focus back: someone may have just edited one.
+ */
+export const localPluginsQuery = {
+  queryKey: ['plugins', 'local'],
+  queryFn: () => pluginsApi.local(),
+  staleTime: 0,
   retry: 1,
 } as const
