@@ -64,6 +64,13 @@ describe('price-check', () => {
   const DATA = { accounts: [{ id: 'a', name: 'Everyday', currency: 'EUR' }, { id: 'b', name: 'Savings', currency: 'USD' }] }
   const status = () => screen.getByRole('status').textContent
   const button = () => screen.getByRole('button')
+  /** Hands the script an answer it should let go: it draws nothing new for it. */
+  async function ignored(sent: unknown[], tell: (data: unknown) => void, answer: object) {
+    const before = sent.length
+    tell(answer)
+    await act(async () => { await new Promise((done) => { setTimeout(done, 100) }) })
+    expect(sent).toHaveLength(before)
+  }
 
   it('asks the server at a click or Enter, once, and says what comes back', async () => {
     const { redraw, runs, tell } = await widget(script('price-check'), DATA)
@@ -103,7 +110,7 @@ describe('price-check', () => {
   })
 
   it('asks again when another account is picked, and shows only that answer', async () => {
-    const { redraw, runs, tell } = await widget(script('price-check'), DATA)
+    const { redraw, runs, tell, sent } = await widget(script('price-check'), DATA)
     fireEvent.change(screen.getByLabelText('It costs'), { target: { value: '10' } })
     await redraw()
     fireEvent.click(button())
@@ -114,9 +121,30 @@ describe('price-check', () => {
     fireEvent.keyDown(await screen.findByRole('option', { name: 'Savings' }), { key: 'Enter' })
     await redraw()
     expect(runs().map(({ args }) => args.account)).toEqual(['a', 'b'])
-    tell({ answer: 1, result: { account: 'Everyday', currency: 'EUR', price: '10', left: '5' } })
+    // The later answer first: the earlier one, when it comes, must not replace it.
     tell({ answer: 2, result: { account: 'Savings', currency: 'USD', price: '10', left: '90' } })
     await redraw()
+    await ignored(sent, tell, { answer: 1, result: { account: 'Everyday', currency: 'EUR', price: '10', left: '5' } })
     expect(status()).toBe('After $10.00 you have $90.00 left in Savings.')
+  })
+
+  it('lets an answer still on its way replace no later complaint', async () => {
+    const { redraw, tell, sent } = await widget(script('price-check'), DATA)
+    fireEvent.change(screen.getByLabelText('It costs'), { target: { value: '10' } })
+    await redraw()
+    fireEvent.click(button())
+    await redraw()
+    // While that one is on its way: no price that can be read, and another account.
+    fireEvent.change(screen.getByLabelText('It costs'), { target: { value: '-' } })
+    await redraw()
+    const list = screen.getByRole('combobox')
+    act(() => list.focus())
+    fireEvent.keyDown(list, { key: 'Enter' })
+    fireEvent.keyDown(await screen.findByRole('option', { name: 'Savings' }), { key: 'Enter' })
+    await redraw()
+    expect(status()).toBe('Type a price first.')
+    await ignored(sent, tell, { answer: 1, result: { account: 'Everyday', currency: 'EUR', price: '10', left: '5' } })
+    expect(status()).toBe('Type a price first.')
+    expect(button()).toBeEnabled()
   })
 })

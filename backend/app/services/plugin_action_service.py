@@ -6,6 +6,7 @@ Nothing of either is kept.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import time
@@ -145,13 +146,15 @@ async def _under_way(user_id: uuid.UUID, plugin_id: str) -> AsyncGenerator[None]
 async def _call(session: AsyncSession, record: WorkspacePlugin, key: str, params: dict[str, Any]) -> Any:
     workspace_id, plugin_id, commit = record.workspace_id, record.plugin_id, record.commit
 
-    async def call() -> Any:
+    async def call(timeout: int = TIMEOUT) -> Any:
         async with runner.RunnerClient() as client:
             return await client.call(
                 plugin_id, "action", params, securo={"workspace_id": str(workspace_id), "action": key},
-                commit=commit, timeout=TIMEOUT, queue="actions",
+                commit=commit, timeout=timeout, queue="actions",
             )
 
+    # Putting lost code back and asking again count towards the same seconds: someone is waiting for the answer.
+    deadline = time.monotonic() + TIMEOUT
     try:
         try:
             return await call()
@@ -161,11 +164,16 @@ async def _call(session: AsyncSession, record: WorkspacePlugin, key: str, params
             # The runner lost this commit (a new volume): put it back once, as a view does.
             from app.plugins.connections import _reinstall
 
-            if not await _reinstall(session, record):
-                # Because it was updated or removed while the action waited? Then that is what to say.
-                await _declared(session, workspace_id, plugin_id, key, commit)
-                raise
-            return await call()
+            async with asyncio.timeout(max(deadline - time.monotonic(), 1)):
+                if not await _reinstall(session, record):
+                    # Because it was updated or removed while the action waited? Then that is what to say.
+                    await _declared(session, workspace_id, plugin_id, key, commit)
+                    raise
+                # Only what is left: the runner stops a slow plugin by itself then.
+                return await call(max(1, int(deadline - time.monotonic())))
+    except TimeoutError:
+        logger.warning("Action %s of plugin %s didn't run: putting its code back took too long", key, plugin_id)
+        raise ActionFailed("slow", f"no answer within {TIMEOUT} seconds, putting the plugin's code back included") from None
     except runner.PluginCallFailed as exc:
         if exc.kind == "Refused" and exc.message.strip():
             raise ActionFailed("refused", exc.message.strip()[:MAX_REFUSAL]) from None

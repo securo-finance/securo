@@ -4,8 +4,10 @@ The plugin is the example in `examples/plugins/price-check`, on the real runner.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
+import time
 import uuid
 from collections.abc import Callable
 from pathlib import Path
@@ -279,6 +281,40 @@ async def test_code_the_runner_lost_is_put_back_unless_the_plugin_is_gone(
         assert _problem(answer) == (404, "gone") and there == []
     else:
         assert answer.status_code == 200 and there == [PLUGIN]
+
+
+async def test_putting_lost_code_back_counts_towards_the_actions_seconds(plugin_runner, installed, click, monkeypatch):
+    async with plugin_runner() as client:
+        await client.remove(PLUGIN)
+    monkeypatch.setattr(plugin_action_service, "TIMEOUT", 1)
+
+    async def slowly(session, record):
+        await asyncio.sleep(5)
+        return True
+
+    monkeypatch.setattr("app.plugins.connections._reinstall", slowly)
+    started = time.monotonic()
+    assert _problem(await click({"price": 1})) == (503, "slow")
+    assert time.monotonic() - started < 3
+
+
+async def test_the_call_after_putting_code_back_gets_only_the_seconds_left(plugin, plugin_runner, click, monkeypatch):
+    call = plugin_runner.call
+
+    async def lost_first(self, *args, **kwargs):
+        if not plugin.calls:
+            plugin.calls.append({})
+            raise runner.RunnerRefused("not installed", 404)
+        return await call(self, *args, **kwargs)
+
+    async def slowly(session, record):
+        await asyncio.sleep(1.2)
+        return True
+
+    monkeypatch.setattr(plugin_runner, "call", lost_first)
+    monkeypatch.setattr("app.plugins.connections._reinstall", slowly)
+    assert (await click()).status_code == 200
+    assert plugin.calls[-1]["timeout"] < plugin_action_service.TIMEOUT
 
 
 # --- Limits ------------------------------------------------------------------------

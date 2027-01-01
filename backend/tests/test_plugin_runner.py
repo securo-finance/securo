@@ -20,6 +20,7 @@ import httpx
 import pytest
 
 from plugin_runner import egress_token, sandbox
+from plugin_runner import store as store_module
 from plugin_runner.config import RunnerSettings
 from plugin_runner.egress import EgressProxy, is_public
 from plugin_runner.main import create_app
@@ -575,6 +576,15 @@ async def test_folders_nested_too_deep_for_python_block_nothing(tmp_path):
     assert (await store.call("acme/echo", "keep", {"note": "x"}, queue="actions"))["found"] == []
     await store.remove("acme/echo")
     assert not calls.parent.exists()
+
+
+async def test_an_answer_waits_only_briefly_for_its_folder_to_go(tmp_path):
+    store = await _installed(tmp_path)
+    timeouts = []
+    with patch("plugin_runner.store.subprocess.run", side_effect=lambda *a, timeout, **k: timeouts.append(timeout) or subprocess.CompletedProcess(a, 0)):
+        assert await store.call("acme/echo", "later", {}, queue="actions") == "async ok"
+    # The backend waits 15 seconds longer than the action may take.
+    assert timeouts == [store_module.ACTION_DELETE_TIMEOUT] and store_module.ACTION_DELETE_TIMEOUT < 15
 
 
 async def test_removing_waits_for_every_place_and_what_still_waits_never_runs(tmp_path):

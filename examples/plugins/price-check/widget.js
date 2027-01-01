@@ -33,9 +33,13 @@ function Check({ data }) {
   const account = data.accounts.find(({ id }) => id === picked) ?? data.accounts[0]
 
   async function check(from) {
-    const price = parseAmount(text)
-    if (price === null) return setSaid({ problem: words.type })
+    // Whatever comes back for an earlier check no longer counts.
     const turn = ++latest.current
+    const price = parseAmount(text)
+    if (price === null) {
+      setBusy(false)
+      return setSaid({ problem: words.type })
+    }
     // Before anything else, so that the second click of a double click finds the button off.
     setBusy(true)
     let answer

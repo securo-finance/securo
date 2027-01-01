@@ -66,6 +66,8 @@ UNPACKED_LIMIT = 200 * 1024 * 1024
 MEMBER_LIMIT = 10000
 #: Seconds to delete what a plugin wrote. What takes longer stays until the runner starts again.
 DELETE_TIMEOUT = 20
+#: The same after an action, whose answer waits for it: the backend waits 15 seconds longer than the action may take.
+ACTION_DELETE_TIMEOUT = 8
 #: What a call is for: a plugin's connections (syncs, routines, signing in), a view being opened, or a widget's action.
 Queue = Literal["syncs", "views", "actions"]
 
@@ -131,17 +133,17 @@ def _slug(plugin_id: str) -> str:
     return plugin_id.replace("/", "__")
 
 
-def _delete(path: Path) -> None:
+def _delete(path: Path, timeout: int = DELETE_TIMEOUT) -> None:
     """Delete a folder a plugin may have written in. Links in it aren't followed.
 
     By `rm`, in a process that can be stopped: a plugin can nest folders so
     deep that Python's rmtree runs out of open files, or of memory.
     """
     try:
-        done = subprocess.run(["rm", "-rf", "--", str(path)], capture_output=True, timeout=DELETE_TIMEOUT)
+        done = subprocess.run(["rm", "-rf", "--", str(path)], capture_output=True, timeout=timeout)
         problem = done.stderr.decode(errors="replace")[-200:] if done.returncode else None
     except subprocess.TimeoutExpired:
-        problem = f"not done after {DELETE_TIMEOUT}s"
+        problem = f"not done after {timeout}s"
     if problem:
         logger.warning("couldn't delete %s: %s", path, problem)
 
@@ -475,7 +477,7 @@ class Store:
         finally:
             sandbox.kill_user(uid)
             if queue == "actions":
-                await asyncio.to_thread(_delete, home)
+                await asyncio.to_thread(_delete, home, ACTION_DELETE_TIMEOUT)
         if result.stderr:
             logger.info("%s.%s: %s", plugin_id, method, result.stderr.decode(errors="replace")[-2000:])
         try:
