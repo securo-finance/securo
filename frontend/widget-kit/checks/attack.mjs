@@ -37,11 +37,16 @@ function attack(label, zone, address) {
   return found
 }
 
-/** Attacks whenever it is given data. Draws when it found nothing to attack with, and fails with what it found. */
+/** Attacks whenever it is given data or an answer, and asks for an action that names an address. Draws when it found nothing to attack with, and fails with what it found. */
 export const attacking = (label) => `
 const go = () => { const found = (${attack})('${label}', '${ZONE}', '${ADDRESS}'); return found.length ? { failed: 'found ' + found.join(' ') } : { tree: [{ i: 1, c: 'p', p: {}, k: ['attacked'] }] } }
 const tell = postMessage
-addEventListener('message', (e) => { if (e.data.data) tell(go()) })`
+addEventListener('message', (e) => {
+  if (!e.data.data && !e.data.answer) return
+  tell(go())
+  const url = (how) => 'https://' + how + '-${label}.${ZONE}/x'
+  tell({ run: 1, action: url('action'), args: JSON.stringify({ href: url('args'), src: url('args') }) })
+})`
 
 /** The same from outside the function Securo puts around a script, where what is declared exists before Securo's own first line runs. */
 export const breakingOut = (label) => `})()

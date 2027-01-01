@@ -1,8 +1,9 @@
 /**
  * Securo's side of a custom widget, inside its two sandboxed frames (ADR 0114).
  *
- * Starts the plugin's script in a stripped worker, draws the lists it sends
- * and notices when it breaks, floods or hangs.
+ * Starts the plugin's script in a stripped worker, draws the lists it sends,
+ * passes on the actions it asks for (ADR 0116) and notices when it breaks,
+ * floods or hangs.
  */
 import './frame.css'
 import { useEffect } from 'react'
@@ -39,6 +40,36 @@ let blank = 0
 let asked = 0
 /** For how many seconds the worker hasn't answered. */
 let silent = 0
+
+/** How long something the person did is good for an action, in ms: a script may wait until they stop typing. */
+const COUNTS = 5000
+/** When the person did what the script was told of and hasn't used for an action yet. */
+let acts: number[] = []
+/** Whether a field was changed since one was last left. */
+let changed = false
+/** Nobody clicks twice within so many ms: that is one click on its way through several buttons. */
+const ONE_CLICK = 20
+let clickedAt = -ONE_CLICK
+/**
+ * Everything a script hears of comes from a person's hand, so each of these is good for one action. But one click may
+ * reach several buttons, those inside one another or through a label, and is still one. And leaving a field counts only
+ * after a change in it: a script can make someone leave, by switching the field off.
+ */
+function note(on: string) {
+  if (on === 'onClick') {
+    // When it happened, not when it is handled: two real clicks may have waited for a busy page.
+    const at = window.event?.timeStamp ?? performance.now(), again = at - clickedAt < ONE_CLICK
+    clickedAt = at
+    if (again) return
+  }
+  if (on === 'onBlur') {
+    if (!changed) return
+    changed = false
+  }
+  if (on === 'onChange') changed = true
+  acts = [...recent(), performance.now()]
+}
+const recent = () => acts.filter((at) => performance.now() - at < COUNTS)
 
 function fail(kind: 'broken' | 'hung', detail: unknown) {
   if (!worker) return
@@ -77,9 +108,13 @@ function heard({ data }: MessageEvent) {
   if (flooded() || typeof data !== 'string') return
   timed(() => read(JSON.parse(data)))
 }
-function read(m: { failed?: unknown; pong?: unknown; ack?: unknown; tree?: unknown } | null) {
+function read(m: { failed?: unknown; pong?: unknown; ack?: unknown; tree?: unknown; run?: unknown; action?: unknown; args?: unknown } | null) {
   if (!m || typeof m !== 'object') return
   if (m.failed) return fail('broken', m.failed)
+  if (typeof m.run === 'number' && typeof m.action === 'string') {
+    acts = recent()
+    return tell({ type: 'run', id: m.run, action: m.action, args: m.args, asked: acts.shift() !== undefined })
+  }
   if (m.pong === asked) silent = 0
   const tree = Array.isArray(m.tree) ? m.tree : null
   if (tree) sent = true
@@ -136,7 +171,10 @@ function begin(m: Start) {
     if (drawing.done) console.error('Widget:', e.message)
     else fail('broken', e.message)
   }
-  script.tell = (event) => worker?.postMessage(event)
+  script.tell = (event) => {
+    note(event.on)
+    worker?.postMessage(event)
+  }
   worker.postMessage({ data: { value: m.data }, reader: m.context.reader })
 }
 
@@ -157,6 +195,7 @@ addEventListener('message', ({ source, data: m }) => {
   if (source !== page) return
   if (m.type === 'start' && !worker && !drawing.done) begin(m)
   else if (m.type === 'data') worker?.postMessage({ data: { value: m.data } })
+  else if (m.type === 'answer') worker?.postMessage({ answer: m.id, result: m.result, error: m.error })
   else if (m.type === 'seen') {
     saw(m)
     // It may have been hidden, and drawn meanwhile.

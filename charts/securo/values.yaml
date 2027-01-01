@@ -344,7 +344,14 @@ plugins:
     callTimeoutSeconds: 60
     installTimeoutSeconds: 600
     memoryMbPerCall: 512
+    # Of all plugins together. From 2 up, one is kept free for widgets' actions.
+    # Above 30, the calls together may start more than 480 processes: check the
+    # PID limit of the node's pods.
     maxConcurrentCalls: 4
+    # Of one plugin: so many opening views at once, and as many widget actions.
+    # Raise it, and maxConcurrentCalls and the memory limit with it, when many
+    # people use one plugin.
+    callsPerPlugin: 1
     archiveLimitMb: 20
     packageIndex: "https://pypi.org/simple"
     packageHosts: "pypi.org,files.pythonhosted.org"

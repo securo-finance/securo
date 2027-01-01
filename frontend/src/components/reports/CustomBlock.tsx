@@ -18,6 +18,7 @@ import type { CustomWidget } from '@/types'
 import frameUrl from '@/widget-kit/frame.txt?url'
 import uiUrl from '@/widget-kit/securo-ui-1.txt?url'
 import { COLORS } from '../../../widget-kit/contract'
+import { actionLine, problemText, runWidgetAction } from './widget-actions'
 
 const LIBRARIES: Record<string, string> = { 'securo-ui@1': uiUrl }
 /** About fifteen screens. Taller than this, a widget scrolls inside. */
@@ -86,7 +87,8 @@ function Notice({ icon, warns, button, onClick, children }: { icon: React.ReactN
 
 /**
  * A block a plugin's own script draws (ADR 0114). The script runs in a worker
- * inside two sandboxed frames, and only sends lists of components. The plain
+ * inside two sandboxed frames, and only sends lists of components, and what it
+ * wants the plugin's code on the server to work out (ADR 0116). The plain
  * block from the same view (`fallback`) takes its place in privacy mode, when
  * the script fails or hangs, and for whoever prefers it.
  */
@@ -218,6 +220,8 @@ function Frame({ widget, currency, label, hidden, drawn, onDrawn, onFail }: {
   onDrawn: (drawn: boolean) => void
   onFail: (kind: Failure) => void
 }) {
+  const { t } = useTranslation()
+  const queryClient = useQueryClient()
   const { code, failed } = useCode(widget)
   const context = useWidgetContext(currency)
   const iframe = useRef<HTMLIFrameElement>(null)
@@ -256,11 +260,19 @@ function Frame({ widget, currency, label, hidden, drawn, onDrawn, onFail }: {
 
   /** Read when the frame asks for it: new data or another theme mustn't start the listening below again. */
   const latest = useEffectEvent(() => ({ data: widget.data, context: context() }))
+  const run = useEffectEvent((action: string, args: string) => runWidgetAction(widget, action, args, t, queryClient))
+  const say = useEffectEvent((problem: Parameters<typeof problemText>[0]) => problemText(problem, t))
   // Before the browser goes on. WebKit starts a frame it has seen before so fast that it would say "ready" to nobody.
   useLayoutEffect(() => {
     if (!code) return
     // Below zero while it loads: LOADING ticks until its first word, PATIENCE after that.
     let silent = PATIENCE - LOADING, lower = 0
+    const newLine = () => actionLine({
+      run: (action, args) => run(action, args),
+      reply: (id, answer) => send({ type: 'answer', id, ...answer }),
+      say: (problem) => say(problem),
+    })
+    let actions = newLine()
     // Where the frame has a process of its own, only the page notices when that one hangs or is gone. Ticks, not the
     // clock, and none in a hidden tab: there the frame's timers sleep too.
     const watch = window.setInterval(() => {
@@ -273,9 +285,13 @@ function Frame({ widget, currency, label, hidden, drawn, onDrawn, onFail }: {
       switch (m?.type) {
         // Again after the frame was moved in the page, which reloads it.
         case 'ready':
+          actions.close()
+          actions = newLine()
           return send({ type: 'start', script: code.script, libraries: code.libraries, ...latest() })
         case 'drawn':
           return onDrawn(true)
+        case 'run':
+          return actions.add(m)
         case 'height': {
           if (!Number.isFinite(m.height)) return
           const height = Math.min(MAX_HEIGHT, Math.max(24, m.height))
@@ -308,6 +324,7 @@ function Frame({ widget, currency, label, hidden, drawn, onDrawn, onFail }: {
     }
     window.addEventListener('message', heard)
     return () => {
+      actions.close()
       clearInterval(watch)
       clearTimeout(lower)
       window.removeEventListener('message', heard)

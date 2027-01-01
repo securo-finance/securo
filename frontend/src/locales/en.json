@@ -5028,6 +5028,8 @@
     "code": {
       "runsCode": "This plugin runs code on your server, isolated from Securo and your data. Plugins aren't reviewed by Securo: only install code you trust.",
       "runsInBrowser": "It also runs code in your browser, to draw its widgets. That code can't reach this page, your session or the internet.",
+      "actions": "Actions in its widgets",
+      "actionsHint": "What people type in its widgets goes to the plugin's code on your server. Viewers can use these too.",
       "network": "Reaches",
       "noNetwork": "Nothing: no data leaves your server.",
       "access": "Uses in this workspace",
@@ -5978,7 +5980,16 @@
     "asData": "View as data",
     "asWidget": "View as widget",
     "updated": "This plugin was updated. Until you reload, you see the old version and its old numbers. Reloading clears what you typed.",
-    "reload": "Reload widget"
+    "reload": "Reload widget",
+    "action": {
+      "failed": "That didn't work: the plugin ran into a problem.",
+      "slow": "The plugin took too long to answer. Try again in a moment.",
+      "busy": "Too many answers are still on their way. Wait a moment and try again.",
+      "updated": "This plugin was updated. Reload the widget, then try again.",
+      "gone": "This plugin is no longer active in this workspace.",
+      "unavailable": "The plugin can't be reached right now. Try again in a moment.",
+      "unasked": "The widget tried to do this by itself. Press or change something in it first."
+    }
   },
   "fiscalDocuments": {
     "title": "Fiscal documents",

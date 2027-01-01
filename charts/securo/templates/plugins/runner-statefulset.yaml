@@ -90,6 +90,8 @@ spec:
               value: {{ .Values.plugins.runner.memoryMbPerCall | quote }}
             - name: PLUGINS_MAX_CALLS
               value: {{ .Values.plugins.runner.maxConcurrentCalls | quote }}
+            - name: PLUGINS_CALLS_PER_PLUGIN
+              value: {{ .Values.plugins.runner.callsPerPlugin | quote }}
             - name: PLUGINS_ARCHIVE_LIMIT_MB
               value: {{ .Values.plugins.runner.archiveLimitMb | quote }}
             - name: PLUGINS_PACKAGE_INDEX

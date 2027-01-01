@@ -5030,6 +5030,8 @@
     "code": {
       "runsCode": "Deze plugin voert code uit op je server, afgeschermd van Securo en je gegevens. Plugins worden niet door Securo gecontroleerd: installeer alleen code die je vertrouwt.",
       "runsInBrowser": "De plugin voert ook code uit in je browser, om zijn widgets te tekenen. Die code kan niet bij deze pagina, je sessie of het internet.",
+      "actions": "Acties in zijn widgets",
+      "actionsHint": "Wat mensen in zijn widgets typen, gaat naar de code van de plugin op je server. Ook wie alleen mag kijken, kan ze gebruiken.",
       "network": "Bereikt",
       "noNetwork": "Niets: er verlaten geen gegevens je server.",
       "access": "Gebruikt in deze werkruimte",
@@ -5980,7 +5982,16 @@
     "asData": "Als gegevens bekijken",
     "asWidget": "Als widget bekijken",
     "updated": "Deze plugin is bijgewerkt. Tot je opnieuw laadt, zie je de oude versie met de oude cijfers. Opnieuw laden wist wat je hebt getypt.",
-    "reload": "Widget opnieuw laden"
+    "reload": "Widget opnieuw laden",
+    "action": {
+      "failed": "Dat is niet gelukt: er ging iets mis in de plugin.",
+      "slow": "De plugin deed te lang over een antwoord. Probeer het zo opnieuw.",
+      "busy": "Er zijn nog te veel antwoorden onderweg. Wacht even en probeer het opnieuw.",
+      "updated": "Deze plugin is bijgewerkt. Laad de widget opnieuw en probeer het nog eens.",
+      "gone": "Deze plugin is niet meer actief in deze werkruimte.",
+      "unavailable": "De plugin is nu niet bereikbaar. Probeer het zo opnieuw.",
+      "unasked": "De widget probeerde dit uit zichzelf te doen. Druk eerst op iets of wijzig er iets in."
+    }
   },
   "fiscalDocuments": {
     "title": "Fiscale documenten",

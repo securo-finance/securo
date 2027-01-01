@@ -196,6 +196,84 @@ const failed = await inEveryEngine(async ({ context, must }) => {
     await page.close()
   }
 
+  async function acting() {
+    // An action follows something the person did in the widget, once for each (ADR 0116).
+    const { page, inside, said, send } = await drawn(context, `${PRE} const { run } = Securo
+      const many = (what) => { for (let i = 0; i < 27; i++) run(what).catch(() => {}) }
+      function Ask() {
+        const [text, set] = useState(''), [at, slide] = useState('5'), [answer, show] = useState(''), [busy, turn] = useState(false), [off, take] = useState(false)
+        const once = React.useRef(0)
+        React.useEffect(() => { many('opened') }, [])
+        const ask = async () => { turn(true); show(await run('answered', { text })); turn(false) }
+        return h('div', null,
+          h(ui.Button, { id: 'many', onClick: () => many('clicked') }, 'Many'),
+          [...'abcdefgh'].reduce((inside, name) => h(ui.Button, { onClick: () => many('nested') }, inside), h('span', { id: 'nested' }, 'Nested')),
+          h(ui.Button, { id: 'outer', onClick: () => many('labelled') }, h(ui.Label, { id: 'label', htmlFor: 'inner' }, 'Labelled')),
+          h(ui.Button, { id: 'inner', onClick: () => many('labelled') }, 'Inner'),
+          h(ui.Button, { id: 'later', onClick: () => setTimeout(() => many('later'), 6500) }, 'Later'),
+          h(ui.Button, { id: 'ask', disabled: busy, onClick: ask }, 'Ask'),
+          h(ui.Input, { id: 'text', value: text, onChange: set, onEnter: () => many('entered'), onBlur: () => many('left') }),
+          h(ui.Button, { id: 'take', onClick: () => setTimeout(() => take(true), 6500) }, 'Take'),
+          h(ui.Input, { id: 'taken', value: '', disabled: off, onBlur: () => many('taken') }),
+          h(ui.Slider, { id: 'slide', value: at, onChange: (value) => { slide(value); clearTimeout(once.current); once.current = setTimeout(() => run('slid').catch(() => {}), 200) } }),
+          h('p', { id: 'answer' }, answer))
+      }
+      start(() => h(Ask))`)
+    /** How often an action was asked for, and how often after something the person did. */
+    const asked = async (action) => { const all = (await said()).filter((m) => m.type === 'run' && m.action === action); return [all.length, all.filter((m) => m.asked).length] }
+    const el = (id) => inside.locator(`#${id}`)
+    await sleep(300)
+    same(await asked('opened'), [27, 0], 'actions by themselves, as the widget opens')
+    await el('many').click()
+    await sleep(200)
+    same(await asked('clicked'), [27, 1], 'actions after one click')
+
+    // However many buttons it goes through.
+    await el('nested').click()
+    await el('label').click()
+    await sleep(200)
+    same([(await asked('nested'))[1], (await asked('labelled'))[1]], [1, 1], 'actions after one click on buttons inside one another, and on a label')
+
+    await el('text').click()
+    await page.keyboard.press('Tab')
+    await sleep(200)
+    same(await asked('left'), [27, 0], 'actions after leaving a field as it was')
+    await el('text').click()
+    await page.keyboard.type('ab')
+    await page.keyboard.press('Enter')
+    await sleep(200)
+    await page.keyboard.press('Tab')
+    await sleep(200)
+    same([await asked('entered'), await asked('left')], [[27, 3], [54, 1]], 'actions after two letters and Enter, and after leaving a field that was changed')
+
+    // The script turns its button off at the first click: the second one of a double click asks for nothing.
+    await el('ask').dblclick()
+    await sleep(300)
+    same(await asked('answered'), [1, 1], 'actions after a double click')
+    const { id, args } = (await said()).find((m) => m.action === 'answered')
+    same(JSON.parse(args), { text: 'ab' }, 'what an action takes along')
+    await send({ type: 'answer', id, result: 'It is 42.' })
+    await inside.getByText('It is 42.').waitFor()
+
+    // A slider when it is pressed, and when it is let go after longer than browsers count someone as active.
+    const { x, y, width, height } = await el('slide').boundingBox()
+    await page.mouse.move(x + width * 0.3, y + height / 2)
+    await page.mouse.down()
+    await sleep(5400)
+    await page.mouse.move(x + width * 0.6, y + height / 2, { steps: 4 })
+    await page.mouse.up()
+    await sleep(500)
+    same(await asked('slid'), [2, 2], 'actions after a slider was held and released')
+
+    // Too long after the click, and a field the script itself makes the person leave.
+    await el('later').click()
+    await el('take').click()
+    await el('taken').click()
+    await sleep(7000)
+    same([await asked('later'), (await asked('taken'))[1]], [[27, 0], 0], 'actions long after a click, and after the script took a field away')
+    await page.close()
+  }
+
   async function stuck() {
     const { page, says } = await open(context, `${PRE} start(() => { const [on, set] = useState(false); if (on) for (;;); return h(ui.Button, { onClick: () => set(true) }, 'Hang') })`)
     await says(['drawn'])
@@ -242,6 +320,7 @@ const failed = await inEveryEngine(async ({ context, must }) => {
   await others()
   await quick()
   await again()
+  await acting()
   await Promise.all([stuck(), broken()])
   await heavy()
 })

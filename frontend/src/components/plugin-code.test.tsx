@@ -153,6 +153,26 @@ describe('PluginPlanDialog with code', () => {
     expect(screen.queryAllByText(t('plugins.code.runsInBrowser'), { exact: false })).toHaveLength(inBrowser ? 1 : 0)
   })
 
+  it('says that what people type in its widgets reaches the server, and which action is new', async () => {
+    const actions = [{ key: 'check', name: { en: 'Work out a price' } }, { key: 'plan', name: { en: 'Plan ahead' } }]
+    const show = (code: object) => {
+      api.plugins.plan.mockResolvedValue({ ...PLAN, code: { ...PLAN.code!, runs_in_browser: true, ...code } })
+      return renderWithProviders(
+        <WorkspaceContext.Provider value={workspace(true)}>
+          <PluginPlanDialog target={{ id: 'acme/ledger', name: 'Ledger', action: 'update' }} onClose={() => {}} />
+        </WorkspaceContext.Provider>,
+      )
+    }
+    const { unmount } = show({ actions, new_actions: ['plan'] })
+    const section = await screen.findByTestId('plugin-actions')
+    expect(section).toHaveTextContent(t('plugins.code.actionsHint'))
+    expect([...section.querySelectorAll('li')].map((li) => li.textContent)).toEqual(['Work out a price', `Plan ahead${t('plugins.code.new')}`])
+    unmount()
+    show({ actions: [] })
+    await screen.findByText(t('plugins.code.runsInBrowser'), { exact: false })
+    expect(screen.queryByTestId('plugin-actions')).not.toBeInTheDocument()
+  })
+
   it('says a plugin that only brings MCP servers runs no code, and where they are', async () => {
     api.plugins.plan.mockResolvedValue({
       ...PLAN,

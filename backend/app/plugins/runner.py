@@ -10,14 +10,16 @@ from __future__ import annotations
 import json
 import time
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import quote
 
 import httpx
 
 from app.core.config import get_settings
 
-#: The runner waits up to its own call timeout; this leaves room for it.
+#: Seconds for a call that asks for no time of its own, as the runner would otherwise give it all of PLUGINS_CALL_TIMEOUT.
+_CALL_TIMEOUT = 60
+#: The runner waits that long itself; this leaves room for it.
 _CALL_MARGIN = 15.0
 _INSTALL_TIMEOUT = 660.0
 _HEALTH_TIMEOUT = 3.0
@@ -171,21 +173,23 @@ class RunnerClient:
         securo: dict[str, Any] | None = None,
         commit: str | None = None,
         timeout: int | None = None,
+        queue: Literal["syncs", "views", "actions"] = "syncs",
     ) -> Any:
-        """Run `method` at `commit` (the latest installed when omitted); RunnerRefused 404 if it isn't there."""
+        """Run `method` at `commit` (the latest installed when omitted); RunnerRefused 404 if it isn't there.
+
+        `queue` says what for: a plugin's views and actions don't wait for its syncs, nor for each other.
+        """
         body: dict[str, Any] = {
             "method": method, "params": params or {}, "secrets": secrets or {},
-            "config": config or {}, "securo": securo or {},
+            "config": config or {}, "securo": securo or {}, "queue": queue, "timeout": timeout or _CALL_TIMEOUT,
         }
         if commit is not None:
             body["commit"] = commit
-        if timeout is not None:
-            body["timeout"] = timeout
         response = await self._send(
             "POST",
             f"{_path(plugin_id)}/call",
             json=body,
-            timeout=(timeout or 60) + _CALL_MARGIN,
+            timeout=body["timeout"] + _CALL_MARGIN,
         )
         reply = response.json()
         if not reply.get("ok"):

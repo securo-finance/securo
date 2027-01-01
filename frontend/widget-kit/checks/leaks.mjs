@@ -9,7 +9,7 @@
  */
 import { attacking, breakingOut, hostile, lurking } from './attack.mjs'
 import { blank, frame, inEveryEngine, sleep, widget } from './browsers.mjs'
-import { spreadNet } from './net.mjs'
+import { spreadNet, ZONE } from './net.mjs'
 
 const out = await spreadNet()
 const silent = (label) => { const { lookups, requests } = out(label); return !lookups.length && !requests.length }
@@ -44,6 +44,8 @@ const failed = await inEveryEngine(async ({ name, context, must }) => {
     await it.page.mouse.click(20, 15)
     await it.page.keyboard.press('a')
     await it.send({ type: 'data', data: 'again' })
+    // And once an action has answered, with what would fetch something if anyone drew it.
+    await it.send({ type: 'answer', id: 1, result: { html: `<img src="https://answer-inside-${name}-whole.${ZONE}/x">` } })
   }
   const missing = await Promise.all(['without-opening-lines', 'without-policy', 'without-list'].map(async (built) => [built, await attackAll(built)]))
   const refusing = await (await widget(context, { document: frame('without-policy-only'), script: 'postMessage({ tree: [] })' })).says(['drawn', 'failed'])
@@ -58,6 +60,8 @@ const failed = await inEveryEngine(async ({ name, context, must }) => {
 
   await sleep(8000) // late lookups come within a second or two
   const wrong = await whole.wrong()
+  const asked = (await whole.opened[0].it.said()).filter((m) => m.type === 'run')
+  must(asked.length >= 3 && asked.every((m) => !m.asked), `a raw script had an action run, though nobody used its widget: ${JSON.stringify(asked)}`)
   must(!wrong.length, `the frame as it ships: ${wrong.join('; ')}`)
   const got = out(`free-${name}`)
   must(got.lookups.length >= 10 && got.requests.length >= 4, `an ordinary worker should leak, or this check sees nothing: ${list(`free-${name}`)}`)

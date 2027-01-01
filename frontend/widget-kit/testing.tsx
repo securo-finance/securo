@@ -11,7 +11,7 @@ export const READER = {
 export async function library() {
   type Listener = (e: { data: unknown }) => void
   const heard: Listener[] = []
-  const sent: { tree?: unknown[]; ack?: number; failed?: string }[] = []
+  const sent: { tree?: unknown[]; ack?: number; failed?: string; run?: number; action?: string; args?: string }[] = []
   const takeListeners = () => vi.stubGlobal('addEventListener', (on: string, f: Listener) => { if (on === 'message') heard.push(f) })
   vi.stubGlobal('postMessage', (m: unknown) => { sent.push(JSON.parse(JSON.stringify(m))) })
   takeListeners()
@@ -52,5 +52,7 @@ export async function widget(code: string, data: unknown, reader: Partial<typeof
     act(() => screen.rerender(<Drawing tree={[...tree()]} />))
   }
   script.tell = (event) => tell(event)
-  return { ...screen, sent, tell, redraw }
+  /** The actions the script has asked for. */
+  const runs = () => sent.filter((m) => m.run !== undefined).map(({ run, action, args }) => ({ run, action, args: args && JSON.parse(args) }))
+  return { ...screen, sent, tell, redraw, runs }
 }

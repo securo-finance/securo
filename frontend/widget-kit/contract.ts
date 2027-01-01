@@ -54,7 +54,9 @@ export const STYLES: readonly string[] = ['background', 'backgroundColor', 'acce
 export const STYLE_FUNCTIONS: readonly string[] = ['var', 'rgb', 'rgba', 'hsl', 'oklch', 'color-mix', 'linear-gradient', 'conic-gradient', 'calc']
 
 /** What `Securo` holds in the worker, and what `useSecuro()` gives. */
-export const LIBRARY: readonly string[] = ['React', 'jsx', 'start', 'ui', 'useSecuro']
+export const LIBRARY: readonly string[] = ['React', 'jsx', 'run', 'start', 'ui', 'useSecuro']
+/** What an action may take, as JSON (ADR 0116). The server counts again, in bytes. */
+export const MAX_ARGS = 64 * 1024
 export const READER: readonly string[] = ['lang', 'dir', 'locale', 'currency', 'dark', 'colors', 'format', 'parseAmount']
 /** The names in `colors`: the theme's own, as CSS variables of the same name. */
 export const COLORS = [

@@ -5220,6 +5220,8 @@
     "code": {
       "runsCode": "Tento plugin spúšťa kód na vašom serveri, oddelený od Securo a vašich údajov. Securo pluginy nekontroluje: inštalujte len kód, ktorému dôverujete.",
       "runsInBrowser": "Spúšťa aj kód vo vašom prehliadači, aby vykreslil svoje widgety. Tento kód nemá prístup k tejto stránke, k vášmu prihláseniu ani k internetu.",
+      "actions": "Akcie v jeho widgetoch",
+      "actionsHint": "To, čo ľudia zadajú do jeho widgetov, sa pošle kódu pluginu na vašom serveri. Používať ich môžu aj tí, ktorí majú prístup len na čítanie.",
       "network": "Pripája sa k",
       "noNetwork": "Ničomu: žiadne údaje neopúšťajú váš server.",
       "access": "Používa v tomto pracovnom priestore",
@@ -6198,7 +6200,16 @@
     "asData": "Zobraziť ako údaje",
     "asWidget": "Zobraziť ako widget",
     "updated": "Tento plugin bol aktualizovaný. Kým ho znova nenačítate, vidíte starú verziu a jej staré čísla. Opätovné načítanie vymaže, čo ste zadali.",
-    "reload": "Znova načítať widget"
+    "reload": "Znova načítať widget",
+    "action": {
+      "failed": "Nepodarilo sa to: v plugine nastal problém.",
+      "slow": "Plugin odpovedal príliš dlho. Skúste to o chvíľu znova.",
+      "busy": "Na ceste je ešte príliš veľa odpovedí. Chvíľu počkajte a skúste to znova.",
+      "updated": "Tento plugin bol aktualizovaný. Načítajte widget znova a skúste to ešte raz.",
+      "gone": "Tento plugin už v tomto pracovnom priestore nie je aktívny.",
+      "unavailable": "Plugin teraz nie je dostupný. Skúste to o chvíľu znova.",
+      "unasked": "Widget sa o to pokúsil sám od seba. Najprv v ňom niečo stlačte alebo zmeňte."
+    }
   },
   "fiscalDocuments": {
     "title": "Daňové doklady",

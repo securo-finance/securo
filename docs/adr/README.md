@@ -126,4 +126,5 @@ Each file here records one decision about how Securo is built: what we chose, wh
 | [0113](0113-fixed-income-filled-in-from-its-rate.md) | A fixed-income holding's days before its first value are filled in from its rate, on request |
 | [0114](0114-plugin-widgets-run-locked-in-the-browser.md) | A plugin's widget runs in the browser, locked away from the page |
 | [0115](0115-plugins-from-a-folder-on-the-server.md) | Plugins can come from a folder on the server, standing in for the public version until disabled |
+| [0116](0116-widget-actions.md) | A plugin's widget asks the plugin's code on the server, only after something the person did |
 | [0117](0117-emails-carry-an-html-part-drawn-from-the-text.md) | Every email carries an HTML part, drawn from its plain text |

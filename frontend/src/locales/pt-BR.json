@@ -5047,6 +5047,8 @@
     "code": {
       "runsCode": "Este plugin roda código no seu servidor, isolado do Securo e dos seus dados. Os plugins não são revisados pelo Securo: instale só código em que você confia.",
       "runsInBrowser": "Ele também roda código no seu navegador, para desenhar os widgets dele. Esse código não acessa esta página, a sua sessão nem a internet.",
+      "actions": "Ações nos widgets dele",
+      "actionsHint": "O que as pessoas digitam nos widgets vai para o código do plugin no seu servidor. Quem só visualiza também pode usar.",
       "network": "Acessa",
       "noNetwork": "Nada: nenhum dado sai do seu servidor.",
       "access": "Usa neste workspace",
@@ -6009,7 +6011,16 @@
     "asData": "Ver como dados",
     "asWidget": "Ver como widget",
     "updated": "Este plugin foi atualizado. Até recarregar, você vê a versão antiga com os números antigos. Recarregar apaga o que você digitou.",
-    "reload": "Recarregar widget"
+    "reload": "Recarregar widget",
+    "action": {
+      "failed": "Não deu certo: o plugin teve um problema.",
+      "slow": "O plugin demorou demais para responder. Tente de novo daqui a pouco.",
+      "busy": "Ainda há respostas demais a caminho. Espere um momento e tente de novo.",
+      "updated": "Este plugin foi atualizado. Recarregue o widget e tente de novo.",
+      "gone": "Este plugin não está mais ativo neste workspace.",
+      "unavailable": "Não foi possível alcançar o plugin agora. Tente de novo daqui a pouco.",
+      "unasked": "O widget tentou fazer isso sozinho. Primeiro, clique em algo ou mude algo nele."
+    }
   },
   "fiscalDocuments": {
     "title": "Notas fiscais",

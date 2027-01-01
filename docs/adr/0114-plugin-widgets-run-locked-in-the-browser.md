@@ -25,6 +25,7 @@ A widget people use needs code in the browser. That page holds the session, ever
 - **The page always has the plain version to show** (`frontend/src/components/reports/CustomBlock.tsx`): in privacy mode, since Securo can't mask what a script writes, with a button to show the widget anyway; under "View as data"; and when the script fails or doesn't arrive within thirty seconds.
 - **What someone typed or chose to show belongs to one widget.** An open widget takes new `data` for another month and keeps what was typed and chosen. Another report, plugin, workspace or title is another widget, and starts afresh. When the plugin was updated meanwhile, the open one keeps its old version and numbers, says so, and changes only when asked to.
 - The install dialog says that the plugin also runs code in the browser.
+- Extended by [0116](0116-widget-actions.md): after something a person did in the widget, what they typed can go to the plugin's code on the server.
 
 ## Consequences
 
