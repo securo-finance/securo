@@ -438,6 +438,7 @@
     "allYears": "Všetky roky",
     "emptyYear": "V roku {{year}} nebolo nič vystavené.",
     "showAllYears": "Zobraziť všetky roky",
+    "openOtherYears": "Otvorené z iných rokov: {{count}}",
     "label": {
       "invoice": "Faktúra",
       "billTo": "Odberateľ",

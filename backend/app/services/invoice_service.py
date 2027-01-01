@@ -19,7 +19,7 @@ from datetime import date as _date, datetime, timedelta, timezone
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Literal, Optional
 
-from sqlalchemy import ColumnElement, Select, func, select
+from sqlalchemy import ColumnElement, Select, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -530,6 +530,9 @@ FACET_STATES: dict[str, tuple[str, ...]] = {
     "draft": ("draft",),
 }
 
+#: Facets a year never narrows: money still owed.
+EVERY_YEAR_FACETS = ("open", "overdue")
+
 
 async def facets(
     session: AsyncSession,
@@ -543,6 +546,11 @@ async def facets(
     derived state the list uses, so a chip that says 3 opens a list of
     exactly 3 — a count computed a second way is a count that eventually
     disagrees.
+
+    `year` narrows `all`, `paid` and `draft`. What is still owed is owed
+    today whatever year it was issued in, so `open` and `overdue` count
+    every year, as the summary does, and `open_other_years` is how many of
+    the open ones the year leaves out of `all`.
     """
     years_result = await session.execute(
         select(func.extract("year", Invoice.issue_date))
@@ -555,23 +563,41 @@ async def facets(
     )
     years = sorted((int(row[0]) for row in years_result.all()), reverse=True)
 
-    result = await session.execute(
-        _apply_year(
-            _base_query(direction).where(
-                Invoice.workspace_id == workspace_id,
-                Invoice.document_type == "invoice",
-            ),
-            year,
-        )
+    query = _base_query(direction).where(
+        Invoice.workspace_id == workspace_id,
+        Invoice.document_type == "invoice",
     )
-    invoices = list(result.unique().scalars().all())
-    states = [derive_state(invoice) for invoice in invoices]
+    if year is not None:
+        # From other years only what may still be owed is worth loading.
+        query = query.where(
+            or_(
+                Invoice.issue_date.between(_date(year, 1, 1), _date(year, 12, 31)),
+                Invoice.status == "open",
+            )
+        )
+    result = await session.execute(query)
+    every_year = [
+        (derive_state(invoice), year is None or invoice.issue_date.year == year)
+        for invoice in result.unique().scalars().all()
+    ]
+    in_year = [state for state, issued_in_year in every_year if issued_in_year]
 
-    counts = {
-        facet: len(invoices) if not wanted else sum(1 for s in states if s in wanted)
-        for facet, wanted in FACET_STATES.items()
+    def count(facet: str) -> int:
+        wanted = FACET_STATES[facet]
+        if not wanted:
+            return len(in_year)
+        states = [state for state, _ in every_year] if facet in EVERY_YEAR_FACETS else in_year
+        return sum(1 for state in states if state in wanted)
+
+    return {
+        "years": years,
+        "counts": {facet: count(facet) for facet in FACET_STATES},
+        "open_other_years": sum(
+            1
+            for state, issued_in_year in every_year
+            if not issued_in_year and state in FACET_STATES["open"]
+        ),
     }
-    return {"years": years, "counts": counts}
 
 
 async def display_number(session: AsyncSession, invoice: Invoice) -> Optional[str]:

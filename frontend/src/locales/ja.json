@@ -438,6 +438,7 @@
     "allYears": "全年",
     "emptyYear": "{{year}}年に発行されたものはありません。",
     "showAllYears": "全年を表示",
+    "openOtherYears": "他の年の未回収: {{count}}",
     "label": {
       "invoice": "請求書",
       "billTo": "請求先",

@@ -438,6 +438,7 @@
     "allYears": "全部年份",
     "emptyYear": "{{year}} 年沒有開具記錄。",
     "showAllYears": "顯示全部年份",
+    "openOtherYears": "其他年份未結清：{{count}}",
     "label": {
       "invoice": "發票",
       "billTo": "購方",

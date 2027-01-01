@@ -438,6 +438,7 @@
     "allYears": "All years",
     "emptyYear": "In {{year}} is niets uitgegeven.",
     "showAllYears": "Show all years",
+    "openOtherYears": "Openstaand uit andere jaren: {{count}}",
     "label": {
       "invoice": "Invoice",
       "billTo": "Bill to",

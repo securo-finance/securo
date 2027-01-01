@@ -150,13 +150,17 @@ export default function InvoicesPage() {
   const withoutDocument = facets?.counts.no_document ?? null
   // Gone with the ledger it was picked in: a bill never has one.
   const filter = picked === 'no_document' && direction === 'payable' ? 'all' : picked
+  // What is still owed is owed whatever year it was issued in, so these two
+  // filters list every year, as their counts and the summary do.
+  const everyYear = filter === 'open' || filter === 'overdue'
+  const listYear = everyYear ? null : year
   const list = useInfiniteQuery({
-    queryKey: ['invoices', filter, year, direction],
+    queryKey: ['invoices', filter, listYear, direction],
     queryFn: ({ pageParam }) =>
       invoicesApi.list({
         direction,
         ...FILTER_PARAMS[filter],
-        ...(year ? { year } : {}),
+        ...(listYear ? { year: listYear } : {}),
         limit: PAGE,
         offset: pageParam,
       }),
@@ -169,6 +173,7 @@ export default function InvoicesPage() {
     // A page fetched after one was added can bring back one already here.
     ...new Map(list.data?.pages.flat().map((each) => [each.id, each])).values(),
   ]
+  const openOtherYears = filter === 'all' && year ? (facets?.open_other_years ?? 0) : 0
   const fiscalPath = withoutDocument === null ? '/invoices/fiscal-setup' : '/invoices/fiscal-documents'
 
   const money = (value: string | number | null | undefined, code?: string) =>
@@ -425,9 +430,10 @@ export default function InvoicesPage() {
         {/* The year sits with the list's own controls, not with the
             summary: it scopes what is listed, and the summary above
             deliberately has no year — an unpaid 2024 invoice is still
-            owed today. */}
+            owed today. Open and overdue list every year for the same
+            reason, so there it only says so. */}
         <DropdownMenu>
-          <DropdownMenuTrigger asChild>
+          <DropdownMenuTrigger asChild disabled={everyYear}>
             {/* Same trigger the dashboard uses for its period: a
                 dropdown rather than the dashboard's arrows because only
                 years that have a document are worth stepping to, and
@@ -435,11 +441,11 @@ export default function InvoicesPage() {
             <button
               type="button"
               data-testid="invoice-year-trigger"
-              className="inline-flex items-center justify-center gap-2 border border-border rounded-lg px-3 py-1.5 text-sm bg-card text-foreground hover:bg-muted/50 transition-all cursor-pointer min-w-[180px]"
+              className="inline-flex items-center justify-center gap-2 border border-border rounded-lg px-3 py-1.5 text-sm bg-card text-foreground hover:bg-muted/50 transition-all cursor-pointer min-w-[180px] disabled:cursor-default disabled:bg-transparent disabled:text-muted-foreground"
             >
               <CalendarIcon className="size-3.5 text-muted-foreground" />
-              {year ? t('invoices.fiscalYear', { year }) : t('invoices.allYears')}
-              <ChevronDown className="size-3.5 text-muted-foreground ms-auto" />
+              {listYear ? t('invoices.fiscalYear', { year: listYear }) : t('invoices.allYears')}
+              {!everyYear && <ChevronDown className="size-3.5 text-muted-foreground ms-auto" />}
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent
@@ -470,6 +476,19 @@ export default function InvoicesPage() {
       </div>
 
       <SectionCard>
+        {openOtherYears > 0 && (
+          <div
+            className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/40 px-4 py-2.5 sm:px-5"
+            data-testid="invoice-open-other-years"
+          >
+            <p className="text-sm text-foreground">
+              {t('invoices.openOtherYears', { count: openOtherYears })}
+            </p>
+            <Button size="sm" variant="outline" className="max-sm:h-11" onClick={() => setYear(null)}>
+              {t('invoices.showAllYears')}
+            </Button>
+          </div>
+        )}
         {isLoading ? (
           <div className="p-5 space-y-3">
             {[0, 1, 2].map((i) => (
@@ -490,9 +509,12 @@ export default function InvoicesPage() {
                 widen it — not to create an invoice in a year nobody is
                 looking at. */}
             {filter === 'all' && year && facets && facets.years.length > 0 ? (
-              <Button size="sm" variant="outline" className="mt-4" onClick={() => setYear(null)}>
-                {t('invoices.showAllYears')}
-              </Button>
+              // The notice above already carries the same button.
+              openOtherYears === 0 && (
+                <Button size="sm" variant="outline" className="mt-4" onClick={() => setYear(null)}>
+                  {t('invoices.showAllYears')}
+                </Button>
+              )
             ) : (
               filter === 'all' &&
               canWrite && (
