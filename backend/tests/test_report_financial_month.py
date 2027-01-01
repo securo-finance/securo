@@ -37,7 +37,7 @@ def test_monthly_and_yearly_points_are_named_by_key():
 def test_yearly_points_survive_a_leap_day_start():
     rule = fm.FinancialMonthRule("fixed_day", 31, False)
     points = report_service._date_points(date(2028, 2, 29), date(2030, 3, 1), "yearly", rule)
-    assert points[:2] == [date(2028, 2, 29), date(2029, 2, 28)]
+    assert points == [date(2028, 12, 30), date(2029, 12, 30), date(2030, 3, 1)]
 
 
 @pytest.mark.parametrize("start", [date(2022, 12, 30), date(2021, 12, 31), date(2023, 6, 15)])

@@ -377,19 +377,15 @@ def _date_points(
         for month in financial_month.months_between(rule, start, end):
             points.append(min(month.end, end))
     elif interval == "yearly":
-        # One point per financial year: the start's anniversary, kept inside
-        # that year. A shifted rule's year can begin in December, so stepping
-        # twelve months alone would land twice in one year and skip another.
-        first_year = int(financial_month.month_of(rule, start).key[:4])
-        for offset in range(end.year - first_year + 2):
-            year = first_year + offset
-            first = financial_month.span_of_key(rule, f"{year:04d}-01").start
-            if first > end:
-                break
-            last = financial_month.span_of_key(rule, f"{year:04d}-12").end
-            point = min(max(_add_months(start, 12 * offset), first), last)
-            if point <= end:
-                points.append(point)
+        # One snapshot per financial year: its last day, capped at end
+        if start <= end:
+            first_year, last_year = (
+                int(financial_month.month_of(rule, d).key[:4]) for d in (start, end)
+            )
+            points = [
+                min(financial_month.span_of_key(rule, f"{year:04d}-12").end, end)
+                for year in range(first_year, last_year + 1)
+            ]
     else:
         # Default to monthly
         return _date_points(start, end, "monthly", rule)
