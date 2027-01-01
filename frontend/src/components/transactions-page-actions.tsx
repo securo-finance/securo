@@ -3,6 +3,7 @@ import { ArrowLeftRight, CalendarDays, Copy, Download, List, MoreHorizontal, Ref
 import { useTranslation } from 'react-i18next'
 import { MonthStepper } from '@/components/month-stepper'
 import { TransactionsViewSwitcher, type TransactionsViewSwitcherProps } from '@/components/transactions-view-switcher'
+import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -20,6 +21,7 @@ type MonthStepperConfig = {
   locale: string
   prevLabel: string
   nextLabel: string
+  formatLabel?: (yearMonth: string, locale: string) => string
 }
 
 type ViewSwitcherConfig = TransactionsViewSwitcherProps
@@ -43,8 +45,14 @@ export type TransactionsPageActionsProps = {
 }
 
 function HeaderMonthStepper({ month }: { month: MonthStepperConfig }) {
+  // A month named by its dates wraps on a phone, so the next button stays on screen.
   return (
-    <div className="min-w-max flex-1 max-[359px]:basis-full sm:flex-none">
+    <div
+      className={cn(
+        'flex-1 max-[359px]:basis-full sm:flex-none',
+        month.formatLabel ? 'min-w-0 basis-56 sm:min-w-max sm:basis-auto' : 'min-w-max',
+      )}
+    >
       <MonthStepper {...month} />
     </div>
   )

@@ -1,4 +1,4 @@
-import { useState, useEffect, useEffectEvent, useMemo, useRef, useContext, type ReactNode } from 'react'
+import { useState, useEffect, useLayoutEffect, useEffectEvent, useMemo, useRef, useContext, type ReactNode } from 'react'
 import { getAccountLabel, getAccountName, hasFxEstimate, sortAccountsByAbsoluteBalance, sumAccountBalances } from '@/lib/account-utils'
 import { goalRemainingAmount, isDebtCleared, isDebtPayoffGoal } from '@/lib/goal-debt'
 import { cn } from '@/lib/utils'
@@ -601,7 +601,8 @@ export default function DashboardPage() {
   const dropPendingOpen = useEffectEvent(() => {
     if (!dialogOpen) openRequest.current++
   })
-  useEffect(() => {
+  // In the commit, so a read cannot land between the panel closing and the drop.
+  useLayoutEffect(() => {
     if (rulePanelCloses) dropPendingOpen()
   }, [rulePanelCloses])
   const closeEditDialog = () => {

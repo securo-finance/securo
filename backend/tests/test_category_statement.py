@@ -18,16 +18,9 @@ from app.models.transaction import Transaction
 from app.models.transaction_category_line import TransactionCategoryLine
 from app.core.app_clock import app_today
 from app.services.category_statement_service import (
-    _shift_month,
     get_category_statement,
 )
 from app.services.workspace_service import create_workspace
-
-
-def test_shift_month_crosses_year_boundaries():
-    assert _shift_month(date(2025, 1, 1), -1) == date(2024, 12, 1)
-    assert _shift_month(date(2025, 12, 1), 1) == date(2026, 1, 1)
-    assert _shift_month(date(2025, 3, 1), -14) == date(2024, 1, 1)
 
 
 async def _account(

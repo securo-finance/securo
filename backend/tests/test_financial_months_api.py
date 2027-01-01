@@ -70,3 +70,11 @@ async def test_bad_questions_are_refused(client: AsyncClient, auth_headers, para
 @pytest.mark.asyncio
 async def test_signed_out_is_refused(client: AsyncClient):
     assert (await client.get(URL)).status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_first_working_day_skips_a_holiday(client: AsyncClient, auth_headers):
+    params = {"mode": "first_working_day", "holiday_calendar": "FI", "from_year": 2026, "to_year": 2026}
+    spans = _spans((await client.get(URL, headers=auth_headers, params=params)).json())
+    # 1 May 2026 is a Friday and Finland's Labour Day: May starts on Monday the 4th.
+    assert ("2026-05", date(2026, 5, 4), date(2026, 5, 31)) in spans

@@ -60,7 +60,7 @@ from app.services._query_filters import (
     signed_amount_expr,
     with_category_lines,
 )
-from app.services import loan_schedule, mortgage_service
+from app.services import financial_month, loan_schedule, mortgage_service
 from app.services.card_bill_status_service import (
     RECENT_BILL_DAYS,
     Settlement,
@@ -277,7 +277,9 @@ async def _account_ids_in_scope(
     return list((await session.execute(owned.union(linked))).scalars())
 
 
-def _balance_subqueries(today: _Date, account_ids: list[uuid.UUID]):
+def _balance_subqueries(
+    today: _Date, account_ids: list[uuid.UUID], month_start: Optional[_Date] = None
+):
     """Per-account current and previous balances, as two subqueries.
 
     Each one reads only the accounts the caller will return, or its cost grows
@@ -289,7 +291,7 @@ def _balance_subqueries(today: _Date, account_ids: list[uuid.UUID]):
     balance at all, which made available_credit fall back to the full limit.
     """
     if row_security.enabled():
-        return _balance_subqueries_aggregate_first(today, account_ids)
+        return _balance_subqueries_aggregate_first(today, account_ids, month_start)
 
     # Subquery: compute current_balance per account from transactions in one pass.
     # A foreign row counts only once amount_primary was stamped, so the manual
@@ -318,8 +320,7 @@ def _balance_subqueries(today: _Date, account_ids: list[uuid.UUID]):
     )
 
     # Subquery: compute previous_balance (balance at end of previous month)
-    first_of_month = today.replace(day=1)
-    prev_month_end = first_of_month - timedelta(days=1)
+    prev_month_end = (month_start or today.replace(day=1)) - timedelta(days=1)
 
     prev_balance_sq = (
         select(
@@ -602,11 +603,13 @@ async def _open_bill_totals(
     return totals
 
 
-def _balance_subqueries_aggregate_first(today: _Date, account_ids: list[uuid.UUID]):
+def _balance_subqueries_aggregate_first(
+    today: _Date, account_ids: list[uuid.UUID], month_start: Optional[_Date] = None
+):
     """`_balance_subqueries` with row security on: the same four totals, with
     the transactions summed per account before they meet `accounts`
     (`account_totals_aggregate_first`, issue #2055)."""
-    prev_month_end = today.replace(day=1) - timedelta(days=1)
+    prev_month_end = (month_start or today.replace(day=1)) - timedelta(days=1)
     balance_sq = account_totals_aggregate_first(
         account_ids,
         is_not_future(today),
@@ -634,7 +637,10 @@ def _balance_subqueries_aggregate_first(today: _Date, account_ids: list[uuid.UUI
 
 
 def _accounts_with_balances_query(
-    workspace_id: uuid.UUID, account_ids: list[uuid.UUID], today: _Date
+    workspace_id: uuid.UUID,
+    account_ids: list[uuid.UUID],
+    today: _Date,
+    month_start: Optional[_Date] = None,
 ):
     """The accounts with their balances, still checked against the workspace.
 
@@ -643,7 +649,7 @@ def _accounts_with_balances_query(
     workspace that lost it stops seeing it in this same request.
     """
     balance_sq, prev_balance_sq, future_charges_sq, open_bill_sq = _balance_subqueries(
-        today, account_ids
+        today, account_ids, month_start
     )
     return (
         select(
@@ -751,6 +757,12 @@ def _line_bill_total(
     return settled if settled is not None else computed_bills.get(card.id)
 
 
+async def _current_month_start(session: AsyncSession, workspace_id: uuid.UUID) -> _Date:
+    """Where the workspace's current financial month starts (ADR 0105)."""
+    start, _end = await financial_month.month_range(session, workspace_id, None, app_today())
+    return start
+
+
 async def get_accounts(session: AsyncSession, workspace_id: uuid.UUID, include_closed: bool = False) -> list[dict]:
     account_ids = await _account_ids_in_scope(
         session, workspace_id, include_closed=include_closed
@@ -758,7 +770,8 @@ async def get_accounts(session: AsyncSession, workspace_id: uuid.UUID, include_c
     if not account_ids:
         return []
     query = _accounts_with_balances_query(
-        workspace_id, account_ids, app_today()
+        workspace_id, account_ids, app_today(),
+        await _current_month_start(session, workspace_id),
     ).order_by(account_shown_name())
     rows = (await session.execute(query)).all()
     links_by_account = await _load_active_connection_links(
@@ -801,7 +814,10 @@ async def get_account_with_balances(
     account_ids = await _account_ids_in_scope(session, workspace_id, account_id=account_id)
     if not account_ids:
         return None
-    query = _accounts_with_balances_query(workspace_id, account_ids, app_today())
+    query = _accounts_with_balances_query(
+        workspace_id, account_ids, app_today(),
+        await _current_month_start(session, workspace_id),
+    )
     row = (await session.execute(query)).first()
     if row is None:
         return None
@@ -1750,7 +1766,7 @@ async def get_account_summary(
     # sent (issue #563).
     explicit_window = date_from is not None and date_to is not None
     if not date_from:
-        date_from = today.replace(day=1)
+        date_from = await _current_month_start(session, workspace_id)
     if not date_to:
         date_to = today
 
@@ -2473,7 +2489,7 @@ async def get_account_balance_history(
 
     today = app_today()
     if not date_from:
-        date_from = today.replace(day=1)
+        date_from = await _current_month_start(session, workspace_id)
     if not date_to:
         date_to = today
 
