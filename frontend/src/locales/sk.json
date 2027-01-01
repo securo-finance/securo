@@ -5048,7 +5048,9 @@
     "planTitle": {
       "install": "Nainštalovať {{name}}?",
       "update": "Aktualizovať {{name}}?",
-      "remove": "Odstrániť {{name}}?"
+      "remove": "Odstrániť {{name}}?",
+      "use_local": "Použiť lokálnu kópiu {{name}}?",
+      "disable": "Vypnúť lokálnu kópiu {{name}}?"
     },
     "planIntro": "Toto sa v tomto pracovnom priestore zmení:",
     "planFailed": "Nepodarilo sa načítať, čo by sa zmenilo.",
@@ -5059,12 +5061,16 @@
     "confirm": {
       "install": "Nainštalovať",
       "update": "Aktualizovať",
-      "remove": "Odstrániť"
+      "remove": "Odstrániť",
+      "use_local": "Použiť lokálnu kópiu",
+      "disable": "Vypnúť"
     },
     "done": {
       "install": "{{name}} nainštalované",
       "update": "{{name}} aktualizované",
-      "remove": "{{name}} odstránené"
+      "remove": "{{name}} odstránené",
+      "use_local": "{{name}} teraz používa lokálnu kópiu",
+      "disable": "Lokálna kópia {{name}} vypnutá"
     },
     "kind": {
       "category_groups_one": "{{count}} skupina",
@@ -5108,7 +5114,8 @@
       },
       "status": {
         "installed": "Nainštalované",
-        "updates": "S aktualizáciou"
+        "updates": "S aktualizáciou",
+        "local": "Lokálne"
       },
       "clear": "Zrušiť filtre",
       "trendingHint": "Najrýchlejšie rastúce vzhľadom na svoju veľkosť",
@@ -5341,7 +5348,35 @@
       "serviceError": "Služba nahlásila chybu: {{message}}"
     },
     "onlyForBusiness": "Iba firemné pracovné priestory",
-    "onlyForPersonal": "Iba osobné pracovné priestory"
+    "onlyForPersonal": "Iba osobné pracovné priestory",
+    "local": {
+      "mark": "Lokálne",
+      "markHint": "Z priečinka na tomto serveri, nie z katalógu",
+      "available": "Lokálna kópia k dispozícii",
+      "off": "Vypnuté",
+      "use": "Použiť lokálnu kópiu",
+      "disable": "Vypnúť lokálnu kópiu",
+      "installPublic": "Nainštalovať verejnú verziu",
+      "inUse": "Tento priestor používa lokálnu kópiu. Po vypnutí sa vráti k verzii {{version}}.",
+      "inUseAlone": "Tento priestor používa lokálnu kópiu. Vypnutím sa plugin zastaví a jeho pripojenia zostanú.",
+      "newerPublic": "V katalógu je verzia {{version}}.",
+      "isOff": "Tento plugin je vypnutý. Jeho pripojenia a nastavenia zostávajú.",
+      "folderGone": "Jeho priečinok na tomto serveri sa nedá prečítať. Nainštalovaná kópia zostáva, ako je.",
+      "problems": "Priečinky, ktoré sa nedajú použiť ako pluginy",
+      "directory": "Priečinok lokálnych pluginov",
+      "localOff": "Lokálne, vypnuté",
+      "paused": "Pozastavené",
+      "pausedOff": "Jeho plugin je vypnutý.",
+      "pausedWaiting": "Používaná verzia ho nepodporuje. Obnoví sa s verziou, ktorá áno.",
+      "plan": {
+        "use": "Tento priestor bude používať kópiu z priečinka tohto servera, verzia {{version}}.",
+        "off": "Plugin v tomto priestore prestane bežať. Pripojenia, nastavenia, kategórie a pravidlá zostanú a pravidlá budú ďalej fungovať.",
+        "back": "Tento priestor sa vráti k verzii {{version}}. Dáta, ktoré lokálna kópia uložila, zostanú, ako sú.",
+        "waiting": "Pripojenia, ktoré sa pozastavia a zostanú: {{count}}",
+        "lost": "Verziu {{version}} nemožno obnoviť: už nie je na tomto serveri ani v katalógu."
+      },
+      "failed": "Pluginy z priečinka tohto servera sa nepodarilo načítať."
+    }
   },
   "library": {
     "title": "Knižnica",

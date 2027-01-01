@@ -5064,7 +5064,9 @@
     "planTitle": {
       "install": "Nainstalovat {{name}}?",
       "update": "Aktualizovat {{name}}?",
-      "remove": "Odebrat {{name}}?"
+      "remove": "Odebrat {{name}}?",
+      "use_local": "Použít místní kopii {{name}}?",
+      "disable": "Vypnout místní kopii {{name}}?"
     },
     "planIntro": "Toto se v tomto pracovním prostoru změní:",
     "planFailed": "Nepodařilo se načíst, co by se změnilo.",
@@ -5075,12 +5077,16 @@
     "confirm": {
       "install": "Nainstalovat",
       "update": "Aktualizovat",
-      "remove": "Odebrat"
+      "remove": "Odebrat",
+      "use_local": "Použít místní kopii",
+      "disable": "Vypnout"
     },
     "done": {
       "install": "{{name}} nainstalováno",
       "update": "{{name}} aktualizováno",
-      "remove": "{{name}} odebráno"
+      "remove": "{{name}} odebráno",
+      "use_local": "{{name}} nyní používá místní kopii",
+      "disable": "Místní kopie {{name}} vypnuta"
     },
     "kind": {
       "category_groups_one": "{{count}} skupina",
@@ -5124,7 +5130,8 @@
       },
       "status": {
         "installed": "Nainstalované",
-        "updates": "S aktualizací"
+        "updates": "S aktualizací",
+        "local": "Místní"
       },
       "clear": "Zrušit filtry",
       "trendingHint": "Nejrychleji rostoucí vzhledem ke své velikosti",
@@ -5357,7 +5364,35 @@
       "serviceError": "Služba nahlásila chybu: {{message}}"
     },
     "onlyForBusiness": "Pouze firemní pracovní prostory",
-    "onlyForPersonal": "Pouze osobní pracovní prostory"
+    "onlyForPersonal": "Pouze osobní pracovní prostory",
+    "local": {
+      "mark": "Místní",
+      "markHint": "Ze složky na tomto serveru, ne z katalogu",
+      "available": "Místní kopie k dispozici",
+      "off": "Vypnuto",
+      "use": "Použít místní kopii",
+      "disable": "Vypnout místní kopii",
+      "installPublic": "Nainstalovat veřejnou verzi",
+      "inUse": "Tento prostor používá místní kopii. Po vypnutí se vrátí k verzi {{version}}.",
+      "inUseAlone": "Tento prostor používá místní kopii. Vypnutím se plugin zastaví a jeho připojení zůstanou.",
+      "newerPublic": "V katalogu je verze {{version}}.",
+      "isOff": "Tento plugin je vypnutý. Jeho připojení a nastavení zůstávají.",
+      "folderGone": "Jeho složku na tomto serveru nelze přečíst. Nainstalovaná kopie zůstává, jak je.",
+      "problems": "Složky, které nelze použít jako pluginy",
+      "directory": "Složka místních pluginů",
+      "localOff": "Místní, vypnuto",
+      "paused": "Pozastaveno",
+      "pausedOff": "Jeho plugin je vypnutý.",
+      "pausedWaiting": "Používaná verze ho nepodporuje. Obnoví se s verzí, která ano.",
+      "plan": {
+        "use": "Tento prostor bude používat kopii ze složky tohoto serveru, verze {{version}}.",
+        "off": "Plugin v tomto prostoru přestane běžet. Připojení, nastavení, kategorie a pravidla zůstanou a pravidla budou dál fungovat.",
+        "back": "Tento prostor se vrátí k verzi {{version}}. Data, která místní kopie uložila, zůstanou, jak jsou.",
+        "waiting": "Připojení, která se pozastaví a zůstanou: {{count}}",
+        "lost": "Verzi {{version}} nelze obnovit: už není na tomto serveru ani v katalogu."
+      },
+      "failed": "Pluginy ze složky tohoto serveru se nepodařilo načíst."
+    }
   },
   "library": {
     "title": "Knihovna",

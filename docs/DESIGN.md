@@ -103,6 +103,11 @@ A plugin can draw its own widget (ADR 0114), with the parts in `frontend/widget-
 - **A refusal is a sentence and a next step.** The issuer's own message stays available, folded.
 - **A fiscal document is read on the page and goes by its number.** "View document" opens it among the invoice's files, without a download. Each of its files is titled with the document's number, never with the file's name, and carries the test and cancelled marks there too. A file made for the accountant (the XML) says so and offers its download, and none of them offers remove. `frontend/src/pages/invoice-fiscal-files.test.tsx` covers this.
 
+## Plugins
+
+- **Paused is not a failure.** A connection whose plugin is off, or that only the other copy of the plugin supports, shows a muted "Paused" and why, on the plugin's page and on Accounts. It keeps no error colour from its last sync and offers no sync, sign-in or edit, only its removal (`connectionPause` in `frontend/src/lib/plugin-connectors.ts`).
+- **A plugin from a folder on the server says so** wherever it is offered or installed, with the "Local" mark (`LocalMark` in `frontend/src/components/plugin-meta.tsx`) and its hint. It has no stars or dates to show, and a source link only when its manifest names a repository.
+
 ## Keeping this current
 
 Add a section when a pull request settles a new convention: a component's sizes, an icon button's hover, a switch's colours. Remove a line when the code stops doing it. A convention that a test or lint rule enforces names that test or rule here.

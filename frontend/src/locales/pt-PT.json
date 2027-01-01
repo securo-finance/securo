@@ -4888,7 +4888,9 @@
     "planTitle": {
       "install": "Instalar {{name}}?",
       "update": "Atualizar {{name}}?",
-      "remove": "Remover {{name}}?"
+      "remove": "Remover {{name}}?",
+      "use_local": "Usar a cópia local de {{name}}?",
+      "disable": "Desativar a cópia local de {{name}}?"
     },
     "planIntro": "Isto é o que muda neste espaço de trabalho:",
     "planFailed": "Não foi possível carregar o que isto mudaria.",
@@ -4899,12 +4901,16 @@
     "confirm": {
       "install": "Instalar",
       "update": "Atualizar",
-      "remove": "Remover"
+      "remove": "Remover",
+      "use_local": "Usar cópia local",
+      "disable": "Desativar"
     },
     "done": {
       "install": "{{name}} instalado",
       "update": "{{name}} atualizado",
-      "remove": "{{name}} removido"
+      "remove": "{{name}} removido",
+      "use_local": "{{name}} usa agora a cópia local",
+      "disable": "Cópia local de {{name}} desativada"
     },
     "kind": {
       "category_groups_one": "{{count}} grupo",
@@ -4940,7 +4946,8 @@
       },
       "status": {
         "installed": "Instalados",
-        "updates": "Com atualização"
+        "updates": "Com atualização",
+        "local": "Local"
       },
       "clear": "Limpar filtros",
       "trendingHint": "Os que mais cresceram, proporcional ao tamanho",
@@ -5167,7 +5174,35 @@
       "serviceError": "O serviço indicou um erro: {{message}}"
     },
     "onlyForBusiness": "Só espaços de trabalho de negócios",
-    "onlyForPersonal": "Só espaços de trabalho pessoais"
+    "onlyForPersonal": "Só espaços de trabalho pessoais",
+    "local": {
+      "mark": "Local",
+      "markHint": "De uma pasta neste servidor, não do catálogo",
+      "available": "Cópia local disponível",
+      "off": "Desativado",
+      "use": "Usar cópia local",
+      "disable": "Desativar cópia local",
+      "installPublic": "Instalar versão pública",
+      "inUse": "Este espaço usa a cópia local. Ao desativá-la, volta à versão {{version}}.",
+      "inUseAlone": "Este espaço usa a cópia local. Ao desativá-la, o plugin para e as ligações são mantidas.",
+      "newerPublic": "O catálogo tem a versão {{version}}.",
+      "isOff": "Este plugin está desativado. As ligações e definições são mantidas.",
+      "folderGone": "Não foi possível ler a pasta dele neste servidor. A cópia instalada fica como está.",
+      "problems": "Pastas que não podem ser usadas como plugins",
+      "directory": "Pasta de plugins locais",
+      "localOff": "Local, desativado",
+      "paused": "Em pausa",
+      "pausedOff": "O plugin está desativado.",
+      "pausedWaiting": "A versão em uso não a suporta. É retomada com a versão que suporta.",
+      "plan": {
+        "use": "Este espaço vai usar a cópia da pasta deste servidor, versão {{version}}.",
+        "off": "O plugin deixa de ser executado neste espaço. As ligações, definições, categorias e regras ficam, e as regras continuam a funcionar.",
+        "back": "Este espaço volta à versão {{version}}. Os dados que a cópia local guardou ficam como estão.",
+        "waiting": "Ligações que ficam em pausa e são mantidas: {{count}}",
+        "lost": "Não é possível voltar à versão {{version}}: já não está neste servidor nem no catálogo."
+      },
+      "failed": "Não foi possível carregar os plugins da pasta deste servidor."
+    }
   },
   "library": {
     "title": "Biblioteca",

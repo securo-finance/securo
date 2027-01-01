@@ -4889,7 +4889,9 @@
     "planTitle": {
       "install": "Installer {{name}} ?",
       "update": "Mettre à jour {{name}} ?",
-      "remove": "Retirer {{name}} ?"
+      "remove": "Retirer {{name}} ?",
+      "use_local": "Utiliser la copie locale de {{name}} ?",
+      "disable": "Désactiver la copie locale de {{name}} ?"
     },
     "planIntro": "Voici ce qui change dans cet espace de travail :",
     "planFailed": "Impossible de charger ce que cela changerait.",
@@ -4900,12 +4902,16 @@
     "confirm": {
       "install": "Installer",
       "update": "Mettre à jour",
-      "remove": "Retirer"
+      "remove": "Retirer",
+      "use_local": "Utiliser la copie locale",
+      "disable": "Désactiver"
     },
     "done": {
       "install": "{{name}} installé",
       "update": "{{name}} mis à jour",
-      "remove": "{{name}} retiré"
+      "remove": "{{name}} retiré",
+      "use_local": "{{name}} utilise maintenant la copie locale",
+      "disable": "Copie locale de {{name}} désactivée"
     },
     "kind": {
       "category_groups_one": "{{count}} groupe",
@@ -4941,7 +4947,8 @@
       },
       "status": {
         "installed": "Installés",
-        "updates": "Mise à jour disponible"
+        "updates": "Mise à jour disponible",
+        "local": "Local"
       },
       "clear": "Effacer les filtres",
       "trendingHint": "Les plus fortes croissances, rapportées à leur taille",
@@ -5168,7 +5175,35 @@
       "serviceError": "Le service a signalé une erreur : {{message}}"
     },
     "onlyForBusiness": "Espaces de travail professionnels uniquement",
-    "onlyForPersonal": "Espaces de travail personnels uniquement"
+    "onlyForPersonal": "Espaces de travail personnels uniquement",
+    "local": {
+      "mark": "Local",
+      "markHint": "Depuis un dossier de ce serveur, pas du catalogue",
+      "available": "Copie locale disponible",
+      "off": "Désactivé",
+      "use": "Utiliser la copie locale",
+      "disable": "Désactiver la copie locale",
+      "installPublic": "Installer la version publique",
+      "inUse": "Cet espace utilise la copie locale. La désactiver revient à la version {{version}}.",
+      "inUseAlone": "Cet espace utilise la copie locale. La désactiver arrête le plugin et garde ses connexions.",
+      "newerPublic": "Le catalogue a la version {{version}}.",
+      "isOff": "Ce plugin est désactivé. Ses connexions et réglages sont conservés.",
+      "folderGone": "Son dossier sur ce serveur ne peut pas être lu. La copie installée reste telle quelle.",
+      "problems": "Dossiers inutilisables comme plugins",
+      "directory": "Dossier des plugins locaux",
+      "localOff": "Local, désactivé",
+      "paused": "En pause",
+      "pausedOff": "Son plugin est désactivé.",
+      "pausedWaiting": "La version utilisée ne la prend pas en charge. Elle reprendra avec celle qui le fait.",
+      "plan": {
+        "use": "Cet espace utilisera la copie du dossier de ce serveur, version {{version}}.",
+        "off": "Le plugin cesse de fonctionner dans cet espace. Ses connexions, réglages, catégories et règles restent, et ses règles continuent de s'appliquer.",
+        "back": "Cet espace revient à la version {{version}}. Les données enregistrées par la copie locale restent telles quelles.",
+        "waiting": "Connexions mises en pause et conservées : {{count}}",
+        "lost": "Impossible de revenir à la version {{version}} : elle n'est plus sur ce serveur ni dans le catalogue."
+      },
+      "failed": "Impossible de charger les plugins du dossier de ce serveur."
+    }
   },
   "library": {
     "title": "Bibliothèque",

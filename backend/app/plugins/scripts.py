@@ -46,20 +46,24 @@ async def checksums(session: AsyncSession, plugin_id: str, commit: str) -> dict[
 
 
 async def get(session: AsyncSession, workspace_id: uuid.UUID, sha256: str) -> bytes | None:
-    """A script of a plugin this workspace has installed, by its checksum."""
+    """A script of a plugin this workspace has installed and on, by its checksum."""
     return await session.scalar(
         select(PluginScript.data)
         .join(
             WorkspacePlugin,
             (WorkspacePlugin.plugin_id == PluginScript.plugin_id) & (WorkspacePlugin.commit == PluginScript.commit),
         )
-        .where(WorkspacePlugin.workspace_id == workspace_id, PluginScript.sha256 == sha256)
+        .where(
+            WorkspacePlugin.workspace_id == workspace_id,
+            WorkspacePlugin.enabled.is_(True),
+            PluginScript.sha256 == sha256,
+        )
         .limit(1)
     )
 
 
 async def release(session: AsyncSession, plugin_id: str, commit: str) -> None:
-    """Drop a commit's scripts once no workspace runs it (not committed).
+    """Drop a commit's scripts once no workspace runs it, or has it to go back to (not committed).
 
     With row security on, only this workspace's plugins can be seen here, so
     another one may still draw with them: they stay.

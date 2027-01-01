@@ -2,13 +2,13 @@ import { useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowLeft, ArrowRight, Bell, ChartColumnBig, ExternalLink, Globe, KeyRound, LayoutDashboard, Plug, RefreshCw, Server, ShieldCheck, Star, Trash2 } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Bell, ChartColumnBig, ExternalLink, FolderCode, Globe, KeyRound, LayoutDashboard, Pause, Plug, RefreshCw, Server, ShieldCheck, Star, Trash2 } from 'lucide-react'
 
 import { CategoryIcon } from '@/components/category-icon'
 import { PluginAvatar } from '@/components/plugin-avatar'
 import { PluginConnections } from '@/components/plugin-connections'
 import { ThemePreview } from '@/components/theme-preview'
-import { PluginStatus, PluginTypes } from '@/components/plugin-meta'
+import { LocalMark, PluginStatus, PluginTypes } from '@/components/plugin-meta'
 import { PluginPlanDialog, type PluginTarget } from '@/components/plugin-plan-dialog'
 import { PluginReadme } from '@/components/plugin-readme'
 import { PluginReleases } from '@/components/plugin-releases'
@@ -20,10 +20,12 @@ import { plugins as pluginsApi } from '@/lib/api'
 import { localized } from '@/lib/localized-text'
 import { pluginTheme } from '@/lib/themes'
 import { contributedKinds, onlyFor, pluginLocales, pluginTypes } from '@/lib/plugin-catalog'
+import { localPluginsQuery, pluginCatalogQuery } from '@/lib/plugin-catalog-query'
 import { compactNumber, languageName, relativeDate, scopeLabel } from '@/lib/plugin-format'
 import { conditionSummary } from '@/lib/rule-summary'
+import { isUpdateAvailable } from '@/lib/semver'
 import { cn } from '@/lib/utils'
-import type { PluginAction, PluginCatalogEntry, PluginContents, PluginRef, PluginReleaseNotes } from '@/types'
+import type { InstalledPlugin, PluginAction, PluginCatalogEntry, PluginContents, PluginRef, PluginReleaseNotes, PluginSource } from '@/types'
 
 type Tab = 'overview' | 'inside' | 'releases' | 'connections'
 
@@ -49,14 +51,40 @@ export default function PluginDetailPage() {
   const { data, isError, isFetching, refetch, error } = useQuery({
     queryKey: ['plugins', 'detail', id],
     queryFn: () => pluginsApi.details(id),
-    staleTime: 5 * 60 * 1000,
+    // A folder on the server may have been edited since: read it again on coming back to the page.
+    staleTime: (query) => (query.state.data?.plugin.source === 'local' ? 0 : 5 * 60 * 1000),
     retry: 1,
   })
 
   // From the database: connections stay manageable even when the catalog isn't reachable.
   const { data: installedList } = useQuery({ queryKey: ['plugins', 'installed'], queryFn: pluginsApi.installed })
   const installed = installedList?.find((p) => p.plugin_id === id)
-  const connectable = Boolean(installed?.integrations.length)
+  // Connections stay when the copy in use has no integrations, waiting for the one that does.
+  const connects = Boolean(installed?.integrations.length)
+  const { data: connections } = useQuery({
+    queryKey: ['plugin-connections'],
+    queryFn: pluginsApi.connections,
+    enabled: Boolean(installed) && !connects,
+  })
+  const connectable = connects || Boolean(installed && connections?.some((c) => c.plugin_id === id))
+  // The other copy of the same plugin, to offer moving to it: a folder's beside
+  // the public one, or the catalog's beside a local one.
+  const usesLocal = installed?.source === 'local' || data?.plugin.source === 'local'
+  const { data: folders } = useQuery({ ...localPluginsQuery, enabled: Boolean(data) && !usesLocal })
+  const { data: catalog } = useQuery({ ...pluginCatalogQuery, enabled: usesLocal })
+  const folder = data?.plugin.source === 'local' ? data.plugin : folders?.plugins.find((p) => p.id === id && !p.folder_missing)
+  const published = usesLocal ? catalog?.find((p) => p.id === id) : undefined
+  const act = (name: string) => (action: PluginAction, source?: PluginSource) =>
+    setTarget({ id, name, action, source, publicVersion: installed?.public_version })
+  const planDialog = target && (
+    <PluginPlanDialog
+      key={`${target.action}:${target.source ?? ''}`}
+      target={target}
+      onClose={() => setTarget(null)}
+      // Its public version is gone: the catalog's current one is the way back.
+      onInstallPublic={published && installable(published) ? () => act(target.name)('install', 'catalog') : undefined}
+    />
+  )
 
   const back = (
     <Link to="/plugins" className="mb-6 inline-flex items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground">
@@ -65,12 +93,21 @@ export default function PluginDetailPage() {
     </Link>
   )
 
-  if (!data && installed && connectable && isError && !isFetching) {
+  if (!data && installed && (connectable || installed.source === 'local') && isError && !isFetching) {
+    const name = localized(installed.name, lang)
     return (
       <div className="pb-12">
         {back}
-        <h1 className="mb-6 text-2xl font-semibold tracking-tight">{localized(installed.name, lang)}</h1>
-        <PluginConnections plugin={installed} />
+        <h1 className="mb-6 text-2xl font-semibold tracking-tight">{name}</h1>
+        {installed.source === 'local' && (
+          // Its folder is gone, or can't be used now: what's installed is still theirs to turn off or remove.
+          <div className="mb-8 max-w-sm space-y-3">
+            <p className="text-sm text-muted-foreground">{t('plugins.local.folderGone')}</p>
+            <Actions installed={installed} published={published} canWrite={canWrite} onAction={act(name)} whatsNew={[]} />
+          </div>
+        )}
+        {connectable && <PluginConnections plugin={installed} />}
+        {planDialog}
       </div>
     )
   }
@@ -118,7 +155,9 @@ export default function PluginDetailPage() {
   ]
   // A tab can go while it's open: the last connection plugin removed, say.
   const shownTab = tabs.includes(tab) ? tab : 'overview'
-  const act = (action: PluginAction) => setTarget({ id: plugin.id, name: pluginName, action })
+  const isLocal = plugin.source === 'local'
+  // Files of a folder have no address of their own, whatever repository it names.
+  const repository = isLocal ? null : plugin.repository
   const about = (
     <>
       <Facts plugin={plugin} />
@@ -138,14 +177,17 @@ export default function PluginDetailPage() {
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <h1 className="text-2xl font-semibold tracking-tight">{pluginName}</h1>
+            {isLocal && <LocalMark />}
             <PluginStatus entry={plugin} />
           </div>
           <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
             <span>{t('plugins.page.byOwner', { owner: plugin.owner })}</span>
-            <span className="inline-flex items-center gap-1 tabular-nums" title={t('plugins.page.stars', { count: plugin.stars })}>
-              <Star size={14} className="fill-amber-400 text-amber-400" />
-              {compactNumber(plugin.stars, lang)}
-            </span>
+            {!isLocal && (
+              <span className="inline-flex items-center gap-1 tabular-nums" title={t('plugins.page.stars', { count: plugin.stars })}>
+                <Star size={14} className="fill-amber-400 text-amber-400" />
+                {compactNumber(plugin.stars, lang)}
+              </span>
+            )}
           </div>
           <p className="mt-3 max-w-[65ch] text-[15px] leading-relaxed text-foreground/80">{localized(plugin.description, lang)}</p>
         </div>
@@ -156,8 +198,11 @@ export default function PluginDetailPage() {
           <div className="space-y-6 lg:sticky lg:top-6">
             <Actions
               plugin={plugin}
+              installed={installed}
+              folder={folder}
+              published={published}
               canWrite={canWrite}
-              onAction={act}
+              onAction={act(pluginName)}
               whatsNew={data.releases.filter((release) => data.whats_new.includes(release.version))}
             />
             {/* On a phone the facts follow the content, so the README isn't pushed off screen. */}
@@ -196,13 +241,13 @@ export default function PluginDetailPage() {
           ) : shownTab === 'releases' ? (
             <PluginReleases
               releases={data.releases}
-              repository={plugin.repository}
+              repository={plugin.repository ?? ''}
               commit={plugin.commit}
               installedVersion={plugin.installed_version}
             />
           ) : shownTab === 'overview' ? (
             data.readme ? (
-              <PluginReadme markdown={data.readme} repository={plugin.repository} commit={plugin.commit} />
+              <PluginReadme markdown={data.readme} repository={repository} commit={plugin.commit} />
             ) : (
               <p className="rounded-xl border border-dashed px-6 py-10 text-center text-sm text-muted-foreground">{t('plugins.detail.noReadme')}</p>
             )
@@ -226,63 +271,117 @@ export default function PluginDetailPage() {
 
       <div className="mt-10 space-y-6 lg:hidden">{about}</div>
 
-      {target && <PluginPlanDialog target={target} onClose={() => setTarget(null)} />}
+      {planDialog}
     </div>
   )
 }
 
+/** This workspace can take that copy of the plugin. */
+function installable(entry: PluginCatalogEntry): boolean {
+  return !entry.revoked && entry.compatible && entry.supported && entry.fits_workspace
+}
+
+/** What can be done with the plugin, from where this workspace stands with it. */
 function Actions({
   plugin,
+  installed,
+  folder,
+  published,
   canWrite,
   onAction,
   whatsNew,
 }: {
-  plugin: PluginCatalogEntry
+  /** The copy the page shows; none when it can't be read. */
+  plugin?: PluginCatalogEntry
+  installed?: InstalledPlugin
+  /** The copy in a folder on the server, when there is one. */
+  folder?: PluginCatalogEntry
+  /** The catalog's copy, looked up while the plugin is a local one. */
+  published?: PluginCatalogEntry
   canWrite: boolean
-  onAction: (action: PluginAction) => void
+  onAction: (action: PluginAction, source?: PluginSource) => void
   /** The releases an update brings. */
   whatsNew: PluginReleaseNotes[]
 }) {
   const { t, i18n } = useTranslation()
-  const installable = canWrite && !plugin.revoked && plugin.compatible && plugin.supported && plugin.fits_workspace
+  const isInstalled = Boolean(installed ?? plugin?.installed_version)
+  const local = installed?.source === 'local'
+  const off = local && installed.enabled === false
+  const canTake = (entry?: PluginCatalogEntry) => canWrite && entry !== undefined && installable(entry)
+  const newerPublic =
+    local && !off && installed.public_version && published && isUpdateAvailable(installed.public_version, published.version)
   return (
     <div className="space-y-2">
-      {installable && plugin.update_available && (
+      {local && (
+        <p className="rounded-lg bg-muted px-3 py-2 text-xs text-foreground/80">
+          {off
+            ? t('plugins.local.isOff')
+            : installed.public_version
+              ? t('plugins.local.inUse', { version: installed.public_version })
+              : t('plugins.local.inUseAlone')}
+          {newerPublic && <> {t('plugins.local.newerPublic', { version: published.version })}</>}
+        </p>
+      )}
+      {plugin && canTake(plugin) && plugin.update_available && (
         <>
           <Button className="w-full" onClick={() => onAction('update')}>{t('plugins.update')}</Button>
           <PluginWhatsNew
             name={localized(plugin.name, i18n.language)}
             releases={whatsNew}
-            repository={plugin.repository}
+            repository={plugin.repository ?? ''}
             commit={plugin.commit}
             className="w-full"
           />
         </>
       )}
-      {installable && !plugin.installed_version && (
-        <Button className="w-full" onClick={() => onAction('install')}>{t('plugins.install')}</Button>
+      {plugin && canTake(plugin) && !isInstalled && (
+        <Button className="w-full" onClick={() => onAction('install', plugin.source)}>{t('plugins.install')}</Button>
       )}
-      {canWrite && plugin.installed_version && (
+      {isInstalled && (!local || off) && canTake(folder) && (
+        <Button variant={off ? 'default' : 'outline'} className="w-full" onClick={() => onAction('use_local')}>
+          <FolderCode size={14} className="me-1.5" />
+          {t('plugins.local.use')}
+        </Button>
+      )}
+      {(off || !isInstalled) && canTake(published) && (
+        <Button variant="outline" className="w-full" onClick={() => onAction('install', 'catalog')}>
+          {t('plugins.local.installPublic')}
+        </Button>
+      )}
+      {canWrite && local && !off && (
+        <Button variant="outline" className="w-full" onClick={() => onAction('disable')}>
+          <Pause size={14} className="me-1.5" />
+          {t('plugins.local.disable')}
+        </Button>
+      )}
+      {canWrite && isInstalled && (
         // Always offered to an installed plugin, revoked or not: removing never needs the catalog.
         <Button variant="outline" className="w-full text-destructive hover:text-destructive" onClick={() => onAction('remove')}>
           <Trash2 size={14} className="me-1.5" />
           {t('plugins.remove')}
         </Button>
       )}
-      {plugin.newer_version && plugin.newer_min_securo_version && (
+      {plugin?.newer_version && plugin.newer_min_securo_version && (
         <p className="rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">
           {t('plugins.detail.newerNeedsSecuro', { version: plugin.newer_version, securo: plugin.newer_min_securo_version })}
         </p>
       )}
-      {plugin.revoked && plugin.revoked_reason && (
+      {plugin?.revoked && plugin.revoked_reason && (
         <p className="rounded-lg bg-destructive/10 px-3 py-2 text-xs text-destructive">{plugin.revoked_reason}</p>
       )}
-      <Button asChild variant="outline" className="w-full">
-        <a href={`${plugin.repository}/tree/${plugin.commit}`} target="_blank" rel="noopener noreferrer">
-          <ExternalLink size={14} className="me-1.5" />
-          {t('plugins.viewSource')}
-        </a>
-      </Button>
+      {plugin?.repository && (
+        <Button asChild variant="outline" className="w-full">
+          <a
+            // A folder's contents are no commit there: its repository opens as it is.
+            href={plugin.source === 'local' ? plugin.repository : `${plugin.repository}/tree/${plugin.commit}`}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <ExternalLink size={14} className="me-1.5" />
+            {t('plugins.viewSource')}
+          </a>
+        </Button>
+      )}
     </div>
   )
 }

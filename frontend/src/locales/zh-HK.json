@@ -4870,7 +4870,9 @@
     "planTitle": {
       "install": "安裝 {{name}}？",
       "update": "更新 {{name}}？",
-      "remove": "移除 {{name}}？"
+      "remove": "移除 {{name}}？",
+      "use_local": "使用 {{name}} 的本機副本？",
+      "disable": "停用 {{name}} 的本機副本？"
     },
     "planIntro": "此工作區將發生以下更改：",
     "planFailed": "無法載入此次更改的預覽內容。",
@@ -4881,12 +4883,16 @@
     "confirm": {
       "install": "安裝",
       "update": "更新",
-      "remove": "移除"
+      "remove": "移除",
+      "use_local": "使用本機副本",
+      "disable": "停用"
     },
     "done": {
       "install": "已安裝 {{name}}",
       "update": "已更新 {{name}}",
-      "remove": "已移除 {{name}}"
+      "remove": "已移除 {{name}}",
+      "use_local": "{{name}} 現在使用本機副本",
+      "disable": "已停用 {{name}} 的本機副本"
     },
     "kind": {
       "category_groups_one": "{{count}} 個分類組",
@@ -4922,7 +4928,8 @@
       },
       "status": {
         "installed": "已安裝",
-        "updates": "有可用更新"
+        "updates": "有可用更新",
+        "local": "本機"
       },
       "clear": "清除篩選",
       "trendingHint": "相對於體量增長最快",
@@ -5149,7 +5156,35 @@
       "serviceError": "該服務返回錯誤：{{message}}"
     },
     "onlyForBusiness": "僅限企業工作區",
-    "onlyForPersonal": "僅限個人工作區"
+    "onlyForPersonal": "僅限個人工作區",
+    "local": {
+      "mark": "本機",
+      "markHint": "來自此伺服器上的資料夾，而非目錄",
+      "available": "有本機副本",
+      "off": "已停用",
+      "use": "使用本機副本",
+      "disable": "停用本機副本",
+      "installPublic": "安裝公開版本",
+      "inUse": "此工作區使用本機副本。停用後會回復到版本 {{version}}。",
+      "inUseAlone": "此工作區使用本機副本。停用後外掛程式會停止，連接會保留。",
+      "newerPublic": "目錄中有版本 {{version}}。",
+      "isOff": "此外掛程式已停用。其連接和設定會保留。",
+      "folderGone": "無法讀取它在此伺服器上的資料夾。已安裝的副本維持不變。",
+      "problems": "無法用作外掛程式的資料夾",
+      "directory": "本機外掛程式資料夾",
+      "localOff": "本機，已停用",
+      "paused": "已暫停",
+      "pausedOff": "其外掛程式已停用。",
+      "pausedWaiting": "目前使用的版本不支援它。換回支援它的版本後會恢復。",
+      "plan": {
+        "use": "此工作區將使用此伺服器資料夾中的副本，版本 {{version}}。",
+        "off": "外掛程式會在此工作區停止執行。其連接、設定、類別和規則會保留，規則繼續生效。",
+        "back": "此工作區會回復到版本 {{version}}。本機副本儲存的資料維持不變。",
+        "waiting": "將會暫停並保留的連接：{{count}}",
+        "lost": "無法回復版本 {{version}}：此伺服器和目錄中都已沒有它。"
+      },
+      "failed": "無法載入此伺服器資料夾中的外掛程式。"
+    }
   },
   "library": {
     "title": "資源庫",

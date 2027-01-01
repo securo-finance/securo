@@ -321,8 +321,8 @@ export default function ReportsPage() {
   const customDefaults = defaultCustomRange()
   // The reports this person keeps, in their order (all four by default).
   // The installed plugins' reports join the library and, once added, the tabs (ADR 0028).
-  const { entries: pluginReports, settled: pluginReportsSettled } = usePluginReports()
-  const reportsLayout = useLayout('reports', pluginReports)
+  const { entries: pluginReports, settled: pluginReportsSettled, off: pluginsOff } = usePluginReports()
+  const reportsLayout = useLayout('reports', pluginReports, pluginsOff)
   const { openLibrary } = useLibrary()
   const allTabs = useMemo<ReportTab[]>(
     () => [

@@ -747,7 +747,8 @@ class Manifest(_Model):
     name: Text
     description: Text
     version: str = Field(pattern=VERSION_PATTERN, max_length=32)
-    repository: str = Field(pattern=REPOSITORY_PATTERN)
+    #: Where its code lives. The catalog refuses a plugin without one; a folder on the server may have none.
+    repository: str | None = Field(default=None, pattern=REPOSITORY_PATTERN)
     license: str = Field(min_length=2, max_length=64)
     min_securo_version: str = Field(pattern=VERSION_PATTERN)
     contributes: Contributes

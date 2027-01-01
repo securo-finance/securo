@@ -443,6 +443,10 @@ class Settings(BaseSettings):
     # never in the background; manifests come from the same host, checked
     # against the index's sha256. Point it at a mirror to host your own.
     plugins_index_url: str = "https://plugins.usesecuro.com/v1/index.json"
+    # A directory of plugin folders on this server, offered next to the catalog.
+    # Blank: none, and nothing is read. It's the path as the backend and the
+    # Celery worker see it; the plugin runner never does.
+    plugins_local_dir: str = ""
     # Plugins with code run in the `securo-plugins` runner (Compose profile
     # `plugins`), never in this process. Blank URL: no runner, so no plugin
     # with code can be installed. The token is shared with the runner only.

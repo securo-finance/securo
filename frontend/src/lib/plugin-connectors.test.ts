@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { pluginConnectors } from './plugin-connectors'
+import { connectionPause, pluginConnectors } from './plugin-connectors'
 import type { InstalledPlugin } from '@/types'
 
 it('keeps only the integrations that sync as a bank', () => {
@@ -9,4 +9,17 @@ it('keeps only the integrations that sync as a bank', () => {
   } as unknown as InstalledPlugin
   expect(pluginConnectors([plugin]).map((c) => c.integration.key)).toEqual(['a'])
   expect(pluginConnectors(undefined)).toEqual([])
+})
+
+it('offers nothing of a plugin that is off, and says why a connection is paused', () => {
+  const plugin = {
+    plugin_id: 'acme/x', enabled: true, integrations: [{ key: 'a', provides: ['accounts'] }],
+  } as unknown as InstalledPlugin
+  const off = { ...plugin, enabled: false }
+  expect(pluginConnectors([off])).toEqual([])
+  expect(connectionPause(plugin, 'a')).toBeNull()
+  expect(connectionPause(plugin, 'b')).toBe('waits')
+  expect(connectionPause(off, 'a')).toBe('off')
+  // Not read yet: nothing is known to be wrong.
+  expect(connectionPause(undefined, 'a')).toBeNull()
 })

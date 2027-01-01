@@ -4870,7 +4870,9 @@
     "planTitle": {
       "install": "安装 {{name}}？",
       "update": "更新 {{name}}？",
-      "remove": "移除 {{name}}？"
+      "remove": "移除 {{name}}？",
+      "use_local": "使用 {{name}} 的本地副本？",
+      "disable": "停用 {{name}} 的本地副本？"
     },
     "planIntro": "此工作区将发生以下更改：",
     "planFailed": "无法加载此次更改的预览内容。",
@@ -4881,12 +4883,16 @@
     "confirm": {
       "install": "安装",
       "update": "更新",
-      "remove": "移除"
+      "remove": "移除",
+      "use_local": "使用本地副本",
+      "disable": "停用"
     },
     "done": {
       "install": "已安装 {{name}}",
       "update": "已更新 {{name}}",
-      "remove": "已移除 {{name}}"
+      "remove": "已移除 {{name}}",
+      "use_local": "{{name}} 现在使用本地副本",
+      "disable": "已停用 {{name}} 的本地副本"
     },
     "kind": {
       "category_groups_one": "{{count}} 个分类组",
@@ -4922,7 +4928,8 @@
       },
       "status": {
         "installed": "已安装",
-        "updates": "有可用更新"
+        "updates": "有可用更新",
+        "local": "本地"
       },
       "clear": "清除筛选",
       "trendingHint": "相对于体量增长最快",
@@ -5149,7 +5156,35 @@
       "serviceError": "该服务返回错误：{{message}}"
     },
     "onlyForBusiness": "仅限企业工作区",
-    "onlyForPersonal": "仅限个人工作区"
+    "onlyForPersonal": "仅限个人工作区",
+    "local": {
+      "mark": "本地",
+      "markHint": "来自此服务器上的文件夹，而非目录",
+      "available": "有本地副本",
+      "off": "已停用",
+      "use": "使用本地副本",
+      "disable": "停用本地副本",
+      "installPublic": "安装公开版本",
+      "inUse": "此工作区使用本地副本。停用后将恢复到版本 {{version}}。",
+      "inUseAlone": "此工作区使用本地副本。停用后插件会停止，连接会保留。",
+      "newerPublic": "目录中有版本 {{version}}。",
+      "isOff": "此插件已停用。其连接和设置会保留。",
+      "folderGone": "无法读取它在此服务器上的文件夹。已安装的副本保持不变。",
+      "problems": "无法用作插件的文件夹",
+      "directory": "本地插件文件夹",
+      "localOff": "本地，已停用",
+      "paused": "已暂停",
+      "pausedOff": "其插件已停用。",
+      "pausedWaiting": "当前使用的版本不支持它。换回支持它的版本后会恢复。",
+      "plan": {
+        "use": "此工作区将使用此服务器文件夹中的副本，版本 {{version}}。",
+        "off": "插件将在此工作区停止运行。其连接、设置、类别和规则会保留，规则继续生效。",
+        "back": "此工作区将恢复到版本 {{version}}。本地副本保存的数据保持不变。",
+        "waiting": "将暂停并保留的连接：{{count}}",
+        "lost": "无法恢复版本 {{version}}：此服务器和目录中都已没有它。"
+      },
+      "failed": "无法加载此服务器文件夹中的插件。"
+    }
   },
   "library": {
     "title": "资源库",

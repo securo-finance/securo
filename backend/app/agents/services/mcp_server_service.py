@@ -24,6 +24,7 @@ import socket
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from collections.abc import Collection
 from typing import Any, Optional
 from urllib.parse import quote, urlsplit
 
@@ -138,7 +139,10 @@ def _seal(values: dict[str, str]) -> Optional[str]:
 
 
 async def _plugin_manifests(session: AsyncSession, workspace_id: uuid.UUID) -> dict[str, Any]:
-    rows = await session.scalars(select(WorkspacePlugin).where(WorkspacePlugin.workspace_id == workspace_id))
+    """The manifests of the workspace's plugins that are on: a server of one that is off is described by none."""
+    rows = await session.scalars(
+        select(WorkspacePlugin).where(WorkspacePlugin.workspace_id == workspace_id, WorkspacePlugin.enabled.is_(True))
+    )
     out: dict[str, Any] = {}
     for record in rows.all():
         if not record.manifest:
@@ -181,10 +185,13 @@ async def follow_plugin(
     *,
     user_id: Optional[uuid.UUID],
     lang: str,
+    dropped: Optional[Collection[str]] = None,
 ) -> None:
     """Make the workspace's servers match what the plugin now brings: add
     the new ones, rename the kept ones (their values stay), drop the rest.
-    `manifest` is None when the plugin is removed."""
+    `manifest` is None when the plugin is removed. With `dropped`, only those
+    go: another one missing from the manifest is the other copy's, public or
+    local (ADR 0115), and keeps its values for when that copy is used again."""
     rows = list(
         (
             await session.scalars(
@@ -198,7 +205,8 @@ async def follow_plugin(
     for row in rows:
         server = wanted.pop(row.plugin_key or "", None)
         if server is None:
-            await session.delete(row)
+            if dropped is None or row.plugin_key in dropped:
+                await session.delete(row)
         else:
             row.label = localized(server.name, lang)[:120]
     for key, server in wanted.items():
@@ -311,7 +319,20 @@ async def list_servers(session: AsyncSession, workspace_id: uuid.UUID, *, lang: 
     rows = await session.scalars(
         select(AgentMcpServer).where(AgentMcpServer.workspace_id == workspace_id).order_by(AgentMcpServer.created_at)
     )
-    out.extend(_view(row, manifests, lang) for row in rows.all())
+    off = set(
+        await session.scalars(
+            select(WorkspacePlugin.plugin_id).where(
+                WorkspacePlugin.workspace_id == workspace_id, WorkspacePlugin.enabled.is_(False)
+            )
+        )
+    )
+    # A server keeps its row and its values while its plugin is off, or while only the
+    # plugin's other copy has it (ADR 0115), and isn't offered.
+    out.extend(
+        _view(row, manifests, lang)
+        for row in rows.all()
+        if row.plugin_id not in off and (row.plugin_id not in manifests or _described(row, manifests) is not None)
+    )
     return out
 
 

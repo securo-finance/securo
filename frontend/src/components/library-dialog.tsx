@@ -98,11 +98,11 @@ function SurfaceItems({ surface }: { surface: Surface }) {
   const { t, i18n } = useTranslation()
   const idBase = useId()
   // The installed plugins' reports and widgets join Securo's own (ADR 0028, 0034).
-  const { entries: pluginReports } = usePluginReports()
+  const { entries: pluginReports, off: pluginsOff } = usePluginReports()
   const { entries: pluginWidgets } = usePluginWidgets()
   const pluginEntries = surface === 'reports' ? pluginReports : pluginWidgets
   // Until the saved arrangement is in, a change would be made to the default and overwrite it.
-  const { items, ids, save, reset, isCustom, ready } = useLayout(surface, pluginEntries)
+  const { items, ids, save, reset, isCustom, ready } = useLayout(surface, pluginEntries, pluginsOff)
   const unavailable = useEntryAvailability()
   const placed = new Set(ids)
   // Everything is listed; what can't work in this workspace sits at the end of its section, said why.

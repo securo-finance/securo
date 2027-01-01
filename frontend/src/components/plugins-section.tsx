@@ -63,6 +63,7 @@ export function PluginsSection() {
                   <p className="truncate text-sm font-medium">{name}</p>
                   <p className="truncate text-xs text-muted-foreground">
                     {plugin.plugin_id} · v{plugin.version}
+                    {plugin.source === 'local' && ` · ${t(plugin.enabled === false ? 'plugins.local.localOff' : 'plugins.local.mark')}`}
                   </p>
                 </div>
                 {plugin.integrations?.length > 0 && (
