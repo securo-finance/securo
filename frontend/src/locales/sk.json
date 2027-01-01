@@ -5211,6 +5211,7 @@
     },
     "code": {
       "runsCode": "Tento plugin spúšťa kód na vašom serveri, oddelený od Securo a vašich údajov. Securo pluginy nekontroluje: inštalujte len kód, ktorému dôverujete.",
+      "runsInBrowser": "Spúšťa aj kód vo vašom prehliadači, aby vykreslil svoje widgety. Tento kód nemá prístup k tejto stránke, k vášmu prihláseniu ani k internetu.",
       "network": "Pripája sa k",
       "noNetwork": "Ničomu: žiadne údaje neopúšťajú váš server.",
       "access": "Používa v tomto pracovnom priestore",
@@ -6152,6 +6153,16 @@
     "taxPlaceholder": "0 alebo 15 %",
     "rateNeedsAmount": "Najprv zadajte sumu, aby sa dala daň vypočítať.",
     "rateWorksOut": "{{rate}} → {{tax}}"
+  },
+  "customWidget": {
+    "broken": "Tento widget narazil na problém, preto tu namiesto neho vidíte jeho údaje.",
+    "hung": "Tento widget prestal reagovať, preto tu namiesto neho vidíte jeho údaje.",
+    "private": "Hodnoty sú skryté a widget pluginu svoje hodnoty skryť nevie. Namiesto neho tu vidíte jeho údaje.",
+    "showAnyway": "Aj tak zobraziť",
+    "asData": "Zobraziť ako údaje",
+    "asWidget": "Zobraziť ako widget",
+    "updated": "Tento plugin bol aktualizovaný. Kým ho znova nenačítate, vidíte starú verziu a jej staré čísla. Opätovné načítanie vymaže, čo ste zadali.",
+    "reload": "Znova načítať widget"
   },
   "fiscalDocuments": {
     "title": "Daňové doklady",

@@ -17,7 +17,7 @@ import copy
 import re
 from typing import Annotated, Any, ClassVar, Literal, cast
 
-from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field, model_validator
+from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field, model_serializer, model_validator
 
 from app.core.access_token_scopes import ALL_SCOPES
 from app.models.workspace import WORKSPACE_KINDS, WorkspaceKind
@@ -71,6 +71,8 @@ PATH_PATTERN = r"^[A-Za-z0-9._-][A-Za-z0-9._/-]{0,199}$"
 #: A logo in the plugin's package: a PNG or WebP file.
 LOGO_PATH_PATTERN = r"^[A-Za-z0-9._-][A-Za-z0-9._/-]{0,199}\.(png|webp)$"
 MAX_LOGOS = 50
+SCRIPT_PATH_PATTERN = r"^[A-Za-z0-9._-][A-Za-z0-9._/-]{0,199}\.js$"
+MAX_SCRIPTS = 10
 
 #: Records an integration can return from `sync` for the core to write
 #: through the bank sync pipeline, under a bank connection of its own.
@@ -716,6 +718,26 @@ class Contributes(_Model):
         return self
 
 
+#: Libraries a widget's script can name. Securo ships them, and a major version keeps what it offers.
+SCRIPT_LIBRARIES = frozenset({"securo-ui@1"})
+
+
+class ViewScript(_Model):
+    """A script in the package that draws a view's `custom` block in the viewer's browser (ADR 0114)."""
+
+    path: str = Field(pattern=SCRIPT_PATH_PATTERN)
+    libraries: list[str] = Field(min_length=1, max_length=len(SCRIPT_LIBRARIES))
+
+    @model_validator(mode="after")
+    def _known(self) -> ViewScript:
+        if ".." in self.path.split("/"):
+            raise ValueError("a script must be a path inside the package")
+        unknown = set(self.libraries) - SCRIPT_LIBRARIES
+        if unknown:
+            raise ValueError(f"unknown library: {', '.join(sorted(unknown))}")
+        return self
+
+
 def _every_workspace_kind() -> list[WorkspaceKind]:
     return [cast(WorkspaceKind, kind) for kind in WORKSPACE_KINDS]
 
@@ -740,6 +762,19 @@ class Manifest(_Model):
     logos: dict[
         Annotated[str, Field(pattern=KEY_PATTERN)], Annotated[str, Field(pattern=LOGO_PATH_PATTERN)]
     ] = Field(default={}, max_length=MAX_LOGOS)
+    #: Scripts for its views' `custom` blocks, by the key a block names.
+    view_scripts: dict[Annotated[str, Field(pattern=KEY_PATTERN)], ViewScript] = Field(
+        default={}, max_length=MAX_SCRIPTS
+    )
+
+    @model_serializer(mode="wrap")
+    def _without_empty_scripts(self, handler):
+        # An installed plugin's manifest is kept as written here, and a Securo from before widgets refuses this field.
+        # Going back to one then breaks only the workspaces that have a plugin with scripts.
+        data = handler(self)
+        if not data.get("view_scripts"):
+            data.pop("view_scripts", None)
+        return data
 
     @property
     def has_code(self) -> bool:
@@ -769,6 +804,8 @@ class Manifest(_Model):
             raise ValueError("code reports and widgets need a runtime")
         if self.runtime is not None and not (self.contributes.integrations or code_reports):
             raise ValueError("a runtime needs something to run: add an integration, or a code report or widget")
+        if self.view_scripts and not code_reports:
+            raise ValueError("view_scripts draw what a code report or widget returns: add one")
         granted = {a.scope for a in self.api_scopes}
         for report in code_reports:
             for name in report.inputs:

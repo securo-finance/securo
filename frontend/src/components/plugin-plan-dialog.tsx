@@ -18,6 +18,7 @@ import { useAuth } from '@/contexts/auth-context'
 import { pluginThemeId } from '@/lib/themes'
 import { useDescribe } from '@/hooks/use-describe-plugin-items'
 import { useWorkspace } from '@/contexts/workspace-context'
+import { invalidatePluginViews } from '@/lib/invalidate-queries'
 import { localized } from '@/lib/localized-text'
 import { scopeLabel } from '@/lib/plugin-format'
 import type { PluginAction, PluginCodeConsent, PluginItem, PluginPlan } from '@/types'
@@ -55,6 +56,7 @@ export function PluginPlanDialog({ target, onClose }: { target: PluginTarget; on
       for (const key of ['plugins', 'plugin-connections', 'categories', 'category-groups', 'categoryGroups', 'rules']) {
         queryClient.invalidateQueries({ queryKey: [key] })
       }
+      void invalidatePluginViews(queryClient, target.id)
       // Someone using a theme that left the library is back on Securo's own: pick that up.
       if (confirmed.themes?.removed.length) authApi.me().then(updateUser).catch(() => {})
       toast.success(t(`plugins.done.${target.action}`, { name: target.name }))
@@ -283,7 +285,10 @@ function CodeConsent({ code, action }: { code: PluginCodeConsent; action: Plugin
     <div className="space-y-3 text-sm">
       <div className="flex items-start gap-2 rounded-lg border border-amber-300/70 bg-amber-50 px-3 py-2.5 text-xs text-amber-900 dark:border-amber-700/40 dark:bg-amber-900/20 dark:text-amber-200">
         <ShieldAlert size={14} className="mt-0.5 shrink-0" />
-        <span>{code.runs_code === false ? t('plugins.code.mcpOnly') : t('plugins.code.runsCode')}</span>
+        <span>
+          {code.runs_code === false ? t('plugins.code.mcpOnly') : t('plugins.code.runsCode')}
+          {code.runs_in_browser && <> {t('plugins.code.runsInBrowser')}</>}
+        </span>
       </div>
 
       {code.drops_code && takenAway}

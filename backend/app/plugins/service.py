@@ -25,7 +25,7 @@ from app.models.rule import Rule
 from app.models.workspace import Workspace
 from app.models.plugin_connection import PluginConnection
 from app.models.workspace_plugin import WorkspacePlugin
-from app.plugins import connections, index, logos, runner, sync
+from app.plugins import connections, index, logos, package_files, runner, scripts, sync
 from app.plugins.manifest import Manifest, parse_manifest, version_tuple
 from app.services.category_defaults import DEFAULT_CATEGORIES, DEFAULT_GROUPS
 from app.services.rule_packs import built_in_packs
@@ -109,6 +109,8 @@ class CodeConsent:
     """False for a plugin that only describes MCP servers: nothing of it runs."""
     removed_mcp_servers: list[dict[str, Any]] | None = None
     """On an update: MCP servers the new version no longer brings."""
+    runs_in_browser: bool = False
+    """It ships scripts that draw its widgets in the viewer's browser (ADR 0114)."""
 
 
 @dataclass(frozen=True)
@@ -420,6 +422,7 @@ async def _consent(
         # Whether what comes next runs code: the incoming version on an update.
         runs_code=manifest.has_code if manifest is not None else shown.has_code,
         removed_mcp_servers=removed_servers,
+        runs_in_browser=manifest is not None and bool(manifest.view_scripts),
         new_hosts=sorted({h.host for h in shown.network} - old_hosts) if current and manifest else [],
         new_scopes=sorted({a.scope for a in shown.api_scopes} - old_scopes) if current and manifest else [],
         connections=int(count or 0),
@@ -466,7 +469,7 @@ async def apply(
         installed_now = await _install_code(entry, manifest)
     try:
         if manifest is not None and entry is not None and target_commit is not None:
-            await _store_logos(session, entry, target_commit, manifest)
+            await _store_files(session, entry, target_commit, manifest)
         consent = await _consent(session, workspace_id, plugin_id, manifest)
         # One plugin change per workspace at a time: two confirmations of the same
         # first install would otherwise both find nothing to lock and both create.
@@ -522,8 +525,8 @@ async def apply(
     return PluginPlan(action, plugin_id, target_commit, result.plan, consent, None)
 
 
-async def _store_logos(session: AsyncSession, entry: index.IndexEntry, commit: str, manifest: Manifest) -> None:
-    """Keep the logos the package ships, served by Securo itself."""
+async def _store_files(session: AsyncSession, entry: index.IndexEntry, commit: str, manifest: Manifest) -> None:
+    """Keep the logos and the scripts the package ships, served by Securo itself."""
 
     async def fetch() -> bytes:
         async with index.http_client() as http:
@@ -531,7 +534,8 @@ async def _store_logos(session: AsyncSession, entry: index.IndexEntry, commit: s
 
     try:
         await logos.store(session, entry.id, commit, manifest, fetch)
-    except logos.LogoError as exc:
+        await scripts.store(session, entry.id, commit, manifest, fetch)
+    except package_files.PackageError as exc:
         raise PluginUnavailable(str(exc)) from exc
 
 
@@ -571,8 +575,9 @@ async def install_on_runner(entry: index.IndexEntry, manifest: Manifest) -> bool
 
 
 async def _release_code(session: AsyncSession, plugin_id: str, commit: str) -> None:
-    """Take a commit off the runner, and drop its logos, once no workspace runs it."""
+    """Take a commit off the runner, and drop its logos and scripts, once no workspace runs it."""
     await logos.release(session, plugin_id, commit)
+    await scripts.release(session, plugin_id, commit)
     await session.commit()
     still_used = await session.scalar(
         select(WorkspacePlugin.id)

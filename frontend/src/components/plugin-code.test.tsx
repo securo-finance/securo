@@ -142,6 +142,17 @@ describe('PluginPlanDialog with code', () => {
     expect(screen.queryByText(t('plugins.code.provides'))).not.toBeInTheDocument()
   })
 
+  it.each([true, false])('says so when it also runs code in the browser: %s', async (inBrowser) => {
+    api.plugins.plan.mockResolvedValue({ ...PLAN, code: { ...PLAN.code!, runs_in_browser: inBrowser } })
+    renderWithProviders(
+      <WorkspaceContext.Provider value={workspace(true)}>
+        <PluginPlanDialog target={{ id: 'acme/ledger', name: 'Ledger', action: 'install' }} onClose={() => {}} />
+      </WorkspaceContext.Provider>,
+    )
+    await screen.findByText(t('plugins.code.runsCode'), { exact: false })
+    expect(screen.queryAllByText(t('plugins.code.runsInBrowser'), { exact: false })).toHaveLength(inBrowser ? 1 : 0)
+  })
+
   it('says a plugin that only brings MCP servers runs no code, and where they are', async () => {
     api.plugins.plan.mockResolvedValue({
       ...PLAN,

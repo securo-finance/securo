@@ -23,6 +23,7 @@ People want categories, rules, integrations and looks that Securo doesn't ship. 
 - Extended by [0023](0023-new-bank-providers-are-plugins.md): an integration that declares `provides` returns records the bank sync pipeline writes, and new bank providers come this way.
 - Extended by [0069](0069-mcp-servers-for-the-agents.md): `mcp_servers` describe MCP servers for the agents; nothing runs, but the owner installs them and their hosts are declared in `network`.
 - Extended by [0098](0098-plugins-raise-notifications.md): `notifications` declare what an integration's calls may raise, and those calls return them next to `state`.
+- Extended by [0114](0114-plugin-widgets-run-locked-in-the-browser.md): a plugin can ship a script that draws its widget in the browser, locked away from the page, the session and the network.
 
 ## Consequences
 

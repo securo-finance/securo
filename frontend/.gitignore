@@ -22,3 +22,6 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+# Built by widget-kit/build.mjs
+src/widget-kit/
+widget-kit/checks/.built/

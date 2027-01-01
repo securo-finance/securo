@@ -35,7 +35,7 @@ function readScript() {
 
 const HEAD = 'a'.repeat(40);
 const OLD_HEAD = 'b'.repeat(40);
-const REQUIRED = ['Backend Tests', 'Frontend Checks', 'Helm Checks'];
+const REQUIRED = ['Backend Tests', 'Frontend Checks', 'Helm Checks', 'Widget Lock'];
 const GREEN = REQUIRED.map((name) => ({
   name, status: 'completed', conclusion: 'success',
   started_at: '2026-01-01T00:00:00Z',

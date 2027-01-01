@@ -5021,6 +5021,7 @@
     },
     "code": {
       "runsCode": "Deze plugin voert code uit op je server, afgeschermd van Securo en je gegevens. Plugins worden niet door Securo gecontroleerd: installeer alleen code die je vertrouwt.",
+      "runsInBrowser": "De plugin voert ook code uit in je browser, om zijn widgets te tekenen. Die code kan niet bij deze pagina, je sessie of het internet.",
       "network": "Bereikt",
       "noNetwork": "Niets: er verlaten geen gegevens je server.",
       "access": "Gebruikt in deze werkruimte",
@@ -5934,6 +5935,16 @@
     "taxPlaceholder": "0 of 15%",
     "rateNeedsAmount": "Vul eerst het bedrag in om de belasting te berekenen.",
     "rateWorksOut": "{{rate}} → {{tax}}"
+  },
+  "customWidget": {
+    "broken": "Deze widget liep tegen een probleem aan, dus hier zijn de gegevens ervan.",
+    "hung": "Deze widget reageert niet meer, dus hier zijn de gegevens ervan.",
+    "private": "Waarden zijn verborgen, en de widget van een plugin kan zijn eigen waarden niet verbergen. Hier zijn de gegevens ervan.",
+    "showAnyway": "Toch tonen",
+    "asData": "Als gegevens bekijken",
+    "asWidget": "Als widget bekijken",
+    "updated": "Deze plugin is bijgewerkt. Tot je opnieuw laadt, zie je de oude versie met de oude cijfers. Opnieuw laden wist wat je hebt getypt.",
+    "reload": "Widget opnieuw laden"
   },
   "fiscalDocuments": {
     "title": "Fiscale documenten",

@@ -86,6 +86,15 @@ How Securo's screens behave, for anyone changing the frontend. This is a living 
 
 - **A credit card's figure is what it asks for on its next due date.** The card's open bill (`open_bill_total`, the figure the card's page shows for that bill) leads, and the widget's total and what is left after paying add up those bills. The card's balance is a second line in `text-muted-foreground` (4.76:1 light, 5.53:1 dark on `--card`), shown only when it differs from the bill. It is labelled as the balance, not as the used limit: a connected card's balance is its used limit, installments due on later bills included, but a manual card's leaves out charges dated after today. A card with no known bill shows its balance. A shared credit line is one row: it owes what is left of its cards' open bills once the line's payments are counted (`line_open_bill_total`), and its balance while that is unknown. `CreditCardsWidget` in `frontend/src/components/dashboard-widgets.tsx` does this, covered by `frontend/src/components/dashboard-widgets.test.tsx`.
 
+## Plugin widgets
+
+A plugin can draw its own widget (ADR 0114), with the parts in `frontend/widget-kit/draw.tsx`. They are Securo's own components, so what this guide says of a control holds there too.
+
+- **The page says whose it is before someone types.** On the dashboard, "From ..." sits above a widget the plugin draws, and below everything else.
+- **What replaces a widget is never silent.** A short notice says why the plain version is there and has the one button that changes it. "View as data" and "View as widget" stay below the block.
+- **A bar that sticks to the top of the page carries `data-top-bar`.** A widget asks the page which part of it can be seen, to open a list where the reader looks, and the page counts what such a bar covers. The bars in `frontend/src/components/app-layout.tsx` have it.
+- **The slider** is the browser's own `range` input in Securo's look. The thumb carries a ring in `--muted-foreground` (4.76:1 light, 5.53:1 dark), whatever color the plugin gives it. A touch that turns out to scroll the page puts the value back.
+
 ## Fiscal documents
 
 - **One place says how a document is.** The card on the invoice shows a single state (on its way, waiting, being checked, issued, refused, cancelled) with one main action. Earlier documents stay folded under it.

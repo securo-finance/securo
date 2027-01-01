@@ -966,7 +966,7 @@ export function PluginWidget({ entry, scope }: { entry: PluginWidgetEntry; scope
   const financialMonth = useFinancialMonth()
   const dateLocale = useDateLocale()
   const { from, to } = pluginWidgetWindow(scope.month, report.period, financialMonth.range)
-  const { data, isLoading, isError, error, refetch, view, empty, periodRefused } = usePluginView(
+  const { data, isLoading, isError, isPlaceholderData, error, refetch, view, hasWidget, empty, periodRefused } = usePluginView(
     entry,
     'dashboard',
     scope.noAccounts || !financialMonth.ready ? undefined : from,
@@ -985,24 +985,35 @@ export function PluginWidget({ entry, scope }: { entry: PluginWidgetEntry; scope
     <span className="shrink-0 text-xs text-muted-foreground">{t(`widgets.plugin.period.${report.period}`)}</span>
   ) : undefined
 
+  const failed = <Failed onRetry={() => void refetch()} message={extractApiError(error, t('widgets.loadFailed'))} />
+  // Above a widget the plugin draws itself (ADR 0114): whoever types into it should know first whose it is.
+  const source = (
+    <p className={cn('truncate text-[11px] text-muted-foreground', hasWidget ? 'mb-3' : 'mt-3')}>
+      {t('library.fromPlugin', { name: localized(entry.plugin.name, i18n.language) })}
+    </p>
+  )
+
   return (
     <WidgetCard title={title} action={period}>
+      {hasWidget && source}
       {scope.noAccounts ? (
         <Empty>{t('dashboard.noData')}</Empty>
       ) : isLoading || !financialMonth.ready ? (
         <Skeleton className="h-40 w-full" />
       ) : periodRefused ? (
         <Empty>{t('reports.pluginReport.periodTooLong')}</Empty>
-      ) : isError ? (
-        <Failed onRetry={() => void refetch()} message={extractApiError(error, t('widgets.loadFailed'))} />
+      ) : isError && !hasWidget ? (
+        failed
       ) : view && !empty ? (
-        <ReportView view={view} currency={data?.currency ?? scope.currency} flat monthNames={monthNames} />
+        <>
+          {/* What was typed into a widget is only in there, so a refresh that failed doesn't close it. */}
+          {isError && failed}
+          <ReportView view={view} currency={data?.currency ?? scope.currency} name={title} flat fading={isPlaceholderData} monthNames={monthNames} />
+        </>
       ) : (
         <Empty>{t('dashboard.noData')}</Empty>
       )}
-      <p className="mt-3 truncate text-[11px] text-muted-foreground">
-        {t('library.fromPlugin', { name: localized(entry.plugin.name, i18n.language) })}
-      </p>
+      {!hasWidget && source}
     </WidgetCard>
   )
 }

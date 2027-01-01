@@ -1180,6 +1180,8 @@ export interface PluginCodeConsent {
   runs_code?: boolean
   /** On an update: MCP servers the new version no longer brings. */
   removed_mcp_servers?: { key: string; name: Record<string, string>; host: string }[] | null
+  /** It ships scripts that draw its widgets in the viewer's browser (ADR 0114). */
+  runs_in_browser?: boolean
 }
 
 export interface PluginCatalogEntry {
@@ -1283,9 +1285,24 @@ export interface ReportViewReference {
   color?: string | null
 }
 
+/** What the browser needs for a block a plugin's script draws (ADR 0114). The block it is on is the plain version. */
+export interface CustomWidget {
+  plugin_id: string
+  workspace_id: string
+  /** The release its script and data are from. */
+  commit: string
+  /** The script's checksum, which it is fetched by. */
+  script: string
+  libraries: string[]
+  /** Pixels held until the script has drawn. */
+  height: number
+  data: unknown
+}
+
 interface ReportViewBlockBase {
   title?: string | null
   width?: ReportViewWidth | null
+  custom?: CustomWidget | null
 }
 
 export type ReportViewBlock = ReportViewBlockBase &
