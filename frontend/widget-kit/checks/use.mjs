@@ -103,6 +103,37 @@ const failed = await inEveryEngine(async ({ context, must }) => {
     await page.close()
   }
 
+  async function off() {
+    // A list that is switched off just after it was asked for, and one that is open by then.
+    for (const wait of [20, 800]) {
+      const { page, inside, send, said } = await drawn(context, `${PRE} start((data) => h(ui.Select, { value: 'a', disabled: !!data.off, options: [...'abcdefgh'].map((value) => ({ value, label: value })) }))`)
+      await inside.getByRole('combobox').click()
+      await sleep(wait)
+      await send({ type: 'data', data: { off: true } })
+      // Long enough for one that waits for room to come, and then for WebKit, whose first list takes two seconds to fade.
+      await sleep(600)
+      const gone = await inside.getByRole('listbox').waitFor({ state: 'detached', timeout: 6000 }).then(() => true, () => false)
+      await send({ type: 'data', data: {} })
+      await sleep(400)
+      const heights = (await said()).filter((m) => m.type === 'height').map((m) => m.height)
+      same([gone, await inside.getByRole('listbox').count(), heights.at(-1) < 60], [true, 0, true], `a list switched off ${wait} ms after the click: gone, still gone later, and its room given back (${heights})`)
+      await page.close()
+    }
+  }
+
+  async function others() {
+    // The room is for the list that is open. Another one that is switched off, or taken away, leaves it alone.
+    const { page, inside, send, said } = await drawn(context, `${PRE} start((data) => h('div', { className: 'flex gap-2' }, ...['one', 'two', 'three'].map((name) =>
+      name === 'three' && data.now ? null : h(ui.Select, { key: name, 'aria-label': name, value: 'a', disabled: name === 'two' && !!data.now, options: [...'abcdefgh'].map((value) => ({ value, label: value })) }))))`)
+    await inside.getByRole('combobox', { name: 'one' }).click()
+    await inside.getByRole('listbox').waitFor()
+    await send({ type: 'data', data: { now: true } })
+    await sleep(1000)
+    const heights = (await said()).filter((m) => m.type === 'height').map((m) => m.height)
+    same([await inside.getByRole('listbox').count(), heights.at(-1) > 200], [1, true], `an open list while another is switched off and a third one goes (${heights})`)
+    await page.close()
+  }
+
   async function suffix() {
     // Its room fits it, also when the font comes after the first drawing, and when the page had hidden the widget meanwhile.
     const { page, inside, send } = await drawn(context, `${PRE} start((data) => h(ui.AmountField, { id: 'amount', className: 'w-40', suffix: data.suffix ?? 'USD', value: '25' }))`)
@@ -164,6 +195,8 @@ const failed = await inEveryEngine(async ({ context, must }) => {
   await focus()
   await taken()
   await suffix()
+  await off()
+  await others()
   await Promise.all([stuck(), broken()])
   await heavy()
 })
