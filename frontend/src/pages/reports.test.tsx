@@ -1290,7 +1290,8 @@ describe('Reports page controls on a phone', () => {
     fireEvent.mouseMove(chart, { clientX: 700, clientY: 100 })
 
     // 2026 runs from 21 December 2025 to 20 December 2026.
-    expect(await screen.findByText(/^2026 \(Dec 21, 2025 – Dec 20, 2026\)$/)).toBeInTheDocument()
+    // Capped on a phone, so that the dates wrap rather than run off the screen.
+    expect(await screen.findByText(/^2026 \(Dec 21, 2025 – Dec 20, 2026\)$/)).toHaveClass('max-w-44', 'sm:max-w-none')
   })
 
   it('moves the change below a long negative value instead of past the card, and keeps the sign on the value', async () => {

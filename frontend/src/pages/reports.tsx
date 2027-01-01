@@ -1460,7 +1460,7 @@ export default function ReportsPage() {
                         const outflow = point.outflow ?? 0
                         return (
                           <div style={tooltipStyle} className="px-3 py-2">
-                            <p className="text-xs font-medium mb-1">{periodTitle(String(label))}</p>
+                            <p className="text-xs font-medium mb-1 max-w-44 sm:max-w-none">{periodTitle(String(label))}</p>
                             <p className="text-xs font-medium text-foreground">
                               {t('reports.balance', { defaultValue: 'Balance' })}:{' '}
                               {privacyMode ? MASK : formatCurrency(balance, userCurrency, locale)}
@@ -1618,7 +1618,7 @@ export default function ReportsPage() {
                     const changeColor = change !== null ? (change >= 0 ? 'var(--chart-income)' : 'var(--chart-expense)') : ''
                     return (
                       <div style={tooltipStyle} className="px-3 py-2">
-                        <p className="text-xs font-medium mb-1">{periodTitle(String(label))}</p>
+                        <p className="text-xs font-medium mb-1 max-w-44 sm:max-w-none">{periodTitle(String(label))}</p>
                         <p className="text-xs font-medium text-foreground">
                           {t(currentTab.labelKey)}:{' '}
                           {privacyMode ? MASK : formatCurrency(value, userCurrency, locale)}
@@ -2107,7 +2107,7 @@ export default function ReportsPage() {
                           }))
                       return (
                         <div style={tooltipStyle} className="px-3 py-2">
-                          <p className="text-xs font-medium mb-1">{periodTitle(String(label))}</p>
+                          <p className="text-xs font-medium mb-1 max-w-44 sm:max-w-none">{periodTitle(String(label))}</p>
                           {rows.map((row) => (
                             <p key={row.key} className="text-xs" style={{ color: row.color }}>
                               {t(`reports.${row.key}`, { defaultValue: row.name })}:{' '}
