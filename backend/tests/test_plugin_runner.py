@@ -83,6 +83,9 @@ class Plugin:
             os.chmod(note, 0o644)
             os.makedirs(os.path.join(folder, "mine", "deep"), exist_ok=True)
             os.symlink(params["outside"], os.path.join(folder, f"link-{os.getpid()}"))
+        if params.get("crash"):
+            os._exit(3)
+        time.sleep(params.get("hang", 0))
         return "left"
 
     def keep(self, params, context):
@@ -613,11 +616,11 @@ async def test_nothing_a_call_leaves_in_the_shared_folders_stays(tmp_path, share
     assert await store.call("acme/echo", "litter", params, queue=queue) == "left"
     assert [list(f.iterdir()) for f in shared] == [[], [], []]
     assert outside.read_text() == "not the plugin's"
-    # Also when the plugin crashed.
-    await store.call("acme/echo", "litter", params, queue=queue)
-    with pytest.raises(PluginFailed):
-        await store.call("acme/echo", "leaves", {}, queue=queue)
-    assert [list(f.iterdir()) for f in shared] == [[], [], []]
+    # Also when the call that left them crashed, or was stopped for taking too long.
+    for ends in ({"crash": True}, {"hang": 30}):
+        with pytest.raises(PluginFailed):
+            await store.call("acme/echo", "litter", {**params, **ends}, queue=queue, timeout=1)
+        assert [list(f.iterdir()) for f in shared] == [[], [], []], ends
 
 
 async def test_what_a_runner_stopped_halfway_left_in_the_shared_folders_goes_when_it_starts(tmp_path, shared):
@@ -740,15 +743,16 @@ async def test_a_lockfile_with_nothing_to_install_skips_pip(store):
 
 
 async def test_what_pip_left_in_the_shared_folders_goes_after_it(store, monkeypatch):
-    swept: list = []
-    monkeypatch.setattr(store_module, "_sweep", lambda owned, timeout: swept.append(owned))
+    happened: list = []
+    monkeypatch.setattr(store_module, "_sweep", lambda owned, timeout: happened.append(("sweep", owned)))
 
     async def fake_run(*args, **kwargs):
+        happened.append("pip")
         return sandbox.Result(0, b"", b"")
 
     monkeypatch.setattr(store_module.sandbox, "run", fake_run)
     await store._run_pip(["pip"], Path("/nowhere"), {})
-    assert swept == [["-user", str(store.installer_uid)]]
+    assert happened == ["pip", ("sweep", ["-user", str(store.installer_uid)])]
 
 
 async def test_a_failed_dependency_install_keeps_the_previous_version(installed):
