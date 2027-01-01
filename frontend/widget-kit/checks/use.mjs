@@ -157,6 +157,26 @@ const failed = await inEveryEngine(async ({ context, must }) => {
     }
   }
 
+  async function again() {
+    // A list asked for just after another one closed: before the room is given back, and while the page gets lower.
+    const { page, inside } = await drawn(context, `${PRE} start(() => h('div', { className: 'flex gap-2' }, ...['one', 'two'].map((name) =>
+      h(ui.Select, { key: name, 'aria-label': name, value: 'a', options: [...'abcdefgh'].map((value) => ({ value, label: value })) }))))`)
+    const list = inside.locator('[role=listbox][data-state=open]')
+    for (const pause of [50, 350]) {
+      await inside.getByRole('combobox', { name: 'one' }).click()
+      await list.waitFor()
+      await sleep(500)
+      await page.keyboard.press('Escape')
+      await sleep(pause)
+      await inside.getByRole('combobox', { name: 'two' }).click()
+      await sleep(1300)
+      must(await list.count() === 1, `a list asked for ${pause} ms after another one closed doesn't stay open`)
+      await page.keyboard.press('Escape')
+      await sleep(1500)
+    }
+    await page.close()
+  }
+
   async function suffix() {
     // Its room fits it, also when the font comes after the first drawing, and when the page had hidden the widget meanwhile.
     const { page, inside, send } = await drawn(context, `${PRE} start((data) => h(ui.AmountField, { id: 'amount', className: 'w-40', suffix: data.suffix ?? 'USD', value: '25' }))`)
@@ -221,6 +241,7 @@ const failed = await inEveryEngine(async ({ context, must }) => {
   await off()
   await others()
   await quick()
+  await again()
   await Promise.all([stuck(), broken()])
   await heavy()
 })

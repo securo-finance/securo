@@ -300,7 +300,7 @@ function Choice({ node }: { node: Sent }) {
     wanted = field
     const room = makeRoom(field.current!, Math.min(384, options.length * 36 + 12))
     if (!room) return setOpen(true)
-    // The list closes by itself when the frame changes size, so it opens after that. The keyboard comes along now:
+    // It opens once the frame is tall enough, or it would be squeezed in. The keyboard comes along now:
     // later the press would be too long ago.
     field.current!.focus({ preventScroll: true })
     void room.then(() => { if (wanted === field) setOpen(true) })

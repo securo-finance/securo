@@ -243,6 +243,8 @@ describe('fields', () => {
     if (waits) expect(shown()).toBeNull()
     else expect(shown()).not.toBeNull()
     rerender(<Drawing tree={[list(true)]} />)
+    // The page has made room.
+    if (waits) vi.stubGlobal('innerHeight', 900)
     await act(() => new Promise((done) => { setTimeout(done, 300) }))
     expect(shown()).toBeNull()
     rerender(<Drawing tree={[list(false)]} />)
@@ -257,6 +259,7 @@ describe('fields', () => {
     vi.stubGlobal('innerHeight', 50)
     render(<Drawing tree={['One', 'Two'].map((label, n) => ({ i: 904 + n, c: 'Select', p: { value: 'a', options: [{ value: 'a', label }] }, k: [] }))} />)
     for (const field of screen.getAllByRole('combobox')) fireEvent.keyDown(field, { key: 'Enter' })
+    vi.stubGlobal('innerHeight', 900)
     await screen.findAllByRole('option', undefined, { timeout: 3000 })
     // The other one was asked for first, so it would be there soon after at the latest.
     await act(() => new Promise((done) => { setTimeout(done, 100) }))
