@@ -20,7 +20,7 @@ import logging
 import uuid
 from dataclasses import dataclass, field
 from collections.abc import Sequence
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -35,6 +35,9 @@ from app.plugins import connections, index, local, logos, package_files, runner,
 from app.plugins.manifest import Manifest, parse_manifest, version_tuple
 from app.services.category_defaults import DEFAULT_CATEGORIES, DEFAULT_GROUPS
 from app.services.rule_packs import built_in_packs
+
+if TYPE_CHECKING:
+    from app.agents.models.mcp_server import AgentMcpServer
 
 logger = logging.getLogger(__name__)
 
@@ -490,12 +493,13 @@ def _change(record: WorkspacePlugin | None, manifest: Manifest, action: Action) 
 
 
 def _is_the_owners(
-    record: WorkspacePlugin | None, current: Manifest | None, existing: Sequence[PluginConnection]
+    record: WorkspacePlugin | None, current: Manifest | None, existing: Sequence[PluginConnection | AgentMcpServer]
 ) -> bool:
     """Changing this plugin is for the owner, whatever takes its place: it runs code or reaches out.
 
     That is also true when only the copy that isn't in use does: its
-    connections wait for it, and removing the plugin would take them.
+    connections and MCP servers (`existing`) wait for it with what was filled
+    in, and removing the plugin would take them.
     """
     public = record.public_manifest if record is not None else None
     return bool(
@@ -514,12 +518,17 @@ async def _consent(
 ) -> CodeConsent | None:
     record = (await installed_plugins(session, workspace_id)).get(plugin_id)
     current = _installed_manifest(record)
+    from app.agents.services import mcp_server_service
+
     existing = await connections.of_plugin(session, workspace_id, plugin_id)
+    # Only removing the plugin takes what was filled in for a server that waits.
+    kept_servers = await mcp_server_service.of_plugin(session, workspace_id, plugin_id) if manifest is None else []
+    owners = _is_the_owners(record, current, [*existing, *kept_servers])
     if not enabled:  # turned off: nothing is taken away, and everything waits
         return CodeConsent(
             network=[], api_scopes=[], integrations=[], new_hosts=[], new_scopes=[], connections=len(existing),
             mcp_servers=[], runs_code=False, waiting=len(existing),
-        ) if _is_the_owners(record, current, existing) else None
+        ) if owners else None
     servers = {m.key: m for m in current.contributes.mcp_servers} if current is not None else {}
     if manifest is None:  # removing takes them all
         gone, waiting, gone_servers = existing, 0, set(servers)
@@ -543,8 +552,14 @@ async def _consent(
     removed_servers = [
         {"key": m.key, "name": m.name, "host": m.host} for m in servers.values() if m.key in gone_servers
     ]
+    # And those only the other copy has: no manifest at hand says where they are.
+    removed_servers += [
+        {"key": row.plugin_key or "", "name": {"en": row.label}, "host": ""}
+        for row in kept_servers
+        if row.plugin_key not in servers
+    ]
     if shown is None or not shown.reaches_out:
-        if not _is_the_owners(record, current, existing):
+        if not owners:
             return None
         # What comes next reaches out no more, but this plugin did, or its
         # other copy does: say what goes and what waits.
@@ -605,7 +620,12 @@ async def apply(
     current = _installed_manifest(previous)
     # Code runs on the server, and an MCP server gets what the agents send it:
     # only the owner lets either in (or out).
-    existing = await connections.of_plugin(session, workspace_id, plugin_id)
+    from app.agents.services import mcp_server_service
+
+    existing: list[PluginConnection | AgentMcpServer] = [
+        *await connections.of_plugin(session, workspace_id, plugin_id),
+        *(await mcp_server_service.of_plugin(session, workspace_id, plugin_id) if manifest is None else []),
+    ]
     owners = bool(manifest and manifest.reaches_out) or _is_the_owners(previous, current, existing)
     if owners and not is_owner:
         raise PluginForbidden
@@ -672,8 +692,6 @@ async def apply(
             elif previous is not None:
                 await connections.follow_manifest(session, workspace_id, change, lang=lang)
         # The MCP servers it brings follow it in, along and out (ADR 0069).
-        from app.agents.services import mcp_server_service
-
         await mcp_server_service.follow_plugin(
             session, workspace_id, plugin_id, manifest, user_id=user_id, lang=lang, dropped=dropped_servers
         )

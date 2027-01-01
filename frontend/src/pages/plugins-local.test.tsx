@@ -248,6 +248,15 @@ describe('the plugin’s page', () => {
     expect(await actions('Disable local copy')).toEqual(['Disable local copy', 'Remove plugin'])
   })
 
+  it('offers the folder’s copy of a public plugin with the catalog out of reach', async () => {
+    const at = { installed_version: '1.0.0', installed_source: 'catalog' as const }
+    scope.installed = [{ ...INSTALLED, integrations: [] }]
+    folders([{ ...LOCAL, ...at }])
+    open()
+    expect(await screen.findByRole('button', { name: 'Use local copy' }, { timeout: 5000 })).toBeInTheDocument()
+    expect(screen.queryByText(/Its folder on this server can't be read/)).not.toBeInTheDocument()
+  })
+
   it('makes no dead links out of a folder’s README', async () => {
     scope.shown = LOCAL
     open()

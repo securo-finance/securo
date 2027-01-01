@@ -119,15 +119,40 @@ async def _installed(session: AsyncSession, workspace_id: uuid.UUID, plugin_id: 
     return record, parse_manifest(record.manifest)
 
 
-async def _check_still_on(session: AsyncSession, connection: PluginConnection) -> None:
-    """`PluginOff` when the plugin was turned off while a call ran: how that call ended says nothing then."""
-    enabled = await session.scalar(
-        select(WorkspacePlugin.enabled).where(
-            WorkspacePlugin.workspace_id == connection.workspace_id, WorkspacePlugin.plugin_id == connection.plugin_id
+def _call_of(record: WorkspacePlugin, connection: PluginConnection) -> tuple[str, uuid.UUID | None]:
+    """What a call runs with: the copy of the plugin, and the connection's key into the workspace."""
+    return record.commit, connection.access_token_id
+
+
+async def _check_current(
+    session: AsyncSession, connection: PluginConnection, called: tuple[str, uuid.UUID | None] | None
+) -> None:
+    """Before a failure is recorded: that it is a failure of what runs this connection now.
+
+    A change to the plugin while the call ran can revoke the call's token, so
+    how it ended says nothing of the connection then. `PluginOff` when nothing
+    runs it anymore, `ConnectionBusy` when something else does, another copy
+    or the same one with another token: the next run is that one's. `called`
+    is what the call ran with (`_call_of`), None when it never began.
+    """
+    with session.no_autoflush:
+        # Held until the failure is saved, so no change lands in between.
+        await hold_active(session, [connection.workspace_id])
+        record = await session.scalar(
+            select(WorkspacePlugin)
+            .where(
+                WorkspacePlugin.workspace_id == connection.workspace_id,
+                WorkspacePlugin.plugin_id == connection.plugin_id,
+            )
+            .execution_options(populate_existing=True)
         )
-    )
-    if enabled is False:
-        raise PluginOff("its plugin was turned off while this ran")
+        await session.refresh(connection, attribute_names=["access_token_id"])
+    if record is None or (record.enabled and called in (None, _call_of(record, connection))):
+        return
+    # Nothing to save, so let go: the caller may go on to another call with this session.
+    await session.commit()
+    await _runnable(session, connection)
+    raise ConnectionBusy("its plugin changed while this ran; try again in a moment")
 
 
 async def _runnable(
@@ -745,12 +770,13 @@ async def sync(session: AsyncSession, connection: PluginConnection) -> PluginCon
             "last_sync_at": connection.last_sync_at.isoformat() if connection.last_sync_at else None,
         }
         provides: list[str] | None = None
+        called: tuple[str, uuid.UUID | None] | None = None
         requested_since: date | None = None
         try:
             # One read of the installed version for the whole sync: an update
             # committed while the plugin runs must not change how its reply is read.
             record, manifest, _ = await _runnable(session, connection)
-            commit = record.commit
+            commit, called = record.commit, _call_of(record, connection)
             provides = _provides(connection, manifest)
             if provides is not None:
                 since_str = await _since(session, connection)
@@ -760,13 +786,13 @@ async def sync(session: AsyncSession, connection: PluginConnection) -> PluginCon
         except PluginOff:
             raise
         except runner.PluginCallFailed as exc:
-            await _check_still_on(session, connection)
+            await _check_current(session, connection, called)
             if provides is not None and exc.kind == "RateLimited":
                 _rate_limited(connection, f"{exc.kind}: {exc.message}")
             else:
                 _failed(connection, f"{exc.kind}: {exc.message}", needs_auth=exc.kind in ("NeedsAuth", "AuthError"))
         except (runner.RunnerUnavailable, runner.RunnerRefused, PluginConnectionError) as exc:
-            await _check_still_on(session, connection)
+            await _check_current(session, connection, called)
             _failed(connection, str(exc), needs_auth=False)
         else:
             if provides is None:
@@ -1152,8 +1178,10 @@ async def run_routine(
             "state": dict(routine.state or {}),
             "last_run_at": routine.last_run_at.isoformat() if routine.last_run_at else None,
         }
+        called: tuple[str, uuid.UUID | None] | None = None
         try:
             record, manifest, integration = await _runnable(session, connection)
+            called = _call_of(record, connection)
             if all(r.key != routine.routine for r in integration.routines):
                 raise PluginOff(
                     "the version in use doesn't have this routine; it waits for the one that does", waiting=True
@@ -1164,7 +1192,7 @@ async def run_routine(
         except PluginOff:
             raise
         except runner.PluginCallFailed as exc:
-            await _check_still_on(session, connection)
+            await _check_current(session, connection, called)
             message = f"{exc.kind}: {exc.message}"
             _routine_failed(routine, message)
             if exc.kind in ("NeedsAuth", "AuthError"):
@@ -1172,7 +1200,7 @@ async def run_routine(
                 connection.last_error = message.replace("\x00", "")[:500]
                 await _mirror_status(session, connection)
         except (runner.RunnerUnavailable, runner.RunnerRefused, PluginConnectionError) as exc:
-            await _check_still_on(session, connection)
+            await _check_current(session, connection, called)
             _routine_failed(routine, str(exc))
         else:
             if isinstance(result, dict):
@@ -1188,6 +1216,8 @@ async def run_routine(
             await notifications.raise_from(session, connection, manifest, f"routine:{routine.routine}", result)
         await session.commit()
         return "ran"
+    except ConnectionBusy:
+        return "busy"
     finally:
         await _release(lock)
 

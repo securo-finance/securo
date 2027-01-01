@@ -1709,3 +1709,80 @@ async def test_a_plugin_that_is_off_serves_no_script(session: AsyncSession, ids,
     assert await scripts.get(session, ids[0], custom_widgets.SHA256) is None
     await _do(session, ids, "use_local")
     assert await scripts.get(session, ids[0], custom_widgets.SHA256) == custom_widgets.SCRIPT
+
+
+# --- What the copy that is no longer in use leaves ----------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("what", ["sync", "routine"])
+@pytest.mark.parametrize("shared", [False, True], ids=["only-local", "in-both"])
+@pytest.mark.parametrize(
+    "failure",
+    [runner.PluginCallFailed("AuthError", "401: the token was revoked"), runner.RunnerRefused("not installed", 400)],
+    ids=["call-failed", "code-gone"],
+)
+async def test_a_failure_of_the_copy_that_was_replaced_is_not_the_connections(
+    session: AsyncSession, ids, directory, catalog, plugin_runner, monkeypatch, what, shared, failure
+):
+    """Its token went with the copy, so a call still running can only fail; that says nothing of the connection."""
+    contributes = _contributes(extra=True, routine=True)
+    if shared:
+        catalog.manifests[V1]["contributes"] = copy.deepcopy(contributes)
+    catalog.manifests[V1].pop("api_scopes")
+    await _over_public(session, ids, directory, source_code=EXTRA_SOURCE, contributes=contributes)
+    connection, _ = await _connect(session, *ids, integration="extra")
+    before = _kept(await _found(session, connection.id))
+    [watch] = await connections.list_routines(session, [connection.id])
+
+    async def replaced_meanwhile(self, *args: Any, **kwargs: Any) -> None:
+        await _do(session, ids, "disable")
+        raise failure
+
+    with monkeypatch.context() as patch:
+        patch.setattr(runner.RunnerClient, "call", replaced_meanwhile)
+        if what == "routine" and shared:
+            assert await connections.run_routine(session, connection, watch) == "busy"
+        else:
+            expected = connections.ConnectionBusy if shared else connections.PluginOff
+            with pytest.raises(expected):
+                await (
+                    connections.sync(session, connection)
+                    if what == "sync"
+                    else connections.run_routine(session, connection, watch)
+                )
+    after = await _found(session, connection.id)
+    assert (after.status, after.failures, after.last_error) == (before["status"], 0, None)
+    [watch] = await connections.list_routines(session, [connection.id])
+    assert (watch.failures, watch.last_error) == (0, None)
+
+
+@pytest.mark.asyncio
+async def test_only_the_owner_removes_the_keys_of_a_server_that_waits(session: AsyncSession, ids, directory, data_catalog):
+    """Neither the public copy in use nor any connection says so: only the server kept for the other copy does."""
+    from app.agents.models.mcp_server import AgentMcpServer
+    from app.agents.services import mcp_server_service
+    from tests.test_agent_mcp_servers import MANIFEST as SERVER
+
+    plugin_id = data_plugins.PLUGIN
+    await _do(session, ids, source="catalog", plugin_id=plugin_id)
+    (directory / "home").mkdir()
+    (directory / "home" / "securo-plugin.json").write_text(json.dumps({**SERVER, "id": plugin_id, "version": "2.0.0"}))
+    await _do(session, ids, "use_local", plugin_id=plugin_id)
+    query = select(AgentMcpServer).where(AgentMcpServer.plugin_id == plugin_id)
+    [server] = (await session.scalars(query)).all()
+    await mcp_server_service.update(session, server, values={"api_key": "fc-key", "region": "eu"})
+    await _do(session, ids, "disable", plugin_id=plugin_id)
+    data_catalog.publish(V2, lambda m: m.update(version="1.1.0"))
+    update_plan = await _plan(session, ids[0], "update", plugin_id=plugin_id)
+    assert update_plan.code is None  # it keeps the server, so there is nothing to agree to
+    await _confirm(session, ids, update_plan, is_owner=False)
+
+    preview = await _plan(session, ids[0], "remove", plugin_id=plugin_id)
+    assert preview.code is not None
+    assert [s["name"] for s in preview.code.removed_mcp_servers or []] == [{"en": "Firecrawl"}]
+    with pytest.raises(service.PluginForbidden):
+        await _confirm(session, ids, preview, is_owner=False)
+    assert len((await session.scalars(query)).all()) == 1
+    await _confirm(session, ids, preview)
+    assert (await session.scalars(query)).all() == []

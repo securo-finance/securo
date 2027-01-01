@@ -31,7 +31,7 @@ Those are two uses, a private plugin that stays and one still being written, and
 - A folder with a public plugin's id shows for every workspace of the instance, marked as local. Each owner decides for their own workspace, and can install the public version instead.
 - With row security on, scripts are never dropped (0114), so each edit of a local copy that is confirmed leaves its own behind, 256 KB at most.
 - Anything new that is kept per commit has to count `public_commit` as in use, as `package_files.in_use` does.
-- Changing a plugin is for the owner while either copy runs code or reaches out, or while it has connections, even when the copy in use brings only data: removing it would take what waits for the other one.
+- Changing a plugin is for the owner while either copy runs code or reaches out, or while it has connections, and removing it also while an MCP server's values wait, even when the copy in use brings only data: removing it would take what waits for the other one.
 - Anything new that reads installed plugins has to leave out the ones that are off.
 
 ## Enforced by

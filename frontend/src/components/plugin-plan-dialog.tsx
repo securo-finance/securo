@@ -283,7 +283,7 @@ function CodeConsent({ code, action }: { code: PluginCodeConsent; action: Plugin
         {code.removed_mcp_servers?.map((server) => (
           <li key={server.key}>
             <p className="text-xs font-medium line-through decoration-muted-foreground/60">{localized(server.name, lang)}</p>
-            <p className="font-mono text-xs text-muted-foreground">{server.host}</p>
+            {server.host && <p className="font-mono text-xs text-muted-foreground">{server.host}</p>}
           </li>
         ))}
       </ul>

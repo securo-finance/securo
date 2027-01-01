@@ -5,6 +5,7 @@ SQLite has no row locks, so the two can't meet there: here each has its own
 session, and one is left open while the other runs.
 """
 import asyncio
+from unittest.mock import AsyncMock
 
 import pytest
 from sqlalchemy import select, text, update
@@ -14,9 +15,10 @@ from app.models.notification import Notification
 from app.models.plugin_connection import PluginConnection
 from app.models.workspace import Workspace
 from app.models.workspace_plugin import WorkspacePlugin
-from app.plugins import connections, notifications, vault
+from app.plugins import connections, notifications, runner, vault
 from app.plugins.manifest import parse_manifest
 from app.services import notification_service
+from app.tasks.plugin_tasks import sync_due
 from tests.test_code_plugins import MANIFEST as CODE_MANIFEST
 from tests.test_plugin_notifications_postgres import MANIFEST, PLUGIN, REPLY, _seed
 from tests.test_workspace_suspend_lock_postgres import _waits_or_ends
@@ -201,3 +203,79 @@ async def test_a_connection_made_beside_one_is_refused(postgres_sessions, clean_
     async with postgres_sessions() as session:
         assert (await session.scalars(select(PluginConnection.id))).all() == []
         assert (await session.scalars(select(AccessToken.id))).all() == []
+
+
+async def _syncing(sessions, monkeypatch, *, connections_: int = 1) -> PluginConnection:
+    """A plugin that is on, and its due connections, each with a token of its own."""
+    first, owner = await _seed(sessions)
+    async with sessions() as session:
+        session.add(WorkspacePlugin(
+            workspace_id=first.workspace_id, plugin_id=PLUGIN, name={"en": "Ledger"}, version="1.0.0", commit="a" * 40,
+            source="local", manifest=LEDGER.model_dump(mode="json"),
+        ))
+        rows = [await session.get_one(PluginConnection, first.id)]
+        rows += [
+            PluginConnection(workspace_id=first.workspace_id, plugin_id=PLUGIN, integration="keys", name=f"More {n}")
+            for n in range(connections_ - 1)
+        ]
+        session.add_all(rows)
+        for row in rows:
+            row.created_by, row.status, row.secrets = owner.id, "active", vault.seal({"api_key": "k"})
+        await session.flush()
+        await connections.follow_manifest(session, first.workspace_id, connections.ManifestChange(LEDGER), lang="en")
+        await session.commit()
+
+    async def yes(*_args) -> bool:
+        return True
+
+    monkeypatch.setattr(connections, "_acquire", yes)
+    monkeypatch.setattr(connections, "_release", yes)
+    monkeypatch.setattr(runner.RunnerClient, "__init__", lambda self: None)
+    monkeypatch.setattr(runner.RunnerClient, "__aexit__", AsyncMock(return_value=None))
+    return first
+
+
+async def test_a_call_that_ends_after_off_and_on_again_is_not_a_refused_key(postgres_sessions, clean_db, monkeypatch):
+    """The same copy is back, with another token: the old one's 401 would stop the schedule for good."""
+    connection = await _syncing(postgres_sessions, monkeypatch)
+
+    async def call(self, *args, **kwargs) -> None:
+        async with postgres_sessions() as change:
+            await connections.drop_tokens(change, connection.workspace_id, PLUGIN)
+            await connections.follow_manifest(
+                change, connection.workspace_id, connections.ManifestChange(LEDGER), lang="en"
+            )
+            await change.commit()
+        raise runner.PluginCallFailed("AuthError", "401: the token was revoked")
+
+    monkeypatch.setattr(runner.RunnerClient, "call", call)
+    async with postgres_sessions() as session:
+        with pytest.raises(connections.ConnectionBusy):
+            await connections.sync(session, await session.get_one(PluginConnection, connection.id))
+    async with postgres_sessions() as session:
+        after = await session.get_one(PluginConnection, connection.id)
+        assert (after.status, after.failures, after.last_error) == ("active", 0, None)
+
+
+async def test_the_workspace_is_free_again_while_the_next_connection_runs(postgres_sessions, clean_db, monkeypatch):
+    """The schedule goes on with the same session: a lock left behind would outlast the next plugin's call."""
+    connection = await _syncing(postgres_sessions, monkeypatch, connections_=2)
+    calls = 0
+
+    async def call(self, *args, **kwargs) -> dict:
+        nonlocal calls
+        calls += 1
+        async with postgres_sessions() as other:
+            if calls == 1:
+                await other.execute(update(WorkspacePlugin).values(commit="b" * 40))
+                await other.commit()
+                raise runner.PluginCallFailed("AuthError", "401")
+            await other.execute(
+                select(Workspace.id).where(Workspace.id == connection.workspace_id).with_for_update(nowait=True)
+            )
+        return {}
+
+    monkeypatch.setattr(runner.RunnerClient, "call", call)
+    async with postgres_sessions() as session:
+        assert await sync_due(session) == 1
+    assert calls == 2

@@ -177,6 +177,14 @@ def _fill(template: str, values: dict[str, str], *, in_url: bool) -> Optional[st
     return None if missing else out
 
 
+async def of_plugin(session: AsyncSession, workspace_id: uuid.UUID, plugin_id: str) -> list[AgentMcpServer]:
+    """The servers a plugin brought, those only its other copy has included (ADR 0115)."""
+    rows = await session.scalars(
+        select(AgentMcpServer).where(AgentMcpServer.workspace_id == workspace_id, AgentMcpServer.plugin_id == plugin_id)
+    )
+    return list(rows.all())
+
+
 async def follow_plugin(
     session: AsyncSession,
     workspace_id: uuid.UUID,
@@ -192,15 +200,7 @@ async def follow_plugin(
     `manifest` is None when the plugin is removed. With `dropped`, only those
     go: another one missing from the manifest is the other copy's, public or
     local (ADR 0115), and keeps its values for when that copy is used again."""
-    rows = list(
-        (
-            await session.scalars(
-                select(AgentMcpServer).where(
-                    AgentMcpServer.workspace_id == workspace_id, AgentMcpServer.plugin_id == plugin_id
-                )
-            )
-        ).all()
-    )
+    rows = await of_plugin(session, workspace_id, plugin_id)
     wanted = {m.key: m for m in (manifest.contributes.mcp_servers if manifest is not None else [])}
     for row in rows:
         server = wanted.pop(row.plugin_key or "", None)

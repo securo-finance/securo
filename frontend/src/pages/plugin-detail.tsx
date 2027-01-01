@@ -70,7 +70,7 @@ export default function PluginDetailPage() {
   // The other copy of the same plugin, to offer moving to it: a folder's beside
   // the public one, or the catalog's beside a local one.
   const usesLocal = installed?.source === 'local' || data?.plugin.source === 'local'
-  const { data: folders } = useQuery({ ...localPluginsQuery, enabled: Boolean(data) && !usesLocal })
+  const { data: folders } = useQuery({ ...localPluginsQuery, enabled: !usesLocal })
   const { data: catalog } = useQuery({ ...pluginCatalogQuery, enabled: usesLocal })
   const folder = data?.plugin.source === 'local' ? data.plugin : folders?.plugins.find((p) => p.id === id && !p.folder_missing)
   const published = usesLocal ? catalog?.find((p) => p.id === id) : undefined
@@ -93,17 +93,31 @@ export default function PluginDetailPage() {
     </Link>
   )
 
-  if (!data && installed && (connectable || installed.source === 'local') && isError && !isFetching) {
+  const notFound = (error as { response?: { status?: number } } | null)?.response?.status === 404
+  if (!data && installed && (connectable || folder || installed.source === 'local') && isError && !isFetching) {
     const name = localized(installed.name, lang)
     return (
       <div className="pb-12">
         {back}
         <h1 className="mb-6 text-2xl font-semibold tracking-tight">{name}</h1>
-        {installed.source === 'local' && (
-          // Its folder is gone, or can't be used now: what's installed is still theirs to turn off or remove.
+        {(installed.source === 'local' || folder) && (
+          // Its folder is gone, or the catalog is out of reach: what's installed is still theirs to turn off,
+          // remove or trade for the copy there is.
           <div className="mb-8 max-w-sm space-y-3">
-            <p className="text-sm text-muted-foreground">{t('plugins.local.folderGone')}</p>
-            <Actions installed={installed} published={published} canWrite={canWrite} onAction={act(name)} whatsNew={[]} />
+            {installed.source === 'local' ? (
+              <p className="text-sm text-muted-foreground">{t('plugins.local.folderGone')}</p>
+            ) : (
+              <div className="flex items-center justify-between gap-3 text-sm text-muted-foreground">
+                {t(notFound ? 'plugins.detail.notFound' : 'plugins.detail.loadFailed')}
+                {!notFound && (
+                  <Button variant="outline" size="sm" onClick={() => void refetch()}>
+                    <RefreshCw size={14} className="me-1" />
+                    {t('common.retry')}
+                  </Button>
+                )}
+              </div>
+            )}
+            <Actions installed={installed} folder={folder} published={published} canWrite={canWrite} onAction={act(name)} whatsNew={[]} />
           </div>
         )}
         {connectable && <PluginConnections plugin={installed} />}
@@ -113,7 +127,6 @@ export default function PluginDetailPage() {
   }
 
   if (!data) {
-    const notFound = (error as { response?: { status?: number } } | null)?.response?.status === 404
     return (
       <div className="pb-12">
         {back}
