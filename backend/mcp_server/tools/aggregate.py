@@ -31,7 +31,10 @@ from mcp_server.tools._helpers import num, parse_bool, parse_date, parse_uuid_li
     description=(
         "Aggregate transactions without writing custom SQL. Choose a metric "
         "(sum|count|avg) and a group_by (category|month|account|payee|day). "
-        "Returns a list of {bucket, value, count} rows. Amounts use the "
+        "Returns a list of {bucket, value, count} rows. With group_by=month "
+        "each bucket is one of the workspace's financial months, which need not "
+        "be the calendar month: with a start day of 21, 2026-11 runs from 21 "
+        "October to 20 November. Amounts use the "
         "user's primary currency when available, falling back to native. "
         "By default counts only POSTED transactions (status='posted') and "
         "excludes transfers (exclude_transfers=true) — set status='all' or "
@@ -201,9 +204,9 @@ async def aggregate(
             ).one()
             # With no data there is nothing to name, whatever was asked for.
             if low is not None:
-                # A date typed centuries back would ask for months that cannot
-                # be named; it is left out, as on the dashboard.
-                first, last = max(low, date(1900, 1, 1)), high
+                # A date typed centuries away would ask for months that cannot
+                # be named, or thousands of them; it is left out.
+                first, last = max(low, date(1900, 1, 1)), min(high, date(2200, 12, 31))
             month_window = (first, last)
         bucket_id = financial_month.key_expression(rule, period_date, first, last)
         label_q = None
