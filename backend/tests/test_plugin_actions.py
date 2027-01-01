@@ -16,7 +16,7 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 from redis.exceptions import ConnectionError as RedisDown
-from sqlalchemy import delete, update
+from sqlalchemy import delete, select, update
 
 from app.models.workspace_plugin import WorkspacePlugin
 from app.plugins import runner
@@ -174,14 +174,41 @@ async def test_the_example_answers_from_what_the_account_holds_at_the_click(
     assert _problem(await click(["surprise"])) == (422, "failed")
 
 
-async def test_what_an_action_gets(plugin, click, test_user, test_workspace, session):
+@pytest.fixture
+def request_session(monkeypatch) -> list:
+    """The database session of the request an action runs in, once it has looked the plugin up."""
+    found: list = []
+    declared = plugin_action_service._declared
+
+    async def watched(session, *args, **kwargs):
+        found[:] = [session]
+        return await declared(session, *args, **kwargs)
+
+    monkeypatch.setattr(plugin_action_service, "_declared", watched)
+    return found
+
+
+async def test_no_database_connection_is_held_while_redis_is_asked(plugin, click, request_session, monkeypatch):
+    seen = []
+    real = plugin_action_service.redis_client.get_redis
+
+    async def watched():
+        seen.append(request_session[0].in_transaction())
+        return await real()
+
+    monkeypatch.setattr(plugin_action_service.redis_client, "get_redis", watched)
+    assert (await click()).status_code == 200
+    assert seen == [False]
+
+
+async def test_what_an_action_gets(plugin, click, test_user, test_workspace, session, request_session):
     test_user.preferences = {"language": "pt-BR"}
     await session.commit()
     # Many may wait for one plugin, so none holds a database connection meanwhile.
     waiting_in_transaction: list[bool] = []
 
     async def look():
-        waiting_in_transaction.append(session.in_transaction())
+        waiting_in_transaction.append(request_session[0].in_transaction())
 
     plugin.meanwhile = look
     assert (await click({"price": 5})).json() == {"result": "fine"}
@@ -298,16 +325,56 @@ async def test_putting_lost_code_back_counts_towards_the_actions_seconds(plugin_
     assert time.monotonic() - started < 3
 
 
-async def test_the_call_after_putting_code_back_gets_only_the_seconds_left(plugin, plugin_runner, click, monkeypatch):
+async def test_no_second_try_when_the_first_took_all_the_time(plugin, plugin_runner, click, monkeypatch):
+    monkeypatch.setattr(plugin_action_service, "TIMEOUT", 1)
+    tried = []
+
+    async def lost_late(self, *args, **kwargs):
+        tried.append(1)
+        await asyncio.sleep(1.1)
+        raise runner.RunnerRefused("not installed", 404)
+
+    async def never(session, record):
+        raise AssertionError("no time was left to put it back")
+
+    monkeypatch.setattr(plugin_runner, "call", lost_late)
+    monkeypatch.setattr("app.plugins.connections._reinstall", never)
+    assert _problem(await click()) == (503, "slow") and tried == [1]
+
+
+async def test_the_second_try_may_take_its_folders_time_beyond_the_seconds(plugin, plugin_runner, click, monkeypatch):
+    # The runner stops the plugin at the seconds left, then deletes its folder before it answers.
+    monkeypatch.setattr(plugin_action_service, "TIMEOUT", 3)
     call = plugin_runner.call
 
     async def lost_first(self, *args, **kwargs):
         if not plugin.calls:
             plugin.calls.append({})
             raise runner.RunnerRefused("not installed", 404)
+        await asyncio.sleep(3.5)
+        return await call(self, *args, **kwargs)
+
+    async def quickly(session, record):
+        return True
+
+    monkeypatch.setattr(plugin_runner, "call", lost_first)
+    monkeypatch.setattr("app.plugins.connections._reinstall", quickly)
+    assert (await click()).status_code == 200
+
+
+async def test_the_call_after_putting_code_back_gets_only_the_seconds_left(plugin, plugin_runner, click, monkeypatch, request_session):
+    call = plugin_runner.call
+
+    async def lost_first(self, *args, **kwargs):
+        if not plugin.calls:
+            plugin.calls.append({})
+            raise runner.RunnerRefused("not installed", 404)
+        # No connection held while the plugin works, also after putting its code back.
+        assert not request_session[0].in_transaction()
         return await call(self, *args, **kwargs)
 
     async def slowly(session, record):
+        await session.scalar(select(WorkspacePlugin.id))  # as the real one asks first
         await asyncio.sleep(1.2)
         return True
 

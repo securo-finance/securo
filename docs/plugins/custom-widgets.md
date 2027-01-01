@@ -258,6 +258,8 @@ in the end.
 
 **An action only answers.** Viewers can run it too, so it must not change anything
 at an outside service either. What it writes to its folder is gone for the next one.
+Keep files there, in `HOME` or `TMPDIR`: what lands in `/tmp` stays after the call,
+and other plugins see it.
 
 **When it fails, the promise does too**, and what the person typed stays. The error's
 `message` is meant for them, in their language:

@@ -525,8 +525,13 @@ async def test_syncs_and_views_leave_one_slot_for_actions(tmp_path):
 
 
 @pytest.mark.parametrize(("max_calls", "each"), [(1, 128), (4, 120), (8, 60), (100, 16)])
-def test_all_calls_together_stay_below_the_containers_process_limit(tmp_path, max_calls, each):
+def test_each_call_may_start_fewer_processes_the_more_run_at_once(tmp_path, max_calls, each):
     assert settings(tmp_path, max_calls=max_calls).processes == each
+
+
+def test_up_to_30_calls_together_stay_below_the_containers_process_limit(tmp_path):
+    for max_calls in range(1, 31):
+        assert settings(tmp_path, max_calls=max_calls).processes * max_calls <= 480
 
 
 async def test_each_place_has_a_user_and_a_home_of_its_own(tmp_path):

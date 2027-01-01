@@ -69,6 +69,8 @@ async def run_action(
     record, action = await _declared(session, workspace_id, plugin_id, key, commit)
     if not runner.configured():
         raise ActionFailed("unavailable", "plugins with code need the plugin runner (the `plugins` profile)")
+    # Before Redis is asked: should it hang, no action holds a database connection meanwhile.
+    await session.commit()
     async with _under_way(user_id, plugin_id):
         user = await session.get(User, user_id)
         currency = user.primary_currency if user else get_settings().default_currency
@@ -153,6 +155,10 @@ async def _call(session: AsyncSession, record: WorkspacePlugin, key: str, params
                 commit=commit, timeout=timeout, queue="actions",
             )
 
+    def out_of_time() -> ActionFailed:
+        logger.warning("Action %s of plugin %s didn't run: no time left after putting its code back", key, plugin_id)
+        return ActionFailed("slow", f"no answer within {TIMEOUT} seconds, putting the plugin's code back included")
+
     # Putting lost code back and asking again count towards the same seconds: someone is waiting for the answer.
     deadline = time.monotonic() + TIMEOUT
     try:
@@ -164,16 +170,24 @@ async def _call(session: AsyncSession, record: WorkspacePlugin, key: str, params
             # The runner lost this commit (a new volume): put it back once, as a view does.
             from app.plugins.connections import _reinstall
 
-            async with asyncio.timeout(max(deadline - time.monotonic(), 1)):
-                if not await _reinstall(session, record):
-                    # Because it was updated or removed while the action waited? Then that is what to say.
-                    await _declared(session, workspace_id, plugin_id, key, commit)
-                    raise
-                # Only what is left: the runner stops a slow plugin by itself then.
-                return await call(max(1, int(deadline - time.monotonic())))
-    except TimeoutError:
-        logger.warning("Action %s of plugin %s didn't run: putting its code back took too long", key, plugin_id)
-        raise ActionFailed("slow", f"no answer within {TIMEOUT} seconds, putting the plugin's code back included") from None
+            if deadline - time.monotonic() <= 0:
+                raise out_of_time() from None
+            try:
+                async with asyncio.timeout(deadline - time.monotonic()):
+                    restored = await _reinstall(session, record)
+            except TimeoutError:
+                raise out_of_time() from None
+            if not restored:
+                # Because it was updated or removed while the action waited? Then that is what to say.
+                await _declared(session, workspace_id, plugin_id, key, commit)
+                raise
+            # It asked the database: no connection may stay held while the plugin works.
+            await session.commit()
+            left = int(deadline - time.monotonic())
+            if left < 1:
+                raise out_of_time() from None
+            # Only what is left: the runner stops a slow plugin by itself, and still gets to delete its folder.
+            return await call(left)
     except runner.PluginCallFailed as exc:
         if exc.kind == "Refused" and exc.message.strip():
             raise ActionFailed("refused", exc.message.strip()[:MAX_REFUSAL]) from None
