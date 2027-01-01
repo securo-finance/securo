@@ -4,6 +4,7 @@
     GET    /plugins                        what is installed
     PUT    /plugins/{owner}/{name}         install or update (multipart: metadata + archive)
     POST   /plugins/{owner}/{name}/call    run one method
+    POST   /calls/{id}                     answer what a call read from its store
     DELETE /plugins/{owner}/{name}         remove
 
 Every route but /health needs `Authorization: Bearer $PLUGINS_RUNNER_TOKEN`.
@@ -24,6 +25,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from plugin_runner import sandbox
 from plugin_runner.config import RunnerSettings, secret_problem
+from plugin_runner.reads import Ask, Calls, StoreLink, UnknownCall
 from plugin_runner.store import InstallRequest, NotInstalled, PluginFailed, Queue, Store, StoreError
 
 logger = logging.getLogger("plugin_runner")
@@ -37,6 +39,10 @@ class InstallMetadata(BaseModel):
     hosts: list[str] = []
 
 
+class StoreGrant(BaseModel):
+    writable: bool = False
+
+
 class CallRequest(BaseModel):
     method: str = Field(pattern=r"^[a-z][a-z0-9_]{0,63}$")
     params: dict[str, Any] = {}
@@ -47,6 +53,12 @@ class CallRequest(BaseModel):
     """The commit the caller agreed to; 404 if that commit isn't installed. Latest when omitted."""
     timeout: int | None = Field(default=None, ge=1)
     queue: Queue = "syncs"
+    store: StoreGrant | None = None
+    """Whether the plugin can read its store in this call, and write to it (ADR 0118). Without it, it can do neither."""
+
+
+class AnswerRequest(BaseModel):
+    answer: dict[str, Any]
 
 
 def create_app(settings: RunnerSettings | None = None) -> FastAPI:
@@ -58,6 +70,7 @@ def create_app(settings: RunnerSettings | None = None) -> FastAPI:
         if problem:
             raise RuntimeError(problem)
     store = Store(settings)
+    calls = Calls()
     if not sandbox.isolated():
         logger.warning("not running as root: plugins share the runner's user (fine for development only)")
 
@@ -99,21 +112,37 @@ def create_app(settings: RunnerSettings | None = None) -> FastAPI:
             raise HTTPException(422, str(exc)) from exc
         return {"id": installed.plugin_id, "commit": installed.commit, "hosts": installed.hosts}
 
-    @app.post("/plugins/{owner}/{name}/call", dependencies=guarded)
-    async def call(owner: str, name: str, body: CallRequest) -> dict[str, Any]:
+    async def replied(step) -> dict[str, Any]:
+        """The reply of a call, or what it reads from its store in the meantime (`plugin_runner.reads`)."""
         try:
-            result = await store.call(
-                f"{owner}/{name}", body.method, body.params,
-                secrets=body.secrets, config=body.config, securo=body.securo,
-                commit=body.commit, timeout=body.timeout, queue=body.queue,
-            )
+            return await step
         except NotInstalled as exc:
             raise HTTPException(404, str(exc)) from exc
         except StoreError as exc:
             raise HTTPException(422, str(exc)) from exc
-        except PluginFailed as exc:
-            return {"ok": False, "error": {"type": exc.kind, "message": exc.message}}
-        return {"ok": True, "result": result}
+
+    @app.post("/plugins/{owner}/{name}/call", dependencies=guarded)
+    async def call(owner: str, name: str, body: CallRequest) -> dict[str, Any]:
+        async def run(ask: Ask) -> dict[str, Any]:
+            link = StoreLink(ask, body.store.writable) if body.store else None
+            try:
+                result = await store.call(
+                    f"{owner}/{name}", body.method, body.params,
+                    secrets=body.secrets, config=body.config, securo=body.securo,
+                    commit=body.commit, timeout=body.timeout, queue=body.queue, link=link,
+                )
+            except PluginFailed as exc:
+                return {"ok": False, "error": {"type": exc.kind, "message": exc.message}}
+            return {"ok": True, "result": result} | ({"writes": link.writes} if link and link.writes else {})
+
+        return await replied(calls.start(run))
+
+    @app.post("/calls/{call_id}", dependencies=guarded)
+    async def answer(call_id: str, body: AnswerRequest) -> dict[str, Any]:
+        try:
+            return await replied(calls.answer(call_id, body.answer))
+        except UnknownCall:
+            raise HTTPException(404, "no call waits for that answer") from None
 
     @app.delete("/plugins/{owner}/{name}", dependencies=guarded, status_code=204)
     async def remove(

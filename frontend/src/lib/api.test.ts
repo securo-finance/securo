@@ -52,6 +52,20 @@ describe('api data-change signal (issue #763)', () => {
     expect(localStorage.getItem(DATA_CHANGED_KEY)).toBeNull()
   })
 
+  it('sends an action that saves to its own route, and tells other tabs once it is saved', async () => {
+    const sent = vi.spyOn(api, 'post')
+    const widget = { plugin_id: 'acme/goal', workspace_id: 'ws-then', commit: 'c', saves: ['save'] } as CustomWidget
+    await plugins.runAction(widget, 'save', { plan: 1 }, true)
+    expect(sent.mock.lastCall![0]).toBe('/plugins/acme/goal/actions/save/save')
+    expect((await sent.mock.results[0].value).config.headers['X-Workspace-Id']).toBe('ws-then')
+    expect(localStorage.getItem(DATA_CHANGED_KEY)).toBeTruthy()
+    // Its other actions only calculate.
+    localStorage.removeItem(DATA_CHANGED_KEY)
+    await plugins.runAction(widget, 'check', {})
+    expect(sent.mock.lastCall![0]).toBe('/plugins/acme/goal/actions/check')
+    expect(localStorage.getItem(DATA_CHANGED_KEY)).toBeNull()
+  })
+
   it('still bumps on a real POST mutation that sits next to the preview', async () => {
     await rules.applyAll()
     expect(localStorage.getItem(DATA_CHANGED_KEY)).toBeTruthy()

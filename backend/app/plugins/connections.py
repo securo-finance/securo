@@ -44,7 +44,7 @@ from app.models.access_token import AccessToken
 from app.models.bank_connection import LAST_SYNC_FAILURE_KEY, BankConnection
 from app.models.plugin_connection import PluginConnection, PluginConnectionRoutine
 from app.models.workspace_plugin import WorkspacePlugin
-from app.plugins import logos, notifications, runner, vault
+from app.plugins import logos, notifications, runner, storage, vault
 from app.plugins.contract import PayloadError, parse_payload
 from app.plugins.manifest import FormField, Integration, Manifest, localized, parse_manifest
 from app.plugins.provider import PluginPayloadProvider, provider_name
@@ -548,11 +548,14 @@ async def _call(
     record: WorkspacePlugin | None = None,
     *,
     timeout: int | None = None,
+    store: storage.Access | None = None,
 ) -> tuple[Any, dict[str, Any]]:
     """Call the connection's plugin; returns the result and the opened secrets.
 
     A plugin's error message never carries one of its secrets back out: any
-    secret value in it is masked before it is stored or shown.
+    secret value in it is masked before it is stored or shown, and so is any
+    encrypted value of its store. Without `store`, the call reads its store
+    and can't write to it (ADR 0118).
     """
     if record is None:
         record, manifest, _ = await _runnable(session, connection)
@@ -564,6 +567,8 @@ async def _call(
         raise PluginConnectionError("its secrets can't be read anymore; set it up again") from exc
     _check_choices(_integration(manifest, connection.integration), connection.config or {}, secrets)
     plugin_secrets = {k: v for k, v in secrets.items() if not k.startswith("__securo_")}
+    if store is None:
+        store = storage.Access(session, connection.workspace_id, connection.plugin_id, writable=False)
     securo = _securo(
         connection,
         secrets,
@@ -582,6 +587,7 @@ async def _call(
                 securo=securo,
                 commit=record.commit,
                 timeout=timeout,
+                store=store,
             )
 
     try:
@@ -594,7 +600,7 @@ async def _call(
                 raise
             result = await run()
     except runner.PluginCallFailed as exc:
-        raise runner.PluginCallFailed(exc.kind, mask(exc.message, secrets)) from None
+        raise runner.PluginCallFailed(exc.kind, store.mask(mask(exc.message, secrets))) from None
     return result, secrets
 
 
@@ -613,7 +619,7 @@ def mask(message: str, secrets: dict[str, Any]) -> str:
             values.append(str(value))
 
     collect(secrets)
-    for value in sorted(values, key=len, reverse=True):
+    for value in sorted(set(values), key=len, reverse=True):
         if len(value) >= 4:
             message = message.replace(value, "***")
     return message.replace("\x00", "")
@@ -752,6 +758,47 @@ async def _keep_secrets(session: AsyncSession, connection: PluginConnection, new
     return True
 
 
+async def _save_store(
+    session: AsyncSession,
+    connection: PluginConnection,
+    installed: tuple[uuid.UUID, str],
+    store: storage.Access,
+    secrets: dict[str, Any],
+) -> str | None:
+    """What the call asked to keep in its plugin's store (ADR 0118), in the transaction its cursor is kept in.
+
+    The caller has committed the call's new secrets already, so a store that
+    refuses never costs a new token. None when it is saved, or there was
+    nothing to save; otherwise why not, with the transaction rolled back.
+    Raises `WorkspaceSuspendedError`, and `ConnectionBusy` when the plugin was
+    removed, switched off or updated while the call ran: `installed` is the
+    plugin's row and release the call ran at. The reason is kept where every
+    member reads it, so no secret of the connection (`secrets`) or the store
+    is in it.
+    """
+    if not store.writes:
+        return None
+    from app.services.connection_service import WorkspaceSuspendedError
+
+    with session.no_autoflush:
+        if connection.workspace_id not in await hold_active(session, [connection.workspace_id]):
+            raise WorkspaceSuspendedError(SUSPENDED_DETAIL)
+        now = await storage.installed_for_saving(session, connection.workspace_id, connection.plugin_id)
+    if now is None or (now.id, now.commit) != installed or not now.enabled:
+        await session.rollback()
+        raise ConnectionBusy("its plugin changed while this ran; try again in a moment")
+    try:
+        await storage.save(session, connection.workspace_id, connection.plugin_id, store.writes)
+    except storage.StoreConflict:
+        message = "a value it saves was changed elsewhere while it ran"
+    except storage.StoreRefused as exc:
+        message = mask(store.mask(str(exc)), secrets)
+    else:
+        return None
+    await session.rollback()
+    return f"Securo couldn't keep what the plugin saved: {message}"
+
+
 async def sync(session: AsyncSession, connection: PluginConnection) -> PluginConnection:
     """Run the plugin's `sync` once and record how it went.
 
@@ -785,13 +832,14 @@ async def sync(session: AsyncSession, connection: PluginConnection) -> PluginCon
             # One read of the installed version for the whole sync: an update
             # committed while the plugin runs must not change how its reply is read.
             record, manifest, _ = await _runnable(session, connection)
-            commit, called = record.commit, _call_of(record, connection)
+            installed, called = (record.id, record.commit), _call_of(record, connection)
             provides = _provides(connection, manifest)
             if provides is not None:
                 since_str = await _since(session, connection)
                 params["since"] = since_str
                 requested_since = date.fromisoformat(since_str) if since_str else None
-            result, secrets = await _call(session, connection, "sync", params, record)
+            store = storage.Access(session, connection.workspace_id, connection.plugin_id, writable=True)
+            result, secrets = await _call(session, connection, "sync", params, record, store=store)
         except PluginOff:
             raise
         except runner.PluginCallFailed as exc:
@@ -806,9 +854,18 @@ async def sync(session: AsyncSession, connection: PluginConnection) -> PluginCon
         else:
             if provides is None:
                 await _recheck_quota(session, connection, result, secrets)
-                await _keep(session, connection, result, secrets)
-                _succeeded(connection)
-                await notifications.raise_from(session, connection, manifest, "sync", result)
+                reply = result if isinstance(result, dict) else {}
+                # Its new secrets on their own first, as a provider's are: keeping the store can still fail.
+                await _keep(session, connection, {"secrets": reply.get("secrets")}, secrets)
+                await session.commit()
+                refusal = await _save_store(session, connection, installed, store, secrets)
+                if refusal is not None:
+                    await session.refresh(connection)
+                    _failed(connection, refusal, needs_auth=False)
+                else:
+                    await _keep(session, connection, {"state": reply.get("state")}, secrets)
+                    _succeeded(connection)
+                    await notifications.raise_from(session, connection, manifest, "sync", result)
             else:
                 await _write_payload(
                     session,
@@ -816,8 +873,9 @@ async def sync(session: AsyncSession, connection: PluginConnection) -> PluginCon
                     provides,
                     result,
                     secrets,
-                    commit,
+                    installed,
                     manifest,
+                    store,
                     requested_since=requested_since,
                 )
         await _mirror_status(session, connection)
@@ -917,19 +975,22 @@ async def _write_payload(
     provides: list[str],
     result: Any,
     secrets: dict[str, Any],
-    commit: str,
+    installed: tuple[uuid.UUID, str],
     manifest: Manifest,
+    store: storage.Access,
     *,
     requested_since: date | None = None,
 ) -> None:
     """Write what `sync` returned through the bank sync pipeline, then keep the plugin's cursor.
 
     New secrets are kept whatever happens next, so a rotated token is never
-    lost. The cursor is kept only once the records are written: a payload that
-    is invalid, or fails to write, is fetched again on the next sync.
+    lost. The cursor is kept only once the records are written, and together
+    with what the call saves to its store: a payload that is invalid, or fails
+    to write, is fetched again on the next sync.
     """
     from app.services import connection_service
 
+    commit = installed[1]
     reply = result if isinstance(result, dict) else {}
     await _keep(session, connection, {"secrets": reply.get("secrets")}, secrets)
     await session.commit()
@@ -978,6 +1039,11 @@ async def _write_payload(
     else:
         # No records, so the pipeline's check never ran: check here before the cursor moves.
         await _recheck_quota(session, connection, reply, secrets)
+    refusal = await _save_store(session, connection, installed, store, secrets)
+    if refusal is not None:
+        await session.refresh(connection)
+        _failed(connection, refusal, needs_auth=False)
+        return
     await _keep(session, connection, {"state": reply.get("state")}, secrets)
     _succeeded(connection)
     # Once its records are written, so a notification can lead to one of them.
@@ -1170,7 +1236,9 @@ async def run_routine(
     does (all optional; ADR 0098 for the last).
     Signing in again (NeedsAuth) stops the whole connection; any other failure
     is the routine's own and backs it off. Raises `PluginOff`, with nothing
-    recorded, when nothing runs it for now.
+    recorded, when nothing runs it for now, and `WorkspaceSuspendedError` when
+    the workspace was suspended while it ran and it had something to keep in
+    its plugin's store (ADR 0118): its new secrets are kept, the rest is not.
     """
     lock = f"plugin-sync:{connection.id}"
     if not await _acquire(lock):
@@ -1190,13 +1258,14 @@ async def run_routine(
         called: tuple[str, uuid.UUID | None] | None = None
         try:
             record, manifest, integration = await _runnable(session, connection)
-            called = _call_of(record, connection)
+            installed, called = (record.id, record.commit), _call_of(record, connection)
             if all(r.key != routine.routine for r in integration.routines):
                 raise PluginOff(
                     "the version in use doesn't have this routine; it waits for the one that does", waiting=True
                 )
+            store = storage.Access(session, connection.workspace_id, connection.plugin_id, writable=True)
             result, secrets = await _call(
-                session, connection, "routine", params, record, timeout=routine.timeout_seconds
+                session, connection, "routine", params, record, timeout=routine.timeout_seconds, store=store
             )
         except PluginOff:
             raise
@@ -1214,15 +1283,23 @@ async def run_routine(
         else:
             if isinstance(result, dict):
                 await _keep_secrets(session, connection, result.get("secrets"), secrets)
-                if isinstance(result.get("state"), dict):
+            # Kept on their own first: keeping the store can still fail.
+            await session.commit()
+            refusal = await _save_store(session, connection, installed, store, secrets)
+            if refusal is not None:
+                await session.refresh(connection)
+                await session.refresh(routine)
+                _routine_failed(routine, refusal)
+            else:
+                if isinstance(result, dict) and isinstance(result.get("state"), dict):
                     routine.state = result["state"]
-            routine.last_run_at = _now()
-            routine.last_error = None
-            routine.failures = 0
-            # A connection with no sync of its own is working once a routine ran.
-            if connection.status == "pending" and integration.sync_minutes is None:
-                connection.status = "active"
-            await notifications.raise_from(session, connection, manifest, f"routine:{routine.routine}", result)
+                routine.last_run_at = _now()
+                routine.last_error = None
+                routine.failures = 0
+                # A connection with no sync of its own is working once a routine ran.
+                if connection.status == "pending" and integration.sync_minutes is None:
+                    connection.status = "active"
+                await notifications.raise_from(session, connection, manifest, f"routine:{routine.routine}", result)
         await session.commit()
         return "ran"
     except ConnectionBusy:

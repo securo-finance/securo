@@ -94,6 +94,9 @@ async def run_due_routines(session: AsyncSession) -> int:
                 ran += 1
         except connections.PluginOff:
             continue
+        except WorkspaceSuspendedError:
+            # Suspended while the plugin ran: what it kept was not saved, nothing to log.
+            await session.rollback()
         except Exception:
             logger.exception("Plugin routine %s failed to run", routine_id)
             await session.rollback()
@@ -187,6 +190,9 @@ async def _run_routines_of(
                     outcome = await connections.run_routine(session, connection, routine, scheduled=not force)
                 except connections.PluginOff:
                     continue
+                except WorkspaceSuspendedError:
+                    await session.rollback()
+                    return []
                 if outcome == "needs_auth":
                     return []  # the whole connection needs signing in again: nothing left to retry
                 if outcome == "busy" and force:

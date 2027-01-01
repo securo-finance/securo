@@ -2,8 +2,9 @@
 
 All of it answers 404 while PLUGINS_ENABLED is off. Reading the catalog
 or a plan only needs to see the workspace, and so does running a widget's
-action; applying needs write access, and for a plugin with code, the owner or
-a manager. Connections need write access.
+action; an action that saves needs write access (ADR 0118), as does applying,
+and for a plugin with code, the owner or a manager. Connections need write
+access.
 Access tokens can't reach these routes.
 """
 import base64
@@ -111,6 +112,7 @@ def _plan_read(plan: service.PluginPlan) -> PluginPlanRead:
         commit=plan.commit,
         token=plan.sync.token,
         default_categories=list(plan.sync.default_categories),
+        stored=plan.stored,
         code=plan.code.__dict__ if plan.code else None,
         themes=plan.themes,
         whats_new=[PluginReleaseNotesRead.model_validate(release) for release in plan.whats_new],
@@ -344,7 +346,10 @@ async def run_connection_routine(
     """Run one routine now, and wait for it (its timeout bounds the wait). 409 while the connection is busy."""
     connection = await _connection_guarded(connections.get_connection(session, ctx.workspace.id, connection_id))
     row = await _connection_guarded(connections.get_routine(session, connection, routine))
-    outcome = await _connection_guarded(connections.run_routine(session, connection, row))
+    try:
+        outcome = await _connection_guarded(connections.run_routine(session, connection, row))
+    except connection_service.WorkspaceSuspendedError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc))
     if outcome == "needs_auth":
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="The connection needs signing in again")
     if outcome == "busy":
@@ -547,7 +552,22 @@ async def apply_plan(
 #: No 502 or 504: a proxy in front may answer with a page of its own instead, and the reason would be lost.
 _ACTION_STATUS: dict[plugin_action_service.Problem, int] = {
     "refused": 422, "failed": 422, "slow": 503, "busy": 429, "updated": 409, "gone": 404, "unavailable": 503,
+    "conflict": 409, "full": 422, "forbidden": 403,
 }
+
+
+async def _action(session: AsyncSession, ctx: WorkspaceContext, plugin_id: str, key: str, body: PluginActionRequest, *, saves: bool):
+    try:
+        result = await plugin_action_service.run_action(
+            session, ctx.id, ctx.user_id, plugin_id, key,
+            commit=body.commit, args=body.args, lang=stored_language(ctx.user.preferences), saves=saves,
+        )
+    except plugin_action_service.ActionFailed as exc:
+        raise HTTPException(
+            status_code=_ACTION_STATUS[exc.problem], detail={"code": f"plugin_action_{exc.problem}", "message": exc.message}
+        ) from None
+    # As it was made and measured. Written again, one nested deep enough would fail.
+    return Response(b'{"result":' + result + b"}", media_type="application/json")
 
 
 @router.post("/{owner}/{name}/actions/{key}", response_model=PluginActionResult)
@@ -561,17 +581,25 @@ async def run_action(
 ):
     """Have an installed plugin's code work something out for its widget (ADR 0116).
 
-    For whoever can open the widget, viewers too: an action gets data and
-    answers, and changes nothing of the workspace.
+    For whoever can open the widget, viewers too: such an action gets data and
+    answers, and changes nothing of the workspace. One that saves is refused here.
     """
-    try:
-        result = await plugin_action_service.run_action(
-            session, ctx.id, ctx.user_id, f"{owner}/{name}", key,
-            commit=body.commit, args=body.args, lang=stored_language(ctx.user.preferences),
-        )
-    except plugin_action_service.ActionFailed as exc:
-        raise HTTPException(
-            status_code=_ACTION_STATUS[exc.problem], detail={"code": f"plugin_action_{exc.problem}", "message": exc.message}
-        ) from None
-    # As it was made and measured. Written again, one nested deep enough would fail.
-    return Response(b'{"result":' + result + b"}", media_type="application/json")
+    return await _action(session, ctx, f"{owner}/{name}", key, body, saves=False)
+
+
+@router.post("/{owner}/{name}/actions/{key}/save", response_model=PluginActionResult)
+async def run_saving_action(
+    owner: str,
+    name: str,
+    key: str,
+    body: PluginActionRequest,
+    ctx: WorkspaceContext = Depends(current_writable_workspace),
+    session: AsyncSession = Depends(get_async_session),
+):
+    """Run an action that may write to the plugin's store (ADR 0118), for people who can change the workspace.
+
+    What it asks to keep is saved all together once it answered, or none of
+    it: 409 when a value changed after the widget read it, 422 when the plugin
+    would keep too much.
+    """
+    return await _action(session, ctx, f"{owner}/{name}", key, body, saves=True)

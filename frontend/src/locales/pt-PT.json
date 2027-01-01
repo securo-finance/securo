@@ -5048,6 +5048,9 @@
       "runsInBrowser": "Também executa código no seu navegador, para desenhar os seus widgets. Esse código não acede a esta página, à sua sessão nem à internet.",
       "actions": "Ações nos seus widgets",
       "actionsHint": "O que as pessoas escrevem nos widgets vai para o código do plugin no seu servidor. Quem só pode ver também as pode usar.",
+      "actionsHintAllSave": "O que as pessoas escrevem nos widgets vai para o código do plugin no seu servidor.",
+      "saves": "guarda",
+      "savesHint": "Uma ação que guarda mantém o que as pessoas escrevem neste espaço de trabalho, para todos nele. Só quem pode editar o espaço de trabalho a pode usar.",
       "network": "Acede a",
       "noNetwork": "Nada: nenhum dado sai do seu servidor.",
       "access": "Utiliza neste espaço de trabalho",
@@ -5059,6 +5062,7 @@
       "removeConnections": "As ligações dele neste espaço de trabalho ({{count}}) são removidas, juntamente com as chaves guardadas e os acessos.",
       "unlinks": "As ligações bancárias dele ({{count}}) deixam de sincronizar. As contas e transações ficam, como contas manuais.",
       "removeNothing": "O código do plugin sai do seu servidor quando nenhum espaço de trabalho o usar.",
+      "removeStored": "O que ele guardou neste espaço de trabalho ({{count}}) também é apagado. Para manter uma cópia, exporte primeiro os seus dados. Os valores secretos ficam fora da exportação.",
       "auth": {
         "credentials": "Chave ou palavra-passe",
         "oauth": "Iniciar sessão",
@@ -6018,7 +6022,11 @@
       "updated": "Este plugin foi atualizado. Recarregue o widget e tente novamente.",
       "gone": "Este plugin já não está ativo neste espaço de trabalho.",
       "unavailable": "Não é possível contactar o plugin neste momento. Tente novamente daqui a pouco.",
-      "unasked": "O widget tentou fazer isto sozinho. Primeiro, prima ou altere algo nele."
+      "unasked": "O widget tentou fazer isto sozinho. Primeiro, prima ou altere algo nele.",
+      "conflict": "Alguém guardou isto entretanto, por isso nada foi guardado. O widget mostra agora o que está guardado: confirme e guarde de novo.",
+      "full": "Este plugin não pode guardar mais nada neste espaço de trabalho, por isso nada foi guardado.",
+      "forbidden": "Já não pode alterar este espaço de trabalho, por isso nada foi guardado.",
+      "unknown": "Não chegou nenhuma resposta, por isso pode ter sido guardado. O widget mostra agora o que está guardado: confirme antes de guardar de novo."
     }
   },
   "fiscalDocuments": {

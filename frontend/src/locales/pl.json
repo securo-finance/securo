@@ -5190,6 +5190,9 @@
       "runsInBrowser": "Uruchamia też kod w Twojej przeglądarce, aby narysować swoje widżety. Ten kod nie ma dostępu do tej strony, Twojej sesji ani internetu.",
       "actions": "Działania w jego widżetach",
       "actionsHint": "To, co ludzie wpisują w widżetach, trafia do kodu wtyczki na Twoim serwerze. Mogą z nich korzystać także osoby z dostępem tylko do podglądu.",
+      "actionsHintAllSave": "To, co ludzie wpisują w widżetach, trafia do kodu wtyczki na Twoim serwerze.",
+      "saves": "zapisuje",
+      "savesHint": "Akcja, która zapisuje, zachowuje to, co ludzie wpisują w tym obszarze roboczym, dla wszystkich w nim. Mogą z niej korzystać tylko osoby, które mogą edytować obszar roboczy.",
       "network": "Łączy się z",
       "noNetwork": "Niczym: żadne dane nie opuszczają Twojego serwera.",
       "access": "Używa w tym obszarze roboczym",
@@ -5201,6 +5204,7 @@
       "removeConnections": "Jej połączenia w tym obszarze roboczym ({{count}}) zostaną usunięte razem z zapisanymi kluczami i dostępem.",
       "unlinks": "Jego połączenia bankowe ({{count}}) przestają się synchronizować. Konta i transakcje zostają jako konta ręczne.",
       "removeNothing": "Kod wtyczki zostanie usunięty z serwera, gdy żaden obszar roboczy nie będzie jej używał.",
+      "removeStored": "To, co zapisała w tym obszarze roboczym ({{count}}), również zostanie usunięte. Aby zachować kopię, najpierw wyeksportuj swoje dane. Wartości tajne nie trafiają do eksportu.",
       "auth": {
         "credentials": "Klucz lub hasło",
         "oauth": "Logowanie",
@@ -6176,7 +6180,11 @@
       "updated": "Ta wtyczka została zaktualizowana. Wczytaj widżet ponownie i spróbuj jeszcze raz.",
       "gone": "Ta wtyczka nie jest już aktywna w tym obszarze roboczym.",
       "unavailable": "Nie można teraz połączyć się z wtyczką. Spróbuj ponownie za chwilę.",
-      "unasked": "Widżet próbował zrobić to sam. Najpierw naciśnij lub zmień w nim coś."
+      "unasked": "Widżet próbował zrobić to sam. Najpierw naciśnij lub zmień w nim coś.",
+      "conflict": "W międzyczasie ktoś to zapisał, więc nic nie zostało zapisane. Widżet pokazuje teraz to, co jest zachowane: sprawdź to i zapisz ponownie.",
+      "full": "Ta wtyczka nie może zachować niczego więcej w tym obszarze roboczym, więc nic nie zostało zapisane.",
+      "forbidden": "Nie możesz już zmieniać tego obszaru roboczego, więc nic nie zostało zapisane.",
+      "unknown": "Nie przyszła żadna odpowiedź, więc mogło zostać zapisane. Widżet pokazuje teraz to, co jest zachowane: sprawdź to przed ponownym zapisaniem."
     }
   },
   "fiscalDocuments": {

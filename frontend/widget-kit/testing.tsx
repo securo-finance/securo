@@ -5,6 +5,7 @@ import { Drawing, script } from './draw'
 
 export const READER = {
   lang: 'en', dir: 'ltr', locale: 'en-US', dateLocale: 'en-US', guessed: false, currency: 'USD', dark: false, colors: { primary: '#6366F1' },
+  canSave: true,
 }
 
 /** The library as the worker has it, with the messages between the two sides taken by hand. They go out as text. */

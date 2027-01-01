@@ -5030,6 +5030,9 @@
       "runsInBrowser": "It also runs code in your browser, to draw its widgets. That code can't reach this page, your session or the internet.",
       "actions": "Actions in its widgets",
       "actionsHint": "What people type in its widgets goes to the plugin's code on your server. Viewers can use these too.",
+      "actionsHintAllSave": "What people type in its widgets goes to the plugin's code on your server.",
+      "saves": "saves",
+      "savesHint": "An action that saves keeps what people enter in this workspace, for everyone in it. Only people who can edit the workspace can use it.",
       "network": "Reaches",
       "noNetwork": "Nothing: no data leaves your server.",
       "access": "Uses in this workspace",
@@ -5041,6 +5044,7 @@
       "removeConnections": "Its connections in this workspace ({{count}}) are removed, along with their saved keys and access.",
       "unlinks": "Its bank connections ({{count}}) stop syncing. Their accounts and transactions stay, as manual accounts.",
       "removeNothing": "The plugin's code is removed from your server once no workspace uses it.",
+      "removeStored": "What it saved in this workspace ({{count}}) is deleted too. To keep a copy, export your data first. Secret values are left out of the export.",
       "auth": {
         "credentials": "Key or password",
         "oauth": "Sign in",
@@ -5988,7 +5992,11 @@
       "updated": "This plugin was updated. Reload the widget, then try again.",
       "gone": "This plugin is no longer active in this workspace.",
       "unavailable": "The plugin can't be reached right now. Try again in a moment.",
-      "unasked": "The widget tried to do this by itself. Press or change something in it first."
+      "unasked": "The widget tried to do this by itself. Press or change something in it first.",
+      "conflict": "Someone saved this in the meantime, so nothing was saved. The widget now shows what is kept: check it, then save again.",
+      "full": "This plugin can't keep any more in this workspace, so nothing was saved.",
+      "forbidden": "You can no longer change this workspace, so nothing was saved.",
+      "unknown": "No answer came back, so it may have been saved. The widget now shows what is kept: check it before you save again."
     }
   },
   "fiscalDocuments": {

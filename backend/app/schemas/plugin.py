@@ -282,6 +282,7 @@ class PluginPlanRead(BaseModel):
     existing: list[PluginItemRead] = Field(description="Already in the workspace by name; left alone.")
     unresolved: list[PluginItemRead]
     default_categories: list[str] = Field(description="Default categories created first for the plugin's rules.")
+    stored: int = Field(default=0, description="On removal: values the plugin keeps in this workspace, deleted with it (ADR 0118).")
     code: "PluginCodeConsentRead | None" = Field(
         default=None, description="For plugins with code: what the owner agrees to let it do."
     )
@@ -316,6 +317,7 @@ class PluginCodeIntegrationRead(BaseModel):
 class PluginActionNameRead(BaseModel):
     key: str
     name: dict[str, str]
+    saves: bool = Field(default=False, description="It keeps what people enter, for the workspace (ADR 0118).")
 
 
 class PluginActionRequest(BaseModel):
@@ -353,7 +355,9 @@ class PluginCodeConsentRead(BaseModel):
     actions: list[PluginActionNameRead] = Field(
         default=[], description="What its widgets can have its code on the server work out, with what people type in them (ADR 0116)."
     )
-    new_actions: list[str] = Field(default=[], description="On an update: actions the installed version didn't have.")
+    new_actions: list[str] = Field(
+        default=[], description="On an update: actions the installed version didn't have, or had without saving."
+    )
 
 
 class PluginConnectionRead(BaseModel):

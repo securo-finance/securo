@@ -8719,7 +8719,7 @@ async def test_plugin_takeover_under_covered_window_defers_checkpoint_and_reques
     # Because `plugin_connections.sync` forwards `requested_since=2026-10-15` to
     # `PluginPayloadProvider`, `sync_connection` promotes `link_b` WITHOUT
     # checkpointing `last_synced_at` or clearing `failover_dedup_account_ids`.
-    fake_record = SimpleNamespace(commit="deadbeef")
+    fake_record = SimpleNamespace(id=uuid.uuid4(), commit="deadbeef")
     fake_manifest = SimpleNamespace(
         id="acme/bank",
         network=[],
@@ -8803,7 +8803,7 @@ async def test_plugin_takeover_under_covered_window_defers_checkpoint_and_reques
     seen_since: list[str | None] = []
     conn_a_id = conn_a.id
 
-    async def fake_plugin_call(sess, conn, method, params, rec):
+    async def fake_plugin_call(sess, conn, method, params, rec, **_):
         assert method == "sync"
         seen_since.append(params.get("since"))
         if len(seen_since) == 1:

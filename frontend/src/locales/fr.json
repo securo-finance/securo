@@ -5049,6 +5049,9 @@
       "runsInBrowser": "Il exécute aussi du code dans votre navigateur, pour dessiner ses widgets. Ce code n'a accès ni à cette page, ni à votre session, ni à Internet.",
       "actions": "Actions dans ses widgets",
       "actionsHint": "Ce que les gens saisissent dans ses widgets est envoyé au code du plugin sur votre serveur. Les lecteurs peuvent aussi les utiliser.",
+      "actionsHintAllSave": "Ce que les gens saisissent dans ses widgets est envoyé au code du plugin sur votre serveur.",
+      "saves": "enregistre",
+      "savesHint": "Une action qui enregistre conserve ce que les gens saisissent dans cet espace de travail, pour tous ses membres. Seules les personnes qui peuvent modifier l'espace de travail peuvent l'utiliser.",
       "network": "Accède à",
       "noNetwork": "Rien : aucune donnée ne quitte votre serveur.",
       "access": "Utilise dans cet espace de travail",
@@ -5060,6 +5063,7 @@
       "removeConnections": "Ses connexions dans cet espace de travail ({{count}}) sont supprimées, avec leurs clés enregistrées et leurs accès.",
       "unlinks": "Ses connexions bancaires ({{count}}) cessent de se synchroniser. Leurs comptes et transactions restent, comme comptes manuels.",
       "removeNothing": "Le code du plugin est retiré de votre serveur dès qu'aucun espace de travail ne l'utilise.",
+      "removeStored": "Ce qu'il a enregistré dans cet espace de travail ({{count}}) est aussi supprimé. Pour en garder une copie, exportez d'abord vos données. Les valeurs secrètes ne sont pas exportées.",
       "auth": {
         "credentials": "Clé ou mot de passe",
         "oauth": "Connexion",
@@ -6019,7 +6023,11 @@
       "updated": "Ce plugin a été mis à jour. Rechargez le widget, puis réessayez.",
       "gone": "Ce plugin n'est plus actif dans cet espace de travail.",
       "unavailable": "Le plugin est inaccessible pour le moment. Réessayez dans un instant.",
-      "unasked": "Le widget a essayé de le faire tout seul. Appuyez d'abord sur un élément ou modifiez-en un."
+      "unasked": "Le widget a essayé de le faire tout seul. Appuyez d'abord sur un élément ou modifiez-en un.",
+      "conflict": "Quelqu'un a enregistré ceci entre-temps, donc rien n'a été enregistré. Le widget affiche maintenant ce qui est conservé : vérifiez-le, puis enregistrez à nouveau.",
+      "full": "Ce plugin ne peut plus rien conserver dans cet espace de travail, donc rien n'a été enregistré.",
+      "forbidden": "Vous ne pouvez plus modifier cet espace de travail, donc rien n'a été enregistré.",
+      "unknown": "Aucune réponse n'est arrivée, donc l'enregistrement a peut-être eu lieu. Le widget affiche maintenant ce qui est conservé : vérifiez-le avant d'enregistrer à nouveau."
     }
   },
   "fiscalDocuments": {

@@ -57,7 +57,7 @@ export const STYLE_FUNCTIONS: readonly string[] = ['var', 'rgb', 'rgba', 'hsl', 
 export const LIBRARY: readonly string[] = ['React', 'jsx', 'run', 'start', 'ui', 'useSecuro']
 /** What an action may take, as JSON (ADR 0116). The server counts again, in bytes. */
 export const MAX_ARGS = 64 * 1024
-export const READER: readonly string[] = ['lang', 'dir', 'locale', 'currency', 'dark', 'colors', 'format', 'parseAmount']
+export const READER: readonly string[] = ['lang', 'dir', 'locale', 'currency', 'dark', 'colors', 'canSave', 'format', 'parseAmount']
 /** The names in `colors`: the theme's own, as CSS variables of the same name. */
 export const COLORS = [
   'background', 'foreground', 'card', 'card-foreground', 'primary', 'primary-foreground', 'secondary', 'secondary-foreground',

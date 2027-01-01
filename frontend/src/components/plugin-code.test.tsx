@@ -173,6 +173,49 @@ describe('PluginPlanDialog with code', () => {
     expect(screen.queryByTestId('plugin-actions')).not.toBeInTheDocument()
   })
 
+  it('marks the actions that save, and says what saving means', async () => {
+    const actions = [{ key: 'check', name: { en: 'Work out a price' } }, { key: 'save', name: { en: 'Save the plan' }, saves: true }]
+    api.plugins.plan.mockResolvedValue({ ...PLAN, code: { ...PLAN.code!, runs_in_browser: true, actions } })
+    renderWithProviders(
+      <WorkspaceContext.Provider value={workspace(true)}>
+        <PluginPlanDialog target={{ id: 'acme/ledger', name: 'Ledger', action: 'install' }} onClose={() => {}} />
+      </WorkspaceContext.Provider>,
+    )
+    const section = await screen.findByTestId('plugin-actions')
+    expect([...section.querySelectorAll('li')].map((li) => li.textContent)).toEqual(['Work out a price', `Save the plan· ${t('plugins.code.saves')}`])
+    expect(section).toHaveTextContent(t('plugins.code.actionsHint'))
+    expect(section).toHaveTextContent(t('plugins.code.savesHint'))
+  })
+
+  it('says nothing of viewers when every action saves', async () => {
+    api.plugins.plan.mockResolvedValue({ ...PLAN, code: { ...PLAN.code!, runs_in_browser: true, actions: [{ key: 'save', name: { en: 'Save the plan' }, saves: true }] } })
+    renderWithProviders(
+      <WorkspaceContext.Provider value={workspace(true)}>
+        <PluginPlanDialog target={{ id: 'acme/ledger', name: 'Ledger', action: 'install' }} onClose={() => {}} />
+      </WorkspaceContext.Provider>,
+    )
+    const section = await screen.findByTestId('plugin-actions')
+    expect(section).toHaveTextContent(t('plugins.code.actionsHintAllSave'))
+    expect(section).not.toHaveTextContent(t('plugins.code.actionsHint'))
+    expect(section).toHaveTextContent(t('plugins.code.savesHint'))
+  })
+
+  it.each([
+    [12, true, true], [0, true, false],
+    // An earlier release with code filled it, and the one installed brings only data: still said.
+    [3, false, true],
+  ])('warns that removing it deletes what it saved (%i values, with code: %s)', async (stored, withCode, warned) => {
+    api.plugins.plan.mockResolvedValue({ ...PLAN, action: 'remove', commit: null, stored, code: withCode ? { ...PLAN.code!, connections: 0 } : null })
+    renderWithProviders(
+      <WorkspaceContext.Provider value={workspace(true)}>
+        <PluginPlanDialog target={{ id: 'acme/ledger', name: 'Ledger', action: 'remove' }} onClose={() => {}} />
+      </WorkspaceContext.Provider>,
+    )
+    await screen.findByText(t(withCode ? 'plugins.code.removeNothing' : 'plugins.history'), { exact: false })
+    const warning = t('plugins.code.removeStored', { count: stored })
+    expect(screen.queryAllByText((_, el) => el?.tagName === 'SPAN' && !!el.textContent?.includes(warning))).toHaveLength(warned ? 1 : 0)
+  })
+
   it('says a plugin that only brings MCP servers runs no code, and where they are', async () => {
     api.plugins.plan.mockResolvedValue({
       ...PLAN,

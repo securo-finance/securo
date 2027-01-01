@@ -917,7 +917,7 @@ async def test_client_reports_an_unreachable_runner():
 def test_host_script_is_standard_library_only():
     source = Path(__file__).parents[1].joinpath("plugin_runner", "host.py").read_text()
     imports = {line.split()[1].split(".")[0] for line in source.splitlines() if line.startswith(("import ", "from "))}
-    assert imports <= {"__future__", "asyncio", "importlib", "inspect", "json", "os", "re", "sys", "types"}
+    assert imports <= {"__future__", "asyncio", "importlib", "inspect", "json", "os", "re", "socket", "sys", "types"}
     assert os.access(Path(__file__).parents[1] / "plugin_runner" / "host.py", os.R_OK)
 
 

@@ -15,12 +15,15 @@ export interface ActionAsked {
   /** Whether it follows something the person just did in the widget. */
   asked: boolean
 }
-type Answer = { result: unknown } | { error: string }
+/** `fresh`: the plugin's views were read again first, so the widget gets its new data before the answer (ADR 0118). */
+type Answer = ({ result: unknown } | { error: string }) & { fresh?: boolean }
 
 /** How many may wait behind the one under way. Only a script that asks at every step of a slider gets there. */
 const MOST_WAITING = 5
 /** What the manifest allows as a key. Anything else, such as "..", could make another address of the request's. */
 const KEY = /^[a-z0-9][a-z0-9_-]{0,63}$/
+/** Seconds a save waits for the plugin's views to be read again. Past that its answer goes without them. */
+const FRESH_WITHIN = 10
 
 /** A sentence of Securo's for each way an action ends without an answer. What a plugin refuses has its own words. */
 const SENTENCES = {
@@ -31,14 +34,33 @@ const SENTENCES = {
   gone: 'customWidget.action.gone',
   unavailable: 'customWidget.action.unavailable',
   unasked: 'customWidget.action.unasked',
+  conflict: 'customWidget.action.conflict',
+  full: 'customWidget.action.full',
+  forbidden: 'customWidget.action.forbidden',
+  unknown: 'customWidget.action.unknown',
 }
 type Problem = keyof typeof SENTENCES
 export const problemText = (problem: Problem, t: TFunction) => t(SENTENCES[problem])
 
+/**
+ * Reads the plugin's views again, this widget's among them, and waits until the page has them: after a save, what is
+ * on the screen is no longer what is kept. The page hears of new data in a task of its own, so it waits for that too.
+ */
+async function freshViews(queryClient: QueryClient, pluginId: string) {
+  let late = 0
+  await Promise.race([invalidatePluginViews(queryClient, pluginId), new Promise((done) => { late = window.setTimeout(done, FRESH_WITHIN * 1000) })])
+  clearTimeout(late)
+  for (let task = 0; task < 2; task++) await new Promise((done) => setTimeout(done, 0))
+}
+
 /** Runs an action where the widget's data came from, whichever workspace the tab shows by then. */
 export async function runWidgetAction(widget: CustomWidget, action: string, args: string, t: TFunction, queryClient: QueryClient): Promise<Answer> {
+  const saves = widget.saves?.includes(action) ?? false
   try {
-    return { result: await plugins.runAction(widget, action, JSON.parse(args)) }
+    const result = await plugins.runAction(widget, action, JSON.parse(args), saves)
+    if (!saves) return { result }
+    await freshViews(queryClient, widget.plugin_id)
+    return { result, fresh: true }
   } catch (error) {
     const response = isAxiosError(error) ? error.response : undefined
     const { code, message } = response?.data?.detail ?? {}
@@ -46,12 +68,20 @@ export async function runWidgetAction(widget: CustomWidget, action: string, args
     // For the plugin's author.
     console.warn(`Widget action ${action}:`, message ?? error)
     const named = String(code).replace('plugin_action_', '')
-    // Without a word from Securo itself it is the connection, or the server.
-    const problem = Object.hasOwn(SENTENCES, named) ? (named as Problem) : !response || response.status >= 500 ? 'unavailable' : 'failed'
+    // Without a word from Securo itself it is the connection, or the server. After a save, that means it may be done.
+    // A save the route's own write gate refused: the reader may no longer change the workspace.
+    const problem = Object.hasOwn(SENTENCES, named) ? (named as Problem)
+      : !response || response.status >= 500 ? (saves ? 'unknown' : 'unavailable')
+      : saves && response.status === 403 ? 'forbidden' : 'failed'
     // What is on the screen is out of date. Read again, it says so and offers the new version.
     if (problem === 'updated' || problem === 'gone') {
       void invalidatePluginViews(queryClient, widget.plugin_id)
       void queryClient.invalidateQueries({ queryKey: ['plugins', 'installed'] })
+    }
+    // Someone saved meanwhile, it may have been saved, or the reader may no longer save: the widget shows what is kept.
+    if (saves && (problem === 'conflict' || problem === 'unknown' || problem === 'forbidden')) {
+      await freshViews(queryClient, widget.plugin_id)
+      return { error: problemText(problem, t), fresh: true }
     }
     return { error: problemText(problem, t) }
   }

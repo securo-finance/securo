@@ -748,7 +748,7 @@ class WidgetAction(_Model):
     """Something a widget can ask the plugin's code on the server to work out (ADR 0116).
 
     Runs the plugin's `action` method, only after something the person did in
-    the widget, and viewers can run it too.
+    the widget. Viewers can run it too, unless it `saves`.
     """
 
     key: str = Field(pattern=KEY_PATTERN)
@@ -756,6 +756,16 @@ class WidgetAction(_Model):
     """Shown to the owner before installing."""
     inputs: list[ActionInput] = Field(default=[], max_length=len(REPORT_INPUTS) - 1)
     """The workspace data it gets, read when it runs, each covered by a read scope in `api_scopes`."""
+    saves: bool = False
+    """It may write to the plugin's store (ADR 0118), so only people who can change the workspace run it."""
+
+    @model_serializer(mode="wrap")
+    def _without_saves_when_off(self, handler):
+        # Kept as written here: a Securo from before saving refuses the field, so it only goes where it says something.
+        data = handler(self)
+        if not data.get("saves"):
+            data.pop("saves", None)
+        return data
 
     @model_validator(mode="after")
     def _unique_inputs(self) -> WidgetAction:

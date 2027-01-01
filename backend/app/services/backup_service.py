@@ -18,7 +18,7 @@ from typing import Any, Optional
 import pyzipper
 from fastapi import HTTPException, status
 from pydantic import ValidationError
-from sqlalchemy import Date, DateTime, Numeric, delete, insert, or_, select, update
+from sqlalchemy import Date, DateTime, Numeric, delete, insert, or_, select, tuple_, update
 from sqlalchemy.dialects.postgresql import UUID as PgUUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -60,6 +60,7 @@ from app.models.invoice_schedule import InvoiceSchedule, InvoiceScheduleTerm
 from app.models.mortgage_payment_allocation import MortgagePaymentAllocation
 from app.models.reimbursement_allocation import ReimbursementAllocation
 from app.models.payee import Payee, PayeeMapping, PayeeTaxId
+from app.models.plugin_store import PluginStoreEntry
 from app.models.product import Product, ProductPrice
 from app.models.reconciliation import (
     ReconciliationEvent,
@@ -74,6 +75,7 @@ from app.models.transaction_attachment import TransactionAttachment
 from app.models.transaction_category_line import TransactionCategoryLine
 from app.models.transaction_split import TransactionSplit
 from app.models.workspace import Workspace, WorkspaceMember, WorkspaceTaxId
+from app.plugins import storage as plugin_storage
 from app.providers import get_storage_provider
 from app.services import invoice_logo_service, rule_service, workspace_service
 from app.services.attachment_service import sanitize_filename
@@ -92,7 +94,9 @@ from app.schemas.backup import (
     BackupRestoreResult,
 )
 
-FORMAT_VERSION = "1.6"
+FORMAT_VERSION = "1.7"
+# 1.7 adds what plugins keep in the workspace (`plugin_store`, ADR 0118),
+# without its encrypted values.
 # 1.6 adds fiscal documents, their number series and the issuers' settings.
 # 1.5 adds asset classes (`asset_classes`, and `asset_class_id` on assets,
 # #2452).
@@ -212,6 +216,7 @@ RESTORE_ORDER: list[str] = [
     "goals",
     "fiscal_issuer_settings",
     "fiscal_number_series",
+    "plugin_store",
 ]
 
 MODEL_SPECS: dict[str, EntitySpec] = {
@@ -281,6 +286,7 @@ MODEL_SPECS: dict[str, EntitySpec] = {
     "fiscal_issuer_settings": EntitySpec("fiscal_issuer_settings", FiscalIssuerSettings),
     "fiscal_number_series": EntitySpec("fiscal_number_series", FiscalNumberSeries),
     "fiscal_documents": EntitySpec("fiscal_documents", FiscalDocument),
+    "plugin_store": EntitySpec("plugin_store", PluginStoreEntry),
 }
 
 
@@ -392,6 +398,7 @@ DATA_NAMES = [
     "goals",
     "fiscal_issuer_settings",
     "fiscal_number_series",
+    "plugin_store",
 ]
 BOTH_NAMES = list(dict.fromkeys([*DATA_NAMES, *CONFIG_NAMES]))
 
@@ -759,6 +766,17 @@ async def _fetch_entity_rows(
         return [
             {"collection_id": str(collection_id), "asset_group_id": str(asset_group_id)}
             for collection_id, asset_group_id in result.all()
+        ]
+    if name == "plugin_store":
+        # Without the encrypted values (ADR 0118): an archive is a file anyone who has it can read.
+        result = await session.execute(
+            select(PluginStoreEntry).where(
+                PluginStoreEntry.workspace_id == workspace_id, PluginStoreEntry.sealed.is_(None)
+            )
+        )
+        return [
+            {key: value for key, value in _serialize_model(row).items() if key != "sealed"}
+            for row in result.scalars().all()
         ]
     spec = MODEL_SPECS[name]
     model = spec.model
@@ -1999,6 +2017,14 @@ async def _clear_workspace_entities(
         "invoice_settings",
         "workspace_tax_ids",
     ]
+    if "plugin_store" in name_set:
+        # The encrypted values stay: the archive has none to put back. One under a
+        # key the archive holds gives way to it when the rows go in.
+        await session.execute(
+            delete(PluginStoreEntry).where(
+                PluginStoreEntry.workspace_id == workspace_id, PluginStoreEntry.sealed.is_(None)
+            )
+        )
     for name in delete_order:
         if name not in name_set:
             continue
@@ -2273,6 +2299,40 @@ async def restore_backup_bytes(
                     continue
                 model = MODEL_SPECS[name].model
                 assert model is not None
+
+                if name == "plugin_store":
+                    rows, left_out = plugin_storage.restorable(rows)
+                    # Over the workspace only encrypted values are left here by now. One gives way to a plain value the
+                    # archive has under its key, but only once that value fits the plugin's limits and comes back.
+                    kept_here = await plugin_storage.kept_under(
+                        session, target_workspace.id, [(row["plugin_id"], row["key"]) for row in rows]
+                    )
+                    rows, too_many = plugin_storage.within_limits(
+                        rows, await plugin_storage.room_taken(session, target_workspace.id), kept_here
+                    )
+                    pairs = [(row["plugin_id"], row["key"]) for row in rows if (row["plugin_id"], row["key"]) in kept_here]
+                    for start in range(0, len(pairs), 500):
+                        await session.execute(
+                            delete(PluginStoreEntry).where(
+                                PluginStoreEntry.workspace_id == target_workspace.id,
+                                tuple_(PluginStoreEntry.plugin_id, PluginStoreEntry.key).in_(pairs[start : start + 500]),
+                            )
+                        )
+                    if left_out + too_many:
+                        warnings.append(
+                            f"Left out {left_out + too_many} value(s) that plugins kept: not as Securo exports them, "
+                            "or past what a plugin may keep in a workspace."
+                        )
+                    from app.plugins.service import installed_plugins
+
+                    installed = await installed_plugins(session, target_workspace.id)
+                    waiting = sorted({row["plugin_id"] for row in rows} - set(installed))
+                    if waiting:
+                        named = ", ".join(waiting[:10]) + (f" and {len(waiting) - 10} more" if len(waiting) > 10 else "")
+                        warnings.append(
+                            "What these plugins kept is back, and they find it once they are installed "
+                            f"in this workspace: {named}"
+                        )
 
                 if name in {"invoice_settings", "invoices"}:
                     for row in rows:

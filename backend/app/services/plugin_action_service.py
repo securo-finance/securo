@@ -1,8 +1,11 @@
 """Actions: what a plugin's widget has the plugin's code work out, after something the person did in it (ADR 0116).
 
-An action only calculates. It gets what the widget sends and the inputs its
-manifest names, read at that moment, and its answer goes back to the widget.
-Nothing of either is kept.
+An action gets what the widget sends and the inputs its manifest names, read
+at that moment, and its answer goes back to the widget. It reads the plugin's
+store, and one the manifest says `saves` may write to it too (ADR 0118): what
+it asks to keep is saved all together once it answered, where the widget's
+data came from, after checking once more that it may be. Nothing else of it
+is kept.
 """
 from __future__ import annotations
 
@@ -24,10 +27,13 @@ from app.core import redis as redis_client
 from app.core.app_clock import app_today
 from app.core.config import get_settings
 from app.models.user import User
+from app.models.workspace import WorkspaceMember
 from app.models.workspace_plugin import WorkspacePlugin
-from app.plugins import runner
+from app.plugins import runner, storage
 from app.plugins.manifest import WidgetAction, parse_manifest
 from app.services.plugin_report_service import read_inputs
+from app.services.workspace_service import is_workspace_manager
+from app.services.workspace_status_service import account_write_refusal, hold_active
 
 logger = logging.getLogger(__name__)
 
@@ -40,7 +46,7 @@ MAX_UNDER_WAY = 3
 #: The longest text shown of what a plugin refuses.
 MAX_REFUSAL = 500
 
-Problem = Literal["refused", "failed", "slow", "busy", "updated", "gone", "unavailable"]
+Problem = Literal["refused", "failed", "slow", "busy", "updated", "gone", "unavailable", "conflict", "full", "forbidden"]
 
 
 class ActionFailed(Exception):
@@ -63,11 +69,18 @@ async def run_action(
     commit: str,
     args: Any,
     lang: str,
+    saves: bool = False,
 ) -> bytes:
-    """Run an action of the release a widget was opened with, and give its answer, as JSON."""
+    """Run an action of the release a widget was opened with, and give its answer, as JSON.
+
+    `saves` says which route asked: an action that saves runs only through the one with the write gate.
+    """
     if len(_json(args, "what the widget sent")) > MAX_ARGS:
         raise ActionFailed("failed", f"an action takes at most {MAX_ARGS // 1024} KB")
     record, action = await _declared(session, workspace_id, plugin_id, key, commit)
+    if action.saves != saves:
+        raise ActionFailed("failed", f"action {key} {'saves' if action.saves else 'only calculates'}: ask for it as such")
+    store = storage.Access(session, workspace_id, plugin_id, writable=action.saves, release=True)
     if not runner.configured():
         raise ActionFailed("unavailable", "plugins with code need the plugin runner (the `plugins` profile)")
     # Before Redis is asked: should it hang, no action holds a database connection meanwhile.
@@ -86,7 +99,7 @@ async def run_action(
         # Many may wait for one plugin: without this, each would hold a database connection meanwhile.
         await session.commit()
         try:
-            answer = _json(await _call(session, record, key, params), "the answer")
+            answer = _json(await _call(session, record, key, params, store), "the answer")
         except Exception:
             # Putting lost code back and looking again ask the database: no connection stays held while Redis is asked
             # to take the action off the list.
@@ -97,7 +110,47 @@ async def run_action(
     await _declared(session, workspace_id, plugin_id, key, commit)
     if len(answer) > MAX_ANSWER:
         raise ActionFailed("failed", f"an action answers with at most {MAX_ANSWER // 1024} KB")
+    if store.writes:
+        await _save(session, workspace_id, user_id, plugin_id, (record.id, commit), store)
     return answer
+
+
+async def _save(
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    plugin_id: str,
+    installed: tuple[uuid.UUID, str],
+    store: storage.Access,
+) -> None:
+    """What the action asked to keep, all of it or nothing, once it is clear that it may still be kept.
+
+    The workspace is held first: a suspension of it or of the account that
+    created it, a change of role or a removal waits for this save, or has been
+    seen by it.
+    `installed` is the plugin's row and release the widget ran: the row itself
+    is refreshed in place by what is read now.
+    """
+    try:
+        if not await hold_active(session, [workspace_id]):
+            raise ActionFailed("forbidden", "the workspace is suspended")
+        if not await _may_write(session, workspace_id, user_id):
+            raise ActionFailed("forbidden", "this person can no longer change the workspace")
+        now = await storage.installed_for_saving(session, workspace_id, plugin_id)
+        # Removed and installed again is another plugin: its store started afresh.
+        if now is None or now.id != installed[0] or not now.enabled:
+            raise ActionFailed("gone", "the plugin was removed, or switched off, while the action ran")
+        if now.commit != installed[1]:
+            raise ActionFailed("updated", "the plugin was updated while the action ran")
+        await storage.save(session, workspace_id, plugin_id, store.writes)
+    except (ActionFailed, storage.StoreRefused, storage.StoreConflict) as exc:
+        await session.rollback()
+        if isinstance(exc, ActionFailed):
+            raise
+        if isinstance(exc, storage.StoreConflict):
+            raise ActionFailed("conflict", "a value was saved, or deleted, elsewhere after the widget read it") from None
+        raise ActionFailed("full" if isinstance(exc, storage.StoreFull) else "failed", store.mask(str(exc))) from None
+    await session.commit()
 
 
 async def _declared(
@@ -121,6 +174,25 @@ async def _declared(
     if action is None:
         raise ActionFailed("failed", f"the manifest has no such action: {key}")
     return record, action
+
+
+async def _may_write(session: AsyncSession, workspace_id: uuid.UUID, user_id: uuid.UUID) -> bool:
+    """Whether the person may change the workspace now: read afresh, never from what the request loaded at its start.
+
+    A change of role or manager holds the workspace, which the caller holds already. The account (a closing, ADR 0059)
+    is read without holding it, as routines read it: the suspension of an account holds its row and then the
+    workspaces, while other changes hold a workspace and then write a member's row, so a lock on it here would
+    deadlock with one or the other.
+    """
+    user = await session.scalar(select(User).where(User.id == user_id).execution_options(populate_existing=True))
+    if user is None or account_write_refusal(user) is not None:
+        return False
+    role = await session.scalar(
+        select(WorkspaceMember.role).where(WorkspaceMember.workspace_id == workspace_id, WorkspaceMember.user_id == user_id)
+    )
+    if role is not None:
+        return role in ("owner", "editor")
+    return await is_workspace_manager(session, workspace_id, user_id)
 
 
 @asynccontextmanager
@@ -153,14 +225,16 @@ async def _under_way(user_id: uuid.UUID, plugin_id: str) -> AsyncGenerator[None]
             logger.warning("Couldn't take a finished plugin action off the list; it expires by itself")
 
 
-async def _call(session: AsyncSession, record: WorkspacePlugin, key: str, params: dict[str, Any]) -> Any:
+async def _call(
+    session: AsyncSession, record: WorkspacePlugin, key: str, params: dict[str, Any], store: storage.Access
+) -> Any:
     workspace_id, plugin_id, commit = record.workspace_id, record.plugin_id, record.commit
 
     async def call(timeout: int = TIMEOUT) -> Any:
         async with runner.RunnerClient() as client:
             return await client.call(
                 plugin_id, "action", params, securo={"workspace_id": str(workspace_id), "action": key},
-                commit=commit, timeout=timeout, queue="actions",
+                commit=commit, timeout=timeout, queue="actions", store=store,
             )
 
     def out_of_time() -> ActionFailed:
@@ -198,7 +272,7 @@ async def _call(session: AsyncSession, record: WorkspacePlugin, key: str, params
             return await call(left)
     except runner.PluginCallFailed as exc:
         if exc.kind == "Refused" and exc.message.strip():
-            raise ActionFailed("refused", exc.message.strip()[:MAX_REFUSAL]) from None
+            raise ActionFailed("refused", store.mask(exc.message).strip()[:MAX_REFUSAL]) from None
         # By its kind only: the message may hold what the person typed. The kind is the plugin's to name too.
         kind = exc.kind if exc.kind.isidentifier() and len(exc.kind) <= 64 else "Error"
         logger.warning("Action %s of plugin %s failed: %s", key, plugin_id, kind)

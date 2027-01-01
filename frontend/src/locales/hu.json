@@ -5030,6 +5030,9 @@
       "runsInBrowser": "A böngésződben is futtat kódot, hogy megrajzolja a widgetjeit. Ez a kód nem éri el ezt az oldalt, a munkamenetedet vagy az internetet.",
       "actions": "Műveletek a widgetjeiben",
       "actionsHint": "Amit az emberek a widgetjeibe írnak, a bővítmény kódjához kerül a szervereden. Azok is használhatják, akik csak megtekinthetnek.",
+      "actionsHintAllSave": "Amit az emberek a widgetjeibe írnak, a bővítmény kódjához kerül a szervereden.",
+      "saves": "ment",
+      "savesHint": "A mentő művelet megőrzi, amit az emberek ebben a munkaterületben beírnak, mindenkinek, aki benne van. Csak azok használhatják, akik szerkeszthetik a munkaterületet.",
       "network": "Elér",
       "noNetwork": "Semmit: semmilyen adat nem hagyja el a szervered.",
       "access": "Ebben a munkaterületben használja",
@@ -5041,6 +5044,7 @@
       "removeConnections": "A kapcsolatai ebben a munkaterületben ({{count}}) törlődnek a mentett kulcsokkal és hozzáférésekkel együtt.",
       "unlinks": "A bankkapcsolatai ({{count}}) nem szinkronizálnak tovább. A számlák és tranzakciók megmaradnak, kézi számlaként.",
       "removeNothing": "A bővítmény kódja lekerül a szerveredről, amint egyetlen munkaterület sem használja.",
+      "removeStored": "Az is törlődik, amit ebben a munkaterületben mentett ({{count}}). Ha meg akarsz tartani egy másolatot, előbb exportáld az adataidat. A titkos értékek nem kerülnek az exportba.",
       "auth": {
         "credentials": "Kulcs vagy jelszó",
         "oauth": "Bejelentkezés",
@@ -5988,7 +5992,11 @@
       "updated": "Ez a bővítmény frissült. Töltsd újra a widgetet, majd próbáld újra.",
       "gone": "Ez a bővítmény már nem aktív ebben a munkaterületben.",
       "unavailable": "A bővítmény most nem érhető el. Próbáld újra egy pillanat múlva.",
-      "unasked": "A widget ezt magától próbálta megtenni. Előbb nyomj meg vagy módosíts benne valamit."
+      "unasked": "A widget ezt magától próbálta megtenni. Előbb nyomj meg vagy módosíts benne valamit.",
+      "conflict": "Időközben valaki elmentette, ezért semmi sem lett mentve. A widget most azt mutatja, ami el van mentve: nézd át, aztán mentsd újra.",
+      "full": "Ez a bővítmény nem tud többet tárolni ebben a munkaterületben, ezért semmi sem lett mentve.",
+      "forbidden": "Ezt a munkaterületet már nem módosíthatod, ezért semmi sem lett mentve.",
+      "unknown": "Nem jött válasz, így lehet, hogy elmentődött. A widget most azt mutatja, ami el van mentve: nézd át, mielőtt újra mentesz."
     }
   },
   "fiscalDocuments": {

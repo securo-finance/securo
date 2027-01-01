@@ -250,10 +250,11 @@ async def test_the_view_is_the_plain_block_with_the_widget_beside_it(
     assert parse_view({"blocks": [block]}).blocks[0].type == "table"
     assert [row["time"] for row in block["rows"]] == ["3 years and 2 months", "1 year and 8 months", "10 months"]
     data = custom.pop("data")
-    assert (data["goal"], data["monthly"], data["growth"]) == (10_000, 500, 4)
+    # Nobody saved a plan yet (ADR 0118).
+    assert (data["goal"], data["have"], data["monthly"], data["growth"], data["version"]) == (10_000, 0, 500, 4, None)
     assert custom == {
         "plugin_id": PLUGIN, "workspace_id": str(test_workspace.id), "commit": V1,
-        "script": SHA256, "libraries": ["securo-ui@1"], "height": 330,
+        "script": SHA256, "libraries": ["securo-ui@1"], "height": 390, "saves": ["save"], "can_save": True,
     }
 
 
@@ -285,10 +286,56 @@ async def test_the_blocks_title_and_width_are_the_plain_ones_too(session: AsyncS
     assert "custom" not in (await plugin_report_service.drawable(session, record, view))["blocks"][0]
 
 
-def test_the_example_says_how_long_in_the_readers_language():
+class _Store:
+    """What the example keeps, as `context.store` gives it (ADR 0118)."""
+
+    def __init__(self, kept: dict[str, Any] | None = None) -> None:
+        self.kept = kept or {}
+        self.saved: list[tuple[str, Any, Any]] = []
+
+    def entry(self, key):
+        return self.kept.get(key)
+
+    def set(self, key, value, *, version):
+        self.saved.append((key, value, version))
+
+
+def _example() -> dict[str, Any]:
     scope: dict[str, Any] = {}
     exec(compile((EXAMPLE / "savings_time.py").read_text(), "savings_time.py", "exec"), scope)
-    view = scope["plugin"].widget({"lang": "pt-BR", "today": "2026-01-15"}, SimpleNamespace())
+    return scope
+
+
+def test_the_example_says_how_long_in_the_readers_language():
+    scope = _example()
+    view = scope["plugin"].widget({"lang": "pt-BR", "today": "2026-01-15"}, SimpleNamespace(store=_Store()))
     assert view["blocks"][0]["fallback"]["rows"][1]["time"] == "1 ano e 8 meses"
     assert scope["months_to_reach"](100, 100, 1, 0) == 0
     assert scope["months_to_reach"](1_000_000, 0, 1, 0) is None
+
+
+def test_the_example_starts_from_the_saved_plan_even_one_an_older_release_saved():
+    scope = _example()
+    store = _Store({"plan": {"value": {"goal": 2_000, "monthly": 100}, "version": "v7"}})
+    (block,) = scope["plugin"].widget({"lang": "en", "today": "2026-01-15"}, SimpleNamespace(store=store))["blocks"]
+    assert block["data"] == {"goal": 2_000, "have": 0, "monthly": 100, "growth": 4, "version": "v7", "today": "2026-01-15"}
+    assert block["fallback"]["rows"][1]["time"] == "1 year and 8 months"
+
+
+def test_the_example_saves_a_plan_it_checked_from_the_version_the_widget_had():
+    scope = _example()
+    store = _Store()
+    plan = {"goal": 20_000, "have": 1_000, "monthly": 450.5, "growth": 6}
+    answer = scope["plugin"].action({"action": "save", "lang": "en", "args": {"version": "v1", "plan": plan}}, SimpleNamespace(store=store))
+    assert answer == {"saved": True} and store.saved == [("plan", plan, "v1")]
+    refused = scope["Refused"]
+    for args in (
+        {"version": None, "plan": {**plan, "goal": 0}},
+        {"version": None, "plan": {**plan, "growth": float("inf")}},
+        {"version": None, "plan": {**plan, "have": True}},
+        {"version": 3, "plan": plan},
+        {"version": None},
+    ):
+        with pytest.raises(refused, match="can't be saved"):
+            scope["plugin"].action({"action": "save", "lang": "en", "args": args}, SimpleNamespace(store=store))
+    assert len(store.saved) == 1
