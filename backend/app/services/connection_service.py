@@ -1498,7 +1498,7 @@ class _CountedHolding:
     currency: str
 
 
-def _provider_sell_date_reverts(asset: Asset | "_HoldingAssetSnapshot") -> bool:
+def _provider_sell_date_reverts(asset: "Asset | _HoldingAssetSnapshot") -> bool:
     """Whether a live payload clears this asset's sell date.
 
     Only a sell date the sync itself set for a provider withdrawal
@@ -1515,7 +1515,7 @@ def _provider_sell_date_reverts(asset: Asset | "_HoldingAssetSnapshot") -> bool:
 
 
 def _archive_sell_date_reverts(
-    asset: Asset | "_HoldingAssetSnapshot", connection_id: uuid.UUID
+    asset: "Asset | _HoldingAssetSnapshot", connection_id: uuid.UUID
 ) -> bool:
     """Whether re-adopting this archived asset clears the sale date the sync
     gave it when the provider stopped sending the holding.
