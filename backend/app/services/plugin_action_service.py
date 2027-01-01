@@ -7,6 +7,7 @@ Nothing of either is kept.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import time
@@ -84,7 +85,14 @@ async def run_action(
         }
         # Many may wait for one plugin: without this, each would hold a database connection meanwhile.
         await session.commit()
-        answer = _json(await _call(session, record, key, params), "the answer")
+        try:
+            answer = _json(await _call(session, record, key, params), "the answer")
+        except Exception:
+            # Putting lost code back and looking again ask the database: no connection stays held while Redis is asked
+            # to take the action off the list.
+            with contextlib.suppress(Exception):  # a query the timer cut off may refuse it: the error to report is this one
+                await session.rollback()
+            raise
     # The plugin may have been updated, switched off or removed since. Then its answer no longer counts.
     await _declared(session, workspace_id, plugin_id, key, commit)
     if len(answer) > MAX_ANSWER:
@@ -197,6 +205,9 @@ async def _call(session: AsyncSession, record: WorkspacePlugin, key: str, params
         if exc.kind == "Timeout":
             raise ActionFailed("slow", f"no answer within {TIMEOUT} seconds, waiting for the plugin included") from None
         raise ActionFailed("failed", "the plugin's code raised an error") from None
+    except runner.RunnerTimedOut:
+        logger.warning("Action %s of plugin %s: the runner didn't answer in time", key, plugin_id)
+        raise ActionFailed("slow", "the plugin runner didn't answer in time") from None
     except (runner.RunnerUnavailable, runner.RunnerRefused) as exc:
         logger.warning("Action %s of plugin %s didn't run: %s", key, plugin_id, exc)
         raise ActionFailed("unavailable", "the plugin runner can't run it right now") from None

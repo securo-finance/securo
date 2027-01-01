@@ -18,7 +18,8 @@ rewrite them after the checksum and the owner's consent.
 What a plugin does is kept apart in three queues: its syncs, one at a time,
 the views people open and the actions of its widgets, each of these two with
 `calls_per_plugin` places. Every place has a user of its own, as the end of a
-call kills whatever its user still runs (ADR 0116).
+call kills whatever its user still runs (ADR 0116). What that user left in the
+folders every user can write to, such as /tmp, is deleted after it too.
 
 The backend hands over the archive it downloaded and checked against the
 catalog; the runner checks the sha256 again, unpacks it without following
@@ -66,8 +67,10 @@ UNPACKED_LIMIT = 200 * 1024 * 1024
 MEMBER_LIMIT = 10000
 #: Seconds to delete what a plugin wrote. What takes longer stays until the runner starts again.
 DELETE_TIMEOUT = 20
-#: The same after an action, whose answer waits for it: the backend waits 15 seconds longer than the action may take.
-ACTION_DELETE_TIMEOUT = 8
+#: The same after a call, whose answer waits for it: the backend waits 15 seconds longer than the call may take.
+AFTER_CALL_TIMEOUT = 8
+#: Folders every plugin user can write to. What a call leaves there is deleted after it, as its home is after an action.
+SHARED_FOLDERS = ("/tmp", "/dev/shm", "/dev/mqueue")
 #: What a call is for: a plugin's connections (syncs, routines, signing in), a view being opened, or a widget's action.
 Queue = Literal["syncs", "views", "actions"]
 
@@ -148,6 +151,45 @@ def _delete(path: Path, timeout: int = DELETE_TIMEOUT) -> None:
         logger.warning("couldn't delete %s: %s", path, problem)
 
 
+def _shared_folders() -> list[str]:
+    """The shared folders there are. None where plugins don't run as users of their own: the files are a developer's."""
+    return [folder for folder in SHARED_FOLDERS if os.path.isdir(folder)] if sandbox.isolated() else []
+
+
+def _sweep(owned: list[str], timeout: float) -> None:
+    """Delete what a plugin user owns in the shared folders (`owned`: find's test for whose). Links aren't followed.
+
+    `find -delete` doesn't go into links, nor into another file system, and
+    only ever deletes an entry of that user: a folder of theirs that holds
+    somebody else's file stays.
+    """
+    folders = _shared_folders()
+    if not folders:
+        return
+    try:
+        done = subprocess.run(
+            ["find", *folders, "-xdev", "-mindepth", "1", *owned, "-delete"], capture_output=True, timeout=timeout
+        )
+        # Not find's words: they name the files, and a plugin chooses those names.
+        problem = f"find ended with {done.returncode}" if done.returncode else None
+    except subprocess.TimeoutExpired:
+        problem = f"not done after {timeout:.0f}s"
+    if problem:
+        logger.warning("couldn't delete all that %s left in the shared folders: %s", " ".join(owned), problem)
+
+
+def _clean_up(uid: int, home: Path | None) -> None:
+    """After a call: an action's home, and what its user left in the shared folders, in about AFTER_CALL_TIMEOUT.
+
+    What isn't done by then goes after that user's next call, or when the runner starts again.
+    """
+    deadline = time.monotonic() + AFTER_CALL_TIMEOUT
+    if home is not None:
+        _delete(home, AFTER_CALL_TIMEOUT)
+    # Not isolated, the call ran as the runner's own user.
+    _sweep(["-user", str(uid if sandbox.isolated() else os.getuid())], max(deadline - time.monotonic(), 1))
+
+
 def _mkdir_root(path: Path, mode: int = 0o711) -> None:
     """A folder owned by the runner, never by a plugin."""
     path.mkdir(parents=True, exist_ok=True)
@@ -172,9 +214,11 @@ class Store:
         # pip runs as one installer user, and each run ends by killing that
         # user's processes: two at once would kill each other.
         self._pip_lock = asyncio.Lock()
-        # Of actions that the end of the runner cut off.
+        # Of actions that the end of the runner cut off, and what any plugin user left in the shared folders.
         for left in self.plugins_dir.glob("*/.calls"):
             _delete(left)
+        # Only the users this runner handed out: others may share the machine when it doesn't run in a container.
+        _sweep(["-uid", f"+{self.installer_uid - 1}", "-uid", f"-{self._read_registry()['next_uid']}"], DELETE_TIMEOUT)
 
     @property
     def installer_uid(self) -> int:
@@ -368,6 +412,7 @@ class Store:
             )
         finally:
             sandbox.kill_user(self.installer_uid)
+            await asyncio.to_thread(_sweep, ["-user", str(self.installer_uid)], DELETE_TIMEOUT)
 
     # Calls ------------------------------------------------------------------
 
@@ -476,8 +521,7 @@ class Store:
             raise PluginFailed("SandboxError", str(exc)) from exc
         finally:
             sandbox.kill_user(uid)
-            if queue == "actions":
-                await asyncio.to_thread(_delete, home, ACTION_DELETE_TIMEOUT)
+            await asyncio.to_thread(_clean_up, uid, home if queue == "actions" else None)
         if result.stderr:
             logger.info("%s.%s: %s", plugin_id, method, result.stderr.decode(errors="replace")[-2000:])
         try:

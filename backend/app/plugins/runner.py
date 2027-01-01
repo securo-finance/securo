@@ -33,6 +33,10 @@ class RunnerUnavailable(Exception):
     """No runner is configured, or it can't be reached."""
 
 
+class RunnerTimedOut(RunnerUnavailable):
+    """The runner took the request and gave no answer in time."""
+
+
 class RunnerRefused(Exception):
     """The runner refused the request; the message says why."""
 
@@ -121,6 +125,8 @@ class RunnerClient:
     async def _send(self, method: str, url: str, **kwargs: Any) -> httpx.Response:
         try:
             response = await self._client.request(method, url, **kwargs)
+        except httpx.ReadTimeout as exc:
+            raise RunnerTimedOut(f"the plugin runner didn't answer in time: {exc}") from exc
         except httpx.HTTPError as exc:
             raise RunnerUnavailable(f"the plugin runner can't be reached: {exc}") from exc
         if response.status_code == 401:
