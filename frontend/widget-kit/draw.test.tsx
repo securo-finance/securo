@@ -232,6 +232,40 @@ describe('fields', () => {
     await waitFor(() => expect(input.style.paddingInlineEnd).toBe(''))
   })
 
+  it.each(['while it is open', 'while it still waits for room'])('closes a list that is switched off %s, for good', async (when) => {
+    const list = (disabled: boolean) => ({ i: 903, c: 'Select', p: { value: 'a', disabled, options: [{ value: 'a', label: 'One' }, { value: 'b', label: 'Two' }] }, k: [] })
+    const shown = () => document.querySelector('[role=listbox]')
+    const waits = when !== 'while it is open'
+    // A frame too low for the list: the page is asked for room first.
+    if (waits) vi.stubGlobal('innerHeight', 50)
+    const { rerender } = render(<Drawing tree={[list(false)]} />)
+    fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Enter' })
+    if (waits) expect(shown()).toBeNull()
+    else expect(shown()).not.toBeNull()
+    rerender(<Drawing tree={[list(true)]} />)
+    // The page has made room.
+    if (waits) vi.stubGlobal('innerHeight', 900)
+    await act(() => new Promise((done) => { setTimeout(done, 300) }))
+    expect(shown()).toBeNull()
+    rerender(<Drawing tree={[list(false)]} />)
+    expect(shown()).toBeNull()
+    // It still works.
+    vi.unstubAllGlobals()
+    fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Enter' })
+    expect(shown()).not.toBeNull()
+  })
+
+  it('opens only the list that was asked for last, when two wait for room', async () => {
+    vi.stubGlobal('innerHeight', 50)
+    render(<Drawing tree={['One', 'Two'].map((label, n) => ({ i: 904 + n, c: 'Select', p: { value: 'a', options: [{ value: 'a', label }] }, k: [] }))} />)
+    for (const field of screen.getAllByRole('combobox')) fireEvent.keyDown(field, { key: 'Enter' })
+    vi.stubGlobal('innerHeight', 900)
+    await screen.findAllByRole('option', undefined, { timeout: 3000 })
+    // The other one was asked for first, so it would be there soon after at the latest.
+    await act(() => new Promise((done) => { setTimeout(done, 100) }))
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['Two'])
+  })
+
   it('puts a slider back when the touch turns out to scroll the page', () => {
     render(<Drawing tree={[{ i: 901, c: 'Slider', p: { value: 5, onChange: { fn: 1 } }, k: [] }]} />)
     const slider = screen.getByRole('slider')

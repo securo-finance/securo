@@ -70,6 +70,14 @@ export function useEdges(open: boolean) {
 export const drawing: { box: HTMLElement | null; done: boolean; empty: boolean } = { box: null, done: false, empty: false }
 /** Height a low frame is given while a list is open in it. */
 let extra = 0
+/** The wait before it is given back. */
+let giving = 0
+let width = innerWidth
+// A list closes when the window changes size. Only the page changes this one's height, often to make room for that list.
+addEventListener('resize', (e) => {
+  if (innerWidth === width) e.stopImmediatePropagation()
+  width = innerWidth
+}, true)
 let told = -1
 /** Tells the page how tall the widget is. Never the frame around it, which would only grow. */
 export function measure() {
@@ -86,16 +94,20 @@ export function measure() {
  * strip. Gives nothing when there is room, or else a promise of it.
  */
 export function makeRoom(field: HTMLElement, height: number): Promise<void> | undefined {
+  clearTimeout(giving)
   const at = () => field.getBoundingClientRect()
-  const low = () => Math.max(at().top, innerHeight - at().bottom) < height + 16
+  // The page makes the frame lower only a while after it was told. It has 4 pixels around.
+  const sinking = () => told >= 0 && innerHeight > told + 9
+  const low = () => sinking() || Math.max(at().top, innerHeight - at().bottom) < height + 16
   const least = Math.min(height, 200) + 16
   const hidden = () => Math.max(at().top - part().top, part().bottom - at().bottom) < least
   if (!low() && !hidden()) return
   return (async () => {
     if (low()) {
-      extra = Math.ceil(at().bottom + height + 16)
+      extra = Math.max(Math.ceil(at().bottom + height + 16), innerHeight - 8)
       measure()
-      await wait(100)
+      // Not for ever: the page may have no more room.
+      for (let i = 0; innerHeight < extra && i < 50; i++) await wait(20)
     }
     if (hidden()) {
       const { top, bottom } = at()
@@ -109,7 +121,9 @@ export function makeRoom(field: HTMLElement, height: number): Promise<void> | un
   })()
 }
 export function giveBack() {
-  if (extra) { extra = 0; setTimeout(measure, 200) }
+  clearTimeout(giving)
+  // Another list may want it right away.
+  giving = window.setTimeout(() => { extra = 0; measure() }, 200)
 }
 
 // The keyboard -----------------------------------------------------------------

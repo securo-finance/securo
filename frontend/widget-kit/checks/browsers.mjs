@@ -61,7 +61,13 @@ export async function widget(context, { document, script, libraries = [], data =
       if (source !== el.contentWindow[0]) return
       window.said.push(m)
       if (m.type === 'ready') window.send(start)
-      if (m.type === 'height') el.style.height = `${m.height + 8}px`
+      // Taller at once, lower once it rests, as Securo's page does it.
+      if (m.type === 'height') {
+        clearTimeout(window.lower)
+        const set = () => { el.style.height = `${m.height + 8}px` }
+        if (m.height + 8 > el.clientHeight) set()
+        else window.lower = setTimeout(set, 400)
+      }
       if (m.type === 'where') window.send({ type: 'seen', top: 0, bottom: innerHeight, most: innerHeight })
     })
     el.srcdoc = text

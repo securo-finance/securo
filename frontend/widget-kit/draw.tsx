@@ -4,7 +4,7 @@
  * Nothing in the list is trusted: a part, prop, style or value that isn't in
  * `contract.ts` is left out.
  */
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -267,6 +267,8 @@ function inOrder(text: string) {
 }
 
 const usable = (option: any) => typeof option?.value === 'string' && option.value !== '' && typeof option.label === 'string'
+/** The field whose list is open or waits for room, the last one asked for. All lists share that room. */
+let wanted: React.RefObject<HTMLButtonElement | null> | null = null
 function Choice({ node }: { node: Sent }) {
   const { value, placeholder, disabled, className, ...props } = propsOf(node)
   // The list is read below. Anything else a script gives as `options` isn't for the trigger.
@@ -279,22 +281,32 @@ function Choice({ node }: { node: Sent }) {
   const field = useRef<HTMLButtonElement>(null)
   const [open, setOpen] = useState(false)
   const edges = useEdges(open)
-  // Also when the script takes it away while its list is open.
-  useEffect(() => giveBack, [])
+  const close = useCallback(() => {
+    if (wanted !== field) return
+    wanted = null
+    giveBack()
+  }, [])
+  const off = !!disabled
+  // The script may switch it off while its list is open, or on its way.
+  if (off && open) setOpen(false)
+  useEffect(() => { if (off) close() }, [off, close])
+  // Also when it takes the field away.
+  useEffect(() => close, [close])
   const change = (next: boolean) => {
     if (!next) {
-      giveBack()
+      close()
       return setOpen(false)
     }
+    wanted = field
     const room = makeRoom(field.current!, Math.min(384, options.length * 36 + 12))
     if (!room) return setOpen(true)
-    // The list closes by itself when the frame changes size, so it opens after that. The keyboard comes along now:
+    // It opens once the frame is tall enough, or it would be squeezed in. The keyboard comes along now:
     // later the press would be too long ago.
     field.current!.focus({ preventScroll: true })
-    void room.then(() => setOpen(true))
+    void room.then(() => { if (wanted === field) setOpen(true) })
   }
   return (
-    <Select value={String(value ?? '')} disabled={!!disabled} open={open} onOpenChange={change} onValueChange={(picked) => emit(node, 'onValueChange', picked)}>
+    <Select value={String(value ?? '')} disabled={off} open={open} onOpenChange={change} onValueChange={(picked) => emit(node, 'onValueChange', picked)}>
       <SelectTrigger ref={field} {...props} role="combobox" className={cn('max-w-full', className)}><SelectValue placeholder={typeof placeholder === 'string' ? inOrder(placeholder) : placeholder} /></SelectTrigger>
       <SelectContent collisionPadding={edges} className="max-w-[calc(100vw-1rem)]">
         {options.map((option) => <SelectItem key={option.value} value={option.value}>{inOrder(option.label.slice(0, MAX_TEXT))}</SelectItem>)}
