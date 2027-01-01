@@ -222,6 +222,24 @@ def test_the_instance_name_and_the_link_cannot_break_out_of_an_attribute():
     assert page.hrefs == [link, link]
 
 
+def test_another_address_alone_on_its_line_stays_text():
+    other = "https://elsewhere.example.com/help"
+
+    page = _Page(
+        render_html(
+            f"Hi\n\n{other}\n\n{LINK}\n\n{other}\n",
+            app_name="Securo",
+            logo_url=LOGO,
+            language="en",
+            link=LINK,
+            button="Open",
+        )
+    )
+
+    assert page.hrefs == [LINK, LINK]
+    assert page.text.count(other) == 2
+
+
 # The layout by itself, for a message with nothing to open
 
 
