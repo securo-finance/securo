@@ -51,6 +51,10 @@ Open [http://localhost:3000](http://localhost:3000) and create an account. That'
   <img src="docs/screenshot.png" width="800" alt="Securo dashboard" />
 </p>
 
+### Nightly builds
+
+To try what's on `main` before it's released, use the `nightly` tag of `ghcr.io/securo-finance/securo-backend` and `securo-frontend` (set both to the same tag). Each build is also tagged `nightly-YYYYMMDD-<sha>`. Nightlies are untested and may run database migrations that a release can't read back, so don't point them at data you haven't backed up.
+
 ## Features
 
 - Multi-account management with running balances
