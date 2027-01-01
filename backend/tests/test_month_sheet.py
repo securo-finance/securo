@@ -2795,3 +2795,26 @@ async def test_a_gross_statement_in_another_currency_takes_the_sibling_payment(
 
     brl = [row for row in november.cards.rows if row.date != date(2026, 11, 12)]  # the USD one
     assert sum(row.remaining for row in brl) == Decimal("130.00")
+
+
+async def test_a_purchase_with_no_conversion_is_no_proof_of_a_gross_statement(
+    session, test_workspace, shared_line, add, checking, tx, sheet
+):
+    """What November's USD 10 was billed as is unknown: read as zero, the net
+    130 would pass as gross and take the 20 paid on the other card again."""
+    test_workspace.financial_month_mode = "fixed_day"
+    test_workspace.financial_month_day = 21
+    await session.commit()
+    first, second = await shared_line()
+    await add(CreditCardBill, account_id=first.id, due_date=date(2026, 10, 28),
+              total_amount=Decimal("100.00"), currency="BRL", external_id="bill-oct")
+    await add(CreditCardBill, account_id=first.id, due_date=date(2026, 11, 11),
+              total_amount=Decimal("130.00"), currency="BRL", external_id="bill-nov")
+    await tx(first, date(2026, 10, 30), "10.00", description="Abroad", currency="USD",
+             effective_date=date(2026, 11, 11), amount_account=None)
+    await tx(second, date(2026, 10, 30), "20.00", "credit", description="Payment",
+             card_credit_kind="payment", effective_date=date(2026, 11, 11))
+
+    november = await sheet(date(2026, 11, 1))
+
+    assert sum(row.remaining for row in november.cards.rows) == Decimal("130.00")

@@ -1420,10 +1420,10 @@ async def _published_gross(session: AsyncSession, state: _CardBills, bill: _Bill
     for tx in await _card_rows(session, card, month, _next_month(month), ignored_too=True):
         if tx.bill_id not in (None, later.id):
             continue  # Billed on another statement.
-        if later.currency == card.currency.upper():
-            amount = tx_amount_in_account_currency(tx, card.currency)
-        elif tx.currency.upper() == later.currency:
-            amount = tx.amount
+        if tx.currency.upper() == later.currency:
+            amount = abs(tx.amount)
+        elif later.currency == card.currency.upper() and tx.amount_account is not None:
+            amount = abs(tx.amount_account)
         else:
             # A row that says nothing of this statement's currency: take it as net.
             return False
