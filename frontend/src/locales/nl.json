@@ -1613,7 +1613,9 @@
     "confirmJointAccount": "Koppelen als gezamenlijke rekening",
     "keepSeparateAccount": "Apart houden",
     "jointAccountConfirmed": "Rekeningen gekoppeld als gezamenlijke rekening",
-    "jointAccountKeptSeparate": "Als aparte rekeningen behouden"
+    "jointAccountKeptSeparate": "Als aparte rekeningen behouden",
+    "collateralAssetInvalid": "Het gekoppelde activum moet een woning of voertuig in dezelfde werkruimte zijn.",
+    "collateralLoanOnly": "Alleen leningrekeningen kunnen aan een woning of voertuig worden gekoppeld."
   },
   "loans": {
     "title": "Leningcontract",
@@ -1911,7 +1913,17 @@
       "removeBeforeIgnoreCategory": "Verwijder eerst de Pocket-toewijzingen voordat je deze categorie negeert.",
       "removeBeforeCreditCard": "Verwijder eerst de Pockets van deze rekening voordat je deze wijzigt in een creditcard.",
       "installmentsUnsupported": "Pocket-toewijzingen worden niet ondersteund voor termijnreeksen.",
-      "pairedTransferInvalid": "Pocket-toewijzingen op de gekoppelde overboeking zijn ongeldig: {{reason}}"
+      "pairedTransferInvalid": "Pocket-toewijzingen op de gekoppelde overboeking zijn ongeldig: {{reason}}",
+      "duplicateOpening": "Een Pocket mag hoogstens één beginreservering hebben.",
+      "transactionReferenceOnly": "Alleen transactietoewijzingen van een Pocket kunnen naar een transactie verwijzen.",
+      "unsupportedAllocationSource": "Niet-ondersteunde bron voor Pocket-toewijzing.",
+      "invalidAllocationAmount": "Ongeldig bedrag voor Pocket-toewijzing.",
+      "invalidAllocationEntry": "Ongeldige Pocket-toewijzing in de back-up.",
+      "duplicateAllocationId": "Dubbele Pocket-toewijzings-ID in de back-up.",
+      "invalidTransactionType": "Het transactietype moet debet of credit zijn.",
+      "transactionNotFound": "Transactie niet gevonden.",
+      "backupPocketNoAccount": "Een Pocket in deze back-up heeft geen herstelbare rekening.",
+      "backupAssignmentNoTransaction": "Een Pocket-toewijzing in deze back-up heeft geen herstelbare transactie."
     }
   },
   "recurring": {
@@ -3606,7 +3618,12 @@
     "restoreWarningsDescription": "De geselecteerde back-upgegevens zijn hersteld, maar sommige onderdelen zijn overgeslagen of ongewijzigd gebleven:",
     "configurationPocketsNotice": "Alleen-configuratieherstel herstelt geen Pockets uit de back-up. Bestaande Pockets in de huidige werkruimte blijven staan; herstel configuratie en gegevens samen om Pockets op te nemen.",
     "skippedPocketsWarning_one": "{{count}} Pocket overgeslagen: een Pocket wordt alleen samen met zijn rekening hersteld.",
-    "skippedPocketsWarning_other": "{{count}} Pockets overgeslagen: Pockets worden alleen samen met hun rekeningen hersteld."
+    "skippedPocketsWarning_other": "{{count}} Pockets overgeslagen: Pockets worden alleen samen met hun rekeningen hersteld.",
+    "replaceAccountsDeletesPocketsNotice": "Deze back-up bevat geen Pocket-geschiedenis. Rekeningen herstellen in de huidige werkruimte verwijdert bestaande Pockets en hun toewijzingsgeschiedenis definitief. Maak eerst een back-up van de huidige werkruimte of herstel in een nieuwe werkruimte.",
+    "deletedPocketsWarning_one": "{{count}} bestaande Pocket verwijderd omdat deze back-up rekeningen verving zonder Pocket-geschiedenis.",
+    "deletedPocketsWarning_other": "{{count}} bestaande Pockets verwijderd omdat deze back-up rekeningen verving zonder Pocket-geschiedenis.",
+    "skippedPocketAllocationsWarning_one": "{{count}} Pocket-toewijzing overgeslagen: Pocket-toewijzingen worden alleen samen met hun rekeningen hersteld.",
+    "skippedPocketAllocationsWarning_other": "{{count}} Pocket-toewijzingen overgeslagen: Pocket-toewijzingen worden alleen samen met hun rekeningen hersteld."
   },
   "update": {
     "title": "Server-update",

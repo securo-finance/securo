@@ -440,7 +440,17 @@ export function localeGroupSizes(locale: string): { last: number; inner: number 
  * Returns null for empty or unparseable input — never NaN, so callers can't
  * accidentally persist one.
  */
-export function parseAmountInput(value: string, locale = 'en-US'): number | null {
+export interface ParsedAmountParts {
+  sign: 1 | -1
+  integerPart: string
+  fractionPart: string
+}
+
+/**
+ * Parse a locale-formatted amount string into exact decimal parts before any
+ * IEEE-754 floating-point conversion. Returns null for empty or invalid input.
+ */
+export function parseAmountParts(value: string, locale = 'en-US'): ParsedAmountParts | null {
   const { group, decimal } = localeSeparators(locale)
   const spaceGroups = /\s/.test(group)
   // Intl writes a negative as U+2212 under sv-SE, nb-NO or fi-FI, and some
@@ -449,7 +459,7 @@ export function parseAmountInput(value: string, locale = 'en-US'): number | null
     .replace(/[\u200e\u200f\u061c]/g, '')
     .replace(/\u2212/g, '-')
     .trim()
-  let sign = 1
+  let sign: 1 | -1 = 1
   if (text.startsWith('-')) {
     sign = -1
     text = text.slice(1).trim()
@@ -493,13 +503,33 @@ export function parseAmountInput(value: string, locale = 'en-US'): number | null
   const fractionPart = decimalIndex >= 0 ? text.slice(decimalIndex + 1) : ''
   if (!/^\d*$/.test(integerPart) || !/^\d*$/.test(fractionPart)) return null
   if (integerPart === '' && fractionPart === '') return null
-  const parsed = Number(`${integerPart || '0'}.${fractionPart || '0'}`)
-  return Number.isFinite(parsed) ? sign * parsed : null
+  return { sign, integerPart, fractionPart }
+}
+
+export function parseAmountInput(value: string, locale = 'en-US'): number | null {
+  const parts = parseAmountParts(value, locale)
+  if (!parts) return null
+  const parsed = Number(`${parts.integerPart || '0'}.${parts.fractionPart || '0'}`)
+  return Number.isFinite(parsed) ? parts.sign * parsed : null
 }
 
 /** "1.234" or "1,234", signed or not: a decimal under one format and a
  *  group under the other. */
 const AMBIGUOUS_MARK = /^-?\d+[.,]\d{3}$/
+
+/**
+ * {@link parseAmountParts}, refusing "1.234" and "1,234" when the locale is
+ * only a guess.
+ */
+export function readTypedAmountParts(
+  value: string,
+  locale: string,
+  guessed = false,
+): ParsedAmountParts | null {
+  const bare = value.replace(/[\u200e\u200f\u061c\s]/g, '').replace(/\u2212/g, '-')
+  if (guessed && AMBIGUOUS_MARK.test(bare)) return null
+  return parseAmountParts(value, locale)
+}
 
 /**
  * {@link parseAmountInput}, but refusing "1.234" and "1,234" when the locale
@@ -510,9 +540,10 @@ const AMBIGUOUS_MARK = /^-?\d+[.,]\d{3}$/
  * (U+2212) as the plain minus, as the parser reads it.
  */
 export function readTypedAmount(value: string, locale: string, guessed = false): number | null {
-  const bare = value.replace(/[\u200e\u200f\u061c\s]/g, '').replace(/\u2212/g, '-')
-  if (guessed && AMBIGUOUS_MARK.test(bare)) return null
-  return parseAmountInput(value, locale)
+  const parts = readTypedAmountParts(value, locale, guessed)
+  if (!parts) return null
+  const parsed = Number(`${parts.integerPart || '0'}.${parts.fractionPart || '0'}`)
+  return Number.isFinite(parsed) ? parts.sign * parsed : null
 }
 
 /** A number's shortest decimal text ("1.005", not 1.00499… in binary), with

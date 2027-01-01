@@ -1638,7 +1638,9 @@
     "confirmJointAccount": "Об’єднати як спільний",
     "keepSeparateAccount": "Залишити окремо",
     "jointAccountConfirmed": "Рахунки об’єднано як спільний рахунок",
-    "jointAccountKeptSeparate": "Збережено як окремі рахунки"
+    "jointAccountKeptSeparate": "Збережено як окремі рахунки",
+    "collateralAssetInvalid": "Пов'язаний актив має бути нерухомістю або транспортом у тому самому робочому просторі.",
+    "collateralLoanOnly": "Лише кредитні рахунки можна пов'язати з нерухомістю або транспортом."
   },
   "loans": {
     "title": "Кредитний договір",
@@ -1938,7 +1940,17 @@
       "removeBeforeIgnoreCategory": "Видаліть призначення до Pocket перед тим, як ігнорувати цю категорію.",
       "removeBeforeCreditCard": "Видаліть Pocket цього рахунку перед тим, як змінити його на кредитну картку.",
       "installmentsUnsupported": "Призначення до Pocket не підтримуються для серій розстрочки.",
-      "pairedTransferInvalid": "Призначення до Pocket у парному переказі недійсні: {{reason}}"
+      "pairedTransferInvalid": "Призначення до Pocket у парному переказі недійсні: {{reason}}",
+      "duplicateOpening": "У Pocket може бути не більше одного початкового розподілу.",
+      "transactionReferenceOnly": "Лише розподіли Pocket за транзакціями можуть посилатися на транзакцію.",
+      "unsupportedAllocationSource": "Непідтримуване джерело розподілу Pocket.",
+      "invalidAllocationAmount": "Неприпустима сума розподілу Pocket.",
+      "invalidAllocationEntry": "Некоректний запис розподілу Pocket у резервній копії.",
+      "duplicateAllocationId": "Дубльований ідентифікатор розподілу Pocket у резервній копії.",
+      "invalidTransactionType": "Тип транзакції має бути списанням або зарахуванням.",
+      "transactionNotFound": "Транзакцію не знайдено.",
+      "backupPocketNoAccount": "Pocket у цій резервній копії не має рахунку для відновлення.",
+      "backupAssignmentNoTransaction": "Розподіл Pocket у цій резервній копії не має транзакції для відновлення."
     }
   },
   "recurring": {
@@ -3667,7 +3679,16 @@
     "skippedPocketsWarning_one": "Пропущено {{count}} Pocket: Pocket відновлюється лише разом зі своїм рахунком.",
     "skippedPocketsWarning_few": "Пропущено {{count}} Pocket: Pocket відновлюються лише разом зі своїми рахунками.",
     "skippedPocketsWarning_many": "Пропущено {{count}} Pocket: Pocket відновлюються лише разом зі своїми рахунками.",
-    "skippedPocketsWarning_other": "Пропущено {{count}} Pocket: Pocket відновлюються лише разом зі своїми рахунками."
+    "skippedPocketsWarning_other": "Пропущено {{count}} Pocket: Pocket відновлюються лише разом зі своїми рахунками.",
+    "replaceAccountsDeletesPocketsNotice": "Ця резервна копія не містить історії Pocket. Відновлення рахунків у поточний робочий простір назавжди видалить наявні Pocket та їхню історію розподілів. Спочатку створіть резервну копію поточного робочого простору або відновіть у новий.",
+    "deletedPocketsWarning_one": "Видалено {{count}} наявний Pocket, оскільки ця резервна копія замінила рахунки без історії Pocket.",
+    "deletedPocketsWarning_few": "Видалено {{count}} наявні Pocket, оскільки ця резервна копія замінила рахунки без історії Pocket.",
+    "deletedPocketsWarning_many": "Видалено {{count}} наявних Pocket, оскільки ця резервна копія замінила рахунки без історії Pocket.",
+    "deletedPocketsWarning_other": "Видалено {{count}} наявних Pocket, оскільки ця резервна копія замінила рахунки без історії Pocket.",
+    "skippedPocketAllocationsWarning_one": "Пропущено {{count}} розподіл Pocket: розподіли Pocket відновлюються лише разом зі своїми рахунками.",
+    "skippedPocketAllocationsWarning_few": "Пропущено {{count}} розподіли Pocket: розподіли Pocket відновлюються лише разом зі своїми рахунками.",
+    "skippedPocketAllocationsWarning_many": "Пропущено {{count}} розподілів Pocket: розподіли Pocket відновлюються лише разом зі своїми рахунками.",
+    "skippedPocketAllocationsWarning_other": "Пропущено {{count}} розподілів Pocket: розподіли Pocket відновлюються лише разом зі своїми рахунками."
   },
   "update": {
     "title": "Оновлення сервера",

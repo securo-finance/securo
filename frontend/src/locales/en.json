@@ -1611,7 +1611,9 @@
     "confirmJointAccount": "Link as joint account",
     "keepSeparateAccount": "Keep separate",
     "jointAccountConfirmed": "Accounts linked as a joint account",
-    "jointAccountKeptSeparate": "Kept as separate accounts"
+    "jointAccountKeptSeparate": "Kept as separate accounts",
+    "collateralAssetInvalid": "Linked asset must be a property or vehicle in the same workspace.",
+    "collateralLoanOnly": "Only loan accounts can be linked to a property or vehicle."
   },
   "loans": {
     "title": "Loan contract",
@@ -1909,7 +1911,17 @@
       "removeBeforeIgnoreCategory": "Remove pocket assignments before ignoring this category.",
       "removeBeforeCreditCard": "Remove this account's pockets before changing it to a credit card.",
       "installmentsUnsupported": "Pocket assignments are not supported for installment series.",
-      "pairedTransferInvalid": "Pocket assignments on the paired transfer are invalid: {{reason}}"
+      "pairedTransferInvalid": "Pocket assignments on the paired transfer are invalid: {{reason}}",
+      "duplicateOpening": "A pocket can have at most one opening allocation.",
+      "transactionReferenceOnly": "Only transaction pocket allocations can reference a transaction.",
+      "unsupportedAllocationSource": "Unsupported pocket allocation source.",
+      "invalidAllocationAmount": "Invalid pocket allocation amount.",
+      "invalidAllocationEntry": "Invalid pocket allocation entry in backup.",
+      "duplicateAllocationId": "Duplicate pocket allocation identifier in backup.",
+      "invalidTransactionType": "Transaction type must be debit or credit.",
+      "transactionNotFound": "Transaction not found.",
+      "backupPocketNoAccount": "A pocket in this backup has no restorable account.",
+      "backupAssignmentNoTransaction": "A pocket assignment in this backup has no restorable transaction."
     }
   },
   "recurring": {
@@ -3604,7 +3616,12 @@
     "restoreWarningsDescription": "The selected backup records were restored, but some items were skipped or left unchanged:",
     "configurationPocketsNotice": "Configuration-only restores do not restore pockets from the backup. Existing pockets in the current workspace stay as they are; restore both configuration and data to include pockets.",
     "skippedPocketsWarning_one": "Skipped {{count}} pocket: a pocket is restored only together with its account.",
-    "skippedPocketsWarning_other": "Skipped {{count}} pockets: pockets are restored only together with their accounts."
+    "skippedPocketsWarning_other": "Skipped {{count}} pockets: pockets are restored only together with their accounts.",
+    "replaceAccountsDeletesPocketsNotice": "This backup does not include pocket history. Restoring accounts into the current workspace will permanently delete existing pockets and their allocation history. Back up the current workspace first or restore into a new workspace instead.",
+    "deletedPocketsWarning_one": "Deleted {{count}} existing pocket because this backup replaced accounts without pocket history.",
+    "deletedPocketsWarning_other": "Deleted {{count}} existing pockets because this backup replaced accounts without pocket history.",
+    "skippedPocketAllocationsWarning_one": "Skipped {{count}} pocket allocation: pocket allocations are restored only together with their accounts.",
+    "skippedPocketAllocationsWarning_other": "Skipped {{count}} pocket allocations: pocket allocations are restored only together with their accounts."
   },
   "update": {
     "title": "Server update",

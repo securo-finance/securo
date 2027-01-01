@@ -1618,7 +1618,9 @@
     "confirmJointAccount": "Associar como conta conjunta",
     "keepSeparateAccount": "Manter separada",
     "jointAccountConfirmed": "Contas associadas como conta conjunta",
-    "jointAccountKeptSeparate": "Mantidas como contas separadas"
+    "jointAccountKeptSeparate": "Mantidas como contas separadas",
+    "collateralAssetInvalid": "O ativo associado deve ser um imóvel ou veículo no mesmo workspace.",
+    "collateralLoanOnly": "Apenas contas de empréstimo podem ser associadas a um imóvel ou veículo."
   },
   "loans": {
     "title": "Contrato do empréstimo",
@@ -1916,7 +1918,17 @@
       "removeBeforeIgnoreCategory": "Remova as atribuições a Pockets antes de ignorar esta categoria.",
       "removeBeforeCreditCard": "Remova os Pockets desta conta antes de a alterar para cartão de crédito.",
       "installmentsUnsupported": "As atribuições a Pockets não são suportadas para séries de prestações.",
-      "pairedTransferInvalid": "As atribuições a Pockets na transferência emparelhada são inválidas: {{reason}}"
+      "pairedTransferInvalid": "As atribuições a Pockets na transferência emparelhada são inválidas: {{reason}}",
+      "duplicateOpening": "Um Pocket pode ter no máximo uma alocação inicial.",
+      "transactionReferenceOnly": "Apenas alocações de transação de Pocket podem referenciar uma transação.",
+      "unsupportedAllocationSource": "Origem de alocação de Pocket não suportada.",
+      "invalidAllocationAmount": "Valor de alocação de Pocket inválido.",
+      "invalidAllocationEntry": "Entrada de alocação de Pocket inválida na cópia de segurança.",
+      "duplicateAllocationId": "Identificador de alocação de Pocket duplicado na cópia de segurança.",
+      "invalidTransactionType": "O tipo da transação deve ser débito ou crédito.",
+      "transactionNotFound": "Transação não encontrada.",
+      "backupPocketNoAccount": "Um Pocket nesta cópia de segurança não tem conta restaurável.",
+      "backupAssignmentNoTransaction": "Uma atribuição de Pocket nesta cópia de segurança não tem transação restaurável."
     }
   },
   "recurring": {
@@ -3623,7 +3635,14 @@
     "configurationPocketsNotice": "Os restauros apenas de configuração não restauram os Pockets do backup. Os Pockets existentes no workspace atual permanecem como estão; restaure configuração e dados em conjunto para incluir Pockets.",
     "skippedPocketsWarning_one": "{{count}} Pocket ignorado: um Pocket só é restaurado juntamente com a sua conta.",
     "skippedPocketsWarning_many": "{{count}} Pockets ignorados: os Pockets só são restaurados juntamente com as respetivas contas.",
-    "skippedPocketsWarning_other": "{{count}} Pockets ignorados: os Pockets só são restaurados juntamente com as respetivas contas."
+    "skippedPocketsWarning_other": "{{count}} Pockets ignorados: os Pockets só são restaurados juntamente com as respetivas contas.",
+    "replaceAccountsDeletesPocketsNotice": "Esta cópia de segurança não inclui histórico de Pockets. Restaurar contas no workspace atual irá eliminar permanentemente os Pockets existentes e o respetivo histórico de alocações. Faça primeiro uma cópia de segurança do workspace atual ou restaure num novo workspace.",
+    "deletedPocketsWarning_one": "{{count}} Pocket existente foi eliminado porque esta cópia de segurança substituiu contas sem histórico de Pockets.",
+    "deletedPocketsWarning_many": "{{count}} Pockets existentes foram eliminados porque esta cópia de segurança substituiu contas sem histórico de Pockets.",
+    "deletedPocketsWarning_other": "{{count}} Pockets existentes foram eliminados porque esta cópia de segurança substituiu contas sem histórico de Pockets.",
+    "skippedPocketAllocationsWarning_one": "{{count}} alocação de Pocket ignorada: as alocações de Pocket só são restauradas juntamente com as suas contas.",
+    "skippedPocketAllocationsWarning_many": "{{count}} alocações de Pocket ignoradas: as alocações de Pocket só são restauradas juntamente com as suas contas.",
+    "skippedPocketAllocationsWarning_other": "{{count}} alocações de Pocket ignoradas: as alocações de Pocket só são restauradas juntamente com as suas contas."
   },
   "update": {
     "title": "Atualização do servidor",

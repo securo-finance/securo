@@ -1619,7 +1619,9 @@
     "confirmJointAccount": "Lier comme compte joint",
     "keepSeparateAccount": "Garder séparé",
     "jointAccountConfirmed": "Comptes liés comme compte joint",
-    "jointAccountKeptSeparate": "Conservés comme comptes séparés"
+    "jointAccountKeptSeparate": "Conservés comme comptes séparés",
+    "collateralAssetInvalid": "L'actif lié doit être un bien immobilier ou un véhicule dans le même espace de travail.",
+    "collateralLoanOnly": "Seuls les comptes de prêt peuvent être liés à un bien immobilier ou un véhicule."
   },
   "loans": {
     "title": "Contrat de prêt",
@@ -1917,7 +1919,17 @@
       "removeBeforeIgnoreCategory": "Retirez les affectations aux Pockets avant d'ignorer cette catégorie.",
       "removeBeforeCreditCard": "Supprimez les Pockets de ce compte avant de le passer en carte de crédit.",
       "installmentsUnsupported": "Les affectations aux Pockets ne sont pas prises en charge pour les séries d'échéances.",
-      "pairedTransferInvalid": "Les affectations aux Pockets du virement associé sont invalides : {{reason}}"
+      "pairedTransferInvalid": "Les affectations aux Pockets du virement associé sont invalides : {{reason}}",
+      "duplicateOpening": "Un Pocket ne peut avoir qu'une seule allocation initiale.",
+      "transactionReferenceOnly": "Seules les allocations de transaction d'un Pocket peuvent référencer une transaction.",
+      "unsupportedAllocationSource": "Source d'allocation de Pocket non prise en charge.",
+      "invalidAllocationAmount": "Montant d'allocation de Pocket invalide.",
+      "invalidAllocationEntry": "Entrée d'allocation de Pocket invalide dans la sauvegarde.",
+      "duplicateAllocationId": "Identifiant d'allocation de Pocket en double dans la sauvegarde.",
+      "invalidTransactionType": "Le type de transaction doit être débit ou crédit.",
+      "transactionNotFound": "Transaction introuvable.",
+      "backupPocketNoAccount": "Un Pocket de cette sauvegarde n'a aucun compte restaurable.",
+      "backupAssignmentNoTransaction": "Une allocation de Pocket de cette sauvegarde n'a aucune transaction restaurable."
     }
   },
   "recurring": {
@@ -3624,7 +3636,14 @@
     "configurationPocketsNotice": "Les restaurations de configuration seule ne restaurent pas les Pockets de la sauvegarde. Les Pockets existants dans l'espace de travail actuel restent en place ; restaurez la configuration et les données ensemble pour inclure les Pockets.",
     "skippedPocketsWarning_one": "{{count}} Pocket ignoré : un Pocket n'est restauré qu'avec son compte.",
     "skippedPocketsWarning_many": "{{count}} Pockets ignorés : les Pockets ne sont restaurés qu'avec leurs comptes.",
-    "skippedPocketsWarning_other": "{{count}} Pockets ignorés : les Pockets ne sont restaurés qu'avec leurs comptes."
+    "skippedPocketsWarning_other": "{{count}} Pockets ignorés : les Pockets ne sont restaurés qu'avec leurs comptes.",
+    "replaceAccountsDeletesPocketsNotice": "Cette sauvegarde n'inclut pas l'historique des Pockets. Restaurer les comptes dans l'espace de travail actuel supprimera définitivement les Pockets existants et leur historique d'allocations. Sauvegardez d'abord l'espace de travail actuel ou restaurez dans un nouvel espace de travail.",
+    "deletedPocketsWarning_one": "{{count}} Pocket existant a été supprimé car cette sauvegarde a remplacé des comptes sans historique de Pockets.",
+    "deletedPocketsWarning_many": "{{count}} Pockets existants ont été supprimés car cette sauvegarde a remplacé des comptes sans historique de Pockets.",
+    "deletedPocketsWarning_other": "{{count}} Pockets existants ont été supprimés car cette sauvegarde a remplacé des comptes sans historique de Pockets.",
+    "skippedPocketAllocationsWarning_one": "{{count}} allocation de Pocket ignorée : les allocations de Pocket ne sont restaurées qu'avec leurs comptes.",
+    "skippedPocketAllocationsWarning_many": "{{count}} allocations de Pocket ignorées : les allocations de Pocket ne sont restaurées qu'avec leurs comptes.",
+    "skippedPocketAllocationsWarning_other": "{{count}} allocations de Pocket ignorées : les allocations de Pocket ne sont restaurées qu'avec leurs comptes."
   },
   "update": {
     "title": "Mise à jour du serveur",

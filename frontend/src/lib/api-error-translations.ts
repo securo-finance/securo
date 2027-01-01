@@ -28,6 +28,17 @@ const KNOWN_MESSAGES: Record<string, string> = {
   'Transaction account changed; retry this operation': 'goals.pocketErrors.transactionAccountChanged',
   'Transaction transfer changed; retry this operation': 'goals.pocketErrors.transactionTransferChanged',
   'Connection links changed; retry this operation': 'accounts.connectionLinksChanged',
+  'Linked asset must be a property or vehicle in the same workspace': 'accounts.collateralAssetInvalid',
+  'Only loan accounts can be linked to a property': 'accounts.collateralLoanOnly',
+  'Pocket allocations can have at most two decimal places': 'goals.allocationMaxDecimals',
+  'A pocket can have at most one opening allocation': 'goals.pocketErrors.duplicateOpening',
+  'Only transaction pocket allocations can reference a transaction': 'goals.pocketErrors.transactionReferenceOnly',
+  'Unsupported pocket allocation source': 'goals.pocketErrors.unsupportedAllocationSource',
+  'Invalid pocket allocation amount': 'goals.pocketErrors.invalidAllocationAmount',
+  'Invalid pocket allocation entry': 'goals.pocketErrors.invalidAllocationEntry',
+  'Duplicate pocket allocation id': 'goals.pocketErrors.duplicateAllocationId',
+  'Transaction type must be debit or credit': 'goals.pocketErrors.invalidTransactionType',
+  'Transaction not found': 'goals.pocketErrors.transactionNotFound',
   'Only posted transactions can be assigned to pockets': 'goals.pocketErrors.postedOnly',
   'Mortgage principal entries cannot be assigned to pockets': 'goals.pocketErrors.mortgagePrincipal',
   'Pocket assignments require a positive transaction amount': 'goals.pocketErrors.positiveAmountRequired',
@@ -195,6 +206,14 @@ const MESSAGE_PATTERNS: ReadonlyArray<{ pattern: RegExp; key: string }> = [
   {
     pattern: /^month must be within \d+ years of today$/,
     key: 'transactions.calendarMonthOutOfRange',
+  },
+  {
+    pattern: /^Backup pocket .+ has no restorable account$/,
+    key: 'goals.pocketErrors.backupPocketNoAccount',
+  },
+  {
+    pattern: /^Backup pocket assignment .+ has no restorable transaction$/,
+    key: 'goals.pocketErrors.backupAssignmentNoTransaction',
   },
 ]
 

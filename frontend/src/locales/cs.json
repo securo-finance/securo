@@ -1693,7 +1693,9 @@
     "confirmJointAccount": "Propojit jako společný",
     "keepSeparateAccount": "Ponechat odděleně",
     "jointAccountConfirmed": "Účty propojeny jako společný účet",
-    "jointAccountKeptSeparate": "Ponecháno jako oddělené účty"
+    "jointAccountKeptSeparate": "Ponecháno jako oddělené účty",
+    "collateralAssetInvalid": "Propojené aktivum musí být nemovitost nebo vozidlo ve stejném pracovním prostoru.",
+    "collateralLoanOnly": "S nemovitostí nebo vozidlem lze propojit pouze úvěrové účty."
   },
   "loans": {
     "title": "Úvěrová smlouva",
@@ -2001,7 +2003,17 @@
       "removeBeforeIgnoreCategory": "Před ignorováním této kategorie nejprve odeberte přiřazení do kapes.",
       "removeBeforeCreditCard": "Před změnou tohoto účtu na kreditní kartu nejprve odeberte jeho kapsy.",
       "installmentsUnsupported": "Přiřazení do kapes není pro splátkové série podporováno.",
-      "pairedTransferInvalid": "Přiřazení do kapes na spárovaném převodu jsou neplatná: {{reason}}"
+      "pairedTransferInvalid": "Přiřazení do kapes na spárovaném převodu jsou neplatná: {{reason}}",
+      "duplicateOpening": "Kapsa může mít nejvýše jedno počáteční přiřazení.",
+      "transactionReferenceOnly": "Na transakci mohou odkazovat pouze transakční přiřazení kapsy.",
+      "unsupportedAllocationSource": "Nepodporovaný zdroj přiřazení kapsy.",
+      "invalidAllocationAmount": "Neplatná částka přiřazení kapsy.",
+      "invalidAllocationEntry": "Neplatný záznam přiřazení kapsy v záloze.",
+      "duplicateAllocationId": "Duplicitní identifikátor přiřazení kapsy v záloze.",
+      "invalidTransactionType": "Typ transakce musí být výdaj nebo příjem.",
+      "transactionNotFound": "Transakce nebyla nalezena.",
+      "backupPocketNoAccount": "Kapsa v této záloze nemá obnovitelný účet.",
+      "backupAssignmentNoTransaction": "Přiřazení kapsy v této záloze nemá obnovitelnou transakci."
     }
   },
   "recurring": {
@@ -3790,7 +3802,16 @@
     "skippedPocketsWarning_one": "Přeskočena {{count}} kapsa: kapsa se obnovuje pouze společně se svým účtem.",
     "skippedPocketsWarning_few": "Přeskočeny {{count}} kapsy: kapsy se obnovují pouze společně se svými účty.",
     "skippedPocketsWarning_many": "Přeskočeno {{count}} kapes: kapsy se obnovují pouze společně se svými účty.",
-    "skippedPocketsWarning_other": "Přeskočeno {{count}} kapes: kapsy se obnovují pouze společně se svými účty."
+    "skippedPocketsWarning_other": "Přeskočeno {{count}} kapes: kapsy se obnovují pouze společně se svými účty.",
+    "replaceAccountsDeletesPocketsNotice": "Tato záloha neobsahuje historii kapes. Obnovení účtů do aktuálního pracovního prostoru trvale odstraní stávající kapsy a jejich historii přiřazení. Nejprve zálohujte aktuální pracovní prostor, nebo obnovte do nového pracovního prostoru.",
+    "deletedPocketsWarning_one": "Odstraněna {{count}} stávající kapsa, protože tato záloha nahradila účty bez historie kapes.",
+    "deletedPocketsWarning_few": "Odstraněny {{count}} stávající kapsy, protože tato záloha nahradila účty bez historie kapes.",
+    "deletedPocketsWarning_many": "Odstraněno {{count}} stávajících kapes, protože tato záloha nahradila účty bez historie kapes.",
+    "deletedPocketsWarning_other": "Odstraněno {{count}} stávajících kapes, protože tato záloha nahradila účty bez historie kapes.",
+    "skippedPocketAllocationsWarning_one": "Přeskočeno {{count}} přiřazení kapsy: přiřazení kapes se obnovují pouze společně se svými účty.",
+    "skippedPocketAllocationsWarning_few": "Přeskočena {{count}} přiřazení kapes: přiřazení kapes se obnovují pouze společně se svými účty.",
+    "skippedPocketAllocationsWarning_many": "Přeskočeno {{count}} přiřazení kapes: přiřazení kapes se obnovují pouze společně se svými účty.",
+    "skippedPocketAllocationsWarning_other": "Přeskočeno {{count}} přiřazení kapes: přiřazení kapes se obnovují pouze společně se svými účty."
   },
   "update": {
     "title": "Aktualizace serveru",

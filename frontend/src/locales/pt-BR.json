@@ -1619,7 +1619,9 @@
     "confirmJointAccount": "Vincular como conjunta",
     "keepSeparateAccount": "Manter separada",
     "jointAccountConfirmed": "Contas vinculadas como conta conjunta",
-    "jointAccountKeptSeparate": "Mantidas como contas separadas"
+    "jointAccountKeptSeparate": "Mantidas como contas separadas",
+    "collateralAssetInvalid": "O ativo vinculado deve ser um imóvel ou veículo no mesmo workspace.",
+    "collateralLoanOnly": "Somente contas de empréstimo podem ser vinculadas a um imóvel ou veículo."
   },
   "loans": {
     "title": "Contrato do empréstimo",
@@ -1917,7 +1919,17 @@
       "removeBeforeIgnoreCategory": "Remova as atribuições a Pockets antes de ignorar esta categoria.",
       "removeBeforeCreditCard": "Remova os Pockets desta conta antes de alterá-la para cartão de crédito.",
       "installmentsUnsupported": "Atribuições a Pockets não são suportadas para séries parceladas.",
-      "pairedTransferInvalid": "As atribuições a Pockets na transferência pareada são inválidas: {{reason}}"
+      "pairedTransferInvalid": "As atribuições a Pockets na transferência pareada são inválidas: {{reason}}",
+      "duplicateOpening": "Um Pocket pode ter no máximo uma alocação inicial.",
+      "transactionReferenceOnly": "Somente alocações de transação de Pocket podem referenciar uma transação.",
+      "unsupportedAllocationSource": "Origem de alocação de Pocket não suportada.",
+      "invalidAllocationAmount": "Valor de alocação de Pocket inválido.",
+      "invalidAllocationEntry": "Entrada de alocação de Pocket inválida no backup.",
+      "duplicateAllocationId": "Identificador de alocação de Pocket duplicado no backup.",
+      "invalidTransactionType": "O tipo da transação deve ser débito ou crédito.",
+      "transactionNotFound": "Transação não encontrada.",
+      "backupPocketNoAccount": "Um Pocket neste backup não possui conta restaurável.",
+      "backupAssignmentNoTransaction": "Uma atribuição de Pocket neste backup não possui transação restaurável."
     }
   },
   "recurring": {
@@ -3624,7 +3636,14 @@
     "configurationPocketsNotice": "Restaurações somente de configuração não restauram os Pockets do backup. Os Pockets existentes no workspace atual permanecem intactos; restaure configuração e dados juntos para incluir Pockets.",
     "skippedPocketsWarning_one": "{{count}} Pocket ignorado: um Pocket só é restaurado junto com sua conta.",
     "skippedPocketsWarning_many": "{{count}} Pockets ignorados: Pockets só são restaurados junto com suas contas.",
-    "skippedPocketsWarning_other": "{{count}} Pockets ignorados: Pockets só são restaurados junto com suas contas."
+    "skippedPocketsWarning_other": "{{count}} Pockets ignorados: Pockets só são restaurados junto com suas contas.",
+    "replaceAccountsDeletesPocketsNotice": "Este backup não inclui histórico de Pockets. Restaurar contas no workspace atual excluirá permanentemente os Pockets existentes e seu histórico de alocações. Faça um backup do workspace atual primeiro ou restaure em um novo workspace.",
+    "deletedPocketsWarning_one": "{{count}} Pocket existente foi excluído porque este backup substituiu contas sem histórico de Pockets.",
+    "deletedPocketsWarning_many": "{{count}} Pockets existentes foram excluídos porque este backup substituiu contas sem histórico de Pockets.",
+    "deletedPocketsWarning_other": "{{count}} Pockets existentes foram excluídos porque este backup substituiu contas sem histórico de Pockets.",
+    "skippedPocketAllocationsWarning_one": "{{count}} alocação de Pocket ignorada: alocações de Pocket só são restauradas junto com suas contas.",
+    "skippedPocketAllocationsWarning_many": "{{count}} alocações de Pocket ignoradas: alocações de Pocket só são restauradas junto com suas contas.",
+    "skippedPocketAllocationsWarning_other": "{{count}} alocações de Pocket ignoradas: alocações de Pocket só são restauradas junto com suas contas."
   },
   "update": {
     "title": "Atualização do servidor",

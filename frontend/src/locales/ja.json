@@ -1611,7 +1611,9 @@
     "confirmJointAccount": "共同口座としてリンク",
     "keepSeparateAccount": "別々に保持",
     "jointAccountConfirmed": "口座を共同口座としてリンクしました",
-    "jointAccountKeptSeparate": "別々の口座として保持しました"
+    "jointAccountKeptSeparate": "別々の口座として保持しました",
+    "collateralAssetInvalid": "紐づける資産は同じワークスペース内の不動産または車両である必要があります。",
+    "collateralLoanOnly": "不動産または車両に紐づけられるのはローン口座のみです。"
   },
   "loans": {
     "title": "ローン契約",
@@ -1909,7 +1911,17 @@
       "removeBeforeIgnoreCategory": "このカテゴリを無視する前にポケットへの割り当てを解除してください。",
       "removeBeforeCreditCard": "この口座をクレジットカードに変更する前にポケットを削除してください。",
       "installmentsUnsupported": "分割払いシリーズではポケットへの割り当てはサポートされていません。",
-      "pairedTransferInvalid": "対になる振替のポケット割り当てが無効です: {{reason}}"
+      "pairedTransferInvalid": "対になる振替のポケット割り当てが無効です: {{reason}}",
+      "duplicateOpening": "ポケットの初期割り当ては1件までです。",
+      "transactionReferenceOnly": "取引を参照できるのは取引に基づくポケット割り当てのみです。",
+      "unsupportedAllocationSource": "サポートされていないポケット割り当てソースです。",
+      "invalidAllocationAmount": "無効なポケット割り当て金額です。",
+      "invalidAllocationEntry": "バックアップ内のポケット割り当て項目が無効です。",
+      "duplicateAllocationId": "バックアップ内のポケット割り当て ID が重複しています。",
+      "invalidTransactionType": "取引種別は支出または収入である必要があります。",
+      "transactionNotFound": "取引が見つかりません。",
+      "backupPocketNoAccount": "このバックアップ内のポケットに復元可能な口座がありません。",
+      "backupAssignmentNoTransaction": "このバックアップ内のポケット割り当てに復元可能な取引がありません。"
     }
   },
   "recurring": {
@@ -3604,7 +3616,12 @@
     "restoreWarningsDescription": "選択したバックアップ項目は復元されましたが、一部の項目はスキップまたは未変更のままです:",
     "configurationPocketsNotice": "設定のみの復元ではバックアップ内のポケットは復元されません。現在のワークスペースにある既存のポケットはそのまま残ります。ポケットを含めるには設定とデータの両方を復元してください。",
     "skippedPocketsWarning_one": "{{count}} 件のポケットをスキップしました: ポケットは口座と一緒の場合のみ復元されます。",
-    "skippedPocketsWarning_other": "{{count}} 件のポケットをスキップしました: ポケットは口座と一緒の場合のみ復元されます。"
+    "skippedPocketsWarning_other": "{{count}} 件のポケットをスキップしました: ポケットは口座と一緒の場合のみ復元されます。",
+    "replaceAccountsDeletesPocketsNotice": "このバックアップにはポケット履歴が含まれていません。現在のワークスペースに口座を復元すると、既存のポケットと割り当て履歴は完全に削除されます。先に現在のワークスペースをバックアップするか、新しいワークスペースに復元してください。",
+    "deletedPocketsWarning_one": "このバックアップにはポケット履歴が含まれていないため、既存のポケット {{count}} 件を削除しました。",
+    "deletedPocketsWarning_other": "このバックアップにはポケット履歴が含まれていないため、既存のポケット {{count}} 件を削除しました。",
+    "skippedPocketAllocationsWarning_one": "{{count}} 件のポケット割り当てをスキップしました: ポケット割り当ては口座と一緒の場合のみ復元されます。",
+    "skippedPocketAllocationsWarning_other": "{{count}} 件のポケット割り当てをスキップしました: ポケット割り当ては口座と一緒の場合のみ復元されます。"
   },
   "update": {
     "title": "サーバーの更新",

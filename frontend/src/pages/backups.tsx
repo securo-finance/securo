@@ -60,11 +60,35 @@ import {
 const CONTENT_OPTIONS: BackupContent[] = ['both', 'configuration', 'data']
 const RESTORE_MODES: BackupRestoreMode[] = ['new_workspace', 'current_workspace']
 const SKIPPED_POCKETS_WARNING_RE = /^Skipped (\d+) pocket\(s\): a pocket is restored only together with its account\.$/
+const SKIPPED_POCKET_ALLOCATIONS_WARNING_RE = /^Skipped (\d+) pocket allocation\(s\): pocket allocations are restored only together with their accounts\.$/
+const DELETED_POCKETS_WARNING_RE = /^Deleted (\d+) existing pocket\(s\) because this backup replaced accounts without pocket history\.$/
+
+function replacesAccountsWithoutPockets(
+  selectedContent: BackupContent,
+  entityCounts: Record<string, number> | undefined,
+): boolean {
+  if (selectedContent === 'configuration' || !entityCounts) {
+    return false
+  }
+  const hasAccounts = Object.prototype.hasOwnProperty.call(entityCounts, 'accounts')
+  const hasPocketHistory =
+    Object.prototype.hasOwnProperty.call(entityCounts, 'goals')
+    && Object.prototype.hasOwnProperty.call(entityCounts, 'goal_allocations')
+  return hasAccounts && !hasPocketHistory
+}
 
 function formatRestoreWarning(warning: string, t: TFunction): string {
   const skippedPockets = SKIPPED_POCKETS_WARNING_RE.exec(warning)
   if (skippedPockets) {
     return t('backup.skippedPocketsWarning', { count: Number(skippedPockets[1]) })
+  }
+  const skippedAllocations = SKIPPED_POCKET_ALLOCATIONS_WARNING_RE.exec(warning)
+  if (skippedAllocations) {
+    return t('backup.skippedPocketAllocationsWarning', { count: Number(skippedAllocations[1]) })
+  }
+  const deletedPockets = DELETED_POCKETS_WARNING_RE.exec(warning)
+  if (deletedPockets) {
+    return t('backup.deletedPocketsWarning', { count: Number(deletedPockets[1]) })
   }
   return warning
 }
@@ -545,6 +569,15 @@ export default function BackupPage() {
                   <Label className="text-xs font-medium text-muted-foreground">{t('backup.confirmRestoreLabel')}</Label>
                   <Input className="h-9 text-sm" value={uploadConfirmation} onChange={(e) => setUploadConfirmation(e.target.value)} placeholder="RESTORE" />
                   <p className="text-xs text-muted-foreground">{t('backup.currentWorkspaceWarning')}</p>
+                  {uploadPreview && replacesAccountsWithoutPockets(
+                    uploadContent,
+                    uploadPreview.entity_counts,
+                  ) && (
+                    <div className="flex items-start gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-2 text-xs leading-5 text-amber-950 dark:text-amber-200">
+                      <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      <span>{t('backup.replaceAccountsDeletesPocketsNotice')}</span>
+                    </div>
+                  )}
                 </div>
               )}
             </section>
@@ -751,6 +784,15 @@ export default function BackupPage() {
                 <Label>{t('backup.confirmRestoreLabel')}</Label>
                 <Input value={storedConfirmation} onChange={(e) => setStoredConfirmation(e.target.value)} placeholder="RESTORE" />
                 <p className="text-xs text-muted-foreground">{t('backup.currentWorkspaceWarning')}</p>
+                {storedRestore && replacesAccountsWithoutPockets(
+                  storedContent,
+                  storedRestore.entity_counts,
+                ) && (
+                  <div className="flex items-start gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-2 text-xs leading-5 text-amber-950 dark:text-amber-200">
+                    <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span>{t('backup.replaceAccountsDeletesPocketsNotice')}</span>
+                  </div>
+                )}
               </div>
             )}
           </div>

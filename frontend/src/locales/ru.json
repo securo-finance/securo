@@ -1638,7 +1638,9 @@
     "confirmJointAccount": "Объединить как совместный",
     "keepSeparateAccount": "Оставить отдельно",
     "jointAccountConfirmed": "Счета объединены как совместный счёт",
-    "jointAccountKeptSeparate": "Сохранены как отдельные счета"
+    "jointAccountKeptSeparate": "Сохранены как отдельные счета",
+    "collateralAssetInvalid": "Связанный актив должен быть недвижимостью или транспортом в том же рабочем пространстве.",
+    "collateralLoanOnly": "Только кредитные счета можно привязать к недвижимости или транспорту."
   },
   "loans": {
     "title": "Кредитный договор",
@@ -1938,7 +1940,17 @@
       "removeBeforeIgnoreCategory": "Удалите назначения в Pocket, прежде чем игнорировать эту категорию.",
       "removeBeforeCreditCard": "Удалите Pocket этого счёта, прежде чем сменить его тип на кредитную карту.",
       "installmentsUnsupported": "Назначения в Pocket не поддерживаются для серий рассрочки.",
-      "pairedTransferInvalid": "Назначения в Pocket в парном переводе недействительны: {{reason}}"
+      "pairedTransferInvalid": "Назначения в Pocket в парном переводе недействительны: {{reason}}",
+      "duplicateOpening": "У Pocket может быть не более одного начального распределения.",
+      "transactionReferenceOnly": "Только распределения Pocket по транзакциям могут ссылаться на транзакцию.",
+      "unsupportedAllocationSource": "Неподдерживаемый источник распределения Pocket.",
+      "invalidAllocationAmount": "Недопустимая сумма распределения Pocket.",
+      "invalidAllocationEntry": "Некорректная запись распределения Pocket в резервной копии.",
+      "duplicateAllocationId": "Дублирующийся идентификатор распределения Pocket в резервной копии.",
+      "invalidTransactionType": "Тип транзакции должен быть списанием или зачислением.",
+      "transactionNotFound": "Транзакция не найдена.",
+      "backupPocketNoAccount": "У Pocket в этой резервной копии нет счёта для восстановления.",
+      "backupAssignmentNoTransaction": "У распределения Pocket в этой резервной копии нет транзакции для восстановления."
     }
   },
   "recurring": {
@@ -3667,7 +3679,16 @@
     "skippedPocketsWarning_one": "Пропущен {{count}} Pocket: Pocket восстанавливается только вместе со своим счётом.",
     "skippedPocketsWarning_few": "Пропущено {{count}} Pocket: Pocket восстанавливаются только вместе со своими счетами.",
     "skippedPocketsWarning_many": "Пропущено {{count}} Pocket: Pocket восстанавливаются только вместе со своими счетами.",
-    "skippedPocketsWarning_other": "Пропущено {{count}} Pocket: Pocket восстанавливаются только вместе со своими счетами."
+    "skippedPocketsWarning_other": "Пропущено {{count}} Pocket: Pocket восстанавливаются только вместе со своими счетами.",
+    "replaceAccountsDeletesPocketsNotice": "Эта резервная копия не содержит истории Pocket. Восстановление счетов в текущее рабочее пространство навсегда удалит существующие Pocket и их историю распределений. Сначала сделайте резервную копию текущего рабочего пространства или восстановите в новое.",
+    "deletedPocketsWarning_one": "Удалён {{count}} существующий Pocket, так как эта резервная копия заменила счета без истории Pocket.",
+    "deletedPocketsWarning_few": "Удалены {{count}} существующих Pocket, так как эта резервная копия заменила счета без истории Pocket.",
+    "deletedPocketsWarning_many": "Удалено {{count}} существующих Pocket, так как эта резервная копия заменила счета без истории Pocket.",
+    "deletedPocketsWarning_other": "Удалено {{count}} существующих Pocket, так как эта резервная копия заменила счета без истории Pocket.",
+    "skippedPocketAllocationsWarning_one": "Пропущено {{count}} распределение Pocket: распределения Pocket восстанавливаются только вместе со своими счетами.",
+    "skippedPocketAllocationsWarning_few": "Пропущено {{count}} распределения Pocket: распределения Pocket восстанавливаются только вместе со своими счетами.",
+    "skippedPocketAllocationsWarning_many": "Пропущено {{count}} распределений Pocket: распределения Pocket восстанавливаются только вместе со своими счетами.",
+    "skippedPocketAllocationsWarning_other": "Пропущено {{count}} распределений Pocket: распределения Pocket восстанавливаются только вместе со своими счетами."
   },
   "update": {
     "title": "Обновление сервера",

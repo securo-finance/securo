@@ -11,11 +11,25 @@ import { pocketAllocationsAreValid } from '@/lib/pocket-allocation-utils'
 const env = vi.hoisted(() => ({
   currencyDisplay: 'EUR',
   privacyMode: false,
+  localeSettled: true,
+  localeFailed: false,
+  numberFormat: undefined as 'auto' | 'comma_dot' | 'dot_comma' | 'space_comma' | undefined,
 }))
 
 vi.mock('@/contexts/auth-context', () => ({
   useAuth: () => ({ user: { preferences: { language: 'en', currency_display: env.currencyDisplay } } }),
 }))
+
+vi.mock('@/hooks/use-display-locale', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/hooks/use-display-locale')>()
+  const { resolveDisplayLocale } = await import('@/lib/format')
+  return {
+    ...actual,
+    useDisplayLocale: () => resolveDisplayLocale(env.numberFormat, env.currencyDisplay, 'en-US'),
+    useDisplayLocaleSettled: () => env.localeSettled,
+    useDisplayLocaleFailed: () => env.localeFailed,
+  }
+})
 
 vi.mock('@/hooks/use-timezone', () => ({
   useEffectiveTimezone: () => 'Europe/Berlin',
@@ -33,6 +47,9 @@ vi.mock('@/hooks/use-privacy-mode', () => ({
 beforeEach(() => {
   env.currencyDisplay = 'EUR'
   env.privacyMode = false
+  env.localeSettled = true
+  env.localeFailed = false
+  env.numberFormat = undefined
 })
 
 afterEach(() => {
@@ -466,7 +483,7 @@ it('masks totals, pocket details, and saved assignment inputs in privacy mode un
   expect(screen.getByLabelText('Allocation for Monitor')).toHaveAttribute('readonly')
 })
 
-it('does not mask or lock typed amounts on a new transaction in privacy mode', async () => {
+it('keeps typed amounts editable on a new transaction in privacy mode while masking stored pocket details until revealed', async () => {
   env.privacyMode = true
   env.currencyDisplay = 'USD'
   const queryClient = createTestQueryClient()
@@ -492,16 +509,35 @@ it('does not mask or lock typed amounts on a new transaction in privacy mode', a
   expect(screen.getByText(/Remaining:/)).toHaveTextContent('$200.00')
 
   await user.click(screen.getByRole('button', { name: 'Choose pockets' }))
-  expect(screen.queryByRole('button', { name: t('privacy.show') })).not.toBeInTheDocument()
+  // Draft totals and inputs stay visible and editable, but stored pocket balances/targets/monthly
+  // contributions and the progress bar fill stay masked until explicitly revealed.
+  const showButton = screen.getByRole('button', { name: t('privacy.show') })
+  expect(showButton).toBeInTheDocument()
+  expect(document.body).not.toHaveTextContent('8%')
+  expect(document.body).not.toHaveTextContent('$40.00')
+  expect(document.body).not.toHaveTextContent('$500.00')
+  expect(document.body).not.toHaveTextContent('$25.00')
+  const progressBar = screen.getByRole('dialog').querySelector('.bg-primary') as HTMLElement
+  expect(progressBar).toHaveStyle({ width: '0%' })
+
+  const draftInput = screen.getByLabelText('Allocation for Monitor')
+  expect(draftInput).not.toHaveAttribute('readonly')
+  fireEvent.change(draftInput, { target: { value: '60' } })
+  expect(screen.getAllByText('$60.00').length).toBeGreaterThan(0)
+  expect(screen.getAllByText('$140.00').length).toBeGreaterThan(0)
+
+  // Explicitly revealing displays the stored pocket details and progress bar width.
+  await user.click(showButton)
   expect(document.body).toHaveTextContent('8%')
   expect(document.body).toHaveTextContent('$40.00')
+  expect(document.body).toHaveTextContent('$500.00')
   expect(document.body).toHaveTextContent('$25.00')
+  expect(progressBar).toHaveStyle({ width: '8%' })
 
-  fireEvent.change(screen.getByLabelText('Allocation for Monitor'), { target: { value: '60' } })
   await user.click(screen.getByRole('button', { name: 'Apply' }))
   expect(onChange).toHaveBeenCalledWith([{ goal_id: 'monitor', amount: 60 }])
 
-  // Reopening an unsaved draft still keeps the user's own typed amounts visible and editable.
+  // Reopening an unsaved draft keeps typed amounts visible and editable and re-masks stored pocket details.
   rerender(
     <PocketAllocator
       accountId="account"
@@ -518,7 +554,82 @@ it('does not mask or lock typed amounts on a new transaction in privacy mode', a
   const input = screen.getByLabelText('Allocation for Monitor')
   expect(input).toHaveValue('60')
   expect(input).not.toHaveAttribute('readonly')
+  expect(document.body).not.toHaveTextContent('$40.00')
   expect(screen.getByRole('button', { name: 'Apply' })).toBeEnabled()
+})
+
+it('gates draft entry until the display number format settles', async () => {
+  env.currencyDisplay = 'USD'
+  env.localeSettled = false
+  const queryClient = createTestQueryClient()
+  queryClient.setQueryData(['goals', 'pocket-allocator'], [{ ...pocket, currency: 'USD' }])
+  const onChange = vi.fn()
+  const { rerender, user } = renderWithProviders(
+    <PocketAllocator
+      accountId="account"
+      transactionType="credit"
+      transactionAmount={2000}
+      transactionStatus="posted"
+      value={[]}
+      onChange={onChange}
+    />,
+    { queryClient },
+  )
+
+  expect(screen.getByRole('button', { name: 'Choose pockets' })).toBeDisabled()
+
+  env.numberFormat = 'dot_comma'
+  env.localeSettled = true
+  rerender(
+    <PocketAllocator
+      accountId="account"
+      transactionType="credit"
+      transactionAmount={2000}
+      transactionStatus="posted"
+      value={[]}
+      onChange={onChange}
+    />,
+  )
+
+  const trigger = screen.getByRole('button', { name: 'Choose pockets' })
+  expect(trigger).toBeEnabled()
+  await user.click(trigger)
+  fireEvent.change(screen.getByLabelText('Allocation for Monitor'), { target: { value: '1.000' } })
+  await user.click(screen.getByRole('button', { name: 'Apply' }))
+  expect(onChange).toHaveBeenCalledWith([{ goal_id: 'monitor', amount: 1000 }])
+})
+
+it('rejects ambiguous 3-digit separator inputs when the number-format request fails', async () => {
+  env.currencyDisplay = 'USD'
+  env.localeSettled = true
+  env.localeFailed = true
+  const queryClient = createTestQueryClient()
+  queryClient.setQueryData(['goals', 'pocket-allocator'], [{ ...pocket, currency: 'USD' }])
+  const onChange = vi.fn()
+  const { user } = renderWithProviders(
+    <PocketAllocator
+      accountId="account"
+      transactionType="credit"
+      transactionAmount={2000}
+      transactionStatus="posted"
+      value={[]}
+      onChange={onChange}
+    />,
+    { queryClient },
+  )
+
+  await user.click(screen.getByRole('button', { name: 'Choose pockets' }))
+  const input = screen.getByLabelText('Allocation for Monitor')
+  fireEvent.change(input, { target: { value: '1.000' } })
+  expect(input).toHaveAttribute('aria-invalid', 'true')
+  expect(screen.getByRole('button', { name: 'Apply' })).toBeDisabled()
+  expect(onChange).not.toHaveBeenCalled()
+
+  // Unambiguous integer input still works when the format request failed.
+  fireEvent.change(input, { target: { value: '125' } })
+  expect(screen.getByRole('button', { name: 'Apply' })).toBeEnabled()
+  await user.click(screen.getByRole('button', { name: 'Apply' }))
+  expect(onChange).toHaveBeenCalledWith([{ goal_id: 'monitor', amount: 125 }])
 })
 
 it('respects hideAmounts=false when the parent dialog already revealed privacy amounts', async () => {

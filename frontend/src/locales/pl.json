@@ -1664,7 +1664,9 @@
     "confirmJointAccount": "Połącz jako wspólne",
     "keepSeparateAccount": "Zachowaj osobno",
     "jointAccountConfirmed": "Konta połączono jako konto wspólne",
-    "jointAccountKeptSeparate": "Zachowano jako osobne konta"
+    "jointAccountKeptSeparate": "Zachowano jako osobne konta",
+    "collateralAssetInvalid": "Powiązane aktywo musi być nieruchomością lub pojazdem w tej samej przestrzeni roboczej.",
+    "collateralLoanOnly": "Tylko konta kredytowe mogą być powiązane z nieruchomością lub pojazdem."
   },
   "loans": {
     "title": "Umowa kredytu",
@@ -1970,7 +1972,17 @@
       "removeBeforeIgnoreCategory": "Usuń przypisania do Pocketów przed zignorowaniem tej kategorii.",
       "removeBeforeCreditCard": "Usuń Pockety z tego konta przed zmianą go na kartę kredytową.",
       "installmentsUnsupported": "Przypisania do Pocketów nie są obsługiwane dla serii rat.",
-      "pairedTransferInvalid": "Przypisania do Pocketów w powiązanym przelewie są nieprawidłowe: {{reason}}"
+      "pairedTransferInvalid": "Przypisania do Pocketów w powiązanym przelewie są nieprawidłowe: {{reason}}",
+      "duplicateOpening": "Pocket może mieć co najwyżej jedną alokację początkową.",
+      "transactionReferenceOnly": "Tylko transakcyjne przypisania Pocketu mogą odwoływać się do transakcji.",
+      "unsupportedAllocationSource": "Nieobsługiwane źródło przypisania Pocketu.",
+      "invalidAllocationAmount": "Nieprawidłowa kwota przypisania Pocketu.",
+      "invalidAllocationEntry": "Nieprawidłowy wpis przypisania Pocketu w kopii zapasowej.",
+      "duplicateAllocationId": "Zduplikowany identyfikator przypisania Pocketu w kopii zapasowej.",
+      "invalidTransactionType": "Typ transakcji musi być obciążeniem lub uznaniem.",
+      "transactionNotFound": "Nie znaleziono transakcji.",
+      "backupPocketNoAccount": "Pocket w tej kopii zapasowej nie ma konta możliwego do przywrócenia.",
+      "backupAssignmentNoTransaction": "Przypisanie Pocketu w tej kopii zapasowej nie ma transakcji możliwej do przywrócenia."
     }
   },
   "recurring": {
@@ -3744,7 +3756,16 @@
     "skippedPocketsWarning_one": "Pominięto {{count}} Pocket: Pocket jest przywracany wyłącznie razem ze swoim kontem.",
     "skippedPocketsWarning_few": "Pominięto {{count}} Pockety: Pockety są przywracane wyłącznie razem ze swoimi kontami.",
     "skippedPocketsWarning_many": "Pominięto {{count}} Pocketów: Pockety są przywracane wyłącznie razem ze swoimi kontami.",
-    "skippedPocketsWarning_other": "Pominięto {{count}} Pocketa: Pockety są przywracane wyłącznie razem ze swoimi kontami."
+    "skippedPocketsWarning_other": "Pominięto {{count}} Pocketa: Pockety są przywracane wyłącznie razem ze swoimi kontami.",
+    "replaceAccountsDeletesPocketsNotice": "Ta kopia zapasowa nie zawiera historii Pocketów. Przywrócenie kont w bieżącej przestrzeni roboczej trwale usunie istniejące Pockety i ich historię przypisań. Najpierw utwórz kopię zapasową bieżącej przestrzeni roboczej lub przywróć do nowej przestrzeni roboczej.",
+    "deletedPocketsWarning_one": "Usunięto {{count}} istniejący Pocket, ponieważ ta kopia zapasowa zastąpiła konta bez historii Pocketów.",
+    "deletedPocketsWarning_few": "Usunięto {{count}} istniejące Pockety, ponieważ ta kopia zapasowa zastąpiła konta bez historii Pocketów.",
+    "deletedPocketsWarning_many": "Usunięto {{count}} istniejących Pocketów, ponieważ ta kopia zapasowa zastąpiła konta bez historii Pocketów.",
+    "deletedPocketsWarning_other": "Usunięto {{count}} istniejących Pocketów, ponieważ ta kopia zapasowa zastąpiła konta bez historii Pocketów.",
+    "skippedPocketAllocationsWarning_one": "Pominięto {{count}} przypisanie Pocketu: przypisania Pocketów są przywracane wyłącznie razem z ich kontami.",
+    "skippedPocketAllocationsWarning_few": "Pominięto {{count}} przypisania Pocketów: przypisania Pocketów są przywracane wyłącznie razem z ich kontami.",
+    "skippedPocketAllocationsWarning_many": "Pominięto {{count}} przypisań Pocketów: przypisania Pocketów są przywracane wyłącznie razem z ich kontami.",
+    "skippedPocketAllocationsWarning_other": "Pominięto {{count}} przypisań Pocketów: przypisania Pocketów są przywracane wyłącznie razem z ich kontami."
   },
   "update": {
     "title": "Aktualizacja serwera",

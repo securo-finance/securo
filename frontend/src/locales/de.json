@@ -1612,7 +1612,9 @@
     "confirmJointAccount": "Als Gemeinschaftskonto verknüpfen",
     "keepSeparateAccount": "Getrennt halten",
     "jointAccountConfirmed": "Konten als Gemeinschaftskonto verknüpft",
-    "jointAccountKeptSeparate": "Als getrennte Konten behalten"
+    "jointAccountKeptSeparate": "Als getrennte Konten behalten",
+    "collateralAssetInvalid": "Das verknüpfte Asset muss eine Immobilie oder ein Fahrzeug im selben Workspace sein.",
+    "collateralLoanOnly": "Nur Kreditkonten können mit einer Immobilie oder einem Fahrzeug verknüpft werden."
   },
   "loans": {
     "title": "Kreditvertrag",
@@ -1910,7 +1912,17 @@
       "removeBeforeIgnoreCategory": "Entferne zuerst alle Pocket-Zuweisungen, bevor du diese Kategorie ignorierst.",
       "removeBeforeCreditCard": "Entferne zuerst die Pockets dieses Kontos, bevor du es in eine Kreditkarte umwandelst.",
       "installmentsUnsupported": "Pocket-Zuweisungen werden für Ratenserien nicht unterstützt.",
-      "pairedTransferInvalid": "Die Pocket-Zuweisungen der verknüpften Umbuchung sind ungültig: {{reason}}"
+      "pairedTransferInvalid": "Die Pocket-Zuweisungen der verknüpften Umbuchung sind ungültig: {{reason}}",
+      "duplicateOpening": "Ein Pocket darf höchstens eine Anfangszuweisung haben.",
+      "transactionReferenceOnly": "Nur Buchungs-Zuweisungen eines Pockets dürfen auf eine Buchung verweisen.",
+      "unsupportedAllocationSource": "Nicht unterstützte Quelle für Pocket-Zuweisung.",
+      "invalidAllocationAmount": "Ungültiger Betrag für Pocket-Zuweisung.",
+      "invalidAllocationEntry": "Ungültiger Eintrag für Pocket-Zuweisung im Backup.",
+      "duplicateAllocationId": "Doppelte Kennung für Pocket-Zuweisung im Backup.",
+      "invalidTransactionType": "Der Buchungstyp muss Soll oder Haben sein.",
+      "transactionNotFound": "Buchung nicht gefunden.",
+      "backupPocketNoAccount": "Ein Pocket in diesem Backup hat kein wiederherstellbares Konto.",
+      "backupAssignmentNoTransaction": "Eine Pocket-Zuweisung in diesem Backup hat keine wiederherstellbare Buchung."
     }
   },
   "recurring": {
@@ -3605,7 +3617,12 @@
     "restoreWarningsDescription": "Die ausgewählten Backup-Daten wurden wiederhergestellt, aber einige Einträge wurden übersprungen oder unverändert gelassen:",
     "configurationPocketsNotice": "Reine Konfigurations-Wiederherstellungen stellen keine Pockets aus dem Backup wieder her. Bestehende Pockets im aktuellen Workspace bleiben unverändert; stelle Konfiguration und Daten gemeinsam wieder her, um Pockets einzuschließen.",
     "skippedPocketsWarning_one": "{{count}} Pocket übersprungen: Ein Pocket wird nur zusammen mit seinem Konto wiederhergestellt.",
-    "skippedPocketsWarning_other": "{{count}} Pockets übersprungen: Pockets werden nur zusammen mit ihren Konten wiederhergestellt."
+    "skippedPocketsWarning_other": "{{count}} Pockets übersprungen: Pockets werden nur zusammen mit ihren Konten wiederhergestellt.",
+    "replaceAccountsDeletesPocketsNotice": "Dieses Backup enthält keinen Pocket-Verlauf. Das Wiederherstellen von Konten im aktuellen Workspace löscht bestehende Pockets und ihren Zuweisungsverlauf dauerhaft. Erstelle zuerst ein Backup des aktuellen Workspaces oder stelle stattdessen in einem neuen Workspace wieder her.",
+    "deletedPocketsWarning_one": "{{count}} bestehendes Pocket wurde gelöscht, da dieses Backup Konten ohne Pocket-Verlauf ersetzt hat.",
+    "deletedPocketsWarning_other": "{{count}} bestehende Pockets wurden gelöscht, da dieses Backup Konten ohne Pocket-Verlauf ersetzt hat.",
+    "skippedPocketAllocationsWarning_one": "{{count}} Pocket-Zuweisung übersprungen: Pocket-Zuweisungen werden nur zusammen mit ihren Konten wiederhergestellt.",
+    "skippedPocketAllocationsWarning_other": "{{count}} Pocket-Zuweisungen übersprungen: Pocket-Zuweisungen werden nur zusammen mit ihren Konten wiederhergestellt."
   },
   "update": {
     "title": "Server-Update",

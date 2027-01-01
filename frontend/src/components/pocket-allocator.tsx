@@ -13,7 +13,11 @@ import {
 } from '@/lib/pocket-allocation-utils'
 import { todayInTimezone } from '@/lib/date-utils'
 import { useHasModule } from '@/contexts/workspace-context'
-import { useDisplayLocale } from '@/hooks/use-display-locale'
+import {
+  useDisplayLocale,
+  useDisplayLocaleFailed,
+  useDisplayLocaleSettled,
+} from '@/hooks/use-display-locale'
 import { useEffectiveTimezone } from '@/hooks/use-timezone'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { Button } from '@/components/ui/button'
@@ -121,6 +125,9 @@ export function PocketAllocator({
   const goalsEnabled = useHasModule()('goals')
   const { privacyMode, MASK } = usePrivacyMode()
   const locale = useDisplayLocale()
+  const localeSettled = useDisplayLocaleSettled()
+  const localeFailed = useDisplayLocaleFailed()
+  const localeGuessed = localeFailed || !localeSettled
   const originalAmounts = useMemo(
     () => new Map(originalAllocations.map(item => [item.goal_id, Number(item.amount)])),
     [originalAllocations],
@@ -163,10 +170,10 @@ export function PocketAllocator({
   const parsedEntries = useMemo(() => {
     const entries = new Map<string, ReturnType<typeof readPocketAllocationInput>>()
     for (const [goalId, raw] of Object.entries(draftInputs)) {
-      entries.set(goalId, readPocketAllocationInput(raw, locale))
+      entries.set(goalId, readPocketAllocationInput(raw, locale, localeGuessed))
     }
     return entries
-  }, [draftInputs, locale])
+  }, [draftInputs, locale, localeGuessed])
 
   const draft = useMemo(() => {
     const items: GoalAllocationInput[] = []
@@ -206,13 +213,21 @@ export function PocketAllocator({
     reading => reading.kind === 'invalid_number',
   )
   const hasSavedAmounts = originalAllocations.some(item => Math.abs(Number(item.amount)) > 0)
-  const shouldMask = hideAmounts !== undefined ? hideAmounts : (privacyMode && hasSavedAmounts)
-  const hideSummaryTotals = shouldMask
-  const hideModalAmounts = shouldMask && !revealAmounts
-  const hideSavedInputs = hasSavedAmounts && hideModalAmounts
-  const showRevealToggle = shouldMask
-  const maskDialog = (text: string) => (hideModalAmounts ? MASK : text)
-  const draftIsInvalid = hideSavedInputs
+  // Saved transaction amounts stay masked until revealed, while newly typed
+  // drafts remain readable. Stored Pocket balances, targets and monthly
+  // contributions stay masked in privacy mode unless the parent already
+  // revealed amounts (hideAmounts === false) or the user reveals them here.
+  const shouldMaskDrafts = hideAmounts !== undefined ? hideAmounts : (privacyMode && hasSavedAmounts)
+  const shouldMaskStoredDetails = hideAmounts !== undefined ? hideAmounts : privacyMode
+  const hideSummaryTotals = shouldMaskDrafts
+  const hideDraftTotals = shouldMaskDrafts && !revealAmounts
+  const hideSavedInputs = hasSavedAmounts && hideDraftTotals
+  const hideStoredDetails = shouldMaskStoredDetails && !revealAmounts
+  const showRevealToggle = shouldMaskDrafts || shouldMaskStoredDetails
+  const maskDraftTotals = (text: string) => (hideDraftTotals ? MASK : text)
+  const maskStoredDetails = (text: string) => (hideStoredDetails ? MASK : text)
+  const draftIsInvalid = !localeSettled
+    || hideSavedInputs
     || (disabled && (draft.length > 0 || draftHasPrecisionError || draftHasInvalidNumber))
     || draftHasPrecisionError
     || draftHasInvalidNumber
@@ -233,6 +248,7 @@ export function PocketAllocator({
 
   const handleDialogOpenChange = (open: boolean) => {
     if (open) {
+      if (!localeSettled) return
       setDraftInputs(buildDraftInputs(value, locale))
       setSearch('')
       setRevealAmounts(false)
@@ -243,6 +259,7 @@ export function PocketAllocator({
   }
 
   const setAmount = (goalId: string, raw: string) => {
+    if (!localeSettled) return
     setDraftInputs(prev => {
       const next = { ...prev }
       if (raw === '') {
@@ -303,7 +320,12 @@ export function PocketAllocator({
               </div>
             </div>
             <DialogTrigger asChild>
-              <Button type="button" variant="outline" size="sm" disabled={disabled && value.length === 0}>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={!localeSettled || (disabled && value.length === 0)}
+              >
                 {t(value.length > 0 ? 'goals.editPockets' : 'goals.choosePockets')}
               </Button>
             </DialogTrigger>
@@ -355,13 +377,13 @@ export function PocketAllocator({
               <div className="px-4 py-3">
                 <div className="text-xs text-muted-foreground">{t('goals.allocated')}</div>
                 <div className="mt-0.5 text-lg font-semibold tabular-nums">
-                  {maskDialog(formatCurrency(draftTotal, currency, locale))}
+                  {maskDraftTotals(formatCurrency(draftTotal, currency, locale))}
                 </div>
               </div>
               <div className="px-4 py-3">
                 <div className="text-xs text-muted-foreground">{t('goals.remaining')}</div>
                 <div className="mt-0.5 text-lg font-semibold tabular-nums">
-                  {maskDialog(formatCurrency(draftRemaining, currency, locale))}
+                  {maskDraftTotals(formatCurrency(draftRemaining, currency, locale))}
                 </div>
               </div>
             </div>
@@ -397,21 +419,25 @@ export function PocketAllocator({
                             <GoalStatus status={goal.on_track} />
                           </div>
                           <div className="shrink-0 text-xs font-semibold tabular-nums text-foreground">
-                            {maskDialog(`${goal.percentage.toFixed(0)}%`)}
+                            {maskStoredDetails(`${goal.percentage.toFixed(0)}%`)}
                           </div>
                         </div>
                         <div className="mt-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-muted-foreground">
                           <span className="tabular-nums">
-                            {maskDialog(formatCurrency(goal.current_amount, goal.currency, locale))}
+                            {maskStoredDetails(formatCurrency(goal.current_amount, goal.currency, locale))}
                             {' / '}
-                            {maskDialog(formatCurrency(goal.target_amount, goal.currency, locale))}
+                            {maskStoredDetails(formatCurrency(goal.target_amount, goal.currency, locale))}
                           </span>
-                          <GoalTiming goal={goal} maskValue={maskDialog} />
+                          <GoalTiming goal={goal} maskValue={maskStoredDetails} />
                         </div>
                         <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted">
                           <div
                             className="h-full rounded-full bg-primary"
-                            style={{ width: `${Math.min(Math.max(goal.percentage, 0), 100)}%` }}
+                            style={{
+                              width: hideStoredDetails
+                                ? '0%'
+                                : `${Math.min(Math.max(goal.percentage, 0), 100)}%`,
+                            }}
                           />
                         </div>
                       </div>
@@ -431,7 +457,7 @@ export function PocketAllocator({
                           inputMode="decimal"
                           placeholder={amountPlaceholder}
                           value={rawValue}
-                          disabled={disabled && rawValue === ''}
+                          disabled={!localeSettled || (disabled && rawValue === '')}
                           aria-invalid={rowInvalid || undefined}
                           onChange={event => setAmount(goal.id, event.target.value)}
                         />

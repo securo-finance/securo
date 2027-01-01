@@ -1611,7 +1611,9 @@
     "confirmJointAccount": "關聯為聯名帳戶",
     "keepSeparateAccount": "保持獨立",
     "jointAccountConfirmed": "已將帳戶關聯為聯名帳戶",
-    "jointAccountKeptSeparate": "已保持為獨立帳戶"
+    "jointAccountKeptSeparate": "已保持為獨立帳戶",
+    "collateralAssetInvalid": "關聯的資產必須是同一工作區中的物業或車輛。",
+    "collateralLoanOnly": "只有貸款帳戶可以關聯物業或車輛。"
   },
   "loans": {
     "title": "貸款合約",
@@ -1909,7 +1911,17 @@
       "removeBeforeIgnoreCategory": "忽略此分類前，請先移除相關的口袋分配。",
       "removeBeforeCreditCard": "將此帳戶改為信用卡前，請先移除該帳戶下的口袋。",
       "installmentsUnsupported": "分期系列不支援口袋分配。",
-      "pairedTransferInvalid": "配對轉帳上的口袋分配無效：{{reason}}"
+      "pairedTransferInvalid": "配對轉帳上的口袋分配無效：{{reason}}",
+      "duplicateOpening": "每個口袋最多只能有一條初始分配紀錄。",
+      "transactionReferenceOnly": "只有基於交易的口袋分配才能關聯交易。",
+      "unsupportedAllocationSource": "不支援的口袋分配來源。",
+      "invalidAllocationAmount": "口袋分配金額無效。",
+      "invalidAllocationEntry": "備份中的口袋分配項目無效。",
+      "duplicateAllocationId": "備份中的口袋分配 ID 重複。",
+      "invalidTransactionType": "交易類型必須為支出或收入。",
+      "transactionNotFound": "找不到該交易。",
+      "backupPocketNoAccount": "此備份中的某個口袋沒有可還原的帳戶。",
+      "backupAssignmentNoTransaction": "此備份中的某條口袋分配沒有可還原的交易。"
     }
   },
   "recurring": {
@@ -3604,7 +3616,12 @@
     "restoreWarningsDescription": "所選備份記錄已還原，但部分項目已略過或維持不變：",
     "configurationPocketsNotice": "僅還原設定不會還原備份中的口袋。目前工作區中現有的口袋會維持原狀；如需還原口袋，請同時還原設定與資料。",
     "skippedPocketsWarning_one": "已略過 {{count}} 個口袋：口袋只能與其所屬帳戶一同還原。",
-    "skippedPocketsWarning_other": "已略過 {{count}} 個口袋：口袋只能與其所屬帳戶一同還原。"
+    "skippedPocketsWarning_other": "已略過 {{count}} 個口袋：口袋只能與其所屬帳戶一同還原。",
+    "replaceAccountsDeletesPocketsNotice": "此備份不包含口袋歷史紀錄。將帳戶還原至目前工作區會永久刪除現有口袋及其分配歷史紀錄。請先備份目前工作區，或改為還原至新工作區。",
+    "deletedPocketsWarning_one": "已刪除 {{count}} 個現有口袋，因為此備份在沒有口袋歷史紀錄的情況下取代了帳戶。",
+    "deletedPocketsWarning_other": "已刪除 {{count}} 個現有口袋，因為此備份在沒有口袋歷史紀錄的情況下取代了帳戶。",
+    "skippedPocketAllocationsWarning_one": "已略過 {{count}} 條口袋分配：口袋分配只能與其所屬帳戶一同還原。",
+    "skippedPocketAllocationsWarning_other": "已略過 {{count}} 條口袋分配：口袋分配只能與其所屬帳戶一同還原。"
   },
   "update": {
     "title": "服務端更新",

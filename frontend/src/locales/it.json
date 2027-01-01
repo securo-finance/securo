@@ -1619,7 +1619,9 @@
     "confirmJointAccount": "Collega come conto cointestato",
     "keepSeparateAccount": "Mantieni separato",
     "jointAccountConfirmed": "Conti collegati come conto cointestato",
-    "jointAccountKeptSeparate": "Mantenuti come conti separati"
+    "jointAccountKeptSeparate": "Mantenuti come conti separati",
+    "collateralAssetInvalid": "L'asset collegato deve essere un immobile o un veicolo nella stessa area di lavoro.",
+    "collateralLoanOnly": "Solo i conti di prestito possono essere collegati a un immobile o a un veicolo."
   },
   "loans": {
     "title": "Contratto del prestito",
@@ -1917,7 +1919,17 @@
       "removeBeforeIgnoreCategory": "Rimuovi le assegnazioni ai Pocket prima di ignorare questa categoria.",
       "removeBeforeCreditCard": "Rimuovi i Pocket di questo conto prima di cambiarlo in carta di credito.",
       "installmentsUnsupported": "Le assegnazioni ai Pocket non sono supportate per le serie rateali.",
-      "pairedTransferInvalid": "Le assegnazioni ai Pocket sul trasferimento collegato non sono valide: {{reason}}"
+      "pairedTransferInvalid": "Le assegnazioni ai Pocket sul trasferimento collegato non sono valide: {{reason}}",
+      "duplicateOpening": "Un Pocket può avere al massimo un'allocazione iniziale.",
+      "transactionReferenceOnly": "Solo le allocazioni da transazione di un Pocket possono fare riferimento a una transazione.",
+      "unsupportedAllocationSource": "Origine di allocazione Pocket non supportata.",
+      "invalidAllocationAmount": "Importo di allocazione Pocket non valido.",
+      "invalidAllocationEntry": "Voce di allocazione Pocket non valida nel backup.",
+      "duplicateAllocationId": "Identificatore di allocazione Pocket duplicato nel backup.",
+      "invalidTransactionType": "Il tipo di transazione deve essere addebito o accredito.",
+      "transactionNotFound": "Transazione non trovata.",
+      "backupPocketNoAccount": "Un Pocket in questo backup non ha un conto ripristinabile.",
+      "backupAssignmentNoTransaction": "Un'allocazione Pocket in questo backup non ha una transazione ripristinabile."
     }
   },
   "recurring": {
@@ -3624,7 +3636,14 @@
     "configurationPocketsNotice": "I ripristini di sola configurazione non ripristinano i Pocket dal backup. I Pocket esistenti nell'area di lavoro attuale restano invariati; ripristina configurazione e dati insieme per includere i Pocket.",
     "skippedPocketsWarning_one": "{{count}} Pocket saltato: un Pocket viene ripristinato solo insieme al proprio conto.",
     "skippedPocketsWarning_many": "{{count}} Pocket saltati: i Pocket vengono ripristinati solo insieme ai rispettivi conti.",
-    "skippedPocketsWarning_other": "{{count}} Pocket saltati: i Pocket vengono ripristinati solo insieme ai rispettivi conti."
+    "skippedPocketsWarning_other": "{{count}} Pocket saltati: i Pocket vengono ripristinati solo insieme ai rispettivi conti.",
+    "replaceAccountsDeletesPocketsNotice": "Questo backup non include la cronologia dei Pocket. Ripristinare i conti nell'area di lavoro attuale eliminerà definitivamente i Pocket esistenti e la relativa cronologia di allocazione. Esegui prima un backup dell'area di lavoro attuale oppure ripristina in una nuova area di lavoro.",
+    "deletedPocketsWarning_one": "{{count}} Pocket esistente è stato eliminato perché questo backup ha sostituito i conti senza cronologia dei Pocket.",
+    "deletedPocketsWarning_many": "{{count}} Pocket esistenti sono stati eliminati perché questo backup ha sostituito i conti senza cronologia dei Pocket.",
+    "deletedPocketsWarning_other": "{{count}} Pocket esistenti sono stati eliminati perché questo backup ha sostituito i conti senza cronologia dei Pocket.",
+    "skippedPocketAllocationsWarning_one": "{{count}} allocazione Pocket saltata: le allocazioni Pocket vengono ripristinate solo insieme ai propri conti.",
+    "skippedPocketAllocationsWarning_many": "{{count}} allocazioni Pocket saltate: le allocazioni Pocket vengono ripristinate solo insieme ai propri conti.",
+    "skippedPocketAllocationsWarning_other": "{{count}} allocazioni Pocket saltate: le allocazioni Pocket vengono ripristinate solo insieme ai propri conti."
   },
   "update": {
     "title": "Aggiornamento del server",

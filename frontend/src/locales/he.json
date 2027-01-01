@@ -1628,7 +1628,9 @@
     "confirmJointAccount": "קשר כחשבון משותף",
     "keepSeparateAccount": "שמור בנפרד",
     "jointAccountConfirmed": "החשבונות קושרו כחשבון משותף",
-    "jointAccountKeptSeparate": "נשמרו כחשבונות נפרדים"
+    "jointAccountKeptSeparate": "נשמרו כחשבונות נפרדים",
+    "collateralAssetInvalid": "הנכס המקושר חייב להיות נכס נדל\"ן או רכב באותו מרחב עבודה.",
+    "collateralLoanOnly": "ניתן לקשר נכס נדל\"ן או רכב לחשבונות הלוואה בלבד."
   },
   "loans": {
     "title": "חוזה ההלוואה",
@@ -1927,7 +1929,17 @@
       "removeBeforeIgnoreCategory": "הסירו שיוכים לכיסים לפני ההתעלמות מקטגוריה זו.",
       "removeBeforeCreditCard": "הסירו את הכיסים של חשבון זה לפני שינויו לכרטיס אשראי.",
       "installmentsUnsupported": "שיוכים לכיסים אינם נתמכים בסדרות תשלומים.",
-      "pairedTransferInvalid": "השיוכים לכיסים בהעברה המשויכת אינם תקינים: {{reason}}"
+      "pairedTransferInvalid": "השיוכים לכיסים בהעברה המשויכת אינם תקינים: {{reason}}",
+      "duplicateOpening": "לכיס יכולה להיות לכל היותר הקצאת פתיחה אחת.",
+      "transactionReferenceOnly": "רק הקצאות כיס מסוג עסקה יכולות להפנות לעסקה.",
+      "unsupportedAllocationSource": "מקור הקצאת כיס אינו נתמך.",
+      "invalidAllocationAmount": "סכום הקצאת כיס לא תקין.",
+      "invalidAllocationEntry": "רשומת הקצאת כיס לא תקינה בגיבוי.",
+      "duplicateAllocationId": "מזהה הקצאת כיס כפול בגיבוי.",
+      "invalidTransactionType": "סוג העסקה חייב להיות חיוב או זיכוי.",
+      "transactionNotFound": "העסקה לא נמצאה.",
+      "backupPocketNoAccount": "לכיס בגיבוי זה אין חשבון שניתן לשחזר.",
+      "backupAssignmentNoTransaction": "להקצאת כיס בגיבוי זה אין עסקה שניתן לשחזר."
     }
   },
   "recurring": {
@@ -3639,7 +3651,14 @@
     "configurationPocketsNotice": "שחזור של תצורה בלבד אינו משחזר כיסים מהגיבוי. כיסים קיימים במרחב העבודה הנוכחי נשארים כפי שהם; לשחזור כיסים יש לשחזר תצורה ונתונים יחד.",
     "skippedPocketsWarning_one": "דולג כיס {{count}}: כיס משוחזר רק יחד עם החשבון שלו.",
     "skippedPocketsWarning_two": "דולגו {{count}} כיסים: כיסים משוחזרים רק יחד עם החשבונות שלהם.",
-    "skippedPocketsWarning_other": "דולגו {{count}} כיסים: כיסים משוחזרים רק יחד עם החשבונות שלהם."
+    "skippedPocketsWarning_other": "דולגו {{count}} כיסים: כיסים משוחזרים רק יחד עם החשבונות שלהם.",
+    "replaceAccountsDeletesPocketsNotice": "גיבוי זה אינו כולל היסטוריית כיסים. שחזור חשבונות למרחב העבודה הנוכחי ימחק לצמיתות את הכיסים הקיימים ואת היסטוריית ההקצאות שלהם. מומלץ לגבות תחילה את מרחב העבודה הנוכחי או לשחזר למרחב עבודה חדש.",
+    "deletedPocketsWarning_one": "נמחק כיס קיים {{count}} מאחר שגיבוי זה החליף חשבונות ללא היסטוריית כיסים.",
+    "deletedPocketsWarning_two": "נמחקו {{count}} כיסים קיימים מאחר שגיבוי זה החליף חשבונות ללא היסטוריית כיסים.",
+    "deletedPocketsWarning_other": "נמחקו {{count}} כיסים קיימים מאחר שגיבוי זה החליף חשבונות ללא היסטוריית כיסים.",
+    "skippedPocketAllocationsWarning_one": "דולגה הקצאת כיס {{count}}: הקצאות כיסים משוחזרות רק יחד עם החשבונות שלהן.",
+    "skippedPocketAllocationsWarning_two": "דולגו {{count}} הקצאות כיסים: הקצאות כיסים משוחזרות רק יחד עם החשבונות שלהן.",
+    "skippedPocketAllocationsWarning_other": "דולגו {{count}} הקצאות כיסים: הקצאות כיסים משוחזרות רק יחד עם החשבונות שלהן."
   },
   "update": {
     "title": "עדכון שרת",

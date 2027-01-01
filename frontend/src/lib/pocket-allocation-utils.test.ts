@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
   pocketAllocationsAreValid,
   pocketAvailable,
+  readPocketAllocationInput,
   roundToCents,
   sumPocketAmounts,
   withdrawalCap,
@@ -68,5 +69,31 @@ describe('pocketAllocationsAreValid in whole cents', () => {
         0.3,
       ),
     ).toBe(false)
+  })
+})
+
+describe('readPocketAllocationInput', () => {
+  it('rejects sub-cent precision even when JS Number rounding would hide it', () => {
+    expect(readPocketAllocationInput('9999999999999.991', 'en-US')).toEqual({
+      kind: 'invalid_precision',
+    })
+    expect(readPocketAllocationInput('9.999.999.999.999,991', 'de-DE')).toEqual({
+      kind: 'invalid_precision',
+    })
+    expect(readPocketAllocationInput('9999999999999.99', 'en-US')).toEqual({
+      kind: 'valid',
+      amount: 9999999999999.99,
+    })
+  })
+
+  it('ignores trailing zeros beyond two decimals while rejecting ambiguous guessed input', () => {
+    expect(readPocketAllocationInput('10.500', 'en-US')).toEqual({
+      kind: 'valid',
+      amount: 10.5,
+    })
+    expect(readPocketAllocationInput('0.000', 'en-US')).toEqual({ kind: 'empty' })
+    expect(readPocketAllocationInput('1.000', 'en-US', true)).toEqual({
+      kind: 'invalid_number',
+    })
   })
 })

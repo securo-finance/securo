@@ -12,6 +12,7 @@ const display = vi.hoisted(() => ({ locale: 'en-US', settled: true, privacyMode:
 vi.mock('@/hooks/use-display-locale', () => ({
   useDisplayLocale: () => display.locale,
   useDisplayLocaleSettled: () => display.settled,
+  useDisplayLocaleFailed: () => false,
   useDateLocale: () => display.locale,
 }))
 

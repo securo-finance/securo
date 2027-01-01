@@ -35,6 +35,7 @@ function renderDraft(
 ) {
   const queryClient = createTestQueryClient()
   queryClient.setDefaultOptions({ queries: { enabled: false, retry: false, staleTime: Infinity } })
+  queryClient.setQueryData(['admin', 'number-format'], { format: 'auto' })
   queryClient.setQueryData(['settings', 'attachments'], { max_size_mb: 10 })
   queryClient.setQueryData(['goals', 'pocket-allocator'], [{
     id: 'monitor', name: 'Monitor', tracking_type: 'pocket', account_id: 'account',
@@ -198,7 +199,7 @@ it('reveals pocket modal inputs and balances automatically after clicking Show i
   expect(document.body).toHaveTextContent('10%')
 })
 
-it('keeps new-transaction pocket drafts visible and editable in privacy mode', async () => {
+it('keeps new-transaction pocket drafts visible and editable in privacy mode while masking stored pocket details', async () => {
   env.privacyMode = true
   const { user } = renderDraft(null)
 
@@ -207,4 +208,8 @@ it('keeps new-transaction pocket drafts visible and editable in privacy mode', a
   const input = screen.getByLabelText('Allocation for Monitor')
   expect(input).toHaveValue('50')
   expect(input).not.toHaveAttribute('readonly')
+  expect(document.body).not.toHaveTextContent('10%')
+
+  await user.click(screen.getByRole('button', { name: t('privacy.show') }))
+  expect(document.body).toHaveTextContent('10%')
 })

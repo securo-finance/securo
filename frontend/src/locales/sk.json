@@ -1677,7 +1677,9 @@
     "confirmJointAccount": "Prepojiť ako spoločný",
     "keepSeparateAccount": "Ponechať oddelene",
     "jointAccountConfirmed": "Účty prepojené ako spoločný účet",
-    "jointAccountKeptSeparate": "Ponechané ako oddelené účty"
+    "jointAccountKeptSeparate": "Ponechané ako oddelené účty",
+    "collateralAssetInvalid": "Prepojené aktívum musí byť nehnuteľnosť alebo vozidlo v tom istom pracovnom priestore.",
+    "collateralLoanOnly": "S nehnuteľnosťou alebo vozidlom možno prepojiť iba úverové účty."
   },
   "loans": {
     "title": "Úverová zmluva",
@@ -1985,7 +1987,17 @@
       "removeBeforeIgnoreCategory": "Pred ignorovaním tejto kategórie najprv odstráňte priradenia do Pocketov.",
       "removeBeforeCreditCard": "Pred zmenou tohto účtu na kreditnú kartu najprv odstráňte jeho Pockety.",
       "installmentsUnsupported": "Priradenia do Pocketov nie sú podporované pre splátkové série.",
-      "pairedTransferInvalid": "Priradenia do Pocketov na spárovanom prevode sú neplatné: {{reason}}"
+      "pairedTransferInvalid": "Priradenia do Pocketov na spárovanom prevode sú neplatné: {{reason}}",
+      "duplicateOpening": "Pocket môže mať najviac jedno počiatočné priradenie.",
+      "transactionReferenceOnly": "Na transakciu môžu odkazovať iba transakčné priradenia Pocketu.",
+      "unsupportedAllocationSource": "Nepodporovaný zdroj priradenia Pocketu.",
+      "invalidAllocationAmount": "Neplatná suma priradenia Pocketu.",
+      "invalidAllocationEntry": "Neplatný záznam priradenia Pocketu v zálohe.",
+      "duplicateAllocationId": "Duplicitný identifikátor priradenia Pocketu v zálohe.",
+      "invalidTransactionType": "Typ transakcie musí byť debet alebo kredit.",
+      "transactionNotFound": "Transakcia sa nenašla.",
+      "backupPocketNoAccount": "Pocket v tejto zálohe nemá obnoviteľný účet.",
+      "backupAssignmentNoTransaction": "Priradenie Pocketu v tejto zálohe nemá obnoviteľnú transakciu."
     }
   },
   "recurring": {
@@ -3774,7 +3786,16 @@
     "skippedPocketsWarning_one": "Preskočený {{count}} Pocket: Pocket sa obnovuje iba spolu so svojím účtom.",
     "skippedPocketsWarning_few": "Preskočené {{count}} Pockety: Pockety sa obnovujú iba spolu so svojimi účtami.",
     "skippedPocketsWarning_many": "Preskočených {{count}} Pocketu: Pockety sa obnovujú iba spolu so svojimi účtami.",
-    "skippedPocketsWarning_other": "Preskočených {{count}} Pocketov: Pockety sa obnovujú iba spolu so svojimi účtami."
+    "skippedPocketsWarning_other": "Preskočených {{count}} Pocketov: Pockety sa obnovujú iba spolu so svojimi účtami.",
+    "replaceAccountsDeletesPocketsNotice": "Táto záloha neobsahuje históriu Pocketov. Obnovenie účtov do aktuálneho pracovného priestoru natrvalo odstráni existujúce Pockety a ich históriu priradení. Najprv zálohujte aktuálny pracovný priestor alebo obnovte do nového pracovného priestoru.",
+    "deletedPocketsWarning_one": "Odstránený {{count}} existujúci Pocket, pretože táto záloha nahradila účty bez histórie Pocketov.",
+    "deletedPocketsWarning_few": "Odstránené {{count}} existujúce Pockety, pretože táto záloha nahradila účty bez histórie Pocketov.",
+    "deletedPocketsWarning_many": "Odstránených {{count}} existujúcich Pocketov, pretože táto záloha nahradila účty bez histórie Pocketov.",
+    "deletedPocketsWarning_other": "Odstránených {{count}} existujúcich Pocketov, pretože táto záloha nahradila účty bez histórie Pocketov.",
+    "skippedPocketAllocationsWarning_one": "Preskočené {{count}} priradenie Pocketu: priradenia Pocketov sa obnovujú iba spolu so svojimi účtami.",
+    "skippedPocketAllocationsWarning_few": "Preskočené {{count}} priradenia Pocketov: priradenia Pocketov sa obnovujú iba spolu so svojimi účtami.",
+    "skippedPocketAllocationsWarning_many": "Preskočených {{count}} priradení Pocketov: priradenia Pocketov sa obnovujú iba spolu so svojimi účtami.",
+    "skippedPocketAllocationsWarning_other": "Preskočených {{count}} priradení Pocketov: priradenia Pocketov sa obnovujú iba spolu so svojimi účtami."
   },
   "update": {
     "title": "Aktualizácia servera",

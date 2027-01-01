@@ -361,6 +361,90 @@ describe('BackupPage', () => {
       t('backup.restoreSuccessWithWarnings', { name: 'Workspace (restored)' }),
     )
   })
+
+  it('warns before confirmation when restoring legacy accounts into the current workspace without pocket history', async () => {
+    const legacyBackup: BackupItem = {
+      ...storedBackup,
+      id: 'backup-legacy',
+      filename: 'legacy.zip',
+      content: 'data',
+      entity_counts: { accounts: 2 },
+    }
+    const pocketCapableBackup: BackupItem = {
+      ...storedBackup,
+      id: 'backup-v14',
+      filename: 'v14.zip',
+      content: 'both',
+      entity_counts: { accounts: 2, goals: 1, goal_allocations: 2 },
+    }
+    api.list.mockResolvedValue([legacyBackup, pocketCapableBackup])
+    api.restoreStored.mockResolvedValue({
+      workspace_id: 'workspace-1',
+      workspace_name: 'Workspace',
+      mode: 'current_workspace',
+      content: 'data',
+      restored_counts: { accounts: 2 },
+      warnings: [
+        'Deleted 2 existing pocket(s) because this backup replaced accounts without pocket history.',
+        'Skipped 3 pocket allocation(s): pocket allocations are restored only together with their accounts.',
+      ],
+    })
+    const { user } = renderWithProviders(<BackupPage />)
+
+    await screen.findByText('legacy.zip')
+    // Open stored restore dialog for the legacy backup (first stored item).
+    const restoreButtons = screen.getAllByRole('button', { name: t('backup.restore') })
+    await user.click(restoreButtons[1]!)
+    expect(await screen.findByRole('dialog')).toBeInTheDocument()
+    // New workspace mode does not show the current-workspace pocket deletion notice.
+    expect(screen.queryByText(t('backup.replaceAccountsDeletesPocketsNotice'))).not.toBeInTheDocument()
+
+    // Switch restore mode inside dialog to current_workspace.
+    const comboboxes = screen.getAllByRole('combobox')
+    await user.click(comboboxes.at(-1)!)
+    await user.click(await screen.findByRole('option', { name: t('backup.restoreMode.current_workspace') }))
+
+    expect(screen.getByText(t('backup.replaceAccountsDeletesPocketsNotice'))).toBeInTheDocument()
+
+    await user.type(screen.getByPlaceholderText('RESTORE'), 'RESTORE')
+    const dialogRestore = screen.getAllByRole('button', { name: t('backup.restore') }).at(-1)!
+    await user.click(dialogRestore)
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(t('backup.deletedPocketsWarning', { count: 2 }))
+    expect(alert).toHaveTextContent(t('backup.skippedPocketAllocationsWarning', { count: 3 }))
+
+    // A pocket-capable backup with goals + goal_allocations does not show the legacy deletion notice.
+    await user.click(screen.getAllByRole('button', { name: t('backup.restore') }).at(-1)!)
+    expect(await screen.findByRole('dialog')).toBeInTheDocument()
+    const v14Comboboxes = screen.getAllByRole('combobox')
+    await user.click(v14Comboboxes.at(-1)!)
+    await user.click(await screen.findByRole('option', { name: t('backup.restoreMode.current_workspace') }))
+    expect(screen.queryByText(t('backup.replaceAccountsDeletesPocketsNotice'))).not.toBeInTheDocument()
+  })
+
+  it('warns before upload confirmation when replacing accounts without pocket history even if metadata labels it configuration', async () => {
+    api.previewUpload.mockResolvedValue({
+      ...preview('Mislabeled upload'),
+      content: 'configuration',
+      entity_counts: { accounts: 2 },
+      warnings: [],
+    })
+    const { container, user } = renderWithProviders(<BackupPage />)
+    const input = container.querySelector('input[type="file"]') as HTMLInputElement
+
+    await user.upload(input, new File(['zip'], 'legacy.zip', { type: 'application/zip' }))
+    await screen.findByText('Mislabeled upload')
+
+    // Switch upload content to data and restore mode to current_workspace.
+    const comboboxes = screen.getAllByRole('combobox')
+    await user.click(comboboxes[1]!)
+    await user.click(await screen.findByRole('option', { name: t('backup.content.data') }))
+    await user.click(comboboxes[2]!)
+    await user.click(await screen.findByRole('option', { name: t('backup.restoreMode.current_workspace') }))
+
+    expect(screen.getByText(t('backup.replaceAccountsDeletesPocketsNotice'))).toBeInTheDocument()
+  })
 })
 
 const storedBackup: BackupItem = {

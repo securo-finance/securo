@@ -1246,7 +1246,9 @@
     "confirmJointAccount": "Σύνδεση ως κοινός",
     "keepSeparateAccount": "Διατήρηση χωριστά",
     "jointAccountConfirmed": "Οι λογαριασμοί συνδέθηκαν ως κοινός λογαριασμός",
-    "jointAccountKeptSeparate": "Διατηρήθηκαν ως χωριστοί λογαριασμοί"
+    "jointAccountKeptSeparate": "Διατηρήθηκαν ως χωριστοί λογαριασμοί",
+    "collateralAssetInvalid": "Το συνδεδεμένο περιουσιακό στοιχείο πρέπει να είναι ακίνητο ή όχημα στον ίδιο χώρο εργασίας.",
+    "collateralLoanOnly": "Μόνο οι λογαριασμοί δανείου μπορούν να συνδεθούν με ακίνητο ή όχημα."
   },
   "loans": {
     "title": "Σύμβαση δανείου",
@@ -1909,7 +1911,17 @@
       "removeBeforeIgnoreCategory": "Αφαιρέστε τις αντιστοιχίσεις σε Pocket πριν αγνοήσετε αυτήν την κατηγορία.",
       "removeBeforeCreditCard": "Αφαιρέστε τα Pocket αυτού του λογαριασμού πριν τον αλλάξετε σε πιστωτική κάρτα.",
       "installmentsUnsupported": "Οι αντιστοιχίσεις σε Pocket δεν υποστηρίζονται για σειρές δόσεων.",
-      "pairedTransferInvalid": "Οι αντιστοιχίσεις σε Pocket στη συζευγμένη μεταφορά δεν είναι έγκυρες: {{reason}}"
+      "pairedTransferInvalid": "Οι αντιστοιχίσεις σε Pocket στη συζευγμένη μεταφορά δεν είναι έγκυρες: {{reason}}",
+      "duplicateOpening": "Ένα Pocket μπορεί να έχει το πολύ μία αρχική κατανομή.",
+      "transactionReferenceOnly": "Μόνο οι κατανομές συναλλαγών ενός Pocket μπορούν να αναφέρονται σε συναλλαγή.",
+      "unsupportedAllocationSource": "Μη υποστηριζόμενη πηγή κατανομής Pocket.",
+      "invalidAllocationAmount": "Μη έγκυρο ποσό κατανομής Pocket.",
+      "invalidAllocationEntry": "Μη έγκυρη εγγραφή κατανομής Pocket στο αντίγραφο ασφαλείας.",
+      "duplicateAllocationId": "Διπλότυπο αναγνωριστικό κατανομής Pocket στο αντίγραφο ασφαλείας.",
+      "invalidTransactionType": "Ο τύπος συναλλαγής πρέπει να είναι χρέωση ή πίστωση.",
+      "transactionNotFound": "Η συναλλαγή δεν βρέθηκε.",
+      "backupPocketNoAccount": "Ένα Pocket σε αυτό το αντίγραφο ασφαλείας δεν έχει επαναφέρσιμο λογαριασμό.",
+      "backupAssignmentNoTransaction": "Μια κατανομή Pocket σε αυτό το αντίγραφο ασφαλείας δεν έχει επαναφέρσιμη συναλλαγή."
     }
   },
   "recurring": {
@@ -3604,7 +3616,12 @@
     "restoreWarningsDescription": "Οι επιλεγμένες εγγραφές του αντιγράφου επαναφέρθηκαν, αλλά ορισμένα στοιχεία παραλείφθηκαν ή παρέμειναν αμετάβλητα:",
     "configurationPocketsNotice": "Οι επαναφορές μόνο ρυθμίσεων δεν επαναφέρουν τα Pocket από το αντίγραφο ασφαλείας. Τα υπάρχοντα Pocket στον τρέχοντα χώρο εργασίας παραμένουν ως έχουν· επαναφέρετε ρυθμίσεις και δεδομένα μαζί για να συμπεριλάβετε τα Pocket.",
     "skippedPocketsWarning_one": "Παραλείφθηκε {{count}} Pocket: ένα Pocket επαναφέρεται μόνο μαζί με τον λογαριασμό του.",
-    "skippedPocketsWarning_other": "Παραλείφθηκαν {{count}} Pockets: τα Pocket επαναφέρονται μόνο μαζί με τους λογαριασμούς τους."
+    "skippedPocketsWarning_other": "Παραλείφθηκαν {{count}} Pockets: τα Pocket επαναφέρονται μόνο μαζί με τους λογαριασμούς τους.",
+    "replaceAccountsDeletesPocketsNotice": "Αυτό το αντίγραφο ασφαλείας δεν περιλαμβάνει ιστορικό Pocket. Η επαναφορά λογαριασμών στον τρέχοντα χώρο εργασίας θα διαγράψει μόνιμα τα υπάρχοντα Pocket και το ιστορικό κατανομών τους. Δημιουργήστε πρώτα ένα αντίγραφο ασφαλείας του τρέχοντος χώρου εργασίας ή επαναφέρετε σε νέο χώρο εργασίας.",
+    "deletedPocketsWarning_one": "Διαγράφηκε {{count}} υπάρχον Pocket επειδή αυτό το αντίγραφο ασφαλείας αντικατέστησε λογαριασμούς χωρίς ιστορικό Pocket.",
+    "deletedPocketsWarning_other": "Διαγράφηκαν {{count}} υπάρχοντα Pocket επειδή αυτό το αντίγραφο ασφαλείας αντικατέστησε λογαριασμούς χωρίς ιστορικό Pocket.",
+    "skippedPocketAllocationsWarning_one": "Παραλείφθηκε {{count}} κατανομή Pocket: οι κατανομές Pocket επαναφέρονται μόνο μαζί με τους λογαριασμούς τους.",
+    "skippedPocketAllocationsWarning_other": "Παραλείφθηκαν {{count}} κατανομές Pocket: οι κατανομές Pocket επαναφέρονται μόνο μαζί με τους λογαριασμούς τους."
   },
   "update": {
     "title": "Ενημέρωση διακομιστή",

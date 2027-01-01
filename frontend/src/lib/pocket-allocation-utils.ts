@@ -1,4 +1,4 @@
-import { parseAmountInput } from '@/lib/format'
+import { readTypedAmountParts } from '@/lib/format'
 import type { GoalAllocationInput } from '@/types'
 
 /** True when a number has at most two decimal places (the API's cent precision). */
@@ -12,17 +12,25 @@ export type PocketAllocationReading =
   | { kind: 'invalid_precision' }
   | { kind: 'invalid_number' }
 
-/** Parse a typed pocket allocation in the display locale and enforce cent precision. */
+/** Parse a typed pocket allocation in the display locale and enforce cent precision.
+ *  When `guessed` is true (number-format setting failed or has not settled),
+ *  ambiguous values such as "1.000" or "1,000" are rejected. */
 export function readPocketAllocationInput(
   raw: string,
   locale: string,
+  guessed = false,
 ): PocketAllocationReading {
   if (raw.trim() === '') return { kind: 'empty' }
-  const parsed = parseAmountInput(raw, locale)
-  if (parsed == null || !Number.isFinite(parsed) || parsed < 0) {
+  const parts = readTypedAmountParts(raw, locale, guessed)
+  if (!parts) {
     return { kind: 'invalid_number' }
   }
-  if (!isWholeCents(parsed)) {
+  const parsed = Number(`${parts.integerPart || '0'}.${parts.fractionPart || '0'}`)
+  if (!Number.isFinite(parsed) || (parts.sign < 0 && parsed !== 0)) {
+    return { kind: 'invalid_number' }
+  }
+  const significantFraction = parts.fractionPart.replace(/0+$/, '')
+  if (significantFraction.length > 2 || !isWholeCents(parsed)) {
     return { kind: 'invalid_precision' }
   }
   if (parsed === 0) return { kind: 'empty' }

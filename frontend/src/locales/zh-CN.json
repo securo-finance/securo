@@ -1611,7 +1611,9 @@
     "confirmJointAccount": "关联为联名账户",
     "keepSeparateAccount": "保持独立",
     "jointAccountConfirmed": "已将账户关联为联名账户",
-    "jointAccountKeptSeparate": "已保持为独立账户"
+    "jointAccountKeptSeparate": "已保持为独立账户",
+    "collateralAssetInvalid": "关联的资产必须是同一工作区中的房产或车辆。",
+    "collateralLoanOnly": "只有贷款账户可以关联房产或车辆。"
   },
   "loans": {
     "title": "贷款合同",
@@ -1909,7 +1911,17 @@
       "removeBeforeIgnoreCategory": "忽略此分类前，请先移除相关的口袋分配。",
       "removeBeforeCreditCard": "将此账户改为信用卡前，请先移除该账户下的口袋。",
       "installmentsUnsupported": "分期系列不支持口袋分配。",
-      "pairedTransferInvalid": "配对转账上的口袋分配无效：{{reason}}"
+      "pairedTransferInvalid": "配对转账上的口袋分配无效：{{reason}}",
+      "duplicateOpening": "每个口袋最多只能有一条初始分配记录。",
+      "transactionReferenceOnly": "只有基于交易的口袋分配才能关联交易。",
+      "unsupportedAllocationSource": "不支持的口袋分配来源。",
+      "invalidAllocationAmount": "口袋分配金额无效。",
+      "invalidAllocationEntry": "备份中的口袋分配条目无效。",
+      "duplicateAllocationId": "备份中的口袋分配 ID 重复。",
+      "invalidTransactionType": "交易类型必须为支出或收入。",
+      "transactionNotFound": "未找到该交易。",
+      "backupPocketNoAccount": "此备份中的某个口袋没有可恢复的账户。",
+      "backupAssignmentNoTransaction": "此备份中的某条口袋分配没有可恢复的交易。"
     }
   },
   "recurring": {
@@ -3604,7 +3616,12 @@
     "restoreWarningsDescription": "所选备份记录已恢复，但部分项目被跳过或保持不变：",
     "configurationPocketsNotice": "仅恢复配置不会恢复备份中的口袋。当前工作区中现有的口袋会保持不变；如需恢复口袋，请同时恢复配置和数据。",
     "skippedPocketsWarning_one": "已跳过 {{count}} 个口袋：口袋只能与其所属账户一同恢复。",
-    "skippedPocketsWarning_other": "已跳过 {{count}} 个口袋：口袋只能与其所属账户一同恢复。"
+    "skippedPocketsWarning_other": "已跳过 {{count}} 个口袋：口袋只能与其所属账户一同恢复。",
+    "replaceAccountsDeletesPocketsNotice": "此备份不包含口袋历史记录。将账户恢复到当前工作区会永久删除现有口袋及其分配历史记录。请先备份当前工作区，或改为恢复到新工作区。",
+    "deletedPocketsWarning_one": "已删除 {{count}} 个现有口袋，因为此备份在没有口袋历史记录的情况下替换了账户。",
+    "deletedPocketsWarning_other": "已删除 {{count}} 个现有口袋，因为此备份在没有口袋历史记录的情况下替换了账户。",
+    "skippedPocketAllocationsWarning_one": "已跳过 {{count}} 条口袋分配：口袋分配只能与其所属账户一同恢复。",
+    "skippedPocketAllocationsWarning_other": "已跳过 {{count}} 条口袋分配：口袋分配只能与其所属账户一同恢复。"
   },
   "update": {
     "title": "服务端更新",
