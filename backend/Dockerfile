@@ -31,6 +31,10 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 FROM python:3.14-slim
 
 COPY --from=builder /opt/venv /opt/venv
+# The base image leaves Python's own library uncompiled. Each call of a
+# plugin starts a new Python as a user that can't write here, so it would
+# compile what it imports again every time: about 0.3 s a call.
+RUN python -m compileall -q -j 0 /usr/local/lib/python3*
 # The project isn't installed as a package (there is no build backend);
 # PYTHONPATH makes `app`, `mcp_server` and `plugin_runner` importable from
 # any working directory.

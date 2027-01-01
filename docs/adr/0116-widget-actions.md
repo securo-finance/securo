@@ -35,6 +35,7 @@ The plugin runner let a plugin make one call at a time. A click would have waite
 - An action that was already in line when its plugin was switched off may still run. Its answer isn't shown.
 - An older Securo refuses a manifest with `actions`, as it does one with `view_scripts`. Remove such plugins, in every workspace, before going back to one.
 - `run` is part of `securo-ui@1` and stays.
+- The backend image holds Python's own library compiled, about 30 MB more. Without it every call spent about 0.2 s compiling it again, as a plugin's user can't keep what it compiled.
 
 ## Enforced by
 
