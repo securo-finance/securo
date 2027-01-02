@@ -4,6 +4,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { screen, waitFor } from '@testing-library/react'
+import { Link } from 'react-router-dom'
 
 import TransactionsPage from '@/pages/transactions'
 import { renderWithProviders } from '@/test/utils'
@@ -11,7 +12,7 @@ import type { Transaction } from '@/types'
 
 const viewport = vi.hoisted(() => ({ mobile: true }))
 const api = vi.hoisted(() => ({
-  transactions: { list: vi.fn(), update: vi.fn(), delete: vi.fn(), create: vi.fn() },
+  transactions: { list: vi.fn(), calendar: vi.fn(), update: vi.fn(), delete: vi.fn(), create: vi.fn() },
   categories: { list: vi.fn(), listIncludingHidden: vi.fn() },
   categoryGroups: { list: vi.fn() },
   accounts: {
@@ -92,6 +93,7 @@ beforeEach(() => {
     total: 1, page: 1, limit: 50,
     summary: { income: 100, expense: 40, net: 60, excluded: 0, currency: 'BRL' },
   })
+  api.transactions.calendar.mockResolvedValue({ month: '2026-04-01', days: [], summary: {} })
   api.categories.list.mockResolvedValue([])
   api.categories.listIncludingHidden.mockResolvedValue([])
   api.categoryGroups.list.mockResolvedValue([])
@@ -117,7 +119,8 @@ describe('the top of the Transactions page', () => {
 
     expect(screen.getByRole('heading', { level: 1, name: 'Transactions' })).toHaveClass('sr-only')
     expect(screen.getAllByRole('button', { name: 'Previous month' })).toHaveLength(1)
-    expect(screen.getByRole('button', { name: 'April 2026' })).toHaveTextContent('April 2026')
+    // The whole text: the compact "04/2026" is not drawn beside it.
+    expect(screen.getByRole('button', { name: 'April 2026' }).textContent).toBe('April 2026')
     expect(screen.getAllByRole('button', { name: 'More actions' })).toHaveLength(1)
     expect(screen.getAllByRole('button', { name: 'Add Transaction' })).toHaveLength(1)
     expect(screen.getByRole('button', { name: /^Income/ })).toBeInTheDocument()
@@ -149,24 +152,53 @@ describe('the top of the Transactions page', () => {
     { url: '?linked_card_id=a,b&tags=%23one', count: '2' },
   ])('counts one per kind of filter on $url', async ({ url, count }) => {
     renderWithProviders(<TransactionsPage />, { route: `/transactions${url}`, path: '/transactions' })
+    // The count is part of the name, not only of the badge.
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Filters' })).toHaveTextContent(`Filters${count}`),
+      expect(screen.getByRole('button', { name: `Filters (${count})` })).toHaveTextContent(`Filters${count}`),
     )
   })
 
   it.each([
-    { mobile: true, calls: [[0, 0]] },
-    { mobile: false, calls: [] },
-  ])('starts another month from the top only on a phone (mobile: $mobile)', async ({ mobile, calls }) => {
+    { change: 'month', mobile: true, calls: [[0, 0]] },
+    { change: 'month', mobile: false, calls: [] },
+    { change: 'view', mobile: true, calls: [[0, 0]] },
+  ])('starts another $change from the top only on a phone (mobile: $mobile)', async ({ change, mobile, calls }) => {
     viewport.mobile = mobile
     const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
     const { user } = renderWithProviders(<TransactionsPage />, { route: '/transactions?tags=%23one', path: '/transactions' })
     await screen.findByText('April rent')
     expect(scrollTo).not.toHaveBeenCalled()
 
-    await user.click(screen.getByRole('button', { name: 'Previous month' }))
-    await waitFor(() => expect(api.transactions.list).toHaveBeenLastCalledWith(expect.objectContaining({ from: '2026-03-01' })))
+    if (change === 'month') {
+      await user.click(screen.getByRole('button', { name: 'Previous month' }))
+      await waitFor(() => expect(api.transactions.list).toHaveBeenLastCalledWith(expect.objectContaining({ from: '2026-03-01' })))
+    } else {
+      await user.click(screen.getByRole('button', { name: 'More actions' }))
+      await user.click(await screen.findByRole('menuitemradio', { name: 'Calendar' }))
+      await waitFor(() => expect(api.transactions.calendar).toHaveBeenCalled())
+    }
     expect(scrollTo.mock.calls).toEqual(calls)
+    scrollTo.mockRestore()
+  })
+
+  // The link clears the month, which is a change of filters too.
+  it('leaves the scroll to the row a link asks for, and only that once', async () => {
+    const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+    const { user } = renderWithProviders(
+      <>
+        <Link to="/transactions?highlight=tx-rent">Open the rent</Link>
+        <TransactionsPage />
+      </>,
+      { route: '/transactions', path: '/transactions' },
+    )
+    await screen.findByText('April rent')
+
+    await user.click(screen.getByRole('link', { name: 'Open the rent' }))
+    await waitFor(() => expect(api.transactions.list).toHaveBeenLastCalledWith(expect.objectContaining({ from: undefined })))
+    expect(scrollTo).not.toHaveBeenCalled()
+
+    await user.click(screen.getByRole('button', { name: 'Previous month' }))
+    await waitFor(() => expect(scrollTo.mock.calls).toEqual([[0, 0]]))
     scrollTo.mockRestore()
   })
 })

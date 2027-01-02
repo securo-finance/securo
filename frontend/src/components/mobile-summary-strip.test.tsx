@@ -31,6 +31,8 @@ describe('MobileSummaryStrip', () => {
     expect(screen.getByText('3 transactions')).toBeInTheDocument()
     expect(screen.queryByText('Excluded') !== null).toBe(listed)
     expect(screen.queryByText('R$25.00') !== null).toBe(listed)
+    // A screen reader hears it too: focus stays on the strip.
+    expect(button()).toHaveAccessibleDescription(listed ? /^3 transactions\s*Excluded\s*R\$25\.00$/ : '3 transactions')
   })
 
   it('hides every value when masked', async () => {

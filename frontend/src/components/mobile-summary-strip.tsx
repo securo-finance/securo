@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useId, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ChevronDown } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -44,6 +44,7 @@ export function MobileSummaryStrip({
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   const close = useCallback(() => setOpen(false), [])
+  const detailsId = useId()
 
   useEffect(() => {
     if (!open) return
@@ -75,6 +76,8 @@ export function MobileSummaryStrip({
           <button
             type="button"
             aria-label={columns.map((column) => `${column.label} ${column.value}`).join(', ')}
+            // Focus stays here, so the open box is read as its description.
+            aria-describedby={open ? detailsId : undefined}
             className="grid h-11 w-full grid-cols-3 items-center gap-1.5 rounded-[14px] border border-border bg-card px-2.5 shadow-xs"
           >
             {columns.map((column, i) => {
@@ -118,13 +121,15 @@ export function MobileSummaryStrip({
           // Closing on the press would leave the click to what is underneath.
           onPointerDownOutside={(event) => event.preventDefault()}
         >
-          <p className="whitespace-nowrap">{t('transactions.summaryCount', { count })}</p>
-          {summary.excluded > 0 && (
-            <p className="flex justify-between gap-4 whitespace-nowrap">
-              <span>{t('transactions.summaryExcluded')}</span>
-              <b className="font-semibold text-foreground tabular-nums">{format(summary.excluded)}</b>
-            </p>
-          )}
+          <div id={detailsId}>
+            <p className="whitespace-nowrap">{t('transactions.summaryCount', { count })}</p>
+            {summary.excluded > 0 && (
+              <p className="flex justify-between gap-4 whitespace-nowrap">
+                <span>{t('transactions.summaryExcluded')}</span>
+                <b className="font-semibold text-foreground tabular-nums">{format(summary.excluded)}</b>
+              </p>
+            )}
+          </div>
         </PopoverContent>
       </Popover>
     </div>

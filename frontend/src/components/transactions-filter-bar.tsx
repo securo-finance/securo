@@ -663,7 +663,10 @@ export function TransactionsFilterBar({
             <DropdownMenuTrigger asChild>
               <button
                 type="button"
-                aria-label={t('transactions.filtersBar.filters')}
+                // The name replaces the badge's text, so it carries the count.
+                aria-label={phone && activeCount > 0
+                  ? `${t('transactions.filtersBar.filters')} (${activeCount})`
+                  : t('transactions.filtersBar.filters')}
                 className={cn(
                   'inline-flex h-8 items-center gap-1.5 rounded-md border border-border/80 bg-card px-2.5 text-[12px] font-medium text-muted-foreground transition-colors',
                   'hover:bg-muted hover:text-foreground',

@@ -321,6 +321,12 @@ export default function TransactionsPage() {
   // initial mount (and from StrictMode's double-invoke, which repeats the same
   // value). Starts null so the first run is recognized as the initial mount.
   const prevSearchRef = useRef<string | null>(null)
+  // Set while the filters of a link to a row are being applied: the scroll
+  // belongs to that row then, not to the start of the list.
+  const openingRowRef = useRef(false)
+  useEffect(() => {
+    openingRowRef.current = false
+  })
 
   // Sync state from URL when navigating (e.g. from the command palette) while
   // the page is already mounted. Typing in the search box does not touch the
@@ -332,6 +338,7 @@ export default function TransactionsPage() {
     if (prevSearchRef.current === search) return
     const isInitial = prevSearchRef.current === null
     prevSearchRef.current = search
+    openingRowRef.current = !isInitial && searchParams.has('highlight')
 
     const nextQ = searchParams.get('q') ?? ''
     setViewMode(searchParams.get('view') === 'calendar' ? 'calendar' : 'list')
@@ -441,19 +448,19 @@ export default function TransactionsPage() {
     return () => { if (debounceRef.current) clearTimeout(debounceRef.current) }
   }, [searchInput])
 
-  // On a phone, another month or filter starts the list over from the top.
+  // On a phone, another month, filter or view starts over from the top.
   // Compared by value: loading and refreshing data leave the scroll alone.
   const filterKey = JSON.stringify([
     searchQuery, tagFilters, filterAccountIds, activeAccountIds, filterLinkedCardIds,
     filterCategoryIds, filterUncategorized, filterPayee, filterGroupId, filterType,
     filterStatus, filterUnpaid, filterFlag, filterReimbursement, filterFrom, filterTo,
-    filterMinAmount, filterMaxAmount, hideIgnored, onlyUnread,
+    filterMinAmount, filterMaxAmount, hideIgnored, onlyUnread, viewMode,
   ])
   const shownFilterKey = useRef(filterKey)
   useLayoutEffect(() => {
     if (shownFilterKey.current === filterKey) return
     shownFilterKey.current = filterKey
-    if (isMobile) window.scrollTo(0, 0)
+    if (isMobile && !openingRowRef.current) window.scrollTo(0, 0)
   }, [filterKey, isMobile])
 
   // Clear selection on page/filter change
@@ -2073,7 +2080,11 @@ export default function TransactionsPage() {
   )
 
   return (
-    <div>
+    // Whatever is brought into view below the fixed header (a row opened by a
+    // link, a control reached with the keyboard) stops under it and the app bar
+    // (3.5rem + 10.125rem). Not a scroll padding on the page, which would make
+    // it jump when a control of the header itself takes focus.
+    <div className={cn(isMobile && '[@media(min-height:30rem)]:[&>:not([data-top-bar])_*]:scroll-mt-[13.625rem]')}>
       {isMobile ? (
         <MobileTransactionsHeader
           title={t('transactions.title')}
@@ -2198,9 +2209,6 @@ export default function TransactionsPage() {
           // The bulk bar floats over the end of the list: without pagination,
           // which makes room for it, the room goes here.
           isMobile && selectedIds.size > 0 && (data?.total ?? 0) <= 10 && 'pb-20',
-          // The app bar (3.5rem) and the fixed header (10.125rem): a row
-          // brought into view by a link stops below them.
-          isMobile && '[--row-scroll-margin:13.625rem]',
         )}
       >
         {isLoading ? (
@@ -2445,32 +2453,31 @@ export default function TransactionsPage() {
         {/* Filtered summary (issue #185): income / expenses / net across
             ALL rows matching the active filters — not just this page. */}
         {!isMobile && !isLoading && data?.summary && filteredItems.length > 0 && (
-          <div className="flex flex-col sm:flex-row flex-wrap sm:items-center gap-x-5 gap-y-1 px-4 py-2.5 border-t border-border bg-muted/30">
-            {/* Desktop: original horizontal layout */}
-            <span className="me-auto text-xs text-muted-foreground hidden sm:inline">
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-1 px-4 py-2.5 border-t border-border bg-muted/30">
+            <span className="me-auto text-xs text-muted-foreground">
               {t('transactions.summaryCount', { count: transactionTotal })}
             </span>
             {data.summary.excluded > 0 && (
-              <span className="hidden sm:flex items-baseline gap-1.5 text-xs">
+              <span className="flex items-baseline gap-1.5 text-xs">
                 <span className="text-muted-foreground">{t('transactions.summaryExcluded')}</span>
                 <span className="text-sm font-semibold tabular-nums text-muted-foreground">
                   {mask(formatCurrency(data.summary.excluded, data.summary.currency, locale))}
                 </span>
               </span>
             )}
-            <span className="hidden sm:flex items-baseline gap-1.5 text-xs">
+            <span className="flex items-baseline gap-1.5 text-xs">
               <span className="text-muted-foreground">{t('transactions.summaryIncome')}</span>
               <span className="text-sm font-semibold tabular-nums text-emerald-600">
                 {mask(formatCurrency(data.summary.income, data.summary.currency, locale))}
               </span>
             </span>
-            <span className="hidden sm:flex items-baseline gap-1.5 text-xs">
+            <span className="flex items-baseline gap-1.5 text-xs">
               <span className="text-muted-foreground">{t('transactions.summaryExpenses')}</span>
               <span className="text-sm font-semibold tabular-nums text-rose-500">
                 {mask(formatCurrency(data.summary.expense, data.summary.currency, locale))}
               </span>
             </span>
-            <span className="hidden sm:flex items-baseline gap-1.5 text-xs">
+            <span className="flex items-baseline gap-1.5 text-xs">
               <span className="text-muted-foreground">{t('transactions.summaryNet')}</span>
               <span
                 className={`text-sm font-bold tabular-nums ${

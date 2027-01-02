@@ -91,8 +91,6 @@ export function cardSurfaceClassName({ selected, highlighted, selectable }: {
 }): string {
   return cn(
     'relative border-b border-border transition-colors last:border-0',
-    // Room for the fixed header of the page, when it has one.
-    'scroll-mt-[var(--row-scroll-margin,0px)]',
     // Grey text is too faint on the tint, so it moves towards the foreground.
     selected
       ? 'bg-[color-mix(in_srgb,var(--primary)_14%,var(--card))] [&_.text-muted-foreground]:text-[color-mix(in_srgb,var(--muted-foreground)_70%,var(--foreground))]'

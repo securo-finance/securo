@@ -4,8 +4,9 @@ import { MobileSecondaryMenu, type TransactionsPageActionsProps } from '@/compon
 import { cn } from '@/lib/utils'
 
 /**
- * The fixed top of the Transactions page on a phone: month and menu, then
- * search, filters and add, then the totals. Only the list scrolls under it.
+ * The top of the Transactions page on a phone: month and menu, then search,
+ * filters and add, then the totals. It stays fixed, and only the list scrolls
+ * under it, unless the screen is too short for that.
  */
 export function MobileTransactionsHeader({
   title,
@@ -40,10 +41,13 @@ export function MobileTransactionsHeader({
   return (
     <div
       ref={ref}
+      data-top-bar
       className={cn(
         // Bleeds over the page padding, so no row shows beside or above it.
-        'sticky top-14 z-30 -mx-4 -mt-5 bg-background px-4 pt-2 pb-2.5 sm:-mx-6 sm:px-6',
-        stuck && 'shadow-[0_1px_0_var(--border),0_3px_6px_color-mix(in_srgb,var(--foreground)_10%,transparent)]',
+        '-mx-4 -mt-5 bg-background px-4 pt-2 pb-2.5 sm:-mx-6 sm:px-6',
+        // Fixed only on a screen tall enough to leave room for the list.
+        '[@media(min-height:30rem)]:sticky [@media(min-height:30rem)]:top-14 [@media(min-height:30rem)]:z-30',
+        stuck && '[@media(min-height:30rem)]:shadow-[0_1px_0_var(--border),0_3px_6px_color-mix(in_srgb,var(--foreground)_10%,transparent)]',
       )}
     >
       <h1 className="sr-only">{title}</h1>
