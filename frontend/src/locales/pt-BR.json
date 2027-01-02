@@ -2603,6 +2603,10 @@
     "splitNewUnits": "Unidades depois",
     "splitHint": "Informe as unidades que você tinha antes do desdobramento e em quantas se transformaram: um desdobramento de 1 para 100 é 1 → 100, um grupamento de 10 para 1 é 10 → 1. Use como data o primeiro dia em que o ativo é cotado ao novo preço.",
     "splitInvalid": "Informe dois números inteiros diferentes, de 1 a 1.000.000.",
+    "stalledQuote": {
+      "title": "Usando o valor da sua corretora de {{date}}",
+      "body": "A cotação de {{ticker}} no mercado ({{price}}) está parada desde {{since}}. Este ativo volta ao preço de mercado quando houver novos negócios."
+    },
     "splitSuggestion": {
       "title": "Possível desdobramento {{ratio}} em {{date}}",
       "units": "Unidades {{before}} → {{after}}",

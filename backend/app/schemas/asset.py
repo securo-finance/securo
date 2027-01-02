@@ -1,7 +1,7 @@
 import uuid
 from datetime import date as _date, datetime
 from decimal import Decimal
-from typing import Literal, Optional, Self
+from typing import Literal, NamedTuple, Optional, Self
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator, model_validator
 
@@ -158,6 +158,15 @@ class AssetReorder(BaseModel):
     asset_ids: OrderedIds
 
 
+class StalledQuoteRead(BaseModel):
+    """A market quote that stopped moving, and the broker value used instead."""
+
+    price: float
+    since: _date
+    # The day the broker's value refers to.
+    value_date: _date
+
+
 class AssetRead(BaseModel):
     id: uuid.UUID
     user_id: uuid.UUID
@@ -201,6 +210,8 @@ class AssetRead(BaseModel):
     # Date the sync provider says current_value refers to. Lets the UI flag a
     # synced position whose provider stopped updating the value.
     provider_value_date: Optional[_date] = None
+    # Set while the broker's value replaces a quote that stopped moving.
+    stalled_quote: Optional[StalledQuoteRead] = None
     # The provider reports this open holding as withdrawn with no record of a
     # sale: it is held at its last known value until the person confirms.
     unconfirmed_withdrawal: bool = False
@@ -315,6 +326,16 @@ class AssetTickerLink(BaseModel):
         return value
 
 
+class QuoteActivity(NamedTuple):
+    """Whether a quote still moves (ADR 0107). Both empty when unknown."""
+
+    # The last day it traded, once five complete sessions went by with no
+    # volume and the same close.
+    stalled_since: Optional[_date] = None
+    # It traded or changed price within those sessions, or since.
+    traded: bool = False
+
+
 class MarketSymbolQuote(BaseModel):
     """Live quote for a ticker, used by the add-asset form to preview value."""
 
@@ -332,6 +353,7 @@ class MarketSymbolQuote(BaseModel):
     # Fully-formed logo URL if the provider can derive one. Caller stores
     # this verbatim on the asset; no further processing required.
     logo_url: Optional[str] = None
+    activity: QuoteActivity = Field(default=QuoteActivity(), exclude=True)
 
     @property
     def units_on(self) -> Optional[_date]:

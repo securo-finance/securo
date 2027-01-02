@@ -2597,6 +2597,10 @@
     "splitNewUnits": "Eenheden na splitsing",
     "splitHint": "Voer in hoeveel eenheden u vóór de splitsing had en hoeveel het er daarna zijn: een splitsing van 100 voor 1 is 1 → 100, een omgekeerde splitsing van 1 voor 10 is 10 → 1. Gebruik als datum de eerste dag waarop de belegging tegen de nieuwe koers wordt verhandeld.",
     "splitInvalid": "Voer twee verschillende gehele getallen van 1 tot 1.000.000 in.",
+    "stalledQuote": {
+      "title": "Waarde van je broker van {{date}} wordt gebruikt",
+      "body": "De marktkoers van {{ticker}} ({{price}}) is niet veranderd sinds {{since}}. Deze belegging gaat terug naar de marktprijs zodra er weer in wordt gehandeld."
+    },
     "splitSuggestion": {
       "title": "Mogelijke splitsing {{ratio}} op {{date}}",
       "units": "Eenheden {{before}} → {{after}}",

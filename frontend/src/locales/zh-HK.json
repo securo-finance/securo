@@ -2595,6 +2595,10 @@
     "splitNewUnits": "拆股後份額",
     "splitHint": "輸入拆股前持有的份額及拆股後的份額：1 拆 100 填寫 1 → 100，10 合 1 反向拆股填寫 10 → 1。日期請填寫該持倉按新價格交易的首日。",
     "splitInvalid": "請輸入兩個不同的整數，範圍在 1 到 1,000,000 之間。",
+    "stalledQuote": {
+      "title": "正在使用您的券商在 {{date}} 的估值",
+      "body": "{{ticker}} 的市場報價（{{price}}）自 {{since}} 起沒有變動。恢復交易後，此持倉將重新按市場價格計算。"
+    },
     "splitSuggestion": {
       "title": "可能的拆股 {{ratio}}，日期 {{date}}",
       "units": "份額 {{before}} → {{after}}",

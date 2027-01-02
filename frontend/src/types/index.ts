@@ -2106,6 +2106,9 @@ export interface Asset {
   // Date the sync provider says current_value refers to (YYYY-MM-DD), when it
   // reports one. A stale date is the sign that a position stopped updating.
   provider_value_date: string | null
+  // Set while the broker's value replaces a market quote that stopped moving:
+  // that quote, its last day, and the day the broker's value refers to.
+  stalled_quote?: { price: number; since: string; value_date: string } | null
   // The provider reports this open holding as withdrawn with no record of a
   // sale: it is held at its last known value until the user confirms the sale.
   unconfirmed_withdrawal?: boolean

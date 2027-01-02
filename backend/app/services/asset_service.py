@@ -50,11 +50,13 @@ from app.schemas.asset import (
     AssetRead,
     AssetValueRead,
     MarketSymbolMatch,
+    QuoteActivity,
+    StalledQuoteRead,
 )
 from app.services.asset_purchase_lots import cumulative_by_date, plan_cost_history
 from app.services.loan_schedule import add_months
 from app.services.ordering import place_in_order
-from app.services import asset_split_detection
+from app.services import asset_split_detection, stalled_quote
 from app.services.asset_group_service import ensure_group_in_workspace
 from app.services.fx_rate_service import (
     DatedRateBook,
@@ -270,6 +272,13 @@ def _provider_value_date(
         return None
 
 
+def _stalled_quote_read(asset: Asset) -> Optional[StalledQuoteRead]:
+    held = stalled_quote.in_use(asset)
+    if held is None or held.broker is None or is_sold(asset):
+        return None
+    return StalledQuoteRead(price=float(held.quote), since=held.since, value_date=held.broker.on)
+
+
 def provider_units(asset: Asset) -> Decimal:
     """The units a synced holding's provider reports, zero for none.
 
@@ -387,6 +396,7 @@ def _asset_to_read(
         last_price_at=asset.last_price_at,
         logo_url=asset.logo_url,
         provider_value_date=_provider_value_date(asset, latest_value),
+        stalled_quote=_stalled_quote_read(asset),
         unconfirmed_withdrawal=(
             withdrawal_unconfirmed(asset) and asset.sell_date is None and not asset.is_archived
         ),
@@ -3036,20 +3046,27 @@ def _is_older_close(asset: Asset, close: LatestClose) -> bool:
         return False
     if on != known_on or close.split_on is None or asset.last_price is None:
         return on < known_on
-    # The stored price is rounded, the source's is not.
-    return round(close.price, ASSET_PRICE_DECIMALS) != round(asset.last_price, ASSET_PRICE_DECIMALS)
+    # The stored price is rounded, the source's is not. While the broker's value
+    # replaces a stalled quote, the quote is the one to compare (ADR 0107).
+    held = stalled_quote.in_use(asset)
+    known = held.quote if held is not None else asset.last_price
+    return round(close.price, ASSET_PRICE_DECIMALS) != round(known, ASSET_PRICE_DECIMALS)
 
 
 async def _apply_price_to_asset(
     session: AsyncSession,
     asset: Asset,
-    new_price: Decimal,
+    quote: Decimal,
     *,
+    activity: QuoteActivity = QuoteActivity(),
     price_on: Optional[date] = None,
     today: Optional[date] = None,
     ledger: Sequence[LedgerRecord] = (),
 ) -> None:
     """Update the cached price and store it on the trading day it is from (ADR 0104).
+
+    The price is the quote's, or the broker's for a synced holding whose
+    quote stopped moving (ADR 0107).
 
     Shared by the single-asset and batch refresh paths so both behave
     identically: price + timestamp get stamped; the day's value gets
@@ -3064,18 +3081,26 @@ async def _apply_price_to_asset(
     `_CLOSE_DAY_REACH`. `today` is the date in the holding's workspace, for
     the sweep, which runs outside any. `ledger` is the holding's trades.
     """
+    today = today or app_today()
     known_on = asset.last_price_on
     last_price = asset.last_price
+    was_brokers = stalled_quote.in_use(asset) is not None
+    new_price = stalled_quote.price_in_use(asset, quote, activity, today=today)
     asset.last_price = new_price
     asset.last_price_at = datetime.now(timezone.utc)
     # A price with no day keeps the last day known, so an older close is still
     # told from a newer one.
     asset.last_price_on = price_on or known_on
-    today = today or app_today()
+    if stalled_quote.in_use(asset) is not None:
+        # The broker's value is today's, as a sync stores it, never the day's
+        # of the quote it replaces.
+        price_on = None
     if price_on is None or price_on >= today or today - price_on > _CLOSE_DAY_REACH:
         await upsert_today_value(session, asset, new_price, value_date=today)
     else:
-        await _store_earlier_close(session, asset, new_price, price_on, today, last_price, known_on, ledger)
+        await _store_earlier_close(
+            session, asset, new_price, price_on, today, last_price, known_on, ledger, was_brokers=was_brokers
+        )
 
 
 async def _store_earlier_close(
@@ -3087,6 +3112,8 @@ async def _store_earlier_close(
     last_price: Optional[Decimal],
     known_on: Optional[date],
     ledger: Sequence[LedgerRecord],
+    *,
+    was_brokers: bool = False,
 ) -> None:
     """Store a close from `on`, a day before today, at the units held on it.
 
@@ -3094,7 +3121,9 @@ async def _store_earlier_close(
     did it) carries this close instead, at its own units. One at another price
     has its own close, which the source no longer gives. So has every day when
     `last_price` is not from `known_on`: that day unknown, or a price with no
-    day stored since under the day it was fetched. On days
+    day stored since under the day it was fetched. When the market comes back
+    to a holding on its broker's value (`was_brokers`), every such day carries
+    the close, since none had one of its own (ADR 0107). On days
     before today, a value entered by hand or reported by a provider is never
     touched.
 
@@ -3137,8 +3166,8 @@ async def _store_earlier_close(
         and (since is None or p.date >= since)
     ]
 
-    carrying = [p for p in priced if on < p.date < today and p.price == last_price]
-    if carrying and (
+    carrying = [p for p in priced if on < p.date < today and (was_brokers or p.price == last_price)]
+    if carrying and not was_brokers and (
         known_on is None
         or await session.scalar(
             select(AssetValue.id)
@@ -3361,6 +3390,9 @@ async def link_market_ticker(
         )
 
     await _retain_provider_value(session, asset)
+    stalled_quote.retain_unit_value(asset)
+    if asset.valuation_method != "market_price" or asset.ticker != symbol:
+        stalled_quote.clear(asset)
     asset.ticker = symbol
     asset.ticker_exchange = quote.exchange
     asset.valuation_method = "market_price"
@@ -3371,7 +3403,7 @@ async def link_market_ticker(
     # the symbol is looked up.
     held_back = withdrawal_unconfirmed(asset)
     if not held_back:
-        await _apply_price_to_asset(session, asset, Decimal(str(quote.price)))
+        await _apply_price_to_asset(session, asset, Decimal(str(quote.price)), activity=quote.activity)
     # Stored under today, the first day the market prices the holding: the
     # days before it are the provider's (ADR 0104). With the quote held back,
     # the day of another symbol's price must not keep this one's closes out.
@@ -3429,6 +3461,7 @@ async def unlink_market_ticker(session: AsyncSession, asset: Asset) -> None:
     if asset.valuation_method != "market_price":
         return
     asset.valuation_method = "manual"
+    stalled_quote.clear(asset)
     asset.last_price = None
     asset.last_price_at = None
     asset.last_price_on = None
@@ -3548,7 +3581,7 @@ async def refresh_market_price_asset(
     # day asks for the latest close's, and waits for one from the split day
     # on, as the batch refresh does.
     split_on = (await _last_split_dates(session, {asset.id: app_today()})).get(asset.id)
-    close = LatestClose(Decimal(str(quote.price)), quote.price_on, quote.split_on)
+    close = LatestClose(Decimal(str(quote.price)), quote.price_on, quote.split_on, quote.activity)
     if split_on is not None and close.on is not None:
         if close.on < split_on:
             return await _has_price_since(session, asset, ticker, split_on)
@@ -3590,7 +3623,9 @@ async def refresh_market_price_asset(
         if quote.currency == asset.currency:
             await asset_split_detection.record_jump(session, asset, price, close.units_on, history)
         ledger = (await _load_ledgers(session, [asset.id])).get(asset.id, [])
-        await _apply_price_to_asset(session, asset, price, price_on=close.units_on, ledger=ledger)
+        await _apply_price_to_asset(
+            session, asset, price, activity=close.activity, price_on=close.units_on, ledger=ledger
+        )
     # Opportunistic logo backfill: assets created before Brandfetch was
     # configured have no logo_url. On the next single-asset refresh (which
     # goes through the full get_quote → website lookup), stamp it in.
@@ -3788,7 +3823,9 @@ async def refresh_all_market_prices(
             continue
         if quote is None or quote.price is None:
             continue
-        fallback_quotes[ticker] = LatestClose(Decimal(str(quote.price)), quote.price_on, quote.split_on)
+        fallback_quotes[ticker] = LatestClose(
+            Decimal(str(quote.price)), quote.price_on, quote.split_on, quote.activity
+        )
         fallback_currencies[ticker] = quote.currency
         fallback_logos[ticker] = quote.logo_url
 
@@ -3908,7 +3945,8 @@ async def refresh_all_market_prices(
                 histories.get(current.ticker.upper()) if current.ticker else None,
             )
         await _apply_price_to_asset(
-            session, current, close.price, price_on=close.units_on, today=todays.get(current.workspace_id),
+            session, current, close.price, activity=close.activity, price_on=close.units_on,
+            today=todays.get(current.workspace_id),
             ledger=ledgers.get(current.id, ()),
         )
         if logo_url and not current.logo_url:
