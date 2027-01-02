@@ -22,6 +22,7 @@ import { ArrowLeft, ArrowLeftRight, CalendarClock, ChevronLeft, ChevronRight, Cl
 import { cn } from '@/lib/utils'
 import { MobileTransactionRow } from '@/components/mobile-transaction-row'
 import { MobileDayGroup } from '@/components/mobile-day-group'
+import { useGroupNames } from '@/hooks/use-group-names'
 import { MOBILE_LIST_CARD } from '@/lib/mobile-list-card'
 import { transactionDescription } from '@/lib/transaction-description'
 import { listDate } from '@/lib/list-date'
@@ -345,11 +346,13 @@ export default function AccountDetailPage() {
   const { t, i18n } = useTranslation()
   const { mask, privacyMode, MASK } = usePrivacyMode()
   const { user } = useAuth()
-  const { canWrite } = useWorkspace()
+  const { canWrite, hasModule } = useWorkspace()
   const userCurrency = user?.preferences?.currency_display ?? 'USD'
   const locale = useDisplayLocale()
   const dateLocale = useDateLocale()
   const isMobile = useIsMobile()
+  // Only the phone cards name groups.
+  const { groupNameById } = useGroupNames(isMobile && hasModule('split_groups'))
   const queryClient = useQueryClient()
   const [dialogOpen, setDialogOpen] = useState(false)
   const editorReturnFocus = useRef<HTMLButtonElement | null>(null)
@@ -1908,7 +1911,7 @@ export default function AccountDetailPage() {
                       key={tx.id}
                       tx={tx}
                       account={account}
-                      groupName={undefined}
+                      groupNameById={groupNameById}
                       selected={false}
                       selectable={false}
                       canWrite={canWrite}

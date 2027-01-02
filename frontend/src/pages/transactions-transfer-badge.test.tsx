@@ -171,7 +171,7 @@ describe('transfer rows in the transactions list', () => {
       <MobileTransactionRow
         tx={rows[0]}
         account={checking}
-        groupName={undefined}
+        groupNameById={new Map()}
         selected={false}
         selectable={false}
         canWrite={true}

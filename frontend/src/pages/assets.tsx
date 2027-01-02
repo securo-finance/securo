@@ -336,6 +336,19 @@ const SHOW_SOLD_KEY = 'securo:assets:showSold'
 // frontend (issue #315) — rather than a cryptic "Error".
 // A trade a connected bank reported. Its sync rewrites it from the bank's
 // data, so editing or deleting it here would be silently undone.
+// A synced holding takes trades typed by hand only while the connection
+// reports its units and none of its trades (#2683).
+function takesHandTrades(asset: Asset): boolean {
+  return asset.connection_id == null || (!!asset.has_provider_units && !asset.has_provider_trades)
+}
+
+// Whether saving an edit of this entry can succeed: on a synced holding, a
+// split is closed to edits and a trade follows the rule for adding one.
+function canEditTransaction(tx: AssetTransaction, holding: Asset | undefined): boolean {
+  if (holding?.connection_id == null) return true
+  return tx.kind !== 'split' && holding.valuation_method === 'market_price' && takesHandTrades(holding)
+}
+
 function isSyncedTransaction(tx: AssetTransaction, holding: Asset | undefined): boolean {
   return tx.source !== 'manual' && tx.source !== 'import' && (holding === undefined || holding.connection_id != null)
 }
@@ -1626,8 +1639,10 @@ export default function AssetsPage() {
       actions.push({ key: 'link-ticker', label: t('assets.linkTicker'), icon: Link2, onSelect: () => setLinkingAsset(asset) })
     }
     if (isMarketPriced) {
-      // A bank-synced holding takes its buys and sells from the connection.
-      if (!isConnectionSynced) {
+      // On a bank-synced holding the trades typed here set its cost; the
+      // connection keeps its units, so it needs some reported, and none of
+      // its trades may come from the connection (#2683).
+      if (takesHandTrades(asset)) {
         actions.push({ key: 'add-transaction', label: t('assets.addTransaction'), icon: Plus, onSelect: () => openAddTransaction(asset.id) })
       }
       // An unconfirmed withdrawal keeps its last value, whatever the quote.
@@ -1718,7 +1733,10 @@ export default function AssetsPage() {
     // Archived holdings sit outside the portfolio total, so a share of it
     // would be meaningless (issue #1046).
     const pctOfPortfolio = asset.is_sold || asset.is_archived ? null : getPortfolioShare(asset, portfolioTotalPrimary, userCurrency)
-    const needsBuys = isMarketPriced && !hasCost && !asset.is_sold && !isConnectionSynced
+    // A synced holding's trades may still be on their way from the
+    // connection, so it gets no warning, only the way to type its buys.
+    const canAddBuys = isMarketPriced && !hasCost && !asset.is_sold && takesHandTrades(asset)
+    const needsBuys = canAddBuys && !isConnectionSynced
     const needsExchangeRate = exchangeRatesNeedSetup && needsConversion(asset, userCurrency)
     // The API only fills the date while the provider's own figure is on
     // screen, so the row just asks how old it is.
@@ -1861,7 +1879,7 @@ export default function AssetsPage() {
           {/* Preço Médio */}
           <div className="text-end tabular-nums">
             {asset.average_price != null ? mask(formatCurrency(asset.average_price, asset.currency, locale)) : (
-              needsBuys && canWrite ? (
+              canAddBuys && canWrite ? (
                 <button
                   onClick={(e) => { e.stopPropagation(); openAddTransaction(asset.id) }}
                   className="text-[11px] font-medium text-primary hover:underline"
@@ -2002,7 +2020,7 @@ export default function AssetsPage() {
                 locale={locale}
                 dateLocale={dateLocale}
                 mask={mask}
-                canWrite={canWrite && !isConnectionSynced}
+                canWrite={canWrite && takesHandTrades(asset)}
                 onAdd={() => openAddTransaction(asset.id)}
                 onChanged={refetchAssetViews}
               />
@@ -4559,13 +4577,15 @@ function AssetTransactionsTab({
                 {isSyncedTransaction(tx, holdingOf(tx)) && <SyncedTransactionBadge />}
                 {canWrite && !isSyncedTransaction(tx, holdingOf(tx)) && (
                   <div className="flex items-center gap-1 shrink-0">
-                    <button
-                      onClick={() => openEdit(tx)}
-                      title={t('common.edit')}
-                      className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
-                    >
-                      <Pencil size={14} />
-                    </button>
+                    {canEditTransaction(tx, holdingOf(tx)) && (
+                      <button
+                        onClick={() => openEdit(tx)}
+                        title={t('common.edit')}
+                        className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+                      >
+                        <Pencil size={14} />
+                      </button>
+                    )}
                     <button
                       onClick={() => setDeletingId(tx.id)}
                       title={t('common.delete')}
@@ -4913,7 +4933,10 @@ export function AddHoldingTransactionDialog({
 
   const cur = holding?.currency ?? 'USD'
   const heldUnits = holding?.units ?? 0
-  const oversell = kind === 'sell' && tradeQuantity != null && tradeQuantity > heldUnits
+  // A synced holding's units are the bank's, not what its hand trades add up
+  // to: a past sell can be larger, so the server checks it against the ledger.
+  const oversell =
+    kind === 'sell' && holding?.connection_id == null && tradeQuantity != null && tradeQuantity > heldUnits
   const splitAllowed = !!holding && canRecordSplit(holding)
   const canSave =
     kind === 'split'
@@ -4935,6 +4958,9 @@ export function AddHoldingTransactionDialog({
           </DialogTitle>
         </DialogHeader>
         <div className="space-y-4">
+          {holding?.connection_id != null && (
+            <p className="text-xs text-muted-foreground">{t('assets.syncedTradesSetCost')}</p>
+          )}
           <div className="space-y-2">
             <Label>{t('assets.txType')}</Label>
             <div className={`grid gap-2 ${splitAllowed ? 'grid-cols-3' : 'grid-cols-2'}`}>

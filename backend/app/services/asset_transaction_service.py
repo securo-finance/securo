@@ -23,7 +23,16 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.app_clock import app_timezone, app_today
-from app.models.asset import ASSET_PRICE_DECIMALS, ASSET_QUANTITY_DECIMALS, Asset
+from app.models.asset import (
+    ASSET_PRICE_DECIMALS,
+    ASSET_QUANTITY_DECIMALS,
+    OWN_PURCHASE_DATE_METADATA_KEY,
+    PROVIDER_COST_DATE_METADATA_KEY,
+    PROVIDER_COST_METADATA_KEY,
+    PROVIDER_SELL_DATE_METADATA_KEY,
+    PROVIDER_UNITS_METADATA_KEY,
+    Asset,
+)
 from app.models.asset_split_suggestion import AssetSplitSuggestion
 from app.models.asset_transaction import AssetTransaction
 from app.providers.market_price import MarketPriceProvider, get_market_price_provider
@@ -220,6 +229,28 @@ def closed_position(
     }
 
 
+def records_sale_of(transactions: list[AssetTransaction], units: Decimal) -> bool:
+    """Whether the ledger already has the sale that closed a position of `units`.
+
+    It holds nothing, and one of its sales since it last held nothing was made
+    while it held those units. The rest may have been sold in parts.
+    """
+    largest = max([units, *(_d(tx.quantity) for tx in transactions)])
+    held = Decimal("0")
+    found = False
+    for tx in sorted(transactions, key=_replay_order):
+        if tx.kind == "split":
+            held = _units_after_split(held, tx)
+        elif tx.kind == "buy":
+            if asset_service._same_units(held, Decimal("0"), largest):
+                found = False
+            held += _d(tx.quantity)
+        else:
+            found = found or asset_service._same_units(held, units, largest)
+            held -= min(_d(tx.quantity), held)
+    return found and asset_service._same_units(held, Decimal("0"), largest)
+
+
 def _detect_oversell(transactions: list[AssetTransaction]) -> Optional[tuple[Decimal, Decimal]]:
     """Replay the ledger in date order and return the first sell that exceeds
     the units held at that point as (attempted, available), else None.
@@ -259,7 +290,7 @@ async def _load_txs(
 # Sources whose rows the user owns. Any other source is a connected
 # provider: its sync rewrites those rows from what the provider reports, so
 # an edit there would be silently undone.
-_USER_SOURCES = frozenset({"manual", "import"})
+_USER_SOURCES = asset_service.USER_TRADE_SOURCES
 
 
 def _raise_if_provider_trade(tx: AssetTransaction, asset: Asset) -> None:
@@ -322,14 +353,36 @@ def split_not_allowed(asset: Asset) -> bool:
     return asset.valuation_method != "market_price" or asset.connection_id is not None
 
 
-def _raise_if_synced(asset: Asset) -> None:
-    """A synced holding's position is its provider's: a trade typed here would
-    replace it with whatever this ledger adds up to."""
-    if asset.connection_id is not None:
+def _raise_if_synced_takes_no_hand_trades(
+    asset: Asset, ledger: list[AssetTransaction]
+) -> None:
+    """Trades typed on a synced holding set its cost while the replay keeps
+    the units its provider reports (#2683), which only holds for a
+    market-priced holding whose trades are all the user's.
+
+    - A holding the connection values keeps taking the provider's trades on
+      every sync, so typed ones would be added to them.
+    - With no units reported there is nothing to keep, and the typed trades
+      would make up a position the bank does not hold. Units an import left
+      on the holding are the ledger's own, not reported ones.
+    - Next to trades the provider reported, typed ones would count the same
+      purchase twice, and the sync would stop mirroring the provider's
+      trades, as for a holding the user took over.
+    """
+    if asset.connection_id is None:
+        return
+    reason = None
+    if asset.valuation_method != "market_price":
+        reason = "values it"
+    elif asset_service.provider_units(asset) <= 0:
+        reason = "reports no units for it"
+    elif any(tx.source not in _USER_SOURCES for tx in ledger):
+        reason = "reports its trades"
+    if reason is not None:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=(
-                "This holding is synced from a bank connection, "
+                f"This holding is synced from a bank connection that {reason}, "
                 "so its trades can't be added or edited by hand."
             ),
         )
@@ -433,6 +486,96 @@ def _raise_if_too_large_to_store(transactions: list[AssetTransaction], asset: As
         )
 
 
+def _cache_cost(asset: Asset, pos: dict) -> None:
+    """Store what the ledger says the held units cost, and the gain it booked."""
+    asset.average_price = pos["average_price"]
+    asset.realized_gain = pos["realized_gain"].quantize(Decimal("0.01"))
+    asset.purchase_price = (
+        pos["cost_basis"].quantize(Decimal("0.01")) if pos["units"] > 0 else None
+    )
+    asset.purchase_date = pos["first_buy"]
+
+
+async def _note_own_cost(
+    session: AsyncSession, asset: Asset, txs: list[AssetTransaction]
+) -> None:
+    """Note what a synced holding has of its own before the ledger's cost takes
+    its place on the row (ADR 0101).
+
+    The sync notes what its payload reports. This covers the purchase day of a
+    row no ledger has written yet (those carry no realized gain), and a holding
+    last synced before the notes existed, which has no reported units.
+    """
+    from app.services.connection_service import _historical_seed
+
+    if asset.connection_id is None:
+        return
+    metadata = dict(asset.external_metadata or {})
+    unwritten = asset.realized_gain is None
+    seeded = False
+    if asset.purchase_date is not None:
+        day = asset.purchase_date.isoformat()
+        if unwritten:
+            metadata.setdefault(OWN_PURCHASE_DATE_METADATA_KEY, day)
+        # The value the sync dated on the purchase day shows that the row is
+        # the provider's, unless a ledger may have written that day itself.
+        seeded = (
+            unwritten or asset.purchase_date not in {tx.date for tx in txs}
+        ) and await _historical_seed(session, asset, asset.purchase_date) is not None
+        if seeded:
+            metadata.setdefault(PROVIDER_COST_DATE_METADATA_KEY, day)
+    never_synced_since = unwritten and PROVIDER_UNITS_METADATA_KEY not in metadata
+    if (seeded or never_synced_since) and _d(asset.purchase_price) > 0:
+        metadata.setdefault(PROVIDER_COST_METADATA_KEY, str(asset.purchase_price))
+    asset.external_metadata = metadata or None
+
+
+async def _cache_synced_cost(
+    session: AsyncSession, asset: Asset, txs: list[AssetTransaction], pos: dict
+) -> None:
+    """Cache the ledger's cost, unless the holding has one from its provider and
+    the ledger's units are not the ones it reports (ADR 0101).
+
+    Trades that cover only part of the position, or none of it, say nothing
+    about what the whole of it cost: the provider's cost, purchase day and the
+    value on that day stay.
+    """
+    from app.services.connection_service import _drop_historical_seed, _ensure_historical_seed
+
+    _cache_cost(asset, pos)
+    if asset.connection_id is None:
+        return
+    metadata = asset.external_metadata or {}
+    cost = metadata.get(PROVIDER_COST_METADATA_KEY)
+    day = metadata.get(PROVIDER_COST_DATE_METADATA_KEY)
+    bank_day = date.fromisoformat(day) if day else None
+    held = asset_service.provider_units(asset)
+    largest = max([held, *(_d(tx.quantity) for tx in txs)])
+    # No units, nothing to cover: a flat ledger is not a match.
+    if cost is None or (held > 0 and asset_service._same_units(pos["units"], held, largest)):
+        if bank_day is not None:
+            await _drop_historical_seed(session, asset, bank_day)
+        return
+    own_day = day or metadata.get(OWN_PURCHASE_DATE_METADATA_KEY)
+    asset.average_price = None
+    asset.purchase_price = Decimal(cost)
+    asset.purchase_date = date.fromisoformat(own_day) if own_day else None
+    if bank_day is not None:
+        await _ensure_historical_seed(session, asset, bank_day, Decimal(cost))
+
+
+async def settle_synced_cost(session: AsyncSession, asset: Asset) -> None:
+    """Choose between the ledger's cost and the provider's after a sync wrote
+    the holding.
+
+    Only the cost: the units, the sale and today's value stay as they are, so it
+    never reopens a holding the user marked as sold.
+    """
+    txs = await _load_txs(session, asset.id, refresh=True)
+    await _note_own_cost(session, asset, txs)
+    await _cache_synced_cost(session, asset, txs, _recompute(txs))
+
+
 async def recompute_and_cache(
     session: AsyncSession,
     asset: Asset,
@@ -448,12 +591,28 @@ async def recompute_and_cache(
     new quantity.
 
     A synced holding keeps the units its provider reports, and is never closed
-    by its ledger, unless the sync itself asks for the replay (`from_sync`).
+    or reopened by its ledger, unless the sync itself asks for the replay (`from_sync`).
     The sync passes the position the provider reports as `provider_units`: the
     trades match it only within a tolerance, and the holding and today's value
     both take the provider's count.
     """
-    keeps_units = asset.connection_id is not None and not from_sync and bool(asset.units)
+    # Zero units are the provider's too, on a holding it closed or left open,
+    # and on one whose unconfirmed withdrawal the person then confirmed as a
+    # sale (ADR 0106). Only one its own ledger sold out reopens when that sell
+    # is undone.
+    closed_by_provider = asset.sell_date is not None and (asset.external_metadata or {}).get(
+        PROVIDER_SELL_DATE_METADATA_KEY
+    ) == asset.sell_date.isoformat()
+    keeps_units = (
+        asset.connection_id is not None
+        and not from_sync
+        and (
+            bool(asset.units)
+            or closed_by_provider
+            or (asset.units is not None and asset.sell_date is None)
+            or (asset.sell_date is not None and asset_service.withdrawal_unconfirmed(asset))
+        )
+    )
     reported_units = asset.units
     result = await session.execute(
         select(AssetTransaction).where(AssetTransaction.asset_id == asset.id)
@@ -461,32 +620,49 @@ async def recompute_and_cache(
     txs = list(result.scalars().all())
     pos = _recompute(txs)
 
+    if not from_sync:
+        # Before the units key below: its absence says no sync wrote it since.
+        await _note_own_cost(session, asset, txs)
+    if asset.connection_id is not None and not from_sync and not keeps_units:
+        # The ledger's units are about to replace the provider's: keep those,
+        # none included, for the cost to be measured against.
+        asset.external_metadata = {
+            PROVIDER_UNITS_METADATA_KEY: str(reported_units or 0),
+            **(asset.external_metadata or {}),
+        }
+
     if provider_units is not None:
         asset.units = provider_units
     else:
         asset.units = reported_units if keeps_units else pos["units"]
-    asset.average_price = pos["average_price"]
-    asset.realized_gain = pos["realized_gain"].quantize(Decimal("0.01"))
-    asset.purchase_price = (
-        pos["cost_basis"].quantize(Decimal("0.01")) if pos["units"] > 0 else None
-    )
-    asset.purchase_date = pos["first_buy"]
+    if from_sync:
+        _cache_cost(asset, pos)
+    else:
+        await _cache_synced_cost(session, asset, txs, pos)
     # A split recorded here, by whatever route, answers a pending suggestion,
     # and one deleted reopens it.
     await asset_split_detection.settle_recorded(session, asset, txs)
 
-    if pos["units"] > 0:
+    if keeps_units:
+        # Whether the position is open is the provider's to say, like its units:
+        # one it closed stays closed on the day it did.
+        pass
+    elif pos["units"] > 0:
         # Re-opened position (or still open): clear any prior full-exit marker.
         asset.sell_date = None
         asset.sell_price = None
-    elif not keeps_units and txs and pos["last_sell"] is not None:
+    elif txs and pos["last_sell"] is not None:
         # Fully exited — mark sold so it drops out of the active portfolio.
         asset.sell_date = pos["last_sell"]
 
     # Keep today's chart point in step with the new quantity. A quote from before
     # a split is per pre-split unit, so it waits for the next refresh instead.
+    # One closed at the provider gets no value after its closing day, and one
+    # whose withdrawal is unconfirmed keeps its last value (ADR 0106).
     if (
         asset.valuation_method == "market_price"
+        and not (keeps_units and asset_service.is_sold(asset))
+        and not asset_service.withdrawal_unconfirmed(asset)
         and asset.last_price is not None
         and not _quote_predates_a_split(asset, txs)
     ):
@@ -683,11 +859,11 @@ async def add_transaction(
         data.kind, quantity, data.price,
         fee=data.fee, old_units=data.old_units, new_units=data.new_units,
     )
+    # A buy or sell typed here on a synced holding only sets its cost: the
+    # replay keeps the units the provider reports (#1874).
     if is_split:
         _raise_if_split_not_allowed(asset)
         _raise_if_split_in_future(data.date)
-    else:
-        _raise_if_synced(asset)
     new_tx = AssetTransaction(
         asset_id=asset.id,
         workspace_id=workspace_id,
@@ -705,6 +881,8 @@ async def add_transaction(
     ledger = await _load_txs(session, asset.id)
     if is_split:
         _raise_if_nothing_held_before(ledger, data.date)
+    else:
+        _raise_if_synced_takes_no_hand_trades(asset, ledger)
     if data.kind in ("sell", "split"):
         # A reverse split can leave a later sell short of units, like a sell can.
         _raise_if_oversell(ledger + [new_tx])
@@ -752,8 +930,6 @@ async def update_transaction(
         return None
     _raise_if_provider_trade(tx, asset)
     fields = data.model_dump(exclude_unset=True)
-    if fields.keys() - {"notes"}:
-        _raise_if_synced(asset)
     kind = fields.get("kind", tx.kind)
     if fields.get("quantity") is not None and kind != "split":
         # The checks below and the row that is written have to hold the same
@@ -789,6 +965,11 @@ async def update_transaction(
     )
 
     others = [t for t in await _load_txs(session, tx.asset_id, refresh=True) if t.id != tx.id]
+    if asset.connection_id is not None and fields.keys() - {"notes"}:
+        if kind == "split":
+            # Recorded before the connection came back; only its note is open.
+            _raise_if_split_not_allowed(asset)
+        _raise_if_synced_takes_no_hand_trades(asset, others)
     if kind == "split":
         _raise_if_split_in_future(edited.date)
         _raise_if_nothing_held_before(others, edited.date)
@@ -861,11 +1042,17 @@ def _holding_to_buy_into(matches: list[Asset], ticker: str) -> Optional[Asset]:
     """The holding a buy by ticker consolidates onto, or None for a new one.
 
     A wallet can hold the same ticker twice, e.g. one typed by hand next to
-    one a bank connection syncs. The buy goes to the hand-kept one and never
-    to a synced one; with no hand-kept one, a synced match is refused as
-    before. Two hand-kept ones leave no right answer, so the person records
-    the buy on the holding they mean.
+    one a bank connection syncs. The buy goes to the hand-kept one; with no
+    hand-kept one, a synced match takes it, as a file import does, and keeps
+    the units its provider reports. Two hand-kept ones, or two synced ones
+    and none kept by hand, leave no right answer, so the person records the
+    buy on the holding they mean. A synced one already sold is left out: the
+    bank closed that position, so the buy starts another.
     """
+    matches = [
+        asset for asset in matches
+        if asset.connection_id is None or not asset_service.is_sold(asset)
+    ]
     manual = [asset for asset in matches if asset.connection_id is None]
     if len(manual) > 1:
         raise HTTPException(
@@ -877,9 +1064,15 @@ def _holding_to_buy_into(matches: list[Asset], ticker: str) -> Optional[Asset]:
         )
     if manual:
         return manual[0]
-    if matches:
-        _raise_if_synced(matches[0])
-    return None
+    if len(matches) > 1:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                f"This wallet has {len(matches)} synced holdings of {ticker}. "
+                "Record the buy on the holding itself."
+            ),
+        )
+    return matches[0] if matches else None
 
 
 async def buy_into_holding(
@@ -915,6 +1108,8 @@ async def buy_into_holding(
     )
     asset = _holding_to_buy_into(list(result.scalars().all()), ticker)
     ledger = [] if asset is None else await _load_txs(session, asset.id)
+    if asset is not None:
+        _raise_if_synced_takes_no_hand_trades(asset, ledger)
 
     if asset is None:
         provider = market_provider or get_market_price_provider()

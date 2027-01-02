@@ -208,6 +208,20 @@ function bodyRow(rendered: ReturnType<typeof renderWithProviders>, row: number):
 }
 
 describe('AssetImportPanel refused rows', () => {
+  it('sends each row back with the closed holding the preview put it on', async () => {
+    const closing = { ...order(3, 'VOO', '2026-04-01'), holding_id: 'closed-holding' }
+    api.previewImport.mockResolvedValue({ ...successPreview, orders: [closing], errors: [] })
+    api.importOrders.mockResolvedValue({ imported: 1 })
+    const rendered = renderWithProviders(<AssetImportPanel />)
+    await uploadFile(rendered)
+    await rendered.user.click(
+      await screen.findByRole('button', { name: t('assetImport.confirm', { count: 1 }) }),
+    )
+    await waitFor(() =>
+      expect(api.importOrders).toHaveBeenCalledWith([closing], null, 'orders.csv'),
+    )
+  })
+
   it('lists a refused row in the table with its reason instead of only counting it', async () => {
     api.previewImport.mockResolvedValue(successPreview)
     const rendered = renderWithProviders(<AssetImportPanel />)

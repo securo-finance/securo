@@ -87,6 +87,7 @@ import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { useCreateTransaction } from '@/hooks/use-create-transaction'
 import { MobileTransactionRow } from '@/components/mobile-transaction-row'
+import { useGroupNames } from '@/hooks/use-group-names'
 import { MobileTransferRow } from '@/components/mobile-transfer-row'
 import { MobileDayGroup } from '@/components/mobile-day-group'
 import { MOBILE_LIST_CARD } from '@/lib/mobile-list-card'
@@ -263,17 +264,7 @@ export default function TransactionsPage() {
   })
 
   // Used to resolve the group name on shared transaction rows.
-  const { data: allGroups } = useQuery({
-    queryKey: ['groups', 'all'],
-    queryFn: () => groupsApi.list(true),
-    staleTime: 60_000,
-    enabled: hasModule('split_groups'),
-  })
-  const groupNameById = useMemo(() => {
-    const map = new Map<string, string>()
-    for (const g of allGroups ?? []) map.set(g.id, g.name)
-    return map
-  }, [allGroups])
+  const { groups: allGroups, groupNameById } = useGroupNames(hasModule('split_groups'))
 
   const addTagFilter = (tag: string) => {
     const normalized = tag.startsWith('#') ? tag : `#${tag}`
@@ -2207,7 +2198,7 @@ export default function TransactionsPage() {
                     <MobileTransactionRow
                       key={tx.id}
                       {...rowProps}
-                      groupName={tx.group_id ? groupNameById.get(tx.group_id) : undefined}
+                      groupNameById={groupNameById}
                     />
                   )
                 })}

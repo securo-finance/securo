@@ -21,7 +21,7 @@ interface SideProps {
   /** The other leg, which names this one's account while the list of accounts is not in. */
   other: Transaction
   account: Account | undefined
-  groupName: string | undefined
+  groupNameById: ReadonlyMap<string, string>
   /** Set on the incoming side: the day the money arrived, when not the day the card sits on. */
   arrivedOn: string | null
   incoming: boolean
@@ -40,7 +40,7 @@ function TransferSide({
   tx,
   other,
   account,
-  groupName,
+  groupNameById,
   arrivedOn,
   incoming,
   selected,
@@ -151,7 +151,7 @@ function TransferSide({
         )}
       </div>
       <div className="flex shrink-0 flex-col items-end self-center text-end min-[360px]:min-w-[6.75rem]">
-        <MobileTransactionTags tx={tx} groupName={groupName} dateLocale={dateLocale} reimbursement={null} />
+        <MobileTransactionTags tx={tx} groupNameById={groupNameById} dateLocale={dateLocale} reimbursement={null} />
         <CardAmount
           amount={amount}
           // Money moved between one's own accounts is neither income nor expense.
@@ -232,7 +232,6 @@ export function MobileTransferRow({
   const arrivedOn = leg.date === listDate(tx)
     ? null
     : shortDay(leg.date, today, dateLocale, resolveSupportedLang(i18n.resolvedLanguage ?? i18n.language))
-  const groupNameOf = (side: Transaction) => side.group_id ? groupNameById.get(side.group_id) : undefined
   const shared = { selected, selectable, selecting, canWrite, locale, dateLocale, userCurrency, showUnread, onClick }
 
   return (
@@ -250,7 +249,7 @@ export function MobileTransferRow({
           onToggle={toggle}
         />
       )}
-      <TransferSide {...shared} tx={tx} other={leg} account={account} groupName={groupNameOf(tx)} arrivedOn={null} incoming={false} />
+      <TransferSide {...shared} tx={tx} other={leg} account={account} groupNameById={groupNameById} arrivedOn={null} incoming={false} />
       {/* Laid over the two sides, which meet under it and take its taps. */}
       <div className="pointer-events-none relative -my-[9px] flex h-[18px] items-center gap-2 px-2.5 min-[360px]:gap-[11px] min-[360px]:px-3.5" aria-hidden="true">
         <span className="flex w-8 shrink-0 justify-center">
@@ -259,7 +258,7 @@ export function MobileTransferRow({
         {/* The border's tone is lost on the tint of a selected card. */}
         <span className={cn('h-px flex-1', selected ? 'bg-primary/35' : 'bg-border')} />
       </div>
-      <TransferSide {...shared} tx={leg} other={tx} account={legAccount} groupName={groupNameOf(leg)} arrivedOn={arrivedOn} incoming />
+      <TransferSide {...shared} tx={leg} other={tx} account={legAccount} groupNameById={groupNameById} arrivedOn={arrivedOn} incoming />
     </div>
   )
 }
