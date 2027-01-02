@@ -18,7 +18,7 @@ from typing import cast
 from unittest.mock import AsyncMock, patch
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.app_clock import app_today
@@ -28,6 +28,7 @@ from app.models.credit_card_bill import CreditCardBill
 from app.models.transaction import Transaction
 from app.providers.base import AccountData, BankProvider, BillData, TransactionData
 from app.providers.pluggy import PluggyProvider
+from app.services.installment_projection_service import PROJECTION_PREFIX
 from app.services.connection_service import (
     _PENDING_REREAD_LOOKBACK,
     PENDING_CATCH_UP_KEY,
@@ -234,6 +235,11 @@ async def test_rekeyed_installment_posted_on_an_earlier_date_still_posts(
         select(func.count()).select_from(Transaction).where(
             Transaction.account_id == account_id,
             Transaction.source == "sync",
+            # Installments 11 and 12 are projected; this is about the 10th.
+            or_(
+                Transaction.external_id.is_(None),
+                Transaction.external_id.not_like(f"{PROJECTION_PREFIX}%"),
+            ),
         )
     )
     assert count == 1
