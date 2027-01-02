@@ -60,6 +60,7 @@ function renderWith(off: ModuleId[], transaction: Transaction | null = null) {
         accounts={[{ id: 'acc-1', name: 'Checking', type: 'checking', currency: 'USD' }]}
         onSave={vi.fn()}
         onCreateRule={vi.fn()}
+        onMakeRecurring={vi.fn()}
         loading={false}
         error={null}
       />
@@ -108,6 +109,15 @@ describe('TransactionDialog with modules off', () => {
   it('offers make recurring on a new transaction when the recurring module is on', async () => {
     renderWith([])
     expect(await screen.findByLabelText(t('transactions.makeRecurring'))).toBeInTheDocument()
+  })
+
+  it.each([
+    ['on', [], 1],
+    ['off', ['recurring'], 0],
+  ] as const)('follows the recurring module (%s) on an existing transaction', async (_, off, count) => {
+    renderWith([...off], TX)
+    expect(await screen.findByText(t('payees.payee'))).toBeInTheDocument()
+    expect(screen.queryAllByRole('button', { name: t('transactions.makeRecurring') })).toHaveLength(count)
   })
 
   it('leaves make recurring out when the recurring module is off', async () => {

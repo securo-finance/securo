@@ -86,6 +86,22 @@ How Securo's screens behave, for anyone changing the frontend. This is a living 
 
 - **A credit card's figure is what it asks for on its next due date.** The card's open bill (`open_bill_total`, the figure the card's page shows for that bill) leads, and the widget's total and what is left after paying add up those bills. The card's balance is a second line in `text-muted-foreground` (4.76:1 light, 5.53:1 dark on `--card`), shown only when it differs from the bill. It is labelled as the balance, not as the used limit: a connected card's balance is its used limit, installments due on later bills included, but a manual card's leaves out charges dated after today. A card with no known bill shows its balance. A shared credit line is one row: it owes what is left of its cards' open bills once the line's payments are counted (`line_open_bill_total`), and its balance while that is unknown. `CreditCardsWidget` in `frontend/src/components/dashboard-widgets.tsx` does this, covered by `frontend/src/components/dashboard-widgets.test.tsx`.
 
+## Transaction cards on a phone
+
+Below 768 px a transaction is a card (`frontend/src/components/mobile-transaction-row.tsx`) of three columns: category icon, name and account, and the amount. The amount column is 108 px; a long amount or reimbursement tag widens it, and any other tag is cut at 109 px.
+
+- **Each day is a block of its own** (`frontend/src/components/mobile-day-group.tsx`): its title outside, "Today, Dec 29" or "Sun, Dec 27" with the year only when it is not the current one, and its rows in one card. "Today" is the workspace's day. The title is in the interface's language; the date format only orders it within that language.
+- **The amount column reads tags, amount, what it was before.** A foreign amount leads with the server's conversion and shows the original under it; a reimbursed one leads with what is left, in its own currency, over "of …". Without a real conversion the original leads, and so does an amount in the account's own currency on that account's page. A reimbursed row or a viewer's share shows no conversion, which would be of the whole amount.
+- **Tags are written out**, each with an icon, one per line above the amount (`frontend/src/components/mobile-transaction-tags.tsx`). The installment tag shows its number and is named "Installment 3 of 10". The Pocket tag shows the Pocket's name, or how many there are when a transaction has several, and its accessible name lists them all.
+- **The order goes from what asks for action to what changes the amount:** reminder or flag, unpaid, pending; recurring, installment, split by category, Pockets; group, settlement, projected, ignored, reimbursement. The tag nearest the figure is the one that explains it.
+- **Grey means money that does not count or has not happened:** ignored (also struck through, shown in full with its sign), projected, and fully reimbursed.
+- **An amount never wraps and is never cut.** It steps down from 15 px to 13, 12 and 11 px as it gets longer.
+- **The icon selects, and so does holding the card.** The icon's button covers the card's left corner; while anything is selected a tap anywhere on a card toggles it (Shift+click selects the range), and the selected card shows a round check in place of its icon, over a `primary` tint. Grey text on that tint takes 30% of `foreground`, which keeps it at 6.03:1 or more in every built-in theme. In light mode the income amount (emerald-800) and the savings (emerald-700), holding (emerald-700) and investment (amber-700) icons take a darker tone there, for 4.5:1 on text and 3:1 on icons.
+- **The description takes three lines at most** and ends in "…"; the whole text stays in the DOM for a screen reader.
+- **The account takes one line, a transfer two:** the account the money leaves over the one that receives it, which follows ⇄. A card with known digits reads "Bank ••1234", the digits being those of the card the purchase was made with, else the account's: "Cartão de Crédito" at the end of its name is dropped, whoever named it. A long name ends in "…"; the digits are never cut.
+
+`frontend/src/components/mobile-transaction-row.test.tsx` covers the order, the amounts and the account names, and `frontend/src/lib/date-utils.test.ts` the day titles.
+
 ## Plugin widgets
 
 A plugin can draw its own widget (ADR 0114), with the parts in `frontend/widget-kit/draw.tsx`. They are Securo's own components, so what this guide says of a control holds there too.
