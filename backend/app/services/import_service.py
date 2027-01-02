@@ -2474,46 +2474,47 @@ async def import_transactions(
 
         # Entries the account holds under the name they got before. The name of
         # one before can be the name of another now, which then took its row
-        # above: that one moves to a row under its own earlier name, along the
-        # shortest way to a free row. A name that leads to none is not tried
-        # again.
-        def earlier_name_of(txn_data: TransactionImport) -> Optional[tuple]:
-            if txn_data.external_id or not txn_data.previous_description:
-                return None
-            return (*fields_of(txn_data)[:3], txn_data.previous_description)
+        # above: that one moves to another row under one of its own names,
+        # along the shortest way to a free row. A name that leads to none is
+        # not tried again.
+        def names_of(txn_data: TransactionImport) -> list[tuple]:
+            if txn_data.external_id:
+                return []
+            names = {txn_data.description, txn_data.previous_description or txn_data.description}
+            return [(*fields_of(txn_data)[:3], name) for name in sorted(names)]
 
+        renamed = any(txn_data.previous_description for txn_data in included)
         held_as: dict[tuple, list[Transaction]] = {}
-        for row in statement_rows.rows:
+        for row in statement_rows.rows if renamed else ():
             if row.id not in owned_here:
                 # Rows from before the original description was kept have only
                 # the displayed one.
-                name = row.original_description or row.description
-                held_as.setdefault((row.date, row.type, _cents(row.amount), name), []).append(row)
+                for name in {row.description, row.original_description or row.description}:
+                    held_as.setdefault((row.date, row.type, _cents(row.amount), name), []).append(row)
         holder_of = {row.id: index for index, row in skip_against.items()}
         dead_ends: set[tuple] = set()
-        for index in entries:
-            start = earlier_name_of(included[index])
-            if start is None or start in dead_ends:
-                continue
-            reached: dict[tuple, Optional[tuple[tuple, Transaction]]] = {start: None}
-            names = deque([start])
+        for index in entries if renamed else ():
+            reached: dict[tuple, Optional[tuple[tuple, Transaction]]] = {
+                name: None for name in names_of(included[index]) if name not in dead_ends
+            }
+            queue = deque(reached)
             free_row: Optional[Transaction] = None
-            while names and free_row is None:
-                name_key = names.popleft()
-                for row in held_as.get(name_key, ()):
+            while queue and free_row is None:
+                name = queue.popleft()
+                for row in held_as.get(name, ()):
                     if row.id not in holder_of:
                         free_row = row
                         break
-                    other = earlier_name_of(included[holder_of[row.id]])
-                    if other is not None and other not in reached and other not in dead_ends:
-                        reached[other] = (name_key, row)
-                        names.append(other)
+                    for other in names_of(included[holder_of[row.id]]):
+                        if other not in reached and other not in dead_ends:
+                            reached[other] = (name, row)
+                            queue.append(other)
             if free_row is None:
                 dead_ends.update(reached)
                 continue
             claimed.add(free_row.id)
-            while (step := reached[name_key]) is not None:
-                name_key, taken = step
+            while (step := reached[name]) is not None:
+                name, taken = step
                 mover = holder_of[taken.id]
                 skip_against[mover], holder_of[free_row.id] = free_row, mover
                 free_row = taken
