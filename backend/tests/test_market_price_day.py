@@ -513,6 +513,8 @@ def _frame(*closes: Optional[float]) -> pd.DataFrame:
         (100.0, _frame(100.0000024, None), "2026-03-04"),
         # A price no daily row explains.
         (110.0, _frame(100.0, None), None),
+        # A cent on a high price is a move, not float noise.
+        (10000.01, _frame(10000.0, None), None),
         (110.0, _frame(), None),
         (110.0, None, None),
         # The previous close stands in for a missing price: its day is unknown.

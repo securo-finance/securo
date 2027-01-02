@@ -35,7 +35,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import math
 from abc import ABC, abstractmethod
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
@@ -1059,7 +1058,7 @@ def _dated_close(fast_info, price) -> Optional[LatestClose]:
     try:
         rows = fast_info._get_1y_prices()
         close = _last_decimal_close(rows["Close"], rows.get("Stock Splits"))
-        if close is None or not math.isclose(float(close.price), float(price), rel_tol=1e-6):
+        if close is None or not same_price(Decimal(str(float(price))), close.price):
             # The rows are single precision and the market's price is rounded,
             # so the same price is not always the same float.
             return None
