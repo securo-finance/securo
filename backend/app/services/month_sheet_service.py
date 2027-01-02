@@ -321,10 +321,11 @@ async def _movements(
     part of the month before."""
     start, end = months.bounds(month)
     stmt = select(Account).where(Account.workspace_id == workspace_id)
-    if account_ids is None:
-        stmt = stmt.where(Account.exclude_from_reports.is_(False))
     everyone = list(await session.scalars(stmt))
-    accounts = [account for account in everyone if account_ids is None or account.id in account_ids]
+    if account_ids is None:
+        accounts = [account for account in everyone if not account.exclude_from_reports]
+    else:
+        accounts = [account for account in everyone if account.id in account_ids]
     cards = [account for account in accounts if account.type == "credit_card"]
     ledger = {
         account.id: account for account in accounts
@@ -436,7 +437,8 @@ async def _movements(
     for card_id, amount, code in carried_of:
         owed.add(card_id, amount, code)
     rows, reimbursed, outside = await _ledger_rows(
-        session, workspace_id, ledger, card_ids, card_words, owed, pays_in, start, end, currency
+        session, workspace_id, ledger, card_ids, card_words, owed, pays_in, start, end, currency,
+        selected_account_ids=account_ids,
     )
     outside += carried
     if month == this_month:
@@ -531,6 +533,8 @@ async def _ledger_rows(
     start: date,
     end: date,
     currency: str,
+    *,
+    selected_account_ids: Optional[list[uuid.UUID]],
 ) -> tuple[list[MonthSheetRow], list[MonthSheetOutside], list[MonthSheetOutside]]:
     """The month's rows of the cash accounts, what of them moved the balance as
     a reimbursement, and what is still to move without being income or
@@ -566,7 +570,9 @@ async def _ledger_rows(
         .group_by(Transaction.id, RecurringTransaction.description, Payee.name)
     )
     found = result.unique().all()
-    kept = await _kept_shares(session, workspace_id, [row[0].id for row in found], currency)
+    kept = await _kept_shares(
+        session, workspace_id, [row[0].id for row in found], currency, selected_account_ids
+    )
     rows = []
     reimbursed: list[MonthSheetOutside] = []
     reimbursing: list[MonthSheetOutside] = []
@@ -647,13 +653,16 @@ async def _ledger_rows(
 
 
 async def _kept_shares(
-    session: AsyncSession, workspace_id: uuid.UUID, ids: list[uuid.UUID], currency: str
+    session: AsyncSession, workspace_id: uuid.UUID, ids: list[uuid.UUID], currency: str,
+    selected_account_ids: Optional[list[uuid.UUID]],
 ) -> dict[uuid.UUID, Decimal]:
     """For the rows among ``ids`` that reimburse others, the share of what each
     counts that is not linked. A row is never both sides of a link."""
     counterparts = {
         allocation.counterpart_id
-        for allocation, _ in await live_allocations_for(session, ids, workspace_id)
+        for allocation, _ in await live_allocations_for(
+            session, ids, workspace_id, selected_account_ids=selected_account_ids
+        )
     } & set(ids)
     if not counterparts:
         return {}
@@ -663,7 +672,8 @@ async def _kept_shares(
         .where(Transaction.id.in_(counterparts))
     )
     return await reimbursement_share_fractions(
-        session, rows.unique().all(), clamp=True, in_primary=True, primary_currency=currency
+        session, rows.unique().all(), clamp=True, in_primary=True, primary_currency=currency,
+        selected_account_ids=selected_account_ids,
     )
 
 

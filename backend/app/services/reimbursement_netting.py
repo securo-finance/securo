@@ -56,17 +56,22 @@ class NettingPart:
     row_type: str = ""
 
 
-def _counted_ids():
+def _counted_ids(selected_account_ids: Optional[list[uuid.UUID]] = None):
     """Rows an allocation may net: they count toward user P&L and are not
     split among people. Never correlated, so it can sit inside a query over
     `transactions`."""
     from app.models.transaction_split import TransactionSplit
     from app.services._query_filters import counts_as_user_pnl_row
 
+    # Selection overrides exclusions only on the picked accounts. An ordinary
+    # account outside the view can still hold the other end of a live link.
+    counted = counts_as_user_pnl_row()
+    if selected_account_ids:
+        counted = or_(counted, counts_as_user_pnl_row(selected_account_ids))
     return (
         select(Transaction.id)
         .where(
-            counts_as_user_pnl_row(),
+            counted,
             # A row stored with another type counts in no direction's total,
             # so there is nothing to take it off.
             Transaction.type.in_(tuple(_OPPOSITE)),
@@ -76,11 +81,12 @@ def _counted_ids():
     )
 
 
-def _live_allocations(workspace_id: Optional[uuid.UUID]):
+def _live_allocations(workspace_id: Optional[uuid.UUID], selected_account_ids: Optional[list[uuid.UUID]] = None):
     """Filters for the allocations that count, see `_counted_ids`."""
+    counted = _counted_ids(selected_account_ids)
     filters = [
-        ReimbursementAllocation.anchor_id.in_(_counted_ids()),
-        ReimbursementAllocation.counterpart_id.in_(_counted_ids()),
+        ReimbursementAllocation.anchor_id.in_(counted),
+        ReimbursementAllocation.counterpart_id.in_(counted),
     ]
     if workspace_id is not None:
         filters.append(ReimbursementAllocation.workspace_id == workspace_id)
@@ -268,6 +274,8 @@ async def live_allocations_for(
     session: AsyncSession,
     transaction_ids: Iterable[uuid.UUID],
     workspace_id: uuid.UUID,
+    *,
+    selected_account_ids: Optional[list[uuid.UUID]] = None,
 ) -> list[tuple[ReimbursementAllocation, Decimal]]:
     """The allocations that count and touch any of these rows, each with its
     amount in the counterpart's currency (scaled down when a sync shrank the
@@ -277,7 +285,7 @@ async def live_allocations_for(
         return []
     result = await session.execute(
         select(ReimbursementAllocation).where(
-            *_live_allocations(workspace_id),
+            *_live_allocations(workspace_id, selected_account_ids),
             or_(
                 ReimbursementAllocation.anchor_id.in_(ids),
                 ReimbursementAllocation.counterpart_id.in_(ids),
@@ -303,6 +311,7 @@ async def reimbursement_offset_parts(
     extra_filters: Iterable = (),
     cutoff: Optional[date] = None,
     date_expr=None,
+    selected_account_ids: Optional[list[uuid.UUID]] = None,
 ) -> list[NettingPart]:
     """The parts to take off the user's posted P&L between `start` and `end`.
 
@@ -341,7 +350,7 @@ async def reimbursement_offset_parts(
         if workspace_id is not None
         else Transaction.user_id == user_id
     )
-    live = _live_allocations(workspace_id)
+    live = _live_allocations(workspace_id, selected_account_ids)
 
     async def side_rows(column) -> dict[uuid.UUID, tuple[Transaction, Any]]:
         linked = select(column).where(*live).correlate(None)
@@ -471,6 +480,7 @@ async def reimbursement_share_fractions(
     session: AsyncSession,
     transactions: Iterable[Transaction],
     *,
+    selected_account_ids: Optional[list[uuid.UUID]] = None,
     clamp: bool = False,
     in_primary: bool = False,
     primary_currency: Optional[str] = None,
@@ -513,7 +523,7 @@ async def reimbursement_share_fractions(
         return {}
     result = await session.execute(
         select(ReimbursementAllocation).where(
-            *_live_allocations(None),
+            *_live_allocations(None, selected_account_ids),
             or_(
                 ReimbursementAllocation.anchor_id.in_(list(rows)),
                 ReimbursementAllocation.counterpart_id.in_(list(rows)),
@@ -639,6 +649,7 @@ async def tag_reimbursed_parts(
     accounting_mode: str = "cash",
     primary_currency: Optional[str] = None,
     category_ids: Optional[set[uuid.UUID]] = None,
+    selected_account_ids: Optional[list[uuid.UUID]] = None,
 ) -> None:
     """Fill `reimbursed_part` and `reimbursed_part_primary` on the rows of an
     "income" or "expense" list: what reimbursements take off each one in that
@@ -675,6 +686,7 @@ async def tag_reimbursed_parts(
             session, user_id, min(dates[i] for i in posted), max(dates[i] for i in posted),
             use_effective_date=accounting_mode == "accrual",
             primary_currency=currency,
+            selected_account_ids=selected_account_ids,
             workspace_id=workspace_id,
             end_inclusive=True,
             extra_filters=(Transaction.id.in_(list(posted)),),
@@ -731,7 +743,8 @@ async def tag_reimbursed_parts(
 
     ahead = [tx for tx in linked.values() if tx.id not in posted]
     fractions = await reimbursement_share_fractions(
-        session, ahead, clamp=True, in_primary=True, primary_currency=primary_currency
+        session, ahead, clamp=True, in_primary=True, primary_currency=primary_currency,
+        selected_account_ids=selected_account_ids,
     )
     for tx in ahead:
         if tx.id not in fractions:

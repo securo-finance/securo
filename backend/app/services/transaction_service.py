@@ -1612,6 +1612,7 @@ async def get_transactions(
         if user_pnl_only and txn_type in ("income", "expense"):
             await tag_reimbursed_parts(
                 session, transactions, user_id, workspace_id, txn_type,
+                selected_account_ids=selected_account_ids,
                 accounting_mode=accounting_mode or "cash",
                 primary_currency=primary_currency,
                 category_ids=set(filter_category_ids) if filter_category_ids else None,

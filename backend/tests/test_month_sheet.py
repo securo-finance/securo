@@ -1203,6 +1203,21 @@ async def test_one_payment_settles_every_card_of_a_shared_line(session, checking
     assert result.expected_balance == Decimal("200.00")
 
 
+async def test_payment_through_an_excluded_card_settles_the_included_card(session, checking, shared_line, tx, sheet):
+    first, second = await shared_line("200.00", "100.00")
+    second.exclude_from_reports = True
+    await session.commit()
+    await _pay_card(tx, checking, second, date(2026, 11, 10), "300.00")
+
+    selected = await sheet(account_ids=[checking.id, first.id])
+    implicit = await sheet()
+    for result in (selected, implicit):
+        assert [(row.account_id, row.amount, row.remaining, row.status) for row in result.cards.rows] == [
+            (first.id, Decimal("200.00"), 0, "settled"),
+        ]
+        assert result.expected_balance == Decimal("200.00")
+
+
 async def test_a_shared_line_paid_in_part_still_owes_the_rest(checking, shared_line, tx, sheet):
     first, second = await shared_line("200.00", "100.00")
     await _pay_card(tx, checking, first, date(2026, 11, 10), "250.00")
