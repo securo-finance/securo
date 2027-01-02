@@ -555,6 +555,13 @@ class DescriptionSuggestion(BaseModel):
     payee_id: Optional[uuid.UUID] = None
 
 
+class TagCount(BaseModel):
+    """A tag in use and how many transactions carry it."""
+
+    tag: str
+    count: int
+
+
 class TransferRead(BaseModel):
     debit: TransactionRead
     credit: TransactionRead
