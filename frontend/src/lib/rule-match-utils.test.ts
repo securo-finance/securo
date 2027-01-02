@@ -83,4 +83,15 @@ describe('ruleSearchText', () => {
     expect(text).not.toContain('CAT-1')
     expect(text).not.toContain('GROUP-HOUSING')
   })
+
+  it('resolves linked_card_id condition values to the card label and last digits', () => {
+    const cardRule: Rule = {
+      ...rule,
+      conditions: [{ field: 'linked_card_id', op: 'equals', value: 'card-1' }],
+    }
+    const cards = [{ id: 'card-1', account_id: 'acc-1', masked_number: '1881', label: 'Ana' }]
+    const text = ruleSearchText(cardRule, [category], [], cards)
+    expect(text).toContain('ANA 1881')
+    expect(text).not.toContain('CARD-1')
+  })
 })

@@ -1,8 +1,15 @@
-import type { Account } from '@/types'
+import type { TFunction } from 'i18next'
+import type { Account, AccountCard } from '@/types'
 
 /** The name the person gave the account, else the bank's; an empty name counts as none. */
 export function getAccountName(account: { name: string; display_name?: string | null }): string {
   return account.display_name || account.name
+}
+
+/** A linked card as people tell it apart: its label, if any, and its last digits. */
+export function getLinkedCardName(card: AccountCard, t: TFunction): string {
+  const ending = t('accounts.cardEnding', { number: card.masked_number })
+  return card.label ? `${card.label} · ${ending}` : ending
 }
 
 /**

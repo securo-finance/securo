@@ -152,6 +152,7 @@ def _match_condition(
     *,
     category_group_map: Mapping[uuid.UUID, uuid.UUID | None] | None = None,
     split_category_ids: Collection[uuid.UUID] | None = None,
+    linked_cards: Mapping[uuid.UUID, tuple[uuid.UUID, str]] | None = None,
 ) -> bool:
     field = condition.get("field", "")
     op = condition.get("op", "")
@@ -204,6 +205,19 @@ def _match_condition(
                     tx_group_ids.add(raw_group_id)
             matched = target_id in tx_group_ids
 
+        return matched if op == "equals" else not matched
+
+    if field == "linked_card_id":
+        if op not in ("equals", "not_equals"):
+            return False
+        target_id = _as_uuid(value)
+        card = (linked_cards or {}).get(target_id) if target_id is not None else None
+        # A row with no card never matches, and neither does any row once the
+        # card is gone: `not_equals` would otherwise match the whole ledger.
+        if card is None or not tx.card_masked_number:
+            return False
+        # A final four is only unique within its account.
+        matched = (tx.account_id, tx.card_masked_number) == card
         return matched if op == "equals" else not matched
 
     tx_val = getattr(tx, field, None)
@@ -302,6 +316,7 @@ def _match_group(
     *,
     category_group_map: Mapping[uuid.UUID, uuid.UUID | None] | None = None,
     split_category_ids: Collection[uuid.UUID] | None = None,
+    linked_cards: Mapping[uuid.UUID, tuple[uuid.UUID, str]] | None = None,
 ) -> bool:
     """Evaluate one nested group: its leaves joined by the group's own operator.
 
@@ -318,6 +333,7 @@ def _match_group(
             tx,
             category_group_map=category_group_map,
             split_category_ids=split_category_ids,
+            linked_cards=linked_cards,
         )
         for c in conditions
     ]
@@ -333,6 +349,7 @@ def evaluate_conditions(
     *,
     category_group_map: Mapping[uuid.UUID, uuid.UUID | None] | None = None,
     split_category_ids: Collection[uuid.UUID] | None = None,
+    linked_cards: Mapping[uuid.UUID, tuple[uuid.UUID, str]] | None = None,
 ) -> bool:
     """Return True if the transaction matches the rule's conditions.
 
@@ -348,6 +365,7 @@ def evaluate_conditions(
             tx,
             category_group_map=category_group_map,
             split_category_ids=split_category_ids,
+            linked_cards=linked_cards,
         )
         if _is_group(node)
         else _match_condition(
@@ -355,6 +373,7 @@ def evaluate_conditions(
             tx,
             category_group_map=category_group_map,
             split_category_ids=split_category_ids,
+            linked_cards=linked_cards,
         )
         for node in conditions
     ]

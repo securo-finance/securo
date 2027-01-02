@@ -8,6 +8,7 @@ export const CONDITION_FIELDS = [
   { value: 'amount', label: 'rules.fieldAmount' },
   { value: 'type', label: 'rules.fieldType' },
   { value: 'account_id', label: 'rules.fieldAccount' },
+  { value: 'linked_card_id', label: 'rules.fieldLinkedCard' },
   { value: 'payee_id', label: 'rules.fieldPayee' },
   { value: 'category_id', label: 'rules.fieldCategory' },
   { value: 'category_group_id', label: 'rules.fieldCategoryGroup' },
@@ -40,6 +41,7 @@ export function getOpsForField(field: string) {
   if (
     field === 'payee_id' ||
     field === 'account_id' ||
+    field === 'linked_card_id' ||
     field === 'category_id' ||
     field === 'category_group_id' ||
     field === 'status'

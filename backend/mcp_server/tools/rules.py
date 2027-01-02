@@ -19,8 +19,8 @@ from mcp_server.tools.proposals import _APPLY_FIELD, _PROPOSAL_PREFACE, _can_app
 
 _RULE_CAPABILITIES = (
     " Conditions combine with AND/OR and filter description, payee, notes, "
-    "amount, type, account_id, payee_id, category_id, category_group_id, "
-    "date, status (pending/posted), or "
+    "amount, type, account_id, linked_card_id, payee_id, category_id, "
+    "category_group_id, date, status (pending/posted), or "
     "provider_category (the bank or provider's own category, when reported). "
     "A condition is an object with field, op, and value. The accepted ops are "
     "contains, not_contains, equals, not_equals, starts_with, ends_with, "
@@ -28,7 +28,10 @@ _RULE_CAPABILITIES = (
     "accept only equals and not_equals (use category id and group_id UUIDs "
     "from list_categories), while provider_category accepts only the text ops "
     "(contains, not_contains, equals, not_equals, starts_with, ends_with, "
-    "regex). It reads the "
+    "regex). linked_card_id is the id of one card of a credit-card account; "
+    "it also accepts only equals and not_equals, and transactions without a "
+    "card never match it, not even with not_equals. "
+    "provider_category reads the "
     "provider's own payload, so it only matches connections whose provider "
     "reports a category there (Pluggy today); plugin connections do not "
     "persist one, and rows without a category never match, not even with "

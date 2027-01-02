@@ -6,9 +6,11 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.account import Account
+from app.models.account_card import AccountCard
 from app.models.category import Category
 from app.models.payee import Payee
 from app.models.transaction import Transaction
+from app.models.workspace import Workspace
 from app.schemas.rule import (
     RuleAction,
     RuleCondition,
@@ -2230,3 +2232,216 @@ async def test_export_and_import_rules_map_category_and_group_conditions_by_name
     assert len(target_rules) == 1
     assert target_rules[0].conditions[0]["value"] == str(cat_b.id)
     assert target_rules[0].conditions[1]["conditions"][0]["value"] == str(group_b.id)
+
+
+# ---------------------------------------------------------------------------
+# linked_card_id conditions (#2696)
+# ---------------------------------------------------------------------------
+
+
+async def _card_account(session: AsyncSession, user, workspace, *finals: str):
+    account = Account(
+        id=uuid.uuid4(),
+        user_id=user.id,
+        workspace_id=workspace.id,
+        name="Shared credit line",
+        type="credit_card",
+        balance=Decimal("0"),
+        currency="BRL",
+    )
+    session.add(account)
+    await session.flush()
+    cards = [
+        AccountCard(workspace_id=workspace.id, account_id=account.id, masked_number=final)
+        for final in finals
+    ]
+    session.add_all(cards)
+    await session.commit()
+    return account, cards
+
+
+def _card_transaction(user, account, final: str | None) -> Transaction:
+    return Transaction(
+        id=uuid.uuid4(),
+        user_id=user.id,
+        workspace_id=account.workspace_id,
+        account_id=account.id,
+        description="MARKET",
+        amount=Decimal("45.00"),
+        currency="BRL",
+        date=date(2026, 3, 1),
+        type="debit",
+        source="sync",
+        card_masked_number=final,
+        created_at=datetime.now(timezone.utc),
+    )
+
+
+def _card_rule(card_id, category_id, *, op: str = "equals") -> RuleCreate:
+    return RuleCreate(
+        name="Supplementary card",
+        conditions=[RuleCondition(field="linked_card_id", op=op, value=str(card_id))],
+        actions=[RuleAction(op="set_category", value=str(category_id))],
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("op", ["contains", "starts_with", "regex", "gt"])
+async def test_create_rule_rejects_unsupported_ops_on_linked_card(
+    session: AsyncSession, test_user, test_workspace, test_categories, op
+):
+    _, (card,) = await _card_account(session, test_user, test_workspace, "4242")
+    with pytest.raises(ValueError, match=f"unsupported op '{op}' for field 'linked_card_id'"):
+        await create_rule(
+            session,
+            test_workspace.id,
+            test_user.id,
+            _card_rule(card.id, test_categories[1].id, op=op),
+        )
+
+
+@pytest.mark.asyncio
+async def test_create_rule_rejects_a_card_of_another_workspace(
+    session: AsyncSession, test_user, test_workspace, test_categories
+):
+    foreign = Workspace(id=uuid.uuid4(), name="Other", created_by_user_id=test_user.id)
+    session.add(foreign)
+    await session.flush()
+    _, (foreign_card,) = await _card_account(session, test_user, foreign, "4242")
+
+    for value in (foreign_card.id, "4242"):
+        with pytest.raises(ValueError, match="Linked card not found"):
+            await create_rule(
+                session,
+                test_workspace.id,
+                test_user.id,
+                _card_rule(value, test_categories[1].id),
+            )
+
+
+@pytest.mark.asyncio
+async def test_linked_card_id_is_stored_in_canonical_form(
+    session: AsyncSession, test_user, test_workspace, test_categories
+):
+    _, (card,) = await _card_account(session, test_user, test_workspace, "4242")
+    rule = await create_rule(
+        session,
+        test_workspace.id,
+        test_user.id,
+        _card_rule(card.id.hex.upper(), test_categories[1].id),
+    )
+    assert rule.conditions[0]["value"] == str(card.id)
+
+    conditions = [RuleCondition(field="linked_card_id", op="equals", value=str(card.id).upper())]
+    updated = await update_rule(
+        session, rule.id, test_workspace.id, RuleUpdate(conditions=conditions)
+    )
+    assert updated is not None
+    assert updated.conditions[0]["value"] == str(card.id)
+
+
+@pytest.mark.asyncio
+async def test_linked_card_rule_applies_to_new_and_existing_transactions(
+    session: AsyncSession, test_user, test_workspace, test_categories
+):
+    account, (main, extra) = await _card_account(
+        session, test_user, test_workspace, "4242", "1881"
+    )
+    # A second account whose card happens to end in the same digits.
+    other_account, _ = await _card_account(session, test_user, test_workspace, "1881")
+    category_id = test_categories[1].id
+    rule = await create_rule(
+        session, test_workspace.id, test_user.id, _card_rule(extra.id, category_id)
+    )
+
+    rows = {
+        "extra": _card_transaction(test_user, account, "1881"),
+        "main": _card_transaction(test_user, account, "4242"),
+        "no card": _card_transaction(test_user, account, None),
+        "other account": _card_transaction(test_user, other_account, "1881"),
+    }
+
+    def categorized():
+        return {name for name, tx in rows.items() if tx.category_id == category_id}
+
+    for tx in rows.values():
+        await apply_rules_to_transaction(session, test_user.id, tx)
+    assert categorized() == {"extra"}
+
+    for tx in rows.values():
+        tx.category_id = None
+    session.add_all(rows.values())
+    await session.commit()
+    extra_id = rows["extra"].id
+
+    assert await apply_single_rule(session, test_workspace.id, rule) == 1
+    assert categorized() == {"extra"}
+
+    rows["extra"].category_id = None
+    await session.commit()
+    await apply_all_rules(session, test_workspace.id)
+    assert categorized() == {"extra"}
+
+    workspace_id = test_workspace.id
+    conditions = list(rule.conditions)
+    # Read the rows again, so the preview has to load the card itself.
+    session.expire_all()
+    preview = await preview_rule(session, workspace_id, "and", conditions, [])
+    assert [item.id for item in preview.sample] == [extra_id]
+
+
+@pytest.mark.asyncio
+async def test_linked_card_rule_sees_the_card_through_a_detached_preview(
+    session: AsyncSession, test_user, test_workspace, test_categories
+):
+    """A pending row that posts is re-evaluated on a copy of itself."""
+    account, (card,) = await _card_account(session, test_user, test_workspace, "4242")
+    await create_rule(
+        session, test_workspace.id, test_user.id, _card_rule(card.id, test_categories[1].id)
+    )
+
+    preview = await preview_rules_for_transaction(
+        session, test_user.id, _card_transaction(test_user, account, "4242")
+    )
+    assert preview.category_id == test_categories[1].id
+
+
+@pytest.mark.asyncio
+async def test_rule_whose_linked_card_is_gone_can_be_renamed_but_matches_nothing(
+    session: AsyncSession, test_user, test_workspace, test_categories
+):
+    account, (card, _) = await _card_account(
+        session, test_user, test_workspace, "4242", "1881"
+    )
+    rule = await create_rule(
+        session,
+        test_workspace.id,
+        test_user.id,
+        _card_rule(card.id, test_categories[1].id, op="not_equals"),
+    )
+    await session.delete(card)
+    session.add(_card_transaction(test_user, account, "1881"))
+    await session.commit()
+
+    assert await apply_single_rule(session, test_workspace.id, rule) == 0
+    renamed = await update_rule(session, rule.id, test_workspace.id, RuleUpdate(name="Old card"))
+    assert renamed is not None and renamed.name == "Old card"
+
+
+@pytest.mark.asyncio
+async def test_import_skips_a_linked_card_rule_from_another_workspace(
+    session: AsyncSession, test_user, test_workspace, test_categories
+):
+    payload = RuleExportPayload(
+        rules=[
+            RuleExportItem(
+                name="Foreign card",
+                conditions=[
+                    RuleCondition(field="linked_card_id", op="equals", value=str(uuid.uuid4()))
+                ],
+                actions=[RuleAction(op="append_notes", value="#x")],
+            )
+        ]
+    )
+    result = await import_rules(session, test_workspace.id, test_user.id, payload, overwrite=True)
+    assert (result.imported, result.skipped) == (0, 1)

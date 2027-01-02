@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react'
-import { getAccountName, sortAccountsByDisplayName } from '@/lib/account-utils'
+import { getAccountName, sortAccountsByDisplayName, getLinkedCardName } from '@/lib/account-utils'
 import { useTranslation } from 'react-i18next'
 import { useDisplayLocale, useDateLocale } from '@/hooks/use-display-locale'
 import { startOfMonth, startOfYear, subDays } from 'date-fns'
@@ -256,11 +256,6 @@ export function TransactionsFilterBar({
     return grouped
   }, [linkedCards])
 
-  const linkedCardLabel = (card: AccountCard) => {
-    const ending = t('accounts.cardEnding', { number: card.masked_number })
-    return card.label ? `${card.label} · ${ending}` : ending
-  }
-
   const hasAnyFilter =
     filterAccountIds.length > 0 ||
     filterLinkedCardIds.length > 0 ||
@@ -411,7 +406,7 @@ export function TransactionsFilterBar({
       : filterLinkedCardIds.length === 1
         ? (() => {
             const card = linkedCardById.get(filterLinkedCardIds[0])
-            return card ? linkedCardLabel(card) : ''
+            return card ? getLinkedCardName(card, t) : ''
           })()
         : ''
 
@@ -706,7 +701,7 @@ export function TransactionsFilterBar({
                               >
                                 <CreditCard size={14} className="text-muted-foreground" />
                                 <span className="min-w-0 flex-1 truncate text-left">
-                                  {linkedCardLabel(card)}
+                                  {getLinkedCardName(card, t)}
                                 </span>
                               </DropdownMenuCheckboxItem>
                             ))}
@@ -1250,7 +1245,7 @@ export function TransactionsFilterBar({
                   key={`card-${id}`}
                   icon={<CreditCard size={12} />}
                   label={t('transactions.card')}
-                  value={linkedCardLabel(card)}
+                  value={getLinkedCardName(card, t)}
                   onRemove={() =>
                     onLinkedCardIdsChange(
                       filterLinkedCardIds.filter((cardId) => cardId !== id),
