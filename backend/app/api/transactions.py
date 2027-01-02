@@ -289,6 +289,9 @@ class PaginatedTransactions(BaseModel):
     page: int
     limit: int
     summary: Optional[TransactionsSummary] = None
+    # With `collapse_transfers`, `total` counts rows and this the transactions
+    # behind them; null otherwise.
+    transaction_total: Optional[int] = None
 
 
 class MarkAllReadResult(BaseModel):
@@ -336,6 +339,7 @@ async def list_transactions(
     ),
     include_running_balance: bool = Query(False, description="Fill running_balance per row (issue #1202): one account, `from` set, include_opening_balance, default order, and no filter beyond a credit card's statement window (`bill_id`/`unbilled_only`); null otherwise"),
     exclude_transfers: bool = Query(False),
+    collapse_transfers: bool = Query(False, description="List a linked transfer as one row, the outgoing one, with the incoming leg in `transfer_leg`; `total` and `limit` then count rows. Only when both legs match the filters (#2688)"),
     user_pnl_only: bool = Query(False, description="Return only rows that count toward dashboard/user income/expense totals"),
     workspace_only: bool = Query(False, description="Only rows of this workspace: drop the viewer's shares of group expenses that live in another workspace (queue views, #469)"),
     open_accounts_only: bool = Query(False, description="Drop rows of closed accounts, as the dashboard's categorize counter does (#2172)"),
@@ -358,6 +362,7 @@ async def list_transactions(
     session: AsyncSession = Depends(get_async_session),
 ):
     mode = accounting_mode or await get_credit_card_accounting_mode(session)
+    collapsed = transaction_service.CollapsedTransfers() if collapse_transfers else None
     transactions, total, summary = await transaction_service.get_transactions(
         session, ctx.workspace.id, ctx.user_id,
         account_ids=_merge_id_filters(account_id, account_ids),
@@ -391,17 +396,31 @@ async def list_transactions(
         primary_currency=ctx.user.primary_currency,
         workspace_only=workspace_only,
         open_accounts_only=open_accounts_only,
+        collapse_transfers=collapsed,
     )
     primary_currency = ctx.user.primary_currency
-    items = await _read_all_in_viewer_currency(session, ctx, transactions)
+    # The nested legs are read along with the rows, in the same queries.
+    legs = collapsed.legs if collapsed else {}
+    items = await _read_all_in_viewer_currency(session, ctx, [*transactions, *legs.values()])
     await _attach_invoice_links(session, ctx, items)
     await _attach_transfer_counterparts(session, ctx.workspace.id, items)
+    items, leg_items = items[: len(transactions)], items[len(transactions) :]
+    leg_of = dict(zip(legs, leg_items))
+    for item in items:
+        item.transfer_leg = leg_of.get(item.id)
     summary_out = (
         TransactionsSummary(**summary, currency=primary_currency)
         if summary is not None
         else None
     )
-    return PaginatedTransactions(items=items, total=total, page=page, limit=limit, summary=summary_out)
+    return PaginatedTransactions(
+        items=items,
+        total=total,
+        page=page,
+        limit=limit,
+        summary=summary_out,
+        transaction_total=collapsed.transaction_total if collapsed else None,
+    )
 
 
 @router.get("/calendar", response_model=TransactionCalendarResponse)
