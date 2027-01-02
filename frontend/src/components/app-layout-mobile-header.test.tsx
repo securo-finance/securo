@@ -9,7 +9,11 @@ import { AppLayout } from './app-layout'
 import { renderWithProviders, t } from '@/test/utils'
 
 const workspace = vi.hoisted(() => ({ id: 'synthetic', name: 'Synthetic workspace', kind: 'personal', role: 'owner' }))
-const state = vi.hoisted(() => ({ agentsEnabled: true }))
+const state = vi.hoisted(() => ({
+  agentsEnabled: true,
+  unread: [] as { conversation_id: string; agent_id: string; title: string; answered_at: string }[],
+  chat: null as null | { open: boolean; returnFocusRef?: { current: HTMLElement | null } },
+}))
 
 vi.mock('@/contexts/auth-context', () => ({
   useAuth: () => ({
@@ -36,6 +40,10 @@ vi.mock('@/hooks/use-feature-flags', () => ({
   useFeatureFlags: () => ({ isLoading: false, agentsEnabled: state.agentsEnabled, managedInstance: false }),
 }))
 vi.mock('@/lib/api', () => ({
+  agents: {
+    runs: { mine: async () => [] },
+    conversations: { unread: async () => ({ items: state.unread }) },
+  },
   auth: { oidcConfig: async () => ({ enabled: false, local_auth_enabled: true }) },
   admin: {
     defaultColors: async () => ({ light: null, dark: null }),
@@ -51,7 +59,12 @@ vi.mock('@/lib/api', () => ({
 }))
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 vi.mock('@/components/collection-selector', () => ({ CollectionSelector: () => null }))
-vi.mock('@/components/global-chat-panel', () => ({ GlobalChatPanel: () => null }))
+vi.mock('@/components/global-chat-panel', () => ({
+  GlobalChatPanel: (props: NonNullable<typeof state.chat>) => {
+    state.chat = props
+    return null
+  },
+}))
 vi.mock('@/components/update-available-banner', () => ({ UpdateAvailableBanner: () => null }))
 vi.mock('@/components/update-available-dialog', () => ({ UpdateAvailableDialog: () => null }))
 vi.mock('@/components/backup-dialog', () => ({ BackupDialog: () => null }))
@@ -60,6 +73,8 @@ const BELL = t('notifications.unreadLabel', { number: 2 })
 
 beforeEach(() => {
   state.agentsEnabled = true
+  state.unread = []
+  state.chat = null
 })
 
 afterEach(() => {
@@ -138,4 +153,37 @@ it("gives the menu's search the same name on a phone", async () => {
 
   const inMenu = within(screen.getByRole('complementary')).getByRole('button', { name: t('cmdk.searchSecuro') })
   expect(inMenu).toHaveTextContent(t('cmdk.searchSecuro'))
+})
+
+it('opens the chat from the menu, not the header, on a phone', async () => {
+  onAPhone()
+  const user = userEvent.setup()
+  const header = mobileHeader()
+  const title = t('agents.globalChat.title')
+  expect(header.queryByRole('button', { name: new RegExp(t('agents.globalChat.openHint'), 'i') })).not.toBeInTheDocument()
+  const menu = header.getByRole('button', { name: t('app.toggleMenu') })
+  expect(header.queryByTestId('menu-agent-dot')).not.toBeInTheDocument()
+
+  await user.click(menu)
+  await user.click(within(screen.getByRole('complementary')).getByRole('button', { name: title }))
+
+  expect(state.chat?.open).toBe(true)
+  expect(menu).toHaveAttribute('aria-expanded', 'false')
+  expect(state.chat?.returnFocusRef?.current).toBe(menu)
+})
+
+it("tells about an unseen answer on the menu's button, and lists it in the menu", async () => {
+  onAPhone()
+  state.unread = [{ conversation_id: 'c1', agent_id: 'a1', title: 'Synthetic question', answered_at: new Date().toISOString() }]
+  const user = userEvent.setup()
+  const header = mobileHeader()
+  const name = `${t('app.toggleMenu')} · ${t('agents.unread.count', { count: 1 })}`
+
+  const menu = await header.findByRole('button', { name })
+  expect(within(menu).getByTestId('menu-agent-dot')).toBeInTheDocument()
+  await user.click(menu)
+  await user.click(within(screen.getByRole('complementary')).getByRole('button', { name: /Synthetic question/ }))
+
+  expect(state.chat?.open).toBe(true)
+  expect(menu).toHaveAttribute('aria-expanded', 'false')
 })

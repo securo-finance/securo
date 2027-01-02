@@ -79,7 +79,7 @@ import { CommandPalette } from '@/components/command-palette'
 import { useCommandPaletteHotkey } from '@/hooks/use-command-palette-hotkey'
 import { GlobalChatPanel } from '@/components/global-chat-panel'
 import { AgentButton } from '@/components/agents/agent-button'
-import { useActiveRuns, useUnreadAnswers } from '@/hooks/use-active-runs'
+import { agentStatus, useActiveRuns, useUnreadAnswers } from '@/hooks/use-active-runs'
 import type { AgentRunNow, AgentUnreadAnswer } from '@/lib/api'
 import { useFeatureFlags } from '@/hooks/use-feature-flags'
 import { Flag, Plus, Puzzle, Search, Sparkles } from 'lucide-react'
@@ -152,6 +152,8 @@ export function AppLayout() {
   const [usageLimitsOpen, setUsageLimitsOpen] = useState(false)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [chatOpen, setChatOpen] = useState(false)
+  // Set by the phone menu's item, which is gone by the time the chat closes.
+  const chatReturnFocus = useRef<HTMLButtonElement | null>(null)
   // A run picked from the agent button opens the chat on its conversation.
   const [chatFocus, setChatFocus] = useState<{ agentId: string | null; conversationId: string; nonce: number } | null>(null)
   // A message the assistant widget sent, waiting for the chat to pick it up.
@@ -212,6 +214,11 @@ export function AppLayout() {
     setChatOpen(true)
   }
   const localAuthEnabled = useLocalAuthEnabled()
+  /** From the phone's menu to the chat. */
+  const leaveMenuForChat = () => {
+    chatReturnFocus.current = mobileMenuTrigger.current
+    setSidebarOpen(false)
+  }
 
   // ⌘J / Ctrl+J toggles the global slide-over chat from anywhere.
   // Distinct from ⌘K (command palette) so users can have both open.
@@ -237,6 +244,8 @@ export function AppLayout() {
     () => visibleNavItems(navItems, hasModule),
     [hasModule],
   )
+  // What the phone's menu holds that its button has to tell about.
+  const hasMenuNews = isPhone && chatAvailable && activeRuns.length + unreadAnswers.length > 0
   const isMac =
     typeof navigator !== 'undefined' &&
     /Mac|iPhone|iPad|iPod/.test(navigator.platform)
@@ -417,11 +426,16 @@ export function AppLayout() {
           type="button"
           onClick={() => setSidebarOpen(true)}
           className={cn(MOBILE_HEADER_BUTTON, '-mx-3')}
-          aria-label={t('app.toggleMenu')}
+          aria-label={[t('app.toggleMenu'), ...(hasMenuNews ? agentStatus(t, activeRuns.length, unreadAnswers.length) : [])].join(' · ')}
           aria-controls="app-sidebar"
           aria-expanded={mobileMenuOpen}
         >
-          <Menu size={20} />
+          <span className="relative flex">
+            <Menu size={20} />
+            {hasMenuNews && (
+              <span className="absolute -end-1 -top-1 size-2 rounded-full bg-primary" data-testid="menu-agent-dot" aria-hidden />
+            )}
+          </span>
         </button>
         {isPhone ? (
           // The button is the 44 px target; the field drawn inside it is 40 px.
@@ -467,7 +481,7 @@ export function AppLayout() {
               badgeOnIcon
             />
           )}
-          {chatAvailable && (
+          {chatAvailable && !isPhone && (
             <AgentButton
               variant="icon"
               runs={activeRuns}
@@ -617,6 +631,31 @@ export function AppLayout() {
           </div>
 
           <div className="flex-1 min-h-0 overflow-y-auto">
+          {/* The chat opens over any page, so it sits above the pages' groups. */}
+          {isPhone && chatAvailable && (
+            <div className="px-3 pt-1">
+              <AgentButton
+                variant="menu"
+                runs={activeRuns}
+                unread={unreadAnswers}
+                onOpen={() => {
+                  leaveMenuForChat()
+                  setChatOpen(true)
+                }}
+                onOpenRun={(run) => {
+                  leaveMenuForChat()
+                  openRun(run)
+                }}
+                onOpenUnread={(item) => {
+                  leaveMenuForChat()
+                  openUnread(item)
+                }}
+                title={t('agents.globalChat.title')}
+                // A nav item's look; the pseudo-element makes its target 44 px.
+                className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-[13px] font-medium text-sidebar-muted transition-all after:absolute after:inset-x-0 after:-inset-y-1 hover:bg-sidebar-accent hover:text-sidebar-foreground"
+              />
+            </div>
+          )}
           {/* Nav */}
           <nav className={cn('flex flex-col gap-0.5 px-3 pt-1 pb-3', desktopSidebarCollapsed && 'lg:items-center lg:gap-1 lg:px-0 lg:pt-3')} data-tour="sidebar">
             {/* Which modules this workspace shows is resolved server-side,
@@ -941,6 +980,7 @@ export function AppLayout() {
           initialMessage={chatMessage}
           onInitialMessageSent={() => setChatMessage(null)}
           focus={chatFocus}
+          returnFocusRef={chatReturnFocus}
         />
       )}
       <UpdateAvailableDialog

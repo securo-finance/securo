@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
@@ -1171,4 +1171,26 @@ describe('GlobalChatPanel pages the assistant opens (ADR 0073)', () => {
     act(() => emit({ kind: 'tool_result', tool_name: 'show_page', tool_result: { ok: true, data: page } }))
     await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('/transactions?uncategorized=1'))
   })
+})
+
+it('gives the focus to the given element when it closes, having no trigger of its own', async () => {
+  api.list.mockResolvedValue([agent])
+  api.getDefault.mockResolvedValue(agent)
+  api.conversations.mockResolvedValue([])
+  function Screen() {
+    const back = useRef<HTMLButtonElement>(null)
+    const [open, setOpen] = useState(true)
+    return (
+      <>
+        <button ref={back}>Back here</button>
+        <GlobalChatPanel open={open} onOpenChange={setOpen} returnFocusRef={back} />
+      </>
+    )
+  }
+  const { user } = renderWithProviders(<Screen />)
+  await screen.findByRole('dialog')
+
+  await user.keyboard('{Escape}')
+
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Back here' })).toHaveFocus())
 })
