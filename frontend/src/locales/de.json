@@ -5048,6 +5048,9 @@
       "runsInBrowser": "Es führt auch Code in deinem Browser aus, um seine Widgets zu zeichnen. Dieser Code erreicht weder diese Seite noch deine Anmeldung noch das Internet.",
       "actions": "Aktionen in seinen Widgets",
       "actionsHint": "Was Personen in die Widgets eingeben, geht an den Code des Plugins auf deinem Server. Auch wer nur lesen darf, kann sie nutzen.",
+      "actionsHintAllSave": "Was Personen in die Widgets eingeben, geht an den Code des Plugins auf deinem Server.",
+      "saves": "speichert",
+      "savesHint": "Eine Aktion, die speichert, behält, was Personen in diesem Arbeitsbereich eingeben, für alle darin. Nur wer den Arbeitsbereich bearbeiten darf, kann sie nutzen.",
       "network": "Erreicht",
       "noNetwork": "Nichts: Keine Daten verlassen deinen Server.",
       "access": "Nutzt in diesem Arbeitsbereich",
@@ -5059,6 +5062,7 @@
       "removeConnections": "Seine Verbindungen in diesem Arbeitsbereich ({{count}}) werden entfernt, samt gespeicherter Schlüssel und Zugriffe.",
       "unlinks": "Seine Bankverbindungen ({{count}}) werden nicht mehr synchronisiert. Ihre Konten und Transaktionen bleiben als manuelle Konten erhalten.",
       "removeNothing": "Der Code des Plugins wird von deinem Server entfernt, sobald ihn kein Arbeitsbereich mehr nutzt.",
+      "removeStored": "Was es in diesem Arbeitsbereich gespeichert hat ({{count}}), wird ebenfalls gelöscht. Exportiere zuerst deine Daten, um eine Kopie zu behalten. Geheime Werte sind im Export nicht enthalten.",
       "auth": {
         "credentials": "Schlüssel oder Passwort",
         "oauth": "Anmelden",
@@ -6009,7 +6013,11 @@
       "updated": "Dieses Plugin wurde aktualisiert. Lade das Widget neu und versuche es noch einmal.",
       "gone": "Dieses Plugin ist in diesem Arbeitsbereich nicht mehr aktiv.",
       "unavailable": "Das Plugin ist gerade nicht erreichbar. Versuche es gleich noch einmal.",
-      "unasked": "Das Widget wollte das von sich aus tun. Klicke darin zuerst etwas an oder ändere etwas."
+      "unasked": "Das Widget wollte das von sich aus tun. Klicke darin zuerst etwas an oder ändere etwas.",
+      "conflict": "Jemand hat das inzwischen gespeichert, deshalb wurde nichts gespeichert. Was du eingegeben hast, steht vielleicht noch da: Vergleiche es mit dem, was gespeichert ist, bevor du noch einmal speicherst.",
+      "full": "Dieses Plugin kann in diesem Arbeitsbereich nichts mehr speichern, deshalb wurde nichts gespeichert.",
+      "forbidden": "Du kannst diesen Arbeitsbereich nicht mehr ändern, deshalb wurde nichts gespeichert.",
+      "unknown": "Es kam keine Antwort, es wurde also vielleicht gespeichert. Was du eingegeben hast, steht vielleicht noch da: Vergleiche es mit dem, was gespeichert ist, bevor du noch einmal speicherst."
     }
   },
   "fiscalDocuments": {

@@ -203,12 +203,15 @@ export function PluginPlanDialog({
           <p className="text-sm">{t('plugins.local.plan.waiting', { count: code?.waiting })}</p>
         )}
 
-        {code && !shown?.turns_off && <CodeConsent code={code} action={target.action} />}
+        {code && !shown?.turns_off && <CodeConsent code={code} action={target.action} stored={shown?.stored ?? 0} />}
 
         {shown && !code && !shown.turns_off && (
           <div className="flex items-start gap-2 rounded-lg border bg-muted/40 px-3 py-2.5 text-xs text-muted-foreground">
             <ShieldCheck size={14} className="mt-0.5 shrink-0" />
-            <span>{target.action === 'remove' ? t('plugins.history') : t('plugins.privacy')}</span>
+            <span>
+              {target.action === 'remove' ? t('plugins.history') : t('plugins.privacy')}
+              {target.action === 'remove' && (shown.stored ?? 0) > 0 && <> {t('plugins.code.removeStored', { count: shown.stored })}</>}
+            </span>
           </div>
         )}
 
@@ -255,7 +258,7 @@ export function PluginPlanDialog({
 }
 
 /** What a plugin with code may do, shown before the owner agrees to it. */
-function CodeConsent({ code, action }: { code: PluginCodeConsent; action: PluginAction }) {
+function CodeConsent({ code, action, stored }: { code: PluginCodeConsent; action: PluginAction; stored: number }) {
   const { t, i18n } = useTranslation()
   const lang = i18n.language
 
@@ -270,6 +273,7 @@ function CodeConsent({ code, action }: { code: PluginCodeConsent; action: Plugin
             ? t('plugins.code.removeMcp')
             : t('plugins.code.removeNothing')}
         {(code.unlinks ?? 0) > 0 && <> {t('plugins.code.unlinks', { count: code.unlinks })}</>}
+        {action === 'remove' && stored > 0 && <> {t('plugins.code.removeStored', { count: stored })}</>}
       </span>
     </div>
   )
@@ -424,11 +428,16 @@ function CodeConsent({ code, action }: { code: PluginCodeConsent; action: Plugin
             {code.actions.map((action) => (
               <li key={action.key} className="text-xs font-medium">
                 {localized(action.name, lang)}
+                {action.saves && <span className="ms-1.5 font-normal text-muted-foreground">· {t('plugins.code.saves')}</span>}
                 {isNew(action.key, code.new_actions ?? [])}
               </li>
             ))}
           </ul>
-          <p className="text-xs text-muted-foreground">{t('plugins.code.actionsHint')}</p>
+          {/* Viewers run the actions that only calculate, and not the ones that save. */}
+          <p className="text-xs text-muted-foreground">
+            {t(code.actions.every((action) => action.saves) ? 'plugins.code.actionsHintAllSave' : 'plugins.code.actionsHint')}
+          </p>
+          {code.actions.some((action) => action.saves) && <p className="text-xs text-muted-foreground">{t('plugins.code.savesHint')}</p>}
         </section>
       )}
     </div>

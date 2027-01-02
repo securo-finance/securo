@@ -55,7 +55,9 @@ from typing import Any, Literal, get_args
 from urllib.parse import urlsplit
 
 from plugin_runner import egress_token, sandbox
+from plugin_runner.host import forms
 from plugin_runner.config import RunnerSettings
+from plugin_runner.reads import StoreLink
 
 logger = logging.getLogger("plugin_runner")
 
@@ -65,6 +67,12 @@ ENTRYPOINT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*:[A-
 HOST_SCRIPT = str(Path(__file__).with_name("host.py"))
 UNPACKED_LIMIT = 200 * 1024 * 1024
 MEMBER_LIMIT = 10000
+#: What is shown of a failed call's message, and kept of its log's end, once its encrypted values are masked in them.
+MESSAGE_LIMIT = 2000
+LOG_SHOWN = 2000
+#: How much masking one call's log may cost (texts to mask times its length): past it, the log is left out rather
+#: than shown unmasked. A call that saves a great many encrypted values would otherwise hold the runner.
+MASK_BUDGET = 1_000_000_000
 #: Seconds to delete what a plugin wrote. What takes longer stays until the runner starts again.
 DELETE_TIMEOUT = 20
 #: The same after a call, whose answer waits for it: the backend waits 15 seconds longer than the call may take.
@@ -447,12 +455,18 @@ class Store:
         commit: str | None = None,
         timeout: int | None = None,
         queue: Queue = "syncs",
+        link: StoreLink | None = None,
     ) -> Any:
+        """With `link`, the plugin can read its store, and write to it when that is writable (ADR 0118).
+
+        What it asks to save is then in `link.writes`, for the backend to check and save.
+        """
         self.get(plugin_id, commit)  # nothing to wait for when it isn't there
         timeout = min(timeout or self.settings.call_timeout, self.settings.call_timeout)
         securo = securo or {}
         request = json.dumps(
             {"method": method, "params": params, "secrets": secrets or {}, "config": config or {}, "securo": securo}
+            | ({"store": {"writable": link.writable}} if link else {})
         ).encode()
         # The deadline counts from now, waiting included: the caller gives up
         # after `timeout`, so a call that waited too long must not start late.
@@ -467,7 +481,7 @@ class Store:
             # Again: it may have been removed while this call waited.
             plugin = self.get(plugin_id, commit)
             remaining = max(int(deadline - time.monotonic()), 1)
-            return await self._run_call(plugin, queue, place, method, request, securo, remaining)
+            return await self._run_call(plugin, queue, place, method, request, securo, remaining, link)
         finally:
             places.give_back(place)
             for slot in slots:
@@ -493,9 +507,18 @@ class Store:
         return place
 
     async def _run_call(
-        self, plugin: Installed, queue: Queue, place: int, method: str, request: bytes, securo: dict[str, Any], timeout: int
+        self,
+        plugin: Installed,
+        queue: Queue,
+        place: int,
+        method: str,
+        request: bytes,
+        securo: dict[str, Any],
+        timeout: int,
+        link: StoreLink | None = None,
     ) -> Any:
         plugin_id = plugin.plugin_id
+        channel: sandbox.Channel | None = None
         base = self._base(plugin_id)
         uid = plugin.uid if queue == "syncs" else await self._uid(f"{plugin_id}#{queue}{place}")
         if queue == "actions":
@@ -507,8 +530,12 @@ class Store:
             home = self._home(base, uid, "home" if queue == "syncs" else f"home-{queue}{place}")
         # Afterwards every process of its user is killed, so nothing it started outlives the call.
         try:
+            # Its store, through a socket only this process holds: there is no pass to keep or to hand on.
+            channel = sandbox.Channel(link.ask) if link else None
             result = await sandbox.run(
-                [sys.executable, "-I", "-S", HOST_SCRIPT, str(base / "commits" / plugin.commit), plugin.entrypoint],
+                [sys.executable, "-I", "-S", HOST_SCRIPT, str(base / "commits" / plugin.commit), plugin.entrypoint]
+                + ([str(channel.fd)] if channel else []),
+                channel=channel,
                 cwd=str(home),
                 env=self._env(home, plugin_id, plugin.hosts, timeout, api_url=securo.get("api_url")),
                 limits=sandbox.Limits(timeout=timeout, memory_mb=self.settings.memory_mb, processes=self.settings.processes),
@@ -520,17 +547,40 @@ class Store:
         except sandbox.SandboxError as exc:
             raise PluginFailed("SandboxError", str(exc)) from exc
         finally:
+            if channel:
+                channel.close()
             sandbox.kill_user(uid)
             await asyncio.to_thread(_clean_up, uid, home if queue == "actions" else None)
-        if result.stderr:
-            logger.info("%s.%s: %s", plugin_id, method, result.stderr.decode(errors="replace")[-2000:])
         try:
             reply = json.loads(result.stdout)
         except ValueError:
-            raise PluginFailed("Crashed", f"the plugin exited with code {result.returncode}") from None
+            reply = None
+        # What the call read encrypted, and what it set encrypted even if it failed afterwards, is as secret in its
+        # log and its failure message as in the store (ADR 0118).
+        writes = reply.get("writes") if isinstance(reply, dict) else None
+        told = reply.get("secrets") if isinstance(reply, dict) else None
+        secrets = [*channel.secrets.values()] if channel else []
+        if isinstance(writes, list):
+            secrets += [w.get("value") for w in writes if isinstance(w, dict) and w.get("secret") is True]
+        if isinstance(told, list):
+            secrets += told
+        error = reply.get("error") if isinstance(reply, dict) and isinstance(reply.get("error"), dict) else {}
+        log = result.stderr.decode(errors="replace") if result.stderr else ""
+        # The host masked the message before cutting it; this masks it again with what the runner knows.
+        message = str(error.get("message", ""))[:MESSAGE_LIMIT]
+        if secrets and (log or message):
+            # Off the event loop: other plugins' calls go on meanwhile. The sandbox keeps a log's last LOG_LIMIT bytes.
+            message, log = await asyncio.to_thread(_shown, message, log, len(result.stderr) >= sandbox.LOG_LIMIT, secrets)
+        log = log[-LOG_SHOWN:]
+        if log:
+            logger.info("%s.%s: %s", plugin_id, method, log)
+        if not isinstance(reply, dict):
+            raise PluginFailed("Crashed", f"the plugin exited with code {result.returncode}")
         if not reply.get("ok"):
-            error = reply.get("error") or {}
-            raise PluginFailed(str(error.get("type", "Error")), str(error.get("message", "")))
+            raise PluginFailed(str(error.get("type", "Error")), message)
+        if link is not None:
+            writes = reply.get("writes")
+            link.writes = writes if isinstance(writes, list) else []
         return reply.get("result")
 
     def _env(
@@ -561,6 +611,22 @@ class Store:
             if api_host:
                 env |= {"NO_PROXY": api_host, "no_proxy": api_host}
         return env
+
+
+def _shown(message: str, log: str, log_cut: bool, secrets: list[Any]) -> tuple[str, str]:
+    """A failure's message and the call's log without its encrypted values (ADR 0118), the log masked whole before it
+    is cut to what is shown. Where the sandbox cut it first, half a value may sit at its start, where no mask finds it:
+    that edge goes too, the length of the longest value."""
+    found = forms(secrets)
+    for form in found:
+        message = message.replace(form, "***")
+    if len(found) * len(log) > MASK_BUDGET:
+        return message, "(left out: too many encrypted values to take out of it)"
+    for form in found:
+        log = log.replace(form, "***")
+    if log_cut and found:
+        log = log[len(found[0]) - 1 :]
+    return message, log
 
 
 def _validate(request: InstallRequest) -> list[str]:

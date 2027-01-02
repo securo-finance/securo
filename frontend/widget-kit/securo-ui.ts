@@ -113,11 +113,11 @@ const renderer: any = Reconciler({
 const Reader = React.createContext<any>(null)
 const useSecuro = () => React.useContext(Reader)
 
-function reader({ lang, dir, locale, dateLocale, guessed, currency, dark, colors }: any) {
+function reader({ lang, dir, locale, dateLocale, guessed, currency, dark, colors, canSave }: any) {
   // `format.ts` asks the document for the direction, and there is none here.
   const ltr = (text: string) => ltrAmount(text, dir === 'rtl')
   return {
-    lang, dir, locale, currency, dark, colors,
+    lang, dir, locale, currency, dark, colors, canSave: canSave === true,
     format: {
       currency: (value: number, code: string = currency) => ltr(formatCurrency(value, code, locale)),
       percent: (value: number, digits = 2) => ltr(formatPercent(value, locale, { digits })),

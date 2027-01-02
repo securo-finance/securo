@@ -51,6 +51,11 @@ declare module 'securo' {
     dark: boolean
     /** The theme's colors by name, for a `style`: `colors.primary`, `colors['chart-1']`. */
     colors: Record<string, string>
+    /**
+     * Whether the reader may run the actions that save: turn their buttons off when not. It only hides them: whatever is
+     * in `data` reaches viewers too, and the server refuses a save by itself.
+     */
+    canSave: boolean
     format: {
       currency(value: number, code?: string): string
       /** 12.5 is 12.50%. */
@@ -68,6 +73,9 @@ declare module 'securo' {
    * Has the plugin's code on the server work something out: runs its `action` for one of the manifest's `actions`, with
    * any JSON up to 64 KB as `args`, and gives the answer. Only after something the person did in the widget: each click,
    * key or change is good for one action, within five seconds. When it fails, the error's `message` is a sentence for the reader.
+   * After an action that `saves`, Securo reads the plugin's views again and hands the widget their new `data` before the
+   * answer, waiting up to 10 seconds for them. Past that, or when they can't be read, the answer comes first and the new
+   * `data` as soon as Securo has it.
    */
   export function run<T = unknown>(action: string, args?: unknown): Promise<T>
 

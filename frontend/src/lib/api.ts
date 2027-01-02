@@ -3128,12 +3128,13 @@ export const plugins = {
   },
   /**
    * Have the plugin's code work something out for an open widget (ADR 0116): in the workspace and at the release its
-   * data came from. With a timeout: a widget waits for the answer, and a broken connection may never say a word.
+   * data came from. With a timeout: a widget waits for the answer, and a broken connection may never say a word. An
+   * action that saves goes to its own route, behind the write gate, and tells the other tabs (ADR 0118).
    */
-  runAction: async (widget: CustomWidget, action: string, args: unknown): Promise<unknown> => {
+  runAction: async (widget: CustomWidget, action: string, args: unknown, saves = false): Promise<unknown> => {
     const { data } = await api.post(
-      `/plugins/${widget.plugin_id}/actions/${encodeURIComponent(action)}`, { commit: widget.commit, args },
-      { ...readOnly, headers: { 'X-Workspace-Id': widget.workspace_id }, timeout: 60_000 },
+      `/plugins/${widget.plugin_id}/actions/${encodeURIComponent(action)}${saves ? '/save' : ''}`, { commit: widget.commit, args },
+      { ...(saves ? {} : readOnly), headers: { 'X-Workspace-Id': widget.workspace_id }, timeout: 60_000 },
     )
     return data.result
   },

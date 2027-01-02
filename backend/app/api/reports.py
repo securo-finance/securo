@@ -257,6 +257,15 @@ async def get_plugin_report(
     )
 
 
+def _may_write(ctx: WorkspaceContext) -> bool:
+    """Whether the reader passes the write gate now: what a widget's actions that save are run behind (ADR 0118)."""
+    try:
+        ctx.require_write()
+    except HTTPException:
+        return False
+    return True
+
+
 async def plugin_view_response(
     session: AsyncSession,
     ctx: WorkspaceContext,
@@ -282,7 +291,9 @@ async def plugin_view_response(
                 session, ctx.workspace.id, ctx.user_id, record, report, start_date, end_date, account_ids,
                 lang=(ctx.user.preferences or {}).get("language") or "en",
             )
-            drawn = await plugin_report_service.drawable(session, record, view, widgets=ctx.token_scopes is None)
+            drawn = await plugin_report_service.drawable(
+                session, record, view, widgets=ctx.token_scopes is None, can_save=_may_write(ctx)
+            )
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from None
         except plugin_report_service.CodeReportUnavailable as exc:

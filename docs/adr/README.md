@@ -130,3 +130,4 @@ Each file here records one decision about how Securo is built: what we chose, wh
 | [0115](0115-plugins-from-a-folder-on-the-server.md) | Plugins can come from a folder on the server, standing in for the public version until disabled |
 | [0116](0116-widget-actions.md) | A plugin's widget asks the plugin's code on the server, only after something the person did |
 | [0117](0117-emails-carry-an-html-part-drawn-from-the-text.md) | Every email carries an HTML part, drawn from its plain text |
+| [0118](0118-a-plugin-keeps-data-of-its-own-in-each-workspace.md) | A plugin keeps data of its own in each workspace, read by any call and written by a sync, a routine or an action that saves |

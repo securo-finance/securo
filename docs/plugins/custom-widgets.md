@@ -13,7 +13,8 @@ out in the browser it asks your code on the server, with an [action](#actions).
 
 The working references are
 [`examples/plugins/savings-time/`](../../examples/plugins/savings-time/), how
-long it takes to save an amount, all in the browser, and
+long it takes to save an amount, worked out in the browser, with a plan that
+someone can [save](#saving) for the whole workspace, and
 [`examples/plugins/price-check/`](../../examples/plugins/price-check/), what a
 price would leave in an account, which needs the server. Copy one of the folders
 to start. General plugin docs are on the docs site:
@@ -37,10 +38,11 @@ Three files. The plugin splits an amount between people.
 }
 ```
 
-An older Securo can't read a manifest with `view_scripts` or `actions`. So
-`min_securo_version` must be at least 0.31.0, the first with custom widgets.
-People on an older one are then offered your newest release that still runs
-there.
+An older Securo can't read a manifest with `view_scripts` or `actions`, or an
+action that `saves`, and its calls have no `context.store`. So
+`min_securo_version` must be at least 0.31.0, the first with custom widgets and
+the store. People on an older one are then offered your newest release that
+still runs there.
 
 `split.py`, on the server:
 
@@ -129,7 +131,7 @@ have ten. `libraries` names what it uses, and `securo-ui@1` is the one there is.
 | `start(view)` | Draws `view(data)`, and again whenever Securo has new `data`, for example for another month. What people typed is kept then, unless your code on the server fails for it or the title is another one. So read `data` where you need it: a copy in a state would stay the old one |
 | `ui` | The components below |
 | `useSecuro()` | The reader's side, see below |
-| `run(action, args)` | Has your code on the server work something out, see [Actions](#actions) |
+| `run(action, args)` | Has your code on the server work something out, or [save](#saving), see [Actions](#actions) |
 | `jsx` | For a build with JSX, see [With JSX](#with-jsx-and-types) |
 
 ### Components
@@ -184,6 +186,7 @@ checking its own lock.)
 | `format.date(when, options?)` | A day (`2026-12-30`) or a time. `options` are those of `Intl.DateTimeFormat` |
 | `parseAmount(text)` | What someone typed as a number, or null. People write numbers their own way: `1,234.5` or `1.234,5` |
 | `dark`, `colors` | The theme, and its colors by name |
+| `canSave` | Whether the reader may run the actions that [save](#saving). Turn their buttons off when not: it only hides them |
 
 ## Actions
 
@@ -256,8 +259,8 @@ and then ask once. Securo runs a widget's actions one after the other. When more
 than five wait, the oldest gets an error, so what was asked for last is what shows
 in the end.
 
-**An action only answers.** Viewers can run it too, so it must not change anything
-at an outside service either. What it writes to its folder is gone for the next one,
+**An action that doesn't save only answers.** Viewers can run it too, so it must not change
+anything at an outside service either. What it writes to its folder is gone for the next one,
 and so is what it leaves in `/tmp` or `/dev/shm`. Keep files in `HOME` or `TMPDIR` all
 the same: while a call runs, other plugins can see the names in those shared folders.
 
@@ -272,6 +275,148 @@ the same: while a call runs, other plugins can see the names in those shared fol
 - The same goes for an action that takes too long, a plugin that was switched off or
   removed, and one that was updated while the widget was open. Then Securo also
   offers to reload the widget.
+
+## Saving
+
+A plugin has a store of its own in each workspace it is installed in: small
+JSON values by key ([ADR 0118](../adr/0118-a-plugin-keeps-data-of-its-own-in-each-workspace.md)).
+Every call reads it: a view, an action, a sync and a routine. Only a sync, a
+routine and an action that saves write to it, never a view: viewers open
+views too.
+
+An action saves when the manifest says so:
+
+```json
+"actions": [{ "key": "save", "name": "Save the plan for everyone in the workspace", "saves": true }]
+```
+
+Only people who can change the workspace can run it. Securo checks that on the
+server. `useSecuro().canSave` tells the widget, so that it can turn its button
+off, but that only hides the button: whatever is in `data` reaches viewers too.
+
+In your code it is `context.store`:
+
+| | |
+|---|---|
+| `entry(key)` | `{"value", "version"}`, or `None` when nothing is kept under `key`. An encrypted value also has `"secret": True` |
+| `get(key, default=None)` | The value alone, or `default` |
+| `list(prefix="", after=None, limit=100, reverse=False)` | `{"items", "next"}`: up to `limit` values, 200 at most, in the order of their keys, or from the last one down. Give `next` as `after` for the next page. Each item has `key`, `value`, `version` and `secret`, and an encrypted value has no `value` here. What the call itself set in that range is in the page too, as it will be kept, so a page can hold more than `limit` |
+| `set(key, value, secret=False, version=...)` | Keeps `value` under `key`, encrypted with `secret=True` |
+| `delete(key, version=...)` | Deletes what is kept under `key` |
+
+A key has letters, digits and `. _ : / -`, up to 200 of them, so `history/2026-12`
+lists by month. A value is any JSON.
+
+**What a call writes is saved all together, once the call succeeded.** Until
+then it stays in the call, and the call's own reads already find it. When the
+call fails, nothing of it is saved. Right before saving, Securo checks once
+more that the person may still change the workspace, and that your plugin is
+still installed, on and at the release the widget came from. A sync's writes are
+saved together with its `state`, and its new `secrets` are kept even when the
+store refuses the rest.
+
+**Nothing is overwritten by accident.** Each value has a `version`, a new one
+with every save, never used twice. Give it back when you save, and the save goes
+through only while the value still has it. So the view puts the version in
+`data`, the widget sends it back with the save, and the action passes it on:
+
+```python
+def widget(self, params, context):
+    found = context.store.entry("plan")
+    plan = found["value"] if found else START
+    return {"blocks": [{
+        "type": "custom", "script": "plan",
+        "data": {"plan": plan, "version": found["version"] if found else None},
+        "fallback": {"type": "text", "text": words(plan)},
+    }]}
+
+def action(self, params, context):
+    sent = params["args"]
+    context.store.set("plan", checked(sent["plan"]), version=sent["version"])
+    return {"saved": True}
+```
+
+`version=None` saves only while nothing is kept under the key. Without a
+`version`, a call saves from the version it read itself, and overwrites a value
+it never read. When someone saved the value in the meantime, in another tab or
+on another screen, nothing of the call is saved, and the person reads that it
+was saved elsewhere.
+
+**Save from the version the person's changes started from**, not from the `data`
+the widget has when they press Save. Other cards, other tabs and other people's
+saves bring new `data` while someone types, and a save from it would go over a
+plan they never saw. When `data.version` is no longer the one the changes
+started from, say so, and let them start again from what is kept, as
+savings-time does.
+
+**After a save, the widget gets the new `data` before `run` gives the answer**:
+Securo reads your plugin's views again first, waiting up to 10 seconds for them.
+Past that, or when they can't be read, the answer comes first and the new `data`
+as soon as Securo has it. The saved plan carries a new version, which is how the
+widget knows it came: until then, keep showing what was saved.
+
+```js
+const [from, setFrom] = useState(undefined) // the version the changes started from
+const [savedOver, setSavedOver] = useState(undefined) // after a save, until the plan just saved comes
+const change = (name) => (value) => {
+  setTyped((before) => ({ ...before, [name]: value }))
+  setFrom((before) => (before === undefined ? data.version : before))
+}
+if (savedOver !== undefined && data.version !== savedOver) { // it came: the fields follow `data` again
+  setTyped({})
+  setFrom(undefined)
+  setSavedOver(undefined) // and nothing else: "Saved" stays
+}
+const startAgain = () => { setTyped({}); setFrom(undefined); setSavedOver(undefined); setProblem(null) }
+// The fields and Save stay off while this is true: a double click saves once, and nothing typed meanwhile is lost.
+const waiting = busy || savedOver !== undefined
+// Someone saved while these changes were made: say so, and keep Save off until the person starts again.
+const stale = Object.keys(typed).length > 0 && !waiting && from !== data.version
+
+async function save() {
+  setBusy(true)
+  try {
+    await run('save', { version: from, plan })
+    setSavedOver(from) // the fields keep showing what was saved until the new plan comes
+  } catch (error) {
+    setProblem(error.message)
+  }
+  setBusy(false)
+}
+```
+
+Your plugin's other cards and reports are read again too, and so are other tabs.
+When something goes wrong after the save was sent, or someone saved first, the
+widget also gets what is kept by then. When no answer comes back at all, the
+message says that it may have been saved.
+
+**Plain values reach everyone in the workspace**, viewers too, through "Export my
+data". Keep anything private in an encrypted value.
+
+**Encrypted values**, with `secret=True`, are for a key to an outside service.
+Securo opens one only for your plugin's call in the workspace it was saved in. It
+is never returned by Securo's API or by `list`, and Securo leaves it out of the
+messages it shows, stores or logs. Still, don't print one: what a call prints
+before it is killed, out of memory for example, is logged as it was. Don't put
+one in what a view or an action returns: everyone who opens it gets that. When
+Securo can't open one any more, for example after its `SECRET_KEY` changed,
+`entry` gives `"lost": True` and no value: ask for it again, and save it with
+its version.
+
+**Read what is kept with care.** An older release of your plugin may have saved
+a value without a field the new one expects. Fill in what is missing rather than
+failing, as savings-time does.
+
+**The store belongs to your plugin in that workspace.** Another plugin, or yours
+in another workspace, can't see it. Updating the plugin keeps it, and so do
+switching it off and going between a local copy and the public version. Removing
+the plugin deletes it, and the dialog says so first. "Export my data" holds it,
+all but the encrypted values, and restoring that brings it back, also where the
+plugin isn't installed yet: it finds its values once it is. Restored into a new
+workspace, what Securo restores gets new ids, and a text in a value that is one
+of those ids changes with it. Keys don't, neither a value's object keys nor the
+store's keys: keep an id as a value, as in `[{"account": id, ...}]`, rather than
+as a key.
 
 ## With JSX and types
 
@@ -334,6 +479,7 @@ Look at the widget:
 | A script | Stopped when it doesn't answer for 5 seconds, sends over 1,500 messages in one, or keeps Securo drawing for most of 3 seconds |
 | An action | 64 KB sent, 256 KB back, 15 seconds with the time it waits for others. One person can have three of a plugin under way |
 | An open widget | Keeps its release. After an update, Securo offers to reload it |
+| The store | 256 KB a value as JSON, 100 values saved by one call (they travel in its answer, which can't pass 16 MB), 5,000 values and 20 MB per plugin and workspace as Securo keeps them (encrypted values and text outside ASCII take more room), 200 values or 4 MB of plain values in a page of `list`, 1,000 reads or 40 MB read in one call: past that the call's store is closed |
 
 What is too long in one element is cut. Past the limits of a drawing or a script,
 the plain version takes the widget's place, and the browser's console says why.
@@ -347,5 +493,5 @@ Grids with columns directly in one another count from the second on, and each
 leaves room for a quarter. Nine cards with sixteen tiles each fit well. To stack a
 few lines, `space-y-1` does what a `grid gap-1` does and takes nothing.
 
-A widget keeps nothing: what people typed is gone when they leave the page, or move
-cards around on the dashboard.
+A widget keeps nothing by itself: what people typed is gone when they leave the page,
+or move cards around on the dashboard, unless an action [saved](#saving) it.

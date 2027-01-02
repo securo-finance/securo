@@ -1201,7 +1201,8 @@ export interface PluginCodeConsent {
   /** It ships scripts that draw its widgets in the viewer's browser (ADR 0114). */
   runs_in_browser?: boolean
   /** What those widgets can have its code on the server work out, with what people type in them (ADR 0116). */
-  actions?: { key: string; name: LocalizedText }[]
+  /** `saves`: it keeps what people enter, for the workspace (ADR 0118). */
+  actions?: { key: string; name: LocalizedText; saves?: boolean }[]
   new_actions?: string[]
 }
 
@@ -1334,6 +1335,10 @@ export interface CustomWidget {
   /** Pixels held until the script has drawn. */
   height: number
   data: unknown
+  /** The keys of its plugin's actions that save (ADR 0118): they go to the route behind the write gate. */
+  saves?: string[]
+  /** Whether the reader could save when the view was read. Only for turning buttons off: the save route checks for itself. */
+  can_save?: boolean
 }
 
 interface ReportViewBlockBase {
@@ -1460,6 +1465,8 @@ export interface PluginPlan {
   action: PluginAction
   plugin_id: string
   version: string | null
+  /** On removal: values the plugin keeps in this workspace, deleted with it (ADR 0118). */
+  stored?: number
   /** A disable with no public version to go back to. */
   turns_off?: boolean
   commit: string | null

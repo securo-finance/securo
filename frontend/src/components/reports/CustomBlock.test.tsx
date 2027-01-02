@@ -1,4 +1,5 @@
 import { startTransition, useState } from 'react'
+import { onlineManager, useQuery } from '@tanstack/react-query'
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { AxiosError } from 'axios'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -23,6 +24,9 @@ const WIDGET: CustomWidget = {
   plugin_id: 'your-name/savings-time', workspace_id: 'ws-1', commit: 'a'.repeat(40), script: 'f'.repeat(64),
   libraries: ['securo-ui@1'], height: 300, data: { goal: 30 },
 }
+
+/** An error as axios gives it: with a response, or none for a connection that broke. */
+const refusalOf = (status: number, detail?: unknown) => Object.assign(new AxiosError('x'), { response: status ? { status, data: { detail } } : undefined })
 
 /** The frame, as the page sees it: what it was sent, and what it says back. */
 let sent: Record<string, unknown>[]
@@ -55,7 +59,7 @@ describe('CustomBlock', () => {
     const start = sent.find((m) => m.type === 'start') as { data: unknown; script: string; libraries: string[]; context: { reader: object } }
     expect(start).toMatchObject({ data: { goal: 30 }, script: 'the script' })
     expect(start.libraries).toHaveLength(1)
-    expect(start.context.reader).toEqual({ lang: 'en', dir: 'ltr', locale: 'en-US', dateLocale: 'en-GB', guessed: false, currency: 'USD', dark: false, colors: {} })
+    expect(start.context.reader).toEqual({ lang: 'en', dir: 'ltr', locale: 'en-US', dateLocale: 'en-GB', guessed: false, currency: 'USD', dark: false, colors: {}, canSave: false })
     expect(api.plugins.script).toHaveBeenCalledExactlyOnceWith(WIDGET.script, expect.any(AbortSignal))
     expect(iframe()).toHaveAttribute('sandbox', 'allow-scripts')
     expect(iframe()).toHaveAttribute('title', 'Savings')
@@ -324,7 +328,7 @@ describe('CustomBlock', () => {
       api.plugins.runAction.mockResolvedValue({ left: 3 })
       await show()
       await ask(1)
-      expect(api.plugins.runAction).toHaveBeenCalledExactlyOnceWith(WIDGET, 'split', { n: 1 })
+      expect(api.plugins.runAction).toHaveBeenCalledExactlyOnceWith(WIDGET, 'split', { n: 1 }, false)
       expect(answers()).toEqual([[1, { left: 3 }]])
     })
 
@@ -399,6 +403,91 @@ describe('CustomBlock', () => {
       expect(again).toHaveBeenCalledWith({ queryKey: ['plugins', 'installed'] })
       const [{ predicate }] = again.mock.calls.find(([filters]) => filters?.predicate)! as [{ predicate: (query: object) => boolean }]
       expect([WIDGET.plugin_id, 'other/one'].map((id) => predicate({ queryKey: ['dashboard', 'plugin', pluginItemId(id, 'key')] }))).toEqual([true, false])
+    })
+
+    describe('that save', () => {
+      const SAVING: CustomWidget = { ...WIDGET, saves: ['save'], can_save: true }
+      let version: number
+      let down: boolean
+      /** A card whose view is read again each time its plugin's views are: as on the dashboard. */
+      function Card() {
+        const { data } = useQuery({
+          queryKey: ['dashboard', 'plugin', pluginItemId(SAVING.plugin_id, 'key')],
+          queryFn: async () => {
+            if (down) throw new Error('the server is down')
+            return { ...SAVING, data: { goal: 30, version: version++ } }
+          },
+        })
+        return data ? block(data) : null
+      }
+      async function open() {
+        version = 1
+        down = false
+        renderWithProviders(<Card />)
+        await waitFor(() => expect(iframe()).not.toBeNull())
+        await say({ type: 'ready' })
+        await say({ type: 'drawn' })
+      }
+      const save = () => say({ type: 'run', id: 1, action: 'save', args: '{"plan":1}', asked: true })
+      /** What the frame got from the answer on, and the message before it. */
+      async function answered() {
+        await waitFor(() => expect(sent.some((m) => m.type === 'answer')).toBe(true))
+        const at = sent.findIndex((m) => m.type === 'answer')
+        return [sent[at - 1], sent[at]]
+      }
+
+      it('tells the widget whether its reader may save', async () => {
+        await open()
+        const start = sent.find((m) => m.type === 'start') as { context: { reader: { canSave: boolean } } }
+        expect(start.context.reader.canSave).toBe(true)
+      })
+
+      it('reads the views again, and hands the widget its new data before the answer', async () => {
+        api.plugins.runAction.mockResolvedValue({ saved: true })
+        await open()
+        await save()
+        expect(api.plugins.runAction).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ saves: ['save'] }), 'save', { plan: 1 }, true)
+        expect(await answered()).toEqual([{ type: 'data', data: { goal: 30, version: 2 } }, { type: 'answer', id: 1, result: { saved: true } }])
+      })
+
+      it.each([
+        ['someone saved meanwhile', refusalOf(409, { code: 'plugin_action_conflict', message: 'x' }), 'customWidget.action.conflict'],
+        ['the reader may no longer save', refusalOf(403, { code: 'plugin_action_forbidden', message: 'x' }), 'customWidget.action.forbidden'],
+        ["the save route's own gate refused it", refusalOf(403, 'Read-only role'), 'customWidget.action.forbidden'],
+        ['no answer came', refusalOf(0), 'customWidget.action.unknown'],
+        ["a proxy's own page", refusalOf(502), 'customWidget.action.unknown'],
+      ])('hands the widget what is kept, and says so, when %s', async (_, error, said) => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {})
+        api.plugins.runAction.mockRejectedValue(error)
+        await open()
+        await save()
+        expect(await answered()).toEqual([{ type: 'data', data: { goal: 30, version: 2 } }, { type: 'answer', id: 1, error: t(said) }])
+      })
+
+      it.each(['a read fails', 'the browser is offline'])("answers without new data when %s", async (why) => {
+        api.plugins.runAction.mockResolvedValue({ saved: true })
+        await open()
+        if (why === 'a read fails') down = true
+        else onlineManager.setOnline(false)
+        try {
+          await save()
+          const [before, answer] = await answered()
+          expect(answer).toEqual({ type: 'answer', id: 1, result: { saved: true } })
+          expect(before).not.toMatchObject({ type: 'data' })
+        } finally {
+          onlineManager.setOnline(true)
+        }
+      })
+
+      it('says in plain words when the plugin keeps too much, and reads nothing again', async () => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {})
+        api.plugins.runAction.mockRejectedValue(refusalOf(422, { code: 'plugin_action_full', message: 'x' }))
+        await open()
+        await save()
+        const [before, answer] = await answered()
+        expect(answer).toEqual({ type: 'answer', id: 1, error: t('customWidget.action.full') })
+        expect(before).not.toMatchObject({ type: 'data' })
+      })
     })
 
     it('keeps an open widget to its own release', async () => {

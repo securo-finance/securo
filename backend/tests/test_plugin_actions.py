@@ -215,6 +215,8 @@ async def test_what_an_action_gets(plugin, click, test_user, test_workspace, ses
     assert (await click({"price": 5})).json() == {"result": "fine"}
     (call,) = plugin.calls
     params = call.pop("params")
+    # It reads its plugin's store, and saves nothing to it (ADR 0118).
+    assert call.pop("store").writable is False
     assert call == {
         "plugin": PLUGIN, "method": "action", "commit": V1, "queue": "actions", "timeout": plugin_action_service.TIMEOUT,
         "securo": {"workspace_id": str(test_workspace.id), "action": "check"},

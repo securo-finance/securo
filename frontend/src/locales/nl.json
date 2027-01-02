@@ -5049,6 +5049,9 @@
       "runsInBrowser": "De plugin voert ook code uit in je browser, om zijn widgets te tekenen. Die code kan niet bij deze pagina, je sessie of het internet.",
       "actions": "Acties in zijn widgets",
       "actionsHint": "Wat mensen in zijn widgets typen, gaat naar de code van de plugin op je server. Ook wie alleen mag kijken, kan ze gebruiken.",
+      "actionsHintAllSave": "Wat mensen in zijn widgets typen, gaat naar de code van de plugin op je server.",
+      "saves": "slaat op",
+      "savesHint": "Een actie die opslaat, bewaart wat mensen in deze werkruimte invoeren, voor iedereen daarin. Alleen wie de werkruimte mag bewerken, kan haar gebruiken.",
       "network": "Bereikt",
       "noNetwork": "Niets: er verlaten geen gegevens je server.",
       "access": "Gebruikt in deze werkruimte",
@@ -5060,6 +5063,7 @@
       "removeConnections": "De koppelingen in deze werkruimte ({{count}}) worden verwijderd, samen met de opgeslagen sleutels en toegang.",
       "unlinks": "De bankkoppelingen ({{count}}) stoppen met synchroniseren. Hun rekeningen en transacties blijven, als handmatige rekeningen.",
       "removeNothing": "De code van de plugin wordt van je server verwijderd zodra geen werkruimte hem nog gebruikt.",
+      "removeStored": "Wat de plugin in deze werkruimte heeft opgeslagen ({{count}}), wordt ook verwijderd. Exporteer eerst je gegevens om een kopie te houden. Geheime waarden zitten niet in de export.",
       "auth": {
         "credentials": "Sleutel of wachtwoord",
         "oauth": "Inloggen",
@@ -6010,7 +6014,11 @@
       "updated": "Deze plugin is bijgewerkt. Laad de widget opnieuw en probeer het nog eens.",
       "gone": "Deze plugin is niet meer actief in deze werkruimte.",
       "unavailable": "De plugin is nu niet bereikbaar. Probeer het zo opnieuw.",
-      "unasked": "De widget probeerde dit uit zichzelf te doen. Druk eerst op iets of wijzig er iets in."
+      "unasked": "De widget probeerde dit uit zichzelf te doen. Druk eerst op iets of wijzig er iets in.",
+      "conflict": "Iemand heeft dit intussen opgeslagen, dus er is niets opgeslagen. Wat je hebt getypt, staat misschien nog op het scherm: vergelijk het met wat bewaard is voordat je opnieuw opslaat.",
+      "full": "Deze plugin kan in deze werkruimte niets meer bewaren, dus er is niets opgeslagen.",
+      "forbidden": "Je kunt deze werkruimte niet meer wijzigen, dus er is niets opgeslagen.",
+      "unknown": "Er kwam geen antwoord, dus het is misschien opgeslagen. Wat je hebt getypt, staat misschien nog op het scherm: vergelijk het met wat bewaard is voordat je opnieuw opslaat."
     }
   },
   "fiscalDocuments": {

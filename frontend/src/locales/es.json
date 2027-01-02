@@ -5068,6 +5068,9 @@
       "runsInBrowser": "También ejecuta código en tu navegador para dibujar sus widgets. Ese código no puede acceder a esta página, a tu sesión ni a internet.",
       "actions": "Acciones en sus widgets",
       "actionsHint": "Lo que la gente escribe en sus widgets va al código del plugin en tu servidor. Quienes solo pueden ver también pueden usarlas.",
+      "actionsHintAllSave": "Lo que la gente escribe en sus widgets va al código del plugin en tu servidor.",
+      "saves": "guarda",
+      "savesHint": "Una acción que guarda conserva lo que la gente escribe en este espacio de trabajo, para todos los que están en él. Solo quienes pueden editar el espacio de trabajo pueden usarla.",
       "network": "Accede a",
       "noNetwork": "Nada: ningún dato sale de tu servidor.",
       "access": "Usa en este espacio de trabajo",
@@ -5079,6 +5082,7 @@
       "removeConnections": "Se eliminan sus conexiones en este espacio de trabajo ({{count}}), junto con sus claves guardadas y sus accesos.",
       "unlinks": "Sus conexiones bancarias ({{count}}) dejan de sincronizar. Sus cuentas y transacciones se quedan, como cuentas manuales.",
       "removeNothing": "El código del plugin se borra de tu servidor cuando ningún espacio de trabajo lo usa.",
+      "removeStored": "Lo que guardó en este espacio de trabajo ({{count}}) también se elimina. Para conservar una copia, exporta antes tus datos. Los valores secretos quedan fuera de la exportación.",
       "auth": {
         "credentials": "Clave o contraseña",
         "oauth": "Iniciar sesión",
@@ -6041,7 +6045,11 @@
       "updated": "Este plugin se actualizó. Recarga el widget e inténtalo de nuevo.",
       "gone": "Este plugin ya no está activo en este espacio de trabajo.",
       "unavailable": "Ahora mismo no se puede conectar con el plugin. Inténtalo de nuevo en un momento.",
-      "unasked": "El widget intentó hacer esto por su cuenta. Primero pulsa o cambia algo en él."
+      "unasked": "El widget intentó hacer esto por su cuenta. Primero pulsa o cambia algo en él.",
+      "conflict": "Alguien guardó esto mientras tanto, así que no se guardó nada. Lo que escribiste puede seguir en pantalla: compáralo con lo que está guardado antes de volver a guardar.",
+      "full": "Este plugin no puede guardar nada más en este espacio de trabajo, así que no se guardó nada.",
+      "forbidden": "Ya no puedes cambiar este espacio de trabajo, así que no se guardó nada.",
+      "unknown": "No llegó ninguna respuesta, así que puede que se haya guardado. Lo que escribiste puede seguir en pantalla: compáralo con lo que está guardado antes de volver a guardar."
     }
   },
   "fiscalDocuments": {

@@ -31,7 +31,7 @@ from app.models.rule import Rule
 from app.models.workspace import Workspace
 from app.models.plugin_connection import PluginConnection
 from app.models.workspace_plugin import WorkspacePlugin
-from app.plugins import connections, index, local, logos, package_files, runner, scripts, sync
+from app.plugins import connections, index, local, logos, package_files, runner, scripts, storage, sync
 from app.plugins.manifest import Manifest, parse_manifest, version_tuple
 from app.services.category_defaults import DEFAULT_CATEGORIES, DEFAULT_GROUPS
 from app.services.rule_packs import built_in_packs
@@ -133,6 +133,7 @@ class CodeConsent:
     actions: list[dict[str, Any]] = field(default_factory=list)
     """What those widgets can have its code on the server work out, with what people type in them (ADR 0116)."""
     new_actions: list[str] = field(default_factory=list)
+    """On an update: actions the installed version didn't have, or had without saving."""
 
 
 @dataclass(frozen=True)
@@ -151,6 +152,8 @@ class PluginPlan:
     """Where the plugin's code lives, for the links in those releases; set in the preview of an install or update."""
     turns_off: bool = False
     """Nothing of the plugin runs after it: a disable with no public version to go back to."""
+    stored: int = 0
+    """On removal: values the plugin keeps in this workspace, which go with it (ADR 0118)."""
 
 
 async def installed_plugins(
@@ -376,7 +379,11 @@ async def plan(
     whats_new: list[index.ReleaseNotes] = []
     if entry is not None:
         whats_new = _whats_new(await _releases(entry), installed, entry)
-    fingerprint = await _fingerprint(session, workspace_id, plugin_id, target.checksum)
+    # Counted once: the token is bound to what the dialog says.
+    stored = await storage.count(session, workspace_id, plugin_id) if action == "remove" else 0
+    fingerprint = await _fingerprint(
+        session, workspace_id, plugin_id, target.checksum, removing=action == "remove", stored=stored
+    )
     plan = await _plan_items(session, workspace_id, plugin_id, target, lang=lang, fingerprint=fingerprint)
     return PluginPlan(
         action, plugin_id, target.commit, plan,
@@ -385,6 +392,8 @@ async def plan(
         whats_new=whats_new,
         repository=entry.repository if entry else None,
         turns_off=not target.enabled,
+        # What it keeps goes with it, whatever else it brings: it may have come from an earlier release with code.
+        stored=stored,
     )
 
 
@@ -458,12 +467,23 @@ async def _release_themes(session: AsyncSession, workspace_id: uuid.UUID, plugin
             user.theme = None
 
 
-async def _fingerprint(session: AsyncSession, workspace_id: uuid.UUID, plugin_id: str, checksum: str | None) -> str | None:
-    """The manifest's checksum, plus what the change starts from: the installed copy and its connections.
+async def _fingerprint(
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    plugin_id: str,
+    checksum: str | None,
+    *,
+    removing: bool = False,
+    stored: int | None = None,
+) -> str | None:
+    """The manifest's checksum, plus what the change starts from: the installed copy and its connections, and for a
+    removal whether the plugin keeps anything in the workspace (ADR 0118).
 
     Bound into the confirmation token: what a change takes away depends on
     what is there. A connection added after the preview is never deleted by
-    confirming it, nor what another copy installed since has brought.
+    confirming it, nor what another copy installed since has brought, nor a
+    first value saved after a dialog that said nothing of the store. `stored`:
+    the count the dialog shows, when the caller has it.
     """
     record = (await installed_plugins(session, workspace_id)).get(plugin_id)
     ids = sorted(
@@ -476,9 +496,13 @@ async def _fingerprint(session: AsyncSession, workspace_id: uuid.UUID, plugin_id
             )
         ).all()
     )
-    if record is None and not ids:
+    # Whether it keeps anything, not how much: a save after the dialog warned changes nothing it said.
+    kept = []
+    if removing:
+        kept = [(stored if stored is not None else await storage.count(session, workspace_id, plugin_id)) > 0]
+    if record is None and not ids and not any(kept):
         return checksum
-    digest = hashlib.sha256(json.dumps([_standing(record), ids]).encode()).hexdigest()
+    digest = hashlib.sha256(json.dumps([_standing(record), ids, *kept]).encode()).hexdigest()
     return f"{checksum or ''}|{digest}"
 
 
@@ -571,6 +595,8 @@ async def _consent(
             mcp_servers=[], runs_code=False, removed_mcp_servers=removed_servers, waiting=waiting, unlinks=unlinks,
         )
     old_hosts = {h.host for h in current.network} if current and manifest else set()
+    # New to the owner: an action that wasn't there, or saves now where it only calculated, as what people type is then kept.
+    saved_before = {a.key: a.saves for a in current.actions} if current and manifest else None
     old_scopes = {a.scope for a in current.api_scopes} if current and manifest else set()
     return CodeConsent(
         network=[h.model_dump() for h in shown.network],
@@ -589,8 +615,10 @@ async def _consent(
         runs_code=manifest.has_code if manifest is not None else shown.has_code,
         removed_mcp_servers=removed_servers,
         runs_in_browser=manifest is not None and bool(manifest.view_scripts),
-        actions=[{"key": a.key, "name": a.name} for a in manifest.actions] if manifest else [],
-        new_actions=sorted({a.key for a in manifest.actions} - {a.key for a in current.actions}) if current and manifest else [],
+        actions=[{"key": a.key, "name": a.name, "saves": a.saves} for a in manifest.actions] if manifest else [],
+        new_actions=sorted(
+            a.key for a in manifest.actions if a.key not in saved_before or (a.saves and not saved_before[a.key])
+        ) if manifest and saved_before is not None else [],
         new_hosts=sorted({h.host for h in shown.network} - old_hosts) if current and manifest else [],
         new_scopes=sorted({a.scope for a in shown.api_scopes} - old_scopes) if current and manifest else [],
         # What an update without code says it removes is what goes, not what waits.
@@ -636,7 +664,7 @@ async def apply(
         raise PluginForbidden
     # The code goes on the runner before anything changes here, so check the
     # confirmation first: a stale preview mustn't install anything.
-    fingerprint = await _fingerprint(session, workspace_id, plugin_id, checksum)
+    fingerprint = await _fingerprint(session, workspace_id, plugin_id, checksum, removing=action == "remove")
     preview = await _plan_items(session, workspace_id, plugin_id, target, lang=lang, fingerprint=fingerprint)
     if preview.token != token:
         raise sync.SyncPlanChanged
@@ -664,7 +692,8 @@ async def apply(
             items = (await sync.apply_sync(
                 session, workspace_id, user_id, plugin_id, manifest, token,
                 lang=lang, create_default_categories=True,
-                fingerprint=await _fingerprint(session, workspace_id, plugin_id, checksum),
+                # Saves hold this lock too: a first value saved since a removal's dialog was read is seen here.
+                fingerprint=await _fingerprint(session, workspace_id, plugin_id, checksum, removing=action == "remove"),
             )).plan
         record = (await installed_plugins(session, workspace_id)).get(plugin_id)
         gone_themes = {t.key for t in current.contributes.themes} - (
@@ -674,6 +703,8 @@ async def apply(
         dropped_servers: set[str] | None = None  # removing: every one of them
         if manifest is None or target_commit is None:  # removing
             await connections.delete_all(session, workspace_id, plugin_id)
+            # Under the workspace's lock, which a save holds too: one still under way is done, or refused.
+            await storage.drop(session, workspace_id, plugin_id)
             if record is not None:
                 await session.delete(record)
         else:

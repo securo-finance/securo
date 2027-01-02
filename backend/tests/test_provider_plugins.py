@@ -807,8 +807,8 @@ async def test_an_update_during_the_call_does_not_vouch_for_the_old_reply(
     original_call = connections._call
     seen = []
 
-    async def call_then_update(session, connection, method, params, record=None):
-        result = await original_call(session, connection, method, params, record)
+    async def call_then_update(session, connection, method, params, record=None, **more):
+        result = await original_call(session, connection, method, params, record, **more)
         installed = await session.scalar(
             select(WorkspacePlugin).where(
                 WorkspacePlugin.workspace_id == connection.workspace_id,

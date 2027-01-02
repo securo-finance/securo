@@ -5068,6 +5068,9 @@
       "runsInBrowser": "Esegue codice anche nel tuo browser, per disegnare i suoi widget. Quel codice non può accedere a questa pagina, alla tua sessione o a Internet.",
       "actions": "Azioni nei suoi widget",
       "actionsHint": "Ciò che le persone scrivono nei suoi widget arriva al codice del plugin sul tuo server. Può usarle anche chi può solo visualizzare.",
+      "actionsHintAllSave": "Ciò che le persone scrivono nei suoi widget arriva al codice del plugin sul tuo server.",
+      "saves": "salva",
+      "savesHint": "Un'azione che salva conserva ciò che le persone scrivono in questo spazio di lavoro, per tutti quelli che ne fanno parte. Solo chi può modificare lo spazio di lavoro può usarla.",
       "network": "Raggiunge",
       "noNetwork": "Niente: nessun dato lascia il tuo server.",
       "access": "Usa in questo spazio di lavoro",
@@ -5079,6 +5082,7 @@
       "removeConnections": "Le sue connessioni in questo spazio di lavoro ({{count}}) vengono rimosse, insieme alle chiavi salvate e agli accessi.",
       "unlinks": "Le sue connessioni bancarie ({{count}}) smettono di sincronizzarsi. I conti e le transazioni restano, come conti manuali.",
       "removeNothing": "Il codice del plugin viene rimosso dal tuo server quando nessuno spazio di lavoro lo usa più.",
+      "removeStored": "Anche ciò che ha salvato in questo spazio di lavoro ({{count}}) viene eliminato. Per tenerne una copia, esporta prima i tuoi dati. I valori segreti restano fuori dall'esportazione.",
       "auth": {
         "credentials": "Chiave o password",
         "oauth": "Accesso",
@@ -6041,7 +6045,11 @@
       "updated": "Questo plugin è stato aggiornato. Ricarica il widget e riprova.",
       "gone": "Questo plugin non è più attivo in questo spazio di lavoro.",
       "unavailable": "Al momento non è possibile raggiungere il plugin. Riprova tra poco.",
-      "unasked": "Il widget ha provato a farlo da solo. Prima premi o modifica qualcosa al suo interno."
+      "unasked": "Il widget ha provato a farlo da solo. Prima premi o modifica qualcosa al suo interno.",
+      "conflict": "Qualcuno l'ha salvato nel frattempo, quindi non è stato salvato nulla. Ciò che hai scritto potrebbe essere ancora sullo schermo: confrontalo con ciò che è conservato prima di salvare di nuovo.",
+      "full": "Questo plugin non può conservare altro in questo spazio di lavoro, quindi non è stato salvato nulla.",
+      "forbidden": "Non puoi più modificare questo spazio di lavoro, quindi non è stato salvato nulla.",
+      "unknown": "Non è arrivata nessuna risposta, quindi potrebbe essere stato salvato. Ciò che hai scritto potrebbe essere ancora sullo schermo: confrontalo con ciò che è conservato prima di salvare di nuovo."
     }
   },
   "fiscalDocuments": {

@@ -8,7 +8,7 @@ import { widget } from './testing'
 const script = (plugin: string) => readFileSync(path.join(import.meta.dirname, `../../examples/plugins/${plugin}/widget.js`), 'utf8')
 const CODE = script('savings-time')
 // What savings_time.py hands it: backend/tests/test_custom_widgets.py checks that side.
-const DATA = { goal: 10_000, monthly: 500, growth: 4, today: '2026-01-15' }
+const DATA = { goal: 10_000, have: 0, monthly: 500, growth: 4, version: null, today: '2026-01-15' }
 
 beforeEach(() => { vi.spyOn(console, 'warn') })
 
@@ -56,6 +56,146 @@ describe('savings-time', () => {
     expect(screen.getByLabelText('I already have')).toHaveValue('10000')
     expect(screen.getByLabelText('I want to have')).toHaveValue('9000')
     expect(screen.getByRole('status')).toHaveTextContent('You are already there.')
+  })
+
+  describe('saving', () => {
+    const save = () => screen.getByRole('button', { name: /^(Save for everyone|Saving…)$/ })
+
+    it('saves the plan once, from the version it was drawn with, and then starts from it', async () => {
+      const { redraw, runs, tell } = await widget(CODE, { ...DATA, version: 'v1' })
+      expect(save()).toBeDisabled()
+      fireEvent.change(screen.getByLabelText('I want to have'), { target: { value: '20,000' } })
+      await redraw()
+      // A double click: the button is off before the second one arrives.
+      fireEvent.click(save())
+      fireEvent.click(save())
+      await redraw()
+      expect(runs()).toEqual([{ run: 1, action: 'save', args: { version: 'v1', plan: { goal: 20_000, have: 0, monthly: 500, growth: 4 } } }])
+      expect(save()).toHaveTextContent('Saving…')
+      expect(save()).toBeDisabled()
+      // Securo hands it the saved plan before the answer: its own save, which nobody else made.
+      tell({ data: { value: { ...DATA, goal: 20_000, version: 'v2' } } })
+      await redraw()
+      expect(screen.queryByText(/Someone saved a new plan/)).not.toBeInTheDocument()
+      tell({ answer: 1, result: { saved: true } })
+      await redraw()
+      expect(screen.getByText('Saved. Everyone in this workspace now starts from this plan.')).toBeInTheDocument()
+      expect(screen.getByLabelText('I want to have')).toHaveValue('20000')
+      expect(save()).toBeDisabled()
+      expect(screen.getByRole('button', { name: 'Start again' })).toBeDisabled()
+    })
+
+    it('keeps what was typed, and says why, when nothing was saved', async () => {
+      const { redraw, runs, tell } = await widget(CODE, DATA)
+      fireEvent.change(screen.getByLabelText('I already have'), { target: { value: '2,500' } })
+      await redraw()
+      fireEvent.click(save())
+      await redraw()
+      tell({ data: { value: { ...DATA, goal: 12_000, version: 'v9' } } })
+      tell({ answer: 1, error: 'Someone saved this in the meantime, so nothing was saved.' })
+      await redraw()
+      expect(screen.getByText('Someone saved this in the meantime, so nothing was saved.')).toHaveClass('text-destructive')
+      expect(screen.getByLabelText('I already have')).toHaveValue('2,500')
+      expect(screen.getByLabelText('I want to have')).toHaveValue('12000')
+      // Never over a plan the person hasn't seen: starting again shows it, and a change saves from it.
+      expect(save()).toBeDisabled()
+      fireEvent.click(screen.getByRole('button', { name: 'Start again' }))
+      await redraw()
+      expect(screen.getByLabelText('I already have')).toHaveValue('')
+      fireEvent.change(screen.getByLabelText('I already have'), { target: { value: '2,500' } })
+      await redraw()
+      fireEvent.click(save())
+      await redraw()
+      expect(runs().at(-1)).toMatchObject({ run: 2, args: { version: 'v9', plan: { goal: 12_000, have: 2_500 } } })
+    })
+
+    it('never saves what was typed over a plan someone saved meanwhile', async () => {
+      const { redraw, runs, tell } = await widget(CODE, { ...DATA, version: 'v1' })
+      fireEvent.change(screen.getByLabelText('I want to have'), { target: { value: '20,000' } })
+      await redraw()
+      // Saved in another tab, or by someone else: Securo hands the widget that plan while the person types.
+      tell({ data: { value: { ...DATA, goal: 30_000, version: 'v2' } } })
+      await redraw()
+      expect(screen.getByLabelText('I want to have')).toHaveValue('20,000')
+      expect(save()).toBeDisabled()
+      expect(screen.getByText('Someone saved a new plan while you were changing this one. Start again to see it.')).toHaveClass('text-destructive')
+      fireEvent.click(screen.getByRole('button', { name: 'Start again' }))
+      await redraw()
+      expect(screen.getByLabelText('I want to have')).toHaveValue('30000')
+      fireEvent.change(screen.getByLabelText('I want to have'), { target: { value: '25,000' } })
+      await redraw()
+      fireEvent.click(save())
+      await redraw()
+      expect(runs()).toEqual([{ run: 1, action: 'save', args: { version: 'v2', plan: expect.objectContaining({ goal: 25_000 }) } }])
+    })
+
+    it('turns the fields off while a save is under way, so nothing typed goes unsaved', async () => {
+      const { redraw, tell } = await widget(CODE, { ...DATA, version: 'v1' })
+      fireEvent.change(screen.getByLabelText('I want to have'), { target: { value: '20,000' } })
+      await redraw()
+      fireEvent.click(save())
+      await redraw()
+      for (const field of [screen.getByLabelText('I want to have'), screen.getByLabelText('I already have'), screen.getByRole('slider')]) {
+        expect(field).toBeDisabled()
+      }
+      tell({ data: { value: { ...DATA, goal: 20_000, version: 'v2' } } })
+      tell({ answer: 1, result: { saved: true } })
+      await redraw()
+      expect(screen.getByLabelText('I want to have')).toBeEnabled()
+      expect(screen.getByLabelText('I want to have')).toHaveValue('20000')
+    })
+
+    it.each([[null, 'v1'], ['v1', 'v2']])('keeps what was saved on the screen until the plan just saved comes (from %s)', async (before, after) => {
+      const { redraw, runs, tell } = await widget(CODE, { ...DATA, version: before })
+      fireEvent.change(screen.getByLabelText('I want to have'), { target: { value: '20,000' } })
+      await redraw()
+      fireEvent.click(save())
+      await redraw()
+      expect(runs()).toEqual([expect.objectContaining({ args: expect.objectContaining({ version: before }) })])
+      // The views were slow: the answer comes first, and "Saved" sits beside what was saved, not the plan before it.
+      tell({ answer: 1, result: { saved: true } })
+      await redraw()
+      expect(screen.getByText('Saved. Everyone in this workspace now starts from this plan.')).toBeInTheDocument()
+      expect(screen.getByLabelText('I want to have')).toHaveValue('20,000')
+      expect(screen.getByLabelText('I want to have')).toBeDisabled()
+      // A second save waits too: it would go from the version before this one.
+      expect(save()).toBeDisabled()
+      tell({ data: { value: { ...DATA, goal: 20_000, version: after } } })
+      await redraw()
+      expect(screen.getByLabelText('I want to have')).toBeEnabled()
+      expect(screen.getByLabelText('I want to have')).toHaveValue('20000')
+      expect(screen.getByRole('button', { name: 'Start again' })).toBeDisabled()
+    })
+
+    it('lets the person start again while the plan just saved is on its way, and keeps what they type next', async () => {
+      const { redraw, tell } = await widget(CODE, { ...DATA, version: 'v1' })
+      fireEvent.change(screen.getByLabelText('I want to have'), { target: { value: '20,000' } })
+      await redraw()
+      fireEvent.click(save())
+      await redraw()
+      tell({ answer: 1, result: { saved: true } })
+      await redraw()
+      fireEvent.click(screen.getByRole('button', { name: 'Start again' }))
+      await redraw()
+      expect(screen.getByLabelText('I already have')).toBeEnabled()
+      fireEvent.change(screen.getByLabelText('I already have'), { target: { value: '5,000' } })
+      await redraw()
+      tell({ data: { value: { ...DATA, goal: 20_000, version: 'v2' } } })
+      await redraw()
+      expect(screen.getByLabelText('I already have')).toHaveValue('5,000')
+    })
+
+    it('says who may save to those who may not', async () => {
+      const { redraw, runs } = await widget(CODE, DATA, { canSave: false })
+      expect(screen.getByText('Only people who can edit this workspace can save a plan.')).toBeInTheDocument()
+      fireEvent.change(screen.getByLabelText('I want to have'), { target: { value: '20,000' } })
+      await redraw()
+      expect(save()).toBeDisabled()
+      // A turned off button isn't heard of at all.
+      fireEvent.click(save())
+      await act(async () => {})
+      expect(runs()).toEqual([])
+    })
   })
 })
 

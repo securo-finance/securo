@@ -5259,6 +5259,9 @@
       "runsInBrowser": "Spouští také kód ve vašem prohlížeči, aby vykreslil své widgety. Tento kód nemá přístup k této stránce, k vašemu přihlášení ani k internetu.",
       "actions": "Akce v jeho widgetech",
       "actionsHint": "To, co lidé zadají do jeho widgetů, se pošle kódu pluginu na vašem serveru. Používat je mohou i ti, kdo mají přístup jen pro čtení.",
+      "actionsHintAllSave": "To, co lidé zadají do jeho widgetů, se pošle kódu pluginu na vašem serveru.",
+      "saves": "ukládá",
+      "savesHint": "Akce, která ukládá, uchová to, co lidé v tomto pracovním prostoru zadají, pro všechny v něm. Používat ji mohou jen ti, kdo mohou pracovní prostor upravovat.",
       "network": "Připojuje se k",
       "noNetwork": "Ničemu: žádná data neopouštějí váš server.",
       "access": "Používá v tomto pracovním prostoru",
@@ -5270,6 +5273,7 @@
       "removeConnections": "Jeho připojení v tomto pracovním prostoru ({{count}}) budou odebrána i s uloženými klíči a přístupy.",
       "unlinks": "Jeho bankovní připojení ({{count}}) se přestanou synchronizovat. Účty a transakce zůstanou jako ruční účty.",
       "removeNothing": "Kód pluginu se z vašeho serveru odstraní, jakmile ho žádný pracovní prostor nepoužívá.",
+      "removeStored": "Smaže se i to, co v tomto pracovním prostoru uložil ({{count}}). Chcete-li si ponechat kopii, nejprve exportujte svá data. Tajné hodnoty se do exportu nedostanou.",
       "auth": {
         "credentials": "Klíč nebo heslo",
         "oauth": "Přihlášení",
@@ -6248,7 +6252,11 @@
       "updated": "Tento plugin byl aktualizován. Načtěte widget znovu a zkuste to ještě jednou.",
       "gone": "Tento plugin už v tomto pracovním prostoru není aktivní.",
       "unavailable": "Plugin teď není dostupný. Zkuste to za chvíli znovu.",
-      "unasked": "Widget se o to pokusil sám od sebe. Nejdřív v něm něco stiskněte nebo změňte."
+      "unasked": "Widget se o to pokusil sám od sebe. Nejdřív v něm něco stiskněte nebo změňte.",
+      "conflict": "Mezitím to někdo uložil, a tak se nic neuložilo. To, co jste napsali, může být stále na obrazovce: než uložíte znovu, porovnejte to s tím, co je uložené.",
+      "full": "Tento plugin už v tomto pracovním prostoru nemůže uložit nic dalšího, a tak se nic neuložilo.",
+      "forbidden": "Tento pracovní prostor už nemůžete měnit, a tak se nic neuložilo.",
+      "unknown": "Nepřišla žádná odpověď, takže se to možná uložilo. To, co jste napsali, může být stále na obrazovce: než uložíte znovu, porovnejte to s tím, co je uložené."
     }
   },
   "fiscalDocuments": {

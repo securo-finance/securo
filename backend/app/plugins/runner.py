@@ -7,10 +7,11 @@ call needs travel in its body, never in a URL.
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import time
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Any, Literal, Protocol
 from urllib.parse import quote
 
 import httpx
@@ -52,6 +53,15 @@ class PluginCallFailed(Exception):
         super().__init__(f"{kind}: {message}")
         self.kind = kind
         self.message = message
+
+
+class StoreAccess(Protocol):
+    """A call's way to its plugin's store, as `app.plugins.storage.Access` gives it (ADR 0118)."""
+
+    writable: bool
+    writes: list[Any]
+
+    async def answer(self, question: Any) -> dict[str, Any]: ...
 
 
 @dataclass(frozen=True)
@@ -180,10 +190,13 @@ class RunnerClient:
         commit: str | None = None,
         timeout: int | None = None,
         queue: Literal["syncs", "views", "actions"] = "syncs",
+        store: StoreAccess | None = None,
     ) -> Any:
         """Run `method` at `commit` (the latest installed when omitted); RunnerRefused 404 if it isn't there.
 
         `queue` says what for: a plugin's views and actions don't wait for its syncs, nor for each other.
+        With `store`, the plugin reads its store while it runs, each read answered here (ADR 0118), and what
+        it asks to save ends up in `store.writes`, only for a `store` that is writable.
         """
         body: dict[str, Any] = {
             "method": method, "params": params or {}, "secrets": secrets or {},
@@ -191,16 +204,34 @@ class RunnerClient:
         }
         if commit is not None:
             body["commit"] = commit
-        response = await self._send(
-            "POST",
-            f"{_path(plugin_id)}/call",
-            json=body,
-            timeout=body["timeout"] + _CALL_MARGIN,
-        )
-        reply = response.json()
+        if store is not None:
+            body["store"] = {"writable": store.writable}
+        deadline = time.monotonic() + body["timeout"] + _CALL_MARGIN
+        reply = (await self._send("POST", f"{_path(plugin_id)}/call", json=body, timeout=body["timeout"] + _CALL_MARGIN)).json()
+        while "read" in reply and store is not None:
+            path = f"/calls/{quote(str(reply.get('call')), safe='')}"
+            try:
+                answer = await store.answer(reply["read"])
+            except Exception:
+                # So that the plugin stops at once instead of holding its place until its time is up. Not when this
+                # request is being cancelled: that mustn't wait for the runner.
+                with contextlib.suppress(Exception):
+                    await self._send("POST", path, json={"answer": {"error": "Securo couldn't read the store", "closed": True}}, timeout=5.0)
+                raise
+            try:
+                response = await self._send("POST", path, json={"answer": answer}, timeout=max(deadline - time.monotonic(), 1.0))
+            except RunnerRefused as exc:
+                # Not a lost plugin: the call itself is over, and the runner no longer has it.
+                raise RunnerUnavailable(f"the plugin runner ended the call: {exc}") from None
+            reply = response.json()
         if not reply.get("ok"):
             error = reply.get("error") or {}
             raise PluginCallFailed(str(error.get("type", "Error")), str(error.get("message", "")))
+        writes = reply.get("writes")
+        if writes:
+            if store is None or not store.writable:
+                raise PluginCallFailed("StoreError", "this call can't save to the plugin's store")
+            store.writes = writes
         return reply.get("result")
 
     async def remove(self, plugin_id: str, commit: str | None = None) -> None:

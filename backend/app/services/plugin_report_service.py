@@ -797,8 +797,10 @@ async def run_code_report(
     workspace with the period and accounts the viewer picked, and returns a
     view of blocks; what it returns is checked before anyone sees it. A
     dashboard widget (ADR 0034) runs the same way through its `widget` method.
+    It reads the plugin's store and never writes to it (ADR 0118): viewers
+    open views too.
     """
-    from app.plugins import runner
+    from app.plugins import runner, storage
     from app.plugins.report_view import InvalidView, parse_view
 
     if end < start or (end - start).days > MAX_DAYS:
@@ -825,11 +827,12 @@ async def run_code_report(
         "data": data,
     }
     securo = {"workspace_id": str(workspace_id), report.METHOD: report.key}
+    store = storage.Access(session, workspace_id, record.plugin_id, writable=False)
 
     async def call() -> Any:
         async with runner.RunnerClient() as client:
             return await client.call(
-                record.plugin_id, report.METHOD, params, securo=securo, commit=record.commit, queue="views"
+                record.plugin_id, report.METHOD, params, securo=securo, commit=record.commit, queue="views", store=store
             )
 
     try:
@@ -843,7 +846,7 @@ async def run_code_report(
                 raise
             result = await call()
     except runner.PluginCallFailed as exc:
-        raise CodeReportFailed(f"{exc.kind}: {exc.message}"[:500]) from None
+        raise CodeReportFailed(store.mask(f"{exc.kind}: {exc.message}")[:500]) from None
     except runner.RunnerRefused as exc:
         raise CodeReportUnavailable(f"the plugin runner refused the {report.NOUN} ({exc.status})") from None
     except runner.RunnerUnavailable as exc:
@@ -858,7 +861,7 @@ async def run_code_report(
 
 
 async def drawable(
-    session: AsyncSession, record: WorkspacePlugin, view: ReportView, *, widgets: bool = True
+    session: AsyncSession, record: WorkspacePlugin, view: ReportView, *, widgets: bool = True, can_save: bool = False
 ) -> dict[str, Any]:
     """The view as the API sends it (ADR 0114).
 
@@ -866,7 +869,9 @@ async def drawable(
     the browser needs for the widget beside it in `custom`: a client that
     doesn't know widgets draws the fallback. Without `widgets` that is all
     there is. An access token gets that, as `data` is meant for the plugin's
-    own script and the token may be another plugin's.
+    own script and the token may be another plugin's. `custom` also says
+    which actions save and whether the reader may run them (ADR 0118), so a
+    widget can turn its button off: the save route checks for itself.
     """
     from app.plugins import scripts
     from app.plugins.report_view import CustomBlock
@@ -876,6 +881,7 @@ async def drawable(
     if not custom:
         return answer
     manifest = parse_manifest(record.manifest)
+    saves = [action.key for action in manifest.actions if action.saves]
     kept = await scripts.checksums(session, record.plugin_id, record.commit)
     for i, block in custom.items():
         if block.script not in manifest.view_scripts:
@@ -892,6 +898,8 @@ async def drawable(
                 "libraries": manifest.view_scripts[block.script].libraries,
                 "height": block.height,
                 "data": block.data,
+                "saves": saves,
+                "can_save": can_save and bool(saves),
             }
         answer["blocks"][i] = plain
     return answer

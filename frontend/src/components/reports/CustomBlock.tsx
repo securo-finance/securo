@@ -189,7 +189,7 @@ function useCode({ script, libraries }: CustomWidget) {
 }
 
 /** Gives what a script is told of its reader. The theme is the page's, so it is read again each time. */
-function useWidgetContext(currency: string) {
+function useWidgetContext(currency: string, canSave: boolean) {
   const { i18n } = useTranslation()
   const { canWrite } = useWorkspace()
   const { agentsEnabled } = useFeatureFlags()
@@ -202,12 +202,12 @@ function useWidgetContext(currency: string) {
     const { dark, colors, tokens } = theme()
     const dir = document.documentElement.dir || 'ltr'
     return {
-      reader: { lang, dir, locale, dateLocale, guessed, currency, dark, colors },
+      reader: { lang, dir, locale, dateLocale, guessed, currency, dark, colors, canSave },
       tokens,
       // Search, and the chat for those who have it: Securo's shortcuts work while the keyboard is in the widget too.
       shortcuts: chat ? ['k', 'j'] : ['k'],
     }
-  }, [lang, locale, dateLocale, guessed, currency, chat])
+  }, [lang, locale, dateLocale, guessed, currency, chat, canSave])
 }
 
 /** The frame a widget is drawn in, and what it and the page tell each other. */
@@ -223,7 +223,7 @@ function Frame({ widget, currency, label, hidden, drawn, onDrawn, onFail }: {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const { code, failed } = useCode(widget)
-  const context = useWidgetContext(currency)
+  const context = useWidgetContext(currency, widget.can_save === true)
   const iframe = useRef<HTMLIFrameElement>(null)
   // As tall as what it draws; the plugin's `height` only holds its place until then.
   const [tall, setTall] = useState<number | null>(null)
@@ -269,7 +269,11 @@ function Frame({ widget, currency, label, hidden, drawn, onDrawn, onFail }: {
     let silent = PATIENCE - LOADING, lower = 0
     const newLine = () => actionLine({
       run: (action, args) => run(action, args),
-      reply: (id, answer) => send({ type: 'answer', id, ...answer }),
+      // After a save the page has read the views again: the widget gets what is kept before the answer.
+      reply: (id, { fresh, ...answer }) => {
+        if (fresh) send({ type: 'data', data: latest().data })
+        send({ type: 'answer', id, ...answer })
+      },
       say: (problem) => say(problem),
     })
     let actions = newLine()
