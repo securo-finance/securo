@@ -1126,6 +1126,7 @@
       "nextWeek": "In a week",
       "nextMonth": "In a month"
     },
+    "arrivedOn": "Arrived on {{date}}",
     "newBadge": "New",
     "newBadgeTooltip": "Arrived by sync or import and not opened yet",
     "onlyUnread": "Only new transactions",
@@ -2595,6 +2596,10 @@
     "splitNewUnits": "Units after",
     "splitHint": "Enter the units you held before the split and what they became: a 100-for-1 split is 1 → 100, a 1-for-10 reverse split is 10 → 1. Date it on the first day the holding trades at the new price.",
     "splitInvalid": "Enter two different whole numbers from 1 to 1,000,000.",
+    "stalledQuote": {
+      "title": "Using your broker's value from {{date}}",
+      "body": "The market quote for {{ticker}} ({{price}}) hasn't moved since {{since}}. This holding goes back to the market price when it trades again."
+    },
     "splitSuggestion": {
       "title": "Possible split {{ratio}} on {{date}}",
       "units": "Units {{before}} → {{after}}",

@@ -1126,6 +1126,7 @@
       "nextWeek": "一周后",
       "nextMonth": "一个月后"
     },
+    "arrivedOn": "{{date}}到账",
     "newBadge": "新",
     "newBadgeTooltip": "通过同步或导入新增，尚未查看",
     "onlyUnread": "仅看新交易",
@@ -2595,6 +2596,10 @@
     "splitNewUnits": "拆股后份额",
     "splitHint": "输入拆股前持有的份额及拆股后的份额：1 拆 100 填写 1 → 100，10 合 1 反向拆股填写 10 → 1。日期请填写该持仓按新价格交易的首日。",
     "splitInvalid": "请输入两个不同的整数，范围在 1 到 1,000,000 之间。",
+    "stalledQuote": {
+      "title": "正在使用您的券商在 {{date}} 的估值",
+      "body": "{{ticker}} 的市场报价（{{price}}）自 {{since}} 起没有变动。恢复交易后，此持仓将重新按市场价格计算。"
+    },
     "splitSuggestion": {
       "title": "可能的拆股 {{ratio}}，日期 {{date}}",
       "units": "份额 {{before}} → {{after}}",

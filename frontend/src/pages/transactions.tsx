@@ -88,6 +88,7 @@ import { useIsMobile } from '@/hooks/use-mobile'
 import { useCreateTransaction } from '@/hooks/use-create-transaction'
 import { MobileTransactionRow } from '@/components/mobile-transaction-row'
 import { useGroupNames } from '@/hooks/use-group-names'
+import { MobileTransferRow } from '@/components/mobile-transfer-row'
 import { MobileDayGroup } from '@/components/mobile-day-group'
 import { MOBILE_LIST_CARD } from '@/lib/mobile-list-card'
 import { useAuth } from '@/contexts/auth-context'
@@ -494,8 +495,12 @@ export default function TransactionsPage() {
   const noAccounts = filterAccountIds.length === 0
     && activeAccountIds !== null && activeAccountIds.length === 0
 
+  // The phone list draws a transfer as one card, so it asks for one row per
+  // pair; the key keeps those answers apart from the other views' (#2688).
+  const collapseTransfers = isMobile && viewMode === 'list'
+
   const { data, isLoading, isFetching, isSuccess, isFetchedAfterMount, fetchStatus, refetch } = useQuery({
-    queryKey: ['transactions', page, limit, effectiveAccountIds, filterLinkedCardIds, filterCategoryIds, filterUncategorized, filterPayee, filterGroupId, filterType, filterStatus, filterUnpaid, filterFlag, filterReimbursement, filterFrom, filterTo, filterMinAmount, filterMaxAmount, hideIgnored, onlyUnread, searchQuery, tagFilters, isMobile ? 'date' : grid.sortBy, isMobile ? 'desc' : grid.sortDir],
+    queryKey: ['transactions', page, limit, effectiveAccountIds, filterLinkedCardIds, filterCategoryIds, filterUncategorized, filterPayee, filterGroupId, filterType, filterStatus, filterUnpaid, filterFlag, filterReimbursement, filterFrom, filterTo, filterMinAmount, filterMaxAmount, hideIgnored, onlyUnread, searchQuery, tagFilters, isMobile ? 'date' : grid.sortBy, isMobile ? 'desc' : grid.sortDir, collapseTransfers],
     enabled: !noAccounts,
     queryFn: () =>
       transactions.list({
@@ -521,11 +526,21 @@ export default function TransactionsPage() {
         reimbursement: filterReimbursement || undefined,
         flag_due: filterFlag === 'overdue' || filterFlag === 'soon' ? filterFlag : undefined,
         unread_only: onlyUnread ? true : undefined,
+        collapse_transfers: collapseTransfers || undefined,
         // Mobile has no column headers to change sort; force date-desc so
         // the date grouping always works correctly.
         ...(isMobile ? { sort_by: 'date', sort_dir: 'desc' as const } : grid.apiSort),
       }),
   })
+
+  // `total` counts rows, which paging goes by; what is said in transactions
+  // counts both legs of a collapsed transfer.
+  const transactionTotal = data?.transaction_total ?? data?.total
+  // Every transaction on the page, the incoming legs of collapsed rows too.
+  const listedTransactions = useMemo(
+    () => (data?.items ?? []).flatMap((tx) => (tx.transfer_leg ? [tx, tx.transfer_leg] : [tx])),
+    [data?.items],
+  )
 
   // "Mark all as read" clears every unread row of the workspace, whatever the
   // filters show, so the review queue also counts those (issue #411). The key
@@ -561,14 +576,22 @@ export default function TransactionsPage() {
   // person can no longer see (issue #636).
   useEffect(() => {
     if (!data) return
-    const visible = new Set(data.items.map((tx) => tx.id))
+    const visible = new Set(listedTransactions.map((tx) => tx.id))
     setSelectedIds((prev) => {
       if (prev.size === 0) return prev
       const next = new Set([...prev].filter((id) => visible.has(id)))
+      // A pair is one card: with a single leg selected, neither stays.
+      for (const tx of data.items) {
+        const leg = tx.transfer_leg
+        if (leg && next.has(tx.id) !== next.has(leg.id)) {
+          next.delete(tx.id)
+          next.delete(leg.id)
+        }
+      }
       return next.size === prev.size ? prev : next
     })
     setLastSelectedId((prev) => (prev && visible.has(prev) ? prev : null))
-  }, [data])
+  }, [data, listedTransactions])
 
   const calendarMonth = steppedMonth
   const calendarAccountIds = filterAccountIds.length === 1 ? filterAccountIds : []
@@ -609,13 +632,13 @@ export default function TransactionsPage() {
     page,
     limit,
   }
-  const ctxKey = JSON.stringify(ctxFilters) + ':' + (data?.total ?? '')
+  const ctxKey = JSON.stringify(ctxFilters) + ':' + (transactionTotal ?? '')
   useRegisterPageChatContext(
     {
       path: '/transactions',
       label: 'Transactions',
-      summary: data?.total != null
-        ? `${data.total} transaction(s) match the active filters (showing page ${page}, ${limit} per page).`
+      summary: transactionTotal != null
+        ? `${transactionTotal} transaction(s) match the active filters (showing page ${page}, ${limit} per page).`
         : 'Transactions list with active filters.',
       filters: ctxFilters,
     },
@@ -828,18 +851,48 @@ export default function TransactionsPage() {
     setDialogOpen(true)
   }
 
+  const openFromCard = (tx: Transaction, returnFocusTo?: HTMLButtonElement) => {
+    if (tx.is_shared) {
+      if (tx.group_id) navigate(`/groups/${tx.group_id}`)
+      return
+    }
+    openTransaction(tx, returnFocusTo)
+  }
+
+  // The bar and the toasts count cards: a transfer is one, though the server
+  // answers in transactions. Taken as the action starts, before the list moves.
+  // `twice` is how many selected transfers have both sides in the server's
+  // number; with only one side in it, the number is already right.
+  const countCards = (counted?: (side: Transaction) => boolean) => ({
+    cards: selectedCount,
+    twice: counted
+      ? filteredItems.filter(tx => tx.transfer_leg && selectedIds.has(tx.id)
+        && counted(tx) && counted(tx.transfer_leg)).length
+      : 0,
+  })
+  const inCards = (count: number, selection?: { cards: number }) =>
+    Math.min(count, selection?.cards ?? count)
+  const changedCards = (updated: number, selection?: { cards: number; twice: number }) =>
+    inCards(Math.max(updated - (selection?.twice ?? 0), 0), selection)
+  // The server's reading of a tag, in backend transaction_service: `#` added
+  // when missing, and letters of any alphabet.
+  const hasTag = (side: Transaction, tag: string) =>
+    !!side.notes?.match(/#[\p{L}\p{N}_À-ž-]+/gu)?.includes(tag.startsWith('#') ? tag : `#${tag}`)
+
   const bulkCategorizeMutation = useMutation({
+    // A transfer cannot be split across categories, so both sides are written.
+    onMutate: () => countCards(() => true),
     mutationFn: ({ ids, categoryId }: { ids: string[]; categoryId: string | null }) =>
       transactions.bulkCategorize(ids, categoryId),
-    onSuccess: (result) => {
+    onSuccess: (result, _variables, selection) => {
       // The backend never overwrites a split across categories; say how many
       // of the selected rows it left alone, or the count looks wrong.
       const skipped = result.skipped_split ?? 0
       invalidateAfterTxMutation()
       setSelectedIds(new Set())
       setBulkCategory('')
-      toast.success(t('transactions.bulkSuccess', { count: result.updated }), {
-        description: skipped > 0 ? t('categoryLines.bulkSkipped', { count: skipped }) : undefined,
+      toast.success(t('transactions.bulkSuccess', { count: changedCards(result.updated, selection) }), {
+        description: skipped > 0 ? t('categoryLines.bulkSkipped', { count: inCards(skipped, selection) }) : undefined,
       })
     },
     onError: (error) => {
@@ -850,10 +903,11 @@ export default function TransactionsPage() {
   const bulkFlagMutation = useMutation({
     mutationFn: ({ ids, isFlagged }: { ids: string[]; isFlagged: boolean }) =>
       transactions.bulkFlag(ids, isFlagged),
-    onSuccess: (result, { isFlagged }) => {
+    onMutate: () => countCards(),
+    onSuccess: (result, { isFlagged }, selection) => {
       invalidateAfterTxMutation()
       setSelectedIds(new Set())
-      toast.success(t(isFlagged ? 'transactions.bulkFlagSuccess' : 'transactions.bulkUnflagSuccess', { count: result.updated }))
+      toast.success(t(isFlagged ? 'transactions.bulkFlagSuccess' : 'transactions.bulkUnflagSuccess', { count: inCards(result.updated, selection) }))
     },
     onError: (error) => {
       toast.error(extractApiError(error))
@@ -863,11 +917,12 @@ export default function TransactionsPage() {
   const bulkAddTagsMutation = useMutation({
     mutationFn: ({ ids, tags }: { ids: string[]; tags: string[] }) =>
       transactions.bulkAddTags(ids, tags),
-    onSuccess: (result) => {
+    onMutate: ({ tags }) => countCards(side => tags.some(tag => !hasTag(side, tag))),
+    onSuccess: (result, _variables, selection) => {
       invalidateAfterTxMutation()
       setSelectedIds(new Set())
       setBulkTagInput('')
-      toast.success(t('transactions.bulkSuccess', { count: result.updated }))
+      toast.success(t('transactions.bulkSuccess', { count: changedCards(result.updated, selection) }))
     },
     onError: (error) => {
       toast.error(extractApiError(error))
@@ -877,11 +932,12 @@ export default function TransactionsPage() {
   const bulkRemoveTagsMutation = useMutation({
     mutationFn: ({ ids, tags }: { ids: string[]; tags: string[] }) =>
       transactions.bulkRemoveTags(ids, tags),
-    onSuccess: (result) => {
+    onMutate: ({ tags }) => countCards(side => tags.some(tag => hasTag(side, tag))),
+    onSuccess: (result, _variables, selection) => {
       invalidateAfterTxMutation()
       setSelectedIds(new Set())
       setBulkTagInput('')
-      toast.success(t('transactions.bulkSuccess', { count: result.updated }))
+      toast.success(t('transactions.bulkSuccess', { count: changedCards(result.updated, selection) }))
     },
     onError: (error) => {
       toast.error(extractApiError(error))
@@ -894,14 +950,18 @@ export default function TransactionsPage() {
         share_type: payload.share_type,
         member_splits: payload.member_splits,
       }),
-    onSuccess: (result) => {
+    onMutate: () => countCards(),
+    onSuccess: (result, _variables, selection) => {
       invalidateAfterTxMutation()
       setSelectedIds(new Set())
       setBulkAddToGroupOpen(false)
-      if (result.skipped > 0) {
-        toast.success(t('transactions.bulkAddToGroupPartial', { added: result.updated, skipped: result.skipped }))
+      const added = inCards(result.updated, selection)
+      // What is left of the selection at most, so a card is never counted twice.
+      const skipped = Math.min(result.skipped, (selection?.cards ?? Infinity) - added)
+      if (skipped > 0) {
+        toast.success(t('transactions.bulkAddToGroupPartial', { added, skipped }))
       } else {
-        toast.success(t('transactions.bulkAddToGroupSuccess', { count: result.updated }))
+        toast.success(t('transactions.bulkAddToGroupSuccess', { count: added }))
       }
     },
     onError: (error) => {
@@ -925,12 +985,13 @@ export default function TransactionsPage() {
 
   const [bulkDeleteConfirmOpen, setBulkDeleteConfirmOpen] = useState(false)
   const bulkDeleteMutation = useMutation({
-    mutationFn: () => transactions.bulkDelete(Array.from(selectedIds)),
-    onSuccess: (result) => {
+    mutationFn: ({ ids }: { ids: string[] }) => transactions.bulkDelete(ids),
+    onMutate: () => countCards(),
+    onSuccess: (result, _variables, selection) => {
       invalidateAfterTxMutation()
       setSelectedIds(new Set())
       setBulkDeleteConfirmOpen(false)
-      toast.success(t('transactions.bulkDeleteSuccess', { count: result.deleted }))
+      toast.success(t('transactions.bulkDeleteSuccess', { count: inCards(result.deleted, selection) }))
     },
     onError: (error) => {
       toast.error(extractApiError(error))
@@ -1029,9 +1090,16 @@ export default function TransactionsPage() {
   }
 
   const toggleSelect = (id: string, isShiftKey: boolean = false) => {
-    setSelectedIds(prev =>
-      calculateRangeSelection(prev, lastSelectedId, id, filteredItems, isShiftKey, tx => !tx.is_shared)
-    )
+    setSelectedIds(prev => {
+      const next = calculateRangeSelection(prev, lastSelectedId, id, filteredItems, isShiftKey, tx => !tx.is_shared)
+      // The incoming leg of a collapsed transfer goes with its row.
+      for (const tx of filteredItems) {
+        if (!tx.transfer_leg) continue
+        if (next.has(tx.id)) next.add(tx.transfer_leg.id)
+        else next.delete(tx.transfer_leg.id)
+      }
+      return next
+    })
     setLastSelectedId(id)
   }
 
@@ -1039,6 +1107,10 @@ export default function TransactionsPage() {
   // page count both reflect the same filtered total — issue #88.
   const filteredItems = useMemo(() => data?.items ?? [], [data?.items])
   const selectableItems = filteredItems.filter(tx => !tx.is_shared)
+  // What the screen counts: a selected transfer card is one, though the actions
+  // take both of its ids.
+  const selectedPairs = filteredItems.filter(tx => tx.transfer_leg && selectedIds.has(tx.transfer_leg.id)).length
+  const selectedCount = selectedIds.size - selectedPairs
 
   // Group transactions by date for the mobile card view
   const groupedByDate = useMemo(() => {
@@ -1087,13 +1159,13 @@ export default function TransactionsPage() {
   // primary-currency amount; credits add, debits subtract.
   const selectedNet = useMemo(() => {
     let net = 0
-    for (const tx of data?.items ?? []) {
+    for (const tx of listedTransactions) {
       if (!selectedIds.has(tx.id)) continue
       const base = Math.abs(Number(tx.amount_primary ?? tx.amount))
       net += tx.type === 'credit' ? base : -base
     }
     return net
-  }, [data?.items, selectedIds])
+  }, [listedTransactions, selectedIds])
 
   // Resolve the currently-selected transactions into a valid debit/credit pair
   // for the "Link as transfer" action. Returns null if the pair is invalid
@@ -1122,7 +1194,7 @@ export default function TransactionsPage() {
 
   const canOpenLinkDialog = !!linkablePair || !!linkAnchor
   const linkDisabledTooltip =
-    !canOpenLinkDialog && selectedIds.size >= 2
+    !canOpenLinkDialog && selectedCount >= 2
       ? t('transactions.linkTransferInvalidPair')
       : undefined
 
@@ -1832,7 +1904,8 @@ export default function TransactionsPage() {
     else setBulkAssetLinkOpen(true)
   }
   const assetLinkLabel = assetLinkableTx?.asset_links?.length ? t('assetIncome.editLink') : t('assetIncome.linkAction')
-  const selectionAllFlagged = selectedRows.length > 0 && selectedRows.every(tx => tx.is_flagged)
+  const selectedTransactions = listedTransactions.filter(tx => selectedIds.has(tx.id))
+  const selectionAllFlagged = selectedTransactions.length > 0 && selectedTransactions.every(tx => tx.is_flagged)
   const toggleFlagOnSelection = () => {
     if (selectedIds.size === 0) return
     bulkFlagMutation.mutate({ ids: Array.from(selectedIds), isFlagged: !selectionAllFlagged })
@@ -1840,7 +1913,7 @@ export default function TransactionsPage() {
   const exportLabel = exporting
     ? t('transactions.exporting')
     : selectedIds.size > 0
-      ? t('transactions.exportSelected', { count: selectedIds.size })
+      ? t('transactions.exportSelected', { count: selectedCount })
       : t('transactions.exportCsv')
 
   return (
@@ -2044,10 +2117,10 @@ export default function TransactionsPage() {
       {viewMode === 'list' && onlyUnread && !noAccounts && (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-sky-200 bg-sky-50/60 px-3 py-2 dark:border-sky-500/30 dark:bg-sky-500/10">
           <p className="text-xs font-medium text-sky-800 dark:text-sky-200">
-            {t('transactions.unreadCount', { count: data?.total ?? 0 })}
-            {data && workspaceUnread !== undefined && workspaceUnread > data.total && (
+            {t('transactions.unreadCount', { count: transactionTotal ?? 0 })}
+            {data && workspaceUnread !== undefined && workspaceUnread > (transactionTotal ?? 0) && (
               <span className="ms-2 font-normal">
-                {t('transactions.unreadOutsideFilters', { count: workspaceUnread - data.total })}
+                {t('transactions.unreadOutsideFilters', { count: workspaceUnread - (transactionTotal ?? 0) })}
               </span>
             )}
           </p>
@@ -2094,32 +2167,41 @@ export default function TransactionsPage() {
           <div className="flex flex-col gap-3.5">
             {groupedByDate.map((group) => (
               <MobileDayGroup key={group.date} date={group.date} locale={dateLocale}>
-                {group.items.map((tx) => (
-                  <MobileTransactionRow
-                    key={tx.id}
-                    tx={tx}
-                    account={tx.account_id ? accountById.get(tx.account_id) : undefined}
-                    groupNameById={groupNameById}
-                    selected={selectedIds.has(tx.id)}
-                    selectable={canWrite && !tx.is_shared}
-                    selecting={selectedIds.size > 0}
-                    canWrite={canWrite}
-                    highlighted={tx.id === highlightId}
-                    highlightedRowRef={tx.id === highlightId ? highlightedRowRef : undefined}
-                    locale={locale}
-                    dateLocale={dateLocale}
-                    userCurrency={userCurrency}
-                    showUnread
-                    onSelect={toggleSelect}
-                    onClick={(t, returnFocusTo) => {
-                      if (t.is_shared) {
-                        if (t.group_id) navigate(`/groups/${t.group_id}`)
-                        return
-                      }
-                      openTransaction(t, returnFocusTo)
-                    }}
-                  />
-                ))}
+                {group.items.map((tx) => {
+                  const leg = tx.transfer_leg
+                  const highlighted = tx.id === highlightId || (!!leg && leg.id === highlightId)
+                  const rowProps = {
+                    tx,
+                    account: tx.account_id ? accountById.get(tx.account_id) : undefined,
+                    selected: selectedIds.has(tx.id),
+                    selectable: canWrite && !tx.is_shared,
+                    selecting: selectedIds.size > 0,
+                    canWrite,
+                    highlighted,
+                    highlightedRowRef: highlighted ? highlightedRowRef : undefined,
+                    locale,
+                    dateLocale,
+                    userCurrency,
+                    showUnread: true,
+                    onSelect: toggleSelect,
+                    onClick: openFromCard,
+                  }
+                  return leg ? (
+                    <MobileTransferRow
+                      key={tx.id}
+                      {...rowProps}
+                      leg={leg}
+                      legAccount={leg.account_id ? accountById.get(leg.account_id) : undefined}
+                      groupNameById={groupNameById}
+                    />
+                  ) : (
+                    <MobileTransactionRow
+                      key={tx.id}
+                      {...rowProps}
+                      groupNameById={groupNameById}
+                    />
+                  )
+                })}
               </MobileDayGroup>
             ))}
             {filteredItems.length === 0 && (
@@ -2324,7 +2406,7 @@ export default function TransactionsPage() {
             {/* Mobile: count + saldo on first line */}
             <div className="flex items-center justify-between sm:hidden">
               <span className="text-xs text-muted-foreground">
-                {t('transactions.summaryCount', { count: data.total })}
+                {t('transactions.summaryCount', { count: transactionTotal })}
               </span>
               <span className="flex items-baseline gap-1.5 text-xs">
                 <span className="text-muted-foreground">{t('transactions.summaryNet')}</span>
@@ -2363,7 +2445,7 @@ export default function TransactionsPage() {
             )}
             {/* Desktop: original horizontal layout */}
             <span className="me-auto text-xs text-muted-foreground hidden sm:inline">
-              {t('transactions.summaryCount', { count: data.total })}
+              {t('transactions.summaryCount', { count: transactionTotal })}
             </span>
             {data.summary.excluded > 0 && (
               <span className="hidden sm:flex items-baseline gap-1.5 text-xs">
@@ -2473,7 +2555,7 @@ export default function TransactionsPage() {
         <div className="mx-auto max-w-7xl px-3 md:px-6 pb-4 md:pb-6">
           <div className="flex items-stretch gap-1.5 bg-card border border-border shadow-xl rounded-2xl p-2 transition-all duration-500">
             <MobileBulkSelectionActions
-              selectedCount={selectedIds.size}
+              selectedCount={selectedCount}
               categoryValue={bulkCategory}
               categories={categoriesList ?? []}
               categoryGroups={categoryGroupsList ?? []}
@@ -2512,7 +2594,7 @@ export default function TransactionsPage() {
                 count pill shows. */}
             <div className="flex items-center gap-2.5 ps-3 pe-4 whitespace-nowrap">
               <span className="inline-flex items-center justify-center size-6 rounded-full bg-primary/10 text-primary text-xs font-semibold shrink-0">
-                {selectedIds.size}
+                {selectedCount}
               </span>
               <div className="hidden sm:flex flex-col leading-tight">
                 <span className="text-[11px] font-medium text-muted-foreground">
@@ -2747,7 +2829,7 @@ export default function TransactionsPage() {
       <BulkAddToGroupDialog
         open={bulkAddToGroupOpen}
         onClose={() => setBulkAddToGroupOpen(false)}
-        selectedCount={selectedIds.size}
+        selectedCount={selectedCount}
         onSubmit={(payload) =>
           bulkAddToGroupMutation.mutate({ ids: Array.from(selectedIds), payload })
         }
@@ -2906,7 +2988,7 @@ export default function TransactionsPage() {
       <Dialog open={bulkDeleteConfirmOpen} onOpenChange={setBulkDeleteConfirmOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{t('transactions.bulkDeleteTitle', { count: selectedIds.size })}</DialogTitle>
+            <DialogTitle>{t('transactions.bulkDeleteTitle', { count: selectedCount })}</DialogTitle>
             <DialogDescription>
               {t('transactions.bulkDeleteDescription')}
             </DialogDescription>
@@ -2917,7 +2999,7 @@ export default function TransactionsPage() {
             </Button>
             <Button
               variant="destructive"
-              onClick={() => bulkDeleteMutation.mutate()}
+              onClick={() => bulkDeleteMutation.mutate({ ids: Array.from(selectedIds) })}
               disabled={bulkDeleteMutation.isPending}
             >
               {bulkDeleteMutation.isPending ? t('common.loading') : t('common.delete')}

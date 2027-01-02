@@ -608,6 +608,8 @@ export interface Transaction {
    * transfer is linked to (issue #810); other endpoints leave it null.
    */
   transfer_counterpart?: { account_id: string; account_name: string } | null
+  /** The incoming leg, on the outgoing row of a list asked with `collapse_transfers`. */
+  transfer_leg?: Transaction | null
   amount_primary: number | null
   fx_rate_used: number | null
   fx_fallback: boolean
@@ -2104,6 +2106,9 @@ export interface Asset {
   // Date the sync provider says current_value refers to (YYYY-MM-DD), when it
   // reports one. A stale date is the sign that a position stopped updating.
   provider_value_date: string | null
+  // Set while the broker's value replaces a market quote that stopped moving:
+  // that quote, its last day, and the day the broker's value refers to.
+  stalled_quote?: { price: number; since: string; value_date: string } | null
   // The provider reports this open holding as withdrawn with no record of a
   // sale: it is held at its last known value until the user confirms the sale.
   unconfirmed_withdrawal?: boolean
@@ -2676,6 +2681,8 @@ export interface TransactionsSummary {
 
 export interface PaginatedTransactions extends PaginatedResponse<Transaction> {
   summary?: TransactionsSummary
+  /** With `collapse_transfers`, `total` counts rows and this the transactions behind them. */
+  transaction_total?: number | null
 }
 
 // Reports (universal schema for all report types)

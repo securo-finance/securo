@@ -132,6 +132,7 @@ import { SplitFields } from '@/components/split-fields'
 import { WithdrawalNotice } from '@/components/asset-withdrawal-notice'
 import { useDraftLocale } from '@/hooks/use-draft-locale'
 import { SplitSuggestionNotice } from '@/components/asset-split-suggestion'
+import { StalledQuoteHint } from '@/components/asset-stalled-quote-hint'
 import { useSplitSuggestions } from '@/hooks/use-split-suggestions'
 import {
   compactTickStep,
@@ -1754,7 +1755,11 @@ export default function AssetsPage() {
           {...order?.drag.surface}
           className="grid items-center gap-2 px-3 py-3 cursor-pointer hover:bg-muted/20 transition-colors text-sm"
           style={{ gridTemplateColumns: variant === 'sold' ? SOLD_GRID : HOLDINGS_GRID }}
-          onClick={() => setExpandedId(isExpanded ? null : asset.id)}
+          onClick={(e) => {
+            // A control inside the row already used this click.
+            if (e.defaultPrevented) return
+            setExpandedId(isExpanded ? null : asset.id)
+          }}
         >
           {/* Ativo */}
           <div className="flex items-center gap-2.5 min-w-0">
@@ -1832,8 +1837,15 @@ export default function AssetsPage() {
                 {asset.is_sold && variant !== 'sold' && (
                   <Badge variant="outline" className="text-[9px] px-1 py-0 text-rose-600 border-rose-200">{t('assets.sold')}</Badge>
                 )}
-                {isProviderOwned && (
-                  <Badge variant="outline" className="text-[9px] px-1 py-0 text-sky-600 border-sky-200">{t('assets.synced')}</Badge>
+                {(isProviderOwned || (isMarketPriced && asset.stalled_quote)) && (
+                  <span className="inline-flex shrink-0 items-center gap-1">
+                    {isProviderOwned && (
+                      <Badge variant="outline" className="text-[9px] px-1 py-0 text-sky-600 border-sky-200">{t('assets.synced')}</Badge>
+                    )}
+                    {isMarketPriced && !asset.is_sold && (
+                      <StalledQuoteHint asset={asset} locale={locale} dateLocale={dateLocale} mask={mask} />
+                    )}
+                  </span>
                 )}
               </div>
               <span className="text-[11px] text-muted-foreground truncate block">{label.secondary ?? t(`assets.type${asset.type.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase()).replace(/^./, c => c.toUpperCase())}`)}</span>

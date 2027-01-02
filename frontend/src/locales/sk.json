@@ -1144,6 +1144,7 @@
       "nextWeek": "O týždeň",
       "nextMonth": "O mesiac"
     },
+    "arrivedOn": "Prijaté {{date}}",
     "newBadge": "Nová",
     "newBadgeTooltip": "Prišla synchronizáciou alebo importom a ešte nebola otvorená",
     "onlyUnread": "Len nové transakcie",
@@ -2719,6 +2720,10 @@
     "splitNewUnits": "Kusov po splite",
     "splitHint": "Zadaj počet kusov pred splitom a po ňom: split 100:1 je 1 → 100, reverzný split 1:10 je 10 → 1. Ako dátum uveď prvý deň, keď sa už obchoduje za novú cenu.",
     "splitInvalid": "Zadaj dve rôzne celé čísla od 1 do 1 000 000.",
+    "stalledQuote": {
+      "title": "Používa sa hodnota od vášho brokera k {{date}}",
+      "body": "Trhová cena {{ticker}} ({{price}}) sa od {{since}} nezmenila. Táto pozícia sa vráti k trhovej cene, keď sa s ňou začne znova obchodovať."
+    },
     "splitSuggestion": {
       "title": "Možný split {{ratio}} dňa {{date}}",
       "units": "Kusy {{before}} → {{after}}",

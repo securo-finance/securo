@@ -119,6 +119,7 @@ Each file here records one decision about how Securo is built: what we chose, wh
 | [0104](0104-prices-stored-on-their-trading-day.md) | A market price is stored on the trading day it is from |
 | [0105](0105-financial-month-is-a-workspace-view-rule.md) | The financial month is a workspace rule that groups money, never a stored period |
 | [0106](0106-a-withdrawal-is-a-sale-only-with-proof.md) | An investment reported as withdrawn is sold only when something proves it |
+| [0107](0107-a-stalled-quote-gives-way-to-the-brokers-value.md) | A synced holding whose quote stopped moving takes its broker's value |
 | [0108](0108-single-sign-on-returns-to-a-native-app.md) | Single sign-on returns to a native app with a one-time code |
 | [0109](0109-fiscal-documents-through-an-issuer-interface.md) | Fiscal documents are issued through an interface any issuer can implement |
 | [0110](0110-the-national-nfse-system-is-called-only-to-issue.md) | The national NFS-e system is called only for a document someone asked for |

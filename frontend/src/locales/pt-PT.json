@@ -1128,6 +1128,7 @@
       "nextWeek": "Daqui a 1 semana",
       "nextMonth": "Daqui a 1 mês"
     },
+    "arrivedOn": "Chegou a {{date}}",
     "newBadge": "Nova",
     "newBadgeTooltip": "Veio da sincronização ou de uma importação e ainda não foi aberta",
     "onlyUnread": "Apenas transações novas",
@@ -2602,6 +2603,10 @@
     "splitNewUnits": "Unidades depois",
     "splitHint": "Indica as unidades que tinhas antes do desdobramento e em quantas se transformaram: um desdobramento de 1 para 100 é 1 → 100, um agrupamento (reverse split) de 10 para 1 é 10 → 1. Usa como data o primeiro dia em que o ativo é cotado ao novo preço.",
     "splitInvalid": "Introduz dois números inteiros diferentes, de 1 a 1.000.000.",
+    "stalledQuote": {
+      "title": "A usar o valor da sua corretora de {{date}}",
+      "body": "A cotação de {{ticker}} no mercado ({{price}}) está parada desde {{since}}. Este ativo volta ao preço de mercado quando houver novas transações."
+    },
     "splitSuggestion": {
       "title": "Possível desdobramento {{ratio}} em {{date}}",
       "units": "Unidades {{before}} → {{after}}",
