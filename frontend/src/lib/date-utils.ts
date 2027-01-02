@@ -30,6 +30,29 @@ export function todayInTimezone(timeZone?: string | null, now = new Date()) {
   }
 }
 
+// The title of a day in a list: "Today, Dec 29" for the days next to `today`,
+// else the weekday, "Sun, Dec 27". The year only shows when it is not today's.
+export function dayHeading(iso: string, today: string, dateLocale: string, language = dateLocale) {
+  // The date format may borrow an English locale to order another language's
+  // dates; a title written in words stays in the interface's language.
+  const locale = dateLocale.split('-')[0] === language.split('-')[0] ? dateLocale : language
+  const day = iso.slice(0, 10)
+  const date = new Date(day + 'T00:00:00')
+  // Rounded, as a day that changes the clocks is not 24 hours long.
+  const offset = Math.round((date.getTime() - new Date(today + 'T00:00:00').getTime()) / 86_400_000)
+  const relative = Math.abs(offset) <= 1
+  const written = date.toLocaleDateString(locale, {
+    weekday: relative ? undefined : 'short',
+    day: 'numeric',
+    month: 'short',
+    year: day.slice(0, 4) === today.slice(0, 4) ? undefined : 'numeric',
+  })
+  const heading = relative
+    ? `${new Intl.RelativeTimeFormat(locale, { numeric: 'auto' }).format(offset, 'day')}, ${written}`
+    : written
+  return heading.charAt(0).toLocaleUpperCase(locale) + heading.slice(1)
+}
+
 // Tick labels for a chart over yyyy-MM-dd points. Month and year are enough
 // when every point sits in a month of its own; once two points share a month
 // (daily values, a portfolio started this month) that label would repeat on

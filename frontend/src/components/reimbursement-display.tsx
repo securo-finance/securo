@@ -9,7 +9,7 @@ import {
 } from '@/lib/reimbursements'
 
 /** "Reimbursement" where a fully linked counterpart's category would be. */
-export function ReimbursementBadge({ className, compact = false }: { className?: string; compact?: boolean }) {
+export function ReimbursementBadge({ className }: { className?: string }) {
   const { t } = useTranslation()
   return (
     <span
@@ -23,7 +23,7 @@ export function ReimbursementBadge({ className, compact = false }: { className?:
       )}
     >
       <Undo2 size={10} aria-hidden="true" />
-      <span className={compact ? 'sr-only' : undefined}>{t('reimbursements.badge')}</span>
+      <span>{t('reimbursements.badge')}</span>
     </span>
   )
 }

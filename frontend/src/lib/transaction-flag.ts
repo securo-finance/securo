@@ -1,3 +1,5 @@
+import type { TFunction } from 'i18next'
+import { formatDate } from '@/lib/date-range-format'
 import { localToday } from '@/lib/invoice-schedule-utils'
 import type { FlagDue, Transaction } from '@/types'
 
@@ -45,6 +47,21 @@ export function flagState(
   if (due < today) return 'overdue'
   if (due <= addDays(today, FLAG_DUE_SOON_DAYS)) return 'soon'
   return 'flagged'
+}
+
+/** A flag in words, for a name or a tooltip: what it is, its date and its note. */
+export function flagDescription(
+  heading: string,
+  tx: Pick<Transaction, 'flag_due_date' | 'flag_note'>,
+  /** Locale for the reminder date (follows the date-format setting). */
+  locale: string,
+  t: TFunction,
+): string {
+  return [
+    heading,
+    tx.flag_due_date && t('transactions.flagDueOn', { date: formatDate(tx.flag_due_date, locale) }),
+    tx.flag_note,
+  ].filter(Boolean).join(' · ')
 }
 
 export interface FlagDuePreset {

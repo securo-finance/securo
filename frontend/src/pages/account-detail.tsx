@@ -19,8 +19,12 @@ import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Button } from '@/components/ui/button'
 import { ArrowLeft, ArrowLeftRight, CalendarClock, ChevronLeft, ChevronRight, Clock, CreditCard, EyeClosed, HelpCircle, Paperclip, Pencil, Plus, Scale, Users, X } from 'lucide-react'
+import { cn } from '@/lib/utils'
 import { MobileTransactionRow } from '@/components/mobile-transaction-row'
+import { MobileDayGroup } from '@/components/mobile-day-group'
+import { MOBILE_LIST_CARD } from '@/lib/mobile-list-card'
 import { transactionDescription } from '@/lib/transaction-description'
+import { listDate } from '@/lib/list-date'
 import { ReportingDateBadge } from '@/components/reporting-date-badge'
 import { CategoryIcon } from '@/components/category-icon'
 import { CategorySplitBadge, TransactionCategoryIcon } from '@/components/category-lines-display'
@@ -1023,26 +1027,20 @@ export default function AccountDetailPage() {
   // The mobile transaction view is intentionally grouped by day so the date
   // remains visible without spending a full column on every row.
   const groupedByDate = useMemo(() => {
-    const groups: { date: string; label: string; items: TxWithBalance[] }[] = []
-    let current: { date: string; label: string; items: TxWithBalance[] } | null = null
+    // A day is the date the server orders by. Projections are placed among the
+    // rows by bank date, so a day's rows are not always next to each other.
+    const days = new Map<string, TxWithBalance[]>()
     for (const tx of displayRows) {
-      if (!current || current.date !== tx.date) {
-        current = {
-          date: tx.date,
-          label: new Date(tx.date + 'T00:00:00').toLocaleDateString(dateLocale, {
-            weekday: 'short',
-            day: 'numeric',
-            month: 'short',
-            year: 'numeric',
-          }),
-          items: [],
-        }
-        groups.push(current)
-      }
-      current.items.push(tx)
+      const date = listDate(tx)
+      const items = days.get(date)
+      if (items) items.push(tx)
+      else days.set(date, [tx])
     }
-    return groups
-  }, [displayRows, dateLocale])
+    return Array.from(days, ([date, items]) => ({ date, items }))
+      .sort((a, b) => b.date.localeCompare(a.date))
+  }, [displayRows])
+
+  const dayBlocks = isMobile && !txLoading && displayRows.length > 0
 
   const isLoading = accountLoading || summaryLoading
 
@@ -1883,8 +1881,8 @@ export default function AccountDetailPage() {
       })()}
 
       {/* Transaction table */}
-      <div className="bg-card rounded-xl border border-border shadow-sm overflow-hidden">
-        <div className="px-5 py-4 border-b border-border">
+      <div className={cn(!dayBlocks && 'bg-card rounded-xl border border-border shadow-sm overflow-hidden')}>
+        <div className={dayBlocks ? 'px-1 pb-3' : 'px-5 py-4 border-b border-border'}>
           <p className="font-semibold text-foreground">{t('transactions.title')}</p>
           {/* Shown with or without rows: a first partial import can still
               leave the opening-balance row. */}
@@ -1902,14 +1900,9 @@ export default function AccountDetailPage() {
           ) : displayRows.length === 0 ? (
             <p className="p-6 text-center text-muted-foreground">{t('accounts.noTransactions')}</p>
           ) : isMobile ? (
-            <div>
+            <div className="flex flex-col gap-3.5">
               {groupedByDate.map((group) => (
-                <div key={group.date}>
-                  <div className="bg-muted/80 px-4 py-1.5 border-b border-border">
-                    <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                      {group.label}
-                    </span>
-                  </div>
+                <MobileDayGroup key={group.date} date={group.date} locale={dateLocale}>
                   {group.items.map((tx) => (
                     <MobileTransactionRow
                       key={tx.id}
@@ -1938,7 +1931,7 @@ export default function AccountDetailPage() {
                       }}
                     />
                   ))}
-                </div>
+                </MobileDayGroup>
               ))}
             </div>
           ) : (
@@ -2086,7 +2079,10 @@ export default function AccountDetailPage() {
           {!isCreditCard && ledger.hasNextPage && (
             <button
               type="button"
-              className="w-full px-4 py-2.5 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted transition-colors border-t border-border disabled:cursor-not-allowed disabled:opacity-50"
+              className={cn(
+                'w-full px-4 py-2.5 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted transition-colors disabled:cursor-not-allowed disabled:opacity-50',
+                dayBlocks ? cn(MOBILE_LIST_CARD, 'mt-3.5') : 'border-t border-border',
+              )}
               disabled={ledger.isFetchingNextPage}
               onClick={() => ledger.fetchNextPage()}
             >

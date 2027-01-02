@@ -151,7 +151,7 @@ export function CategorySplitBadge({
           onPointerLeave={(e) => { if (e.pointerType === 'mouse') setOpen(false) }}
         >
           <ChartPie size={10} />
-          {compact ? count : t('categoryLines.badge', { count })}
+          <span>{compact ? count : t('categoryLines.badge', { count })}</span>
         </button>
       </PopoverTrigger>
       <PopoverContent

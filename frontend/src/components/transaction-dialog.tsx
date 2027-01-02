@@ -36,7 +36,7 @@ import {
   DialogTitle,
   DialogFooter,
 } from '@/components/ui/dialog'
-import { AlertTriangle, ArrowRight, ChevronDown, ChevronLeft, Download, Eye, EyeClosed, Flag, Paperclip, Upload, X, FileText, Plus, Unlink, SlidersHorizontal, ListPlus, Check, CircleCheck, Pencil, Trash2, ScanText, Mail } from 'lucide-react'
+import { AlertTriangle, ArrowRight, ChevronDown, ChevronLeft, Download, Eye, EyeClosed, Flag, Paperclip, Upload, X, FileText, Plus, Unlink, SlidersHorizontal, ListPlus, Check, CircleCheck, Pencil, Trash2, ScanText, Mail, Repeat } from 'lucide-react'
 import { documentAi } from '@/lib/api'
 import { documentErrorMessage, errorFromResponse, isDocumentFile, isImageFile, useDocumentAiStatus } from '@/hooks/use-document-extraction'
 import type { DocumentExtraction } from '@/types'
@@ -180,6 +180,7 @@ export function TransactionDialog({
   onUnlinkTransfer,
   onIgnoreChanged,
   onCreateRule,
+  onMakeRecurring,
   onMarkUnread,
   markUnreadDisabled = false,
   loading,
@@ -203,6 +204,9 @@ export function TransactionDialog({
   onUnlinkTransfer?: (pairId: string) => void
   onIgnoreChanged?: () => void
   onCreateRule?: (tx: Transaction) => void
+  /** Turn the open transaction into a bill. The host passes it only where no
+   * context menu offers the action (phones); hidden when absent. */
+  onMakeRecurring?: (tx: Transaction) => void
   /** Put the "new" marker back on the open row (issue #2039); hidden when absent. */
   onMarkUnread?: () => void
   markUnreadDisabled?: boolean
@@ -353,6 +357,7 @@ export function TransactionDialog({
               onUnlinkTransfer={onUnlinkTransfer}
               onIgnoreChanged={onIgnoreChanged}
               onCreateRule={onCreateRule}
+              onMakeRecurring={onMakeRecurring}
               onMarkUnread={onMarkUnread}
               markUnreadDisabled={markUnreadDisabled}
               onCancel={handleClose}
@@ -668,6 +673,7 @@ function TransactionForm({
   onUnlinkTransfer,
   onIgnoreChanged,
   onCreateRule: onCreateRuleProp,
+  onMakeRecurring,
   onMarkUnread,
   markUnreadDisabled,
   onCancel,
@@ -691,6 +697,7 @@ function TransactionForm({
   onUnlinkTransfer?: (pairId: string) => void
   onIgnoreChanged?: () => void
   onCreateRule?: (tx: Transaction) => void
+  onMakeRecurring?: (tx: Transaction) => void
   onMarkUnread?: () => void
   markUnreadDisabled?: boolean
   onCancel: () => void
@@ -1082,6 +1089,7 @@ function TransactionForm({
   // Unlinking re-reports the other leg, so the pair link is removed only
   // after an explicit confirmation (issue #1160).
   const [unlinkConfirmOpen, setUnlinkConfirmOpen] = useState(false)
+  const [discardConfirmOpen, setDiscardConfirmOpen] = useState(false)
 
   const { data: rulesList, isLoading: rulesLoading } = useQuery({
     queryKey: ['rules'],
@@ -1268,6 +1276,40 @@ function TransactionForm({
       setUnlinkingRecurring(false)
     }
   }
+
+  // What Save would still have to write; the marks that save on their own
+  // (ignore, flag, reminder, paid) are not part of it. The splits section
+  // rebuilds its value from the group, so members are compared in a fixed
+  // order and only by what the split type reads.
+  const splitsDraft = (value: TransactionSplitsInput | null) => value && [
+    value.share_type,
+    value.splits
+      .map((s) => [
+        s.group_member_id,
+        value.share_type === 'exact' ? Number(s.share_amount) : value.share_type === 'percent' ? Number(s.share_pct) : null,
+      ])
+      .sort(),
+  ]
+  const draft = JSON.stringify([
+    description, amount, date, type, status, currency, categoryId, payeeId, accountId, notes,
+    effectiveBillDate, reportingDateOverride, convertedAmount, fxRate, excludeFromReports,
+    splitsDraft(splits), lineRows && buildLinesPayload(lineRows, lineShareType, displayLocale),
+  ])
+  const [openedDraft] = useState(draft)
+  // A payback is compared with what is recorded, per member, so two
+  // settlements from one payer read as their sum.
+  const paybackKey = (groupId: string | undefined, parts: { member_id: string; amount: number | string }[]) => {
+    const byMember = new Map<string, number>()
+    for (const p of parts) byMember.set(p.member_id, (byMember.get(p.member_id) ?? 0) + Number(p.amount))
+    return `${groupId}:${[...byMember].map(([id, a]) => `${id}=${a.toFixed(2)}`).sort().join()}`
+  }
+  const recordedPayback = transaction?.settled_by ?? []
+  const paybackEdited = settle !== undefined && !splitByCategory
+    && paybackKey(recordedPayback[0]?.group_id, recordedPayback.map((s) => ({ member_id: s.from_member_id, amount: s.amount })))
+      !== paybackKey(settle?.group_id, settle?.payers ?? [])
+  const hasUnsavedChanges =
+    draft !== openedDraft || paybackEdited ||
+    (hideFromDashboardEdit !== null && hideFromDashboardEdit !== (seed?.hide_from_dashboard ?? false))
 
   const triggerSubmit = (action: SaveAction) => {
     pendingActionRef.current = action
@@ -1456,17 +1498,9 @@ function TransactionForm({
         // The payback goes with the save, like splits, and only when its group,
         // payers or their amounts changed, so what is already recorded is kept.
         // A new amount re-splits a payback that covered the whole transaction.
-        const before = transaction?.settled_by ?? []
-        // Per member, so two settlements from one payer read as their sum.
-        const paybackKey = (groupId: string | undefined, parts: { member_id: string; amount: number | string }[]) => {
-          const byMember = new Map<string, number>()
-          for (const p of parts) byMember.set(p.member_id, (byMember.get(p.member_id) ?? 0) + Number(p.amount))
-          return `${groupId}:${[...byMember].map(([id, a]) => `${id}=${a.toFixed(2)}`).sort().join()}`
-        }
-        const coveredWhole = Math.abs(before.reduce((sum, s) => sum + Number(s.amount), 0) - Number(transaction?.amount)) < 0.005
+        const coveredWhole = Math.abs(recordedPayback.reduce((sum, s) => sum + Number(s.amount), 0) - Number(transaction?.amount)) < 0.005
         const paybackPayload: Pick<TransactionEditPayload, 'payback'> = settle !== undefined && !splitByCategory
-          && (paybackKey(before[0]?.group_id, before.map((s) => ({ member_id: s.from_member_id, amount: s.amount })))
-            !== paybackKey(settle?.group_id, settle?.payers ?? [])
+          && (paybackEdited
             || (!!settle && coveredWhole && parsedAmount != null && Number(transaction?.amount) !== parsedAmount))
           ? { payback: settle ? { group_id: settle.group_id, to_member_id: settle.to_member_id, payers: settle.payers } : { payers: [] } }
           : {}
@@ -2492,6 +2526,44 @@ function TransactionForm({
                 </FooterIconAction>
               )}
             </>
+          )}
+          {transaction && recurringOn && onMakeRecurring && (
+            <FooterIconAction
+              label={t('transactions.makeRecurring')}
+              active={false}
+              // It leaves the editor, so what was not saved would be lost.
+              onClick={() => (hasUnsavedChanges ? setDiscardConfirmOpen(true) : onMakeRecurring(transaction))}
+              disabled={loading}
+              // Offered on a phone only: a 44 px tap area that fills the gaps around it.
+              className="relative after:absolute after:-inset-1"
+            >
+              <Repeat />
+            </FooterIconAction>
+          )}
+          {transaction && onMakeRecurring && (
+            <Dialog open={discardConfirmOpen} onOpenChange={setDiscardConfirmOpen}>
+              <DialogContent className="sm:max-w-md">
+                <DialogHeader>
+                  <DialogTitle>{t('transactions.discardChanges')}</DialogTitle>
+                  <DialogDescription>{t('transactions.discardChangesDescription')}</DialogDescription>
+                </DialogHeader>
+                <DialogFooter>
+                  <Button type="button" variant="outline" onClick={() => setDiscardConfirmOpen(false)}>
+                    {t('common.cancel')}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    onClick={() => {
+                      setDiscardConfirmOpen(false)
+                      onMakeRecurring(transaction)
+                    }}
+                  >
+                    {t('transactions.discardChanges')}
+                  </Button>
+                </DialogFooter>
+              </DialogContent>
+            </Dialog>
           )}
           {transaction && onCreateRule && (
             <div className="inline-flex items-center">
