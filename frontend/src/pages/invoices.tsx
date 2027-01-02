@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Calendar as CalendarIcon,
@@ -109,6 +109,17 @@ const FILTER_PARAMS: Record<Filter, Record<string, string>> = {
 
 const PAGE = 100
 
+/** The filter an address names, or the one the page opens with. */
+const filterFrom = (status: string | null): Filter =>
+  status && Object.hasOwn(FILTER_PARAMS, status) ? (status as Filter) : 'all'
+
+/** The year an address names, if it is one the API takes; `null` is every year. */
+const yearFrom = (value: string | null, fallback: number): number | null => {
+  if (value === 'all') return null
+  const year = /^\d{4}$/.test(value ?? '') ? Number(value) : fallback
+  return year >= 1970 && year <= 2200 ? year : fallback
+}
+
 export default function InvoicesPage() {
   const { t } = useTranslation()
   const compact = useMediaQuery('(width < 40rem)')
@@ -120,14 +131,29 @@ export default function InvoicesPage() {
   const { canWrite } = useWorkspace()
   const currency = user?.preferences?.currency_display ?? 'USD'
 
-  // `null` is "every year". The default is the current one, which is
-  // what someone opening the page is almost always asking about.
+  // What is on screen is kept in the address, so a refresh or a shared link
+  // shows the same list. Only what differs from the defaults is in it.
+  const [searchParams, setSearchParams] = useSearchParams()
+  const updateParam = (key: 'ledger' | 'year' | 'status', value: string | null) =>
+    setSearchParams((previous) => {
+      const next = new URLSearchParams(previous)
+      if (value === null) next.delete(key)
+      else next.set(key, value)
+      return next
+    }, { replace: true })
   // Which ledger is on screen. A bigger axis than the state filter — the
   // totals above the list change with it — so it sits above the summary
   // rather than among the filters.
-  const [direction, setDirection] = useState<InvoiceDirection>('receivable')
-  const [year, setYear] = useState<number | null>(() => new Date().getFullYear())
-  const [picked, setFilter] = useState<Filter>('all')
+  const direction: InvoiceDirection = searchParams.get('ledger') === 'payable' ? 'payable' : 'receivable'
+  const setDirection = (next: InvoiceDirection) => updateParam('ledger', next === 'receivable' ? null : next)
+  // `null` is "every year". The default is the current one, which is
+  // what someone opening the page is almost always asking about.
+  const [currentYear] = useState(() => new Date().getFullYear())
+  const year = yearFrom(searchParams.get('year'), currentYear)
+  const setYear = (next: number | null) =>
+    updateParam('year', next === null ? 'all' : next === currentYear ? null : String(next))
+  const picked = filterFrom(searchParams.get('status'))
+  const setFilter = (next: Filter) => updateParam('status', next === 'all' ? null : next)
   const [createOpen, setCreateOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const { enabled: issuesFiscalDocuments } = useFiscalChoices()
@@ -148,8 +174,9 @@ export default function InvoicesPage() {
   })
   // A number only where the workspace issues fiscal documents.
   const withoutDocument = facets?.counts.no_document ?? null
-  // Gone with the ledger it was picked in: a bill never has one.
-  const filter = picked === 'no_document' && direction === 'payable' ? 'all' : picked
+  // Gone with the ledger it was picked in: a bill never has one. Nor does a
+  // workspace that issues none, when it opens another one's link.
+  const filter = picked === 'no_document' && (direction === 'payable' || (facets && withoutDocument === null)) ? 'all' : picked
   // What is still owed is owed whatever year it was issued in, so these two
   // filters list every year, as their counts and the summary do.
   const everyYear = filter === 'open' || filter === 'overdue'

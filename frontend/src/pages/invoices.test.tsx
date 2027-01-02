@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, screen, waitFor, within } from '@testing-library/react'
+import { useLocation } from 'react-router-dom'
 
 import InvoicesPage from '@/pages/invoices'
 import { renderWithProviders, t } from '@/test/utils'
@@ -606,5 +607,65 @@ describe('open invoices from another year', () => {
 
     expect(await screen.findByText('Last Year Ltd')).toBeInTheDocument()
     expect(screen.queryByTestId('invoice-open-other-years')).not.toBeInTheDocument()
+  })
+})
+
+describe('the filters in the address', () => {
+  const year = new Date().getFullYear()
+  const Address = () => <output data-testid="address">{useLocation().search}</output>
+  const open = (route: string) => renderWithProviders(<><InvoicesPage /><Address /></>, { route })
+  const counts = { all: 0, open: 0, overdue: 0, paid: 0, draft: 0 }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    localStorage.clear()
+    api.invoices.settings.mockResolvedValue({ default_payment_terms_days: 30, tax_fields: 'hidden' })
+    api.invoices.summary.mockResolvedValue({
+      outstanding: '0', overdue_amount: '0', overdue_count: 0, received_this_month: '0', buckets: {}, upcoming: [],
+    })
+    api.invoices.facets.mockResolvedValue({ years: [year, year - 1], counts: { ...counts, no_document: 1 } })
+    api.invoices.list.mockResolvedValue([])
+  })
+
+  it('opens the list a link names', async () => {
+    open(`/invoices?ledger=payable&year=${year - 1}&status=paid`)
+    await waitFor(() => expect(api.invoices.list).toHaveBeenCalledWith(
+      expect.objectContaining({ direction: 'payable', state: 'paid', year: year - 1 })))
+    expect(api.invoices.list).toHaveBeenCalledTimes(1)
+    expect(api.invoices.summary).toHaveBeenCalledWith('payable')
+    expect(screen.getByTestId('invoice-year-trigger')).toHaveTextContent(t('invoices.fiscalYear', { year: year - 1 }))
+  })
+
+  it('writes what is picked, leaves out the defaults and keeps what it does not know', async () => {
+    const { user } = open('/invoices?ref=mail')
+    const address = screen.getByTestId('address')
+    await user.click(await screen.findByTestId('invoice-direction-payable'))
+    expect(address).toHaveTextContent('?ref=mail&ledger=payable')
+    await user.click(screen.getByTestId('invoice-filter-draft'))
+    expect(address).toHaveTextContent('?ref=mail&ledger=payable&status=draft')
+    await user.click(screen.getByTestId('invoice-year-trigger'))
+    await user.click(await screen.findByTestId('invoice-year-all'))
+    expect(address).toHaveTextContent('?ref=mail&ledger=payable&status=draft&year=all')
+    await waitFor(() => expect(api.invoices.list).toHaveBeenLastCalledWith(
+      { direction: 'payable', state: 'draft', limit: 100, offset: 0 }))
+
+    await user.click(screen.getByTestId('invoice-year-trigger'))
+    await user.click(await screen.findByTestId(`invoice-year-${year}`))
+    await user.click(screen.getByTestId('invoice-filter-all'))
+    await user.click(screen.getByTestId('invoice-direction-receivable'))
+    expect(address.textContent).toBe('?ref=mail')
+  })
+
+  it.each(['ledger=x&year=99999&status=constructor', 'year=9999', 'year=', 'status=toString'])(
+    'opens as usual for an address that names nothing (%s)', async (search) => {
+      open(`/invoices?${search}`)
+      await waitFor(() => expect(api.invoices.list).toHaveBeenCalledWith({ direction: 'receivable', year, limit: 100, offset: 0 }))
+      expect(api.invoices.list).toHaveBeenCalledTimes(1)
+    })
+
+  it('drops the filter for missing documents where none are issued', async () => {
+    api.invoices.facets.mockResolvedValue({ years: [year], counts })
+    open('/invoices?status=no_document')
+    await waitFor(() => expect(api.invoices.list).toHaveBeenLastCalledWith({ direction: 'receivable', year, limit: 100, offset: 0 }))
   })
 })
