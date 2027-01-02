@@ -166,7 +166,7 @@ export default function InvoicesPage() {
     queryKey: ['invoice-summary', direction],
     queryFn: () => invoicesApi.summary(direction),
   })
-  const { data: facets } = useQuery({
+  const { data: facets, isError: facetsFailed } = useQuery({
     queryKey: ['invoice-facets', year, direction],
     queryFn: () => invoicesApi.facets(year ?? undefined, direction),
     // Fiscal documents settle on the server, with nobody touching this page.
@@ -175,8 +175,9 @@ export default function InvoicesPage() {
   // A number only where the workspace issues fiscal documents.
   const withoutDocument = facets?.counts.no_document ?? null
   // Gone with the ledger it was picked in: a bill never has one. Nor does a
-  // workspace that issues none, when it opens another one's link.
-  const filter = picked === 'no_document' && (direction === 'payable' || (facets && withoutDocument === null)) ? 'all' : picked
+  // workspace that issues none, when it opens another one's link. If the counts
+  // can't be read there is no such button either, and the list would look empty.
+  const filter = picked === 'no_document' && (direction === 'payable' || (withoutDocument === null && (facets || facetsFailed))) ? 'all' : picked
   // What is still owed is owed whatever year it was issued in, so these two
   // filters list every year, as their counts and the summary do.
   const everyYear = filter === 'open' || filter === 'overdue'

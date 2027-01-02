@@ -663,9 +663,13 @@ describe('the filters in the address', () => {
       expect(api.invoices.list).toHaveBeenCalledTimes(1)
     })
 
-  it('drops the filter for missing documents where none are issued', async () => {
-    api.invoices.facets.mockResolvedValue({ years: [year], counts })
+  it.each([
+    ['none are issued', () => api.invoices.facets.mockResolvedValue({ years: [year], counts })],
+    ['the counts cannot be read', () => api.invoices.facets.mockRejectedValue(new Error('no'))],
+  ])('drops the filter for missing documents where %s', async (_, answer) => {
+    answer()
     open('/invoices?status=no_document')
     await waitFor(() => expect(api.invoices.list).toHaveBeenLastCalledWith({ direction: 'receivable', year, limit: 100, offset: 0 }))
+    expect(screen.getByTestId('invoice-filter-all')).toHaveAttribute('aria-pressed', 'true')
   })
 })
