@@ -123,3 +123,9 @@ Each file here records one decision about how Securo is built: what we chose, wh
 | [0109](0109-fiscal-documents-through-an-issuer-interface.md) | Fiscal documents are issued through an interface any issuer can implement |
 | [0110](0110-the-national-nfse-system-is-called-only-to-issue.md) | The national NFS-e system is called only for a document someone asked for |
 | [0111](0111-how-an-invoice-becomes-a-dps.md) | How an invoice becomes a DPS |
+| [0112](0112-plugin-choice-fields.md) | A plugin's connection form can offer a choice, and the plugin only gets one it offers |
+| [0113](0113-fixed-income-filled-in-from-its-rate.md) | A fixed-income holding's days before its first value are filled in from its rate, on request |
+| [0114](0114-plugin-widgets-run-locked-in-the-browser.md) | A plugin's widget runs in the browser, locked away from the page |
+| [0115](0115-plugins-from-a-folder-on-the-server.md) | Plugins can come from a folder on the server, standing in for the public version until disabled |
+| [0116](0116-widget-actions.md) | A plugin's widget asks the plugin's code on the server, only after something the person did |
+| [0117](0117-emails-carry-an-html-part-drawn-from-the-text.md) | Every email carries an HTML part, drawn from its plain text |

@@ -1030,7 +1030,11 @@ export interface RulePackRemoval {
 /** Text per locale; always has `en`. */
 export type LocalizedText = Record<string, string>
 
-export type PluginAction = 'install' | 'update' | 'remove'
+/** `use_local` puts the copy in the server's folder in the place of the public one; `disable` goes back. */
+export type PluginAction = 'install' | 'update' | 'remove' | 'use_local' | 'disable'
+
+/** The public catalog, or a folder on the server. */
+export type PluginSource = 'catalog' | 'local'
 export type PluginItemKind = 'category_groups' | 'categories' | 'rules'
 
 /** One field of an integration's connection form. */
@@ -1040,12 +1044,16 @@ export interface PluginField {
   /** Kept encrypted and never shown again. */
   secret: boolean
   required: boolean
-  /** `file`: the person picks a file (ADR 0035). */
-  type?: 'text' | 'file'
+  /** `file`: the person picks a file (ADR 0035). `choice`: one of `options` (ADR 0112). */
+  type?: 'text' | 'file' | 'choice'
   /** For a file: the extensions it takes (`.pdf`); empty for any. */
   accept?: string[]
   /** For a file: the largest it takes, in KB. */
   max_kb?: number
+  /** For a choice: what it offers, in the order shown. */
+  options?: { value: string; label: LocalizedText }[]
+  /** For a choice: the value selected when the form opens. */
+  default?: string | null
 }
 
 /** A file picked for a file field, as sent to the API: its name and its content in base64. */
@@ -1116,6 +1124,12 @@ export interface InstalledPlugin {
   name: LocalizedText
   version: string
   commit: string
+  /** Where the installed copy came from. */
+  source?: PluginSource
+  /** False for a local copy someone disabled: nothing of it runs. */
+  enabled?: boolean
+  /** The public version a local copy stands in for. */
+  public_version?: string | null
   installed_at: string
   /** For plugins with code. */
   integrations: PluginIntegration[]
@@ -1138,6 +1152,10 @@ export interface PluginConnection {
   id: string
   plugin_id: string
   integration: string
+  /** The integration's name, when only the plugin's other copy has it. */
+  integration_name?: LocalizedText | null
+  /** It has a bank connection, whatever the copy in use provides. */
+  syncs_as_bank?: boolean
   name: string
   status: PluginConnectionStatus
   /** Settings as typed; a file shows only its name and size. */
@@ -1168,6 +1186,8 @@ export interface PluginCodeConsent {
   connections: number
   /** An update to a version without code: its connections go, as on removal. */
   drops_code?: boolean
+  /** Connections that stay but don't run: only the other copy, public or local, has their integration. */
+  waiting?: number
   /** Bank connections the change ends: their accounts stay, as manual ones. */
   unlinks?: number
   /** MCP servers the agents would call, and on which host (ADR 0069). */
@@ -1176,12 +1196,18 @@ export interface PluginCodeConsent {
   runs_code?: boolean
   /** On an update: MCP servers the new version no longer brings. */
   removed_mcp_servers?: { key: string; name: Record<string, string>; host: string }[] | null
+  /** It ships scripts that draw its widgets in the viewer's browser (ADR 0114). */
+  runs_in_browser?: boolean
+  /** What those widgets can have its code on the server work out, with what people type in them (ADR 0116). */
+  actions?: { key: string; name: LocalizedText }[]
+  new_actions?: string[]
 }
 
 export interface PluginCatalogEntry {
   id: string
   owner: string
-  repository: string
+  /** Null for a plugin in a folder on the server that names none. */
+  repository: string | null
   release: string
   commit: string
   name: LocalizedText
@@ -1211,12 +1237,27 @@ export interface PluginCatalogEntry {
   fits_workspace: boolean
   /** Where Securo serves the plugin's icon; null draws the generated badge. */
   icon_url: string | null
+  /** Whether the catalog offers this, or a folder on the server. */
+  source?: PluginSource
+  /** An installed local copy whose folder is gone or can't be used: not for installing. */
+  folder_missing?: boolean
+  /** What the workspace has, whichever source it came from. */
   installed_version: string | null
+  installed_source?: PluginSource | null
+  /** False when what the workspace has is turned off. */
+  enabled?: boolean
   update_available: boolean
   /** A newer release this Securo can't run yet; null when the one offered is the newest. */
   newer_version?: string | null
   /** The Securo that newer release needs. */
   newer_min_securo_version?: string | null
+}
+
+/** The plugins in folders on the server, and for an administrator the folders left out. */
+export interface LocalPlugins {
+  plugins: PluginCatalogEntry[]
+  /** `folder` is null when it's the whole directory that can't be read. */
+  problems: { folder: string | null; reason: string }[]
 }
 
 /** An item a plugin points at: one of its own, or a built-in default. */
@@ -1279,9 +1320,24 @@ export interface ReportViewReference {
   color?: string | null
 }
 
+/** What the browser needs for a block a plugin's script draws (ADR 0114). The block it is on is the plain version. */
+export interface CustomWidget {
+  plugin_id: string
+  workspace_id: string
+  /** The release its script and data are from. */
+  commit: string
+  /** The script's checksum, which it is fetched by. */
+  script: string
+  libraries: string[]
+  /** Pixels held until the script has drawn. */
+  height: number
+  data: unknown
+}
+
 interface ReportViewBlockBase {
   title?: string | null
   width?: ReportViewWidth | null
+  custom?: CustomWidget | null
 }
 
 export type ReportViewBlock = ReportViewBlockBase &
@@ -1402,6 +1458,8 @@ export interface PluginPlan {
   action: PluginAction
   plugin_id: string
   version: string | null
+  /** A disable with no public version to go back to. */
+  turns_off?: boolean
   commit: string | null
   token: string
   create: PluginItem[]
@@ -1521,6 +1579,8 @@ export interface ImportPreviewTransaction {
   category_id?: string | null
   force_uncategorized?: boolean
   notes?: string | null
+  /** What an earlier version named this row, sent back so a re-import finds it. */
+  previous_description?: string | null
   /** A split across categories read back from a CSV export. */
   category_lines?: { category_name: string; amount: number }[] | null
 }
@@ -2495,7 +2555,15 @@ export interface AssetGroup {
   current_value_primary: number
 }
 
-/** A holding with days before its first value that can be filled in (ADR 0080). */
+/** The rate a fixed-income holding grows at, in percent (ADR 0113): a year, on
+ * top of a percentage of `index` when it follows one. */
+export interface AccrualRate {
+  annual_rate: number
+  index: string | null
+  index_percent: number
+}
+
+/** A holding with days before its first value that can be filled in (ADR 0080, ADR 0113). */
 export interface HoldingGap {
   asset_id: string
   name: string
@@ -2507,12 +2575,17 @@ export interface HoldingGap {
   /** The holding's own market symbol, used without a search. */
   symbol: string | null
   has_filled_values: boolean
+  /** Fixed income, filled in from its rate instead of a symbol: the one its
+   * connection states, when it does, and the indexes it can follow. */
+  accrual: { rate: AccrualRate | null; indexes: string[] } | null
 }
 
 export interface PriceHistoryGaps {
   gaps: HoldingGap[]
   /** Holdings with filled-in values, gap or not. */
   filled_asset_ids: string[]
+  /** Those among them filled in from their rate. */
+  accrual_asset_ids: string[]
 }
 
 export type PriceHistoryFillStatus = 'filled' | 'no_gap' | 'no_data' | 'currency_mismatch' | 'mismatch' | 'split_missing' | 'adjusted_units' | 'trades_disagree'
@@ -3411,7 +3484,8 @@ export interface InvoiceShareLink {
 }
 
 /** What the filter bar needs to render itself: which years have
- *  invoices, and how many sit in each state for the selected year. */
+ *  invoices, and how many sit in each state for the selected year.
+ *  `open` and `overdue` count every year: what is owed is owed today. */
 export interface InvoiceFacets {
   years: number[]
   counts: {
@@ -3423,6 +3497,8 @@ export interface InvoiceFacets {
     /** Without a fiscal document. Null where none is issued. */
     no_document?: number | null
   }
+  /** Open invoices the selected year leaves out. */
+  open_other_years: number
 }
 
 // ---------------------------------------------------------------------------

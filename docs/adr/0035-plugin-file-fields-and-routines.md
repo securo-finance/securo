@@ -7,6 +7,7 @@
 - Exception to: [0019](0019-s3-storage.md)
 - Extended by [0038](0038-plugin-connection-recovers-with-new-values.md): a connection is fixed in place with new values, and a routine-only one runs its routines at once to prove them.
 - Extended by [0098](0098-plugins-raise-notifications.md): a routine, like `sync`, may also return `notifications`.
+- Extended by [0112](0112-plugin-choice-fields.md): a field can also be a choice from a fixed list.
 
 ## Context
 

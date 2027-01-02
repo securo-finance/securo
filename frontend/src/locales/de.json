@@ -438,6 +438,7 @@
     "allYears": "All years",
     "emptyYear": "In {{year}} wurde nichts ausgestellt.",
     "showAllYears": "Show all years",
+    "openOtherYears": "Offen aus anderen Jahren: {{count}}",
     "label": {
       "invoice": "Invoice",
       "billTo": "Bill to",
@@ -1032,6 +1033,8 @@
     "deleted": "Transaktion gelöscht",
     "confirmDelete": "Möchtest du diese Transaktion wirklich löschen?",
     "makeRecurring": "Als wiederkehrend einrichten",
+    "discardChanges": "Änderungen verwerfen",
+    "discardChangesDescription": "Die nicht gespeicherten Änderungen an dieser Transaktion gehen verloren.",
     "makeInstallment": "Als Raten wiederholen",
     "installmentCount": "Anzahl der Raten",
     "installmentPostAll": "Alle Raten als gebucht markieren",
@@ -1087,6 +1090,8 @@
     "ignoredHide": "Ausblenden",
     "ignoredHiddenValue": "Ausgeblendet",
     "flagged": "Markiert",
+    "flaggedBadge": "Markiert",
+    "selectTransaction": "{{description}} auswählen",
     "flagAction": "Markieren",
     "unflagAction": "Markierung entfernen",
     "flagSuccess": "Buchung markiert",
@@ -1215,6 +1220,7 @@
     "transferOpenAccount": "Konto {{account}} öffnen",
     "transferTooltip": "Umbuchungen sind von den Berichts- und Dashboard-Summen ausgeschlossen",
     "installmentTooltip": "Ratenzahlung — {{count}} Belastungen von insgesamt {{total}}",
+    "installmentLabel": "Rate {{number}} von {{total}}",
     "billOverrideTooltip": "Verschoben auf die Abrechnung fällig am {{date}}",
     "effectiveBillDate": "Effektives Abrechnungsdatum",
     "effectiveBillDateHint": "manuell, überschreibt den automatischen Zyklus",
@@ -2911,7 +2917,26 @@
     "priceHistoryResultTradesDisagree": "Vor dem {{date}} kann nichts ergänzt werden: Die Kurse dieses Symbols davor passen nicht zu den Transaktionen der Position. Wenn die Transaktionen stimmen, hat die Quelle ihre älteren Kurse wahrscheinlich für ein Ereignis angepasst, das sie nicht als Split meldet, etwa eine Bezugsrechtsemission.",
     "performanceIncludesIncome": "Die Renditen enthalten Dividenden, Zinsen und andere Erträge, die bei deinen Positionen erfasst sind, vor Steuern.",
     "performanceIncomeHint": "Erträge, die dir eine Position ausgezahlt hat, zählen zu ihrer Rendite. Wird eine Dividende gezahlt, fällt der Kurs meist um etwa denselben Betrag. Beides gleicht sich aus und sieht nicht wie ein Verlust aus. Sie zählen am Ex-Tag oder am Zahlungstag, wenn kein Ex-Tag eingetragen ist. Erfasse nur Erträge, die dir ausgezahlt wurden: Was in der Position geblieben ist, steckt schon in ihrem Wert.",
-    "performanceBenchmarkIncomeHint": "Aktien und Fonds, mit denen du vergleichst, zählen ihre Dividenden ebenfalls mit. Viele Indizes lassen sie weg und können deshalb schlechter aussehen, als sie waren."
+    "performanceBenchmarkIncomeHint": "Aktien und Fonds, mit denen du vergleichst, zählen ihre Dividenden ebenfalls mit. Viele Indizes lassen sie weg und können deshalb schlechter aussehen, als sie waren.",
+    "sourceAccrual": "Aus dem Zinssatz",
+    "accrualGap": "Keine Werte vor dem {{date}}. Sie können anhand des Zinssatzes ergänzt werden.",
+    "accrualFilled": "Einige Werte wurden anhand des Zinssatzes ergänzt.",
+    "accrualFill": "Anhand des Zinssatzes ergänzen",
+    "accrualRemoveConfirm": "Damit werden alle anhand des Zinssatzes ergänzten Werte dieser Position gelöscht. Ihr Diagramm zeigt für diese Tage wieder die Handelspreise.",
+    "accrualDialogDescription": "Jeder Tag vor dem ersten Saldo der Bank wird aus diesem mit dem Zinssatz unten berechnet. Wo das nicht zum gezahlten Preis passt, wird nichts ergänzt.",
+    "fillDialogTitle": "Die Tage vor dem Hinzufügen der Positionen ergänzen",
+    "fillDialogDescription": "Eine Position mit Marktsymbol erhält ihre Schlusskurse, Zinsanlagen werden nach ihrem Zinssatz berechnet. Wo das nicht zu den eigenen Werten und Transaktionen der Position passt, wird nichts ergänzt.",
+    "accrualGrowsAt": "Verzinsung",
+    "accrualFixed": "Fester Zinssatz",
+    "accrualPercent": "% des Index",
+    "accrualRate": "% pro Jahr",
+    "accrualPlus": "Plus % pro Jahr",
+    "accrualFromConnection": "So wie die Bank ihn angibt. Korrigiere ihn, wenn dein Vertrag etwas anderes sagt.",
+    "accrualResultNoRate": "Gib zuerst den festen Zinssatz oder den Prozentsatz des Index ein.",
+    "accrualResultTradesDisagree": "Vor dem {{date}} kann nichts ergänzt werden: Mit diesem Zinssatz passen die Transaktionen davor nicht zum Saldo der Bank. Prüfe den Zinssatz. Wenn er stimmt, hat die Bank einen früheren Kauf vielleicht an einem anderen Tag oder zu einem anderen Preis gemeldet.",
+    "accrualResultNoData": "Der Index für diese Tage konnte nicht geladen werden. Versuche es später erneut.",
+    "accrualIndexesOff": "Indexwerte sind auf diesem Server deaktiviert, daher kann nur ein fester Zinssatz verwendet werden.",
+    "accrualResultError": "Konnte nicht ergänzt werden. Versuche es in einer Minute erneut."
   },
   "reports": {
     "cashScenario": {
@@ -3365,6 +3390,7 @@
     "shareExact": "Genaue Beträge",
     "sharePercent": "Prozentsätze",
     "shareSettlement": "Rückzahlung (Abrechnung)",
+    "settlementBadge": "Ausgleich",
     "percentSum": "Summe: {{total}}%",
     "amountSum": "Summe: {{total}} / {{target}} {{currency}}",
     "equalHint": "Jedes ausgewählte Mitglied erhält einen gleichen Anteil.",
@@ -4853,7 +4879,9 @@
     "planTitle": {
       "install": "{{name}} installieren?",
       "update": "{{name}} aktualisieren?",
-      "remove": "{{name}} entfernen?"
+      "remove": "{{name}} entfernen?",
+      "use_local": "Lokale Kopie von {{name}} verwenden?",
+      "disable": "Lokale Kopie von {{name}} deaktivieren?"
     },
     "planIntro": "Das ändert sich in diesem Workspace:",
     "planFailed": "Konnte nicht laden, was sich ändern würde.",
@@ -4864,12 +4892,16 @@
     "confirm": {
       "install": "Installieren",
       "update": "Aktualisieren",
-      "remove": "Entfernen"
+      "remove": "Entfernen",
+      "use_local": "Lokale Kopie verwenden",
+      "disable": "Deaktivieren"
     },
     "done": {
       "install": "{{name}} installiert",
       "update": "{{name}} aktualisiert",
-      "remove": "{{name}} entfernt"
+      "remove": "{{name}} entfernt",
+      "use_local": "{{name}} nutzt jetzt die lokale Kopie",
+      "disable": "Lokale Kopie von {{name}} deaktiviert"
     },
     "kind": {
       "category_groups_one": "{{count}} Gruppe",
@@ -4905,7 +4937,8 @@
       },
       "status": {
         "installed": "Installiert",
-        "updates": "Update verfügbar"
+        "updates": "Update verfügbar",
+        "local": "Lokal"
       },
       "clear": "Filter zurücksetzen",
       "trendingHint": "Am schnellsten wachsend, gemessen an ihrer Größe",
@@ -5002,6 +5035,9 @@
     },
     "code": {
       "runsCode": "Dieses Plugin führt Code auf deinem Server aus, isoliert von Securo und deinen Daten. Plugins werden von Securo nicht geprüft: Installiere nur Code, dem du vertraust.",
+      "runsInBrowser": "Es führt auch Code in deinem Browser aus, um seine Widgets zu zeichnen. Dieser Code erreicht weder diese Seite noch deine Anmeldung noch das Internet.",
+      "actions": "Aktionen in seinen Widgets",
+      "actionsHint": "Was Personen in die Widgets eingeben, geht an den Code des Plugins auf deinem Server. Auch wer nur lesen darf, kann sie nutzen.",
       "network": "Erreicht",
       "noNetwork": "Nichts: Keine Daten verlassen deinen Server.",
       "access": "Nutzt in diesem Arbeitsbereich",
@@ -5114,6 +5150,9 @@
       "fileAccepts": "{{types}}, bis {{size}} KB",
       "fileAny": "Beliebige Datei, bis {{size}} KB",
       "currentFile": "aktuell: {{name}}",
+      "choicePlaceholder": "Option auswählen",
+      "choiceNone": "Keine",
+      "choiceGone": "Die für „{{field}}“ gewählte Option wird nicht mehr angeboten. Wähle erneut.",
       "fileSaved": "eine Datei ist gespeichert",
       "fileWrongType": "{{name}} ist keine {{types}}-Datei.",
       "fileTooBig": "{{name}} ist größer als {{size}} KB.",
@@ -5128,7 +5167,35 @@
       "serviceError": "Der Dienst meldete einen Fehler: {{message}}"
     },
     "onlyForBusiness": "Nur geschäftliche Workspaces",
-    "onlyForPersonal": "Nur persönliche Workspaces"
+    "onlyForPersonal": "Nur persönliche Workspaces",
+    "local": {
+      "mark": "Lokal",
+      "markHint": "Aus einem Ordner auf diesem Server, nicht aus dem Katalog",
+      "available": "Lokale Kopie verfügbar",
+      "off": "Aus",
+      "use": "Lokale Kopie verwenden",
+      "disable": "Lokale Kopie deaktivieren",
+      "installPublic": "Öffentliche Version installieren",
+      "inUse": "Dieser Workspace nutzt die lokale Kopie. Beim Deaktivieren geht er zu Version {{version}} zurück.",
+      "inUseAlone": "Dieser Workspace nutzt die lokale Kopie. Beim Deaktivieren stoppt das Plugin, seine Verbindungen bleiben erhalten.",
+      "newerPublic": "Der Katalog hat Version {{version}}.",
+      "isOff": "Dieses Plugin ist aus. Seine Verbindungen und Einstellungen bleiben erhalten.",
+      "folderGone": "Sein Ordner auf diesem Server ist nicht lesbar. Die installierte Kopie bleibt, wie sie ist.",
+      "problems": "Ordner, die nicht als Plugins verwendet werden können",
+      "directory": "Ordner für lokale Plugins",
+      "localOff": "Lokal, aus",
+      "paused": "Pausiert",
+      "pausedOff": "Das Plugin ist aus.",
+      "pausedWaiting": "Die verwendete Version unterstützt sie nicht. Mit der passenden Version läuft sie weiter.",
+      "plan": {
+        "use": "Dieser Workspace nutzt dann die Kopie aus dem Ordner dieses Servers, Version {{version}}.",
+        "off": "Das Plugin läuft in diesem Workspace nicht mehr. Verbindungen, Einstellungen, Kategorien und Regeln bleiben, und die Regeln wirken weiter.",
+        "back": "Dieser Workspace geht zu Version {{version}} zurück. Daten, die die lokale Kopie gespeichert hat, bleiben unverändert.",
+        "waiting": "Verbindungen, die pausieren und erhalten bleiben: {{count}}",
+        "lost": "Version {{version}} lässt sich nicht wiederherstellen: Sie ist weder auf diesem Server noch im Katalog vorhanden."
+      },
+      "failed": "Die Plugins aus dem Ordner dieses Servers konnten nicht geladen werden."
+    }
   },
   "library": {
     "title": "Bibliothek",
@@ -5487,6 +5554,9 @@
     "badge": "Erstattung",
     "badgeTooltip": "Vollständig mit dem verknüpft, was sie zurückzahlt",
     "rowNet": "Netto {{amount}}",
+    "rowOf": "von {{amount}}",
+    "partial": "Teilweise",
+    "reimbursed": "Erstattet",
     "rowLeft": "{{amount}} nicht verknüpft",
     "sectionEmpty": "Verknüpfe Zahlungen, mit denen dir das zurückgezahlt wurde, oder eine Rückerstattung, damit nur der Nettobetrag zählt.",
     "sectionLinked": "Mit Erstattungen verknüpft",
@@ -5912,6 +5982,25 @@
     "taxPlaceholder": "0 oder 15 %",
     "rateNeedsAmount": "Gib zuerst den Betrag ein, um die Steuer zu berechnen.",
     "rateWorksOut": "{{rate}} → {{tax}}"
+  },
+  "customWidget": {
+    "broken": "Bei diesem Widget ist ein Problem aufgetreten, deshalb siehst du hier stattdessen seine Daten.",
+    "hung": "Dieses Widget reagiert nicht mehr, deshalb siehst du hier stattdessen seine Daten.",
+    "private": "Werte sind ausgeblendet, und das Widget eines Plugins kann seine eigenen nicht ausblenden. Hier sind stattdessen seine Daten.",
+    "showAnyway": "Trotzdem anzeigen",
+    "asData": "Als Daten anzeigen",
+    "asWidget": "Als Widget anzeigen",
+    "updated": "Dieses Plugin wurde aktualisiert. Bis du neu lädst, siehst du die alte Version mit ihren alten Zahlen. Beim Neuladen gehen deine Eingaben verloren.",
+    "reload": "Widget neu laden",
+    "action": {
+      "failed": "Das hat nicht geklappt: Im Plugin ist ein Problem aufgetreten.",
+      "slow": "Das Plugin hat zu lange für eine Antwort gebraucht. Versuche es gleich noch einmal.",
+      "busy": "Es sind noch zu viele Antworten unterwegs. Warte einen Moment und versuche es noch einmal.",
+      "updated": "Dieses Plugin wurde aktualisiert. Lade das Widget neu und versuche es noch einmal.",
+      "gone": "Dieses Plugin ist in diesem Arbeitsbereich nicht mehr aktiv.",
+      "unavailable": "Das Plugin ist gerade nicht erreichbar. Versuche es gleich noch einmal.",
+      "unasked": "Das Widget wollte das von sich aus tun. Klicke darin zuerst etwas an oder ändere etwas."
+    }
   },
   "fiscalDocuments": {
     "title": "Steuerdokumente",

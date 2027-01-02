@@ -438,6 +438,7 @@
     "allYears": "全部年份",
     "emptyYear": "{{year}} 年沒有開具記錄。",
     "showAllYears": "顯示全部年份",
+    "openOtherYears": "其他年份未結清：{{count}}",
     "label": {
       "invoice": "發票",
       "billTo": "購方",
@@ -1032,6 +1033,8 @@
     "deleted": "交易已刪除",
     "confirmDelete": "確定要刪除這筆交易嗎？",
     "makeRecurring": "設為週期性交易",
+    "discardChanges": "放棄變更",
+    "discardChangesDescription": "此交易中未儲存的變更將會遺失。",
     "makeInstallment": "設為分期付款",
     "installmentCount": "分期期數",
     "installmentPostAll": "將所有分期標記為已入賬",
@@ -1087,6 +1090,8 @@
     "ignoredHide": "隱藏",
     "ignoredHiddenValue": "已隱藏",
     "flagged": "已標記",
+    "flaggedBadge": "已標記",
+    "selectTransaction": "選擇 {{description}}",
     "flagAction": "標記",
     "unflagAction": "取消標記",
     "flagSuccess": "已標記該交易",
@@ -1220,6 +1225,7 @@
     "effectiveBillDateHint": "手動指定，將覆蓋自動結單週期",
     "effectiveBillDatePlaceholder": "月結單到期日（可選）",
     "bankDate": "銀行記帳日",
+    "installmentLabel": "第 {{number}} 期，共 {{total}} 期",
     "reportingDate": "報表歸屬日",
     "reportingDateHint": "更改此交易在全應用報表中的統計週期，銀行記帳日保持不變。",
     "reportingDatePlaceholder": "選擇日期（可選）",
@@ -2910,7 +2916,26 @@
     "priceHistoryResultTradesDisagree": "{{date}}之前的數據無法補全:此代碼在該日期之前的價格與持倉的交易不符。如果交易無誤,數據源很可能就一項未作為拆股報告的事件(例如供股)調整了較早的價格。",
     "performanceIncludesIncome": "回報包括您持倉中記錄的股息、利息和其他收入（稅前）。",
     "performanceIncomeHint": "持倉付給您的收入計入它的回報。派發股息時，價格通常會下跌大致相同的金額，兩者互相抵銷，不會顯示為虧損。收入在除息日計入；如果沒有填寫除息日，則在付款日計入。請只記錄實際付給您的收入：如果收入留在持倉中，其價值已經反映了它。",
-    "performanceBenchmarkIncomeHint": "您用來比較的股票和基金也會計入各自的股息。許多指數不計股息，因此看起來可能比實際表現差。"
+    "performanceBenchmarkIncomeHint": "您用來比較的股票和基金也會計入各自的股息。許多指數不計股息，因此看起來可能比實際表現差。",
+    "sourceAccrual": "按利率",
+    "accrualGap": "{{date}} 之前沒有數值，可以按利率補全。",
+    "accrualFilled": "部分數值已按利率補全。",
+    "accrualFill": "按利率補全",
+    "accrualRemoveConfirm": "這會刪除此持倉所有按利率補全的數值。這些日期的圖表會回復為交易價格。",
+    "accrualDialogDescription": "銀行首個結餘之前的每一天，都由該結餘按下方利率倒推得出。結果與實際支付的價格不符的日期不會補全。",
+    "fillDialogTitle": "補全加入持倉之前的日子",
+    "fillDialogDescription": "有市場代碼的持倉會得到其收市價，固定收益則按其利率計算。結果與持倉自身的數值和交易不符的日期不會補全。",
+    "accrualGrowsAt": "計息方式",
+    "accrualFixed": "固定利率",
+    "accrualPercent": "指數的百分比（%）",
+    "accrualRate": "年利率（%）",
+    "accrualPlus": "另加年利率（%）",
+    "accrualFromConnection": "這是銀行提供的利率。如果與你的合約不一致，請修改。",
+    "accrualResultNoRate": "請先輸入固定利率或指數的百分比。",
+    "accrualResultTradesDisagree": "{{date}} 之前的數據無法補全：按此利率，該日期之前的交易與銀行結餘不符。請檢查利率。如果利率無誤，可能是銀行以其他日期或價格報告了較早的買入。",
+    "accrualResultNoData": "無法載入這些日期的指數。請稍後再試。",
+    "accrualIndexesOff": "此伺服器已關閉指數數據，因此只能使用固定利率。",
+    "accrualResultError": "無法補全。請一分鐘後再試。"
   },
   "reports": {
     "cashScenario": {
@@ -3364,6 +3389,7 @@
     "shareExact": "指定金額",
     "sharePercent": "按百分比",
     "shareSettlement": "還款（結算）",
+    "settlementBadge": "結算",
     "percentSum": "合計：{{total}}%",
     "amountSum": "合計：{{total}} / {{target}} {{currency}}",
     "equalHint": "每位所選成員均攤相同金額。",
@@ -4852,7 +4878,9 @@
     "planTitle": {
       "install": "安裝 {{name}}？",
       "update": "更新 {{name}}？",
-      "remove": "移除 {{name}}？"
+      "remove": "移除 {{name}}？",
+      "use_local": "使用 {{name}} 的本機副本？",
+      "disable": "停用 {{name}} 的本機副本？"
     },
     "planIntro": "此工作區將發生以下更改：",
     "planFailed": "無法載入此次更改的預覽內容。",
@@ -4863,12 +4891,16 @@
     "confirm": {
       "install": "安裝",
       "update": "更新",
-      "remove": "移除"
+      "remove": "移除",
+      "use_local": "使用本機副本",
+      "disable": "停用"
     },
     "done": {
       "install": "已安裝 {{name}}",
       "update": "已更新 {{name}}",
-      "remove": "已移除 {{name}}"
+      "remove": "已移除 {{name}}",
+      "use_local": "{{name}} 現在使用本機副本",
+      "disable": "已停用 {{name}} 的本機副本"
     },
     "kind": {
       "category_groups_one": "{{count}} 個分類組",
@@ -4904,7 +4936,8 @@
       },
       "status": {
         "installed": "已安裝",
-        "updates": "有可用更新"
+        "updates": "有可用更新",
+        "local": "本機"
       },
       "clear": "清除篩選",
       "trendingHint": "相對於體量增長最快",
@@ -5001,6 +5034,9 @@
     },
     "code": {
       "runsCode": "此外掛程式會在你的伺服器上運行代碼，並與 Securo 及你的數據隔離。外掛程式未經 Securo 審核：請僅安裝你信任的代碼。",
+      "runsInBrowser": "它亦會在你的瀏覽器中運行代碼來繪製小組件。該代碼無法存取此頁面、你的登入工作階段或互聯網。",
+      "actions": "小組件中的操作",
+      "actionsHint": "用戶在其小組件中輸入的內容會傳送至你伺服器上的外掛程式代碼。只有檢視權限的成員亦可使用。",
       "network": "訪問外部網絡",
       "noNetwork": "無：不會有任何數據離開你的伺服器。",
       "access": "在目前工作區使用的權限",
@@ -5113,6 +5149,9 @@
       "fileAccepts": "{{types}}，不超過 {{size}} KB",
       "fileAny": "任意檔案，不超過 {{size}} KB",
       "currentFile": "目前檔案：{{name}}",
+      "choicePlaceholder": "請選擇",
+      "choiceNone": "無",
+      "choiceGone": "為「{{field}}」選擇的選項已不再提供。請重新選擇。",
       "fileSaved": "已儲存檔案",
       "fileWrongType": "{{name}} 不是 {{types}} 檔案。",
       "fileTooBig": "{{name}} 超過 {{size}} KB 限制。",
@@ -5127,7 +5166,35 @@
       "serviceError": "該服務返回錯誤：{{message}}"
     },
     "onlyForBusiness": "僅限企業工作區",
-    "onlyForPersonal": "僅限個人工作區"
+    "onlyForPersonal": "僅限個人工作區",
+    "local": {
+      "mark": "本機",
+      "markHint": "來自此伺服器上的資料夾，而非目錄",
+      "available": "有本機副本",
+      "off": "已停用",
+      "use": "使用本機副本",
+      "disable": "停用本機副本",
+      "installPublic": "安裝公開版本",
+      "inUse": "此工作區使用本機副本。停用後會回復到版本 {{version}}。",
+      "inUseAlone": "此工作區使用本機副本。停用後外掛程式會停止，連接會保留。",
+      "newerPublic": "目錄中有版本 {{version}}。",
+      "isOff": "此外掛程式已停用。其連接和設定會保留。",
+      "folderGone": "無法讀取它在此伺服器上的資料夾。已安裝的副本維持不變。",
+      "problems": "無法用作外掛程式的資料夾",
+      "directory": "本機外掛程式資料夾",
+      "localOff": "本機，已停用",
+      "paused": "已暫停",
+      "pausedOff": "其外掛程式已停用。",
+      "pausedWaiting": "目前使用的版本不支援它。換回支援它的版本後會恢復。",
+      "plan": {
+        "use": "此工作區將使用此伺服器資料夾中的副本，版本 {{version}}。",
+        "off": "外掛程式會在此工作區停止執行。其連接、設定、類別和規則會保留，規則繼續生效。",
+        "back": "此工作區會回復到版本 {{version}}。本機副本儲存的資料維持不變。",
+        "waiting": "將會暫停並保留的連接：{{count}}",
+        "lost": "無法回復版本 {{version}}：此伺服器和目錄中都已沒有它。"
+      },
+      "failed": "無法載入此伺服器資料夾中的外掛程式。"
+    }
   },
   "library": {
     "title": "資源庫",
@@ -5486,6 +5553,9 @@
     "badge": "報銷",
     "badgeTooltip": "已全額關聯到其償還的交易",
     "rowNet": "淨額 {{amount}}",
+    "rowOf": "原金額 {{amount}}",
+    "partial": "部分報銷",
+    "reimbursed": "已報銷",
     "rowLeft": "{{amount}} 未關聯",
     "sectionEmpty": "關聯償還此筆交易的付款或退款，使其只計入淨額。",
     "sectionLinked": "已關聯報銷",
@@ -5911,6 +5981,25 @@
     "taxPlaceholder": "0 或 15%",
     "rateNeedsAmount": "請先輸入金額以計算稅款。",
     "rateWorksOut": "{{rate}} → {{tax}}"
+  },
+  "customWidget": {
+    "broken": "此小組件出現問題，因此改為顯示其數據。",
+    "hung": "此小組件停止回應，因此改為顯示其數據。",
+    "private": "金額已隱藏，而外掛程式的小組件無法隱藏自己的金額，因此改為顯示其數據。",
+    "showAnyway": "仍然顯示",
+    "asData": "以數據形式查看",
+    "asWidget": "以小組件形式查看",
+    "updated": "此外掛程式已更新。在重新載入之前，你看到的是舊版本及其舊數據。重新載入會清除你輸入的內容。",
+    "reload": "重新載入小組件",
+    "action": {
+      "failed": "未能完成：外掛程式出現問題。",
+      "slow": "外掛程式回應時間過長。請稍後再試。",
+      "busy": "仍有太多回應尚未返回。請稍等片刻再試。",
+      "updated": "此外掛程式已更新。請重新載入小組件後再試。",
+      "gone": "此外掛程式在目前工作區中已不再啟用。",
+      "unavailable": "目前無法連接外掛程式。請稍後再試。",
+      "unasked": "小組件試圖自行執行此操作。請先在其中按下或更改某項內容。"
+    }
   },
   "fiscalDocuments": {
     "title": "稅務單據",

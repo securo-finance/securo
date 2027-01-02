@@ -156,7 +156,7 @@ jobs:
             // lane; the comparison below says the same thing and also covers
             // the case that list could not: our pull request, the App's verdict.
 
-            const REQUIRED = ['Backend Tests', 'Frontend Checks', 'Helm Checks'];
+            const REQUIRED = ['Backend Tests', 'Frontend Checks', 'Helm Checks', 'Widget Lock'];
 
             // A line that closes an issue once it is in a commit on the default
             // branch: the keyword GitHub reads, followed by a reference. It

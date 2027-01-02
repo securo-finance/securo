@@ -87,6 +87,8 @@ import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { useCreateTransaction } from '@/hooks/use-create-transaction'
 import { MobileTransactionRow } from '@/components/mobile-transaction-row'
+import { MobileDayGroup } from '@/components/mobile-day-group'
+import { MOBILE_LIST_CARD } from '@/lib/mobile-list-card'
 import { useAuth } from '@/contexts/auth-context'
 import { useWorkspace } from '@/contexts/workspace-context'
 import { useCollectionFilter } from '@/contexts/collection-filter-context'
@@ -305,6 +307,15 @@ export default function TransactionsPage() {
   const [createRuleInitialData, setCreateRuleInitialData] = useState<RuleDialogInitialData | undefined>(undefined)
   // The row a recurring bill is being created from (issue #429).
   const [recurringSource, setRecurringSource] = useState<Transaction | null>(null)
+  // The list row to give focus back to when the form was opened from the
+  // editor: the button that opened the form closes with the editor.
+  const recurringReturnFocus = useRef<HTMLButtonElement | null>(null)
+  useEffect(() => {
+    if (recurringSource) return
+    const target = recurringReturnFocus.current
+    recurringReturnFocus.current = null
+    if (target?.isConnected) target.focus({ preventScroll: true })
+  }, [recurringSource])
   const [isBulkBarPulsing, setIsBulkBarPulsing] = useState(false)
   const [menuEpoch, setMenuEpoch] = useState(0)
   const bulkTagInputRef = useRef<HTMLInputElement>(null)
@@ -1040,27 +1051,20 @@ export default function TransactionsPage() {
 
   // Group transactions by date for the mobile card view
   const groupedByDate = useMemo(() => {
-    const groups: { date: string; label: string; items: Transaction[] }[] = []
-    let current: { date: string; label: string; items: Transaction[] } | null = null
+    const groups: { date: string; items: Transaction[] }[] = []
+    let current: { date: string; items: Transaction[] } | null = null
     for (const tx of filteredItems) {
       const reportingDate = listDate(tx)
       if (!current || current.date !== reportingDate) {
-        current = {
-          date: reportingDate,
-          label: new Date(reportingDate + 'T00:00:00').toLocaleDateString(dateLocale, {
-            weekday: 'short',
-            day: 'numeric',
-            month: 'short',
-            year: 'numeric',
-          }),
-          items: [],
-        }
+        current = { date: reportingDate, items: [] }
         groups.push(current)
       }
       current.items.push(tx)
     }
     return groups
-  }, [filteredItems, dateLocale])
+  }, [filteredItems])
+
+  const dayBlocks = isMobile && !isLoading && filteredItems.length > 0
 
   // Pre-resolve accounts into a Map for O(1) lookup in the mobile card view
   const accountById = useMemo(() => {
@@ -2078,7 +2082,15 @@ export default function TransactionsPage() {
 
       {/* Table / Mobile Cards */}
       {viewMode === 'list' && (
-      <div className="bg-card rounded-xl border border-border shadow-sm overflow-hidden mb-4">
+      <div
+        className={cn(
+          'mb-4',
+          !dayBlocks && 'bg-card rounded-xl border border-border shadow-sm overflow-hidden',
+          // The bulk bar floats over the end of the list: without pagination,
+          // which makes room for it, the room goes here, after the totals.
+          isMobile && selectedIds.size > 0 && (data?.total ?? 0) <= 10 && 'pb-20',
+        )}
+      >
         {isLoading ? (
           <div className="p-6 space-y-3">
             {Array.from({ length: 5 }).map((_, i) => (
@@ -2087,14 +2099,10 @@ export default function TransactionsPage() {
           </div>
         ) : isMobile ? (
           /* ── Mobile card view: grouped by date ── */
-          <div>
+          // With rows, each day is a card of its own.
+          <div className="flex flex-col gap-3.5">
             {groupedByDate.map((group) => (
-              <div key={group.date}>
-                <div className="bg-muted/80 px-4 py-1.5 border-b border-border">
-                  <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                    {group.label}
-                  </span>
-                </div>
+              <MobileDayGroup key={group.date} date={group.date} locale={dateLocale}>
                 {group.items.map((tx) => (
                   <MobileTransactionRow
                     key={tx.id}
@@ -2103,6 +2111,7 @@ export default function TransactionsPage() {
                     groupName={tx.group_id ? groupNameById.get(tx.group_id) : undefined}
                     selected={selectedIds.has(tx.id)}
                     selectable={canWrite && !tx.is_shared}
+                    selecting={selectedIds.size > 0}
                     canWrite={canWrite}
                     highlighted={tx.id === highlightId}
                     highlightedRowRef={tx.id === highlightId ? highlightedRowRef : undefined}
@@ -2111,12 +2120,6 @@ export default function TransactionsPage() {
                     userCurrency={userCurrency}
                     showUnread
                     onSelect={toggleSelect}
-                    onMakeRecurring={
-                      canWrite && recurringOn && !tx.is_shared && !tx.virtual
-                        && !tx.transfer_pair_id && !tx.recurring_transaction_id
-                        ? setRecurringSource
-                        : undefined
-                    }
                     onClick={(t, returnFocusTo) => {
                       if (t.is_shared) {
                         if (t.group_id) navigate(`/groups/${t.group_id}`)
@@ -2126,7 +2129,7 @@ export default function TransactionsPage() {
                     }}
                   />
                 ))}
-              </div>
+              </MobileDayGroup>
             ))}
             {filteredItems.length === 0 && (
               <div className="text-center py-16 text-muted-foreground">
@@ -2321,7 +2324,12 @@ export default function TransactionsPage() {
         {/* Filtered summary (issue #185): income / expenses / net across
             ALL rows matching the active filters — not just this page. */}
         {!isLoading && data?.summary && filteredItems.length > 0 && (
-          <div className="flex flex-col sm:flex-row flex-wrap sm:items-center gap-x-5 gap-y-1 border-t border-border bg-muted/30 px-4 py-2.5">
+          <div
+            className={cn(
+              'flex flex-col sm:flex-row flex-wrap sm:items-center gap-x-5 gap-y-1 px-4 py-2.5',
+              dayBlocks ? cn(MOBILE_LIST_CARD, 'mt-3.5') : 'border-t border-border bg-muted/30',
+            )}
+          >
             {/* Mobile: count + saldo on first line */}
             <div className="flex items-center justify-between sm:hidden">
               <span className="text-xs text-muted-foreground">
@@ -2832,6 +2840,19 @@ export default function TransactionsPage() {
           setEditingTx(null)
           handleCreateRuleFromTransaction(tx)
         }}
+        // Phones only: the desktop table offers this on its context menu.
+        // Like the rule action, it leaves the editor for the next form.
+        onMakeRecurring={
+          isMobile && editingTx && canWrite && recurringOn && !editingTx.is_shared
+            && !editingTx.virtual && !editingTx.transfer_pair_id
+            && !editingTx.recurring_transaction_id
+            ? (tx) => {
+                recurringReturnFocus.current = editorReturnFocus.current
+                closeTransactionDialog()
+                setRecurringSource(tx)
+              }
+            : undefined
+        }
         // Same rule as opening: a viewer cannot write the marker, and a shared
         // row belongs to another workspace (issues #636, #2039).
         onMarkUnread={editingTx && canWrite && !editingTx.is_shared ? () => {

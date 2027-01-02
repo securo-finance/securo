@@ -25,6 +25,7 @@ import logging
 import re
 from dataclasses import dataclass
 from datetime import datetime
+from typing import ClassVar, Literal
 from urllib.parse import urljoin, urlsplit
 
 import httpx
@@ -52,10 +53,10 @@ logger = logging.getLogger(__name__)
 
 _TIMEOUT = 10.0
 _MAX_INDEX_BYTES = 4 << 20
-_MAX_MANIFEST_BYTES = 2 << 20
-_MAX_README_BYTES = 256 << 10
+MAX_MANIFEST_BYTES = 2 << 20
+MAX_README_BYTES = 256 << 10
 _MAX_RELEASE_NOTES_BYTES = 256 << 10
-_MAX_ARCHIVE_BYTES = 20 << 20
+MAX_ARCHIVE_BYTES = 20 << 20
 MAX_ICON_BYTES = 64 << 10
 _MANIFEST_CACHE_SIZE = 256
 #: Icons kept in memory: at 64 KB each, 4 MB at most.
@@ -85,28 +86,22 @@ class PluginIndexError(Exception):
     """The catalog or a manifest couldn't be fetched or isn't valid."""
 
 
-class IndexEntry(BaseModel):
-    """One plugin as the index describes it."""
+#: Where a plugin offered here comes from: the public catalog, or a folder on the server.
+Source = Literal["catalog", "local"]
+
+
+class PluginEntry(BaseModel):
+    """One plugin as it is offered here, wherever it comes from."""
 
     model_config = ConfigDict(extra="ignore", frozen=True)
 
+    source: ClassVar[Source]
+
     id: str = Field(pattern=ID_PATTERN)
-    repository: str = Field(pattern=REPOSITORY_PATTERN)
+    repository: str | None = Field(default=None, pattern=REPOSITORY_PATTERN)
     release: str = Field(min_length=1, max_length=64)
     commit: str = Field(pattern=r"^[0-9a-f]{40}$")
-    manifest: str = Field(min_length=1, max_length=512, description="The manifest copy, relative to the index.")
     manifest_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
-    readme: str | None = Field(default=None, max_length=512, description="The README copy, relative to the index.")
-    readme_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
-    release_notes: str | None = Field(
-        default=None, max_length=512, description="What each of the plugin's releases changed, relative to the index."
-    )
-    release_notes_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
-    icon: str | None = Field(default=None, max_length=_ICON_PATH_MAX, description="The icon copy, relative to the index.")
-    archive: str | None = Field(
-        default=None, max_length=512, description="The release's source tarball, relative to the index (plugins with code)."
-    )
-    archive_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     name: Text
     description: Text
     version: str = Field(pattern=VERSION_PATTERN)
@@ -128,6 +123,63 @@ class IndexEntry(BaseModel):
         default=None, description="A newer release this Securo can't run yet (set by Securo, never by the index)."
     )
     newer_min_securo_version: str | None = Field(default=None, description="The Securo that newer release needs.")
+
+    @property
+    def owner(self) -> str:
+        """Whose it is: the repository's owner, or without one the first half of its id."""
+        return self.repository.rstrip("/").split("/")[-2] if self.repository else self.id.split("/")[0]
+
+    @property
+    def requires_runner(self) -> bool:
+        """Whether this plugin ships code and needs the plugin runner."""
+        return bool({k for k, c in self.contributes.items() if c} & CODE_KINDS)
+
+    def is_supported(self, *, runner_ready: bool | None = None) -> bool:
+        """Everything it contributes is something this Securo can apply.
+
+        A plugin that ships code needs the runner whatever it contributes: a
+        code report runs there too.
+        """
+        if runner_ready is None:
+            from app.plugins import runner
+
+            runner_ready = runner.configured()
+        if self.requires_runner and not runner_ready:
+            return False
+        return {kind for kind, count in self.contributes.items() if count} <= supported_contributions(runner_ready)
+
+    @property
+    def supported(self) -> bool:
+        """Everything it contributes is something this Securo can apply."""
+        return self.is_supported()
+
+    @property
+    def compatible(self) -> bool:
+        return is_compatible(self.min_securo_version)
+
+    def fits(self, workspace_kind: str) -> bool:
+        """It's meant for workspaces of this type."""
+        return workspace_kind in self.workspaces
+
+
+class IndexEntry(PluginEntry):
+    """One release of a plugin as the index describes it, with where the index keeps its copies."""
+
+    source: ClassVar[Source] = "catalog"
+
+    repository: str = Field(pattern=REPOSITORY_PATTERN)
+    manifest: str = Field(min_length=1, max_length=512, description="The manifest copy, relative to the index.")
+    readme: str | None = Field(default=None, max_length=512, description="The README copy, relative to the index.")
+    readme_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    release_notes: str | None = Field(
+        default=None, max_length=512, description="What each of the plugin's releases changed, relative to the index."
+    )
+    release_notes_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    icon: str | None = Field(default=None, max_length=_ICON_PATH_MAX, description="The icon copy, relative to the index.")
+    archive: str | None = Field(
+        default=None, max_length=512, description="The release's source tarball, relative to the index (plugins with code)."
+    )
+    archive_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
 
     @field_validator("icon", mode="before")
     @classmethod
@@ -156,10 +208,6 @@ class IndexEntry(BaseModel):
             return None
 
     @property
-    def owner(self) -> str:
-        return self.repository.rstrip("/").split("/")[-2]
-
-    @property
     def icon_name(self) -> str | None:
         """The icon's file name in the catalog, when the index names its copy by its sha256."""
         folder, _, name = (self.icon or "").partition("/")
@@ -167,35 +215,8 @@ class IndexEntry(BaseModel):
 
     @property
     def requires_runner(self) -> bool:
-        """Whether this plugin ships code and needs the plugin runner."""
-        return bool(self.archive) or bool({k for k, c in self.contributes.items() if c} & CODE_KINDS)
-
-    def is_supported(self, *, runner_ready: bool | None = None) -> bool:
-        """Everything it contributes is something this Securo can apply.
-
-        A plugin that ships code (its archive is in the catalog) needs the
-        runner whatever it contributes: a code report runs there too.
-        """
-        if runner_ready is None:
-            from app.plugins import runner
-
-            runner_ready = runner.configured()
-        if self.requires_runner and not runner_ready:
-            return False
-        return {kind for kind, count in self.contributes.items() if count} <= supported_contributions(runner_ready)
-
-    @property
-    def supported(self) -> bool:
-        """Everything it contributes is something this Securo can apply."""
-        return self.is_supported()
-
-    @property
-    def compatible(self) -> bool:
-        return is_compatible(self.min_securo_version)
-
-    def fits(self, workspace_kind: str) -> bool:
-        """It's meant for workspaces of this type."""
-        return workspace_kind in self.workspaces
+        """Its archive in the catalog says it has code, whatever it contributes: a code report runs there too."""
+        return bool(self.archive) or super().requires_runner
 
 
 class ReleaseNotes(BaseModel):
@@ -313,7 +334,7 @@ async def fetch_manifest(client: httpx.AsyncClient, entry: IndexEntry) -> Manife
     """The manifest the index pins: its sha256 must match, and it must be that plugin."""
     manifest = _manifests.get(entry.manifest_sha256)  # addressed by content: a hit can't be stale
     if manifest is None:
-        body = await _get(client, manifest_url(entry), _MAX_MANIFEST_BYTES)
+        body = await _get(client, manifest_url(entry), MAX_MANIFEST_BYTES)
         if hashlib.sha256(body).hexdigest() != entry.manifest_sha256:
             raise PluginIndexError(f"{entry.id}: the manifest doesn't match the catalog's checksum")
         try:
@@ -334,7 +355,7 @@ async def fetch_readme(client: httpx.AsyncClient, entry: IndexEntry) -> str | No
         return None
     if entry.readme_sha256 in _readmes:
         return _readmes[entry.readme_sha256]
-    body = await _get(client, _on_index_host(entry, entry.readme, "README"), _MAX_README_BYTES)
+    body = await _get(client, _on_index_host(entry, entry.readme, "README"), MAX_README_BYTES)
     if hashlib.sha256(body).hexdigest() != entry.readme_sha256:
         raise PluginIndexError(f"{entry.id}: the README doesn't match the catalog's checksum")
     try:
@@ -421,7 +442,7 @@ async def fetch_archive(client: httpx.AsyncClient, entry: IndexEntry) -> tuple[b
         raise PluginIndexError(f"{entry.id}: the catalog has no copy of its code")
     if _last_archive is not None and _last_archive[0] == entry.archive_sha256:
         return _last_archive[1], entry.archive_sha256
-    body = await _get(client, _on_index_host(entry, entry.archive, "code"), _MAX_ARCHIVE_BYTES)
+    body = await _get(client, _on_index_host(entry, entry.archive, "code"), MAX_ARCHIVE_BYTES)
     if hashlib.sha256(body).hexdigest() != entry.archive_sha256:
         raise PluginIndexError(f"{entry.id}: the code doesn't match the catalog's checksum")
     _last_archive = (entry.archive_sha256, body)

@@ -15,8 +15,10 @@ own replay holds that day, so later ledger changes flow through with
 nothing to rewrite. Where a holding is not valued from its ledger (or no
 longer is), every reader ignores filled-in values: the rows stay, to be
 removed, but the stored amount is never a fallback. A filled-in
-value never changes how the holding's other values are read, and nothing
-here edits or deletes a value it did not write.
+value never changes how the holding's other values are read, with ADR 0113's
+two exceptions (the sync's placeholder, and what Performance makes of a value
+stored without its gross), and nothing here edits or deletes a value it did
+not write.
 
 The rules, the same for a holding added by hand and for one a connection
 syncs:
@@ -46,7 +48,7 @@ from __future__ import annotations
 
 import bisect
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
@@ -59,12 +61,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.money import MoneyOutOfRange, bounded_asset_value
 from app.core.workspace_context import WorkspaceContext
-from app.models.asset import ASSET_PRICE_DECIMALS, Asset
+from app.models.asset import ASSET_PRICE_DECIMALS, PROVIDER_ACCRUAL_METADATA_KEY, Asset
 from app.models.asset_transaction import AssetTransaction
-from app.models.asset_value import AssetValue
+from app.models.asset_value import FILLED_SOURCES, MARKET_HISTORY_SOURCE, AssetValue, is_filled
+from app.providers.base import AccrualRate
 from app.providers.market_price import DailyCloses, MarketPriceProvider
 from app.services.asset_service import (
-    MARKET_HISTORY_SOURCE,
     SplitRecord,
     reported_values,
     TxRecord,
@@ -119,6 +121,8 @@ class StoredPoint:
     amount: Decimal
     price: Optional[Decimal]
     source: str
+    # What the provider reports before taxes and fees, when it does.
+    gross: Optional[Decimal] = None
 
 
 class Shares:
@@ -189,7 +193,7 @@ def find_gap(
     """
     if not replayed:
         return None
-    own = [p for p in points if p.source != HISTORY_SOURCE]
+    own = [p for p in points if not is_filled(p.source)]
     if own and is_seed(own[0], 0, len(own)):
         own = own[1:]
     if not own:
@@ -203,7 +207,7 @@ def find_gap(
     # market closed for a week, a halt), which no fill could ever close; a
     # fill writes every missing day it does have a close for, so filling the
     # leading stretch, or removing and filling again, repairs the others.
-    filled = [p.date for p in points if p.source == HISTORY_SOURCE and start <= p.date < reference.date]
+    filled = [p.date for p in points if is_filled(p.source) and start <= p.date < reference.date]
     covered_from = min(filled) if filled else reference.date
     if covered_from - start < MIN_GAP:
         return None
@@ -309,9 +313,15 @@ class FillPlan:
     checked_from: Optional[date] = None
 
 
-def _first_trusted_trade(ratios: Sequence[Decimal]) -> int:
+def market_tolerance(price: Decimal) -> Decimal:
+    """How far a market close may stray from what a trade paid, as a share of it."""
+    return TOLERANCE
+
+
+def _first_trusted_trade(ratios: Sequence[Decimal], tolerances: Sequence[Decimal]) -> int:
     """Of trade prices' close ratios in date order, the index of the earliest
     trade the closes can be trusted from, or ``len(ratios)`` when none.
+    ``tolerances`` says how far each may stray from 1.
 
     A source can lower every close before an event it does not report as a
     split (a rights issue sold at a discount), so its closes can be right
@@ -322,8 +332,8 @@ def _first_trusted_trade(ratios: Sequence[Decimal]) -> int:
     since a disagreeing trade with agreeing ones only after it may stand
     before such an event, which falls somewhere between the two.
     """
-    for index, ratio in enumerate(ratios):
-        if abs(ratio - 1) <= TOLERANCE and abs(_median(list(ratios[index:])) - 1) <= TOLERANCE:
+    for index, (ratio, tolerance) in enumerate(zip(ratios, tolerances)):
+        if abs(ratio - 1) <= tolerance and abs(_median(list(ratios[index:])) - 1) <= tolerance:
             return index
     return len(ratios)
 
@@ -338,6 +348,7 @@ def plan_fill(
     *,
     reference_value_is_read: bool,
     filled: Sequence[tuple[date, Decimal]] = (),
+    tolerance: Callable[[Decimal], Decimal] = market_tolerance,
 ) -> FillPlan:
     """The values to store for ``gap`` from ``history``, or why there are none.
 
@@ -350,7 +361,8 @@ def plan_fill(
     together, in date order (``_first_trusted_trade``, ADR 0096): when only the later
     ones agree, the closes are trusted from the first of those, and the
     answer is ``trades_disagree`` with that day, whatever was stored before
-    it. Earlier fills are the same instrument's
+    it. ``tolerance`` says how far a close may stray from a price paid, as a
+    share of it. Earlier fills are the same instrument's
     data, so they must agree day by day. Evidence the source cannot check
     makes the answer ``no_data``. Days whose units are in dispute (between a
     split's two dates) are neither written nor used as evidence. A day in
@@ -420,7 +432,7 @@ def plan_fill(
     if paid_ratios is None:
         # The source cannot confirm what was paid: nothing it says is checked.
         return FillPlan("no_data", [])
-    first_trusted = _first_trusted_trade(paid_ratios)
+    first_trusted = _first_trusted_trade(paid_ratios, [tolerance(price) for _, price in paid])
     # None: the closes are trusted over the whole gap. Otherwise the day of
     # the first trade they are trusted from, or the reference's when no trade
     # before it agrees, and nothing is filled before it.
@@ -472,6 +484,16 @@ def _later_split_factor(splits: Sequence[tuple[date, Decimal]], day: date) -> De
 
 
 @dataclass(frozen=True)
+class AccrualTerms:
+    """The rate a holding can be filled in from."""
+
+    # As its provider states it, when it does.
+    rate: Optional[AccrualRate]
+    # The indexes it can follow on this instance.
+    indexes: list[str]
+
+
+@dataclass(frozen=True)
 class HoldingGap:
     asset_id: uuid.UUID
     name: str
@@ -484,6 +506,8 @@ class HoldingGap:
     # The holding's own market symbol, when it has one.
     symbol: Optional[str]
     has_filled_values: bool
+    # For one that grows at a rate, filled from it instead (accrual_fill_service, ADR 0113).
+    accrual: Optional[AccrualTerms] = None
 
 
 @dataclass(frozen=True)
@@ -514,7 +538,8 @@ def _may_have_history(asset: Asset, provider: MarketPriceProvider) -> bool:
         # Treasury bond) has nothing to fill from.
         return bool(asset.ticker) and provider.has_daily_closes(asset.ticker or "")
     # A connected holding: whether its trades value it is decided with them.
-    return _replays_provider_ledger(asset)
+    # One that grows at a rate is filled in from that instead (ADR 0113).
+    return _replays_provider_ledger(asset) and PROVIDER_ACCRUAL_METADATA_KEY not in (asset.external_metadata or {})
 
 
 def _search_query(asset: Asset) -> str:
@@ -563,22 +588,31 @@ async def _load(
         )
         filled = await session.execute(
             select(AssetValue.asset_id, AssetValue.date).where(
-                AssetValue.asset_id.in_(ids), AssetValue.source == HISTORY_SOURCE
+                AssetValue.asset_id.in_(ids), AssetValue.source.in_(FILLED_SOURCES)
             )
         )
-        value_rows = [*reported.all(), *[(aid, d, Decimal(0), None, HISTORY_SOURCE) for aid, d in filled.all()]]
+        value_rows = [
+            *((*row, None) for row in reported.all()),
+            *((aid, d, Decimal(0), None, HISTORY_SOURCE, None) for aid, d in filled.all()),
+        ]
         value_rows.sort(key=lambda row: (row[1]))
     else:
         value_rows = (
             await session.execute(
-                select(AssetValue.asset_id, AssetValue.date, AssetValue.amount, AssetValue.price, AssetValue.source)
+                select(
+                    AssetValue.asset_id, AssetValue.date, AssetValue.amount, AssetValue.price, AssetValue.source,
+                    AssetValue.gross_amount,
+                )
                 .where(AssetValue.asset_id.in_(ids))
                 .order_by(AssetValue.asset_id, AssetValue.date, AssetValue.id)
             )
         ).all()
-    for aid, d, amount, price, source in value_rows:
+    for aid, d, amount, price, source, gross in value_rows:
         points[aid].append(
-            StoredPoint(d, Decimal(str(amount)), Decimal(str(price)) if price is not None else None, source)
+            StoredPoint(
+                d, Decimal(str(amount)), Decimal(str(price)) if price is not None else None, source,
+                Decimal(str(gross)) if gross is not None else None,
+            )
         )
     by_id = {a.id: a for a in assets}
     trade_rows = await session.execute(
@@ -646,25 +680,27 @@ async def list_gaps(
         out.append(
             HoldingGap(
                 asset_id=asset.id,
-                name=asset.name,
+                name=asset.display_label,
                 currency=asset.currency,
                 start=gap.start,
                 end=gap.open_until,
                 query=_search_query(asset),
                 symbol=asset.ticker if asset.valuation_method == "market_price" else None,
-                has_filled_values=any(p.source == HISTORY_SOURCE for p in points[asset.id]),
+                has_filled_values=any(is_filled(p.source) for p in points[asset.id]),
             )
         )
     out.sort(key=lambda g: (g.start, g.name))
     return out
 
 
-async def filled_asset_ids(session: AsyncSession, ctx: WorkspaceContext) -> list[uuid.UUID]:
-    """Holdings of the workspace that have filled-in values."""
+async def filled_asset_ids(
+    session: AsyncSession, ctx: WorkspaceContext, sources: Collection[str] = FILLED_SOURCES
+) -> list[uuid.UUID]:
+    """Holdings of the workspace that have values filled in from ``sources``."""
     rows = await session.execute(
         select(AssetValue.asset_id)
         .join(Asset, Asset.id == AssetValue.asset_id)
-        .where(Asset.workspace_id == ctx.id, AssetValue.source == HISTORY_SOURCE)
+        .where(Asset.workspace_id == ctx.id, AssetValue.source.in_(sources))
         .distinct()
     )
     return list(rows.scalars())
@@ -793,7 +829,7 @@ async def _store(
     occupied = {p.date for p in points}
     plan = plan_fill(
         gap, history, asset.currency, shares, trades, occupied,
-        filled=[(p.date, p.price) for p in points if p.source == HISTORY_SOURCE and p.price is not None],
+        filled=[(p.date, p.price) for p in points if is_filled(p.source) and p.price is not None],
         # A connected holding's chart shows its provider's amount on that day.
         reference_value_is_read=asset.valuation_method != "market_price",
     )
@@ -828,7 +864,7 @@ async def remove_filled(session: AsyncSession, ctx: WorkspaceContext, asset_id: 
     if asset is None:
         return None
     result = await session.execute(
-        delete(AssetValue).where(AssetValue.asset_id == asset.id, AssetValue.source == HISTORY_SOURCE)
+        delete(AssetValue).where(AssetValue.asset_id == asset.id, AssetValue.source.in_(FILLED_SOURCES))
     )
     await session.commit()
     return int(getattr(result, "rowcount", 0) or 0)

@@ -15,6 +15,7 @@ from decimal import Decimal
 from typing import Any
 
 import pytest
+from sqlalchemy import update
 
 from app.core import row_security
 from app.core.app_clock import app_today
@@ -211,3 +212,130 @@ async def test_union_keeps_the_filters(stack, monkeypatch, row_security_on, filt
         new = await _read(session, monkeypatch, True, me, **kwargs)
     assert new == old
     assert old[1] > 0 and old[0]
+
+
+@pytest.mark.parametrize("row_security_on", [True, False], ids=["rls-on", "rls-off"])
+async def test_union_collapses_the_transfers_the_or_collapses(stack, monkeypatch, row_security_on):  # noqa: F811
+    data = await _seed(stack)
+    monkeypatch.setattr(get_settings(), "row_security_enabled", row_security_on)
+    me, other = data["a"], data["b"]
+    async with stack.owner() as session, session.begin():
+        # Two transfers of A's own, and two rows B shares with A paired with
+        # each other, which stay apart.
+        pairs = []
+        for days_ago in (1, 4):
+            pair_id = uuid.uuid4()
+            legs = [
+                Transaction(
+                    id=uuid.uuid4(), user_id=me["user"].id, workspace_id=me["ws"].id,
+                    account_id=me[account].id, description=f"move {kind}", amount=Decimal("25"),
+                    currency="BRL", type=kind, date=app_today() - timedelta(days=days_ago),
+                    effective_date=app_today() - timedelta(days=days_ago), source="transfer",
+                    status="posted", transfer_pair_id=pair_id,
+                )
+                for account, kind in (("account", "debit"), ("card", "credit"))
+            ]
+            session.add_all(legs)
+            pairs.append(legs)
+        await session.execute(
+            update(Transaction)
+            .where(Transaction.id.in_([other["rows"][1].id, other["rows"][8].id]))
+            .values(transfer_pair_id=uuid.uuid4())
+        )
+
+    async def walk(session, union):
+        pages, page, more = [], 1, True
+        while more:
+            collapsed = transaction_service.CollapsedTransfers()
+            rows, total, summary = await _read(
+                session, monkeypatch, union, me, page=page, collapse_transfers=collapsed
+            )
+            nested = {debit: leg.id for debit, leg in collapsed.legs.items()}
+            pages.append((rows, total, summary, nested, collapsed.transaction_total))
+            page, more = page + 1, page * PAGE < total
+        return pages
+
+    async with _session(stack, row_security_on, me["ws"], me["user"]) as session:
+        old = await walk(session, False)
+        new = await walk(session, True)
+
+    assert new == old
+    _, total, _, _, transaction_total = new[0]
+    assert (total, transaction_total) == (len(me["rows"]) + 2 + 2, len(me["rows"]) + 4 + 2)
+    seen = [row for page in new for row in page[0]]
+    assert len(seen) == len(set(seen)) == total
+    nested = {debit: leg for page in new for debit, leg in page[3].items()}
+    assert nested == {debit.id: credit.id for debit, credit in pairs}
+
+
+def _transfer(me) -> list[Transaction]:
+    pair_id = uuid.uuid4()
+    return [
+        Transaction(
+            id=uuid.uuid4(), user_id=me["user"].id, workspace_id=me["ws"].id,
+            account_id=me[account].id, description=f"move {kind}", amount=Decimal("25"),
+            currency="BRL", type=kind, date=app_today(), effective_date=app_today(),
+            source="transfer", status="posted", transfer_pair_id=pair_id,
+        )
+        for account, kind in (("account", "debit"), ("card", "credit"))
+    ]
+
+
+@pytest.mark.parametrize("union", [True, False], ids=["union", "or"])
+async def test_collapsed_leg_survives_an_unlink_after_the_page(stack, monkeypatch, union):  # noqa: F811
+    data = await _seed(stack)
+    monkeypatch.setattr(get_settings(), "row_security_enabled", True)
+    me = data["a"]
+    debit, credit = _transfer(me)
+    pair_id = debit.transfer_pair_id
+    async with stack.owner() as session, session.begin():
+        session.add_all([debit, credit])
+
+    async with _session(stack, True, me["ws"], me["user"]) as session:
+        read_legs = session.scalars
+
+        async def unlink_then_read(*args, **kwargs):
+            # Committed by another session once the page has left the credit out.
+            async with stack.owner() as other, other.begin():
+                await other.execute(
+                    update(Transaction)
+                    .where(Transaction.transfer_pair_id == pair_id)
+                    .values(transfer_pair_id=None)
+                )
+            return await read_legs(*args, **kwargs)
+
+        monkeypatch.setattr(session, "scalars", unlink_then_read)
+        collapsed = transaction_service.CollapsedTransfers()
+        rows, _, _ = await _read(
+            session, monkeypatch, union, me, skip_pagination=True, collapse_transfers=collapsed
+        )
+
+    assert debit.id in rows and credit.id not in rows
+    assert {key: leg.id for key, leg in collapsed.legs.items()} == {debit.id: credit.id}
+
+
+async def test_collapsed_totals_ignore_a_transfer_made_after_the_count(stack, monkeypatch):  # noqa: F811
+    data = await _seed(stack)
+    monkeypatch.setattr(get_settings(), "row_security_enabled", True)
+    me = data["a"]
+    async with _session(stack, True, me["ws"], me["user"]) as session:
+        _, before, _ = await _read(session, monkeypatch, True, me)
+        new_transfer = _transfer(me)
+
+        def then_commit_a_transfer(read):
+            async def run(statement, *args, **kwargs):
+                result = await read(statement, *args, **kwargs)
+                if new_transfer and str(statement).startswith("SELECT") and "count(*)" in str(statement):
+                    async with stack.owner() as other, other.begin():
+                        other.add_all(new_transfer)
+                    new_transfer.clear()
+                return result
+            return run
+
+        monkeypatch.setattr(session, "scalar", then_commit_a_transfer(session.scalar))
+        monkeypatch.setattr(session, "execute", then_commit_a_transfer(session.execute))
+        collapsed = transaction_service.CollapsedTransfers()
+        _, total, _ = await _read(session, monkeypatch, True, me, collapse_transfers=collapsed)
+
+    assert not new_transfer
+    assert (total, collapsed.transaction_total) == (before, before)

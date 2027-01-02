@@ -1857,7 +1857,9 @@ async def test_a_split_recorded_the_day_it_was_quoted_keeps_today_at_the_old_val
     # split recorded later that day must not multiply it by the new units.
     await _holding_quoted_yesterday(session, test_workspace, market_asset)
     today = app_today()
-    market_asset.last_price_at = datetime.combine(today, time.min, tzinfo=app_timezone())
+    # In UTC, as the app stores it: SQLite drops the offset.
+    midnight = datetime.combine(today, time.min, tzinfo=app_timezone())
+    market_asset.last_price_at = midnight.astimezone(timezone.utc)
     session.add(AssetValue(
         asset_id=market_asset.id, workspace_id=test_workspace.id, amount=Decimal("1500"),
         price=Decimal("500"), date=today, source="sync",

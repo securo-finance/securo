@@ -438,6 +438,7 @@
     "allYears": "All years",
     "emptyYear": "In {{year}} is niets uitgegeven.",
     "showAllYears": "Show all years",
+    "openOtherYears": "Openstaand uit andere jaren: {{count}}",
     "label": {
       "invoice": "Invoice",
       "billTo": "Bill to",
@@ -1032,6 +1033,8 @@
     "deleted": "Transactie verwijderd",
     "confirmDelete": "Weet u zeker dat u deze transactie wilt verwijderen?",
     "makeRecurring": "Maak terugkerend",
+    "discardChanges": "Wijzigingen negeren",
+    "discardChangesDescription": "De niet-opgeslagen wijzigingen aan deze transactie gaan verloren.",
     "makeInstallment": "Herhaal als termijnen",
     "installmentCount": "Aantal termijnen",
     "installmentPostAll": "Alle termijnen als geboekt markeren",
@@ -1087,6 +1090,8 @@
     "ignoredHide": "Verbergen",
     "ignoredHiddenValue": "Verborgen",
     "flagged": "Gemarkeerd",
+    "flaggedBadge": "Gemarkeerd",
+    "selectTransaction": "{{description}} selecteren",
     "flagAction": "Markeren",
     "unflagAction": "Markering verwijderen",
     "flagSuccess": "Transactie gemarkeerd",
@@ -1215,6 +1220,7 @@
     "transferOpenAccount": "Rekening {{account}} openen",
     "transferTooltip": "Overboekingen zijn uitgesloten van de rapport- en dashboardtotalen",
     "installmentTooltip": "Afbetalingsplan — {{count}} brengt in totaal {{total}} in rekening",
+    "installmentLabel": "Termijn {{number}} van {{total}}",
     "billOverrideTooltip": "Verplaatst naar de rekening met verschuldigde waarde {{date}}",
     "effectiveBillDate": "Effectieve factuurdatum",
     "effectiveBillDateHint": "handmatig, heft de automatische cyclus op",
@@ -2912,7 +2918,26 @@
     "priceHistoryResultTradesDisagree": "Niets vóór {{date}} kan worden aangevuld: de koersen van dit symbool daarvoor komen niet overeen met de transacties van de positie. Als de transacties kloppen, heeft de bron haar oudere koersen waarschijnlijk aangepast voor een gebeurtenis die ze niet als split meldt, zoals een claimemissie.",
     "performanceIncludesIncome": "Rendementen bevatten de dividenden, rente en andere inkomsten die bij je posities zijn vastgelegd, vóór belasting.",
     "performanceIncomeHint": "Inkomsten die een positie je heeft uitbetaald, tellen mee in het rendement. Als er dividend wordt uitgekeerd, daalt de koers meestal met ongeveer hetzelfde bedrag, dus de twee heffen elkaar op en het lijkt niet op verlies. Ze tellen op de ex-dividenddatum, of op de betaaldatum als je die niet hebt ingevuld. Leg alleen inkomsten vast die aan jou zijn uitbetaald: wat in de positie bleef, zit al in de waarde.",
-    "performanceBenchmarkIncomeHint": "De aandelen en fondsen waarmee je vergelijkt, tellen hun dividend ook mee. Veel indexen laten het weg en kunnen daardoor slechter lijken dan ze waren."
+    "performanceBenchmarkIncomeHint": "De aandelen en fondsen waarmee je vergelijkt, tellen hun dividend ook mee. Veel indexen laten het weg en kunnen daardoor slechter lijken dan ze waren.",
+    "sourceAccrual": "Volgens de rente",
+    "accrualGap": "Geen waarden vóór {{date}}. Ze kunnen worden aangevuld volgens de rente.",
+    "accrualFilled": "Sommige waarden zijn aangevuld volgens de rente.",
+    "accrualFill": "Aanvullen volgens de rente",
+    "accrualRemoveConfirm": "Hiermee worden alle volgens de rente aangevulde waarden van deze positie verwijderd. De grafiek toont voor die dagen weer de transactieprijzen.",
+    "accrualDialogDescription": "Elke dag vóór het eerste saldo van de bank wordt daaruit berekend, met de rente hieronder. Waar dat niet overeenkomt met wat er is betaald, wordt niets aangevuld.",
+    "fillDialogTitle": "De dagen vóór het toevoegen van posities aanvullen",
+    "fillDialogDescription": "Een positie met een marktsymbool krijgt haar slotkoersen, vastrentende waarden worden berekend volgens hun rente. Waar dat niet overeenkomt met de eigen waarden en transacties van de positie, wordt niets aangevuld.",
+    "accrualGrowsAt": "Groeit met",
+    "accrualFixed": "Vaste rente",
+    "accrualPercent": "% van de index",
+    "accrualRate": "% per jaar",
+    "accrualPlus": "Plus % per jaar",
+    "accrualFromConnection": "Zoals de bank die opgeeft. Pas die aan als je contract iets anders zegt.",
+    "accrualResultNoRate": "Vul eerst de vaste rente of het % van de index in.",
+    "accrualResultTradesDisagree": "Niets vóór {{date}} kan worden aangevuld: met deze rente komen de transacties daarvoor niet overeen met het saldo van de bank. Controleer de rente. Als die klopt, heeft de bank een eerdere aankoop misschien op een andere dag of tegen een andere prijs gemeld.",
+    "accrualResultNoData": "De index voor deze dagen kon niet worden geladen. Probeer het later opnieuw.",
+    "accrualIndexesOff": "Indexen staan uit op deze server, dus alleen een vaste rente kan worden gebruikt.",
+    "accrualResultError": "Aanvullen is mislukt. Probeer het over een minuut opnieuw."
   },
   "reports": {
     "cashScenario": {
@@ -3364,6 +3389,7 @@
     "shareExact": "Exacte bedragen",
     "sharePercent": "Percentages",
     "shareSettlement": "Terugbetaling (afrekening)",
+    "settlementBadge": "Verrekening",
     "percentSum": "Som: {{total}}%",
     "amountSum": "Som: {{total}} / {{target}} {{currency}}",
     "equalHint": "Elk geselecteerd lid krijgt een gelijk deel.",
@@ -4854,7 +4880,9 @@
     "planTitle": {
       "install": "{{name}} installeren?",
       "update": "{{name}} bijwerken?",
-      "remove": "{{name}} verwijderen?"
+      "remove": "{{name}} verwijderen?",
+      "use_local": "Lokale kopie van {{name}} gebruiken?",
+      "disable": "Lokale kopie van {{name}} uitschakelen?"
     },
     "planIntro": "Dit verandert er in deze workspace:",
     "planFailed": "Kon niet laden wat dit zou veranderen.",
@@ -4865,12 +4893,16 @@
     "confirm": {
       "install": "Installeren",
       "update": "Bijwerken",
-      "remove": "Verwijderen"
+      "remove": "Verwijderen",
+      "use_local": "Lokale kopie gebruiken",
+      "disable": "Uitschakelen"
     },
     "done": {
       "install": "{{name}} geïnstalleerd",
       "update": "{{name}} bijgewerkt",
-      "remove": "{{name}} verwijderd"
+      "remove": "{{name}} verwijderd",
+      "use_local": "{{name}} gebruikt nu de lokale kopie",
+      "disable": "Lokale kopie van {{name}} uitgeschakeld"
     },
     "kind": {
       "category_groups_one": "{{count}} groep",
@@ -4906,7 +4938,8 @@
       },
       "status": {
         "installed": "Geïnstalleerd",
-        "updates": "Update beschikbaar"
+        "updates": "Update beschikbaar",
+        "local": "Lokaal"
       },
       "clear": "Filters wissen",
       "trendingHint": "Snelst groeiend, naar verhouding van hun grootte",
@@ -5003,6 +5036,9 @@
     },
     "code": {
       "runsCode": "Deze plugin voert code uit op je server, afgeschermd van Securo en je gegevens. Plugins worden niet door Securo gecontroleerd: installeer alleen code die je vertrouwt.",
+      "runsInBrowser": "De plugin voert ook code uit in je browser, om zijn widgets te tekenen. Die code kan niet bij deze pagina, je sessie of het internet.",
+      "actions": "Acties in zijn widgets",
+      "actionsHint": "Wat mensen in zijn widgets typen, gaat naar de code van de plugin op je server. Ook wie alleen mag kijken, kan ze gebruiken.",
       "network": "Bereikt",
       "noNetwork": "Niets: er verlaten geen gegevens je server.",
       "access": "Gebruikt in deze werkruimte",
@@ -5115,6 +5151,9 @@
       "fileAccepts": "{{types}}, tot {{size}} KB",
       "fileAny": "Elk bestand, tot {{size}} KB",
       "currentFile": "huidig: {{name}}",
+      "choicePlaceholder": "Kies een optie",
+      "choiceNone": "Geen",
+      "choiceGone": "De gekozen optie voor ‘{{field}}’ wordt niet meer aangeboden. Kies opnieuw.",
       "fileSaved": "er is een bestand opgeslagen",
       "fileWrongType": "{{name}} is geen {{types}}-bestand.",
       "fileTooBig": "{{name}} is groter dan {{size}} KB.",
@@ -5129,7 +5168,35 @@
       "serviceError": "De dienst meldde een fout: {{message}}"
     },
     "onlyForBusiness": "Alleen zakelijke workspaces",
-    "onlyForPersonal": "Alleen persoonlijke workspaces"
+    "onlyForPersonal": "Alleen persoonlijke workspaces",
+    "local": {
+      "mark": "Lokaal",
+      "markHint": "Uit een map op deze server, niet uit de catalogus",
+      "available": "Lokale kopie beschikbaar",
+      "off": "Uit",
+      "use": "Lokale kopie gebruiken",
+      "disable": "Lokale kopie uitschakelen",
+      "installPublic": "Openbare versie installeren",
+      "inUse": "Deze workspace gebruikt de lokale kopie. Uitschakelen gaat terug naar versie {{version}}.",
+      "inUseAlone": "Deze workspace gebruikt de lokale kopie. Uitschakelen stopt de plugin en behoudt de koppelingen.",
+      "newerPublic": "De catalogus heeft versie {{version}}.",
+      "isOff": "Deze plugin staat uit. De koppelingen en instellingen blijven bewaard.",
+      "folderGone": "De map op deze server kan niet worden gelezen. De geïnstalleerde kopie blijft zoals die is.",
+      "problems": "Mappen die niet als plugin te gebruiken zijn",
+      "directory": "Map met lokale plugins",
+      "localOff": "Lokaal, uit",
+      "paused": "Gepauzeerd",
+      "pausedOff": "De plugin staat uit.",
+      "pausedWaiting": "De gebruikte versie ondersteunt deze niet. Hij gaat verder met de versie die dat wel doet.",
+      "plan": {
+        "use": "Deze workspace gaat de kopie uit de map van deze server gebruiken, versie {{version}}.",
+        "off": "De plugin stopt in deze workspace. Koppelingen, instellingen, categorieën en regels blijven, en de regels blijven werken.",
+        "back": "Deze workspace gaat terug naar versie {{version}}. Gegevens die de lokale kopie heeft opgeslagen, blijven zoals ze zijn.",
+        "waiting": "Koppelingen die pauzeren en bewaard blijven: {{count}}",
+        "lost": "Versie {{version}} kan niet worden teruggezet: die staat niet meer op deze server en ook niet in de catalogus."
+      },
+      "failed": "De plugins uit de map van deze server konden niet worden geladen."
+    }
   },
   "library": {
     "title": "Bibliotheek",
@@ -5488,6 +5555,9 @@
     "badge": "Terugbetaling",
     "badgeTooltip": "Volledig gekoppeld aan wat het terugbetaalt",
     "rowNet": "Netto {{amount}}",
+    "rowOf": "van {{amount}}",
+    "partial": "Deels",
+    "reimbursed": "Terugbetaald",
     "rowLeft": "{{amount}} niet gekoppeld",
     "sectionEmpty": "Koppel betalingen waarmee dit is terugbetaald, of een retour, zodat alleen het netto telt.",
     "sectionLinked": "Gekoppeld aan terugbetalingen",
@@ -5913,6 +5983,25 @@
     "taxPlaceholder": "0 of 15%",
     "rateNeedsAmount": "Vul eerst het bedrag in om de belasting te berekenen.",
     "rateWorksOut": "{{rate}} → {{tax}}"
+  },
+  "customWidget": {
+    "broken": "Deze widget liep tegen een probleem aan, dus hier zijn de gegevens ervan.",
+    "hung": "Deze widget reageert niet meer, dus hier zijn de gegevens ervan.",
+    "private": "Waarden zijn verborgen, en de widget van een plugin kan zijn eigen waarden niet verbergen. Hier zijn de gegevens ervan.",
+    "showAnyway": "Toch tonen",
+    "asData": "Als gegevens bekijken",
+    "asWidget": "Als widget bekijken",
+    "updated": "Deze plugin is bijgewerkt. Tot je opnieuw laadt, zie je de oude versie met de oude cijfers. Opnieuw laden wist wat je hebt getypt.",
+    "reload": "Widget opnieuw laden",
+    "action": {
+      "failed": "Dat is niet gelukt: er ging iets mis in de plugin.",
+      "slow": "De plugin deed te lang over een antwoord. Probeer het zo opnieuw.",
+      "busy": "Er zijn nog te veel antwoorden onderweg. Wacht even en probeer het opnieuw.",
+      "updated": "Deze plugin is bijgewerkt. Laad de widget opnieuw en probeer het nog eens.",
+      "gone": "Deze plugin is niet meer actief in deze werkruimte.",
+      "unavailable": "De plugin is nu niet bereikbaar. Probeer het zo opnieuw.",
+      "unasked": "De widget probeerde dit uit zichzelf te doen. Druk eerst op iets of wijzig er iets in."
+    }
   },
   "fiscalDocuments": {
     "title": "Fiscale documenten",

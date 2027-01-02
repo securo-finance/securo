@@ -430,8 +430,10 @@ class Settings(BaseSettings):
     # Market indices for the Performance tab: Yahoo Finance, and the B3
     # Índice DI from the Central Bank of Brazil with Ipeadata as a fallback.
     # They are only contacted when someone searches for or compares against
-    # an index. Set PERFORMANCE_BENCHMARKS_ENABLED=false to avoid those
-    # external hosts; portfolio returns keep working without them.
+    # an index, or fills in a fixed-income holding's days at an indexed rate
+    # (the CDI, SELIC or IPCA from the Central Bank, ADR 0113). Set
+    # PERFORMANCE_BENCHMARKS_ENABLED=false to avoid those external hosts;
+    # portfolio returns, and fills at a fixed rate, keep working without them.
     performance_benchmarks_enabled: bool = True
 
     # Data plugins (categories and rules) from the plugin catalog. Gated by
@@ -441,6 +443,10 @@ class Settings(BaseSettings):
     # never in the background; manifests come from the same host, checked
     # against the index's sha256. Point it at a mirror to host your own.
     plugins_index_url: str = "https://plugins.usesecuro.com/v1/index.json"
+    # A directory of plugin folders on this server, offered next to the catalog.
+    # Blank: none, and nothing is read. It's the path as the backend and the
+    # Celery worker see it; the plugin runner never does.
+    plugins_local_dir: str = ""
     # Plugins with code run in the `securo-plugins` runner (Compose profile
     # `plugins`), never in this process. Blank URL: no runner, so no plugin
     # with code can be installed. The token is shared with the runner only.

@@ -438,6 +438,7 @@
     "allYears": "All years",
     "emptyYear": "Nel {{year}} non è stato emesso nulla.",
     "showAllYears": "Show all years",
+    "openOtherYears": "In sospeso da altri anni: {{count}}",
     "label": {
       "invoice": "Invoice",
       "billTo": "Bill to",
@@ -1035,6 +1036,8 @@
     "deleted": "Transazione eliminata",
     "confirmDelete": "Sei sicuro di voler eliminare questa transazione?",
     "makeRecurring": "Rendi ricorrente",
+    "discardChanges": "Annulla modifiche",
+    "discardChangesDescription": "Le modifiche non salvate a questa transazione andranno perse.",
     "makeInstallment": "Ripeti a rate",
     "installmentCount": "Numero di rate",
     "installmentPostAll": "Segna tutte le rate come registrate",
@@ -1090,6 +1093,8 @@
     "ignoredHide": "Nascondi",
     "ignoredHiddenValue": "Nascoste",
     "flagged": "Contrassegnata",
+    "flaggedBadge": "Contrassegnata",
+    "selectTransaction": "Seleziona {{description}}",
     "flagAction": "Contrassegna",
     "unflagAction": "Rimuovi contrassegno",
     "flagSuccess": "Transazione contrassegnata",
@@ -1215,6 +1220,7 @@
     "transferOpenAccount": "Apri il conto {{account}}",
     "transferTooltip": "I trasferimenti sono esclusi dai totali dei report e della dashboard",
     "installmentTooltip": "Piano rateale — {{count}} addebiti per un totale di {{total}}",
+    "installmentLabel": "Rata {{number}} di {{total}}",
     "billOverrideTooltip": "Spostato all'estratto conto in scadenza il {{date}}",
     "effectiveBillDate": "Data effettiva di addebito",
     "effectiveBillDateHint": "manuale, ha la precedenza sul ciclo automatico",
@@ -2923,7 +2929,26 @@
     "priceHistoryResultTradesDisagree": "Nulla prima del {{date}} può essere completato: i prezzi di questo simbolo prima di quella data non corrispondono alle operazioni della posizione. Se le operazioni sono corrette, la fonte ha probabilmente rettificato i prezzi più vecchi per un evento che non segnala come frazionamento, come un aumento di capitale in opzione.",
     "performanceIncludesIncome": "I rendimenti includono dividendi, interessi e altri proventi registrati sulle tue posizioni, al lordo delle imposte.",
     "performanceIncomeHint": "I proventi che una posizione ti ha pagato contano nel suo rendimento. Quando viene pagato un dividendo, il prezzo di solito scende più o meno dello stesso importo, quindi i due si compensano invece di sembrare una perdita. Contano alla data di stacco, o alla data di pagamento se non l'hai indicata. Registra solo i proventi che ti sono stati pagati: se sono rimasti nella posizione, il suo valore li mostra già.",
-    "performanceBenchmarkIncomeHint": "Anche le azioni e i fondi con cui fai il confronto contano i loro dividendi. Molti indici li lasciano fuori, quindi possono sembrare peggiori di quanto siano stati."
+    "performanceBenchmarkIncomeHint": "Anche le azioni e i fondi con cui fai il confronto contano i loro dividendi. Molti indici li lasciano fuori, quindi possono sembrare peggiori di quanto siano stati.",
+    "sourceAccrual": "In base al tasso",
+    "accrualGap": "Nessun valore prima del {{date}}. Possono essere completati in base al tasso.",
+    "accrualFilled": "Alcuni valori sono stati completati in base al tasso.",
+    "accrualFill": "Completa in base al tasso",
+    "accrualRemoveConfirm": "Elimina tutti i valori di questo titolo completati in base al tasso. Il grafico torna ai prezzi delle operazioni per quei giorni.",
+    "accrualDialogDescription": "Ogni giorno prima del primo saldo della banca viene calcolato a partire da quello, al tasso qui sotto. Non viene completato nulla dove il risultato non corrisponde a quanto pagato.",
+    "fillDialogTitle": "Completa i giorni prima dell'aggiunta dei titoli",
+    "fillDialogDescription": "Un titolo con un simbolo di mercato riceve i prezzi di chiusura, mentre il reddito fisso viene calcolato in base al suo tasso. Non viene completato nulla dove il risultato non corrisponde ai valori e alle operazioni del titolo.",
+    "accrualGrowsAt": "Rendimento",
+    "accrualFixed": "Tasso fisso",
+    "accrualPercent": "% dell'indice",
+    "accrualRate": "% annuo",
+    "accrualPlus": "Più % annuo",
+    "accrualFromConnection": "Come lo indica la banca. Correggilo se il tuo contratto dice altro.",
+    "accrualResultNoRate": "Inserisci prima il tasso fisso o la % dell'indice.",
+    "accrualResultTradesDisagree": "Nulla prima del {{date}} può essere completato: a questo tasso, le operazioni precedenti non corrispondono al saldo della banca. Controlla il tasso. Se è corretto, la banca potrebbe aver indicato un acquisto precedente in un altro giorno o a un altro prezzo.",
+    "accrualResultNoData": "Impossibile caricare l'indice per quei giorni. Riprova più tardi.",
+    "accrualIndexesOff": "Gli indici sono disattivati su questo server, quindi si può usare solo un tasso fisso.",
+    "accrualResultError": "Impossibile completare. Riprova tra un minuto."
   },
   "reports": {
     "cashScenario": {
@@ -3377,6 +3402,7 @@
     "shareExact": "Importi esatti",
     "sharePercent": "Percentuali",
     "shareSettlement": "Rimborso (saldo)",
+    "settlementBadge": "Saldo",
     "percentSum": "Somma: {{total}}%",
     "amountSum": "Somma: {{total}} / {{target}} {{currency}}",
     "equalHint": "Ogni membro selezionato riceve una quota uguale.",
@@ -4871,7 +4897,9 @@
     "planTitle": {
       "install": "Installare {{name}}?",
       "update": "Aggiornare {{name}}?",
-      "remove": "Rimuovere {{name}}?"
+      "remove": "Rimuovere {{name}}?",
+      "use_local": "Usare la copia locale di {{name}}?",
+      "disable": "Disattivare la copia locale di {{name}}?"
     },
     "planIntro": "Ecco cosa cambia in questo spazio di lavoro:",
     "planFailed": "Impossibile caricare cosa cambierebbe.",
@@ -4882,12 +4910,16 @@
     "confirm": {
       "install": "Installa",
       "update": "Aggiorna",
-      "remove": "Rimuovi"
+      "remove": "Rimuovi",
+      "use_local": "Usa copia locale",
+      "disable": "Disattiva"
     },
     "done": {
       "install": "{{name}} installato",
       "update": "{{name}} aggiornato",
-      "remove": "{{name}} rimosso"
+      "remove": "{{name}} rimosso",
+      "use_local": "{{name}} ora usa la copia locale",
+      "disable": "Copia locale di {{name}} disattivata"
     },
     "kind": {
       "category_groups_one": "{{count}} gruppo",
@@ -4923,7 +4955,8 @@
       },
       "status": {
         "installed": "Installati",
-        "updates": "Con aggiornamento"
+        "updates": "Con aggiornamento",
+        "local": "Locale"
       },
       "clear": "Rimuovi filtri",
       "trendingHint": "I più in crescita, in proporzione alla dimensione",
@@ -5020,6 +5053,9 @@
     },
     "code": {
       "runsCode": "Questo plugin esegue codice sul tuo server, isolato da Securo e dai tuoi dati. I plugin non sono verificati da Securo: installa solo codice di cui ti fidi.",
+      "runsInBrowser": "Esegue codice anche nel tuo browser, per disegnare i suoi widget. Quel codice non può accedere a questa pagina, alla tua sessione o a Internet.",
+      "actions": "Azioni nei suoi widget",
+      "actionsHint": "Ciò che le persone scrivono nei suoi widget arriva al codice del plugin sul tuo server. Può usarle anche chi può solo visualizzare.",
       "network": "Raggiunge",
       "noNetwork": "Niente: nessun dato lascia il tuo server.",
       "access": "Usa in questo spazio di lavoro",
@@ -5132,6 +5168,9 @@
       "fileAccepts": "{{types}}, fino a {{size}} KB",
       "fileAny": "Qualsiasi file, fino a {{size}} KB",
       "currentFile": "attuale: {{name}}",
+      "choicePlaceholder": "Scegli un'opzione",
+      "choiceNone": "Nessuna",
+      "choiceGone": "L'opzione scelta per «{{field}}» non è più disponibile. Scegli di nuovo.",
       "fileSaved": "c'è un file salvato",
       "fileWrongType": "{{name}} non è un file {{types}}.",
       "fileTooBig": "{{name}} supera {{size}} KB.",
@@ -5146,7 +5185,35 @@
       "serviceError": "Il servizio ha segnalato un errore: {{message}}"
     },
     "onlyForBusiness": "Solo aree di lavoro per attività",
-    "onlyForPersonal": "Solo aree di lavoro personali"
+    "onlyForPersonal": "Solo aree di lavoro personali",
+    "local": {
+      "mark": "Locale",
+      "markHint": "Da una cartella di questo server, non dal catalogo",
+      "available": "Copia locale disponibile",
+      "off": "Disattivato",
+      "use": "Usa copia locale",
+      "disable": "Disattiva copia locale",
+      "installPublic": "Installa versione pubblica",
+      "inUse": "Questo spazio usa la copia locale. Disattivandola si torna alla versione {{version}}.",
+      "inUseAlone": "Questo spazio usa la copia locale. Disattivandola il plugin si ferma e le sue connessioni restano.",
+      "newerPublic": "Il catalogo ha la versione {{version}}.",
+      "isOff": "Questo plugin è disattivato. Le sue connessioni e impostazioni sono conservate.",
+      "folderGone": "La sua cartella su questo server non è leggibile. La copia installata resta com'è.",
+      "problems": "Cartelle che non si possono usare come plugin",
+      "directory": "Cartella dei plugin locali",
+      "localOff": "Locale, disattivato",
+      "paused": "In pausa",
+      "pausedOff": "Il suo plugin è disattivato.",
+      "pausedWaiting": "La versione in uso non la supporta. Riprende con quella che la supporta.",
+      "plan": {
+        "use": "Questo spazio userà la copia nella cartella di questo server, versione {{version}}.",
+        "off": "Il plugin smette di funzionare in questo spazio. Connessioni, impostazioni, categorie e regole restano, e le regole continuano a funzionare.",
+        "back": "Questo spazio torna alla versione {{version}}. I dati salvati dalla copia locale restano come sono.",
+        "waiting": "Connessioni messe in pausa e conservate: {{count}}",
+        "lost": "Non è possibile tornare alla versione {{version}}: non è più su questo server né nel catalogo."
+      },
+      "failed": "Impossibile caricare i plugin dalla cartella di questo server."
+    }
   },
   "library": {
     "title": "Libreria",
@@ -5505,6 +5572,9 @@
     "badge": "Rimborso",
     "badgeTooltip": "Interamente collegato a ciò che rimborsa",
     "rowNet": "Netto {{amount}}",
+    "rowOf": "di {{amount}}",
+    "partial": "Parziale",
+    "reimbursed": "Rimborsata",
     "rowLeft": "{{amount}} non collegato",
     "sectionEmpty": "Collega i pagamenti che hanno rimborsato questa transazione, o un reso, così conta solo il netto.",
     "sectionLinked": "Collegato a rimborsi",
@@ -5942,6 +6012,25 @@
     "taxPlaceholder": "0 o 15%",
     "rateNeedsAmount": "Inserisci prima l'importo per calcolare la ritenuta.",
     "rateWorksOut": "{{rate}} → {{tax}}"
+  },
+  "customWidget": {
+    "broken": "Questo widget ha avuto un problema, quindi ecco i suoi dati.",
+    "hung": "Questo widget non risponde più, quindi ecco i suoi dati.",
+    "private": "I valori sono nascosti e il widget di un plugin non può nascondere i propri. Ecco i suoi dati.",
+    "showAnyway": "Mostra comunque",
+    "asData": "Vedi come dati",
+    "asWidget": "Vedi come widget",
+    "updated": "Questo plugin è stato aggiornato. Finché non ricarichi, vedi la versione precedente con i suoi vecchi numeri. Ricaricando si cancella ciò che hai scritto.",
+    "reload": "Ricarica widget",
+    "action": {
+      "failed": "Non ha funzionato: il plugin ha avuto un problema.",
+      "slow": "Il plugin ha impiegato troppo tempo a rispondere. Riprova tra poco.",
+      "busy": "Ci sono ancora troppe risposte in arrivo. Aspetta un momento e riprova.",
+      "updated": "Questo plugin è stato aggiornato. Ricarica il widget e riprova.",
+      "gone": "Questo plugin non è più attivo in questo spazio di lavoro.",
+      "unavailable": "Al momento non è possibile raggiungere il plugin. Riprova tra poco.",
+      "unasked": "Il widget ha provato a farlo da solo. Prima premi o modifica qualcosa al suo interno."
+    }
   },
   "fiscalDocuments": {
     "title": "Documenti fiscali",

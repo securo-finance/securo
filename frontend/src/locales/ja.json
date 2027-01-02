@@ -438,6 +438,7 @@
     "allYears": "全年",
     "emptyYear": "{{year}}年に発行されたものはありません。",
     "showAllYears": "全年を表示",
+    "openOtherYears": "他の年の未回収: {{count}}",
     "label": {
       "invoice": "請求書",
       "billTo": "請求先",
@@ -1032,6 +1033,8 @@
     "deleted": "取引を削除しました",
     "confirmDelete": "この取引を削除してもよろしいですか?",
     "makeRecurring": "定期取引にする",
+    "discardChanges": "変更を破棄",
+    "discardChangesDescription": "この取引の保存していない変更は失われます。",
     "makeInstallment": "分割払いとして繰り返す",
     "installmentCount": "分割回数",
     "installmentPostAll": "すべての分割払いを計上済みにする",
@@ -1087,6 +1090,8 @@
     "ignoredHide": "非表示",
     "ignoredHiddenValue": "非表示",
     "flagged": "フラグ付き",
+    "flaggedBadge": "フラグ付き",
+    "selectTransaction": "{{description}} を選択",
     "flagAction": "フラグを付ける",
     "unflagAction": "フラグを外す",
     "flagSuccess": "取引にフラグを付けました",
@@ -1215,6 +1220,7 @@
     "transferOpenAccount": "{{account}} 口座を開く",
     "transferTooltip": "振替はレポートやダッシュボードの合計から除外されます",
     "installmentTooltip": "分割払いプラン — {{count}}回の請求、合計{{total}}",
+    "installmentLabel": "分割払い {{total}}回中{{number}}回目",
     "billOverrideTooltip": "支払期日{{date}}の請求に移動しました",
     "effectiveBillDate": "実効請求日",
     "effectiveBillDateHint": "手動指定。自動サイクルを上書きします",
@@ -2910,7 +2916,26 @@
     "priceHistoryResultTradesDisagree": "{{date}}より前は補完できません。それ以前のこのシンボルの価格が保有銘柄の取引と一致しません。取引が正しければ、データ元が株式分割として報告していないイベント(株主割当増資など)に合わせて過去の価格を調整している可能性があります。",
     "performanceIncludesIncome": "リターンには、保有銘柄に記録された配当、利息、その他のインカムが税引前で含まれます。",
     "performanceIncomeHint": "銘柄から支払われたインカムは、そのリターンの一部として数えます。配当が出ると価格はたいてい同じくらい下がるため、両者が打ち消し合い、損失には見えません。権利落ち日に数え、入力がなければ支払日に数えます。実際に受け取ったインカムだけを記録してください。銘柄の中に残った分は、すでに評価額に表れています。",
-    "performanceBenchmarkIncomeHint": "比較に使う株式やファンドも、それぞれの配当を数えています。多くの指数は配当を含まないため、実際より悪く見えることがあります。"
+    "performanceBenchmarkIncomeHint": "比較に使う株式やファンドも、それぞれの配当を数えています。多くの指数は配当を含まないため、実際より悪く見えることがあります。",
+    "sourceAccrual": "金利から算出",
+    "accrualGap": "{{date}} より前の値がありません。金利から補完できます。",
+    "accrualFilled": "一部の値は金利から補完されました。",
+    "accrualFill": "金利から補完",
+    "accrualRemoveConfirm": "この銘柄の金利から補完した値をすべて削除します。その期間のチャートは取引価格に戻ります。",
+    "accrualDialogDescription": "銀行の最初の残高より前の各日を、その残高から下の金利で逆算します。結果が支払った価格と一致しない期間は補完されません。",
+    "fillDialogTitle": "保有資産を追加する前の日を補完",
+    "fillDialogDescription": "市場シンボルのある保有資産には終値が入り、預金や債券などの利付商品は金利から算出されます。結果が保有資産自身の値や取引と一致しない期間は補完されません。",
+    "accrualGrowsAt": "金利の種類",
+    "accrualFixed": "固定金利",
+    "accrualPercent": "指数の割合（%）",
+    "accrualRate": "年率（%）",
+    "accrualPlus": "上乗せ年率（%）",
+    "accrualFromConnection": "銀行の表示どおりです。契約内容と異なる場合は修正してください。",
+    "accrualResultNoRate": "先に固定金利または指数の割合を入力してください。",
+    "accrualResultTradesDisagree": "{{date}} より前は補完できません。この金利では、それ以前の取引が銀行の残高と一致しません。金利を確認してください。金利が正しい場合は、銀行が以前の購入を別の日付または別の価格で報告している可能性があります。",
+    "accrualResultNoData": "この期間の指数を読み込めませんでした。後でもう一度お試しください。",
+    "accrualIndexesOff": "このサーバーでは指数が無効になっているため、固定金利のみ使用できます。",
+    "accrualResultError": "補完できませんでした。1分後にもう一度お試しください。"
   },
   "reports": {
     "cashScenario": {
@@ -3364,6 +3389,7 @@
     "shareExact": "個別金額",
     "sharePercent": "割合",
     "shareSettlement": "返金（精算）",
+    "settlementBadge": "精算",
     "percentSum": "合計: {{total}}%",
     "amountSum": "合計: {{total}} / {{target}} {{currency}}",
     "equalHint": "選択した各メンバーに均等に配分されます。",
@@ -4852,7 +4878,9 @@
     "planTitle": {
       "install": "{{name}} をインストールしますか？",
       "update": "{{name}} をアップデートしますか？",
-      "remove": "{{name}} を削除しますか？"
+      "remove": "{{name}} を削除しますか？",
+      "use_local": "{{name}} のローカル版を使いますか？",
+      "disable": "{{name}} のローカル版を無効にしますか？"
     },
     "planIntro": "このワークスペースで変わる内容:",
     "planFailed": "変更内容を読み込めませんでした。",
@@ -4863,12 +4891,16 @@
     "confirm": {
       "install": "インストール",
       "update": "アップデート",
-      "remove": "削除"
+      "remove": "削除",
+      "use_local": "ローカル版を使う",
+      "disable": "無効にする"
     },
     "done": {
       "install": "{{name}} をインストールしました",
       "update": "{{name}} をアップデートしました",
-      "remove": "{{name}} を削除しました"
+      "remove": "{{name}} を削除しました",
+      "use_local": "{{name}} はローカル版を使うようになりました",
+      "disable": "{{name}} のローカル版を無効にしました"
     },
     "kind": {
       "category_groups_one": "{{count}} グループ",
@@ -4904,7 +4936,8 @@
       },
       "status": {
         "installed": "インストール済み",
-        "updates": "アップデートあり"
+        "updates": "アップデートあり",
+        "local": "ローカル"
       },
       "clear": "フィルターを解除",
       "trendingHint": "規模に対して最も伸びているもの",
@@ -5001,6 +5034,9 @@
     },
     "code": {
       "runsCode": "このプラグインはサーバー上でコードを実行します。Securo やデータからは隔離されています。プラグインは Securo の審査を受けていません。信頼できるコードだけをインストールしてください。",
+      "runsInBrowser": "ウィジェットを描画するために、ブラウザー内でもコードを実行します。このコードは、このページ、ログイン情報、インターネットにはアクセスできません。",
+      "actions": "ウィジェットのアクション",
+      "actionsHint": "ウィジェットに入力した内容は、サーバー上のプラグインのコードに送られます。閲覧のみのメンバーも使えます。",
       "network": "接続先",
       "noNetwork": "なし：データがサーバーの外に出ることはありません。",
       "access": "このワークスペースで使うもの",
@@ -5113,6 +5149,9 @@
       "fileAccepts": "{{types}}、{{size}} KBまで",
       "fileAny": "任意のファイル、{{size}} KBまで",
       "currentFile": "現在: {{name}}",
+      "choicePlaceholder": "選択してください",
+      "choiceNone": "なし",
+      "choiceGone": "「{{field}}」で選んだ項目は提供されなくなりました。もう一度選んでください。",
       "fileSaved": "ファイルが保存されています",
       "fileWrongType": "{{name}}は{{types}}ファイルではありません。",
       "fileTooBig": "{{name}}は{{size}} KBを超えています。",
@@ -5127,7 +5166,35 @@
       "serviceError": "サービスがエラーを返しました：{{message}}"
     },
     "onlyForBusiness": "ビジネス用ワークスペースのみ",
-    "onlyForPersonal": "個人用ワークスペースのみ"
+    "onlyForPersonal": "個人用ワークスペースのみ",
+    "local": {
+      "mark": "ローカル",
+      "markHint": "カタログではなく、このサーバーのフォルダーから",
+      "available": "ローカル版あり",
+      "off": "オフ",
+      "use": "ローカル版を使う",
+      "disable": "ローカル版を無効にする",
+      "installPublic": "公開版をインストール",
+      "inUse": "このワークスペースはローカル版を使っています。無効にするとバージョン {{version}} に戻ります。",
+      "inUseAlone": "このワークスペースはローカル版を使っています。無効にするとプラグインは停止し、接続は残ります。",
+      "newerPublic": "カタログにはバージョン {{version}} があります。",
+      "isOff": "このプラグインはオフです。接続と設定は残っています。",
+      "folderGone": "このサーバーのフォルダーを読み取れません。インストール済みのものはそのまま残ります。",
+      "problems": "プラグインとして使えないフォルダー",
+      "directory": "ローカルプラグインのフォルダー",
+      "localOff": "ローカル、オフ",
+      "paused": "一時停止中",
+      "pausedOff": "プラグインがオフです。",
+      "pausedWaiting": "使用中のバージョンは対応していません。対応するバージョンに戻すと再開します。",
+      "plan": {
+        "use": "このワークスペースは、このサーバーのフォルダーにあるバージョン {{version}} を使います。",
+        "off": "このワークスペースでプラグインが停止します。接続、設定、カテゴリ、ルールは残り、ルールは引き続き動作します。",
+        "back": "このワークスペースはバージョン {{version}} に戻ります。ローカル版が保存したデータはそのまま残ります。",
+        "waiting": "一時停止して残る接続: {{count}}",
+        "lost": "バージョン {{version}} には戻せません。このサーバーにもカタログにもありません。"
+      },
+      "failed": "このサーバーのフォルダーにあるプラグインを読み込めませんでした。"
+    }
   },
   "library": {
     "title": "ライブラリ",
@@ -5486,6 +5553,9 @@
     "badge": "精算",
     "badgeTooltip": "払い戻し先に全額紐付け済み",
     "rowNet": "差引 {{amount}}",
+    "rowOf": "元の金額 {{amount}}",
+    "partial": "一部精算",
+    "reimbursed": "精算済み",
     "rowLeft": "未紐付け {{amount}}",
     "sectionEmpty": "この取引を払い戻した支払いや返金を紐付けると、差引額だけが計上されます。",
     "sectionLinked": "精算に紐付け済み",
@@ -5911,6 +5981,25 @@
     "taxPlaceholder": "0 または 15%",
     "rateNeedsAmount": "税額を計算するには、先に金額を入力してください。",
     "rateWorksOut": "{{rate}} → {{tax}}"
+  },
+  "customWidget": {
+    "broken": "このウィジェットで問題が発生したため、代わりにデータを表示しています。",
+    "hung": "このウィジェットが応答しなくなったため、代わりにデータを表示しています。",
+    "private": "金額は非表示ですが、プラグインのウィジェットは自身の金額を隠せません。代わりにデータを表示しています。",
+    "showAnyway": "それでも表示",
+    "asData": "データとして表示",
+    "asWidget": "ウィジェットとして表示",
+    "updated": "このプラグインは更新されました。再読み込みするまでは、古いバージョンと以前の数値が表示されます。再読み込みすると、入力した内容は消えます。",
+    "reload": "ウィジェットを再読み込み",
+    "action": {
+      "failed": "うまくいきませんでした。プラグインで問題が発生しました。",
+      "slow": "プラグインの応答に時間がかかりすぎました。しばらくしてからもう一度お試しください。",
+      "busy": "まだ返ってきていない応答が多すぎます。少し待ってからもう一度お試しください。",
+      "updated": "このプラグインは更新されました。ウィジェットを再読み込みしてから、もう一度お試しください。",
+      "gone": "このプラグインは、このワークスペースではもう有効ではありません。",
+      "unavailable": "現在プラグインに接続できません。しばらくしてからもう一度お試しください。",
+      "unasked": "ウィジェットが操作なしで実行しようとしました。先にウィジェット内で何かを押すか変更してください。"
+    }
   },
   "fiscalDocuments": {
     "title": "税務書類",

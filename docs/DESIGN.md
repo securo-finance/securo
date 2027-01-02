@@ -86,6 +86,31 @@ How Securo's screens behave, for anyone changing the frontend. This is a living 
 
 - **A credit card's figure is what it asks for on its next due date.** The card's open bill (`open_bill_total`, the figure the card's page shows for that bill) leads, and the widget's total and what is left after paying add up those bills. The card's balance is a second line in `text-muted-foreground` (4.76:1 light, 5.53:1 dark on `--card`), shown only when it differs from the bill. It is labelled as the balance, not as the used limit: a connected card's balance is its used limit, installments due on later bills included, but a manual card's leaves out charges dated after today. A card with no known bill shows its balance. A shared credit line is one row: it owes what is left of its cards' open bills once the line's payments are counted (`line_open_bill_total`), and its balance while that is unknown. `CreditCardsWidget` in `frontend/src/components/dashboard-widgets.tsx` does this, covered by `frontend/src/components/dashboard-widgets.test.tsx`.
 
+## Transaction cards on a phone
+
+Below 768 px a transaction is a card (`frontend/src/components/mobile-transaction-row.tsx`) of three columns: category icon, name and account, and the amount. The amount column is 108 px; a long amount or reimbursement tag widens it, and any other tag is cut at 109 px.
+
+- **Each day is a block of its own** (`frontend/src/components/mobile-day-group.tsx`): its title outside, "Today, Dec 29" or "Sun, Dec 27" with the year only when it is not the current one, and its rows in one card. "Today" is the workspace's day. The title is in the interface's language; the date format only orders it within that language.
+- **The amount column reads tags, amount, what it was before.** A foreign amount leads with the server's conversion and shows the original under it; a reimbursed one leads with what is left, in its own currency, over "of …". Without a real conversion the original leads, and so does an amount in the account's own currency on that account's page. A reimbursed row or a viewer's share shows no conversion, which would be of the whole amount.
+- **Tags are written out**, each with an icon, one per line above the amount (`frontend/src/components/mobile-transaction-tags.tsx`). The installment tag shows its number and is named "Installment 3 of 10".
+- **The order goes from what asks for action to what changes the amount:** reminder or flag, unpaid, pending; recurring, installment, split by category; group, settlement, projected, ignored, reimbursement. The tag nearest the figure is the one that explains it.
+- **Grey means money that does not count or has not happened:** ignored (also struck through, shown in full with its sign), projected, and fully reimbursed.
+- **An amount never wraps and is never cut.** It steps down from 15 px to 13, 12 and 11 px as it gets longer.
+- **The icon selects, and so does holding the card.** The icon's button covers the card's left corner; while anything is selected a tap anywhere on a card toggles it (Shift+click selects the range), and the selected card shows a round check in place of its icon, over a `primary` tint. Grey text on that tint takes 30% of `foreground`, which keeps it at 6.03:1 or more in every built-in theme. In light mode the income amount (emerald-800) and the savings (emerald-700), holding (emerald-700) and investment (amber-700) icons take a darker tone there, for 4.5:1 on text and 3:1 on icons.
+- **The description takes three lines at most** and ends in "…"; the whole text stays in the DOM for a screen reader.
+- **The account takes one line, a transfer two:** the account the money leaves over the one that receives it, which follows ⇄. A card with known digits reads "Bank ••1234", the digits being those of the card the purchase was made with, else the account's: "Cartão de Crédito" at the end of its name is dropped, whoever named it. A long name ends in "…"; the digits are never cut.
+
+`frontend/src/components/mobile-transaction-row.test.tsx` covers the order, the amounts and the account names, and `frontend/src/lib/date-utils.test.ts` the day titles.
+
+## Plugin widgets
+
+A plugin can draw its own widget (ADR 0114), with the parts in `frontend/widget-kit/draw.tsx`. They are Securo's own components, so what this guide says of a control holds there too.
+
+- **The page says whose it is before someone types.** On the dashboard, "From ..." sits above a widget the plugin draws, and below everything else.
+- **What replaces a widget is never silent.** A short notice says why the plain version is there and has the one button that changes it. "View as data" and "View as widget" stay below the block.
+- **A bar that sticks to the top of the page carries `data-top-bar`.** A widget asks the page which part of it can be seen, to open a list where the reader looks, and the page counts what such a bar covers. The bars in `frontend/src/components/app-layout.tsx` have it.
+- **The slider** is the browser's own `range` input in Securo's look. The thumb carries a ring in `--muted-foreground` (4.76:1 light, 5.53:1 dark), whatever color the plugin gives it. A touch that turns out to scroll the page puts the value back.
+
 ## Fiscal documents
 
 - **One place says how a document is.** The card on the invoice shows a single state (on its way, waiting, being checked, issued, refused, cancelled) with one main action. Earlier documents stay folded under it.
@@ -93,6 +118,11 @@ How Securo's screens behave, for anyone changing the frontend. This is a living 
 - **What is missing is asked where it is missing.** The issue dialog opens with the missing fields in sight and the rest folded under what is already known. A failed submit moves the focus to the first field to fix, and nothing typed is lost.
 - **A refusal is a sentence and a next step.** The issuer's own message stays available, folded.
 - **A fiscal document is read on the page and goes by its number.** "View document" opens it among the invoice's files, without a download. Each of its files is titled with the document's number, never with the file's name, and carries the test and cancelled marks there too. A file made for the accountant (the XML) says so and offers its download, and none of them offers remove. `frontend/src/pages/invoice-fiscal-files.test.tsx` covers this.
+
+## Plugins
+
+- **Paused is not a failure.** A connection whose plugin is off, or that only the other copy of the plugin supports, shows a muted "Paused" and why, on the plugin's page and on Accounts. It keeps no error colour from its last sync and offers no sync, sign-in or edit, only its removal (`connectionPause` in `frontend/src/lib/plugin-connectors.ts`).
+- **A plugin from a folder on the server says so** wherever it is offered or installed, with the "Local" mark (`LocalMark` in `frontend/src/components/plugin-meta.tsx`) and its hint. It has no stars or dates to show, and a source link only when its manifest names a repository.
 
 ## Keeping this current
 

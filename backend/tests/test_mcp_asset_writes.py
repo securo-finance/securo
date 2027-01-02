@@ -10,7 +10,7 @@ from sqlalchemy import delete, select
 
 from app.core.app_clock import app_today
 from app.models.asset import Asset
-from app.models.asset_value import AssetValue
+from app.models.asset_value import FILLED_SOURCES, AssetValue
 from app.models.transaction import Transaction
 from app.schemas.asset import AssetValueCreate
 from app.services import asset_service
@@ -239,14 +239,14 @@ async def _figures(client, auth_headers, asset):
     return read["purchase_price"], read["current_value"], read["gain_loss"]
 
 
-async def _value(session, asset, day, amount):
+async def _value(session, asset, day, amount, source="manual"):
     session.add(
         AssetValue(
             asset_id=asset.id,
             workspace_id=asset.workspace_id,
             amount=Decimal(amount),
             date=day,
-            source="manual",
+            source=source,
         )
     )
     await session.commit()
@@ -308,6 +308,37 @@ async def test_purchase_after_a_valuation_leaves_it_unless_asked(
     replaced = await _backfill(session, external, asset, lots, replace_valuations=True)
     assert replaced["result"]["current_value"] == 1000.0
     assert await _figures(client, auth_headers, asset) == (1000.0, 1000.0, 0.0)
+
+
+@pytest.mark.parametrize("source", sorted(FILLED_SOURCES))
+async def test_a_filled_in_price_is_not_a_valuation(
+    session, external, test_user, test_workspace, source
+):
+    asset = await _asset(session, test_user, test_workspace, source="pluggy")
+    yesterday = app_today() - timedelta(days=1)
+    await _value(session, asset, yesterday, "1500", source=source)
+
+    dated = await _run(
+        "propose_asset_purchase_backfill",
+        session,
+        external,
+        asset_id=str(asset.id),
+        values=[{"date": str(yesterday - timedelta(days=1)), "amount": 900}],
+        force=True,
+    )
+    assert dated["result"]["current_value"] == 900.0
+
+    # One bought before the filled-in day, whose price is then the newest row.
+    earlier = _lot(str(yesterday - timedelta(days=1)), 1000)
+    lots = await _backfill(session, external, asset, [earlier], force=True)
+    assert lots["result"]["current_value"] == 1000.0
+
+    both = [earlier, _lot(str(app_today()), 500)]
+    lots = await _backfill(
+        session, external, asset, both, force=True, overwrite_purchase_fields=True
+    )
+    assert lots["skipped_values"] == []
+    assert lots["result"]["current_value"] == 1500.0
 
 
 async def test_backfill_refuses_differing_fields_without_overwrite(

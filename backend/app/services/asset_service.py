@@ -31,12 +31,7 @@ from app.models.asset import (
     Asset,
 )
 from app.models.asset_transaction import AssetTransaction
-from app.models.asset_value import (
-    COST_SOURCE,
-    MARKET_HISTORY_SOURCE,
-    AssetValue,
-    reported_values,
-)
+from app.models.asset_value import COST_SOURCE, AssetValue, is_filled, reported_values
 from app.models.user import User
 from app.models.workspace import Workspace
 from app.core.config import get_settings
@@ -76,26 +71,46 @@ logger = logging.getLogger(__name__)
 
 ValueRecord = tuple[date, Decimal, Optional[Decimal]]  # (date, amount, price_per_share)
 
-# Values filled in from a market symbol's closes (ADR 0080). Each is a price
-# observation: wherever a holding is valued from its ledger, its day is worth
-# the shares the replay holds × that price, and its stored amount is only what
-# it was worth when filled in. It never changes how other values are read.
-# `MARKET_HISTORY_SOURCE` and `reported_values()` live with the model, so
-# every reader of AssetValue can filter on them.
+# Values filled in from a market symbol's closes (ADR 0080) or a fixed-income
+# holding's rate (ADR 0113). Each is a price observation: wherever a holding
+# is valued from its ledger, its day is worth the shares the replay holds ×
+# that price (after tax, `filled_net_price`, where a view shows what could be
+# withdrawn), and its stored amount is only what it was worth when filled in.
+# It never changes how other values are read, with two exceptions: the sync's
+# placeholder (`_is_placeholder`), and in Performance the values stored without
+# their gross (`_carry_held_back`). `is_filled()` and `reported_values()` live
+# with the model, so every reader of AssetValue can filter on them.
 
 
 def reported_dates(rows: Iterable[Any], *, date_at: int, source_at: int, key_at: Optional[int] = None) -> set:
     """The (key, date) or date of every reported value among ``rows``.
 
-    A day has one meaning: a value someone reported on it supersedes a market
-    price filled in for it, however the two were written. Readers drop a
+    A day has one meaning: a value someone reported on it supersedes a price
+    filled in for it, however the two were written. Readers drop a
     filled-in row on any of these days.
     """
     return {
         (row[key_at], row[date_at]) if key_at is not None else row[date_at]
         for row in rows
-        if row[source_at] != MARKET_HISTORY_SOURCE
+        if not is_filled(row[source_at])
     }
+
+
+def filled_net_price(price: Optional[Decimal], amount: Any, gross_amount: Any) -> Optional[Decimal]:
+    """A filled-in price as the views of what could be withdrawn read it.
+
+    A filled-in price is before tax: a market close (ADR 0080) is its own net
+    value, but a fixed-income unit grown at its rate (ADR 0113) is not, since
+    the bank holds back income tax on the gain. Its row keeps the share that
+    stays after tax as ``amount`` ÷ ``gross_amount`` (1 for a close). The
+    share is per unit, so it holds whatever the ledger says was held. The
+    gross views (Performance) read the price as it is.
+    """
+    if price is None or not gross_amount or amount == gross_amount:
+        return price
+    return Decimal(str(price)) * Decimal(str(amount)) / Decimal(str(gross_amount))
+
+
 TxRecord = tuple[date, str, Decimal, Optional[Decimal]]  # (date, kind, quantity, price_per_share)
 GrossValueRecord = tuple[date, Decimal, Optional[Decimal]]  # (date, net, gross)
 SplitRecord = tuple[date, int, int, bool]  # (date, old_units, new_units, legacy_precision)
@@ -401,8 +416,8 @@ async def _get_value_as_of(
     """Get the most recent AssetValue for an asset on or before as_of_date."""
     result = await session.execute(
         select(AssetValue)
-        # What the holding was reported worth: a filled-in market price is
-        # no report, and only a ledger can value it.
+        # What the holding was reported worth: a filled-in price is no
+        # report, and only a ledger can value it.
         .where(AssetValue.asset_id == asset_id, AssetValue.date <= as_of_date, reported_values())
         .order_by(desc(AssetValue.date), desc(AssetValue.id))
         .limit(1)
@@ -458,6 +473,22 @@ def is_historical_seed(
     )
 
 
+def _is_placeholder(
+    asset: Asset, day: date, price: Optional[Decimal], source: str, own_days: Sequence[date]
+) -> bool:
+    """Whether a value among filled-in days is the sync's placeholder.
+
+    ``own_days`` are those of the holding's own values, in date order. A value
+    someone entered for that day is not one, nor is a balance the provider
+    reported on it, which has its unit price.
+    """
+    return (
+        source == "sync"
+        and price is None
+        and is_historical_seed(asset, day, day == own_days[0], len(own_days) > 1)
+    )
+
+
 def build_synced_ledger_series(
     snapshots: list[tuple[date, float]],
     txs: Sequence[TxRecord],
@@ -469,7 +500,7 @@ def build_synced_ledger_series(
     ``snapshots`` are the provider's own valuations (placeholders removed).
     Before the first one, the holding is the ledger replayed like a market-priced
     one (`build_market_value_series`): shares held each day, splits included, ×
-    the market's price from ``prices`` (values filled in from market history)
+    the price from ``prices`` (values filled in)
     once one is known, else the price of the latest trade, so each buy and sell
     shows up on its own date at what was actually paid or received. From the
     first snapshot on, the provider's valuation is authoritative. Trades on the
@@ -487,6 +518,7 @@ def build_synced_ledger_series(
         [tx for tx in txs if before(tx[0])],
         [split for split in splits if before(split[0])],
         has_ledger=True,
+        keep_stored_amounts=True,
         price_only_dates={d for d, _, _ in observed},
     )
     return replayed + snapshots
@@ -613,10 +645,12 @@ def build_market_value_series(
     keeps the amount the provider reported on its date (which may differ from
     its unit price × units, e.g. a net balance against a quote), so the chart
     agrees with the holding's current value; only the trade dates in between
-    are replayed. Its price still carries forward to those dates.
+    are replayed. Its price still carries forward to those dates. After a
+    filled-in one, a purchase counts at what was paid (Performance does that
+    itself for a holding priced from its ticker).
 
     `price_only_dates` are stored points that only observe a price (values
-    filled in from market history): they are valued from the replay like a
+    filled in): they are valued from the replay like a
     trade date, never from their stored amount, and only while shares are
     held, since a filled-in day says nothing about a day nothing was held.
     """
@@ -627,10 +661,14 @@ def build_market_value_series(
     # (the day's last trade) used to value points that predate any market price.
     tx_delta: dict[date, Decimal] = {}
     tx_price: dict[date, Decimal] = {}
+    bought: dict[date, tuple[Decimal, Decimal]] = {}  # units, and what was paid for them
     for d, kind, q, p in sorted(txs, key=lambda t: t[0]):
         tx_delta[d] = tx_delta.get(d, Decimal("0")) + (q if kind == "buy" else -q)
         if p is not None:
             tx_price[d] = p
+            if kind == "buy" and q > 0:
+                units, paid = bought.get(d, (Decimal("0"), Decimal("0")))
+                bought[d] = (units + q, paid + q * p)
 
     split_by_date: dict[date, list[tuple[int, int, bool]]] = {}
     for d, old_units, new_units, legacy in splits:
@@ -645,6 +683,7 @@ def build_market_value_series(
     qty = Decimal("0")
     last_price: Optional[Decimal] = None  # most recent known per-share price
     seen_market = False  # has a stored market price been reached yet?
+    filled_in = False  # was the last one filled in?
     for d in sorted(set(value_by_date) | set(tx_delta) | set(split_by_date)):
         for old_units, new_units, legacy in split_by_date.get(d, ()):
             # A split lands before that day's trades, as in the ledger replay.
@@ -659,6 +698,12 @@ def build_market_value_series(
         if price is not None:
             last_price = price  # a recorded market price always wins
             seen_market = True
+            filled_in = d in price_only_dates
+        elif filled_in and d in value_by_date:
+            # The holding's own values have no unit price (a balance reported
+            # as one unit), so a filled-in one ends where they begin: a later
+            # trade is worth its own price, as before the fill.
+            seen_market = filled_in = False
         elif not seen_market and d in tx_price:
             # Before any market price is recorded, value each trade at its own
             # price so backdated points aren't flattened onto a single anchor.
@@ -672,7 +717,14 @@ def build_market_value_series(
             # A stored point with no per-share price, or the provider's own figure.
             out.append((d, float(amount)))
         elif last_price is not None:
-            out.append((d, float(last_price * held)))
+            value = last_price * held
+            if keep_stored_amounts and filled_in and price is None and d in bought:
+                # The last price was filled in for an earlier day, and this one
+                # has none: what is put in now, and still held, counts at what
+                # was paid.
+                units, paid = bought[d]
+                value += min(held / units, Decimal("1")) * (paid - units * last_price)
+            out.append((d, float(value)))
         elif d in value_by_date:
             out.append((d, float(amount)))
         # A trade day with no price known yet has no value to show.
@@ -770,6 +822,37 @@ def _ledger_units(ledger: Sequence[LedgerRecord], on: Optional[date] = None) -> 
     return held
 
 
+def _carry_held_back(
+    records: Sequence[GrossValueRecord], since: date, net: Decimal, held_back: Decimal
+) -> Sequence[GrossValueRecord]:
+    """``records`` with a gross for the values stored without one after days
+    filled in from a rate (ADR 0113).
+
+    Those days are before tax, so a value that only says what could be
+    withdrawn would read as a loss beside them. ``net`` and ``held_back`` are
+    what could be withdrawn on the last of them, ``since``, and what the bank
+    held back then. It still holds that back on the values after it: all of
+    it when money is put in, less the share a redemption takes along. What
+    the first balance that says both holds back beyond that built up day by
+    day, on what was held.
+    """
+    if held_back <= 0:
+        return records
+    lacking: list[tuple[date, Decimal, Decimal, Decimal]] = []
+    held = a_day = Decimal(0)  # what was held, summed over the days
+    for day, amount, gross in records:
+        stays = min(max(amount / net, Decimal(0)), Decimal(1)) if net > 0 else Decimal(0)
+        held_back, held = held_back * stays, (held + net * (day - since).days) * stays
+        net, since = amount, day
+        if gross is not None:
+            a_day = (max(gross - amount, Decimal(0)) - held_back) / held if held > 0 else Decimal(0)
+            break
+        lacking.append((day, amount, held_back, held))
+    return [
+        (day, amount, amount + kept + a_day * days_held) for day, amount, kept, days_held in lacking
+    ] + list(records[len(lacking) :])
+
+
 def _ledger_adds_up(asset: Asset, ledger: Sequence[LedgerRecord]) -> bool:
     """Whether the asset's whole ledger, replayed, ends at the units it holds."""
     if not ledger or asset.units is None:
@@ -821,7 +904,7 @@ def filled_prices_count(
     provider_units: Optional[tuple[Decimal, Decimal, Optional[Decimal]]],
     ledger: Sequence[LedgerRecord],
 ) -> bool:
-    """Whether market prices filled in for the holding count (ADR 0080).
+    """Whether prices filled in for the holding count (ADR 0080).
 
     ``ledger`` is every trade the holding is replayed from (a synced
     holding's own provider's, every one for the rest), splits included.
@@ -918,25 +1001,40 @@ async def _load_asset_native_values(
     rows = (await session.execute(q)).all()
     raw: dict[str, list[ValueRecord]] = {str(a.id): [] for a in assets}
     gross_raw: dict[str, list[GrossValueRecord]] = {str(a.id): [] for a in assets}
-    # Values filled in from market history: prices, kept apart wherever the
-    # ledger values the holding, and never counted when the placeholder is
+    # Filled-in values (market history or a rate): prices, kept apart wherever
+    # the ledger values the holding, and never counted when the placeholder is
     # recognized as the first of the holding's own values.
     market_prices: dict[str, list[tuple[date, Decimal]]] = {str(a.id): [] for a in assets}
     filled_dates: dict[str, set[date]] = {str(a.id): set() for a in assets}
+    # What each of those prices leaves after tax, and the holding's own values
+    # past the cutoff: `_carry_held_back` reads both.
+    net_prices: dict[str, dict[date, Decimal]] = {str(a.id): {} for a in assets}
+    past_cutoff: dict[str, list[GrossValueRecord]] = {str(a.id): [] for a in assets}
     value_counts: dict[str, int] = {}
+    # The sync's values without a unit price, among them its placeholder.
+    unpriced: dict[str, list[ValueRecord]] = {str(a.id): [] for a in assets}
     reported_on = reported_dates(rows, date_at=1, source_at=5, key_at=0)
     for aid, d, amt, price, gross_amount, source in rows:
-        filled = source == MARKET_HISTORY_SOURCE
+        filled = is_filled(source)
         if filled and (aid, d) in reported_on:
             continue
         if not filled:
             value_counts[str(aid)] = value_counts.get(str(aid), 0) + 1
         if up_to_date is not None and d > up_to_date:
+            if not filled:
+                past_cutoff[str(aid)].append((d, amt, gross_amount))
             continue
-        raw[str(aid)].append((d, amt, price))
+        net_price = filled_net_price(price, amt, gross_amount) if filled else price
+        if not use_gross:
+            price = net_price
+        row = (d, amt, price)
+        raw[str(aid)].append(row)
+        if source == "sync" and price is None:
+            unpriced[str(aid)].append(row)
         if filled:
-            if price is not None:
+            if price is not None and net_price is not None:
                 market_prices[str(aid)].append((d, Decimal(str(price))))
+                net_prices[str(aid)][d] = Decimal(str(net_price))
             filled_dates[str(aid)].add(d)
         else:
             gross_raw[str(aid)].append((d, amt, gross_amount))
@@ -1011,17 +1109,16 @@ async def _load_asset_native_values(
                 # A connected market-priced holding also receives Pluggy's
                 # purchase-date placeholder. It is a cost seed, not an observed
                 # valuation; counting it beside the full trade ledger creates a
-                # fake jump on the first day of performance history.
-                market_rows = [
-                    row
-                    for index, row in enumerate(market_rows)
-                    if not is_historical_seed(
-                        asset,
-                        row[0],
-                        index == 0,
-                        index < value_counts.get(aid, 0) - 1,
-                    )
-                ]
+                # fake jump on the first day of performance history. It is the
+                # first of the holding's own values: days filled in don't count.
+                own = [row for row in market_rows if row[0] not in filled_dates[aid]]
+                if own and is_historical_seed(asset, own[0][0], True, value_counts.get(aid, 0) > 1):
+                    seed: Optional[ValueRecord] = own[0]
+                    if market_rows[0] is not own[0]:
+                        # After such days, it is told from a value someone entered or
+                        # the provider priced that day, as in `_is_placeholder`.
+                        seed = next((row for row in unpriced[aid] if row[0] == own[0][0]), None)
+                    market_rows = [row for row in market_rows if row is not seed]
             values_map[aid] = build_market_value_series(
                 market_rows, txs_by_aid.get(aid, []), splits_by_aid.get(aid, []),
                 has_ledger=aid in ledger_ids,
@@ -1040,6 +1137,12 @@ async def _load_asset_native_values(
                 if not is_historical_seed(asset, row[0], index == 0, index < value_counts.get(aid, 0) - 1)
             ]
         if use_gross:
+            led_in = [row for row in market_prices[aid] if gross_rows and row[0] < gross_rows[0][0]]
+            if led_in:
+                day, price = led_in[-1]
+                units, net = _ledger_units(ledgers[aid], day), net_prices[aid][day]
+                whole = [*gross_rows, *past_cutoff[aid]]
+                gross_rows = _carry_held_back(whole, day, units * net, units * (price - net))[: len(gross_rows)]
             series = estimate_gross_value_series(gross_rows)
         else:
             series = [(d, float(amt)) for d, amt, _ in gross_rows]
@@ -2004,9 +2107,10 @@ async def get_asset_values(
     """Get value history for an asset, most recent first."""
     # Verify ownership
     owner_check = await session.execute(
-        select(Asset.id).where(Asset.id == asset_id, Asset.workspace_id == workspace_id)
+        select(Asset).where(Asset.id == asset_id, Asset.workspace_id == workspace_id)
     )
-    if not owner_check.scalar_one_or_none():
+    asset = owner_check.scalar_one_or_none()
+    if asset is None:
         return None
 
     result = await session.execute(
@@ -2016,17 +2120,24 @@ async def get_asset_values(
     )
     values = result.scalars().all()
     reads = [AssetValueRead.model_validate(v) for v in values]
-    if any(v.source == MARKET_HISTORY_SOURCE for v in values):
+    if any(is_filled(v.source) for v in values):
         # A filled-in value is a price: it is listed at what the holding's chart
         # above makes of it that day, and only when the chart shows it (no
         # shares held, a reported value on its day or a day before the
-        # purchase leave it out).
+        # purchase leave it out). The sync's placeholder is listed only where the
+        # chart shows the same, to the cent.
         trend = await get_asset_value_trend(session, asset_id, workspace_id) or []
         chart = {date.fromisoformat(point["date"]): point["amount"] for point in trend}
-        reported_on = {r.date for r in reads if r.source != MARKET_HISTORY_SOURCE}
+        own_days = sorted(v.date for v in values if not is_filled(v.source))
+        placeholder = next(
+            (v.id for v in values if _is_placeholder(asset, v.date, v.price, v.source, own_days)), None
+        )
+        reported_on = set(own_days)
         kept = []
         for read in reads:
-            if read.source == MARKET_HISTORY_SOURCE:
+            if read.id == placeholder and abs(chart.get(read.date, 0) - read.amount) >= 0.01:
+                continue
+            if is_filled(read.source):
                 # Shown only where shares are held: a sale that closed the
                 # position keeps its point on the chart, not the filled-in row.
                 if not chart.get(read.date) or read.date in reported_on:
@@ -2501,16 +2612,24 @@ async def get_asset_value_trend(
     if asset is None:
         return None
 
-    rows = (
-        await session.execute(
-            select(AssetValue.date, AssetValue.amount, AssetValue.price, AssetValue.source)
-            .where(AssetValue.asset_id == asset_id)
-            .order_by(AssetValue.date)
-        )
-    ).all()
+    rows = [
+        # The holding's chart shows what could be withdrawn: a filled-in
+        # price after the tax held back on it (`filled_net_price`).
+        (d, amount, filled_net_price(price, amount, gross) if is_filled(source) else price, source)
+        for d, amount, price, source, gross in (
+            await session.execute(
+                select(
+                    AssetValue.date, AssetValue.amount, AssetValue.price, AssetValue.source,
+                    AssetValue.gross_amount,
+                )
+                .where(AssetValue.asset_id == asset_id)
+                .order_by(AssetValue.date)
+            )
+        ).all()
+    ]
     reported_on = reported_dates(rows, date_at=0, source_at=3)
-    rows = [row for row in rows if row[3] != MARKET_HISTORY_SOURCE or row[0] not in reported_on]
-    price_only_dates = {d for d, _, _, source in rows if source == MARKET_HISTORY_SOURCE}
+    rows = [row for row in rows if not is_filled(row[3]) or row[0] not in reported_on]
+    price_only_dates = {d for d, _, _, source in rows if is_filled(source)}
 
     txs = []
     if asset.valuation_method == "market_price" or asset.connection_id is not None:
@@ -2532,7 +2651,17 @@ async def get_asset_value_trend(
     if not filled_prices_count(asset, provider_units, ledger):
         # Valued from stored amounts: a price filled in for a day says nothing
         # about how much was held then.
-        rows = [row for row in rows if row[3] != MARKET_HISTORY_SOURCE]
+        rows = [row for row in rows if not is_filled(row[3])]
+    elif price_only_dates:
+        # Among filled-in days the sync's placeholder, what every purchase
+        # cost, would show as a jump: the trades value its day, as in the
+        # portfolio's chart.
+        first_trade = min(d for d, *_ in txs)
+        own_days = [d for d, _, _, source in rows if not is_filled(source)]
+        rows = [
+            (d, a, p, source) for d, a, p, source in rows
+            if d < first_trade or not _is_placeholder(asset, d, p, source, own_days)
+        ]
     if _ledger_valued(asset, provider_units, ledger):
         series = build_market_value_series(
             [(d, a, p) for d, a, p, _ in rows],

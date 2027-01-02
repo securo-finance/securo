@@ -17,12 +17,15 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
+import { Hint } from '@/components/ui/tooltip'
 import { useWorkspace } from '@/contexts/workspace-context'
 import { useQuotaNotice } from '@/hooks/use-quota'
 import { plugins as pluginsApi } from '@/lib/api'
 import { translateApiMessage } from '@/lib/api-error-translations'
 import { localized } from '@/lib/localized-text'
+import { connectionPause, PAUSE_MESSAGE_KEY, pauseFromError } from '@/lib/plugin-connectors'
 import { intervalLabel, relativeDate } from '@/lib/plugin-format'
 import { cn } from '@/lib/utils'
 import type { InstalledPlugin, PluginConnection, PluginField, PluginFileValue, PluginIntegration } from '@/types'
@@ -49,6 +52,21 @@ function readFile(file: File): Promise<string> {
   })
 }
 
+/** "None" in an optional choice. An option's value starts with a letter or a digit, so none can be this. */
+const NO_CHOICE = '__none__'
+
+const offers = (field: PluginField, value: unknown) => (field.options ?? []).some((option) => option.value === value)
+
+/** The choices a connection holds that the installed version no longer offers: the plugin won't run until they are made again. */
+function goneChoices(integration: PluginIntegration | undefined, connection: PluginConnection | null | undefined): PluginField[] {
+  return (integration?.fields ?? []).filter((field) => {
+    if (field.type !== 'choice' || !connection) return false
+    const stored = connection.config?.[field.key]
+    // A secret text field that became a choice left its value where a choice is never read.
+    return stored === undefined ? connection.secret_fields.includes(field.key) : !offers(field, stored)
+  })
+}
+
 /** The connections a workspace made through one installed plugin with code. */
 export function PluginConnections({ plugin }: { plugin: InstalledPlugin }) {
   const { t, i18n } = useTranslation()
@@ -69,6 +87,12 @@ export function PluginConnections({ plugin }: { plugin: InstalledPlugin }) {
   const integrations = new Map(plugin.integrations.map((i) => [i.key, i]))
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['plugin-connections'] })
+  const failed = (err: unknown, fallback: string) => {
+    const pause = pauseFromError(err)
+    if (!pause) return toast.error(errorMessage(err, fallback))
+    void queryClient.invalidateQueries({ queryKey: ['plugins', 'installed'] })
+    return toast.warning(t(PAUSE_MESSAGE_KEY[pause]))
+  }
 
   const syncMutation = useMutation({
     mutationFn: pluginsApi.sync,
@@ -79,7 +103,7 @@ export function PluginConnections({ plugin }: { plugin: InstalledPlugin }) {
       if (connection.status === 'active') toast.success(t('plugins.connections.synced', { name: connection.name }))
       else toast.error(connection.last_error || t('plugins.connections.syncFailed'))
     },
-    onError: (err) => toast.error(errorMessage(err, t('plugins.connections.syncFailed'))),
+    onError: (err) => failed(err, t('plugins.connections.syncFailed')),
   })
 
   const routineMutation = useMutation({
@@ -90,7 +114,7 @@ export function PluginConnections({ plugin }: { plugin: InstalledPlugin }) {
       if (ran && !ran.last_error) toast.success(t('plugins.connections.routineRan', { name: routineName(connection.integration, routine) }))
       else toast.error(ran?.last_error || t('plugins.connections.routineFailed'))
     },
-    onError: (err) => toast.error(errorMessage(err, t('plugins.connections.routineFailed'))),
+    onError: (err) => failed(err, t('plugins.connections.routineFailed')),
   })
 
   const routineName = (integrationKey: string, key: string) => {
@@ -111,7 +135,7 @@ export function PluginConnections({ plugin }: { plugin: InstalledPlugin }) {
           <h2 className="text-sm font-semibold">{t('plugins.connections.title')}</h2>
           <p className="max-w-[65ch] text-sm text-muted-foreground">{t('plugins.connections.hint')}</p>
         </div>
-        {canWrite && (
+        {canWrite && plugin.enabled !== false && plugin.integrations.length > 0 && (
           <Button size="sm" onClick={() => setAdding(true)}>
             <Plus size={14} className="me-1" />
             {t('plugins.connections.add')}
@@ -144,6 +168,13 @@ export function PluginConnections({ plugin }: { plugin: InstalledPlugin }) {
             const signIn = connection.status === 'needs_auth' && integration?.auth === 'oauth'
             const statusKey =
               connection.status === 'needs_auth' && integration?.auth !== 'oauth' ? 'keysRefused' : connection.status
+            // Nothing runs it for now, on purpose: no state to show, nothing to fix.
+            const pause = connectionPause(plugin, connection.integration)
+            const gone = pause ? [] : goneChoices(integration, connection)
+            // Signing in again is how a sign-in integration is fixed, but not how a choice is changed.
+            const editable = integration?.auth !== 'oauth' || integration.fields.some((f) => f.type === 'choice')
+            // A routine only the other copy has waits for it: nothing to show or run here.
+            const routines = connection.routines?.filter((r) => integration?.routines?.some((known) => known.key === r.key)) ?? []
             const busy =
               (syncMutation.isPending && syncMutation.variables === connection.id) ||
               (authorizeMutation.isPending && authorizeMutation.variables === connection.id)
@@ -152,12 +183,12 @@ export function PluginConnections({ plugin }: { plugin: InstalledPlugin }) {
                 <div className="min-w-0 flex-1 space-y-0.5">
                   <div className="flex flex-wrap items-center gap-2">
                     <p className="truncate text-sm font-medium">{connection.name}</p>
-                    <span className={cn('rounded-full px-2 py-0.5 text-[11px] font-medium', STATUS_STYLE[connection.status])}>
-                      {t(`plugins.connections.status.${statusKey}`)}
+                    <span className={cn('rounded-full px-2 py-0.5 text-[11px] font-medium', pause ? STATUS_STYLE.pending : STATUS_STYLE[connection.status])}>
+                      {pause ? t('plugins.local.paused') : t(`plugins.connections.status.${statusKey}`)}
                     </span>
                   </div>
                   <p className="text-xs text-muted-foreground">
-                    {integration ? localized(integration.name, lang) : connection.integration}
+                    {localized(integration?.name ?? connection.integration_name ?? { en: connection.integration }, lang)}
                     {syncs && (
                       <>
                         {' · '}
@@ -167,12 +198,22 @@ export function PluginConnections({ plugin }: { plugin: InstalledPlugin }) {
                       </>
                     )}
                   </p>
-                  {connection.last_error && connection.status !== 'active' && (
+                  {pause ? (
+                    <p className="text-xs text-muted-foreground">
+                      {t(PAUSE_MESSAGE_KEY[pause])}
+                    </p>
+                  ) : gone.length > 0 ? (
+                    gone.map((field) => (
+                      <p key={field.key} className="text-xs text-rose-700 dark:text-rose-300">
+                        {t('plugins.connections.choiceGone', { field: localized(field.label, lang) })}
+                      </p>
+                    ))
+                  ) : connection.last_error && connection.status !== 'active' ? (
                     <p className="text-xs text-rose-700 dark:text-rose-300">{connection.last_error}</p>
-                  )}
-                  {(connection.routines?.length ?? 0) > 0 && (
+                  ) : null}
+                  {routines.length > 0 && (
                     <ul className="mt-2 space-y-1.5 border-s ps-3" aria-label={t('plugins.connections.routines')}>
-                      {connection.routines!.map((routine) => {
+                      {routines.map((routine) => {
                         const running =
                           routineMutation.isPending &&
                           routineMutation.variables?.connectionId === connection.id &&
@@ -187,7 +228,7 @@ export function PluginConnections({ plugin }: { plugin: InstalledPlugin }) {
                                 ? t('plugins.connections.routineLastRun', { when: relativeDate(routine.last_run_at, lang) })
                                 : t('plugins.connections.routineNeverRan')}
                             </span>
-                            {canWrite && connection.status !== 'needs_auth' && (
+                            {canWrite && !pause && connection.status !== 'needs_auth' && (
                               <Button
                                 size="sm"
                                 variant="ghost"
@@ -200,7 +241,7 @@ export function PluginConnections({ plugin }: { plugin: InstalledPlugin }) {
                                 {t('plugins.connections.runRoutine')}
                               </Button>
                             )}
-                            {routine.last_error && (
+                            {routine.last_error && !pause && (
                               <span className="basis-full text-rose-700 dark:text-rose-300">{routine.last_error}</span>
                             )}
                           </li>
@@ -211,7 +252,7 @@ export function PluginConnections({ plugin }: { plugin: InstalledPlugin }) {
                 </div>
                 {canWrite && (
                   <div className="flex items-center gap-1">
-                    {signIn ? (
+                    {pause ? null : signIn ? (
                       <Button size="sm" variant="outline" disabled={busy} onClick={() => authorizeMutation.mutate(connection.id)}>
                         <LogIn size={14} className="me-1" />
                         {t('plugins.connections.signIn')}
@@ -222,25 +263,26 @@ export function PluginConnections({ plugin }: { plugin: InstalledPlugin }) {
                         {t('plugins.connections.syncNow')}
                       </Button>
                     ) : null}
-                    {!signIn && integration?.auth !== 'oauth' && (
-                      // The same form that connected it: new keys, or a new name.
+                    {editable && !pause && (
+                      // The same form that connected it: new keys, another choice, or a new name.
                       <Button size="sm" variant="outline" onClick={() => setEditing(connection)}>
                         <KeyRound size={14} className="me-1" />
-                        {connection.status === 'needs_auth'
+                        {connection.status === 'needs_auth' && !signIn
                           ? t('plugins.connections.updateKeys')
                           : t('plugins.connections.edit')}
                       </Button>
                     )}
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="h-8 w-8 p-0 text-muted-foreground hover:text-destructive"
-                      aria-label={t('plugins.connections.removeAria', { name: connection.name })}
-                      title={t('plugins.connections.remove')}
-                      onClick={() => setRemoving(connection)}
-                    >
-                      <Trash2 size={14} />
-                    </Button>
+                    <Hint label={t('plugins.connections.remove')}>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="h-8 w-8 p-0 text-muted-foreground hover:text-destructive"
+                        aria-label={t('plugins.connections.removeAria', { name: connection.name })}
+                        onClick={() => setRemoving(connection)}
+                      >
+                        <Trash2 size={14} />
+                      </Button>
+                    </Hint>
                   </div>
                 )}
               </li>
@@ -263,7 +305,7 @@ export function PluginConnections({ plugin }: { plugin: InstalledPlugin }) {
       {removing && (
         <RemoveConnectionDialog
           connection={removing}
-          syncsAsBank={Boolean(plugin.integrations.find((i) => i.key === removing.integration)?.provides?.length)}
+          syncsAsBank={Boolean(removing.syncs_as_bank)}
           onClose={() => setRemoving(null)}
           onDone={() => void refresh()}
         />
@@ -294,6 +336,7 @@ export function PluginConnectionDialog({
   const { t, i18n } = useTranslation()
   const lang = i18n.language
   const quotaNotice = useQuotaNotice()
+  const queryClient = useQueryClient()
   const [key, setKey] = useState(connection?.integration ?? preselected ?? plugin.integrations[0]?.key ?? '')
   const [name, setName] = useState(connection?.name ?? '')
   const [values, setValues] = useState<Record<string, string | PluginFileValue>>({})
@@ -304,13 +347,45 @@ export function PluginConnectionDialog({
   const isSet = (field: string) =>
     !!connection && (field in (connection.config ?? {}) || connection.secret_fields.includes(field))
 
+  const gone = goneChoices(integration, connection)
+  /** What a choice shows: '' for none, undefined while the person still has to choose. */
+  const choiceOf = (field: PluginField): string | undefined => {
+    const picked = values[field.key]
+    if (typeof picked === 'string') return picked
+    if (gone.includes(field)) return undefined
+    const stored = connection?.config?.[field.key]
+    if (typeof stored === 'string') return stored
+    // Left empty when it was connected: the default is only for a form that was never filled in.
+    if (connection && !field.required) return ''
+    return field.default ?? (field.required ? undefined : '')
+  }
+  // Choices go as shown, defaults and "None" included; other fields only when filled in.
+  const sent = () => ({
+    ...values,
+    ...Object.fromEntries((integration?.fields ?? []).filter((f) => f.type === 'choice').map((f) => [f.key, choiceOf(f) ?? ''])),
+  })
+
+  const filled = (field: PluginField) => {
+    const value = values[field.key]
+    return typeof value === 'string' ? value.trim() !== '' : value !== undefined
+  }
+  // Another name or choice doesn't end a sign-in that works; new keys, or a connection that failed, sign in again.
+  const signsIn =
+    integration?.auth === 'oauth' &&
+    (!connection ||
+      connection.status === 'needs_auth' ||
+      (connection.status === 'error' && gone.length === 0) ||
+      integration.fields.some((f) => f.type !== 'choice' && filled(f)))
+
   const mutation = useMutation({
     mutationFn: async (): Promise<{ connection: PluginConnection; authorize_url: string | null }> => {
       if (!connection) {
-        return pluginsApi.connect({ plugin_id: plugin.plugin_id, integration: key, name, values })
+        return pluginsApi.connect({ plugin_id: plugin.plugin_id, integration: key, name, values: sent() })
       }
-      const updated = await pluginsApi.updateValues(connection.id, { name, values })
-      if (integration?.auth !== 'oauth') return { connection: updated, authorize_url: null }
+      const updated = await pluginsApi.updateValues(connection.id, { name, values: sent() })
+      if (!signsIn) return { connection: updated, authorize_url: null }
+      // Saved already: the list shows it even if the sign-in link fails.
+      void queryClient.invalidateQueries({ queryKey: ['plugin-connections'] })
       const { authorize_url } = await pluginsApi.authorize(connection.id)
       return { connection: updated, authorize_url }
     },
@@ -325,15 +400,17 @@ export function PluginConnectionDialog({
     },
     onError: (err) => {
       if (quotaNotice.handle(err)) return
-      toast.error(errorMessage(err, t('common.error')))
+      const pause = pauseFromError(err)
+      toast.error(pause ? t(PAUSE_MESSAGE_KEY[pause]) : errorMessage(err, t('common.error')))
     },
   })
 
-  const filled = (field: PluginField) => {
-    const value = values[field.key]
-    return typeof value === 'string' ? value.trim() !== '' : value !== undefined
-  }
-  const missing = integration?.fields.some((f) => f.required && !filled(f) && !isSet(f.key)) ?? true
+  const missing =
+    integration?.fields.some((f) => {
+      if (f.type !== 'choice') return f.required && !filled(f) && !isSet(f.key)
+      const choice = choiceOf(f)
+      return choice === undefined || (f.required && choice === '')
+    }) ?? true
 
   const pickFile = async (field: PluginField, file: File | undefined) => {
     // A new pick replaces the last one at once: a refused file never leaves the previous one to be sent.
@@ -451,6 +528,37 @@ export function PluginConnectionDialog({
                     {currentFile(field) && <span>{' · '}{currentFile(field)}</span>}
                   </p>
                 </>
+              ) : field.type === 'choice' ? (
+                <>
+                  <Select
+                    value={choiceOf(field) === '' ? NO_CHOICE : choiceOf(field) ?? ''}
+                    onValueChange={(value) =>
+                      setValues((current) => ({ ...current, [field.key]: value === NO_CHOICE ? '' : value }))
+                    }
+                  >
+                    <SelectTrigger
+                      id={`plugin-field-${field.key}`}
+                      className="w-full min-w-0"
+                      aria-describedby={gone.includes(field) ? `plugin-field-${field.key}-gone` : undefined}
+                    >
+                      <SelectValue placeholder={t('plugins.connections.choicePlaceholder')} />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {!field.required && <SelectItem value={NO_CHOICE}>{t('plugins.connections.choiceNone')}</SelectItem>}
+                      {field.options?.map((option) => (
+                        <SelectItem key={option.value} value={option.value}>
+                          {localized(option.label, lang)}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {gone.includes(field) && (
+                    // Stays once a new option is picked, so the form doesn't jump.
+                    <p id={`plugin-field-${field.key}-gone`} className="text-xs text-rose-700 dark:text-rose-300">
+                      {t('plugins.connections.choiceGone', { field: localized(field.label, lang) })}
+                    </p>
+                  )}
+                </>
               ) : (
                 <Input
                   id={`plugin-field-${field.key}`}
@@ -474,7 +582,7 @@ export function PluginConnectionDialog({
             </p>
           )}
 
-          {integration?.auth === 'oauth' && (
+          {signsIn && (
             <div className="space-y-1.5 rounded-lg border bg-muted/40 px-3 py-2.5 text-xs text-muted-foreground">
               <p>{t('plugins.connections.redirectHint')}</p>
               <div className="flex items-center gap-2">
@@ -508,7 +616,7 @@ export function PluginConnectionDialog({
             {t('common.cancel')}
           </Button>
           <Button type="submit" form="plugin-connection-form" disabled={mutation.isPending || missing || !integration}>
-            {integration?.auth === 'oauth'
+            {signsIn
               ? t('plugins.connections.continueSignIn')
               : connection ? t('common.save') : t('plugins.connections.connect')}
           </Button>

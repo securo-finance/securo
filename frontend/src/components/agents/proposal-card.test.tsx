@@ -21,6 +21,7 @@ const {
   updateBudget,
   deleteBudget,
   updateTransaction,
+  createTransaction,
   createGroup,
   createCategory,
   createBudget,
@@ -48,6 +49,7 @@ const {
     updateBudget: vi.fn(),
     deleteBudget: vi.fn(),
     updateTransaction: vi.fn(),
+    createTransaction: vi.fn(),
     createCategory: vi.fn(),
     createGroup: vi.fn(),
     displayLocaleRef: { current: 'en-US' },
@@ -69,7 +71,7 @@ vi.mock('@/lib/api', () => ({
   payees: { create: createPayee, update: updatePayee, merge: mergePayees },
   recurring: {},
   rules: {},
-  transactions: { linkTransfer, unlinkTransfer, update: updateTransaction },
+  transactions: { linkTransfer, unlinkTransfer, update: updateTransaction, create: createTransaction },
 }))
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 vi.mock('@/hooks/use-display-locale', () => ({
@@ -1524,5 +1526,34 @@ describe('ProposalCard refreshes the screens a proposal changes', () => {
     await user.click(screen.getByRole('button', { name: /Apply/ }))
     await waitFor(() => expect(screen.getAllByText('stale').length).toBeGreaterThan(0))
     expect(invalidate).not.toHaveBeenCalled()
+  })
+})
+
+describe('ProposalCard new transaction paid mark', () => {
+  it.each([true, false])('shows and applies is_paid %s', async (isPaid) => {
+    createTransaction.mockReset().mockResolvedValue({ id: 'tx-new' })
+    const { user } = renderWithProviders(
+      <ProposalCard
+        toolCallId="call-paid"
+        data={{
+          kind: 'create_transaction',
+          proposed: {
+            description: 'Lunch',
+            amount: 50,
+            currency: 'BRL',
+            type: 'debit',
+            date: '2026-10-01',
+            account_name: 'Checking',
+            is_paid: isPaid,
+          },
+        }}
+      />,
+    )
+
+    expect(screen.queryByText(new RegExp(`— ${t('transactions.paid')}`)) !== null).toBe(isPaid)
+    await user.click(screen.getByRole('button', { name: /Apply/ }))
+
+    await waitFor(() => expect(createTransaction).toHaveBeenCalled())
+    expect(createTransaction.mock.calls[0][0].is_paid).toBe(isPaid ? true : undefined)
   })
 })

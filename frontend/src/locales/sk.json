@@ -438,6 +438,7 @@
     "allYears": "Všetky roky",
     "emptyYear": "V roku {{year}} nebolo nič vystavené.",
     "showAllYears": "Zobraziť všetky roky",
+    "openOtherYears": "Otvorené z iných rokov: {{count}}",
     "label": {
       "invoice": "Faktúra",
       "billTo": "Odberateľ",
@@ -1046,6 +1047,8 @@
     "deleted": "Transakcia vymazaná",
     "confirmDelete": "Naozaj chceš vymazať túto transakciu?",
     "makeRecurring": "Nastaviť ako opakovanú",
+    "discardChanges": "Zahodiť zmeny",
+    "discardChangesDescription": "Neuložené zmeny tejto transakcie sa stratia.",
     "makeInstallment": "Rozložiť na splátky",
     "installmentCount": "Počet splátok",
     "installmentPostAll": "Označiť všetky splátky ako zaúčtované",
@@ -1105,6 +1108,8 @@
     "ignoredHide": "Skryť",
     "ignoredHiddenValue": "Skryté",
     "flagged": "Označená",
+    "flaggedBadge": "Označená",
+    "selectTransaction": "Vybrať: {{description}}",
     "flagAction": "Označiť",
     "unflagAction": "Zrušiť označenie",
     "flagSuccess": "Transakcia označená",
@@ -1268,6 +1273,7 @@
     "effectiveBillDateHint": "ručne, prepíše automatický cyklus",
     "effectiveBillDatePlaceholder": "Dátum splatnosti výpisu (voliteľné)",
     "bankDate": "Bankový dátum",
+    "installmentLabel": "Splátka {{number}} z {{total}}",
     "reportingDate": "Dátum vykazovania",
     "reportingDateHint": "Mení obdobia vykazovania v celej aplikácii; bankový dátum zostáva nezmenený.",
     "reportingDatePlaceholder": "Vybrať dátum (voliteľné)",
@@ -3044,7 +3050,26 @@
     "priceHistoryResultTradesDisagree": "Nič pred {{date}} sa nedá doplniť: ceny tohto symbolu pred týmto dátumom nezodpovedajú transakciám pozície. Ak sú transakcie správne, zdroj pravdepodobne upravil staršie ceny o udalosť, ktorú neuvádza ako split, napríklad emisiu s predkupným právom.",
     "performanceIncludesIncome": "Výnosy zahŕňajú dividendy, úroky a ďalšie príjmy zaznamenané pri vašich pozíciách, pred zdanením.",
     "performanceIncomeHint": "Príjmy, ktoré vám pozícia vyplatila, sa počítajú do jej výnosu. Keď sa vypláca dividenda, cena zvyčajne klesne približne o rovnakú sumu, takže sa oboje vyrovná a nevyzerá to ako strata. Počítajú sa k ex-dividendovému dňu alebo ku dňu výplaty, ak ste ho nevyplnili. Zaznamenávajte len príjmy, ktoré vám boli vyplatené: ak zostali v pozícii, jej hodnota ich už ukazuje.",
-    "performanceBenchmarkIncomeHint": "Akcie a fondy, s ktorými porovnávate, svoje dividendy tiež počítajú. Mnohé indexy ich vynechávajú, takže môžu vyzerať horšie, než ako sa im naozaj darilo."
+    "performanceBenchmarkIncomeHint": "Akcie a fondy, s ktorými porovnávate, svoje dividendy tiež počítajú. Mnohé indexy ich vynechávajú, takže môžu vyzerať horšie, než ako sa im naozaj darilo.",
+    "sourceAccrual": "Podľa úrokovej sadzby",
+    "accrualGap": "Žiadne hodnoty pred {{date}}. Dajú sa doplniť podľa úrokovej sadzby.",
+    "accrualFilled": "Niektoré hodnoty boli doplnené podľa úrokovej sadzby.",
+    "accrualFill": "Doplniť podľa úrokovej sadzby",
+    "accrualRemoveConfirm": "Vymaže všetky hodnoty tejto pozície doplnené podľa úrokovej sadzby. Graf sa pre tieto dni vráti k cenám obchodov.",
+    "accrualDialogDescription": "Každý deň pred prvým zostatkom banky sa dopočíta z neho podľa sadzby nižšie. Nič sa nedoplní tam, kde výsledok nezodpovedá zaplatenej cene.",
+    "fillDialogTitle": "Doplniť dni pred pridaním pozícií",
+    "fillDialogDescription": "Pozícia s trhovým symbolom dostane svoje záverečné ceny a pozícia s pevným výnosom sa dopočíta podľa úrokovej sadzby. Nič sa nedoplní tam, kde výsledok nezodpovedá hodnotám a transakciám pozície.",
+    "accrualGrowsAt": "Úročenie",
+    "accrualFixed": "Pevná sadzba",
+    "accrualPercent": "% z indexu",
+    "accrualRate": "% ročne",
+    "accrualPlus": "Plus % ročne",
+    "accrualFromConnection": "Tak, ako ju uvádza banka. Opravte ju, ak zmluva hovorí niečo iné.",
+    "accrualResultNoRate": "Najprv zadajte pevnú sadzbu alebo % z indexu.",
+    "accrualResultTradesDisagree": "Nič pred {{date}} sa nedá doplniť: pri tejto sadzbe skoršie transakcie nezodpovedajú zostatku banky. Skontrolujte sadzbu. Ak je správna, banka možno nahlásila skorší nákup k inému dňu alebo za inú cenu.",
+    "accrualResultNoData": "Index pre tieto dni sa nepodarilo načítať. Skúste to neskôr.",
+    "accrualIndexesOff": "Indexy sú na tomto serveri vypnuté, takže sa dá použiť len pevná sadzba.",
+    "accrualResultError": "Doplnenie sa nepodarilo. Skúste to o minútu znova."
   },
   "reports": {
     "cashScenario": {
@@ -3518,6 +3543,7 @@
     "shareExact": "Presné sumy",
     "sharePercent": "Percentá",
     "shareSettlement": "Vrátenie (vyrovnanie)",
+    "settlementBadge": "Vyrovnanie",
     "percentSum": "Súčet: {{total}} %",
     "amountSum": "Súčet: {{total}} / {{target}} {{currency}}",
     "equalHint": "Každý vybraný člen dostane rovnaký podiel.",
@@ -5030,7 +5056,9 @@
     "planTitle": {
       "install": "Nainštalovať {{name}}?",
       "update": "Aktualizovať {{name}}?",
-      "remove": "Odstrániť {{name}}?"
+      "remove": "Odstrániť {{name}}?",
+      "use_local": "Použiť lokálnu kópiu {{name}}?",
+      "disable": "Vypnúť lokálnu kópiu {{name}}?"
     },
     "planIntro": "Toto sa v tomto pracovnom priestore zmení:",
     "planFailed": "Nepodarilo sa načítať, čo by sa zmenilo.",
@@ -5041,12 +5069,16 @@
     "confirm": {
       "install": "Nainštalovať",
       "update": "Aktualizovať",
-      "remove": "Odstrániť"
+      "remove": "Odstrániť",
+      "use_local": "Použiť lokálnu kópiu",
+      "disable": "Vypnúť"
     },
     "done": {
       "install": "{{name}} nainštalované",
       "update": "{{name}} aktualizované",
-      "remove": "{{name}} odstránené"
+      "remove": "{{name}} odstránené",
+      "use_local": "{{name}} teraz používa lokálnu kópiu",
+      "disable": "Lokálna kópia {{name}} vypnutá"
     },
     "kind": {
       "category_groups_one": "{{count}} skupina",
@@ -5090,7 +5122,8 @@
       },
       "status": {
         "installed": "Nainštalované",
-        "updates": "S aktualizáciou"
+        "updates": "S aktualizáciou",
+        "local": "Lokálne"
       },
       "clear": "Zrušiť filtre",
       "trendingHint": "Najrýchlejšie rastúce vzhľadom na svoju veľkosť",
@@ -5193,6 +5226,9 @@
     },
     "code": {
       "runsCode": "Tento plugin spúšťa kód na vašom serveri, oddelený od Securo a vašich údajov. Securo pluginy nekontroluje: inštalujte len kód, ktorému dôverujete.",
+      "runsInBrowser": "Spúšťa aj kód vo vašom prehliadači, aby vykreslil svoje widgety. Tento kód nemá prístup k tejto stránke, k vášmu prihláseniu ani k internetu.",
+      "actions": "Akcie v jeho widgetoch",
+      "actionsHint": "To, čo ľudia zadajú do jeho widgetov, sa pošle kódu pluginu na vašom serveri. Používať ich môžu aj tí, ktorí majú prístup len na čítanie.",
       "network": "Pripája sa k",
       "noNetwork": "Ničomu: žiadne údaje neopúšťajú váš server.",
       "access": "Používa v tomto pracovnom priestore",
@@ -5305,6 +5341,9 @@
       "fileAccepts": "{{types}}, do {{size}} KB",
       "fileAny": "Akýkoľvek súbor, do {{size}} KB",
       "currentFile": "aktuálny: {{name}}",
+      "choicePlaceholder": "Vyberte možnosť",
+      "choiceNone": "Žiadna",
+      "choiceGone": "Možnosť vybraná pre „{{field}}“ už nie je v ponuke. Vyberte znova.",
       "fileSaved": "súbor je uložený",
       "fileWrongType": "{{name}} nie je súbor {{types}}.",
       "fileTooBig": "{{name}} je väčší ako {{size}} KB.",
@@ -5319,7 +5358,35 @@
       "serviceError": "Služba nahlásila chybu: {{message}}"
     },
     "onlyForBusiness": "Iba firemné pracovné priestory",
-    "onlyForPersonal": "Iba osobné pracovné priestory"
+    "onlyForPersonal": "Iba osobné pracovné priestory",
+    "local": {
+      "mark": "Lokálne",
+      "markHint": "Z priečinka na tomto serveri, nie z katalógu",
+      "available": "Lokálna kópia k dispozícii",
+      "off": "Vypnuté",
+      "use": "Použiť lokálnu kópiu",
+      "disable": "Vypnúť lokálnu kópiu",
+      "installPublic": "Nainštalovať verejnú verziu",
+      "inUse": "Tento priestor používa lokálnu kópiu. Po vypnutí sa vráti k verzii {{version}}.",
+      "inUseAlone": "Tento priestor používa lokálnu kópiu. Vypnutím sa plugin zastaví a jeho pripojenia zostanú.",
+      "newerPublic": "V katalógu je verzia {{version}}.",
+      "isOff": "Tento plugin je vypnutý. Jeho pripojenia a nastavenia zostávajú.",
+      "folderGone": "Jeho priečinok na tomto serveri sa nedá prečítať. Nainštalovaná kópia zostáva, ako je.",
+      "problems": "Priečinky, ktoré sa nedajú použiť ako pluginy",
+      "directory": "Priečinok lokálnych pluginov",
+      "localOff": "Lokálne, vypnuté",
+      "paused": "Pozastavené",
+      "pausedOff": "Jeho plugin je vypnutý.",
+      "pausedWaiting": "Používaná verzia ho nepodporuje. Obnoví sa s verziou, ktorá áno.",
+      "plan": {
+        "use": "Tento priestor bude používať kópiu z priečinka tohto servera, verzia {{version}}.",
+        "off": "Plugin v tomto priestore prestane bežať. Pripojenia, nastavenia, kategórie a pravidlá zostanú a pravidlá budú ďalej fungovať.",
+        "back": "Tento priestor sa vráti k verzii {{version}}. Dáta, ktoré lokálna kópia uložila, zostanú, ako sú.",
+        "waiting": "Pripojenia, ktoré sa pozastavia a zostanú: {{count}}",
+        "lost": "Verziu {{version}} nemožno obnoviť: už nie je na tomto serveri ani v katalógu."
+      },
+      "failed": "Pluginy z priečinka tohto servera sa nepodarilo načítať."
+    }
   },
   "library": {
     "title": "Knižnica",
@@ -5682,6 +5749,9 @@
     "badge": "Náhrada",
     "badgeTooltip": "Úplne prepojené s tým, čo vracia",
     "rowNet": "Čisto {{amount}}",
+    "rowOf": "z {{amount}}",
+    "partial": "Čiastočne",
+    "reimbursed": "Refundovaná",
     "rowLeft": "Neprepojené {{amount}}",
     "sectionEmpty": "Prepojte platby, ktorými vám to bolo vrátené, alebo vratku, aby sa počítala len čistá suma.",
     "sectionLinked": "Prepojené s náhradami",
@@ -6131,6 +6201,25 @@
     "taxPlaceholder": "0 alebo 15 %",
     "rateNeedsAmount": "Najprv zadajte sumu, aby sa dala daň vypočítať.",
     "rateWorksOut": "{{rate}} → {{tax}}"
+  },
+  "customWidget": {
+    "broken": "Tento widget narazil na problém, preto tu namiesto neho vidíte jeho údaje.",
+    "hung": "Tento widget prestal reagovať, preto tu namiesto neho vidíte jeho údaje.",
+    "private": "Hodnoty sú skryté a widget pluginu svoje hodnoty skryť nevie. Namiesto neho tu vidíte jeho údaje.",
+    "showAnyway": "Aj tak zobraziť",
+    "asData": "Zobraziť ako údaje",
+    "asWidget": "Zobraziť ako widget",
+    "updated": "Tento plugin bol aktualizovaný. Kým ho znova nenačítate, vidíte starú verziu a jej staré čísla. Opätovné načítanie vymaže, čo ste zadali.",
+    "reload": "Znova načítať widget",
+    "action": {
+      "failed": "Nepodarilo sa to: v plugine nastal problém.",
+      "slow": "Plugin odpovedal príliš dlho. Skúste to o chvíľu znova.",
+      "busy": "Na ceste je ešte príliš veľa odpovedí. Chvíľu počkajte a skúste to znova.",
+      "updated": "Tento plugin bol aktualizovaný. Načítajte widget znova a skúste to ešte raz.",
+      "gone": "Tento plugin už v tomto pracovnom priestore nie je aktívny.",
+      "unavailable": "Plugin teraz nie je dostupný. Skúste to o chvíľu znova.",
+      "unasked": "Widget sa o to pokúsil sám od seba. Najprv v ňom niečo stlačte alebo zmeňte."
+    }
   },
   "fiscalDocuments": {
     "title": "Daňové doklady",

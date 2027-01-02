@@ -282,6 +282,7 @@ async def plugin_view_response(
                 session, ctx.workspace.id, ctx.user_id, record, report, start_date, end_date, account_ids,
                 lang=(ctx.user.preferences or {}).get("language") or "en",
             )
+            drawn = await plugin_report_service.drawable(session, record, view, widgets=ctx.token_scopes is None)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from None
         except plugin_report_service.CodeReportUnavailable as exc:
@@ -289,7 +290,7 @@ async def plugin_view_response(
         except plugin_report_service.CodeReportFailed as exc:
             raise HTTPException(status_code=502, detail=str(exc)) from None
         return PluginReportResponse(
-            key=report.key, code=True, currency=view.currency or "USD", view=view.model_dump(exclude_none=True)
+            key=report.key, code=True, currency=view.currency or "USD", view=drawn
         )
     try:
         # A dashboard widget sits beside cards of the financial month and names

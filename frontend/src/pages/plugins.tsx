@@ -2,11 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
-import { RefreshCw, Search, ShieldCheck, Star, X } from 'lucide-react'
+import { RefreshCw, Search, ShieldCheck, Star, TriangleAlert, X } from 'lucide-react'
 
 import { PageHeader } from '@/components/page-header'
 import { PluginAvatar } from '@/components/plugin-avatar'
-import { PluginStatus, PluginTypes } from '@/components/plugin-meta'
+import { LocalMark, PluginStatus, PluginTypes } from '@/components/plugin-meta'
 import { usePluginSummary } from '@/hooks/use-plugin-summary'
 import { PluginPlanDialog, type PluginTarget } from '@/components/plugin-plan-dialog'
 import { Button } from '@/components/ui/button'
@@ -20,6 +20,7 @@ import {
   PLUGIN_TYPES,
   WORKSPACE_TYPES,
   type PluginFilters,
+  type PluginListing,
   type PluginSort,
   contributedKinds,
   filterPlugins,
@@ -29,8 +30,9 @@ import {
   pluginLocales,
   sortPlugins,
   trendingPlugins,
+  withLocal,
 } from '@/lib/plugin-catalog'
-import { pluginCatalogQuery } from '@/lib/plugin-catalog-query'
+import { localPluginsQuery, pluginCatalogQuery } from '@/lib/plugin-catalog-query'
 import { compactNumber, languageName, pluginPath, relativeDate } from '@/lib/plugin-format'
 import { cn } from '@/lib/utils'
 import type { PluginAction, PluginCatalogEntry } from '@/types'
@@ -39,7 +41,7 @@ type View = 'all' | 'trending' | 'new'
 export type FacetKey = 'type' | 'kind' | 'locale' | 'status' | 'workspace'
 
 const SORTS: PluginSort[] = ['popular', 'trending', 'updated', 'newest', 'name']
-const STATUSES = ['installed', 'updates'] as const
+const STATUSES = ['installed', 'updates', 'local'] as const
 
 export interface Facet {
   key: FacetKey
@@ -59,6 +61,8 @@ export default function PluginsPage() {
 
   // One request to the catalog, made because the user opened this page.
   const { data: entries, isFetching, isError, refetch } = useQuery(pluginCatalogQuery)
+  // The server's own folders, read apart: they are there with the catalog out of reach.
+  const { data: local, isError: localFailed, isFetching: localFetching, refetch: refetchLocal } = useQuery(localPluginsQuery)
 
   // "/" focuses the search, as in most catalogs, unless the user is typing.
   useEffect(() => {
@@ -73,7 +77,9 @@ export default function PluginsPage() {
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
-  const list = useMemo(() => entries ?? [], [entries])
+  const list = useMemo(() => withLocal(entries ?? [], local?.plugins ?? []), [entries, local])
+  const catalogFailed = isError && !isFetching
+  const hasLocal = list.some((entry) => entry.has_local || entry.source === 'local')
   const nameOf = (entry: PluginCatalogEntry) => localized(entry.name, lang)
   const update = (change: Partial<PluginFilters>) => setFilters((current) => ({ ...current, ...change }))
   const clearFacets = () => setFilters((current) => ({ ...NO_FILTERS, query: current.query }))
@@ -113,7 +119,7 @@ export default function PluginsPage() {
     {
       key: 'status',
       title: t('plugins.page.facet.status'),
-      options: STATUSES.map((status) => ({ value: status, label: t(`plugins.page.status.${status}`), count: countWith({ status }) })),
+      options: STATUSES.filter((status) => status !== 'local' || hasLocal).map((status) => ({ value: status, label: t(`plugins.page.status.${status}`), count: countWith({ status }) })),
     },
   ]
   const choose = (key: FacetKey, value: string | null) => update({ [key]: value } as Partial<PluginFilters>)
@@ -124,7 +130,7 @@ export default function PluginsPage() {
       : view === 'new' ? newPlugins(filtered, filtered.length)
         : sortPlugins(filtered, sort, nameOf)
   const authors = new Set(list.map((entry) => entry.owner)).size
-  const act = (entry: PluginCatalogEntry, action: PluginAction) => setTarget({ id: entry.id, name: nameOf(entry), action })
+  const act = (entry: PluginCatalogEntry, action: PluginAction) => setTarget({ id: entry.id, name: nameOf(entry), action, source: action === 'install' ? entry.source : undefined })
 
   const views: { value: View; label: string }[] = [
     { value: 'all', label: t('plugins.page.view.all') },
@@ -144,9 +150,9 @@ export default function PluginsPage() {
         section={t('plugins.page.section')}
         title={t('plugins.title')}
         action={
-          entries && entries.length > 0 ? (
+          entries && list.length > 0 ? (
             <p className="text-sm text-muted-foreground">
-              {t('plugins.page.count', { count: entries.length })} · {t('plugins.page.authors', { count: authors })}
+              {t('plugins.page.count', { count: list.length })} · {t('plugins.page.authors', { count: authors })}
             </p>
           ) : undefined
         }
@@ -255,7 +261,27 @@ export default function PluginsPage() {
             </p>
           )}
 
-          {isError && !isFetching ? (
+          {(local?.problems.length ?? 0) > 0 && (
+            <section className="mb-4 rounded-xl border px-4 py-3 text-sm" aria-labelledby="folder-problems">
+              <h2 id="folder-problems" className="flex items-center gap-2 font-medium">
+                <TriangleAlert size={14} className="shrink-0 text-amber-700 dark:text-amber-300" />
+                {t('plugins.local.problems')}
+              </h2>
+              <ul className="mt-2 space-y-1.5">
+                {local!.problems.map((problem) => (
+                  <li key={problem.folder ?? ''} className="break-words">
+                    <span className="font-mono text-xs">{problem.folder ?? t('plugins.local.directory')}</span>
+                    <span className="block text-xs text-muted-foreground">{problem.reason}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          {localFailed && !localFetching && <LoadFailed text={t('plugins.local.failed')} onRetry={() => void refetchLocal()} />}
+          {catalogFailed && list.length > 0 && <LoadFailed text={t('plugins.catalogFailed')} onRetry={() => void refetch()} />}
+
+          {catalogFailed && !list.length ? (
             <Empty>
               {t('plugins.catalogFailed')}
               <Button variant="outline" size="sm" onClick={() => void refetch()}>
@@ -263,7 +289,7 @@ export default function PluginsPage() {
                 {t('common.retry')}
               </Button>
             </Empty>
-          ) : !entries ? (
+          ) : !entries && !catalogFailed ? (
             <div className="divide-y rounded-xl border bg-card">
               {Array.from({ length: 5 }, (_, i) => (
                 <div key={i} className="flex gap-4 p-5">
@@ -276,7 +302,7 @@ export default function PluginsPage() {
                 </div>
               ))}
             </div>
-          ) : !entries.length ? (
+          ) : !list.length ? (
             <Empty>{t('plugins.catalogEmpty')}</Empty>
           ) : shown.length ? (
             <ol className="divide-y overflow-hidden rounded-xl border bg-card">
@@ -381,13 +407,27 @@ function Empty({ children }: { children: React.ReactNode }) {
   )
 }
 
+/** One of the two lists didn't load, beside what the other one has. */
+function LoadFailed({ text, onRetry }: { text: string; onRetry: () => void }) {
+  const { t } = useTranslation()
+  return (
+    <div className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-dashed px-4 py-3 text-sm text-muted-foreground">
+      {text}
+      <Button variant="outline" size="sm" onClick={onRetry}>
+        <RefreshCw size={14} className="me-1" />
+        {t('common.retry')}
+      </Button>
+    </div>
+  )
+}
+
 function PluginRow({
   entry,
   rank,
   canWrite,
   onAction,
 }: {
-  entry: PluginCatalogEntry
+  entry: PluginListing
   rank?: number
   canWrite: boolean
   onAction: (entry: PluginCatalogEntry, action: PluginAction) => void
@@ -416,6 +456,7 @@ function PluginRow({
               {name}
             </Link>
           </h3>
+          {(entry.source === 'local' || entry.installed_source === 'local') && <LocalMark />}
           <PluginStatus entry={entry} />
         </div>
         <p className="truncate text-[13px] leading-5 text-muted-foreground">{entry.owner}</p>
@@ -428,14 +469,17 @@ function PluginRow({
           {/* When it doesn't fit, the status pill already says so. */}
           {only && entry.fits_workspace && <span>{t(only === 'business' ? 'plugins.onlyForBusiness' : 'plugins.onlyForPersonal')}</span>}
           <span className="tabular-nums">v{entry.version}</span>
+          {entry.has_local && entry.source !== 'local' && <span>{t('plugins.local.available')}</span>}
           {entry.updated_at && <span>{t('plugins.page.updated', { when: relativeDate(entry.updated_at, lang) })}</span>}
         </div>
       </div>
       <div className="flex shrink-0 flex-col items-end gap-2">
-        <span className="flex items-center gap-1 text-sm tabular-nums text-muted-foreground" title={t('plugins.page.stars', { count: entry.stars })}>
-          <Star size={14} className="fill-amber-400 text-amber-400" />
-          {compactNumber(entry.stars, lang)}
-        </span>
+        {entry.source !== 'local' && (
+          <span className="flex items-center gap-1 text-sm tabular-nums text-muted-foreground" title={t('plugins.page.stars', { count: entry.stars })}>
+            <Star size={14} className="fill-amber-400 text-amber-400" />
+            {compactNumber(entry.stars, lang)}
+          </span>
+        )}
         {action && (
           <Button
             size="sm"

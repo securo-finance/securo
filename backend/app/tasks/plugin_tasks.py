@@ -55,6 +55,9 @@ async def sync_due(session: AsyncSession) -> int:
                 continue
             await connections.sync(session, connection)
             ran += 1
+        except connections.PluginOff:
+            # Nothing runs it for now, on purpose: not a failure, and not worth a line every round.
+            continue
         except connections.ConnectionBusy:
             # Still due, so the next round picks it up.
             logger.info("Plugin connection %s is busy; its sync waits for the next round", connection_id)
@@ -89,6 +92,8 @@ async def run_due_routines(session: AsyncSession) -> int:
                 continue
             if await connections.run_routine(session, connection, routine, scheduled=True) == "ran":
                 ran += 1
+        except connections.PluginOff:
+            continue
         except Exception:
             logger.exception("Plugin routine %s failed to run", routine_id)
             await session.rollback()
@@ -125,6 +130,8 @@ async def _sync_one(connection_id: str) -> bool:
                     await connections.sync(session, connection)
                 except connections.ConnectionBusy:
                     return False
+                except connections.PluginOff:
+                    logger.info("Plugin connection %s skipped: nothing runs it for now", connection_id)
                 except quota_service.SyncPausedError:
                     logger.info("Plugin connection %s skipped: sync paused by the account's limit", connection_id)
                 except WorkspaceSuspendedError:
@@ -176,7 +183,10 @@ async def _run_routines_of(
                 # them, so a routine not yet due runs anyway.
                 if not force and not connections.routine_due(routine, connection):
                     continue
-                outcome = await connections.run_routine(session, connection, routine, scheduled=not force)
+                try:
+                    outcome = await connections.run_routine(session, connection, routine, scheduled=not force)
+                except connections.PluginOff:
+                    continue
                 if outcome == "needs_auth":
                     return []  # the whole connection needs signing in again: nothing left to retry
                 if outcome == "busy" and force:

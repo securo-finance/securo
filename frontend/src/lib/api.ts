@@ -105,11 +105,13 @@ import type {
   RulePack,
   RulePackRemoval,
   InstalledPlugin,
+  LocalPlugins,
   PluginConnection,
   PluginFileValue,
   PluginAction,
   PluginCatalogEntry,
   PluginPlan,
+  PluginSource,
   PluginDetail,
   RuleImportResponse,
   RulePreviewResponse,
@@ -145,6 +147,7 @@ import type {
   MarketSymbolQuote,
   BenchmarkMatch,
   CustomBenchmark,
+  CustomWidget,
   CustomBenchmarkInput,
   HoldingTradeImport,
   PerformanceMethod,
@@ -194,6 +197,7 @@ import type {
   DocumentKind,
   DocumentReceiptTransaction,
   PortfolioInvestedPoint,
+  AccrualRate,
   PriceHistoryFillResult,
   PriceHistoryGaps,
 } from '@/types'
@@ -2969,8 +2973,10 @@ export const priceHistory = {
     const { data } = await api.get('/price-history/gaps')
     return data
   },
-  fill: async (assetId: string, symbol: string): Promise<PriceHistoryFillResult> => {
-    const { data } = await api.post(`/price-history/assets/${assetId}/fill`, { symbol })
+  /** Fill from a market symbol's closes or, for fixed income, from its rate. */
+  fill: async (assetId: string, source: string | AccrualRate): Promise<PriceHistoryFillResult> => {
+    const body = typeof source === 'string' ? { symbol: source } : { rate: source }
+    const { data } = await api.post(`/price-history/assets/${assetId}/fill`, body)
     return data
   },
   remove: async (assetId: string): Promise<{ removed: number }> => {
@@ -3114,26 +3120,49 @@ export const plugins = {
     const { data } = await api.get('/plugins')
     return data
   },
+  /** The text of a script an installed plugin draws its widgets with, by its checksum (ADR 0114). */
+  script: async (sha256: string, signal?: AbortSignal): Promise<string> => {
+    const { data } = await api.get(`/plugins/scripts/${sha256}`, { responseType: 'text', signal })
+    return data
+  },
+  /**
+   * Have the plugin's code work something out for an open widget (ADR 0116): in the workspace and at the release its
+   * data came from. With a timeout: a widget waits for the answer, and a broken connection may never say a word.
+   */
+  runAction: async (widget: CustomWidget, action: string, args: unknown): Promise<unknown> => {
+    const { data } = await api.post(
+      `/plugins/${widget.plugin_id}/actions/${encodeURIComponent(action)}`, { commit: widget.commit, args },
+      { ...readOnly, headers: { 'X-Workspace-Id': widget.workspace_id }, timeout: 60_000 },
+    )
+    return data.result
+  },
   /** The catalog: fetched from the index now, so only call it when the user asks or a plugin's icon is on screen (ADR 0026). */
   catalog: async (): Promise<PluginCatalogEntry[]> => {
     const { data } = await api.get('/plugins/catalog')
     return data
   },
-  /** One plugin with its README and contents: fetched from the catalog when it's opened. */
+  /** The plugins in folders on the server: never a request beyond it. */
+  local: async (): Promise<LocalPlugins> => {
+    const { data } = await api.get('/plugins/local')
+    return data
+  },
+  /** One plugin with its README and contents: read from the catalog, or its folder, when it's opened. */
   details: async (pluginId: string): Promise<PluginDetail> => {
     const { data } = await api.get(`/plugins/${pluginId}`)
     return data
   },
-  plan: async (pluginId: string, action: PluginAction): Promise<PluginPlan> => {
-    const { data } = await api.get(`/plugins/${pluginId}/plan`, { params: { action } })
+  /** `source` says which copy to install, when both the catalog and a folder have the plugin. */
+  plan: async (pluginId: string, action: PluginAction, source?: PluginSource): Promise<PluginPlan> => {
+    const { data } = await api.get(`/plugins/${pluginId}/plan`, { params: { action, source } })
     return data
   },
   /** Applies the plan the user saw; the server answers 409 if it changed since. */
-  apply: async (pluginId: string, plan: PluginPlan): Promise<PluginPlan> => {
+  apply: async (pluginId: string, plan: PluginPlan, source?: PluginSource): Promise<PluginPlan> => {
     const { data } = await api.post(`/plugins/${pluginId}/apply`, {
       action: plan.action,
       commit: plan.commit,
       token: plan.token,
+      source,
     })
     return data
   },

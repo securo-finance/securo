@@ -85,6 +85,9 @@ x-backend-env: &backend-env
   FISCAL_DOCUMENTS_ENABLED: ${FISCAL_DOCUMENTS_ENABLED:-false}
   PLUGINS_ENABLED: ${PLUGINS_ENABLED:-false}
   PLUGINS_INDEX_URL: ${PLUGINS_INDEX_URL:-https://plugins.usesecuro.com/v1/index.json}
+  # A directory of plugin folders, offered next to the catalog. The path inside
+  # the containers: mount it into backend and celery-worker (see .env.example).
+  PLUGINS_LOCAL_DIR: ${PLUGINS_LOCAL_DIR:-}
   # Plugins with code run in the plugins-runner container below, started only
   # with `--profile plugins`. Blank PLUGINS_RUNNER_URL: no plugin with code.
   PLUGINS_RUNNER_URL: ${PLUGINS_RUNNER_URL:-}
@@ -351,6 +354,11 @@ services:
       PLUGINS_RUNNER_TOKEN: ${PLUGINS_RUNNER_TOKEN:-}
       PLUGINS_EGRESS_SECRET: ${PLUGINS_EGRESS_SECRET:-}
       PLUGINS_EGRESS_PROXY: plugins-egress:3128
+      # Blank: the runner's own defaults (see .env.example).
+      PLUGINS_MAX_CALLS: ${PLUGINS_MAX_CALLS:-}
+      PLUGINS_CALLS_PER_PLUGIN: ${PLUGINS_CALLS_PER_PLUGIN:-}
+      PLUGINS_MEMORY_MB: ${PLUGINS_MEMORY_MB:-}
+      PLUGINS_CALL_TIMEOUT: ${PLUGINS_CALL_TIMEOUT:-}
       PYTHONDONTWRITEBYTECODE: "1"
     volumes:
       - plugins:/var/lib/securo-plugins

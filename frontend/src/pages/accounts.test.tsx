@@ -1110,6 +1110,43 @@ describe('AccountsPage connections a plugin syncs', () => {
     })])
   })
 
+  it.each([
+    ['its plugin is off', { ...plugin, enabled: false }, 'plugins.local.pausedOff'],
+    ['only the other copy supports it', { ...plugin, integrations: [] }, 'plugins.local.pausedWaiting'],
+  ])('pauses a connection while %s: nothing to sync or to fix', async (_why, installed, key) => {
+    api.pluginsInstalled.mockResolvedValue([installed])
+    api.connectionsList.mockResolvedValue([
+      makeConnection({
+        id: 'conn-p', status: 'error', provider: 'plugin:acme/ledger', plugin_id: 'acme/ledger',
+        plugin_connection_id: 'pc-1', integration: 'keys',
+        last_sync_failure: { code: 'provider_error', at: '2026-11-12T00:00:00Z', detail: null },
+      }),
+    ])
+    renderWithProviders(<AccountsPage />, { route: '/accounts' })
+
+    expect(await screen.findByText(t('plugins.local.paused'))).toBeInTheDocument()
+    expect(screen.getByText(t(key))).toBeInTheDocument()
+    expect(screen.queryByTestId('sync-failure')).not.toBeInTheDocument()
+    for (const name of ['accounts.sync', 'accounts.reconnect', 'accounts.retrySync']) {
+      expect(screen.queryByRole('button', { name: t(name) })).not.toBeInTheDocument()
+    }
+    expect(screen.getByTitle(t('accounts.disconnect'))).toBeInTheDocument()
+  })
+
+  it.each([
+    [false, 'plugins.local.pausedOff'],
+    [true, 'plugins.local.pausedWaiting'],
+  ])('says why it is paused when that happened since the page was read (waiting: %s)', async (waiting, key) => {
+    api.connectionsList.mockResolvedValue([makeConnection({ id: 'conn-ok', status: 'active' })])
+    api.sync.mockRejectedValue(syncError(409, { message: 'paused', code: 'plugin_off', waiting }))
+    const { user } = renderWithProviders(<AccountsPage />, { route: '/accounts' })
+
+    await user.click(await screen.findByRole('button', { name: t('accounts.sync') }))
+
+    await vi.waitFor(() => expect(toast.warning).toHaveBeenCalledWith(t(key)))
+    expect(toast.error).not.toHaveBeenCalled()
+  })
+
   it('shows the plugin and reconnects through its form', async () => {
     const { user } = renderWithProviders(<AccountsPage />, { route: '/accounts' })
     expect(await screen.findByText('Main')).toBeInTheDocument()

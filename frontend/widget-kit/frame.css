@@ -1,0 +1,58 @@
+/*
+ * The styles of a widget's frame, put into Securo's own (`src/index.css`) by
+ * bundle.mjs. Only what a widget can draw gets a class: the kit's components,
+ * and the list below, which is securo-ui@1's and only grows.
+ */
+@source "../src/components/ui/button.tsx";
+@source "../src/components/ui/input.tsx";
+@source "../src/components/ui/label.tsx";
+@source "../src/components/ui/select.tsx";
+@source "./draw.tsx";
+
+/* Layout. `sm:` and `md:` measure the widget, not the window. */
+@source inline("{,sm:,md:}{block,inline,inline-block,flex,inline-flex,grid,hidden,flex-row,flex-col,flex-wrap,flex-1,flex-none,shrink-0,grow}");
+@source inline("{,sm:,md:}{items-start,items-center,items-end,items-baseline,justify-start,justify-center,justify-end,justify-between}");
+@source inline("{,sm:,md:}{grid-cols,col-span}-{1,2,3,4,5,6}");
+@source inline("{,sm:,md:}{p,px,py,pt,pb,ps,pe,gap,gap-x,gap-y,space-x,space-y}-{0,0.5,1,1.5,2,2.5,3,4,5,6,8}");
+@source inline("{m,mt,mb,mx,my,ms,me}-{0,0.5,1,1.5,2,2.5,3,4,5,6,8,auto}");
+@source inline("{,sm:,md:}{w,h,min-w,min-h}-{0,1,1.5,2,2.5,3,4,5,6,8,10,12,16,20,24,28,32,40,48,56,64,full,auto}");
+@source inline("{,sm:,md:}w-{1/2,1/3,2/3,1/4,3/4}");
+@source inline("max-w-{xs,sm,md,lg,xl,full}");
+@source inline("{overflow-hidden,overflow-x-auto,truncate,break-words,whitespace-nowrap,whitespace-pre-line,list-none,list-disc,sr-only}");
+/* Text. */
+@source inline("{,sm:,md:}text-{xs,sm,base,lg,xl,2xl,3xl,start,center,end}");
+@source inline("font-{normal,medium,semibold,bold,mono}");
+@source inline("leading-{none,tight,snug,normal,relaxed}");
+@source inline("{tabular-nums,uppercase,italic,tracking-tight,tracking-wide}");
+/* Color. */
+@source inline("text-{foreground,muted-foreground,primary,destructive,emerald-700,amber-700,rose-700}");
+@source inline("dark:text-{emerald-400,amber-400,rose-400}");
+@source inline("bg-{background,card,muted,accent,primary,destructive}{,/10,/20,/50}");
+@source inline("rounded{,-sm,-md,-lg,-xl,-full}");
+@source inline("border{,-t,-b,-dashed,-border,-primary,-destructive}");
+@source inline("divide-y");
+@source inline("opacity-{50,70}");
+
+.kit-slider { height: 1rem; appearance: none; background: transparent; --stop: calc(.5rem + var(--at) * (100% - 1rem)); --track: linear-gradient(to right, var(--fill) var(--stop), var(--input) var(--stop)); }
+[dir=rtl] .kit-slider { --track: linear-gradient(to left, var(--fill) var(--stop), var(--input) var(--stop)); }
+.kit-slider::-webkit-slider-runnable-track { height: .375rem; border-radius: 9999px; background: var(--track); }
+.kit-slider::-moz-range-track { height: .375rem; border-radius: 9999px; background: var(--track); }
+/* The ring holds 3:1 against the card in every theme, whatever color the plugin picks. */
+.kit-slider::-webkit-slider-thumb { appearance: none; box-sizing: border-box; width: 1rem; height: 1rem; margin-top: -.3125rem; border-radius: 9999px; background: var(--fill); border: 2px solid var(--card); box-shadow: 0 0 0 1px var(--muted-foreground); }
+.kit-slider::-moz-range-thumb { box-sizing: border-box; width: 1rem; height: 1rem; border-radius: 9999px; background: var(--fill); border: 2px solid var(--card); box-shadow: 0 0 0 1px var(--muted-foreground); }
+.kit-slider:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: 9999px; }
+
+/* By the pointer, not by the width: a widget on the dashboard is as narrow as a phone. Smaller than 16px, an iPhone zooms in. */
+[data-slot=input] { font-size: .875rem; line-height: 1.25rem; }
+@media (pointer: coarse) {
+  [data-slot=input] { font-size: 1rem; line-height: 1.5rem; }
+  [data-slot=button], [data-slot=select-trigger] { min-height: 2.75rem; min-width: 2.75rem; }
+  [data-slot=input], .kit-slider { height: 2.75rem; }
+  .kit-slider::-webkit-slider-runnable-track { margin-block: auto; }
+}
+
+html, body { background: transparent !important; height: 100%; margin: 0; scrollbar-gutter: auto !important; }
+/* The room is for the ring of a control that has the focus. The scheme is here, not on the document: a frame whose
+   document has another scheme than the page around it turns opaque. */
+#securo { height: 100%; overflow: auto; padding: 4px; scrollbar-width: none; color-scheme: light; }
+.dark #securo { color-scheme: dark; }
