@@ -19,6 +19,8 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import type { Category, Payee, Rule, RuleAction, RuleExportPayload, RulePack } from '@/types'
+import { getLinkedCardName } from '@/lib/account-utils'
+import { flattenConditions } from '@/lib/rule-conditions'
 import { conditionSummary } from '@/lib/rule-summary'
 import { normalizeRuleMatchValue, ruleSearchText } from '@/lib/rule-match-utils'
 import { Hint } from '@/components/ui/tooltip'
@@ -175,6 +177,14 @@ export default function RulesPage() {
     queryFn: () => accountsApi.list(),
   })
 
+  const hasLinkedCardRule = (rulesList ?? []).some(
+    (rule) => flattenConditions(rule.conditions).some((c) => c.field === 'linked_card_id'),
+  )
+  const { data: linkedCards } = useQuery({
+    queryKey: ['accounts', 'linked-cards'],
+    queryFn: () => accountsApi.linkedCards(),
+    enabled: hasLinkedCardRule,
+  })
   const { data: payeesList } = useQuery({
     queryKey: ['payees'],
     queryFn: payeesApi.list,
@@ -389,14 +399,14 @@ export default function RulesPage() {
       // from it, so a rule assigning a hidden category shows that name.
       // Searching over the visible-only list made that rule unfindable by the
       // very name on screen.
-      if (query && !ruleSearchText(rule, displayCategories, displayCategoryGroups).includes(query)) return false
+      if (query && !ruleSearchText(rule, displayCategories, displayCategoryGroups, linkedCards).includes(query)) return false
       if (filterCategory && !rule.actions.some(a => a.op === 'set_category' && a.value === filterCategory)) return false
       if (filterStatus === 'active' && !rule.is_active) return false
       if (filterStatus === 'inactive' && rule.is_active) return false
       if (filterAction && !rule.actions.some(a => a.op === filterAction)) return false
       return true
     })
-  }, [rulesList, displayCategories, displayCategoryGroups, search, filterCategory, filterStatus, filterAction])
+  }, [rulesList, displayCategories, displayCategoryGroups, linkedCards, search, filterCategory, filterStatus, filterAction])
 
   const sortedRules = useMemo(() => {
     const list = [...filteredRules]
@@ -718,6 +728,10 @@ export default function RulesPage() {
                         }
                         if (c.field === 'category_group_id') {
                           return displayCategoryGroups.find(g => g.id === c.value)?.name ?? String(c.value)
+                        }
+                        if (c.field === 'linked_card_id') {
+                          const card = linkedCards?.find(lc => lc.id === c.value)
+                          return card ? getLinkedCardName(card, t) : String(c.value)
                         }
                         return undefined
                       })}

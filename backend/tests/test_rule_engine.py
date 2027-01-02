@@ -1164,3 +1164,69 @@ def test_category_conditions_reject_unsupported_ops_and_malformed_uuids():
     assert evaluate_conditions(
         "and", [{"field": "category_group_id", "op": "equals", "value": "not-a-uuid"}], tx
     ) is False
+
+
+# --- linked_card_id conditions (#2696) ---
+
+
+def test_linked_card_equals_and_not_equals():
+    account_id = uuid.uuid4()
+    card_id, other_card_id = uuid.uuid4(), uuid.uuid4()
+    linked_cards = {card_id: (account_id, "4242"), other_card_id: (account_id, "1881")}
+    tx = make_tx(account_id=account_id, card_masked_number="4242")
+
+    def matches(op, value):
+        conditions = [{"field": "linked_card_id", "op": op, "value": str(value)}]
+        return evaluate_conditions("and", conditions, tx, linked_cards=linked_cards)
+
+    assert matches("equals", card_id) is True
+    assert matches("equals", other_card_id) is False
+    assert matches("not_equals", card_id) is False
+    assert matches("not_equals", other_card_id) is True
+
+
+def test_linked_card_is_scoped_to_its_account():
+    card_id = uuid.uuid4()
+    tx = make_tx(card_masked_number="4242")
+    linked_cards = {card_id: (uuid.uuid4(), "4242")}
+
+    conditions = [{"field": "linked_card_id", "op": "equals", "value": str(card_id)}]
+    assert evaluate_conditions("and", conditions, tx, linked_cards=linked_cards) is False
+
+
+@pytest.mark.parametrize("op", ["equals", "not_equals"])
+def test_linked_card_never_matches_a_row_without_a_card(op):
+    account_id, card_id = uuid.uuid4(), uuid.uuid4()
+    tx = make_tx(account_id=account_id, card_masked_number=None)
+
+    conditions = [{"field": "linked_card_id", "op": op, "value": str(card_id)}]
+    assert (
+        evaluate_conditions("and", conditions, tx, linked_cards={card_id: (account_id, "4242")})
+        is False
+    )
+
+
+@pytest.mark.parametrize("op", ["equals", "not_equals"])
+def test_linked_card_never_matches_once_the_card_is_gone(op):
+    tx = make_tx(card_masked_number="4242")
+    conditions = [{"field": "linked_card_id", "op": op, "value": str(uuid.uuid4())}]
+    assert evaluate_conditions("and", conditions, tx, linked_cards={}) is False
+
+
+def test_linked_card_inside_a_nested_group():
+    account_id, card_id = uuid.uuid4(), uuid.uuid4()
+    tx = make_tx(account_id=account_id, card_masked_number="4242", description="MARKET")
+    conditions = [
+        {"field": "type", "op": "equals", "value": "debit"},
+        {
+            "op": "or",
+            "conditions": [
+                {"field": "description", "op": "contains", "value": "UBER"},
+                {"field": "linked_card_id", "op": "equals", "value": str(card_id)},
+            ],
+        },
+    ]
+    assert (
+        evaluate_conditions("and", conditions, tx, linked_cards={card_id: (account_id, "4242")})
+        is True
+    )

@@ -8,6 +8,7 @@ from sqlalchemy import delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only
 
+from app.models.account_card import AccountCard
 from app.models.asset import Asset
 from app.models.category import Category
 from app.models.group import Group, GroupMember
@@ -65,9 +66,11 @@ class DuplicateRuleError(Exception):
 _ALLOWED_CONDITION_FIELDS = {
     "description", "payee", "notes", "amount", "type", "account_id", "payee_id",
     "category_id", "category_group_id", "date", "status", "provider_category",
+    "linked_card_id",
 }
 _CATEGORY_CONDITION_FIELDS = {"category_id", "category_group_id"}
 _CATEGORY_CONDITION_OPS = {"equals", "not_equals"}
+_LINKED_CARD_CONDITION_OPS = {"equals", "not_equals"}
 # Status is a closed set, so only equality makes sense and the value must be one
 # of the statuses a transaction can carry.
 _STATUS_CONDITION_OPS = {"equals", "not_equals"}
@@ -185,6 +188,26 @@ async def validate_rule_definition(
             )
             if exists_result.scalar_one_or_none() is None:
                 raise ValueError("Category group not found")
+        elif field == "linked_card_id":
+            if op not in _LINKED_CARD_CONDITION_OPS:
+                raise ValueError(
+                    f"Invalid condition: unsupported op {op!r} for field 'linked_card_id'; "
+                    "linked_card_id supports only 'equals' and 'not_equals'"
+                )
+            canonical = canonical_uuid_str(_rule_item_value(condition, "value"))
+            if canonical is None:
+                raise ValueError("Linked card not found")
+            # Deleting an account deletes its cards and leaves the rule behind,
+            # so a restore, which has no owner, must still accept it.
+            if user_id is not None:
+                card_id = await session.scalar(
+                    select(AccountCard.id).where(
+                        AccountCard.id == uuid.UUID(canonical),
+                        AccountCard.workspace_id == workspace_id,
+                    )
+                )
+                if card_id is None:
+                    raise ValueError("Linked card not found")
         if op == "regex":
             compile_rule_regex(str(_rule_item_value(condition, "value") or ""))
 
@@ -993,6 +1016,7 @@ _PREVIEW_COLUMNS = (
     Transaction.hide_from_dashboard,
     Transaction.has_category_lines,
     Transaction.transfer_pair_id,
+    Transaction.card_masked_number,
 )
 
 
@@ -1020,6 +1044,7 @@ def _rule_preview(transaction: Transaction, *, include_raw_data: bool = True) ->
         hide_from_dashboard=transaction.hide_from_dashboard,
         has_category_lines=bool(transaction.has_category_lines),
         transfer_pair_id=transaction.transfer_pair_id,
+        card_masked_number=transaction.card_masked_number,
         raw_data=transaction.raw_data if include_raw_data else None,
     )
 
@@ -1259,6 +1284,24 @@ async def _get_category_group_map(
     return {row.id: row.group_id for row in result}
 
 
+async def _get_linked_cards(
+    session: AsyncSession,
+    workspace_id: uuid.UUID | None,
+    *,
+    needed: bool,
+) -> dict[uuid.UUID, tuple[uuid.UUID, str]]:
+    """Preload `card id -> (account_id, masked_number)` for `linked_card_id`
+    conditions: a transaction stores its card's final four, not its id."""
+    if not needed or workspace_id is None:
+        return {}
+    result = await session.execute(
+        select(AccountCard.id, AccountCard.account_id, AccountCard.masked_number).where(
+            AccountCard.workspace_id == workspace_id
+        )
+    )
+    return {row.id: (row.account_id, row.masked_number) for row in result}
+
+
 async def _get_split_category_ids(
     session: AsyncSession,
     workspace_id: uuid.UUID | None,
@@ -1304,6 +1347,7 @@ class WorkspaceRules:
     existing_payee_ids: frozenset[uuid.UUID]
     assignable_category_ids: frozenset[uuid.UUID]
     category_group_map: Mapping[uuid.UUID, uuid.UUID | None] = field(default_factory=dict)
+    linked_cards: Mapping[uuid.UUID, tuple[uuid.UUID, str]] = field(default_factory=dict)
 
 
 async def load_workspace_rules(
@@ -1327,6 +1371,11 @@ async def load_workspace_rules(
             session,
             workspace_id,
             needed=_rules_use_condition_fields(rules, {"category_group_id"}),
+        ),
+        linked_cards=await _get_linked_cards(
+            session,
+            workspace_id,
+            needed=_rules_use_condition_fields(rules, {"linked_card_id"}),
         ),
     )
 
@@ -1362,6 +1411,7 @@ async def apply_rules_to_transaction(
         existing_payees = workspace_rules.existing_payee_ids
         assignable_categories = workspace_rules.assignable_category_ids
         category_group_map = workspace_rules.category_group_map
+        linked_cards = workspace_rules.linked_cards
     else:
         rule_filter = Rule.user_id == user_id
         if workspace_id is not None:
@@ -1384,6 +1434,11 @@ async def apply_rules_to_transaction(
             session,
             workspace_id,
             needed=_rules_use_condition_fields(rules, {"category_group_id"}),
+        )
+        linked_cards = await _get_linked_cards(
+            session,
+            workspace_id,
+            needed=_rules_use_condition_fields(rules, {"linked_card_id"}),
         )
 
     if split_category_ids is not None:
@@ -1435,6 +1490,7 @@ async def apply_rules_to_transaction(
                 transaction,
                 category_group_map=category_group_map,
                 split_category_ids=tx_split_categories,
+                linked_cards=linked_cards,
             ):
                 rule_asset_links.keep_pending(transaction, _link_action(actions))
                 was_set = category_set
@@ -1490,6 +1546,11 @@ async def keep_sharing_rule(session: AsyncSession, transaction: Transaction) -> 
         transaction.workspace_id,
         needed=_rules_use_condition_fields(rules, {"category_group_id"}),
     )
+    linked_cards = await _get_linked_cards(
+        session,
+        transaction.workspace_id,
+        needed=_rules_use_condition_fields(rules, {"linked_card_id"}),
+    )
     matching = [
         rule for rule in rules
         if (
@@ -1499,6 +1560,7 @@ async def keep_sharing_rule(session: AsyncSession, transaction: Transaction) -> 
         and evaluate_conditions(
             rule.conditions_op, rule.conditions or [], transaction,
             category_group_map=category_group_map,
+            linked_cards=linked_cards,
         )
     ]
     setattr(transaction, "_sharing_rule", next(
@@ -1701,6 +1763,11 @@ async def preview_rule(
     ).all()
     category_names = {row.id: row.name for row in category_rows}
     category_group_map = {row.id: row.group_id for row in category_rows}
+    linked_cards = await _get_linked_cards(
+        session,
+        workspace_id,
+        needed=_conditions_use_fields(conditions or [], {"linked_card_id"}),
+    )
     split_cats = await _get_split_category_ids(
         session,
         workspace_id,
@@ -1758,6 +1825,7 @@ async def preview_rule(
             tx,
             category_group_map=category_group_map,
             split_category_ids=tx_split_categories,
+            linked_cards=linked_cards,
         )
         # A rule that renamed this row before should still recognise it, so a
         # miss is retried against the original text — same as apply_single_rule.
@@ -1770,6 +1838,7 @@ async def preview_rule(
                 original_target,
                 category_group_map=category_group_map,
                 split_category_ids=tx_split_categories,
+                linked_cards=linked_cards,
             )
         if not matches:
             continue
@@ -1905,6 +1974,11 @@ async def apply_single_rule(
         workspace_id,
         needed=_conditions_use_fields(conditions, {"category_group_id"}),
     )
+    linked_cards = await _get_linked_cards(
+        session,
+        workspace_id,
+        needed=_conditions_use_fields(conditions, {"linked_card_id"}),
+    )
     split_cats = await _get_split_category_ids(
         session,
         workspace_id,
@@ -1925,6 +1999,7 @@ async def apply_single_rule(
             tx,
             category_group_map=category_group_map,
             split_category_ids=tx_split_categories,
+            linked_cards=linked_cards,
         )
         if not matches and tx.original_description is not None:
             original_target = _rule_preview(tx)
@@ -1935,6 +2010,7 @@ async def apply_single_rule(
                 original_target,
                 category_group_map=category_group_map,
                 split_category_ids=tx_split_categories,
+                linked_cards=linked_cards,
             )
         if not matches:
             continue
@@ -2018,6 +2094,11 @@ async def apply_all_rules(
         workspace_id,
         needed=_rules_use_condition_fields(rules, {"category_group_id"}),
     )
+    linked_cards = await _get_linked_cards(
+        session,
+        workspace_id,
+        needed=_rules_use_condition_fields(rules, {"linked_card_id"}),
+    )
     split_cats = await _get_split_category_ids(
         session,
         workspace_id,
@@ -2061,6 +2142,7 @@ async def apply_all_rules(
                 tx,
                 category_group_map=category_group_map,
                 split_category_ids=tx_split_categories,
+                linked_cards=linked_cards,
             ):
                 if link_assets:
                     rule_asset_links.keep_pending(tx, _link_action(actions))

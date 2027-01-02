@@ -3,7 +3,7 @@ import { Hint } from '@/components/ui/tooltip'
 import { iconDanger } from '@/lib/icon-action'
 import { useTranslation } from 'react-i18next'
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
-import { getAccountName, sortAccountsByDisplayName } from '@/lib/account-utils'
+import { getAccountName, getLinkedCardName, sortAccountsByDisplayName } from '@/lib/account-utils'
 import {
   assetLinkValue,
   assignedConditionPayeeIds,
@@ -16,7 +16,7 @@ import {
   parseRulePriority,
   previewableActions,
 } from '@/lib/rule-form-utils'
-import { groups as groupsApi, rules as rulesApi } from '@/lib/api'
+import { accounts as accountsApi, groups as groupsApi, rules as rulesApi } from '@/lib/api'
 import { formatCurrency, formatSignedAmount } from '@/lib/format'
 import { useHasModule } from '@/contexts/workspace-context'
 import { AssetLinkChip } from '@/components/asset-income'
@@ -33,12 +33,22 @@ import {
   DialogTitle,
   DialogFooter,
 } from '@/components/ui/dialog'
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectLabel,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { X, Plus, ChevronDown, Eye, ArrowRight } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { CategorySelect } from '@/components/category-select'
 import { flattenConditions, isConditionGroup } from '@/lib/rule-conditions'
 import { CONDITION_FIELDS, getOpsForField } from '@/lib/rule-summary'
 import type {
+  AccountCard,
   Category,
   CategoryGroup,
   GroupShareAction,
@@ -100,10 +110,12 @@ function OpToggle({ value, onChange }: { value: 'and' | 'or'; onChange: (op: 'an
 }
 
 function ConditionRow({
-  condition, accounts, payees, categories, categoryGroups, currentCategories, currentCategoryGroups, onChange, onRemove,
+  condition, accounts, linkedCards, payees, categories, categoryGroups, currentCategories, currentCategoryGroups, onChange, onRemove,
 }: {
   condition: RuleCondition
   accounts: { id: string; name: string; display_name?: string | null }[]
+  /** Undefined until they load. */
+  linkedCards: AccountCard[] | undefined
   payees: Payee[]
   categories: Category[]
   categoryGroups: CategoryGroup[]
@@ -167,6 +179,33 @@ function ConditionRow({
             <option key={acc.id} value={acc.id}>{getAccountName(acc)}</option>
           ))}
         </select>
+      ) : condition.field === 'linked_card_id' ? (
+        <Select
+          value={String(condition.value)}
+          onValueChange={(val) => onChange('value', val)}
+          disabled={!linkedCards}
+        >
+          <SelectTrigger
+            size="sm"
+            className="col-span-2 w-full min-w-0 sm:w-0 sm:flex-1"
+            aria-label={t('rules.fieldLinkedCard')}
+          >
+            <SelectValue placeholder={t('rules.selectLinkedCard')} />
+          </SelectTrigger>
+          <SelectContent>
+            {accounts.map((acc) => {
+              const cards = (linkedCards ?? []).filter((card) => card.account_id === acc.id)
+              return cards.length > 0 && (
+                <SelectGroup key={acc.id}>
+                  <SelectLabel>{getAccountName(acc)}</SelectLabel>
+                  {cards.map((card) => (
+                    <SelectItem key={card.id} value={card.id}>{getLinkedCardName(card, t)}</SelectItem>
+                  ))}
+                </SelectGroup>
+              )
+            })}
+          </SelectContent>
+        </Select>
       ) : condition.field === 'payee_id' ? (
         <select
           className={`${SELECT_CLASS} col-span-2 w-full min-w-0 sm:w-0 sm:flex-1`}
@@ -655,6 +694,10 @@ export function RuleDialog({
     () => flattenConditions(conditions).some(c => c.field === 'provider_category'),
     [conditions],
   )
+  const hasLinkedCardCondition = useMemo(
+    () => flattenConditions(conditions).some(c => c.field === 'linked_card_id'),
+    [conditions],
+  )
   const hasPayeeCondition = useMemo(
     () => flattenConditions(conditions).some(c => c.field === 'payee_id'),
     [conditions],
@@ -668,6 +711,12 @@ export function RuleDialog({
     queryFn: () => rulesApi.providerCategories(),
     enabled: open && hasProviderCategoryCondition,
     staleTime: 60_000,
+  })
+
+  const linkedCards = useQuery({
+    queryKey: ['accounts', 'linked-cards'],
+    queryFn: () => accountsApi.linkedCards(),
+    enabled: open && hasLinkedCardCondition,
   })
 
   // Fall back to loading workspace rules when the host didn't pass them
@@ -879,6 +928,7 @@ export function RuleDialog({
                         key={j}
                         condition={cond}
                         accounts={sortedAccounts}
+                        linkedCards={linkedCards.data}
                         payees={conditionPayeesFor(cond)}
                         categories={categories}
                         categoryGroups={categoryGroups}
@@ -901,6 +951,7 @@ export function RuleDialog({
                     key={i}
                     condition={node}
                     accounts={sortedAccounts}
+                    linkedCards={linkedCards.data}
                     payees={conditionPayeesFor(node)}
                     categories={categories}
                     categoryGroups={categoryGroups}
@@ -931,6 +982,21 @@ export function RuleDialog({
                     {showAllPayees ? t('rules.hideAssignedPayees') : t('rules.showAllPayees')}
                   </button>
                 </p>
+              )}
+              {hasLinkedCardCondition && linkedCards.isError && (
+                <p className="flex items-center gap-2 text-xs text-destructive">
+                  {t('common.error')}
+                  <button
+                    type="button"
+                    className="font-medium text-primary hover:text-primary/80"
+                    onClick={() => void linkedCards.refetch()}
+                  >
+                    {t('common.retry')}
+                  </button>
+                </p>
+              )}
+              {hasLinkedCardCondition && linkedCards.data?.length === 0 && (
+                <p className="text-xs text-muted-foreground">{t('accounts.noLinkedCards')}</p>
               )}
               {hasProviderCategoryCondition && (
                 <p className="text-xs text-muted-foreground">

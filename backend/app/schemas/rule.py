@@ -13,8 +13,8 @@ class RuleCondition(BaseModel):
     field: str = Field(
         description=(
             "Transaction field to match: description, payee, notes, amount, type, "
-            "account_id, payee_id, category_id, category_group_id, date, status, "
-            "or provider_category."
+            "account_id, linked_card_id, payee_id, category_id, category_group_id, "
+            "date, status, or provider_category."
         )
     )
     op: str = Field(

@@ -28,7 +28,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
 } from '@/components/ui/dropdown-menu'
-import { getAccountName } from '@/lib/account-utils'
+import { getAccountName, getLinkedCardName } from '@/lib/account-utils'
 import { cn } from '@/lib/utils'
 import type { FlagFilter } from '@/lib/transaction-flag'
 import type { Account, AccountCard, Category, CategoryGroup, Group, Payee } from '@/types'
@@ -292,14 +292,6 @@ function MobileAccountView({
   )
 }
 
-function linkedCardName(
-  card: AccountCard,
-  t: ReturnType<typeof useTranslation>['t'],
-): string {
-  const ending = t('accounts.cardEnding', { number: card.masked_number })
-  return card.label ? `${card.label} · ${ending}` : ending
-}
-
 function MobileLinkedCardView({
   cards,
   accounts,
@@ -337,7 +329,7 @@ function MobileLinkedCardView({
             >
               <CreditCard size={14} className="text-muted-foreground" />
               <span className="min-w-0 flex-1 truncate text-left">
-                {linkedCardName(card, t)}
+                {getLinkedCardName(card, t)}
               </span>
             </DropdownMenuCheckboxItem>
           ))}

@@ -12,6 +12,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.account import Account
+from app.models.account_card import AccountCard
 from app.models.app_settings import AppSetting
 from app.models.asset import Asset
 from app.models.asset_group import AssetGroup
@@ -1447,6 +1448,69 @@ async def test_restore_rejects_rule_action_referencing_foreign_workspace_payee(
 
     assert exc_info.value.status_code == 400
     assert "Payee not found" in str(exc_info.value.detail)
+
+
+@pytest.mark.asyncio
+async def test_restore_keeps_linked_card_rules(
+    session: AsyncSession,
+    test_user: User,
+    test_workspace: Workspace,
+):
+    """A copied workspace gets new card ids, so the rule has to follow its card;
+    a rule whose card is already gone must not fail the restore."""
+    account = Account(
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Shared credit line",
+        type="credit_card",
+        balance=Decimal("0"),
+        currency="BRL",
+    )
+    session.add(account)
+    await session.flush()
+    card = AccountCard(
+        workspace_id=test_workspace.id, account_id=account.id, masked_number="4242"
+    )
+    session.add(card)
+    await session.flush()
+    missing_card_id = str(uuid.uuid4())
+    for name, card_id in (("Live card", str(card.id)), ("Missing card", missing_card_id)):
+        session.add(
+            Rule(
+                user_id=test_user.id,
+                workspace_id=test_workspace.id,
+                name=name,
+                conditions_op="and",
+                conditions=[{"field": "linked_card_id", "op": "equals", "value": card_id}],
+                actions=[{"op": "append_notes", "value": "#card"}],
+            )
+        )
+    await session.commit()
+    source_card_id = card.id
+
+    data = await backup_service.build_backup_zip(
+        session, test_workspace, content=backup_service.BackupContent.both
+    )
+    restored = await backup_service.restore_backup_bytes(
+        session,
+        data=data,
+        target_user_id=test_user.id,
+        current_workspace=test_workspace,
+        content=backup_service.BackupContent.both,
+        mode=backup_service.BackupRestoreMode.new_workspace,
+    )
+
+    new_card = await session.scalar(
+        select(AccountCard).where(AccountCard.workspace_id == restored.workspace_id)
+    )
+    assert new_card is not None and new_card.id != source_card_id
+    rules = (
+        await session.scalars(select(Rule).where(Rule.workspace_id == restored.workspace_id))
+    ).all()
+    assert {rule.name: rule.conditions[0]["value"] for rule in rules} == {
+        "Live card": str(new_card.id),
+        "Missing card": missing_card_id,
+    }
 
 
 @pytest.mark.asyncio
