@@ -39,6 +39,10 @@ from app.services.provider_settings import ProviderAccountChangeError
 pytestmark = pytest.mark.asyncio
 
 
+#: What a connection under the partner's own client remembers of it.
+PARTNERS = provider_settings.account_hash("partner-client")
+
+
 def _values(client_id, client_secret="a-secret"):
     return {"pluggy_client_id": client_id, "pluggy_client_secret": client_secret}
 
@@ -78,7 +82,9 @@ async def partner_client(session, test_workspace, partner):
     )
 
 
-async def _connection(session, workspace, user, *, own, external_id="item-1", **fields):
+async def _connection(
+    session, workspace, user, *, own, external_id="item-1", client="partner-client", **fields
+):
     connection = BankConnection(
         user_id=user.id,
         workspace_id=workspace.id,
@@ -86,7 +92,7 @@ async def _connection(session, workspace, user, *, own, external_id="item-1", **
         external_id=external_id,
         institution_name=fields.pop("institution_name", "Banco"),
         credentials={"item_id": external_id},
-        uses_member_credentials=own,
+        member_account_hash=provider_settings.account_hash(client) if own else None,
         **fields,
     )
     session.add(connection)
@@ -294,8 +300,8 @@ async def test_a_new_connection_records_whose_account_it_was_made_under(
     with _bank():
         theirs = await _connect(session, test_workspace.id, partner.id, "item-partner")
         shared = await _connect(session, test_workspace.id, test_user.id, "item-shared")
-    assert (theirs.user_id, theirs.uses_member_credentials) == (partner.id, True)
-    assert (shared.user_id, shared.uses_member_credentials) == (test_user.id, False)
+    assert (theirs.user_id, theirs.member_account_hash) == (partner.id, PARTNERS)
+    assert (shared.user_id, shared.member_account_hash) == (test_user.id, None)
 
 
 async def test_a_bank_connected_before_the_member_had_a_client_stays_where_it_is(
@@ -313,7 +319,7 @@ async def test_a_bank_connected_before_the_member_had_a_client_stays_where_it_is
             session, test_workspace.id, partner.id, "item-1", reconnect_connection_id=before.id
         )
     assert after.id == before.id
-    assert after.uses_member_credentials is False
+    assert after.member_account_hash is None
 
 
 def _account_row(workspace, connection, **identity):
@@ -341,7 +347,7 @@ async def test_someone_else_reconnecting_a_members_bank_leaves_it_under_their_cl
             reconnect_connection_id=connection.id,
         )
     assert (after.id, after.user_id) == (connection.id, partner.id)
-    assert after.uses_member_credentials is True
+    assert after.member_account_hash == PARTNERS
 
 
 async def test_a_disconnected_bank_connected_again_moves_to_the_members_client(
@@ -363,9 +369,110 @@ async def test_a_disconnected_bank_connected_again_moves_to_the_members_client(
     with _bank([_same_account(account_fingerprint="fp-1")]):
         after = await _connect(session, test_workspace.id, partner.id, "item-2")
     assert after.id != before_id
-    assert after.uses_member_credentials is True
+    assert after.member_account_hash == PARTNERS
     accounts = (await session.execute(select(Account.id, Account.connection_id))).all()
     assert [tuple(a) for a in accounts] == [(account_id, after.id)]
+
+
+async def test_a_disconnected_bank_lets_its_member_change_client(
+    client, session, test_workspace, partner, partner_client
+):
+    """It remembers its own, so it is never looked for under the new one, and
+    the bank connected again takes its accounts over with their history."""
+    workspace_id, partner_id = test_workspace.id, partner.id
+    old = await _connection(session, test_workspace, partner, own=True)
+    row = _account_row(test_workspace, old, account_fingerprint="fp-1")
+    session.add(row)
+    await session.commit()
+    old_id, account_id = old.id, row.id
+    headers = await _headers(partner, test_workspace)
+
+    async def set_client(name):
+        await provider_settings.set_member_credentials(
+            session, "pluggy", workspace_id, partner_id, _values(name)
+        )
+
+    async def client_of_old():
+        connection = await session.get(BankConnection, old_id, populate_existing=True)
+        settings = await provider_settings.resolve_connection_settings(session, connection)
+        return settings.pluggy_client_id
+
+    with pytest.raises(ProviderAccountChangeError):
+        await set_client("new-client")
+    await connection_service.delete_connection(session, old_id, workspace_id, keep_accounts=True)
+
+    await set_client("new-client")
+    assert await client_of_old() == ""
+    refused = await client.post(f"/api/connections/{old_id}/reconnect-token", headers=headers)
+    assert refused.status_code == 409
+    assert refused.json()["detail"]["code"] == "connection_account_lost"
+    # Nothing is under the new one yet, so it can go again.
+    await provider_settings.remove_member_credentials(session, "pluggy", workspace_id, partner_id)
+    assert await client_of_old() == ""
+
+    # Back to the one it was connected with, it can be reconnected.
+    await set_client("partner-client")
+    assert await client_of_old() == "partner-client"
+
+    await set_client("new-client")
+    with _bank([_same_account(account_fingerprint="fp-1")]):
+        new = await _connect(session, workspace_id, partner_id, "item-2")
+    assert new.member_account_hash == provider_settings.account_hash("new-client")
+    accounts = (await session.execute(select(Account.id, Account.connection_id))).all()
+    assert [tuple(a) for a in accounts] == [(account_id, new.id)]
+
+
+async def test_someone_who_comes_back_with_another_client_is_not_held_by_the_old_one(
+    session, test_workspace, partner, partner_client
+):
+    workspace_id, partner_id = test_workspace.id, partner.id
+    old = await _connection(session, test_workspace, partner, own=True)
+    old_id = old.id
+    await connection_service.delete_connection(session, old_id, workspace_id, keep_accounts=True)
+    await workspace_service.remove_member(session, workspace_id, partner_id)
+    session.add(WorkspaceMember(workspace_id=workspace_id, user_id=partner_id, role="editor"))
+    await session.commit()
+
+    await provider_settings.set_member_credentials(
+        session, "pluggy", workspace_id, partner_id, _values("new-client")
+    )
+    old = await session.get(BankConnection, old_id, populate_existing=True)
+    settings = await provider_settings.resolve_connection_settings(session, old)
+    assert settings.pluggy_client_id == ""
+    await provider_settings.set_member_credentials(
+        session, "pluggy", workspace_id, partner_id, _values("newer-client")
+    )
+    await provider_settings.remove_member_credentials(session, "pluggy", workspace_id, partner_id)
+
+
+async def test_a_client_that_replaces_an_unreadable_one_is_not_used_for_its_banks(
+    client, session, test_workspace, partner, partner_client
+):
+    """Another client may be typed in by mistake: the banks stay unavailable
+    rather than be looked for where they don't exist."""
+    workspace_id, partner_id = test_workspace.id, partner.id
+    connection = await _connection(session, test_workspace, partner, own=True)
+    connection_id, headers = connection.id, await _headers(partner, test_workspace)
+    await session.execute(update(MemberProviderCredential).values(value="not-a-token"))
+    await session.commit()
+
+    async def set_client(name):
+        await provider_settings.set_member_credentials(
+            session, "pluggy", workspace_id, partner_id, _values(name)
+        )
+        bank = await session.get(BankConnection, connection_id, populate_existing=True)
+        return (await provider_settings.resolve_connection_settings(session, bank)).pluggy_client_id
+
+    assert await set_client("new-client") == ""
+    synced = await client.post(f"/api/connections/{connection_id}/sync", headers=headers)
+    assert synced.status_code == 409
+    assert synced.json()["detail"]["code"] == "connection_account_lost"
+    bank = await session.get(BankConnection, connection_id, populate_existing=True)
+    assert bank.status == "active"
+    # No bank lives under the new one, so the right one can take its place.
+    assert await set_client("partner-client") == "partner-client"
+    with pytest.raises(ProviderAccountChangeError):
+        await set_client("new-client")
 
 
 async def test_a_connection_that_takes_a_new_item_follows_its_account(
@@ -382,7 +489,7 @@ async def test_a_connection_that_takes_a_new_item_follows_its_account(
     )
     with _bank([_same_account(stable_external_id="stable-1")]):
         after = await _connect(session, test_workspace.id, partner.id, "item-2")
-    assert (after.id, after.external_id, after.uses_member_credentials) == (before_id, "item-2", True)
+    assert (after.id, after.external_id, after.member_account_hash) == (before_id, "item-2", PARTNERS)
 
 
 @pytest.mark.parametrize("reconnect", [False, True])
@@ -528,6 +635,10 @@ async def test_the_list_shows_each_members_client_and_never_a_value(
 ):
     await _connection(session, test_workspace, partner, own=True)
     await _connection(session, test_workspace, partner, own=False, external_id="item-2")
+    # Disconnected, it holds the member to nothing.
+    await _connection(
+        session, test_workspace, partner, own=True, external_id="item-3", status=DISCONNECTED_STATUS
+    )
     response = await client.get(
         "/api/admin/provider-settings/pluggy/workspaces", headers=admin_auth_headers
     )

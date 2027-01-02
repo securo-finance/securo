@@ -98,6 +98,14 @@ describe('BankConnectDialog reconnect sync timeout', () => {
     expect(onClose).toHaveBeenCalled()
   })
 
+  it('says to connect the bank again when its client is gone', async () => {
+    api.getReconnectToken.mockRejectedValue({ response: { status: 409, data: { detail: { code: 'connection_account_lost', message: 'gone' } } } })
+    const onClose = vi.fn()
+    renderWithProviders(<BankConnectDialog open onClose={onClose} reconnectConnectionId="conn-1" updateItemId="item-1" />)
+    await waitFor(() => expect(api.toastError).toHaveBeenCalledWith(t('accounts.connectionAccountLost')))
+    expect(onClose).toHaveBeenCalled()
+  })
+
   it('shows the quota refusal notice when callback is refused for quota_exceeded', async () => {
     api.handleCallback.mockRejectedValue(
       Object.assign(new Error('Request failed with status code 403'), {

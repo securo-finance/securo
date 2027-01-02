@@ -34,12 +34,10 @@ def upgrade() -> None:
     )
     op.add_column(
         "bank_connections",
-        sa.Column(
-            "uses_member_credentials", sa.Boolean(), nullable=False, server_default=sa.false()
-        ),
+        sa.Column("member_account_hash", sa.String(64), nullable=True),
     )
 
 
 def downgrade() -> None:
-    op.drop_column("bank_connections", "uses_member_credentials")
+    op.drop_column("bank_connections", "member_account_hash")
     op.drop_table("member_provider_credentials")

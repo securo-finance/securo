@@ -77,8 +77,8 @@ function CredentialsForm({
     },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: queryKey(provider) })
-      // The connection picker answers per workspace.
-      void queryClient.invalidateQueries({ queryKey: ['connections', 'providers'] })
+      // The connection picker answers per workspace and member.
+      void queryClient.invalidateQueries({ queryKey: ['connections'] })
       toast.success(t('admin.settings.updated'))
       onClose()
     },
@@ -174,8 +174,8 @@ export function WorkspaceProviderCredentials({
     },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: queryKey(provider) })
-      // The connection picker answers per workspace.
-      void queryClient.invalidateQueries({ queryKey: ['connections', 'providers'] })
+      // The connection picker answers per workspace and member.
+      void queryClient.invalidateQueries({ queryKey: ['connections'] })
       toast.success(t('admin.settings.updated'))
       closeForm()
     },

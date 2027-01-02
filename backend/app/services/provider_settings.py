@@ -18,6 +18,7 @@ from app.models.member_provider_credential import MemberProviderCredential
 from app.models.user import User
 from app.models.workspace import Workspace, WorkspaceMember
 from app.models.workspace_provider_credential import WorkspaceProviderCredential
+from app.providers.base import ProviderNotConfiguredError
 from app.providers.credentials import (
     PROVIDER_FIELDS,
     SECRET_FIELDS,
@@ -101,45 +102,49 @@ async def ensure_account_unchanged(
     *,
     user_id: uuid.UUID | None = None,
     reconnect_id: uuid.UUID | None = None,
-) -> bool:
+) -> str | None:
     """Before a connection is saved: does it still belong to the account it was made under?
 
     Reads that account again as `used` was read: for the connection
     `reconnect_id` names, or for a new one `user_id` is making. The lock is then
     held until the connection commits, so an admin can't move it to another
-    account in between. Returns whether the account is a member's own, for
-    `BankConnection.uses_member_credentials`.
+    account in between. Returns which account of a member's own it is, for
+    `BankConnection.member_account_hash`, or None for the workspace's.
     """
     spec = WORKSPACE_PROVIDERS.get(provider)
     if spec is None:
-        return False
+        return None
     await lock_provider_accounts(session, provider)
     if reconnect_id is None:
         current = await resolve_settings(session, workspace_id, user_id)
-        members_own = user_id is not None and bool(
-            await _member_overrides(session, workspace_id, user_id, provider)
-        )
+        own = user_id and await _member_overrides(session, workspace_id, user_id, provider)
+        member_account = account_hash(getattr(current, spec.account_field)) if own else None
     else:
         # Columns, not the loaded object: another reconnect may have committed
         # while this one waited for the lock.
         row = (
             await session.execute(
-                select(BankConnection.user_id, BankConnection.uses_member_credentials).where(
+                select(BankConnection.user_id, BankConnection.member_account_hash).where(
                     BankConnection.id == reconnect_id
                 )
             )
         ).one_or_none()
         if row is None:
             raise ValueError("Reconnect target connection not found")
-        members_own = row.uses_member_credentials
+        member_account = row.member_account_hash
         current = await _resolve_account(
-            session, provider, workspace_id, row.user_id if members_own else None
+            session, provider, workspace_id, row.user_id, member_account
         )
     if getattr(current, spec.account_field) != getattr(used, spec.account_field):
         raise ProviderAccountChangeError(
             "The provider account changed while connecting. Connect the bank again."
         )
-    return members_own
+    return member_account
+
+
+def account_hash(account: str) -> str:
+    """Tells one provider account from another without keeping its ID readable."""
+    return hashlib.sha256(account.strip().encode()).hexdigest()
 
 
 def can_store_secrets() -> bool:
@@ -244,26 +249,57 @@ async def _account_overrides(
 
 
 async def _resolve_account(
-    session: AsyncSession, provider: str, workspace_id: uuid.UUID, member_id: uuid.UUID | None
+    session: AsyncSession,
+    provider: str,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    member_account: str | None,
 ) -> Settings:
-    """The credentials of one account: a member's own, or without one the workspace's.
+    """The credentials of the workspace's account, or of `member_account`, one of `user_id`'s own.
 
-    A member's account whose values are gone resolves to blank ones, which
-    leaves the provider unavailable. It never falls back to another account.
+    An account they no longer have here, or whose values can't be read, resolves
+    to blank ones, which leaves the provider unavailable. It never falls back to
+    another account, not even to another of theirs.
     """
     overrides = await _account_overrides(session, workspace_id)
-    if member_id is not None:
-        own = await _member_overrides(session, workspace_id, member_id, provider)
-        overrides |= own or dict.fromkeys(WORKSPACE_PROVIDERS[provider].fields, "")
+    if member_account is not None:
+        spec = WORKSPACE_PROVIDERS[provider]
+        own = await _member_overrides(session, workspace_id, user_id, provider)
+        if _hash_of_saved(spec, own) != member_account:
+            own = dict.fromkeys(spec.fields, "")
+        overrides |= own
     return _resolve(overrides)
+
+
+def _hash_of_saved(spec: WorkspaceProvider, saved: dict[str, str]) -> str | None:
+    """Which account a member's saved values are for. None without any, or when unreadable."""
+    account = decrypt(saved[spec.account_field]) if spec.account_field in saved else None
+    return account_hash(account) if account else None
 
 
 async def resolve_connection_settings(
     session: AsyncSession, connection: BankConnection
 ) -> Settings:
     """The credentials of the account `connection` was created under, whoever is asking."""
-    member_id = connection.user_id if connection.uses_member_credentials else None
-    return await _resolve_account(session, connection.provider, connection.workspace_id, member_id)
+    return await _resolve_account(
+        session,
+        connection.provider,
+        connection.workspace_id,
+        connection.user_id,
+        connection.member_account_hash,
+    )
+
+
+class ConnectionAccountLost(ProviderNotConfiguredError):
+    """The member's own account a connection lives under isn't available any more."""
+
+
+async def has_lost_its_account(session: AsyncSession, connection: BankConnection) -> bool:
+    """Whether the member's own account `connection` was created under can't be used any more."""
+    if connection.member_account_hash is None:
+        return False
+    settings = await resolve_connection_settings(session, connection)
+    return not getattr(settings, WORKSPACE_PROVIDERS[connection.provider].account_field)
 
 
 async def _rows_by_workspace(
@@ -295,7 +331,7 @@ async def _workspace_usage(
         select(BankConnection.workspace_id, func.count())
         .where(
             BankConnection.provider == provider,
-            BankConnection.uses_member_credentials.is_(False),
+            BankConnection.member_account_hash.is_(None),
         )
         .group_by(BankConnection.workspace_id),
     )
@@ -407,7 +443,8 @@ async def _member_status(
         select(BankConnection.workspace_id, BankConnection.user_id, func.count())
         .where(
             BankConnection.provider == provider,
-            BankConnection.uses_member_credentials.is_(True),
+            BankConnection.member_account_hash.is_not(None),
+            BankConnection.status != DISCONNECTED_STATUS,
         )
         .group_by(BankConnection.workspace_id, BankConnection.user_id),
     )
@@ -501,7 +538,7 @@ async def _ensure_keeps_account(
         .where(
             BankConnection.workspace_id == workspace_id,
             BankConnection.provider == provider,
-            BankConnection.uses_member_credentials.is_(False),
+            BankConnection.member_account_hash.is_(None),
         )
     )
     if connected:
@@ -569,23 +606,35 @@ async def remove_workspace_credentials(
 def _under_member_account(
     workspace_id: uuid.UUID, user_id: uuid.UUID
 ) -> tuple[ColumnElement[bool], ...]:
-    """The connections a member made in a workspace under their own provider account."""
+    """The connections of a member in a workspace that sync under a provider account of their own."""
     return (
         BankConnection.workspace_id == workspace_id,
         BankConnection.user_id == user_id,
-        BankConnection.uses_member_credentials.is_(True),
+        BankConnection.member_account_hash.is_not(None),
+        BankConnection.status != DISCONNECTED_STATUS,
     )
 
 
 async def _has_member_connections(
-    session: AsyncSession, provider: str, workspace_id: uuid.UUID, user_id: uuid.UUID
+    session: AsyncSession,
+    provider: str,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    account: str | None,
 ) -> bool:
-    found = await session.scalar(
-        select(BankConnection.id)
-        .where(*_under_member_account(workspace_id, user_id), BankConnection.provider == provider)
-        .limit(1)
+    """Whether a bank still syncs under this account of the member's own.
+
+    With None, an account that can't be read, any of theirs counts.
+
+    A disconnected one doesn't hold them to it: its accounts and their history
+    stay, and it knows which account it needs should they come back to it.
+    """
+    query = select(BankConnection.id).where(
+        *_under_member_account(workspace_id, user_id), BankConnection.provider == provider
     )
-    return found is not None
+    if account:
+        query = query.where(BankConnection.member_account_hash == account_hash(account))
+    return await session.scalar(query.limit(1)) is not None
 
 
 async def _bound_member(
@@ -624,7 +673,7 @@ async def set_member_credentials(
     if (
         current
         and current != values[spec.account_field].strip()
-        and await _has_member_connections(session, provider, workspace_id, user_id)
+        and await _has_member_connections(session, provider, workspace_id, user_id, current)
     ):
         raise ProviderAccountChangeError("Member has connections under another account")
     for key, stored in encrypted.items():
@@ -645,7 +694,9 @@ async def remove_member_credentials(
 ) -> None:
     spec = _workspace_provider(provider)
     await _bound_member(session, provider, workspace_id, user_id)
-    if await _has_member_connections(session, provider, workspace_id, user_id):
+    saved = await _member_overrides(session, workspace_id, user_id, provider)
+    current = decrypt(saved[spec.account_field]) if saved else None
+    if await _has_member_connections(session, provider, workspace_id, user_id, current):
         raise ProviderAccountChangeError("Member has connections under their own account")
     await session.execute(
         delete(MemberProviderCredential).where(
@@ -695,10 +746,7 @@ async def member_account_connections(
     """
     query = (
         select(BankConnection)
-        .where(
-            *_under_member_account(workspace_id, user_id),
-            BankConnection.status != DISCONNECTED_STATUS,
-        )
+        .where(*_under_member_account(workspace_id, user_id))
         .order_by(BankConnection.institution_name, BankConnection.id)
     )
     if for_update:

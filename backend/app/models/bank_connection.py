@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Optional
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, JSON, String, false
+from sqlalchemy import DateTime, ForeignKey, JSON, String
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -25,12 +25,11 @@ class BankConnection(Base):
     )
     provider: Mapped[str] = mapped_column(String(128))  # "pluggy", "belvo", "plugin:<plugin id>", etc.
     external_id: Mapped[str] = mapped_column(String(255))  # Provider's item ID
-    # Whether external_id lives under the provider account of `user_id`, saved
-    # for them in this workspace, instead of the workspace's or the instance's
-    # (ADR 0118). The connection keeps that account whoever syncs it.
-    uses_member_credentials: Mapped[bool] = mapped_column(
-        Boolean, default=False, server_default=false()
-    )
+    # Set when external_id lives under a provider account of `user_id`'s own:
+    # which one (`provider_settings.account_hash`), so that it is never looked
+    # for under another they have since. Null: the workspace's or the instance's
+    # (ADR 0118). The connection keeps its account whoever syncs it.
+    member_account_hash: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     institution_name: Mapped[str] = mapped_column(String(255))
     display_name: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     # Fully-formed institution logo URL captured from the provider (Pluggy

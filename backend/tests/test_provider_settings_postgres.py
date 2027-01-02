@@ -165,7 +165,7 @@ async def test_a_member_leaving_while_their_bank_connects_is_never_half_done(pos
         await asyncio.sleep(0.3)
         session.add(BankConnection(
             user_id=user_id, workspace_id=workspace_id, provider="pluggy", external_id="item-1",
-            uses_member_credentials=own, institution_name="Banco", credentials={"item_id": "item-1"},
+            member_account_hash=own, institution_name="Banco", credentials={"item_id": "item-1"},
         ))
         await session.commit()
     with pytest.raises(HTTPException) as refused:
@@ -197,7 +197,7 @@ async def test_a_person_deleted_while_their_bank_connects_leaves_it_disconnected
         await asyncio.sleep(0.3)
         connection = BankConnection(
             user_id=user_id, workspace_id=workspace_id, provider="pluggy", external_id="item-1",
-            uses_member_credentials=own, institution_name="Banco", credentials={"item_id": "item-1"},
+            member_account_hash=own, institution_name="Banco", credentials={"item_id": "item-1"},
         )
         session.add(connection)
         await session.commit()
@@ -215,7 +215,7 @@ async def test_a_person_deleted_during_a_sync_waits_for_it(postgres_sessions, de
     async with postgres_sessions() as session:
         connection = BankConnection(
             user_id=user_id, workspace_id=workspace_id, provider="pluggy", external_id="item-1",
-            uses_member_credentials=True, institution_name="Banco", credentials={"item_id": "item-1"},
+            member_account_hash=provider_settings.account_hash("own-client"), institution_name="Banco", credentials={"item_id": "item-1"},
         )
         session.add(connection)
         await session.commit()

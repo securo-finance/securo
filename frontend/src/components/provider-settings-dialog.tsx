@@ -89,6 +89,7 @@ function ProviderEditor({ provider, name, description, icon, guideUrl, onClose }
       )
       void queryClient.invalidateQueries({ queryKey: ['admin', 'provider-settings'] })
       void queryClient.invalidateQueries({ queryKey: ['connections', 'providers'] })
+      void queryClient.invalidateQueries({ queryKey: ['connections', 'own-credentials'] })
       void queryClient.invalidateQueries({ queryKey: ['fx-rates'] })
       setResetField(null)
       setDraft((current) => {

@@ -192,7 +192,7 @@ describe('Pluggy clients by workspace', () => {
     const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
     await askToRemove(user, /^Mine/)
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Remove' }))
-    await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: ['connections', 'providers'] }))
+    await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: ['connections'] }))
   })
 
   it('only removes when the instance cannot store secrets', async () => {
@@ -394,7 +394,7 @@ describe('Clients of the members of a shared workspace', () => {
     expect(dialog).toHaveTextContent('will use the shared client')
     await user.click(within(dialog).getByRole('button', { name: 'Remove' }))
     await waitFor(() => expect(admin.removeMemberProviderCredentials).toHaveBeenCalledWith('pluggy', 'ws-home', 'u-sam'))
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/^This member has connections/)))
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/^This member has banks/)))
     expect(admin.removeWorkspaceProviderCredentials).not.toHaveBeenCalled()
   })
 

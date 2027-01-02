@@ -74,9 +74,10 @@ export function syncFailureCodeFromResponse(
     // `connection_reconnected` means another request reconnected it mid-sync:
     // neither is a bank refusal, so the caller picks the matching toast. The
     // same goes for `connection_busy`: a plugin's routine or sync is running,
-    // and for `plugin_off`: its plugin was turned off.
+    // for `plugin_off`: its plugin was turned off, and for
+    // `connection_account_lost`: the member's own client is gone.
     if (typeof code !== 'string') return null
-    if (code === 'connection_reconnected' || code === 'connection_busy' || code === 'plugin_off') return null
+    if (code === 'connection_reconnected' || code === 'connection_account_lost' || code === 'connection_busy' || code === 'plugin_off') return null
     if (code === 'psu_present_required') return 'psu_present_required'
     if (RECONNECT_CODES.has(code)) return 'consent_expired'
     return 'provider_error'

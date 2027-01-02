@@ -110,7 +110,9 @@ from app.providers.base import (
 from app.providers.market_price import MarketPriceRateLimitedError
 from app.providers.pluggy import transaction_day
 from app.services.provider_settings import (
+    ConnectionAccountLost,
     ensure_account_unchanged,
+    has_lost_its_account,
     resolve_connection_settings,
     resolve_settings,
 )
@@ -3809,6 +3811,8 @@ async def create_connect_token(
     if connection is not None:
         if session is None:
             raise ValueError("A connection's credentials are read in its own session")
+        if await has_lost_its_account(session, connection):
+            raise ConnectionAccountLost("The provider account this bank was connected with is gone")
         settings = await resolve_connection_settings(session, connection)
     else:
         settings = await resolve_settings(session, workspace_id, user_id)
@@ -4410,7 +4414,7 @@ async def handle_oauth_callback(
     connection_data = await provider.handle_oauth_callback(code)
     # The connection exists under the account the provider was built with; an
     # admin may have changed that account since. Holds the lock until it commits.
-    uses_member_credentials = await ensure_account_unchanged(
+    member_account_hash = await ensure_account_unchanged(
         session,
         provider_name,
         workspace_id,
@@ -4437,7 +4441,7 @@ async def handle_oauth_callback(
         _reactivate_connection(existing_reconnect, connection_data)
         # A bank connected again rather than reconnected may now live under
         # another account than before: the member's own, or the workspace's.
-        existing_reconnect.uses_member_credentials = uses_member_credentials
+        existing_reconnect.member_account_hash = member_account_hash
         await session.execute(
             update(AccountConnectionLink)
             .where(AccountConnectionLink.connection_id == existing_reconnect.id)
@@ -4464,7 +4468,7 @@ async def handle_oauth_callback(
         user_id=user_id,
         provider=provider_name,
         external_id=connection_data.external_id,
-        uses_member_credentials=uses_member_credentials,
+        member_account_hash=member_account_hash,
         institution_name=connection_data.institution_name,
         logo_url=_clean_logo_url(connection_data.logo_url),
         credentials=connection_data.credentials,
@@ -10383,6 +10387,8 @@ async def _sync_connection(
     import_pending = conn_settings.get("import_pending", True)
     use_provider_cats = await admin_service.use_provider_categories(session)
 
+    if await has_lost_its_account(session, connection):
+        raise ConnectionAccountLost("The provider account this bank was connected with is gone")
     # Resolve the provider before the error-handling block: an unregistered
     # provider is a server misconfiguration, and the catch-all below would
     # wrongly stamp the (healthy) connection with status="error".

@@ -903,7 +903,8 @@ async def test_a_members_provider_account_is_read_under_the_restricted_role(stac
                 insert(members).values(**_row(members, workspace_id=A, user_id=member, role="editor"))
             )
             bank_row = _row(
-                banks, workspace_id=A, user_id=member, provider="pluggy", uses_member_credentials=True
+                banks, workspace_id=A, user_id=member, provider="pluggy", status="active",
+                member_account_hash=provider_settings.account_hash("own-client"),
             )
             await session.execute(insert(banks).values(**bank_row))
         async with stack.app() as session:

@@ -194,6 +194,7 @@ const KNOWN_CODES: Record<string, string> = {
   import_undo_too_large: 'import.undoTooLarge',
   user_sole_owner: 'admin.users.soleOwner',
   member_bank_connections: 'workspace.memberBankConnections',
+  connection_account_lost: 'accounts.connectionAccountLost',
   payee_has_schedules: 'payees.hasSchedules',
   // A holding's payouts and the credits behind them (ADR 0094). `no_rate`
   // carries `from`, `to` and `date`.
