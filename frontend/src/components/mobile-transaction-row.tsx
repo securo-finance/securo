@@ -74,7 +74,7 @@ function amountSize(amount: string): string {
 interface MobileTransactionRowProps {
   tx: Transaction
   account: Account | undefined
-  groupName: string | undefined
+  groupNameById: ReadonlyMap<string, string>
   selected: boolean
   selectable: boolean
   /** A selection is under way: tapping the card toggles it instead of opening. */
@@ -102,7 +102,7 @@ interface MobileTransactionRowProps {
 export function MobileTransactionRow({
   tx,
   account,
-  groupName,
+  groupNameById,
   selected,
   selectable,
   selecting = false,
@@ -370,7 +370,7 @@ export function MobileTransactionRow({
         <div className="flex shrink-0 flex-col items-end text-end min-[360px]:min-w-[6.75rem]">
           <MobileTransactionTags
             tx={tx}
-            groupName={groupName}
+            groupNameById={groupNameById}
             dateLocale={dateLocale ?? locale}
             reimbursement={reimbursement}
           />
