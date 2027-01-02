@@ -22,6 +22,7 @@ vi.mock('@/lib/api', () => ({
   assetGroups: api.assetGroups,
   currencies: api.currencies,
 }))
+vi.mock('@/hooks/use-timezone', () => ({ useEffectiveTimezone: () => 'UTC' }))
 vi.mock('@/hooks/use-display-locale', () => ({
   useDisplayLocale: () => api.locale,
   useDisplayLocaleSettled: () => api.localeSettled,

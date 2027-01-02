@@ -50,6 +50,7 @@ vi.mock('@/contexts/auth-context', () => ({
 }))
 vi.mock('@/contexts/workspace-context', () => ({
   useWorkspace: () => ({ canWrite: true }),
+  useHasModule: () => () => true,
 }))
 
 // R$20 charged in the cycle on screen and R$40 in the next one: R$60 owed,

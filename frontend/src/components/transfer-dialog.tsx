@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { localDateString } from '@/lib/date-utils'
 import { formatAmountInput, parseAmountInput } from '@/lib/format'
 import { useDisplayLocale, useDisplayLocaleSettled } from '@/hooks/use-display-locale'
+import { useHasModule } from '@/contexts/workspace-context'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -16,7 +17,10 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog'
 import { ArrowRight, Info } from 'lucide-react'
-import type { Account } from '@/types'
+import { PocketAllocator } from '@/components/pocket-allocator'
+import { pocketAllocationsAreValid } from '@/lib/pocket-allocation-utils'
+import type { Account, GoalAllocationInput } from '@/types'
+import { toast } from 'sonner'
 
 type AmountReading = { value: number | null; error: 'invalid' | 'notPositive' | null }
 
@@ -53,12 +57,16 @@ export function TransferDialog({
     description: string
     notes?: string
     destination_amount?: number
+    from_goal_allocations?: GoalAllocationInput[]
+    to_goal_allocations?: GoalAllocationInput[]
   }) => void
   loading: boolean
   defaultFromAccountId?: string
 }) {
   const { t } = useTranslation()
   const id = useId()
+  const hasModule = useHasModule()
+  const goalsEnabled = hasModule('goals')
   const locale = useDisplayLocale()
   // Until the number-format setting settles, the locale is only a fallback:
   // "1.000" would read as 1 under en-US and as 1000 once de-DE lands. The
@@ -73,6 +81,8 @@ export function TransferDialog({
   const [description, setDescription] = useState('')
   const [notes, setNotes] = useState('')
   const [destinationAmount, setDestinationAmount] = useState('')
+  const [fromGoalAllocations, setFromGoalAllocations] = useState<GoalAllocationInput[]>([])
+  const [toGoalAllocations, setToGoalAllocations] = useState<GoalAllocationInput[]>([])
 
   const [formSource, setFormSource] = useState<{ open: boolean; defaultFromAccountId?: string; firstAccountId: string } | null>(null)
   if (!formSource || formSource.open !== open || formSource.defaultFromAccountId !== defaultFromAccountId || formSource.firstAccountId !== firstAccountId) {
@@ -85,6 +95,8 @@ export function TransferDialog({
       setDescription('')
       setNotes('')
       setDestinationAmount('')
+      setFromGoalAllocations([])
+      setToGoalAllocations([])
     }
   }
 
@@ -114,6 +126,17 @@ export function TransferDialog({
           onSubmit={(e) => {
             e.preventDefault()
             if (!localeSettled || amountReading.value == null || destinationReading.error) return
+            const parsedAmount = amountReading.value
+            const parsedDestination = isCrossCurrency
+              ? (destinationReading.value ?? NaN)
+              : parsedAmount
+            if (
+              !pocketAllocationsAreValid(fromGoalAllocations, parsedAmount)
+              || (toGoalAllocations.length > 0 && !pocketAllocationsAreValid(toGoalAllocations, parsedDestination))
+            ) {
+              toast.error(t('goals.allocationExceedsTransaction'))
+              return
+            }
             onSave({
               from_account_id: fromAccountId,
               to_account_id: toAccountId,
@@ -122,6 +145,8 @@ export function TransferDialog({
               description,
               notes: notes.trim() || undefined,
               destination_amount: destinationReading.value ?? undefined,
+              from_goal_allocations: fromGoalAllocations,
+              to_goal_allocations: toGoalAllocations,
             })
           }}
           className="space-y-4"
@@ -137,6 +162,7 @@ export function TransferDialog({
                   setFromAccountId(e.target.value)
                   if (e.target.value === toAccountId) setToAccountId('')
                   setDestinationAmount('')
+                  setFromGoalAllocations([])
                 }}
                 required
               >
@@ -160,6 +186,7 @@ export function TransferDialog({
                 onChange={(e) => {
                   setToAccountId(e.target.value)
                   setDestinationAmount('')
+                  setToGoalAllocations([])
                 }}
                 required
               >
@@ -244,6 +271,28 @@ export function TransferDialog({
                 </p>
               )}
             </div>
+          )}
+
+          {goalsEnabled && (
+            <>
+              <PocketAllocator
+                accountId={fromAccountId}
+                transactionType="debit"
+                transactionAmount={amountReading.value ?? 0}
+                transactionStatus="posted"
+                value={fromGoalAllocations}
+                onChange={setFromGoalAllocations}
+              />
+
+              <PocketAllocator
+                accountId={toAccountId}
+                transactionType="credit"
+                transactionAmount={isCrossCurrency ? (destinationReading.value ?? 0) : (amountReading.value ?? 0)}
+                transactionStatus="posted"
+                value={toGoalAllocations}
+                onChange={setToGoalAllocations}
+              />
+            </>
           )}
 
           <div className="space-y-2">

@@ -53,6 +53,7 @@ vi.mock('@/contexts/auth-context', () => ({
 
 vi.mock('@/contexts/workspace-context', () => ({
   useWorkspace: () => ({ canWrite: true }),
+  useHasModule: () => () => true,
 }))
 
 // Closes on the 30th, bills due on the 10th. The newest bill is due

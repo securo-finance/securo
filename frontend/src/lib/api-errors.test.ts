@@ -1,6 +1,7 @@
 import i18n from 'i18next'
 import { beforeAll, describe, expect, it } from 'vitest'
 
+import de from '@/locales/de.json'
 import en from '@/locales/en.json'
 import ptBR from '@/locales/pt-BR.json'
 
@@ -88,6 +89,7 @@ describe('localized API errors', () => {
       lng: 'en',
       fallbackLng: false,
       resources: {
+        de: { translation: de },
         en: { translation: en },
         'pt-BR': { translation: ptBR },
       },
@@ -379,5 +381,121 @@ describe('localized API errors', () => {
         apiError('The instance is at its database connection limit. Try again in a moment.'),
       ),
     ).toBe(expected)
+  })
+
+  it.each([
+    [
+      "Adjustment exceeds the account's available balance",
+      'O ajuste excede o saldo disponível da conta.',
+    ],
+    [
+      "Initial allocation exceeds the account's available balance",
+      'A alocação inicial excede o saldo disponível da conta.',
+    ],
+    [
+      "Pocket assignments exceed the account's available balance",
+      'As atribuições a Pockets excedem o saldo disponível da conta.',
+    ],
+    [
+      'Adjustment would make the pocket balance negative',
+      'O ajuste deixaria o saldo do Pocket negativo.',
+    ],
+    [
+      'Pocket withdrawal exceeds its reserved balance',
+      'A retirada do Pocket excede o saldo reservado.',
+    ],
+    [
+      "Remove this account's pockets before changing it to a credit card",
+      'Remova os Pockets desta conta antes de alterá-la para cartão de crédito.',
+    ],
+    [
+      'Remove pocket assignments before ignoring this category',
+      'Remova as atribuições a Pockets antes de ignorar esta categoria.',
+    ],
+    [
+      'Only active pockets can receive new reservations',
+      'Apenas Pockets ativos podem receber novas reservas.',
+    ],
+    [
+      'Only posted transactions can be assigned to pockets',
+      'Apenas transações efetivadas podem ser atribuídas a Pockets.',
+    ],
+    [
+      'Pocket assignments are not supported for installment series',
+      'Atribuições a Pockets não são suportadas para séries parceladas.',
+    ],
+  ])('translates pocket API error "%s" in pt-BR', async (message, expected) => {
+    await i18n.changeLanguage('pt-BR')
+
+    expect(extractApiError(apiError(message))).toBe(expected)
+  })
+
+  it('translates paired-transfer pocket errors including the nested reason', async () => {
+    await i18n.changeLanguage('pt-BR')
+
+    expect(
+      extractApiError(
+        apiError(
+          'Pocket assignments on the paired transfer are invalid: Only posted transactions can be assigned to pockets',
+        ),
+      ),
+    ).toBe(
+      'As atribuições a Pockets na transferência pareada são inválidas: Apenas transações efetivadas podem ser atribuídas a Pockets.',
+    )
+  })
+
+  it('translates zero pocket adjustment 422 validation detail', async () => {
+    await i18n.changeLanguage('pt-BR')
+
+    expect(
+      extractApiError(
+        apiError([{ loc: ['body', 'amount'], msg: 'Value error, amount must not be zero' }]),
+      ),
+    ).toBe('O valor do ajuste não pode ser zero.')
+  })
+
+  it.each([
+    ['en', 'Could not restore backup: Remove pocket assignments before ignoring this category.'],
+    ['de', 'Backup konnte nicht wiederhergestellt werden: Entferne zuerst alle Pocket-Zuweisungen, bevor du diese Kategorie ignorierst.'],
+    ['pt-BR', 'Não foi possível restaurar o backup: Remova as atribuições a Pockets antes de ignorar esta categoria.'],
+  ])('unwraps backup restore error and translates the nested reason in %s', async (language, expected) => {
+    await i18n.changeLanguage(language)
+
+    expect(
+      extractApiError(
+        apiError('Could not restore backup: Remove pocket assignments before ignoring this category'),
+      ),
+    ).toBe(expected)
+  })
+
+  it.each([
+    ['en', 'Transaction transfer changed; retry this operation', "The transaction's transfer changed. Try again."],
+    ['de', 'Transaction transfer changed; retry this operation', 'Die Umbuchung dieser Buchung hat sich geändert. Bitte versuche es erneut.'],
+    ['pt-BR', 'Transaction transfer changed; retry this operation', 'A transferência da transação mudou. Tente novamente.'],
+    ['en', 'Connection links changed; retry this operation', "The connection's account links changed. Try again."],
+    ['de', 'Connection links changed; retry this operation', 'Die Kontoverknüpfungen dieser Verbindung haben sich geändert. Bitte versuche es erneut.'],
+    ['pt-BR', 'Connection links changed; retry this operation', 'Os vínculos de contas da conexão mudaram. Tente novamente.'],
+    ['en', 'Linked asset must be a property or vehicle in the same workspace', 'Linked asset must be a property or vehicle in the same workspace.'],
+    ['de', 'Linked asset must be a property or vehicle in the same workspace', 'Das verknüpfte Asset muss eine Immobilie oder ein Fahrzeug im selben Workspace sein.'],
+    ['pt-BR', 'Linked asset must be a property or vehicle in the same workspace', 'O ativo vinculado deve ser um imóvel ou veículo no mesmo workspace.'],
+    ['en', 'Only loan accounts can be linked to a property', 'Only loan accounts can be linked to a property or vehicle.'],
+    ['pt-BR', 'Only loan accounts can be linked to a property', 'Somente contas de empréstimo podem ser vinculadas a um imóvel ou veículo.'],
+    ['pt-BR', 'Pocket allocations can have at most two decimal places', 'Use no máximo duas casas decimais.'],
+    ['en', 'A pocket can have at most one opening allocation', 'A pocket can have at most one opening allocation.'],
+    ['pt-BR', 'A pocket can have at most one opening allocation', 'Um Pocket pode ter no máximo uma alocação inicial.'],
+    ['en', 'Only transaction pocket allocations can reference a transaction', 'Only transaction pocket allocations can reference a transaction.'],
+    ['pt-BR', 'Only transaction pocket allocations can reference a transaction', 'Somente alocações de transação de Pocket podem referenciar uma transação.'],
+    ['pt-BR', 'Unsupported pocket allocation source', 'Origem de alocação de Pocket não suportada.'],
+    ['pt-BR', 'Invalid pocket allocation amount', 'Valor de alocação de Pocket inválido.'],
+    ['pt-BR', 'Invalid pocket allocation entry', 'Entrada de alocação de Pocket inválida no backup.'],
+    ['pt-BR', 'Duplicate pocket allocation id', 'Identificador de alocação de Pocket duplicado no backup.'],
+    ['pt-BR', 'Transaction type must be debit or credit', 'O tipo da transação deve ser débito ou crédito.'],
+    ['pt-BR', 'Transaction not found', 'Transação não encontrada.'],
+    ['pt-BR', 'Could not restore backup: Backup pocket 123 has no restorable account', 'Não foi possível restaurar o backup: Um Pocket neste backup não possui conta restaurável.'],
+    ['pt-BR', 'Could not restore backup: Backup pocket assignment 456 has no restorable transaction', 'Não foi possível restaurar o backup: Uma atribuição de Pocket neste backup não possui transação restaurável.'],
+  ])('translates retryable lock error "%s" in %s', async (language, message, expected) => {
+    await i18n.changeLanguage(language)
+
+    expect(extractApiError(apiError(message))).toBe(expected)
   })
 })

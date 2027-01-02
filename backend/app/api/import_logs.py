@@ -80,4 +80,7 @@ async def delete_import_log(
         await asset_import_service.undo_import(session, ctx.workspace.id, log)
         return
 
-    await import_log_service.undo_transaction_import(session, ctx.workspace.id, log)
+    try:
+        await import_log_service.undo_transaction_import(session, ctx.workspace.id, log)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc

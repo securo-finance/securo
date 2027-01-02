@@ -1,5 +1,5 @@
 /**
- * Long payee names and descriptions truncate inside their columns instead of
+ * Long payee, description and Pocket names truncate inside their columns instead of
  * running over the next one, and a hint shows the full text, also to a viewer
  * who cannot open the row.
  */
@@ -108,6 +108,31 @@ beforeEach(() => {
 
 afterEach(() => {
   localStorage.clear()
+})
+
+describe('the Pocket badge', () => {
+  const longPocket = 'Emergency fund for the whole family and the house renovation'
+
+  it('truncates a long name inside the description column and shows it in full in a hint', async () => {
+    api.transactions.list.mockResolvedValue({
+      items: [{
+        ...purchase,
+        goal_allocations: [{
+          id: 'alloc-1', goal_id: 'goal-1', goal_name: longPocket, transaction_id: purchase.id,
+          amount: 24.99, source: 'transaction', created_at: '', updated_at: '',
+        }],
+      }],
+      total: 1, page: 1, limit: 50,
+    })
+    const { user } = renderWithProviders(<TransactionsPage />, { route: '/transactions', path: '/transactions' })
+
+    const badge = await screen.findByRole('link', { name: longPocket })
+    expect(badge.className).toContain('max-w-full')
+    expect(screen.getByText(longPocket).className).toContain('truncate')
+
+    await user.hover(badge)
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(longPocket)
+  })
 })
 
 describe('the payee cell', () => {

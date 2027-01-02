@@ -139,6 +139,8 @@ from app.services._query_filters import (
     member_shares,
 )
 from app.services.recurring_transaction_service import _advance_date
+from app.services import goal_allocation_service
+from app.services.goal_service import _lock_pocket_account
 
 
 _P = ParamSpec("_P")
@@ -2263,6 +2265,11 @@ async def create_transaction(
         await session.flush()
         await notification_service.expenses_shared(session, user_id, [transaction])
 
+    if data.goal_allocations is not None:
+        await goal_allocation_service.replace_transaction_allocations(
+            session, workspace_id, user_id, transaction, data.goal_allocations
+        )
+
     # A payment recorded by hand settles an invoice exactly as a synced one
     # does. Someone who reconciles by typing the Pix in should not have to
     # then go and link it: that is the manual work the whole feature exists
@@ -2282,7 +2289,7 @@ async def create_transaction(
     await rule_asset_links.link_rows(session, [transaction])
 
     await session.commit()
-    await session.refresh(transaction, ["category", "splits", "category_lines"])
+    await session.refresh(transaction, ["category", "splits", "goal_allocations", "category_lines"])
     return transaction
 
 
@@ -2307,6 +2314,8 @@ async def create_installment_series(
     account without a bank connection). Month-end clamping is handled by the shared recurrence helper.
     """
     base = data.base
+    if base.goal_allocations:
+        raise ValueError("Pocket assignments are not supported for installment series")
     n = data.installments
     # Every installment carries the same split (each has the base amount).
     splits_by_category = bool(base.category_lines and base.category_lines.lines)
@@ -2428,7 +2437,7 @@ async def create_installment_series(
 
     await session.commit()
     for tx in created:
-        await session.refresh(tx, ["category", "splits", "category_lines"])
+        await session.refresh(tx, ["category", "splits", "goal_allocations", "category_lines"])
     return created
 
 
@@ -2472,6 +2481,30 @@ async def create_transfer(
     to_account = to_result.scalar_one_or_none()
     if not to_account:
         raise ValueError("Destination account not found")
+
+    if data.from_goal_allocations or data.to_goal_allocations:
+        # Lock pocket-eligible accounts before inserting transaction rows, in
+        # stable ID order, so opposite concurrent transfers and bank syncs
+        # cannot deadlock. Credit cards cannot hold pockets and are skipped so
+        # a transfer involving a card never contends with a card sync's UPDATE
+        # on the card account row.
+        locked_accounts = {
+            acc.id: acc
+            for acc in (
+                await session.scalars(
+                    select(Account)
+                    .where(
+                        Account.id.in_([from_account.id, to_account.id]),
+                        Account.type != "credit_card",
+                    )
+                    .order_by(Account.id)
+                    .with_for_update(key_share=True)
+                    .execution_options(populate_existing=True)
+                )
+            ).all()
+        }
+        from_account = locked_accounts.get(from_account.id, from_account)
+        to_account = locked_accounts.get(to_account.id, to_account)
 
     is_cross_currency = from_account.currency != to_account.currency
     if (
@@ -2562,9 +2595,18 @@ async def create_transfer(
         if credit_tx.amount and Decimal(str(credit_tx.amount)):
             credit_tx.fx_rate_used = debit_tx.amount_primary / Decimal(str(credit_tx.amount))
 
+    if data.from_goal_allocations:
+        await goal_allocation_service.replace_transaction_allocations(
+            session, workspace_id, user_id, debit_tx, data.from_goal_allocations
+        )
+    if data.to_goal_allocations:
+        await goal_allocation_service.replace_transaction_allocations(
+            session, workspace_id, user_id, credit_tx, data.to_goal_allocations
+        )
+
     await session.commit()
-    await session.refresh(debit_tx, ["category"])
-    await session.refresh(credit_tx, ["category"])
+    await session.refresh(debit_tx, ["category", "goal_allocations"])
+    await session.refresh(credit_tx, ["category", "goal_allocations"])
     return debit_tx, credit_tx
 
 
@@ -2987,6 +3029,49 @@ async def _resync_installment_series_total(
     for row in siblings:
         if row.source != "sync":
             row.installment_total_amount = total
+
+
+async def _lock_mutated_transactions(
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    rows: list[Transaction],
+    new_account_id: uuid.UUID | None = None,
+) -> list[Transaction]:
+    """Lock accounts first, then edited rows and transfer counterparts in ID order."""
+    transaction_ids = {row.id for row in rows}
+    pair_ids = {row.transfer_pair_id for row in rows if row.transfer_pair_id}
+    query = select(Transaction).where(
+        Transaction.workspace_id == workspace_id,
+        or_(Transaction.id.in_(transaction_ids), Transaction.transfer_pair_id.in_(pair_ids)),
+    )
+    affected = list((await session.scalars(query.execution_options(populate_existing=True))).all())
+    account_ids = {row.account_id for row in affected}
+    if new_account_id:
+        account_ids.add(new_account_id)
+    # Credit cards cannot hold Pockets, so skipping them keeps edits on a card
+    # from waiting behind a running card sync that does not touch Pockets.
+    pocket_eligible_ids = set(
+        (
+            await session.scalars(
+                select(Account.id).where(
+                    Account.id.in_(account_ids),
+                    Account.workspace_id == workspace_id,
+                    Account.type != "credit_card",
+                )
+            )
+        ).all()
+    )
+    for account_id in sorted(pocket_eligible_ids, key=str):
+        await _lock_pocket_account(session, workspace_id, account_id)
+    locked = list((await session.scalars(
+        query.order_by(Transaction.id).with_for_update(of=Transaction)
+        .execution_options(populate_existing=True)
+    )).all())
+    if any(row.account_id not in account_ids for row in locked):
+        raise ValueError("Transaction account changed; retry this operation")
+    if any(row.transfer_pair_id and row.transfer_pair_id not in pair_ids for row in locked):
+        raise ValueError("Transaction transfer changed; retry this operation")
+    return locked
 
 
 def _preserve_original_description(tx: Transaction) -> None:
@@ -3478,7 +3563,7 @@ async def update_transaction(
     user_id: uuid.UUID,
     data: TransactionUpdate,
 ) -> Optional[Transaction]:
-    transaction = await get_transaction(session, transaction_id, workspace_id, for_update=True)
+    transaction = await get_transaction(session, transaction_id, workspace_id)
     if not transaction:
         return None
 
@@ -3493,12 +3578,14 @@ async def update_transaction(
     # service can validate against the new amount.
     splits_payload = data.splits if "splits" in update_data else None
     update_data.pop("splits", None)
+    goal_allocations_payload = (
+        data.goal_allocations if "goal_allocations" in update_data else None
+    )
+    update_data.pop("goal_allocations", None)
     lines_payload = data.category_lines if "category_lines" in update_data else None
     update_data.pop("category_lines", None)
     payback_payload = data.payback if "payback" in update_data else None
     update_data.pop("payback", None)
-    _normalize_flag_update(transaction, update_data)
-    _check_category_lines_update(transaction, update_data, lines_payload)
 
     # Verify the new account belongs to the workspace before touching the
     # row. When changing the account on one side of a transfer pair,
@@ -3539,6 +3626,26 @@ async def update_transaction(
     if "payee_id" in update_data:
         await _ensure_payee_in_workspace(session, workspace_id, update_data["payee_id"])
 
+    rows = [transaction]
+    if apply_to != "this" and _is_installment(transaction):
+        rows = await _get_series_transactions(session, workspace_id, transaction, apply_to)
+    affected = await _lock_mutated_transactions(session, workspace_id, rows, new_account_id)
+    locked_by_id = {row.id: row for row in affected}
+    if transaction_id not in locked_by_id:
+        return None
+    transaction = locked_by_id[transaction_id]
+    rows = [locked_by_id[row.id] for row in rows if row.id in locked_by_id]
+    _normalize_flag_update(transaction, update_data)
+    _check_category_lines_update(transaction, update_data, lines_payload)
+    if new_account_id is not None and transaction.transfer_pair_id:
+        if any(
+            row.id != transaction.id
+            and row.transfer_pair_id == transaction.transfer_pair_id
+            and row.account_id == new_account_id
+            for row in affected
+        ):
+            raise ValueError("Cannot move transfer to the same account as its paired transaction")
+
     # Series scope. "future"/"all" expand the edit to sibling installments;
     # ignored entirely for rows without an installment fingerprint.
     #
@@ -3563,12 +3670,8 @@ async def update_transaction(
             "notes",
         }
     )
-    rows = [transaction]
     scoped_update = None
     if apply_to != "this" and _is_installment(transaction):
-        rows = await _get_series_transactions(
-            session, workspace_id, transaction, apply_to, for_update=True
-        )
         scoped_update = {
             k: v for k, v in update_data.items() if k in installment_scoped_fields
         }
@@ -3763,6 +3866,21 @@ async def update_transaction(
             for row in rows:
                 if row.has_category_lines:
                     await category_line_service.validate_existing_lines(session, row)
+        if goal_allocations_payload is not None:
+            await goal_allocation_service.replace_transaction_allocations(
+                session, workspace_id, user_id, transaction, goal_allocations_payload
+            )
+        for row in affected:
+            try:
+                await goal_allocation_service.validate_transaction_allocations(
+                    session, workspace_id, row
+                )
+            except ValueError as error:
+                if row.transfer_pair_id and row.id != transaction.id:
+                    raise ValueError(
+                        f"Pocket assignments on the paired transfer are invalid: {error}"
+                    ) from error
+                raise
 
         # A changed parcel amount makes the stored series total stale, whatever
         # the scope was: "this" reprices one parcel, "future"/"all" reprice
@@ -3812,7 +3930,9 @@ async def update_transaction(
         await link_posted_row(session, transaction)
 
     await session.commit()
-    await session.refresh(transaction, ["category", "payee_entity", "splits", "category_lines"])
+    await session.refresh(
+        transaction, ["category", "payee_entity", "splits", "goal_allocations", "category_lines"]
+    )
     return transaction
 
 
@@ -3840,6 +3960,8 @@ async def bulk_update_category(
     category_id: Optional[uuid.UUID] = None,
     *,
     only_uncategorized: bool = False,
+    expected_category_id: Optional[uuid.UUID] = None,
+    prelocked_transactions: Optional[list[Transaction]] = None,
     commit: bool = True,
 ) -> int:
     """Set one category on these transactions.
@@ -3847,10 +3969,23 @@ async def bulk_update_category(
     `only_uncategorized` is for a category nobody typed (ADR 0076): it writes
     only rows still without a category, not a transfer leg and not ignored, checked in
     the update itself, so a person's choice made meanwhile is never replaced.
+    `expected_category_id` restricts the write (checked after locking) to rows
+    still carrying that category, so a concurrent recategorization is preserved.
+    `prelocked_transactions` lets a caller that already locked accounts and
+    transactions in global order (such as `delete_category`) reuse those locks.
     `commit=False` leaves the transaction open for a caller that writes more
     with it.
     """
     await _ensure_category_in_workspace(session, workspace_id, category_id)
+    if prelocked_transactions is not None:
+        locked = prelocked_transactions
+    else:
+        transactions = list((await session.scalars(
+            select(Transaction).where(
+                Transaction.id.in_(transaction_ids), Transaction.workspace_id == workspace_id
+            )
+        )).all())
+        locked = await _lock_mutated_transactions(session, workspace_id, transactions)
     # Principal entries keep no category, and a row split across categories
     # keeps its lines; skip both rather than fail the batch.
     target = [
@@ -3859,17 +3994,15 @@ async def bulk_update_category(
         Transaction.source != MORTGAGE_PRINCIPAL_SOURCE,
         Transaction.has_category_lines.is_(False),
     ]
+    if expected_category_id is not None:
+        target.append(Transaction.category_id == expected_category_id)
     if only_uncategorized:
         target += [
             Transaction.category_id.is_(None),
             Transaction.transfer_pair_id.is_(None),
             Transaction.is_ignored.is_(False),
         ]
-    # A category change can alter whether an allocated bank payment contributes
-    # to balances, either by entering or leaving an ignored category.
-    await session.execute(
-        select(Transaction.id).where(*target).order_by(Transaction.id).with_for_update()
-    )
+    requested = set((await session.scalars(select(Transaction.id).where(*target))).all())
     linked_query = (
         select(MortgagePaymentAllocation.id)
         .join(Transaction, Transaction.id == MortgagePaymentAllocation.payment_transaction_id)
@@ -3900,8 +4033,17 @@ async def bulk_update_category(
     result = await session.execute(
         update(Transaction).where(*target).values(category_id=category_id)
     )
+    # Allocation writes take the same row lock first, so the collections
+    # reloaded under it are current; rows without a Pocket need no check.
+    for transaction in locked:
+        if transaction.id in requested and transaction.goal_allocations:
+            await goal_allocation_service.validate_transaction_allocations(
+                session, workspace_id, transaction
+            )
     if commit:
         await session.commit()
+    else:
+        await session.flush()
     return cast(CursorResult, result).rowcount
 
 
@@ -4267,14 +4409,19 @@ async def toggle_ignore_transaction(
     other field is touched) so the edit dialog can offer ignore as a
     one-click action alongside delete, instead of bundling it into the
     form's Salvar flow."""
-    transaction = await get_transaction(session, transaction_id, workspace_id, for_update=True)
+    transaction = await get_transaction(session, transaction_id, workspace_id)
     if not transaction:
+        return None
+    locked = await _lock_mutated_transactions(session, workspace_id, [transaction])
+    transaction = next((row for row in locked if row.id == transaction_id), None)
+    if transaction is None:
         return None
     if transaction.source == MORTGAGE_PRINCIPAL_SOURCE:
         raise ValueError("Edit the mortgage breakdown on its bank payment instead")
     if await _has_mortgage_breakdown(session, workspace_id, transaction.id):
         raise ValueError("Remove the mortgage breakdown before changing this payment")
     transaction.is_ignored = not transaction.is_ignored
+    await goal_allocation_service.validate_transaction_allocations(session, workspace_id, transaction)
     await session.commit()
     await session.refresh(transaction)
     return transaction
@@ -4384,7 +4531,7 @@ async def delete_transaction(
     may be "future" (this row + all later installments) or "all" (every row
     in the series); otherwise only the single row is removed. Paired transfer
     legs are cascade-deleted as before. Returns False when not found."""
-    transaction = await get_transaction(session, transaction_id, workspace_id, for_update=True)
+    transaction = await get_transaction(session, transaction_id, workspace_id)
     if not transaction:
         return False
 
@@ -4392,38 +4539,19 @@ async def delete_transaction(
     # delete and the row is part of a series.
     rows: list[Transaction] = [transaction]
     if apply_to != "this" and _is_installment(transaction):
-        rows = await _get_series_transactions(
-            session, workspace_id, transaction, apply_to, for_update=True
-        )
+        rows = await _get_series_transactions(session, workspace_id, transaction, apply_to)
     if any(row.source == MORTGAGE_PRINCIPAL_SOURCE for row in rows):
         raise ValueError("Remove the mortgage breakdown on its bank payment instead")
 
     # Clean up attachment files from storage before ORM cascade deletes DB records
     from app.services.attachment_service import cleanup_attachment_files
 
-    tx_ids_to_cleanup: list[uuid.UUID] = []
-    paired_txs: list[Transaction] = []
-    for row in rows:
-        tx_ids_to_cleanup.append(row.id)
-        if row.transfer_pair_id:
-            paired_result = await session.execute(
-                select(Transaction).where(
-                    Transaction.transfer_pair_id == row.transfer_pair_id,
-                    Transaction.id != row.id,
-                )
-            )
-            paired_tx = paired_result.scalar_one_or_none()
-            if paired_tx and paired_tx.id not in tx_ids_to_cleanup:
-                tx_ids_to_cleanup.append(paired_tx.id)
-                paired_txs.append(paired_tx)
-
+    rows = await _lock_mutated_transactions(session, workspace_id, rows)
+    await goal_allocation_service.clear_transactions_allocations(session, workspace_id, rows)
     # Recorded before the files go: a failed record rolls the delete back,
     # and the files must still be there then.
-    await remember_deleted(session, [*rows, *paired_txs])
-    await cleanup_attachment_files(session, tx_ids_to_cleanup)
-
-    for paired_tx in paired_txs:
-        await session.delete(paired_tx)
+    await remember_deleted(session, rows)
+    await cleanup_attachment_files(session, [row.id for row in rows])
     for row in rows:
         await session.delete(row)
     await session.commit()
@@ -4438,45 +4566,32 @@ async def bulk_delete_transactions(
     from app.services.attachment_service import cleanup_attachment_files
 
     result = await session.execute(
-        select(Transaction.id, Transaction.transfer_pair_id, Transaction.source)
+        select(Transaction)
         .where(
             Transaction.id.in_(transaction_ids),
             Transaction.workspace_id == workspace_id,
         )
     )
-    transactions = result.all()
+    transactions = list(result.scalars().all())
     if not transactions:
         return 0
-    if any(row[2] == MORTGAGE_PRINCIPAL_SOURCE for row in transactions):
+    if any(row.source == MORTGAGE_PRINCIPAL_SOURCE for row in transactions):
         raise ValueError("Remove the mortgage breakdown on its bank payment instead")
 
-    valid_ids = [row[0] for row in transactions]
-    transfer_pair_ids = {row[1] for row in transactions if row[1]}
-
-    paired_ids = []
-    if transfer_pair_ids:
-        paired_result = await session.execute(
-            select(Transaction.id)
-            .where(
-                Transaction.transfer_pair_id.in_(transfer_pair_ids),
-                Transaction.id.notin_(valid_ids),
-                Transaction.workspace_id == workspace_id,
-            )
-        )
-        paired_ids = [row[0] for row in paired_result.all()]
+    rows = await _lock_mutated_transactions(session, workspace_id, transactions)
+    valid_ids = {row.id for row in transactions} & {row.id for row in rows}
+    all_ids = [row.id for row in rows]
+    await goal_allocation_service.clear_transactions_allocations(session, workspace_id, rows)
 
     # Recorded before the files go: a failed record rolls the delete back,
     # and the files must still be there then.
-    await remember_deleted(
-        session,
-        await session.scalars(select(Transaction).where(Transaction.id.in_(valid_ids + paired_ids))),
-    )
+    await remember_deleted(session, rows)
     # Storage files must go before the rows: the DB cascade removes the
     # attachment records, and after that their storage keys are unreachable.
-    await cleanup_attachment_files(session, valid_ids + paired_ids)
+    await cleanup_attachment_files(session, all_ids)
 
     await session.execute(
-        delete(Transaction).where(Transaction.id.in_(valid_ids + paired_ids))
+        delete(Transaction).where(Transaction.id.in_(all_ids))
     )
     await session.commit()
     return len(valid_ids)

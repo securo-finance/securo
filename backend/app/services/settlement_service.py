@@ -751,6 +751,44 @@ async def delete_settlement(
         await require_not_suspended(session, settlement.workspace_id)
     if not await _can_settle_from(session, group, user_id, settlement.from_member_id):
         raise PermissionError("You can only delete settlements you created")
+    # Pocket assignments on these rows are checked under the shared lock
+    # order: accounts first, then the rows in id order, then the settlement.
+    from app.services import goal_allocation_service
+    from app.services.goal_service import _lock_pocket_account
+
+    tx_ids = sorted(
+        {tx_id for tx_id in (settlement.transaction_id, settlement.receiver_transaction_id) if tx_id},
+        key=str,
+    )
+    account_ids = set(
+        (
+            await session.scalars(
+                select(Transaction.account_id).where(
+                    Transaction.id.in_(tx_ids), Transaction.workspace_id == workspace_id
+                )
+            )
+        ).all()
+    )
+    # Credit cards cannot hold Pockets; skipping them matches sync_connection
+    # and _lock_mutated_transactions so deleting a settlement spanning a synced
+    # card and a checking account cannot AB-BA deadlock with a card sync.
+    pocket_eligible_ids = (
+        set(
+            (
+                await session.scalars(
+                    select(Account.id).where(
+                        Account.id.in_(account_ids),
+                        Account.workspace_id == workspace_id,
+                        Account.type != "credit_card",
+                    )
+                )
+            ).all()
+        )
+        if account_ids
+        else set()
+    )
+    for account_id in sorted(pocket_eligible_ids, key=str):
+        await _lock_pocket_account(session, workspace_id, account_id)
     # Both rows it may delete, then the settlement, in the order linking and
     # a credit's save lock them.
     settlement = await _lock_settlement_after_credits(
@@ -770,7 +808,10 @@ async def delete_settlement(
         seen.add(tx_id)
         tx = await _created_by_settlement(session, tx_id, settlement.id, workspace_id)
         if tx is not None:
+            if tx.account_id not in account_ids:
+                raise ValueError("Transaction account changed; retry this operation")
             created.append(tx)
+    await goal_allocation_service.clear_transactions_allocations(session, workspace_id, created)
     await session.delete(settlement)
     keys = await _delete_created(session, created)
     await session.commit()

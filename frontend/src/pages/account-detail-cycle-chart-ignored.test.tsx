@@ -47,6 +47,7 @@ vi.mock('@/contexts/auth-context', () => ({
 }))
 vi.mock('@/contexts/workspace-context', () => ({
   useWorkspace: () => ({ canWrite: true }),
+  useHasModule: () => () => true,
 }))
 
 const card = {

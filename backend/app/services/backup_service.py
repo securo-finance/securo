@@ -11,14 +11,14 @@ from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
-from decimal import Decimal
+from decimal import Decimal, DecimalException
 from pathlib import Path
 from typing import Any, Optional
 
 import pyzipper
 from fastapi import HTTPException, status
 from pydantic import ValidationError
-from sqlalchemy import Date, DateTime, Numeric, delete, insert, or_, select, update
+from sqlalchemy import Date, DateTime, Numeric, delete, func, insert, or_, select, update
 from sqlalchemy.dialects.postgresql import UUID as PgUUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -43,7 +43,7 @@ from app.models.collection import Collection, collection_accounts, collection_as
 from app.models.credit_card_bill import CreditCardBill
 from app.models.custom_benchmark import CustomBenchmark, CustomBenchmarkComponent
 from app.models.fiscal_document import FiscalDocument, FiscalIssuerSettings, FiscalNumberSeries
-from app.models.goal import Goal
+from app.models.goal import Goal, GoalAllocation
 from app.models.group import Group, GroupMember
 from app.models.group_settlement import GroupSettlement
 from app.models.import_log import ImportLog
@@ -57,7 +57,10 @@ from app.models.invoice import (
 )
 from app.models.invoice_attachment import InvoiceAttachment
 from app.models.invoice_schedule import InvoiceSchedule, InvoiceScheduleTerm
-from app.models.mortgage_payment_allocation import MortgagePaymentAllocation
+from app.models.mortgage_payment_allocation import (
+    MORTGAGE_PRINCIPAL_SOURCE,
+    MortgagePaymentAllocation,
+)
 from app.models.reimbursement_allocation import ReimbursementAllocation
 from app.models.payee import Payee, PayeeMapping, PayeeTaxId
 from app.models.product import Product, ProductPrice
@@ -92,7 +95,8 @@ from app.schemas.backup import (
     BackupRestoreResult,
 )
 
-FORMAT_VERSION = "1.6"
+FORMAT_VERSION = "1.7"
+# 1.7 adds pocket allocations (`goal_allocations`).
 # 1.6 adds fiscal documents, their number series and the issuers' settings.
 # 1.5 adds asset classes (`asset_classes`, and `asset_class_id` on assets,
 # #2452).
@@ -210,6 +214,7 @@ RESTORE_ORDER: list[str] = [
     "custom_benchmarks",
     "custom_benchmark_components",
     "goals",
+    "goal_allocations",
     "fiscal_issuer_settings",
     "fiscal_number_series",
 ]
@@ -278,6 +283,7 @@ MODEL_SPECS: dict[str, EntitySpec] = {
         "custom_benchmark_components", CustomBenchmarkComponent
     ),
     "goals": EntitySpec("goals", Goal),
+    "goal_allocations": EntitySpec("goal_allocations", GoalAllocation),
     "fiscal_issuer_settings": EntitySpec("fiscal_issuer_settings", FiscalIssuerSettings),
     "fiscal_number_series": EntitySpec("fiscal_number_series", FiscalNumberSeries),
     "fiscal_documents": EntitySpec("fiscal_documents", FiscalDocument),
@@ -390,6 +396,7 @@ DATA_NAMES = [
     "custom_benchmarks",
     "custom_benchmark_components",
     "goals",
+    "goal_allocations",
     "fiscal_issuer_settings",
     "fiscal_number_series",
 ]
@@ -1213,11 +1220,13 @@ async def preview_stored_backup(
     return preview
 
 
-def _read_json_file(zf: zipfile.ZipFile, name: str) -> list[dict[str, Any]]:
+def _read_json_file(
+    zf: zipfile.ZipFile, name: str, *, parse_float: Any = None
+) -> list[dict[str, Any]]:
     filename = f"{name}.json"
     if filename not in zf.namelist():
         return []
-    raw = json.loads(zf.read(filename))
+    raw = json.loads(zf.read(filename), parse_float=parse_float)
     if not isinstance(raw, list):
         raise ValueError(f"{filename} must contain a JSON array")
     return [row for row in raw if isinstance(row, dict)]
@@ -1684,6 +1693,7 @@ async def _clear_workspace_entities(
     list[PreservedReference],
     dict[tuple[str, str], str],
     list[tuple[Any, list[dict[str, Any]]]],
+    int,
 ]:
     name_set = set(names)
     archived_ids = set(id_maps.flat_entities)
@@ -1945,7 +1955,36 @@ async def _clear_workspace_entities(
             )
         )
 
+    # A Pocket's ledger belongs to its account: a restore that replaces the
+    # accounts replaces every Pocket with them, even from an archive made
+    # before Pockets existed or one that omits goals.json. Unselected
+    # non-Pocket goals remain intact. One that keeps the accounts keeps the Pockets.
+    pockets_follow_accounts = "accounts" in name_set
+    deleted_pockets = 0
+    if pockets_follow_accounts:
+        deleted_pockets = (
+            await session.scalar(
+                select(func.count())
+                .select_from(Goal)
+                .where(
+                    Goal.workspace_id == workspace_id,
+                    Goal.tracking_type == "pocket",
+                )
+            )
+            or 0
+        )
+        await session.execute(
+            delete(GoalAllocation).where(GoalAllocation.workspace_id == workspace_id)
+        )
+        await session.execute(
+            delete(Goal).where(
+                Goal.workspace_id == workspace_id,
+                Goal.tracking_type == "pocket",
+            )
+        )
+
     delete_order = [
+        "goal_allocations",
         "fiscal_documents",
         "fiscal_number_series",
         "fiscal_issuer_settings",
@@ -2006,6 +2045,13 @@ async def _clear_workspace_entities(
             asset_ids = select(Asset.id).where(Asset.workspace_id == workspace_id)
             await session.execute(delete(AssetValue).where(AssetValue.asset_id.in_(asset_ids)))
             continue
+        if name == "goals" and not pockets_follow_accounts:
+            await session.execute(
+                delete(Goal).where(
+                    Goal.workspace_id == workspace_id, Goal.tracking_type != "pocket"
+                )
+            )
+            continue
         model = MODEL_SPECS[name].model
         assert model is not None
         dynamic_model: Any = model
@@ -2017,7 +2063,240 @@ async def _clear_workspace_entities(
         preserved_references,
         preserved_attachment_keys,
         preserved_rows,
+        deleted_pockets,
     )
+
+
+def _validate_goal_allocation_row(row: dict[str, Any]) -> None:
+    """Validate raw GoalAllocation fields before DB flush can round or constraint-fail."""
+    if row.get("goal_id") is None:
+        raise ValueError("Pocket not found")
+    raw_source = row.get("source")
+    if raw_source not in ("opening", "adjustment", "transaction"):
+        raise ValueError("Unsupported pocket allocation source")
+    raw_tx_id = row.get("transaction_id")
+    if raw_source in ("opening", "adjustment") and raw_tx_id is not None:
+        raise ValueError("Only transaction pocket allocations can reference a transaction")
+    if raw_source == "transaction" and raw_tx_id is None:
+        raise ValueError(
+            f"Backup pocket assignment {row.get('id')} has no restorable transaction"
+        )
+    raw_amount = row.get("amount")
+    if raw_amount is None or isinstance(raw_amount, bool):
+        raise ValueError("amount cannot be null")
+    try:
+        dec_amount = Decimal(str(raw_amount))
+    except DecimalException as exc:
+        raise ValueError("Invalid pocket allocation amount") from exc
+    if not dec_amount.is_finite():
+        raise ValueError("Invalid pocket allocation amount")
+    if dec_amount == 0:
+        raise ValueError("amount must not be zero")
+    if dec_amount.copy_abs() > Decimal("9999999999999.99"):
+        raise ValueError("amount must be at most 9999999999999.99")
+    try:
+        quantized = dec_amount.quantize(Decimal("0.01"))
+    except DecimalException as exc:
+        raise ValueError("Invalid pocket allocation amount") from exc
+    if dec_amount != quantized:
+        raise ValueError("Pocket allocations can have at most two decimal places")
+    if raw_source == "opening" and dec_amount < 0:
+        raise ValueError("Adjustment would make the pocket balance negative")
+
+
+async def _validate_restored_pocket_ledger(
+    session: AsyncSession, workspace_id: uuid.UUID
+) -> None:
+    """Enforce the same Pocket and allocation invariants as live writes."""
+    pocket_goals = list(
+        (
+            await session.scalars(
+                select(Goal).where(
+                    Goal.workspace_id == workspace_id,
+                    Goal.tracking_type == "pocket",
+                )
+            )
+        ).all()
+    )
+    allocations = list(
+        (
+            await session.scalars(
+                select(GoalAllocation).where(GoalAllocation.workspace_id == workspace_id)
+            )
+        ).all()
+    )
+    if not pocket_goals and not allocations:
+        return
+
+    # Use workspace-scoped subqueries instead of large IN (...) bind lists so
+    # large workspaces never hit asyncpg's 32,767-parameter limit.
+    alloc_goal_ids_subq = select(GoalAllocation.goal_id).where(
+        GoalAllocation.workspace_id == workspace_id
+    )
+    alloc_tx_ids_subq = select(GoalAllocation.transaction_id).where(
+        GoalAllocation.workspace_id == workspace_id,
+        GoalAllocation.transaction_id.is_not(None),
+    )
+
+    goals_by_id = {
+        goal.id: goal
+        for goal in (
+            await session.scalars(
+                select(Goal).where(
+                    Goal.workspace_id == workspace_id,
+                    or_(Goal.tracking_type == "pocket", Goal.id.in_(alloc_goal_ids_subq)),
+                )
+            )
+        ).all()
+    }
+
+    has_tx_allocs = any(alloc.transaction_id is not None for alloc in allocations)
+    txs_by_id = (
+        {
+            tx.id: tx
+            for tx in (
+                await session.scalars(
+                    select(Transaction).where(
+                        Transaction.workspace_id == workspace_id,
+                        Transaction.id.in_(alloc_tx_ids_subq),
+                    )
+                )
+            ).all()
+        }
+        if has_tx_allocs
+        else {}
+    )
+
+    pocket_account_ids_subq = select(Goal.account_id).where(
+        Goal.workspace_id == workspace_id,
+        Goal.tracking_type == "pocket",
+        Goal.account_id.is_not(None),
+    )
+    tx_account_ids_subq = select(Transaction.account_id).where(
+        Transaction.workspace_id == workspace_id,
+        Transaction.id.in_(alloc_tx_ids_subq),
+    )
+    account_filter = (
+        or_(Account.id.in_(pocket_account_ids_subq), Account.id.in_(tx_account_ids_subq))
+        if has_tx_allocs
+        else Account.id.in_(pocket_account_ids_subq)
+    )
+    accounts_by_id = {
+        acc.id: acc
+        for acc in (
+            await session.scalars(
+                select(Account).where(Account.workspace_id == workspace_id, account_filter)
+            )
+        ).all()
+    }
+
+    for goal in pocket_goals:
+        if goal.account_id is None or goal.account_id not in accounts_by_id:
+            raise ValueError("A pocket requires a linked account")
+        account = accounts_by_id[goal.account_id]
+        if account.type == "credit_card":
+            raise ValueError("Pockets are not supported on credit card accounts")
+        if goal.currency != account.currency:
+            raise ValueError("A pocket always uses its account currency")
+        if Decimal(str(goal.target_amount)) <= 0:
+            raise ValueError("Target amount must be greater than zero for pocket goals")
+
+    pocket_totals: dict[uuid.UUID, Decimal] = {}
+    tx_allocs: dict[uuid.UUID, list[GoalAllocation]] = {}
+    seen_tx_goal: set[tuple[uuid.UUID, uuid.UUID]] = set()
+    seen_opening_goals: set[uuid.UUID] = set()
+    for alloc in allocations:
+        goal = goals_by_id.get(alloc.goal_id)
+        if goal is None or goal.tracking_type != "pocket":
+            raise ValueError("Only pocket goals can be adjusted")
+        amount = Decimal(str(alloc.amount))
+        if amount == 0:
+            raise ValueError("amount must not be zero")
+        if amount != amount.quantize(Decimal("0.01")):
+            raise ValueError("Pocket allocations can have at most two decimal places")
+        if alloc.source == "opening":
+            if alloc.transaction_id is not None:
+                raise ValueError("Only transaction pocket allocations can reference a transaction")
+            if amount < 0:
+                raise ValueError("Adjustment would make the pocket balance negative")
+            if alloc.goal_id in seen_opening_goals:
+                raise ValueError("A pocket can have at most one opening allocation")
+            seen_opening_goals.add(alloc.goal_id)
+        elif alloc.source == "adjustment":
+            if alloc.transaction_id is not None:
+                raise ValueError("Only transaction pocket allocations can reference a transaction")
+        elif alloc.source == "transaction":
+            if alloc.transaction_id is None:
+                raise ValueError("Transaction not found")
+            pair = (alloc.goal_id, alloc.transaction_id)
+            if pair in seen_tx_goal:
+                raise ValueError("A transaction can assign each pocket only once")
+            seen_tx_goal.add(pair)
+            tx_allocs.setdefault(alloc.transaction_id, []).append(alloc)
+        else:
+            raise ValueError("Unsupported pocket allocation source")
+        pocket_totals[alloc.goal_id] = pocket_totals.get(alloc.goal_id, Decimal("0")) + amount
+
+    for total in pocket_totals.values():
+        if total < 0:
+            raise ValueError("Adjustment would make the pocket balance negative")
+
+    if not tx_allocs:
+        return
+
+    ignored_cat_subq = select(Category.id).where(
+        Category.workspace_id == workspace_id,
+        Category.is_ignored.is_(True),
+    )
+    ignored_category_ids = set((await session.scalars(ignored_cat_subq)).all())
+    split_ignored_tx_ids: set[uuid.UUID] = set()
+    if ignored_category_ids:
+        split_ignored_tx_ids = set(
+            (
+                await session.scalars(
+                    select(TransactionCategoryLine.transaction_id).where(
+                        TransactionCategoryLine.workspace_id == workspace_id,
+                        TransactionCategoryLine.transaction_id.in_(alloc_tx_ids_subq),
+                        TransactionCategoryLine.category_id.in_(ignored_cat_subq),
+                    )
+                )
+            ).all()
+        )
+
+    for tx_id, rows in tx_allocs.items():
+        tx = txs_by_id.get(tx_id)
+        if tx is None:
+            raise ValueError("Transaction not found")
+        if (
+            (tx.category_id is not None and tx.category_id in ignored_category_ids)
+            or tx_id in split_ignored_tx_ids
+        ):
+            raise ValueError("Remove pocket assignments before ignoring this category")
+        if tx.status != "posted":
+            raise ValueError("Only posted transactions can be assigned to pockets")
+        if tx.source == MORTGAGE_PRINCIPAL_SOURCE:
+            raise ValueError("Mortgage principal entries cannot be assigned to pockets")
+        tx_amount = Decimal(str(tx.amount))
+        if tx_amount <= 0:
+            raise ValueError("Pocket assignments require a positive transaction amount")
+        if tx.is_ignored:
+            raise ValueError("Ignored transactions cannot be assigned to pockets")
+        if tx.type not in ("debit", "credit"):
+            raise ValueError("Transaction type must be debit or credit")
+        assigned_total = sum((abs(Decimal(str(row.amount))) for row in rows), Decimal("0"))
+        if assigned_total > abs(tx_amount):
+            raise ValueError("Pocket assignments exceed the transaction amount")
+        account = accounts_by_id.get(tx.account_id)
+        if account is None:
+            raise ValueError("Pocket and transaction must use the same account")
+        for row in rows:
+            goal = goals_by_id[row.goal_id]
+            if goal.account_id != tx.account_id:
+                raise ValueError("Pocket and transaction must use the same account")
+            if goal.currency != tx.currency or goal.currency != account.currency:
+                raise ValueError("Pocket and transaction must use the same currency")
+            if (Decimal(str(row.amount)) > 0) != (tx.type == "credit"):
+                raise ValueError("Pocket assignments no longer match the transaction type")
 
 
 async def _restore_preserved_rows(
@@ -2185,6 +2464,19 @@ async def restore_backup_bytes(
                     "Skipped entities that are not present in this backup: "
                     + ", ".join(missing_names)
                 )
+            # Pocket allocations travel strictly with their accounts: a partial
+            # archive without accounts.json must neither clear live allocations
+            # nor insert orphaned ledger entries.
+            if "goal_allocations" in names and "accounts" not in names:
+                skipped_allocs = _read_json_file(
+                    zf, "goal_allocations", parse_float=Decimal
+                )
+                names = [name for name in names if name != "goal_allocations"]
+                if skipped_allocs:
+                    warnings.append(
+                        f"Skipped {len(skipped_allocs)} pocket allocation(s): pocket "
+                        "allocations are restored only together with their accounts."
+                    )
             remap = mode == BackupRestoreMode.new_workspace
             current_income_flags: dict[str, bool] = {}
             # Parse every selected entity file before a current-workspace restore
@@ -2238,6 +2530,7 @@ async def restore_backup_bytes(
                     preserved_references,
                     preserved_attachment_keys,
                     preserved_rows,
+                    deleted_pockets,
                 ) = await _clear_workspace_entities(
                     session,
                     target_workspace.id,
@@ -2245,6 +2538,13 @@ async def restore_backup_bytes(
                     id_map,
                     attachment_ids_without_files,
                 )
+                if deleted_pockets > 0 and (
+                    "goals" not in names or "goal_allocations" not in names
+                ):
+                    warnings.append(
+                        f"Deleted {deleted_pockets} existing pocket(s) because this "
+                        "backup replaced accounts without pocket history."
+                    )
 
             uploaded_logo_ids: set[str] = set()
             converted_agorot_assets: set[uuid.UUID] = set()
@@ -2258,7 +2558,9 @@ async def restore_backup_bytes(
                 # secured asset, for one) have no ORM relationship, so a single flush is
                 # free to insert the referencing rows first and Postgres rejects them.
                 await session.flush()
-                rows = _read_json_file(zf, name)
+                rows = _read_json_file(
+                    zf, name, parse_float=Decimal if name == "goal_allocations" else None
+                )
                 if not rows:
                     restored_counts[name] = 0
                     continue
@@ -2450,6 +2752,14 @@ async def restore_backup_bytes(
                             "them, and the copies are restored without them."
                         )
                     rows = [row for row in rows if str(row.get("transaction_id")) not in broken]
+                if name == "goals" and "accounts" not in names:
+                    pocket_rows = [row for row in rows if row.get("tracking_type") == "pocket"]
+                    if pocket_rows:
+                        warnings.append(
+                            f"Skipped {len(pocket_rows)} pocket(s): a pocket is restored "
+                            "only together with its account."
+                        )
+                        rows = [row for row in rows if row.get("tracking_type") != "pocket"]
                 mostly_credits: set[str] = set()
                 if model is Category and any("is_income" not in row for row in rows):
                     # Read even when this restore leaves them out: they still say
@@ -2458,7 +2768,10 @@ async def restore_backup_bytes(
                         _read_json_file(zf, entity)
                         for entity in ("transactions", "transaction_category_lines")
                     ))
+                seen_tx_goal: set[tuple[uuid.UUID, uuid.UUID]] = set()
                 for row in rows:
+                    if model is GoalAllocation:
+                        _validate_goal_allocation_row(row)
                     prepared = _prepare_model_data(
                         model,
                         row,
@@ -2483,6 +2796,26 @@ async def restore_backup_bytes(
                             prepared.get("user_id"),
                             currency_cache,
                         )
+                    if model is Goal and prepared.get("tracking_type") == "pocket":
+                        if prepared.get("account_id") is None:
+                            raise ValueError(
+                                f"Backup pocket {row.get('id')} has no restorable account"
+                            )
+                    if model is GoalAllocation:
+                        if prepared.get("goal_id") is None:
+                            raise ValueError("Pocket not found")
+                        if prepared.get("source") == "transaction":
+                            if prepared.get("transaction_id") is None:
+                                raise ValueError(
+                                    f"Backup pocket assignment {row.get('id')} has no "
+                                    "restorable transaction"
+                                )
+                            pair = (prepared["goal_id"], prepared["transaction_id"])
+                            if pair in seen_tx_goal:
+                                raise ValueError(
+                                    "A transaction can assign each pocket only once"
+                                )
+                            seen_tx_goal.add(pair)
                     if model is Category and "is_income" not in row:
                         # A backup from before migration 169: marked the way
                         # the migration marks the categories it finds.
@@ -2515,6 +2848,45 @@ async def restore_backup_bytes(
 
             await _restore_preserved_references(session, preserved_references)
             await _restore_preserved_rows(session, preserved_rows)
+            if (
+                "accounts" in names
+                or "goals" in names
+                or "goal_allocations" in names
+                or "transactions" in names
+                or "categories" in names
+                or "transaction_category_lines" in names
+                or "recurring_transaction_category_lines" in names
+            ):
+                # Revalidate Pocket ledger invariants and split-category
+                # eligibility before committing restored or rebound rows.
+                await session.flush()
+                await _validate_restored_pocket_ledger(session, target_workspace.id)
+                if (
+                    "categories" in names
+                    or "transaction_category_lines" in names
+                    or "recurring_transaction_category_lines" in names
+                ):
+                    restricted_category_ids = select(Category.id).where(
+                        Category.workspace_id == target_workspace.id,
+                        or_(Category.is_ignored.is_(True), Category.is_hidden.is_(True)),
+                    )
+                    for line_model in (
+                        TransactionCategoryLine,
+                        RecurringTransactionCategoryLine,
+                    ):
+                        split_restricted = await session.scalar(
+                            select(line_model.id)
+                            .where(
+                                line_model.workspace_id == target_workspace.id,
+                                line_model.category_id.in_(restricted_category_ids),
+                            )
+                            .limit(1)
+                        )
+                        if split_restricted is not None:
+                            raise ValueError(
+                                "This category is used in transactions split across "
+                                "categories. Change those splits first."
+                            )
             await session.refresh(target_workspace)
             response = BackupRestoreResult(
                 workspace_id=target_workspace.id,

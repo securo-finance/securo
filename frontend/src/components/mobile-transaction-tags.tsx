@@ -10,9 +10,11 @@ import {
   Repeat,
   Undo2,
   Users,
+  WalletCards,
   type LucideIcon,
 } from 'lucide-react'
 import { CategorySplitBadge } from '@/components/category-lines-display'
+import { useHasModule } from '@/contexts/workspace-context'
 import { isSplitByCategory } from '@/lib/category-lines'
 import { flagDescription, flagState } from '@/lib/transaction-flag'
 import { shouldShowPendingBadge } from '@/lib/transaction-status'
@@ -81,6 +83,7 @@ export function MobileTransactionTags({
   reimbursement: ReimbursementState | null
 }) {
   const { t, i18n } = useTranslation()
+  const hasModule = useHasModule()
   const flag = flagState(tx)
   const unpaid = tx.is_paid === false
   const pending = shouldShowPendingBadge(tx)
@@ -88,12 +91,13 @@ export function MobileTransactionTags({
   const recurring = tx.recurring_transaction_id != null && !projected
   const installment = tx.installment_number != null && tx.total_installments != null
   const split = isSplitByCategory(tx)
+  const pockets = hasModule('goals') ? (tx.goal_allocations ?? []).map((item) => item.goal_name) : []
   const group = !!tx.group_id
   const groupName = tx.group_id ? groupNameById.get(tx.group_id) : undefined
   const payback = !!tx.settled_by?.length
 
   const any =
-    flag !== 'none' || unpaid || pending || recurring || installment || split ||
+    flag !== 'none' || unpaid || pending || recurring || installment || split || pockets.length > 0 ||
     group || payback || projected || tx.is_ignored || reimbursement !== null
   if (!any) return null
 
@@ -166,6 +170,16 @@ export function MobileTransactionTags({
               : 'after:-top-[11px] after:-bottom-[18px]',
           )}
         />
+      )}
+      {pockets.length > 0 && (
+        // One Pocket shows its name, several their number; the label names them all.
+        <Tag
+          icon={WalletCards}
+          tone="violet"
+          label={`${t('goals.selectedPockets', { count: pockets.length })}: ${pockets.join(', ')}`}
+        >
+          {pockets.length === 1 ? pockets[0] : t('goals.selectedPockets', { count: pockets.length })}
+        </Tag>
       )}
       {group && (
         <Tag icon={Users} tone="violet">

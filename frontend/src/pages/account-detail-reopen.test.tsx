@@ -25,7 +25,10 @@ vi.mock('@/hooks/use-privacy-mode', () => ({
   usePrivacyMode: () => ({ mask: (value: string) => value, privacyMode: false, MASK: '***' }),
 }))
 vi.mock('@/contexts/auth-context', () => ({ useAuth: () => ({ user: { preferences: { currency_display: 'BRL' } } }) }))
-vi.mock('@/contexts/workspace-context', () => ({ useWorkspace: () => ({ canWrite: true }) }))
+vi.mock('@/contexts/workspace-context', () => ({
+  useWorkspace: () => ({ canWrite: true }),
+  useHasModule: () => () => true,
+}))
 
 describe('AccountDetailPage reopen closed account', () => {
   it('keeps the closed banner and shows the connection busy message', async () => {

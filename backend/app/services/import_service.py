@@ -2287,7 +2287,10 @@ async def import_transactions(
         )
     if account:
         account_result = await session.execute(
-            select(Account).where(Account.id == account_id).with_for_update()
+            select(Account)
+            .where(Account.id == account_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
         )
         account = account_result.scalar_one()
     account_currency = account.currency if account else get_settings().default_currency
@@ -2752,6 +2755,12 @@ async def import_transactions(
             payee_id=preview.payee_id,
         )
         if placeholder and not placeholder.is_ignored:
+            from app.services import goal_allocation_service
+
+            if placeholder.goal_allocations:
+                await goal_allocation_service.validate_transaction_allocations(
+                    session, workspace_id, placeholder
+                )
             placeholder.source = source
             placeholder.external_id = txn_data.external_id
             placeholder.import_id = import_log.id
@@ -2857,6 +2866,15 @@ async def import_transactions(
                 placeholder.is_ignored = True
             if preview.hide_from_dashboard:
                 placeholder.hide_from_dashboard = True
+            if placeholder.goal_allocations:
+                try:
+                    await goal_allocation_service.validate_transaction_allocations(
+                        session, workspace_id, placeholder
+                    )
+                except ValueError:
+                    await goal_allocation_service.clear_transaction_allocations(
+                        session, workspace_id, placeholder
+                    )
             if placeholder.recurring_transaction_id:
                 bill = await session.scalar(select(RecurringTransaction).where(
                     RecurringTransaction.id == placeholder.recurring_transaction_id,

@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen } from '@testing-library/react'
+import { WorkspaceContext } from '@/contexts/workspace-context'
+import type { ModuleId } from '@/lib/modules'
 import { MobileTransactionRow } from './mobile-transaction-row'
 import { useState, type ComponentProps } from 'react'
 import type { Account, Category, Transaction } from '@/types'
@@ -13,8 +15,8 @@ vi.mock('react-i18next', async (importOriginal) => ({
   useTranslation: () => ({
     t: (key: string, values?: { assets?: string; amount?: string; date?: string; number?: number; total?: number; group?: string; groups?: string; count?: number }) => {
       if (values?.number != null) return `${key}: ${values.number}/${values.total}`
-      // Only this count is shown back; other counted texts stay their key.
-      if (key === 'splitGroups.settlementGroupCount') return `${key}: ${values?.count}`
+      // Only these counts are shown back; other counted texts stay their key.
+      if (key === 'splitGroups.settlementGroupCount' || key === 'goals.selectedPockets') return `${key}: ${values?.count}`
       const value = values?.assets ?? values?.amount ?? values?.date ?? (values?.groups || values?.group)
       return value ? `${key}: ${value}` : key
     },
@@ -272,6 +274,17 @@ describe('MobileTransactionRow holding payout icon', () => {
   })
 })
 
+const pocket = (name: string) => ({
+  id: `alloc-${name}`,
+  goal_id: `goal-${name}`,
+  goal_name: name,
+  transaction_id: 'tx-1',
+  amount: 25,
+  source: 'transaction' as const,
+  created_at: '',
+  updated_at: '',
+})
+
 const tagTexts = () =>
   Array.from(screen.getByTestId('transaction-badges').children, (tag) => tag.textContent)
 
@@ -289,6 +302,7 @@ describe('MobileTransactionRow tags', () => {
       { id: 'l-1', category_id: 'c-1', amount: 20, position: 0 },
       { id: 'l-2', category_id: 'c-2', amount: 22, position: 1 },
     ] as Transaction['category_lines'],
+    goal_allocations: [pocket('Monitor')],
     group_id: 'g-1',
     settled_by: [{ id: 's-1', group_id: 'g-1', from_member_id: 'm-1', amount: 30 }],
     is_ignored: true,
@@ -305,6 +319,7 @@ describe('MobileTransactionRow tags', () => {
       'transactions.recurringBadge',
       '3/10',
       'categoryLines.badge',
+      'Monitor',
       'splitGroups.ownerRowBadge',
       'splitGroups.settlementBadge',
       'transactions.ignored',
@@ -316,6 +331,58 @@ describe('MobileTransactionRow tags', () => {
   it('tags a projected row, and leaves out that it is recurring', () => {
     renderRow(makeTx({ virtual: true, recurring_transaction_id: 'r-1' }))
     expect(tagTexts()).toEqual(['transactions.projected'])
+  })
+})
+
+describe('MobileTransactionRow pocket tag', () => {
+  it('shows the name of the only pocket', () => {
+    renderRow(makeTx({ goal_allocations: [pocket('Monitor')] }))
+    expect(tagTexts()).toEqual(['Monitor'])
+    expect(screen.getByLabelText('goals.selectedPockets: 1: Monitor')).toBeInTheDocument()
+  })
+
+  it('counts several pockets and names them all in its label', () => {
+    renderRow(makeTx({ goal_allocations: [pocket('Monitor'), pocket('Holiday')] }))
+    expect(tagTexts()).toEqual(['goals.selectedPockets: 2'])
+    expect(screen.getByLabelText('goals.selectedPockets: 2: Monitor, Holiday')).toBeInTheDocument()
+  })
+
+  it('comes before the group and the payback tags', () => {
+    renderRow(
+      makeTx({
+        group_id: 'g1',
+        goal_allocations: [pocket('Monitor')],
+        settled_by: [{ id: 's-1', group_id: 'g2', from_member_id: 'm-1', amount: 30 }],
+      }),
+      {},
+      new Map([['g1', 'Trip'], ['g2', 'House']]),
+    )
+    expect(tagTexts()).toEqual(['Monitor', 'splitGroups.ownerRowBadge: Trip', 'House'])
+  })
+
+  it('shows no tag, nor an empty tag column, when the goals module is disabled', () => {
+    const workspace = { canWrite: true, hasModule: (id: ModuleId) => id !== 'goals' }
+    render(
+      <WorkspaceContext.Provider
+        value={workspace as unknown as ComponentProps<typeof WorkspaceContext.Provider>['value']}
+      >
+        <MobileTransactionRow
+          tx={makeTx({ goal_allocations: [pocket('Monitor')] })}
+          account={makeAccount()}
+          groupNameById={new Map()}
+          selected={false}
+          selectable={false}
+          canWrite={true}
+          highlighted={false}
+          locale="en"
+          userCurrency="USD"
+          onSelect={() => {}}
+          onClick={() => {}}
+        />
+      </WorkspaceContext.Provider>,
+    )
+    expect(screen.queryByText('Monitor')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('transaction-badges')).not.toBeInTheDocument()
   })
 })
 

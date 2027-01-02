@@ -48,8 +48,8 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { Skeleton } from '@/components/ui/skeleton'
-import { AlertTriangle, ArrowLeftRight, ArrowUp, ArrowDown, Check, CheckCheck, CircleDashed, Clock, Coins, HelpCircle, Info, Paperclip, Repeat, TagIcon, Trash2, Users, X, EyeClosed, ChartNoAxesColumn, Flag, SlidersHorizontal, Receipt, Undo2 } from 'lucide-react'
-import type { Transaction, Rule, InstallmentSeriesInput, TransactionApplyScope, TransactionEditPayload, ReconciliationSuggestion, ReimbursementFilter } from '@/types'
+import { AlertTriangle, ArrowLeftRight, ArrowUp, ArrowDown, Check, CheckCheck, CircleDashed, Clock, Coins, HelpCircle, Info, Paperclip, Repeat, TagIcon, Trash2, Users, X, EyeClosed, ChartNoAxesColumn, Flag, SlidersHorizontal, Receipt, Undo2, WalletCards } from 'lucide-react'
+import type { Transaction, Rule, InstallmentSeriesInput, TransactionApplyScope, TransactionEditPayload, ReconciliationSuggestion, ReimbursementFilter, GoalAllocationInput } from '@/types'
 import { RuleDialog, type RuleDialogInitialData } from '@/components/rule-dialog'
 import { TransactionFlagMarker } from '@/components/transaction-flag-marker'
 import { flagFilterToParam, parseFlagFilter, type FlagFilter } from '@/lib/transaction-flag'
@@ -974,6 +974,8 @@ export default function TransactionsPage() {
       description: string
       notes?: string
       destination_amount?: number
+      from_goal_allocations?: GoalAllocationInput[]
+      to_goal_allocations?: GoalAllocationInput[]
     }) => transactions.createTransfer(data),
     onSuccess: () => {
       invalidateAfterTxMutation()
@@ -1524,6 +1526,18 @@ export default function TransactionsPage() {
                       : t('transactions.invoiceBadgeNoNumber')}
                 </span>
               </Link>
+            ))}
+            {hasModule('goals') && (tx.goal_allocations ?? []).map((allocation) => (
+              <Hint key={allocation.id} label={allocation.goal_name}>
+                <Link
+                  to={`/goals?goal=${allocation.goal_id}`}
+                  onClick={(event) => event.stopPropagation()}
+                  className="inline-flex max-w-full items-center gap-1 text-[10px] font-semibold text-violet-700 bg-violet-50 border border-violet-200 dark:bg-violet-950/40 dark:text-violet-300 dark:border-violet-900 px-1.5 py-0.5 rounded-full hover:bg-violet-100 dark:hover:bg-violet-950/70 transition-colors"
+                >
+                  <WalletCards className="h-3 w-3 shrink-0" />
+                  <span className="truncate">{allocation.goal_name}</span>
+                </Link>
+              </Hint>
             ))}
             {/* The label and the two icons keep their size, so that a
                 narrow column shortens the counterpart account name and

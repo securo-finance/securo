@@ -241,9 +241,10 @@ async def _read_all_in_viewer_currency(
     """Rows as the list shows them: stamps in the viewer's currency, then
     tagged, with the holdings a credit pays out for. Every response the
     transaction dialog can open must read like this; it sends
-    `amount_primary` back as it got it (#440)."""
+    `amount_primary` back as it got it (#440). Rows from another workspace
+    hide its Pocket details."""
     primary_currency = ctx.user.primary_currency
-    items = [TransactionRead.model_validate(tx, from_attributes=True) for tx in rows]
+    items = [TransactionRead.for_viewer(tx, ctx.workspace.id) for tx in rows]
     await _attach_asset_links(session, ctx, items)
     viewer = await viewer_currency(session, primary_currency)
     # The warning is judged on each row as it was stored, in its owner's

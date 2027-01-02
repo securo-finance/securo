@@ -1,15 +1,28 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, screen } from '@testing-library/react'
+import { WorkspaceContext } from '@/contexts/workspace-context'
+import { goals as goalsApi } from '@/lib/api'
+import type { ModuleId } from '@/lib/modules'
 import { TransferDialog } from './transfer-dialog'
-import { renderWithProviders, t } from '@/test/utils'
-import type { Account } from '@/types'
+import { createTestQueryClient, renderWithProviders, t } from '@/test/utils'
+import type { Account, Goal } from '@/types'
 
-const display = vi.hoisted(() => ({ locale: 'en-US', settled: true }))
+const display = vi.hoisted(() => ({ locale: 'en-US', settled: true, privacyMode: false }))
 
 vi.mock('@/hooks/use-display-locale', () => ({
   useDisplayLocale: () => display.locale,
   useDisplayLocaleSettled: () => display.settled,
+  useDisplayLocaleFailed: () => false,
   useDateLocale: () => display.locale,
+}))
+
+vi.mock('@/hooks/use-privacy-mode', () => ({
+  usePrivacyMode: () => ({
+    privacyMode: display.privacyMode,
+    togglePrivacyMode: vi.fn(),
+    mask: (value: string) => (display.privacyMode ? '•••••' : value),
+    MASK: '•••••',
+  }),
 }))
 
 vi.mock('@/contexts/auth-context', () => ({ useAuth: () => ({ user: null }) }))
@@ -42,6 +55,11 @@ describe('transfer dialog amounts', () => {
   beforeEach(() => {
     display.locale = 'pt-BR'
     display.settled = true
+    display.privacyMode = false
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
   })
 
   it('keeps the amounts and Save closed until the number format settles', () => {
@@ -124,5 +142,71 @@ describe('transfer dialog amounts', () => {
     expect(saveButton()).toBeDisabled()
     fireEvent.submit(saveButton().closest('form')!)
     expect(onSave).not.toHaveBeenCalled()
+  })
+
+  it('does not fetch goals or render PocketAllocator when the goals module is disabled', () => {
+    const listGoals = vi.spyOn(goalsApi, 'list').mockResolvedValue([])
+    const workspace = { canWrite: true, hasModule: (id: ModuleId) => id !== 'goals' }
+
+    renderWithProviders(
+      <WorkspaceContext.Provider
+        value={workspace as unknown as React.ContextType<typeof WorkspaceContext>}
+      >
+        <TransferDialog
+          open
+          accounts={accounts}
+          onClose={vi.fn()}
+          onSave={vi.fn()}
+          loading={false}
+          defaultFromAccountId="a"
+        />
+      </WorkspaceContext.Provider>,
+    )
+
+    expect(listGoals).not.toHaveBeenCalled()
+    expect(screen.queryByText(t('goals.transactionAllocation'))).not.toBeInTheDocument()
+  })
+
+  it('keeps new-transfer pocket allocations visible and editable in privacy mode', async () => {
+    display.privacyMode = true
+    display.locale = 'en-US'
+    const queryClient = createTestQueryClient()
+    const sourcePocket = {
+      id: 'pocket-from', user_id: 'user', name: 'Source Pocket', target_amount: 500,
+      current_amount: 100, currency: 'BRL', target_amount_primary: null,
+      current_amount_primary: null, target_date: null, tracking_type: 'pocket',
+      account_id: 'a', asset_id: null, asset_group_id: null, status: 'active',
+      icon: null, color: null, position: 0, metadata_json: null, created_at: '',
+      updated_at: '', percentage: 20, monthly_contribution: null, on_track: null,
+      account_name: 'Source', asset_name: null, asset_group_name: null,
+    } satisfies Goal
+    queryClient.setQueryData(['goals', 'pocket-allocator'], [sourcePocket])
+    const onSave = vi.fn()
+    const { user } = renderWithProviders(
+      <TransferDialog
+        open
+        accounts={accounts}
+        onClose={vi.fn()}
+        onSave={onSave}
+        loading={false}
+        defaultFromAccountId="a"
+      />,
+      { queryClient },
+    )
+
+    fillTransfer('b', '80')
+    expect(screen.getByText(/Allocated:/)).not.toHaveTextContent('•••••')
+    await user.click(screen.getByRole('button', { name: 'Choose pockets' }))
+    const input = screen.getByLabelText('Allocation for Source Pocket')
+    expect(input).not.toHaveAttribute('readonly')
+    fireEvent.change(input, { target: { value: '50' } })
+    await user.click(screen.getByRole('button', { name: 'Apply' }))
+
+    // Reopening the unsaved transfer draft keeps the typed allocation visible and editable.
+    expect(screen.getByText(/Allocated:/)).not.toHaveTextContent('•••••')
+    await user.click(screen.getByRole('button', { name: 'Edit pockets' }))
+    const editInput = screen.getByLabelText('Allocation for Source Pocket')
+    expect(editInput).toHaveValue('50')
+    expect(editInput).not.toHaveAttribute('readonly')
   })
 })
