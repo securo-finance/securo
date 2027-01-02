@@ -17,6 +17,11 @@ interface MonthStepperProps {
   locale?: string
   /** Names a month otherwise than by its calendar name (ADR 0105: its dates). */
   formatLabel?: (yearMonth: string, locale: string) => string
+  /**
+   * Writes the month out at every width, on 40 px cards with a 48 px tap area:
+   * the phone header of Transactions.
+   */
+  longLabel?: boolean
   /** Accessible labels for the prev/next buttons. */
   prevLabel?: string
   nextLabel?: string
@@ -27,7 +32,7 @@ interface MonthStepperProps {
  * given month and emits onChange. Wiring (URL/date-range/query) lives in the
  * parent so the stepper stays a single source of truth on top of existing filters.
  */
-export function MonthStepper({ value, onChange, locale = 'pt-BR', prevLabel, nextLabel, formatLabel }: MonthStepperProps) {
+export function MonthStepper({ value, onChange, locale = 'pt-BR', prevLabel, nextLabel, formatLabel, longLabel = false }: MonthStepperProps) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   const previousLabel = prevLabel ?? t('common.previous')
@@ -41,6 +46,8 @@ export function MonthStepper({ value, onChange, locale = 'pt-BR', prevLabel, nex
         year: 'numeric',
       })
   const dateFnsLocale = resolveDateFnsLocale(locale)
+  // The 48 px tap areas grow away from the neighbour, so none covers another.
+  const longArrow = longLabel && 'relative rounded-[11px] text-foreground/75 shadow-xs sm:size-10 after:absolute after:-inset-y-[5px]'
 
   return (
     <div className="flex items-center gap-1 min-w-0">
@@ -48,10 +55,14 @@ export function MonthStepper({ value, onChange, locale = 'pt-BR', prevLabel, nex
         <button
           type="button"
           aria-label={previousLabel}
-          className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-border bg-card text-muted-foreground hover:text-foreground hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-all text-base cursor-pointer sm:size-8"
+          className={cn(
+            'flex size-10 shrink-0 items-center justify-center rounded-lg border border-border bg-card text-muted-foreground hover:text-foreground hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-all text-base cursor-pointer sm:size-8',
+            longArrow,
+            longLabel && 'after:-start-[9px] after:-end-px',
+          )}
           onClick={() => onChange(shiftMonth(value, -1))}
         >
-          <ChevronLeft aria-hidden="true" className="size-4 rtl:rotate-180" />
+          <ChevronLeft aria-hidden="true" className={cn('size-4 rtl:rotate-180', longLabel && 'size-[18px]')} />
         </button>
       </Hint>
       <Popover open={open} onOpenChange={setOpen}>
@@ -65,10 +76,17 @@ export function MonthStepper({ value, onChange, locale = 'pt-BR', prevLabel, nex
               className={cn(
                 'inline-flex min-h-10 min-w-0 flex-1 items-center justify-center rounded-lg border border-border bg-card px-2 py-1.5 text-center text-sm text-foreground transition-all hover:bg-muted/50 sm:min-h-0 sm:min-w-[160px] sm:flex-none sm:px-3 sm:whitespace-nowrap',
                 !formatLabel && 'whitespace-nowrap',
+                // A long month in some languages wraps inside the card instead
+                // of being cut; the card keeps its height.
+                longLabel && 'relative h-10 min-w-0 flex-none shrink rounded-[11px] px-3 py-0 text-[15px] font-semibold leading-[17px] whitespace-normal shadow-xs after:absolute after:-inset-[5px] sm:min-h-10 sm:min-w-[148px] sm:whitespace-normal min-[360px]:min-w-[148px]',
               )}
             >
-              <span className="sm:hidden">{compactLabel}</span>
-              <span className="hidden sm:inline">{label}</span>
+              {longLabel ? label : (
+                <>
+                  <span className="sm:hidden">{compactLabel}</span>
+                  <span className="hidden sm:inline">{label}</span>
+                </>
+              )}
             </button>
           </PopoverTrigger>
         </Hint>
@@ -89,10 +107,14 @@ export function MonthStepper({ value, onChange, locale = 'pt-BR', prevLabel, nex
         <button
           type="button"
           aria-label={followingLabel}
-          className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-border bg-card text-muted-foreground hover:text-foreground hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-all text-base cursor-pointer sm:size-8"
+          className={cn(
+            'flex size-10 shrink-0 items-center justify-center rounded-lg border border-border bg-card text-muted-foreground hover:text-foreground hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-all text-base cursor-pointer sm:size-8',
+            longArrow,
+            longLabel && 'after:-start-px after:-end-[9px]',
+          )}
           onClick={() => onChange(shiftMonth(value, 1))}
         >
-          <ChevronRight aria-hidden="true" className="size-4 rtl:rotate-180" />
+          <ChevronRight aria-hidden="true" className={cn('size-4 rtl:rotate-180', longLabel && 'size-[18px]')} />
         </button>
       </Hint>
     </div>

@@ -170,6 +170,7 @@ describe('transfer card on the transactions page', () => {
     expect(pairCard).toHaveTextContent('RECEIVED')
     expect(pairCard).not.toHaveTextContent('PURCHASE')
     expect(screen.getAllByRole('group', { name: t('transactions.transferTitle') })).toHaveLength(1)
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(t('transactions.summaryNet')) }))
     expect(screen.getAllByText(t('transactions.summaryCount', { count: 3 })).length).toBeGreaterThan(0)
   })
 

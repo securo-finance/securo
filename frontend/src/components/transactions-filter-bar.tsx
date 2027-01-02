@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { getAccountName, sortAccountsByDisplayName } from '@/lib/account-utils'
 import { useTranslation } from 'react-i18next'
 import { useDisplayLocale, useDateLocale } from '@/hooks/use-display-locale'
@@ -50,6 +51,7 @@ import type { FlagFilter } from '@/lib/transaction-flag'
 import type { ReimbursementFilter } from '@/types'
 import { localDateString } from '@/lib/date-utils'
 import { formatDateRange } from '@/lib/date-range-format'
+import { monthFromRange } from '@/lib/month-utils'
 import { resolveDateFnsLocale } from '@/lib/date-fns-locale'
 import { CategoryFilterContent } from '@/components/category-filter-content'
 import {
@@ -110,6 +112,16 @@ interface TransactionsFilterBarProps {
   categoryGroups: CategoryGroup[]
   payees: Payee[]
   groups: Group[]
+  /** How many tags filter the list: the page holds them and draws their chips. */
+  tagCount?: number
+  /** What sits to the right of the search, on the same line. */
+  trailing?: React.ReactNode
+  /**
+   * The phone header: search, Filters and `trailing` are boxes of their own,
+   * and the chips of the active filters are drawn in `chipsContainer`, outside
+   * the header.
+   */
+  phone?: { chipsContainer: HTMLElement | null }
 }
 
 function toggleInArray(arr: string[], id: string): string[] {
@@ -162,6 +174,9 @@ export function TransactionsFilterBar({
   categoryGroups,
   payees,
   groups,
+  trailing,
+  phone,
+  tagCount = 0,
 }: TransactionsFilterBarProps) {
   const { t, i18n } = useTranslation()
   const locale = useDisplayLocale()
@@ -424,18 +439,203 @@ export function TransactionsFilterBar({
       return categoryById.get(filterCategoryIds[0])?.name ?? ''
     return ''
   })()
+
+  // One count per kind of filter, however many values it holds. A whole month
+  // is what the month control shows, not a filter someone added.
+  const activeCount = [
+    filterAccountIds.length > 0,
+    filterLinkedCardIds.length > 0,
+    filterCategoryIds.length > 0 || filterUncategorized,
+    tagCount > 0,
+    !!selectedPayee,
+    !!filterGroupId,
+    !!typeLabel,
+    !!statusLabel,
+    filterUnpaid,
+    hideIgnored,
+    !!flagLabel,
+    showUnreadFilter && onlyUnread,
+    !!reimbursementLabel,
+    !!dateLabel && !monthFromRange(filterFrom, filterTo),
+    !!amountLabel,
+  ].filter(Boolean).length
+
+  const hasChips =
+    filterAccountIds.length > 0 ||
+    filterLinkedCardIds.length > 0 ||
+    filterCategoryIds.length > 0 ||
+    filterUncategorized ||
+    !!selectedPayee ||
+    !!typeLabel ||
+    !!statusLabel ||
+    filterUnpaid ||
+    hideIgnored ||
+    !!flagLabel ||
+    (showUnreadFilter && onlyUnread) ||
+    !!reimbursementLabel ||
+    !!dateLabel ||
+    !!amountLabel
+
+  const chips = hasChips && (
+    <div
+      className={cn(
+        'flex flex-wrap items-center gap-1',
+        phone ? 'mb-3' : 'border-t border-border/60 px-2 py-1.5',
+      )}
+    >
+      {filterAccountIds.map((id) => {
+        const account = accountById.get(id)
+        if (!account) return null
+        return (
+          <FilterChip
+            key={`acc-${id}`}
+            icon={<Wallet size={12} />}
+            label={t('transactions.account')}
+            value={getAccountName(account)}
+            onRemove={() =>
+              onAccountIdsChange(filterAccountIds.filter((x) => x !== id))
+            }
+          />
+        )
+      })}
+      {filterLinkedCardIds.map((id) => {
+        const card = linkedCardById.get(id)
+        if (!card) return null
+        return (
+          <FilterChip
+            key={`card-${id}`}
+            icon={<CreditCard size={12} />}
+            label={t('transactions.card')}
+            value={linkedCardLabel(card)}
+            onRemove={() =>
+              onLinkedCardIdsChange(
+                filterLinkedCardIds.filter((cardId) => cardId !== id),
+              )
+            }
+          />
+        )
+      })}
+      {filterCategoryIds.map((id) => {
+        const cat = categoryById.get(id)
+        if (!cat) return null
+        return (
+          <FilterChip
+            key={`cat-${id}`}
+            icon={<Tag size={12} />}
+            label={t('transactions.category')}
+            value={cat.name}
+            tint={cat.color ?? undefined}
+            onRemove={() =>
+              onCategoryIdsChange(
+                filterCategoryIds.filter((x) => x !== id),
+              )
+            }
+          />
+        )
+      })}
+      {filterUncategorized && (
+        <FilterChip
+          icon={<Tag size={12} />}
+          label={t('transactions.category')}
+          value={t('transactions.uncategorized')}
+          onRemove={() => onUncategorizedChange(false)}
+        />
+      )}
+      {selectedPayee && (
+        <FilterChip
+          icon={<Store size={12} />}
+          label={t('payees.payee')}
+          value={selectedPayee.name}
+          onRemove={() => onPayeeChange('')}
+        />
+      )}
+      {typeLabel && (
+        <FilterChip
+          icon={<ArrowUpDown size={12} />}
+          label={t('transactions.type')}
+          value={typeLabel}
+          onRemove={() => onTypeChange('')}
+        />
+      )}
+      {statusLabel && (
+        <FilterChip
+          icon={<ListChecks size={12} />}
+          label={t('transactions.status')}
+          value={statusLabel}
+          onRemove={() => onStatusChange('')}
+        />
+      )}
+      {filterUnpaid && (
+        <FilterChip
+          icon={<CircleDashed size={12} />}
+          label={t('transactions.onlyUnpaid')}
+          value={t('transactions.unpaid')}
+          onRemove={() => onUnpaidChange(false)}
+        />
+      )}
+      {hideIgnored && (
+        <FilterChip
+          icon={<EyeClosed size={12} />}
+          label={t('transactions.hideIgnored')}
+          value={t('transactions.ignoredHiddenValue')}
+          onRemove={() => onHideIgnoredChange(false)}
+        />
+      )}
+      {flagLabel && (
+        <FilterChip
+          icon={<Flag size={12} />}
+          label={t('transactions.flagged')}
+          value={flagLabel}
+          onRemove={() => onFlagFilterChange('')}
+        />
+      )}
+      {showUnreadFilter && onlyUnread && (
+        <FilterChip
+          icon={<Inbox size={12} />}
+          label={t('transactions.unreadRows')}
+          value={t('transactions.onlyUnreadShort')}
+          onRemove={() => onOnlyUnreadChange(false)}
+        />
+      )}
+      {reimbursementLabel && (
+        <FilterChip
+          icon={<Undo2 size={12} />}
+          label={t('transactions.reimbursementFilter')}
+          value={reimbursementLabel}
+          onRemove={() => onReimbursementChange('')}
+        />
+      )}
+      {dateLabel && (
+        <FilterChip
+          icon={<CalendarIcon size={12} />}
+          label={t('transactions.filtersBar.date')}
+          value={dateLabel}
+          onRemove={() => onDateRangeChange('', '')}
+        />
+      )}
+      {amountLabel && (
+        <FilterChip
+          icon={<Coins size={12} />}
+          label={t('transactions.filtersBar.amount')}
+          value={amountLabel}
+          onRemove={() => onAmountRangeChange('', '')}
+        />
+      )}
+    </div>
+        )
+
   return (
-    <div className="mb-4">
+    <div className={phone ? undefined : 'mb-4'}>
       <Popover open={dateCustomOpen} onOpenChange={setDateCustomOpen} modal={true}>
       <PopoverAnchor asChild>
       <div
         className={cn(
-          'group/filterbar rounded-xl border border-border bg-card shadow-sm transition-colors',
-          'focus-within:border-primary/40 focus-within:ring-[3px] focus-within:ring-primary/10',
+          'group/filterbar',
+          !phone && 'rounded-xl border border-border bg-card shadow-sm transition-colors focus-within:border-primary/40 focus-within:ring-[3px] focus-within:ring-primary/10',
         )}
       >
         {/* Top row: search input + controls */}
-        <div className="flex items-center gap-1.5 px-2 py-1.5">
+        <div className={cn('flex items-center', phone ? 'gap-2' : 'gap-1.5 px-2 py-1.5')}>
         {/* Search input — splits committed `#tag` tokens into inline chips,
             keeping free text as plain typing. Comma or space commits a token. */}
         <SearchWithTagChips
@@ -444,10 +644,11 @@ export function TransactionsFilterBar({
           placeholder={t('transactions.searchPlaceholder')}
           onChange={onSearchChange}
           onSubmit={onSearchSubmit}
+          phone={!!phone}
         />
 
         {/* Right-side controls */}
-        <div className="ms-auto flex shrink-0 items-center gap-1 ps-1">
+        <div className={cn('ms-auto flex shrink-0 items-center', phone ? 'gap-2' : 'gap-1 ps-1')}>
           {hasAnyFilter && (
             <button
               type="button"
@@ -462,18 +663,27 @@ export function TransactionsFilterBar({
             <DropdownMenuTrigger asChild>
               <button
                 type="button"
-                aria-label={t('transactions.filtersBar.filters')}
+                // The name replaces the badge's text, so it carries the count.
+                aria-label={phone && activeCount > 0
+                  ? `${t('transactions.filtersBar.filters')} (${activeCount})`
+                  : t('transactions.filtersBar.filters')}
                 className={cn(
                   'inline-flex h-8 items-center gap-1.5 rounded-md border border-border/80 bg-card px-2.5 text-[12px] font-medium text-muted-foreground transition-colors',
                   'hover:bg-muted hover:text-foreground',
                   menuOpen && 'bg-muted text-foreground',
                   hasAnyFilter && 'border-primary/30 text-primary hover:text-primary',
+                  phone && 'h-11 gap-2 rounded-xl border-border px-3.5 text-sm font-normal text-foreground',
                 )}
               >
-                <ListFilter size={13} />
-                <span className="hidden sm:inline">
+                <ListFilter size={phone ? 18 : 13} />
+                <span className={phone ? undefined : 'hidden sm:inline'}>
                   {t('transactions.filtersBar.filters')}
                 </span>
+                {phone && activeCount > 0 && (
+                  <span className="grid h-5 min-w-5 place-items-center rounded-full bg-primary px-1 text-xs font-semibold text-primary-foreground tabular-nums">
+                    {activeCount}
+                  </span>
+                )}
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent
@@ -1208,165 +1418,13 @@ export function TransactionsFilterBar({
               </div>
             </DropdownMenuContent>
           </DropdownMenu>
+          {trailing}
         </div>
         </div>
 
         {/* Bottom row: active filter chips (only when any are set) */}
-        {(filterAccountIds.length > 0 ||
-          filterLinkedCardIds.length > 0 ||
-          filterCategoryIds.length > 0 ||
-          filterUncategorized ||
-          !!selectedPayee ||
-          !!typeLabel ||
-          !!statusLabel ||
-          filterUnpaid ||
-          hideIgnored ||
-          !!flagLabel ||
-          (showUnreadFilter && onlyUnread) ||
-          !!reimbursementLabel ||
-          !!dateLabel ||
-          !!amountLabel) && (
-          <div className="flex flex-wrap items-center gap-1 border-t border-border/60 px-2 py-1.5">
-            {filterAccountIds.map((id) => {
-              const account = accountById.get(id)
-              if (!account) return null
-              return (
-                <FilterChip
-                  key={`acc-${id}`}
-                  icon={<Wallet size={12} />}
-                  label={t('transactions.account')}
-                  value={getAccountName(account)}
-                  onRemove={() =>
-                    onAccountIdsChange(filterAccountIds.filter((x) => x !== id))
-                  }
-                />
-              )
-            })}
-            {filterLinkedCardIds.map((id) => {
-              const card = linkedCardById.get(id)
-              if (!card) return null
-              return (
-                <FilterChip
-                  key={`card-${id}`}
-                  icon={<CreditCard size={12} />}
-                  label={t('transactions.card')}
-                  value={linkedCardLabel(card)}
-                  onRemove={() =>
-                    onLinkedCardIdsChange(
-                      filterLinkedCardIds.filter((cardId) => cardId !== id),
-                    )
-                  }
-                />
-              )
-            })}
-            {filterCategoryIds.map((id) => {
-              const cat = categoryById.get(id)
-              if (!cat) return null
-              return (
-                <FilterChip
-                  key={`cat-${id}`}
-                  icon={<Tag size={12} />}
-                  label={t('transactions.category')}
-                  value={cat.name}
-                  tint={cat.color ?? undefined}
-                  onRemove={() =>
-                    onCategoryIdsChange(
-                      filterCategoryIds.filter((x) => x !== id),
-                    )
-                  }
-                />
-              )
-            })}
-            {filterUncategorized && (
-              <FilterChip
-                icon={<Tag size={12} />}
-                label={t('transactions.category')}
-                value={t('transactions.uncategorized')}
-                onRemove={() => onUncategorizedChange(false)}
-              />
-            )}
-            {selectedPayee && (
-              <FilterChip
-                icon={<Store size={12} />}
-                label={t('payees.payee')}
-                value={selectedPayee.name}
-                onRemove={() => onPayeeChange('')}
-              />
-            )}
-            {typeLabel && (
-              <FilterChip
-                icon={<ArrowUpDown size={12} />}
-                label={t('transactions.type')}
-                value={typeLabel}
-                onRemove={() => onTypeChange('')}
-              />
-            )}
-            {statusLabel && (
-              <FilterChip
-                icon={<ListChecks size={12} />}
-                label={t('transactions.status')}
-                value={statusLabel}
-                onRemove={() => onStatusChange('')}
-              />
-            )}
-            {filterUnpaid && (
-              <FilterChip
-                icon={<CircleDashed size={12} />}
-                label={t('transactions.onlyUnpaid')}
-                value={t('transactions.unpaid')}
-                onRemove={() => onUnpaidChange(false)}
-              />
-            )}
-            {hideIgnored && (
-              <FilterChip
-                icon={<EyeClosed size={12} />}
-                label={t('transactions.hideIgnored')}
-                value={t('transactions.ignoredHiddenValue')}
-                onRemove={() => onHideIgnoredChange(false)}
-              />
-            )}
-            {flagLabel && (
-              <FilterChip
-                icon={<Flag size={12} />}
-                label={t('transactions.flagged')}
-                value={flagLabel}
-                onRemove={() => onFlagFilterChange('')}
-              />
-            )}
-            {showUnreadFilter && onlyUnread && (
-              <FilterChip
-                icon={<Inbox size={12} />}
-                label={t('transactions.unreadRows')}
-                value={t('transactions.onlyUnreadShort')}
-                onRemove={() => onOnlyUnreadChange(false)}
-              />
-            )}
-            {reimbursementLabel && (
-              <FilterChip
-                icon={<Undo2 size={12} />}
-                label={t('transactions.reimbursementFilter')}
-                value={reimbursementLabel}
-                onRemove={() => onReimbursementChange('')}
-              />
-            )}
-            {dateLabel && (
-              <FilterChip
-                icon={<CalendarIcon size={12} />}
-                label={t('transactions.filtersBar.date')}
-                value={dateLabel}
-                onRemove={() => onDateRangeChange('', '')}
-              />
-            )}
-            {amountLabel && (
-              <FilterChip
-                icon={<Coins size={12} />}
-                label={t('transactions.filtersBar.amount')}
-                value={amountLabel}
-                onRemove={() => onAmountRangeChange('', '')}
-              />
-            )}
-          </div>
-        )}
+        {!phone && chips}
+        {phone?.chipsContainer && createPortal(chips, phone.chipsContainer)}
       </div>
 
       </PopoverAnchor>
@@ -1507,12 +1565,15 @@ function SearchWithTagChips({
   placeholder,
   onChange,
   onSubmit,
+  phone,
 }: {
   inputRef: React.RefObject<HTMLInputElement | null>
   value: string
   placeholder?: string
   onChange: (value: string) => void
   onSubmit?: (value: string) => void
+  /** A 44 px box of its own that keeps one line, so the header never grows. */
+  phone?: boolean
 }) {
   // Split into leading `#tag` chips (terminated by whitespace) + free text.
   // We only treat a `#tag` as a chip when it has a trailing whitespace —
@@ -1553,7 +1614,12 @@ function SearchWithTagChips({
 
   return (
     <div
-      className="relative flex min-w-0 flex-1 flex-wrap items-center gap-1 px-2.5 py-1 min-h-9 cursor-text"
+      className={cn(
+        'relative flex min-w-0 flex-1 items-center cursor-text',
+        phone
+          ? 'h-11 gap-2 overflow-x-auto rounded-xl border border-border bg-card px-3.5 transition-colors [scrollbar-width:none] focus-within:border-primary/40 focus-within:ring-[3px] focus-within:ring-primary/10'
+          : 'flex-wrap gap-1 px-2.5 py-1 min-h-9',
+      )}
       onClick={() => inputRef.current?.focus()}
     >
       <Search size={15} className="pointer-events-none shrink-0 text-muted-foreground/70" />
@@ -1621,7 +1687,10 @@ function SearchWithTagChips({
             }
           }
         }}
-        className="min-w-[80px] flex-1 border-0 bg-transparent text-[13.5px] outline-none placeholder:text-muted-foreground"
+        className={cn(
+          'flex-1 border-0 bg-transparent outline-none placeholder:text-muted-foreground',
+          phone ? 'w-0 min-w-0 text-ellipsis text-sm' : 'min-w-[80px] text-[13.5px]',
+        )}
       />
     </div>
   )

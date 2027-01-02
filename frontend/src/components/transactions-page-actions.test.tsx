@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { screen } from '@testing-library/react'
-import { TransactionsPageActions } from '@/components/transactions-page-actions'
+import { MobileSecondaryMenu, TransactionsPageActions } from '@/components/transactions-page-actions'
 import { renderWithProviders } from '@/test/utils'
 
 const base = {
@@ -33,7 +33,7 @@ describe('TransactionsPageActions refresh action', () => {
   it('shows the refresh item in the mobile menu and refetches on click', async () => {
     const onRefresh = vi.fn()
     const { user } = renderWithProviders(
-      <TransactionsPageActions {...base} onRefresh={onRefresh} />,
+      <MobileSecondaryMenu {...base} onRefresh={onRefresh} />,
     )
     await user.click(screen.getByRole('button', { name: 'More actions' }))
     await user.click(await screen.findByRole('menuitem', { name: 'Refresh' }))
