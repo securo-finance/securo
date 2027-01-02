@@ -887,6 +887,7 @@ export const transactions = {
     include_opening_balance?: boolean
     include_running_balance?: boolean
     exclude_transfers?: boolean
+    collapse_transfers?: boolean
     user_pnl_only?: boolean
     exclude_ignored?: boolean
     exclude_hidden_from_dashboard?: boolean

@@ -1128,6 +1128,7 @@
       "nextWeek": "En una semana",
       "nextMonth": "En un mes"
     },
+    "arrivedOn": "Llegó el {{date}}",
     "newBadge": "Nueva",
     "newBadgeTooltip": "Llegó por sincronización o importación y aún no se ha abierto",
     "onlyUnread": "Solo transacciones nuevas",

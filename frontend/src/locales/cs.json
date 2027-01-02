@@ -1159,6 +1159,7 @@
       "nextWeek": "Za týden",
       "nextMonth": "Za měsíc"
     },
+    "arrivedOn": "Doručeno {{date}}",
     "newBadge": "Nová",
     "newBadgeTooltip": "Přišla synchronizací nebo importem a ještě nebyla otevřena",
     "onlyUnread": "Jen nové transakce",

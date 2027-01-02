@@ -30,12 +30,27 @@ export function todayInTimezone(timeZone?: string | null, now = new Date()) {
   }
 }
 
+// The date format may borrow an English locale to order another language's
+// dates; a date written in words stays in the interface's language.
+function wordsLocale(dateLocale: string, language: string) {
+  return dateLocale.split('-')[0] === language.split('-')[0] ? dateLocale : language
+}
+
+// A day inside a sentence, "Dec 12"; the year only shows when it is not
+// `today`'s.
+export function shortDay(iso: string, today: string, dateLocale: string, language = dateLocale) {
+  const day = iso.slice(0, 10)
+  return new Date(day + 'T00:00:00').toLocaleDateString(wordsLocale(dateLocale, language), {
+    day: 'numeric',
+    month: 'short',
+    year: day.slice(0, 4) === today.slice(0, 4) ? undefined : 'numeric',
+  })
+}
+
 // The title of a day in a list: "Today, Dec 29" for the days next to `today`,
 // else the weekday, "Sun, Dec 27". The year only shows when it is not today's.
 export function dayHeading(iso: string, today: string, dateLocale: string, language = dateLocale) {
-  // The date format may borrow an English locale to order another language's
-  // dates; a title written in words stays in the interface's language.
-  const locale = dateLocale.split('-')[0] === language.split('-')[0] ? dateLocale : language
+  const locale = wordsLocale(dateLocale, language)
   const day = iso.slice(0, 10)
   const date = new Date(day + 'T00:00:00')
   // Rounded, as a day that changes the clocks is not 24 hours long.

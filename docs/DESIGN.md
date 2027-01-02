@@ -100,7 +100,10 @@ Below 768 px a transaction is a card (`frontend/src/components/mobile-transactio
 - **The description takes three lines at most** and ends in "…"; the whole text stays in the DOM for a screen reader.
 - **The account takes one line, a transfer two:** the account the money leaves over the one that receives it, which follows ⇄. A card with known digits reads "Bank ••1234", the digits being those of the card the purchase was made with, else the account's: "Cartão de Crédito" at the end of its name is dropped, whoever named it. A long name ends in "…"; the digits are never cut.
 
-`frontend/src/components/mobile-transaction-row.test.tsx` covers the order, the amounts and the account names, and `frontend/src/lib/date-utils.test.ts` the day titles.
+- **A linked transfer is one card** (`frontend/src/components/mobile-transfer-row.tsx`) in the transactions list: the outgoing side over the incoming one, a blue arrow between their account icons and a thin line between their texts. Each side shows the account as its title, which wraps when long, the bank's text on one line and the signed amount in a dark grey, as money moved between one's own accounts is neither income nor expense. The icons stay by the arrow; tags, the new dot, the group and the original currency stay on their side. The card sits on the day the money left, and the incoming side says "Arrived on Dec 12" when the money arrived on another day than that one.
+- **The pair is selected and counted as one.** Either icon selects both sides and bulk actions take both, while counts in the selection bar, the delete dialog and the export button say one. A tap on a side's text opens that side. A filter that keeps only one side shows it as a common card, and page totals still count transactions.
+
+`frontend/src/components/mobile-transaction-row.test.tsx` covers the order, the amounts and the account names, `frontend/src/components/mobile-transfer-row.test.tsx` and `frontend/src/pages/transactions-transfer-card.test.tsx` the transfer card, and `frontend/src/lib/date-utils.test.ts` the day titles.
 
 ## Plugin widgets
 
