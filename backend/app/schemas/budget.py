@@ -102,6 +102,7 @@ class BudgetVsActual(BaseModel):
     projected_prev_month_amount: Decimal = Decimal("0")
     percentage_used: Optional[float] = None
     is_recurring: bool = False
+    currency: Optional[str] = None
 
 
 class BudgetSuggestion(BaseModel):

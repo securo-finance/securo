@@ -633,7 +633,7 @@ async def test_a_one_off_request_is_not_kept_but_a_preference_is(
 
     # The learning prompt carries the rule and the one-off example.
     assert "one-off request" in memory_tool._LEARN_PROMPT
-    assert "R$ 400 budget for delivery" in memory_tool._LEARN_PROMPT
+    assert "Make me a 400 budget for delivery." in memory_tool._LEARN_PROMPT
 
     # What learning returns for the one-off is applied as given: nothing saved.
     async def learn_nothing(provider, model, message, rows, person):

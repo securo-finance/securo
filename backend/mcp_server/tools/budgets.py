@@ -53,8 +53,7 @@ async def get_budget_vs_actual(
             "budget_amount": num(budget),
             "actual_amount": num(actual),
             "remaining": num(budget - actual) if budget is not None else None,
-            # BudgetVsActual does not currently expose currency.
-            "currency": getattr(row, "currency", None),
+            "currency": row.currency,
         })
     return {
         "month": target.isoformat(),
