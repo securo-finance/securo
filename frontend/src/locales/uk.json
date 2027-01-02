@@ -127,6 +127,7 @@
     "title": "Палітра команд",
     "description": "Шукайте транзакції, рахунки, категорії та інше.",
     "triggerLabel": "Шукати все…",
+    "searchSecuro": "Пошук у Securo",
     "triggerShortLabel": "Пошук",
     "triggerAria": "Відкрити палітру команд",
     "placeholder": "Що ви шукаєте?",

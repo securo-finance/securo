@@ -127,6 +127,7 @@
     "title": "Parancspaletta",
     "description": "Keress tranzakciók, számlák, kategóriák és más elemek között.",
     "triggerLabel": "Keresés mindenben…",
+    "searchSecuro": "Keresés itt: Securo",
     "triggerShortLabel": "Keresés",
     "triggerAria": "Parancspaletta megnyitása",
     "placeholder": "Mit keresel?",

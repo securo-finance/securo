@@ -127,6 +127,7 @@
     "title": "Befehlspalette",
     "description": "Suche nach Transaktionen, Konten, Kategorien und mehr.",
     "triggerLabel": "Suche nach allem…",
+    "searchSecuro": "In Securo suchen",
     "triggerShortLabel": "Suche",
     "triggerAria": "Befehlspalette öffnen",
     "placeholder": "Wonach suchst du?",

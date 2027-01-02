@@ -1,5 +1,5 @@
 import { ltrAmount } from '@/lib/format'
-import { useEffect, useMemo, useRef, useState, useCallback, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useRef, useState, useCallback, useSyncExternalStore, type RefObject } from 'react'
 import { Command } from 'cmdk'
 import { Dialog as DialogPrimitive } from 'radix-ui'
 import { useNavigate } from 'react-router-dom'
@@ -271,9 +271,11 @@ function matchesQuery(query: string, haystacks: Array<string | undefined>): bool
 export interface CommandPaletteProps {
   open: boolean
   onOpenChange: (open: boolean) => void
+  /** What to focus on close: there is no Radix trigger to go back to. Read once, then cleared. */
+  returnFocusRef?: RefObject<HTMLElement | null>
 }
 
-export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
+export function CommandPalette({ open, onOpenChange, returnFocusRef }: CommandPaletteProps) {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const { hasModule } = useWorkspace()
@@ -382,6 +384,10 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
           )}
         />
         <DialogPrimitive.Content
+          onCloseAutoFocus={() => {
+            returnFocusRef?.current?.focus()
+            if (returnFocusRef) returnFocusRef.current = null
+          }}
           className={cn(
             'fixed left-1/2 top-[22%] z-50 w-[92vw] max-w-[640px] -translate-x-1/2',
             'data-[state=open]:animate-in data-[state=closed]:animate-out',

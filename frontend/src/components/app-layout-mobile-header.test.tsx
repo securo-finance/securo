@@ -1,9 +1,10 @@
 /**
  * The phone header's buttons are 44 px touch targets (issue #2044): the icons keep
- * their size, and the header keeps its height.
+ * their size, and the header keeps its height. Below 768 px the search is a field.
  */
-import { screen, within } from '@testing-library/react'
-import { beforeEach, expect, it, vi } from 'vitest'
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { AppLayout } from './app-layout'
 import { renderWithProviders, t } from '@/test/utils'
 
@@ -50,7 +51,6 @@ vi.mock('@/lib/api', () => ({
 }))
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 vi.mock('@/components/collection-selector', () => ({ CollectionSelector: () => null }))
-vi.mock('@/components/command-palette', () => ({ CommandPalette: () => null }))
 vi.mock('@/components/global-chat-panel', () => ({ GlobalChatPanel: () => null }))
 vi.mock('@/components/update-available-banner', () => ({ UpdateAvailableBanner: () => null }))
 vi.mock('@/components/update-available-dialog', () => ({ UpdateAvailableDialog: () => null }))
@@ -61,6 +61,19 @@ const BELL = t('notifications.unreadLabel', { number: 2 })
 beforeEach(() => {
   state.agentsEnabled = true
 })
+
+afterEach(() => {
+  vi.restoreAllMocks()
+})
+
+/** jsdom matches no media query: this makes the screen narrower than `md`. */
+function onAPhone() {
+  const matchMedia = window.matchMedia
+  vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
+    ...matchMedia(query),
+    matches: query === '(width < 48rem)',
+  }))
+}
 
 function mobileHeader() {
   renderWithProviders(<AppLayout />)
@@ -102,17 +115,27 @@ it('keeps the header height and pins the unread count to the bell icon', async (
   expect(banner).toHaveClass('h-14')
 })
 
-it("hides the app's name on a narrow phone to make room for the targets", () => {
+it('puts a search field where the logo was, on a phone', async () => {
+  onAPhone()
+  const user = userEvent.setup()
   const header = mobileHeader()
-  const home = header.getByRole('link', { name: t('app.name') })
-  // Five targets with the assistant's button need more room than four.
-  expect(within(home).getByText(t('app.name'))).toHaveClass('max-[24rem]:hidden')
+  expect(header.queryByRole('link', { name: t('app.name') })).not.toBeInTheDocument()
+
+  const search = header.getByRole('button', { name: t('cmdk.searchSecuro') })
+  expect(search).toHaveClass('h-11')
+  await user.click(search)
+  await screen.findByRole('dialog', { name: t('cmdk.title') })
+  await user.keyboard('{Escape}')
+
+  await waitFor(() => expect(search).toHaveFocus())
 })
 
-it("keeps the app's name down to 336 px without the assistant's button", () => {
-  state.agentsEnabled = false
+it("gives the menu's search the same name on a phone", async () => {
+  onAPhone()
+  const user = userEvent.setup()
   const header = mobileHeader()
-  const name = within(header.getByRole('link', { name: t('app.name') })).getByText(t('app.name'))
-  expect(name).toHaveClass('max-[21rem]:hidden')
-  expect(name).not.toHaveClass('max-[24rem]:hidden')
+  await user.click(header.getByRole('button', { name: t('app.toggleMenu') }))
+
+  const inMenu = within(screen.getByRole('complementary')).getByRole('button', { name: t('cmdk.searchSecuro') })
+  expect(inMenu).toHaveTextContent(t('cmdk.searchSecuro'))
 })

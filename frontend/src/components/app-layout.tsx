@@ -160,6 +160,12 @@ export function AppLayout() {
   useCommandPaletteHotkey(setPaletteOpen)
   // Tailwind's `lg`. Only the bell on screen mounts, as each one polls.
   const isDesktop = useMediaQuery('(min-width: 64rem)')
+  // Below Tailwind's `md`: the header's search is a field there, in the logo's place.
+  const isPhone = useMediaQuery('(width < 48rem)')
+  // The button that gets the focus back when the palette closes.
+  const paletteReturnFocus = useRef<HTMLButtonElement | null>(null)
+  const searchLabel = t(isPhone ? 'cmdk.searchSecuro' : 'cmdk.triggerLabel')
+  const searchName = t(isPhone ? 'cmdk.searchSecuro' : 'cmdk.triggerAria')
   const mobileMenuOpen = !isDesktop && sidebarOpen
   useEffect(() => {
     if (!mobileMenuOpen) return
@@ -417,33 +423,43 @@ export function AppLayout() {
         >
           <Menu size={20} />
         </button>
-        <Link
-          to="/"
-          className="flex items-center gap-2 -mx-1 px-1 py-1 rounded-md hover:bg-sidebar-accent transition-colors"
-          aria-label={t('app.name')}
-          title={t('nav.dashboard')}
-        >
-          <ShellLogo size={22} className="text-primary shrink-0" />
-          {/* 44 px targets leave no room for the name on the narrowest phones (under 336 px, or
-              384 px with the assistant's button): the logo alone stays, and the link keeps its label. */}
-          <span
-            className={cn(
-              'font-bold text-sidebar-foreground',
-              chatAvailable ? 'max-[24rem]:hidden' : 'max-[21rem]:hidden',
-            )}
-          >
-            {t('app.name')}
-          </span>
-        </Link>
-        <div className="ms-auto -me-1.5 flex items-center">
+        {isPhone ? (
+          // The button is the 44 px target; the field drawn inside it is 40 px.
           <button
-            onClick={() => setPaletteOpen(true)}
-            className={MOBILE_HEADER_BUTTON}
-            title={t('cmdk.triggerAria')}
-            aria-label={t('cmdk.triggerAria')}
+            type="button"
+            onClick={(event) => {
+              paletteReturnFocus.current = event.currentTarget
+              setPaletteOpen(true)
+            }}
+            className="group flex h-11 min-w-0 flex-1 items-center outline-none"
           >
-            <Search size={18} />
+            <span className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-[calc(var(--radius)+2px)] bg-muted px-3 text-sm text-[color-mix(in_srgb,var(--muted-foreground)_83%,var(--foreground))] group-focus-visible:ring-2 group-focus-visible:ring-ring">
+              <Search size={18} className="shrink-0" />
+              <span className="truncate">{searchName}</span>
+            </span>
           </button>
+        ) : (
+          <Link
+            to="/"
+            className="flex items-center gap-2 -mx-1 px-1 py-1 rounded-md hover:bg-sidebar-accent transition-colors"
+            aria-label={t('app.name')}
+            title={t('nav.dashboard')}
+          >
+            <ShellLogo size={22} className="text-primary shrink-0" />
+            <span className="font-bold text-sidebar-foreground">{t('app.name')}</span>
+          </Link>
+        )}
+        <div className={cn('-me-1.5 flex items-center', isPhone ? '-ms-2' : 'ms-auto')}>
+          {!isPhone && (
+            <button
+              onClick={() => setPaletteOpen(true)}
+              className={MOBILE_HEADER_BUTTON}
+              title={t('cmdk.triggerAria')}
+              aria-label={t('cmdk.triggerAria')}
+            >
+              <Search size={18} />
+            </button>
+          )}
           {!isDesktop && (
             <NotificationBell
               size={18}
@@ -590,10 +606,10 @@ export function AppLayout() {
                 'hover:bg-sidebar-accent hover:text-sidebar-foreground hover:border-sidebar-border',
                 desktopSidebarCollapsed && 'lg:justify-center lg:px-0',
               )}
-              aria-label={t('cmdk.triggerAria')}
+              aria-label={searchName}
             >
               <Search size={13} className="shrink-0" />
-              <span className={cn('flex-1 text-start', desktopSidebarCollapsed && 'lg:hidden')}>{t('cmdk.triggerLabel')}</span>
+              <span className={cn('flex-1 text-start', desktopSidebarCollapsed && 'lg:hidden')}>{searchLabel}</span>
               <kbd className={cn('hidden lg:inline-flex h-[17px] items-center rounded border border-sidebar-border bg-sidebar px-1 font-mono text-[9.5px] font-semibold text-sidebar-muted/80', desktopSidebarCollapsed && 'lg:hidden')}>
                 {isMac ? '⌘' : 'Ctrl'}&nbsp;K
               </kbd>
@@ -910,7 +926,7 @@ export function AppLayout() {
           <QuickAddTransaction open={quickAddOpen} onClose={() => setQuickAddOpen(false)} />
         </Suspense>
       )}
-      <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
+      <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} returnFocusRef={paletteReturnFocus} />
       {/* Slide-over global chat — opened from the sidebar pill or via
           ⌘J. The previous floating bottom-right button was removed
           since the entry point now lives in the sidebar next to ⌘K. */}

@@ -127,6 +127,7 @@
     "title": "Palette dei comandi",
     "description": "Cerca transazioni, conti, categorie e altro.",
     "triggerLabel": "Cerca tutto…",
+    "searchSecuro": "Cerca in Securo",
     "triggerShortLabel": "Cerca",
     "triggerAria": "Apri la palette dei comandi",
     "placeholder": "Cosa stai cercando?",

@@ -127,6 +127,7 @@
     "title": "Γραμμή εντολών",
     "description": "Αναζητήστε συναλλαγές, λογαριασμούς, κατηγορίες και άλλα.",
     "triggerLabel": "Αναζήτηση παντού…",
+    "searchSecuro": "Αναζήτηση στο Securo",
     "triggerShortLabel": "Αναζήτηση",
     "triggerAria": "Άνοιγμα γραμμής εντολών",
     "placeholder": "Τι ψάχνετε;",

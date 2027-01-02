@@ -127,6 +127,7 @@
     "title": "לוח פקודות",
     "description": "חיפוש תנועות, חשבונות, קטגוריות ועוד.",
     "triggerLabel": "חיפוש בכל מקום…",
+    "searchSecuro": "חיפוש ב-Securo",
     "triggerShortLabel": "חיפוש",
     "triggerAria": "פתיחת לוח הפקודות",
     "placeholder": "מה מחפשים?",
