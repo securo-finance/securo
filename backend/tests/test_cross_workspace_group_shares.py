@@ -27,6 +27,7 @@ from app.schemas.transaction_split import TransactionSplitInput, TransactionSpli
 from app.services import (
     dashboard_service,
     group_service,
+    group_summary_service,
     report_service,
     split_service,
     workspace_service,
@@ -862,3 +863,48 @@ async def test_a_card_share_moves_with_the_requested_mode_in_both_totals(
         expected = 30.0 if month == billed_in else 0.0
         assert summary.monthly_expenses == pytest.approx(expected), month
         assert summary.monthly_expenses_primary == pytest.approx(expected), month
+
+
+@pytest.mark.asyncio
+async def test_group_summary_counts_a_shared_category_once(
+    session: AsyncSession, test_user, test_workspace
+):
+    """Each member reads the group's spending under their own categories.
+
+    Both workspaces have a "Padaria", so it is one slice for either viewer.
+    "Surf" exists only in the guest's, so the owner sees it as it is (#2782).
+    """
+    group, me, friend, guest, guest_ws = await _trip_group(
+        session, test_user, test_workspace, linked_self=True
+    )
+    own = await _make_category(session, test_user, test_workspace, "Padaria", "#111111")
+    theirs = await _make_category(session, guest, guest_ws, "padaria", "#222222")
+    surf = await _make_category(session, guest, guest_ws, "Surf", "#333333")
+    for payer, workspace, amount, category in (
+        (test_user, test_workspace, "40.00", own),
+        (guest, guest_ws, "100.00", theirs),
+        (guest, guest_ws, "30.00", surf),
+        (guest, guest_ws, "5.00", None),
+    ):
+        await _record_split_expense(
+            session, payer, workspace, [me, friend], amount, "Expense", category
+        )
+
+    for viewer, workspace, bakery in (
+        (test_user, test_workspace, own),
+        (guest, guest_ws, theirs),
+    ):
+        summary = await group_summary_service.compute_summary(
+            session, group.id, workspace.id, viewer.id
+        )
+        assert summary is not None
+        assert [
+            (c["category_id"], c["name"], c["color"], c["total"])
+            for c in summary["categories"]
+        ] == [
+            (bakery.id, bakery.name, bakery.color, Decimal("140.00")),
+            (surf.id, "Surf", "#333333", Decimal("30.00")),
+            (None, None, None, Decimal("5.00")),
+        ]
+        assert summary["total_moved"] == Decimal("175.00")
+        assert [m["total"] for m in summary["months"]] == [Decimal("175.00")]

@@ -17,6 +17,10 @@ NOK workspace read a BRL group's spending in kroner under a BRL label
 All three figures count debits only: money coming back into the group
 (rent received, a refund) isn't spending, and the headline has to match
 the category bar it sits above.
+
+A row from another member's workspace is counted under the viewer's own
+equivalent category, as the transactions list and the reports show it
+(#2782). Without an equivalent it keeps its own.
 """
 
 import uuid
@@ -32,6 +36,7 @@ from app.models.category import Category
 from app.models.group import GroupMember
 from app.models.transaction import Transaction
 from app.models.transaction_split import TransactionSplit
+from app.services._query_filters import resolve_viewer_category_map
 from app.services.fx_rate_service import DatedRateBook
 
 
@@ -63,11 +68,12 @@ async def compute_summary(
 
     # One row per transaction: each is converted and rounded on its own, so
     # moving a row to another category can't change the headline.
-    rows = await session.execute(
+    rows = (await session.execute(
         select(
             Transaction.date,
             Transaction.currency,
             Transaction.amount,
+            Transaction.workspace_id,
             Category.id,
             Category.name,
             Category.color,
@@ -78,6 +84,12 @@ async def compute_summary(
             Transaction.id.in_(_group_transactions(group_id)),
             Transaction.type == "debit",
         )
+    )).all()
+
+    category_map = await resolve_viewer_category_map(
+        session,
+        {row.id for row in rows if row.workspace_id != workspace_id},
+        workspace_id,
     )
 
     # Stored rates only: a page load never fetches from outside (ADR 0016).
@@ -86,7 +98,10 @@ async def compute_summary(
     rates = DatedRateBook(session, allow_fetch=False)
     by_month: dict[str, Decimal] = defaultdict(lambda: Decimal("0"))
     by_category: dict[Optional[uuid.UUID], dict] = {}
-    for on, currency, amount, category_id, name, color in rows.all():
+    for on, currency, amount, _row_workspace_id, category_id, name, color in rows:
+        mapped = category_map.get(category_id)
+        if mapped is not None:
+            category_id, name, color = mapped.id, mapped.name, mapped.color
         code = normalize_currency_code(currency) or group_currency
         value, _ = await rates.convert(
             Decimal(str(amount or 0)), code, group_currency, on
