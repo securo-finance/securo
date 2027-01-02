@@ -11,6 +11,11 @@ const api = vi.hoisted(() => ({
   payees: { list: vi.fn() },
 }))
 vi.mock('@/lib/api', () => api)
+vi.mock('@/hooks/use-display-locale', () => ({
+  useDisplayLocale: () => 'en-US',
+  useDisplayLocaleSettled: () => true,
+  useDisplayLocaleFailed: () => false,
+}))
 
 const rule = (id: string, name: string, enabled = true): ReconciliationRule => ({
   id, node: 'transfers', name, origin: 'custom', customised: false, enabled,

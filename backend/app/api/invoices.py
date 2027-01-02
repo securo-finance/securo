@@ -154,6 +154,8 @@ async def read_facets(
 
     One call for the whole filter bar. The counts use the same derived
     state the list does, so a chip reading 3 opens a list of exactly 3.
+    `open` and `overdue` count every year, so their lists are asked for
+    without one.
     """
     found = await invoice_service.facets(session, ctx.workspace.id, year, direction)
     if scope := await _fiscal_scope(session, ctx, direction):

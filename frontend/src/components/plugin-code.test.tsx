@@ -142,6 +142,37 @@ describe('PluginPlanDialog with code', () => {
     expect(screen.queryByText(t('plugins.code.provides'))).not.toBeInTheDocument()
   })
 
+  it.each([true, false])('says so when it also runs code in the browser: %s', async (inBrowser) => {
+    api.plugins.plan.mockResolvedValue({ ...PLAN, code: { ...PLAN.code!, runs_in_browser: inBrowser } })
+    renderWithProviders(
+      <WorkspaceContext.Provider value={workspace(true)}>
+        <PluginPlanDialog target={{ id: 'acme/ledger', name: 'Ledger', action: 'install' }} onClose={() => {}} />
+      </WorkspaceContext.Provider>,
+    )
+    await screen.findByText(t('plugins.code.runsCode'), { exact: false })
+    expect(screen.queryAllByText(t('plugins.code.runsInBrowser'), { exact: false })).toHaveLength(inBrowser ? 1 : 0)
+  })
+
+  it('says that what people type in its widgets reaches the server, and which action is new', async () => {
+    const actions = [{ key: 'check', name: { en: 'Work out a price' } }, { key: 'plan', name: { en: 'Plan ahead' } }]
+    const show = (code: object) => {
+      api.plugins.plan.mockResolvedValue({ ...PLAN, code: { ...PLAN.code!, runs_in_browser: true, ...code } })
+      return renderWithProviders(
+        <WorkspaceContext.Provider value={workspace(true)}>
+          <PluginPlanDialog target={{ id: 'acme/ledger', name: 'Ledger', action: 'update' }} onClose={() => {}} />
+        </WorkspaceContext.Provider>,
+      )
+    }
+    const { unmount } = show({ actions, new_actions: ['plan'] })
+    const section = await screen.findByTestId('plugin-actions')
+    expect(section).toHaveTextContent(t('plugins.code.actionsHint'))
+    expect([...section.querySelectorAll('li')].map((li) => li.textContent)).toEqual(['Work out a price', `Plan ahead${t('plugins.code.new')}`])
+    unmount()
+    show({ actions: [] })
+    await screen.findByText(t('plugins.code.runsInBrowser'), { exact: false })
+    expect(screen.queryByTestId('plugin-actions')).not.toBeInTheDocument()
+  })
+
   it('says a plugin that only brings MCP servers runs no code, and where they are', async () => {
     api.plugins.plan.mockResolvedValue({
       ...PLAN,
@@ -496,7 +527,7 @@ describe('PluginConnections', () => {
   })
 
   it('says removing a connection that syncs as a bank keeps its accounts', async () => {
-    api.plugins.connections.mockResolvedValue([CONNECTION])
+    api.plugins.connections.mockResolvedValue([{ ...CONNECTION, syncs_as_bank: true }])
     const bank = { ...PLUGIN, integrations: PLUGIN.integrations.map((i) => ({ ...i, provides: ['accounts' as const] })) }
     const { user } = renderWithProviders(
       <WorkspaceContext.Provider value={workspace(true)}>

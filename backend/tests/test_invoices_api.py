@@ -1759,3 +1759,83 @@ async def test_pdf_downloads_survive_any_number_prefix(
     for attachment in filed:
         await client.delete(f"{attachments_url}/{attachment['id']}", headers=biz_headers)
     await assert_downloads(pdf_url, biz_headers)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("direction", ["receivable", "payable"])
+async def test_every_invoice_is_reachable_page_by_page(client: AsyncClient, biz_headers, direction):
+    """With more than a hundred invoices, the oldest overdue ones fell off
+    the end of the list while the counts still included them."""
+    today = date.today()
+    late = [
+        await _create(
+            client, biz_headers, total="10.00", direction=direction,
+            issue_date=str(today - timedelta(days=90)), due_date=str(today - timedelta(days=60)),
+        )
+        for _ in range(5)
+    ]
+    for _ in range(100):
+        await _create(client, biz_headers, total="10.00", direction=direction)
+    for _ in range(20):
+        await _create(client, biz_headers, total="10.00", direction=direction, as_draft=True)
+    counts = (
+        await client.get("/api/invoices/facets", headers=biz_headers, params={"direction": direction})
+    ).json()["counts"]
+    assert (counts["all"], counts["open"]) == (125, 105)
+
+    for facet, narrow in (("all", {}), ("open", {"state": "outstanding"})):
+        ids: list[str] = []
+        for offset in range(0, 150, 50):
+            page = await client.get(
+                "/api/invoices", headers=biz_headers,
+                params={"direction": direction, "limit": 50, "offset": offset, **narrow},
+            )
+            ids += [row["id"] for row in page.json()]
+        assert len(ids) == len(set(ids)) == counts[facet], facet
+        assert {row["id"] for row in late} <= set(ids), facet
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("direction", ["receivable", "payable"])
+async def test_what_is_owed_from_another_year_is_still_counted(
+    client: AsyncClient, session: AsyncSession, biz_headers, inflow, direction
+):
+    """When the year turned, last year's unpaid invoices left the open and
+    overdue counts while the summary still added them up."""
+    year = date.today().year
+    last_year = {"issue_date": f"{year - 1}-12-10", "direction": direction}
+    late = await _create(client, biz_headers, total="700.00", due_date=f"{year - 1}-12-20", **last_year)
+    owed = await _create(client, biz_headers, total="300.00", due_date=f"{year + 1}-01-10", **last_year)
+    paid = await _create(client, biz_headers, total="50.00", due_date=f"{year - 1}-12-20", **last_year)
+    if direction == "payable":
+        inflow.type = "debit"
+        await session.commit()
+    linked = await client.post(
+        f"/api/invoices/{paid['id']}/allocations", headers=biz_headers,
+        json={"transaction_id": str(inflow.id)},
+    )
+    assert linked.status_code < 300, linked.text
+    await _create(client, biz_headers, as_draft=True, due_date=f"{year}-12-31", **last_year)
+    this_year = await _create(
+        client, biz_headers, total="10.00", direction=direction,
+        issue_date=f"{year}-01-01", due_date=f"{year + 1}-01-10",
+    )
+
+    async def get(path: str, **params):
+        response = await client.get(
+            f"/api/invoices{path}", headers=biz_headers, params={"direction": direction, **params}
+        )
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    facets = await get("/facets", year=year)
+    assert facets["counts"] == {"all": 1, "open": 3, "overdue": 1, "paid": 0, "draft": 0, "no_document": None}
+    assert facets["open_other_years"] == 2
+    assert facets["counts"]["overdue"] == (await get("/summary"))["overdue_count"]
+    assert {i["id"] for i in await get("", state="outstanding")} == {late["id"], owed["id"], this_year["id"]}
+    assert [i["id"] for i in await get("", state="overdue")] == [late["id"]]
+
+    before = await get("/facets", year=year - 1)
+    assert before["counts"] == {"all": 4, "open": 3, "overdue": 1, "paid": 1, "draft": 1, "no_document": None}
+    assert before["open_other_years"] == 1
+    assert (await get("/facets"))["open_other_years"] == 0

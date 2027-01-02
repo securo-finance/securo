@@ -359,10 +359,15 @@ class InvoiceFacets(BaseModel):
     `years` is every year that has an invoice, newest first, and is never
     narrowed by the `year` parameter — otherwise picking a year would
     remove every other year from the picker.
+
+    `year` does not narrow the `open` and `overdue` counts either: what is
+    owed is owed whatever year it was issued in. `open_other_years` is how
+    many of the open ones were issued outside that year.
     """
 
     years: list[int]
     counts: InvoiceFacetCounts
+    open_other_years: int
 
 
 class InvoiceSettingsRead(BaseModel):

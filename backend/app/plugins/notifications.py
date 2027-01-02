@@ -221,8 +221,7 @@ async def raise_from(
         return
     # The workspace, then the connection, then what the caller wrote (a routine's
     # own row, say): a connection's removal locks in this order too, and any
-    # other order deadlocks with it. A change to the plugin holds the workspace
-    # alone.
+    # other order deadlocks with it. So does a change to the plugin.
     with session.no_autoflush:
         await hold_active(session, [connection.workspace_id])
         await session.execute(

@@ -9,6 +9,15 @@ type NodeProps = { children?: ReactNode }
 
 /** An image that is not loaded, or one that failed to: a link to it, named by its alt text. */
 function ImageLink({ href, label }: { href?: string; label: string }) {
+  // A file of a folder on the server has no address to link to.
+  if (!href) {
+    return (
+      <span className="inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-xs text-muted-foreground">
+        <ImageOff size={12} />
+        {label}
+      </span>
+    )
+  }
   return (
     <a
       href={href}
@@ -65,7 +74,8 @@ const NESTED_HEADINGS = { h1: NestedHeading, h2: NestedHeading, h3: NestedSubhea
  * out, since GitHub puts comments and `<img>` tags in them. A README's image
  * loads only from the plugin's own GitHub repository at the commit the catalog
  * pinned (ADR 0074); any other, and every one in release notes, is shown as a
- * link, because loading it would tell its host who opened the plugin.
+ * link, because loading it would tell its host who opened the plugin. Without
+ * a `repository` (a folder on the server) a relative link is plain text.
  */
 export function PluginReadme({
   markdown,
@@ -74,11 +84,11 @@ export function PluginReadme({
   nested = false,
 }: {
   markdown: string
-  repository: string
+  repository: string | null
   commit: string
   nested?: boolean
 }) {
-  const base = `${repository}/blob/${commit}/`
+  const base = repository ? `${repository}/blob/${commit}/` : undefined
   /** Relative links point into the repository at the pinned commit, not into Securo. */
   const resolve = (href: unknown): string | undefined => {
     if (typeof href !== 'string' || !href) return undefined
@@ -105,14 +115,18 @@ export function PluginReadme({
           blockquote: ({ children }: NodeProps) => (
             <blockquote className="my-3 border-s-2 ps-3 text-muted-foreground">{children}</blockquote>
           ),
-          a: ({ href, children }: NodeProps & { href?: string }) => (
-            <a href={resolve(href)} target="_blank" rel="noopener noreferrer nofollow" className="text-primary underline underline-offset-2 hover:opacity-80">
-              {/* A bare address, as GitHub's generated notes have on every line. */}
-              {(nested && href && children === href && repositoryLinkLabel(href, repository)) || children}
-            </a>
-          ),
+          a: ({ href, children }: NodeProps & { href?: string }) => {
+            const target = resolve(href)
+            if (!target && !repository) return <span>{children}</span>
+            return (
+              <a href={target} target="_blank" rel="noopener noreferrer nofollow" className="text-primary underline underline-offset-2 hover:opacity-80">
+                {/* A bare address, as GitHub's generated notes have on every line. */}
+                {(nested && repository && href && children === href && repositoryLinkLabel(href, repository)) || children}
+              </a>
+            )
+          },
           img: ({ src, alt }: { src?: unknown; alt?: string }) => {
-            const allowed = nested ? null : readmeImageSrc(src, repository, commit)
+            const allowed = nested || !repository ? null : readmeImageSrc(src, repository, commit)
             return allowed ? (
               <ReadmeImage src={allowed} alt={alt ?? ''} />
             ) : (

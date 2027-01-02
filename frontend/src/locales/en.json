@@ -438,6 +438,7 @@
     "allYears": "All years",
     "emptyYear": "Nothing issued in {{year}}.",
     "showAllYears": "Show all years",
+    "openOtherYears": "Open from other years: {{count}}",
     "label": {
       "invoice": "Invoice",
       "billTo": "Bill to",
@@ -2914,7 +2915,26 @@
     "priceHistoryResultTradesDisagree": "Nothing before {{date}} can be filled in: this symbol's prices before then don't match the holding's trades. If the trades are right, the source has likely adjusted its older prices for an event it doesn't report as a split, such as a rights issue.",
     "performanceIncludesIncome": "Returns include the dividends, interest and other income recorded on your holdings, before tax.",
     "performanceIncomeHint": "Income a holding paid you counts as part of its return. When a dividend goes out, the price usually drops by about the same amount, so the two cancel out instead of looking like a loss. It counts on the ex-dividend date, or on the payment date if you didn't fill that in. Only record income that was paid out to you: if it stayed in the holding, its value already shows it.",
-    "performanceBenchmarkIncomeHint": "The stocks and funds you compare with count their dividends too. Many indices leave dividends out, so they can look worse than they really did."
+    "performanceBenchmarkIncomeHint": "The stocks and funds you compare with count their dividends too. Many indices leave dividends out, so they can look worse than they really did.",
+    "sourceAccrual": "From its interest rate",
+    "accrualGap": "No values before {{date}}. They can be filled in from its interest rate.",
+    "accrualFilled": "Some values were filled in from its interest rate.",
+    "accrualFill": "Fill in from the interest rate",
+    "accrualRemoveConfirm": "This deletes every value filled in from this holding's interest rate. Its chart goes back to the trade prices for those days.",
+    "accrualDialogDescription": "Starting from the bank's first balance, each earlier day is worked out at the rate below. Days are filled in only where the result matches what was paid.",
+    "fillDialogTitle": "Fill in the days before holdings were added",
+    "fillDialogDescription": "A holding with a market symbol gets its closing prices, and one that earns interest is worked out from its rate. Nothing is filled in where that doesn't match the holding's own values and trades.",
+    "accrualGrowsAt": "Grows at",
+    "accrualFixed": "Fixed rate",
+    "accrualPercent": "% of the index",
+    "accrualRate": "% a year",
+    "accrualPlus": "Plus % a year",
+    "accrualFromConnection": "As the bank states it. Correct it if your contract says otherwise.",
+    "accrualResultNoRate": "Enter a fixed rate or the % of the index first.",
+    "accrualResultTradesDisagree": "Nothing before {{date}} can be filled in: at this rate, the trades before then don't match the bank's balance. Check the rate. If it is right, the bank may report an earlier purchase on another day or at another price.",
+    "accrualResultNoData": "Couldn't load the index for these days. Try again later.",
+    "accrualIndexesOff": "Rates that follow an index are turned off on this server, so only a fixed rate can be used.",
+    "accrualResultError": "Couldn't fill it in. Try again in a minute."
   },
   "reports": {
     "cashScenario": {
@@ -4857,7 +4877,9 @@
     "planTitle": {
       "install": "Install {{name}}?",
       "update": "Update {{name}}?",
-      "remove": "Remove {{name}}?"
+      "remove": "Remove {{name}}?",
+      "use_local": "Use the local copy of {{name}}?",
+      "disable": "Disable the local copy of {{name}}?"
     },
     "planIntro": "This is what changes in this workspace:",
     "planFailed": "Couldn't load what this would change.",
@@ -4868,12 +4890,16 @@
     "confirm": {
       "install": "Install",
       "update": "Update",
-      "remove": "Remove"
+      "remove": "Remove",
+      "use_local": "Use local copy",
+      "disable": "Disable"
     },
     "done": {
       "install": "{{name}} installed",
       "update": "{{name}} updated",
-      "remove": "{{name}} removed"
+      "remove": "{{name}} removed",
+      "use_local": "{{name}} now runs the local copy",
+      "disable": "Local copy of {{name}} disabled"
     },
     "kind": {
       "category_groups_one": "{{count}} group",
@@ -4909,7 +4935,8 @@
       },
       "status": {
         "installed": "Installed",
-        "updates": "Updates available"
+        "updates": "Updates available",
+        "local": "Local"
       },
       "clear": "Clear filters",
       "trendingHint": "Fastest-growing, relative to their size",
@@ -5006,6 +5033,9 @@
     },
     "code": {
       "runsCode": "This plugin runs code on your server, isolated from Securo and your data. Plugins aren't reviewed by Securo: only install code you trust.",
+      "runsInBrowser": "It also runs code in your browser, to draw its widgets. That code can't reach this page, your session or the internet.",
+      "actions": "Actions in its widgets",
+      "actionsHint": "What people type in its widgets goes to the plugin's code on your server. Viewers can use these too.",
       "network": "Reaches",
       "noNetwork": "Nothing: no data leaves your server.",
       "access": "Uses in this workspace",
@@ -5118,6 +5148,9 @@
       "fileAccepts": "{{types}}, up to {{size}} KB",
       "fileAny": "Any file, up to {{size}} KB",
       "currentFile": "current: {{name}}",
+      "choicePlaceholder": "Choose an option",
+      "choiceNone": "None",
+      "choiceGone": "The option chosen for “{{field}}” is no longer offered. Choose again.",
       "fileSaved": "a file is saved",
       "fileWrongType": "{{name}} isn't a {{types}} file.",
       "fileTooBig": "{{name}} is larger than {{size}} KB.",
@@ -5132,7 +5165,35 @@
       "serviceError": "The service reported an error: {{message}}"
     },
     "onlyForBusiness": "Business workspaces only",
-    "onlyForPersonal": "Personal workspaces only"
+    "onlyForPersonal": "Personal workspaces only",
+    "local": {
+      "mark": "Local",
+      "markHint": "From a folder on this server, not from the catalog",
+      "available": "Local copy available",
+      "off": "Off",
+      "use": "Use local copy",
+      "disable": "Disable local copy",
+      "installPublic": "Install public version",
+      "inUse": "This workspace runs the local copy. Disabling it goes back to version {{version}}.",
+      "inUseAlone": "This workspace runs the local copy. Disabling it stops the plugin and keeps its connections.",
+      "newerPublic": "The catalog has version {{version}}.",
+      "isOff": "This plugin is off. Its connections and settings are kept.",
+      "folderGone": "Its folder on this server can't be read. The installed copy stays as it is.",
+      "problems": "Folders that can't be used as plugins",
+      "directory": "Local plugins folder",
+      "localOff": "Local, off",
+      "paused": "Paused",
+      "pausedOff": "Its plugin is off.",
+      "pausedWaiting": "The version in use doesn't support it. It resumes with the one that does.",
+      "plan": {
+        "use": "This workspace will run the copy in this server's folder, version {{version}}.",
+        "off": "The plugin stops running in this workspace. Its connections, settings, categories and rules stay, and its rules keep working.",
+        "back": "This workspace goes back to version {{version}}. Data the local copy saved stays as it is.",
+        "waiting": "Connections that pause and are kept: {{count}}",
+        "lost": "Version {{version}} can't be brought back: this server no longer has it, nor does the catalog."
+      },
+      "failed": "Couldn't load the plugins from this server's folder."
+    }
   },
   "library": {
     "title": "Library",
@@ -5919,6 +5980,25 @@
     "taxPlaceholder": "0 or 15%",
     "rateNeedsAmount": "Enter the amount first to work out the tax.",
     "rateWorksOut": "{{rate}} → {{tax}}"
+  },
+  "customWidget": {
+    "broken": "This widget ran into a problem, so here is its data instead.",
+    "hung": "This widget stopped responding, so here is its data instead.",
+    "private": "Values are hidden, and a plugin's widget can't hide its own. Here is its data instead.",
+    "showAnyway": "Show anyway",
+    "asData": "View as data",
+    "asWidget": "View as widget",
+    "updated": "This plugin was updated. Until you reload, you see the old version and its old numbers. Reloading clears what you typed.",
+    "reload": "Reload widget",
+    "action": {
+      "failed": "That didn't work: the plugin ran into a problem.",
+      "slow": "The plugin took too long to answer. Try again in a moment.",
+      "busy": "Too many answers are still on their way. Wait a moment and try again.",
+      "updated": "This plugin was updated. Reload the widget, then try again.",
+      "gone": "This plugin is no longer active in this workspace.",
+      "unavailable": "The plugin can't be reached right now. Try again in a moment.",
+      "unasked": "The widget tried to do this by itself. Press or change something in it first."
+    }
   },
   "fiscalDocuments": {
     "title": "Fiscal documents",

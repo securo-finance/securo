@@ -466,7 +466,7 @@ function renderSummary(
         type: String(p.type ?? '?'),
         date: String(p.date ?? ''),
         account: String((p.account_name as string) ?? '?'),
-      }) + splitSummary(p as Record<string, unknown>, fmt)
+      }) + (p.is_paid ? ` — ${t('transactions.paid')}` : '') + splitSummary(p as Record<string, unknown>, fmt)
     case 'create_recurring_transaction':
       return t('agents.proposal.summary.createRecurring', {
         description: String(p.description ?? '?'),
@@ -893,6 +893,7 @@ async function applyProposal(data: ProposalData): Promise<string | void> {
         account_id: (p.account_id as string) || undefined,
         category_id: (p.category_id as string) || undefined,
         notes: (p.notes as string) || undefined,
+        ...(p.is_paid ? { is_paid: true } : {}),
         ...(splitsPayload ? { splits: splitsPayload } : {}),
         ...(linesPayload ? { category_lines: linesPayload, category_id: undefined } : {}),
       } as Parameters<typeof transactions.create>[0])

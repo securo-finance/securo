@@ -172,8 +172,8 @@ export default function DashboardPage() {
   const locale = useDisplayLocale()
   const dateLocale = useDateLocale()
   // The installed plugins' widgets join Securo's own (ADR 0034).
-  const { entries: pluginWidgets } = usePluginWidgets()
-  const dashboardLayout = useLayout('dashboard', pluginWidgets)
+  const { entries: pluginWidgets, off: pluginsOff } = usePluginWidgets()
+  const dashboardLayout = useLayout('dashboard', pluginWidgets, pluginsOff)
   const { openLibrary } = useLibrary()
   const [editing, setEditing] = useState(false)
   // A widget this workspace can't run (invoices in a Personal one, the agent

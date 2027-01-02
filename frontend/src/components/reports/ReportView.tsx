@@ -21,6 +21,7 @@ import {
   YAxis,
 } from 'recharts'
 
+import { CustomBlock } from '@/components/reports/CustomBlock'
 import { Button } from '@/components/ui/button'
 import { Hint } from '@/components/ui/tooltip'
 import { useDateLocale, useDisplayLocale } from '@/hooks/use-display-locale'
@@ -633,23 +634,41 @@ function Table({ block, f }: { block: Block<'table'>; f: Formatter }) {
 }
 
 /**
+ * What a block is known by from one month to the next. A widget holds what
+ * someone typed or chose to show, so its place won't do: the next month may
+ * lack the one before it. Its title says which it is.
+ */
+function blockKey(blocks: ReportViewBlock[], i: number) {
+  if (!blocks[i].custom) return i
+  const title = blocks[i].title ?? ''
+  const sameTitle = blocks.slice(0, i).filter((other) => other.custom && (other.title ?? '') === title)
+  return `${title} ${sameTitle.length}`
+}
+
+/**
  * A report's view, drawn with Securo's own components (ADR 0028): blocks on
  * a 12-column grid (stacked on a phone) of figures, charts, heatmaps,
  * treemaps, flows, waterfalls, progress, tables and plain text. Values follow
- * privacy mode and the person's language; nothing in a view is run or fetched.
+ * privacy mode and the person's language; nothing in a view is run or fetched,
+ * but a plugin's own widget (ADR 0114), which `CustomBlock` keeps locked away.
+ * `name` is what the page calls the view, for a widget without a title, and
+ * `fading` says that newer figures are on their way.
  */
-export function ReportView({ view, currency, flat = false, monthNames }: { view: View; currency: string; flat?: boolean; monthNames?: MonthNames }) {
+export function ReportView({ view, currency, name, flat = false, fading = false, monthNames }: { view: View; currency: string; name?: string; flat?: boolean; fading?: boolean; monthNames?: MonthNames }) {
   const f = useFormatter(view.currency ?? currency, monthNames)
   return (
     <Flat.Provider value={flat}>
-    <div className="@container">
+    <div className={cn('@container transition-opacity', fading && 'opacity-60')} aria-busy={fading}>
     <div className="grid grid-cols-12 gap-5">
       {view.blocks.map((block, i) => {
-        const width = WIDTHS[block.width ?? (block.type === 'kpi' ? 'quarter' : 'full')]
+        const width = WIDTHS[block.width ?? (block.type === 'kpi' && !block.custom ? 'quarter' : 'full')]
         let body: React.ReactNode
         switch (block.type) {
           case 'kpi':
-            return <div key={i} className={width}><Kpi block={block} f={f} /></div>
+            if (!block.custom) return <div key={i} className={width}><Kpi block={block} f={f} /></div>
+            // Its card is the widget's.
+            body = <Flat.Provider value><Kpi block={block} f={f} /></Flat.Provider>
+            break
           case 'chart':
             body = <ChartView block={block} f={f} />
             break
@@ -678,8 +697,10 @@ export function ReportView({ view, currency, flat = false, monthNames }: { view:
             return null
         }
         return (
-          <div key={i} className={width}>
-            <Card title={block.title}>{body}</Card>
+          <div key={blockKey(view.blocks, i)} className={width}>
+            <Card title={block.title}>
+              {block.custom ? <CustomBlock widget={block.custom} currency={view.currency ?? currency} label={block.title ?? name ?? ''} fallback={body} /> : body}
+            </Card>
           </div>
         )
       })}

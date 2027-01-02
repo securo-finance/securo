@@ -28,6 +28,6 @@
     "noFallthroughCasesInSwitch": true,
     "noUncheckedSideEffectImports": true
   },
-  "include": ["src"],
-  "exclude": ["**/*.test.ts", "**/*.test.tsx", "src/test/**"]
+  "include": ["src", "widget-kit"],
+  "exclude": ["**/*.test.ts", "**/*.test.tsx", "src/test/**", "widget-kit/testing.tsx"]
 }

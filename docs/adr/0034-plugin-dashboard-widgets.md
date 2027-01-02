@@ -18,6 +18,7 @@ The dashboard is a library like the reports page: someone places widgets on a 12
 - `GET /api/dashboard/plugins/{owner}/{name}/{key}` (`get_plugin_widget` in `backend/app/api/dashboard.py`) answers a widget as the report endpoint answers a report (`plugin_view_response` in `backend/app/api/reports.py`): the same 404, 422, 502 and 503, the same read by anyone who can see the workspace, the same `reports:read` for an access token, since the dashboard is under that scope. A code widget runs the plugin's `widget(params, context)` method, with `params["widget"]` naming it.
 - The frontend lists the installed plugins' widgets in the dashboard library under `plugin:<owner/name>:<key>` (`pluginWidgetEntries`). A placed one is drawn by `PluginWidget` (`frontend/src/components/dashboard-widgets.tsx`) for the month and the accounts in view, inside the widget's card. A query widget shows its total and its chart, and its table only when the table is the chart. A code widget's view is drawn with `ReportView` without each block's frame, since the card is the frame.
 - `ReportView` lays blocks out by the width of the space it has (container queries), not the screen's, so the same view stacks inside a narrow card and spreads across the reports page.
+- Extended by [0114](0114-plugin-widgets-run-locked-in-the-browser.md): a code widget can also hold `custom` blocks, as a code report can.
 
 ## Consequences
 

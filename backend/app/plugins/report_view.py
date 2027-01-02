@@ -3,16 +3,18 @@
 The plugin computes whatever it likes; what comes back is data only. There
 is no HTML, CSS, script or URL in a view: text is shown as text, colors are
 `#RRGGBB`, and every list is capped, so a report can't make the browser run
-or fetch anything, nor make the page unusable.
+or fetch anything, nor make the page unusable. A `custom` block only names a
+script of the plugin's package, which runs locked away from the page (ADR 0114).
 
 Blocks sit on a 12-column grid by their `width` (a phone shows them one
 under another): figures (`kpi`), charts over an axis (`chart`, series of
 bars, lines and areas, on one or two axes, with reference lines and a
 projected stretch), `heatmap`, `treemap`, `sankey`, `waterfall`,
-`progress`, `table` and `text`.
+`progress`, `table` and `text`, and `custom`, drawn by the plugin's script.
 """
 from __future__ import annotations
 
+import json
 from typing import Annotated, Any, Literal, Union
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
@@ -29,6 +31,9 @@ MAX_COLUMNS = 12
 MAX_TEXT = 2000
 MAX_CELLS = 2000
 MAX_NODES = 100
+#: Each `custom` block is a frame and a worker of its own.
+MAX_CUSTOM = 4
+MAX_CUSTOM_DATA = 256 * 1024
 
 Format = Literal["currency", "number", "percent", "text", "date"]
 Label = Annotated[str, Field(max_length=120)]
@@ -304,7 +309,7 @@ class TextBlock(_Block):
     text: Annotated[str, Field(max_length=MAX_TEXT)]
 
 
-Block = Annotated[
+PlainBlock = Annotated[
     Union[
         KpiBlock, ChartBlock, HeatmapBlock, TreemapBlock, SankeyBlock, WaterfallBlock, ProgressBlock, TableBlock,
         TextBlock,
@@ -313,14 +318,46 @@ Block = Annotated[
 ]
 
 
+class CustomBlock(_Block):
+    """A block the plugin's own script draws, and the ordinary block shown wherever it can't."""
+
+    type: Literal["custom"]
+    #: A key of the manifest's `view_scripts`.
+    script: Annotated[str, Field(max_length=64)]
+    #: Handed to the script as it is.
+    data: Any = None
+    #: Pixels held until the script has drawn; from then on it is as tall as what it draws.
+    height: Annotated[int, Field(ge=40, le=800)] = 240
+    fallback: PlainBlock
+
+    @model_validator(mode="after")
+    def _bounded_data(self) -> CustomBlock:
+        # A NaN, or a list too deep, would only fail once the whole answer is written, as a server error.
+        try:
+            size = len(json.dumps(self.data, allow_nan=False, ensure_ascii=False).encode())
+        except RecursionError:
+            raise ValueError("data is nested too deeply") from None
+        if size > MAX_CUSTOM_DATA:
+            raise ValueError(f"data is larger than {MAX_CUSTOM_DATA // 1024} KB")
+        return self
+
+
+Block = Annotated[Union[PlainBlock, CustomBlock], Field(discriminator="type")]
+
+
 class ReportView(_Model):
     #: The currency `currency` values are in; the viewer's when left out.
     currency: Annotated[str, Field(pattern=r"^[A-Z]{3}$")] | None = None
     blocks: list[Block] = Field(min_length=1, max_length=MAX_BLOCKS)
 
     @model_validator(mode="after")
-    def _bounded_points(self) -> ReportView:
-        points = sum(len(block.x) * len(block.series) for block in self.blocks if isinstance(block, ChartBlock))
+    def _bounded(self) -> ReportView:
+        custom = [block for block in self.blocks if isinstance(block, CustomBlock)]
+        if len(custom) > MAX_CUSTOM:
+            raise ValueError(f"a view holds at most {MAX_CUSTOM} custom blocks")
+        plain = (block.fallback for block in custom)
+        charts = [block for block in (*self.blocks, *plain) if isinstance(block, ChartBlock)]
+        points = sum(len(chart.x) * len(chart.series) for chart in charts)
         if points > MAX_TOTAL_POINTS:
             raise ValueError(f"a view draws at most {MAX_TOTAL_POINTS} chart points across its charts")
         return self

@@ -156,17 +156,24 @@ export function defaultLayout(surface: Surface): LayoutItem[] {
  *
  * `extra` are the plugins' items for the surface. Until they're known
  * (`null`), a plugin's item is kept as saved, so a change made meanwhile
- * can't drop it.
+ * can't drop it. The items of a plugin that is `off` are kept too, for when
+ * it's used again.
  */
 export function resolveLayout(
   surface: Surface,
   saved: LayoutItem[] | null | undefined,
   extra: LibraryEntry[] | null = [],
+  off: readonly string[] = [],
 ): LayoutItem[] {
   if (saved == null) return defaultLayout(surface)
   const known = new Set([...SURFACE_ENTRIES[surface], ...(extra ?? [])].map((entry) => entry.id))
   return saved
-    .filter((item) => known.has(item.id) || (extra === null && isPluginItemId(item.id)))
+    .filter(
+      (item) =>
+        known.has(item.id) ||
+        (extra === null && isPluginItemId(item.id)) ||
+        off.some((pluginId) => item.id.startsWith(pluginItemId(pluginId, ''))),
+    )
     .map((item) => (item.span !== undefined && SPANS.includes(item.span) ? item : { id: item.id }))
 }
 

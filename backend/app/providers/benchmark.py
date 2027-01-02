@@ -35,6 +35,7 @@ logger = logging.getLogger(__name__)
 DI_B3_SYMBOL = "B3:DI"
 BCB_SGS_SOAP_URL = "https://www3.bcb.gov.br/wssgs/services/FachadaWSSGS"
 BCB_SGS_URL = "https://api.bcb.gov.br/dados/serie/bcdata.sgs.{series}/dados"
+SGS_CDI = 12  # the CDI's series in the SGS, in percent a day
 IPEADATA_SERIES_URL = "https://www.ipeadata.gov.br/api/odata4/ValoresSerie(SERCODIGO='{series}')"
 YAHOO_LOOKUP_URL = "https://query2.finance.yahoo.com/v1/finance/lookup"
 YAHOO_SPARK_URL = "https://query1.finance.yahoo.com/v8/finance/spark"
@@ -389,6 +390,9 @@ class DailyRateSource:
         response = await client.get(self.url, params=params)
         if response.status_code == 429:
             raise BenchmarkRateLimitedError(f"{self.name} rate-limited benchmark history")
+        # The SGS says an empty date range this way here, as SOAP does below.
+        if response.status_code == 404 and "SGSNegocioException: Value(s) not found" in response.text:
+            return []
         response.raise_for_status()
         payload = response.json()
         if self.rows_key is not None and isinstance(payload, dict):
@@ -398,7 +402,7 @@ class DailyRateSource:
 
 @dataclass(frozen=True)
 class SGSSoapRateSource(DailyRateSource):
-    """SGS transport for any configured daily-percentage series."""
+    """SGS transport for any configured percentage series."""
 
     series: int = 0
 
@@ -462,6 +466,31 @@ class SGSSoapRateSource(DailyRateSource):
         return rows
 
 
+def sgs_sources(series: int, *, monthly: bool = False) -> tuple[DailyRateSource, ...]:
+    """An SGS series of rates in percent, through the service's two transports."""
+    return (
+        SGSSoapRateSource(
+            name="BCB SGS SOAP",
+            url=BCB_SGS_SOAP_URL,
+            series=series,
+            date_field="DATA",
+            rate_field="VALOR",
+            # The SOAP service dates a monthly value by its month alone.
+            date_format="%m/%Y" if monthly else "%d/%m/%Y",
+        ),
+        DailyRateSource(
+            name="BCB SGS",
+            url=BCB_SGS_URL.format(series=series),
+            date_field="data",
+            rate_field="valor",
+            date_format="%d/%m/%Y",
+            params={"formato": "json"},
+            start_param="dataInicial",
+            end_param="dataFinal",
+        ),
+    )
+
+
 class DailyRateHistoryLoader:
     """Load exact daily rates from configured sources in fallback order."""
 
@@ -499,16 +528,17 @@ class DailyRateHistoryLoader:
                 await client.aclose()
 
     @staticmethod
-    async def _load(
+    async def rates(
         source: DailyRateSource, client: httpx.AsyncClient, start_date: date, end_date: date
-    ) -> list[BenchmarkHistoryPoint]:
+    ) -> list[tuple[date, Decimal]]:
+        """What ``source`` publishes in the range, in percent, by its date."""
         try:
             rows = await source.rows(client, start_date, end_date)
             if not isinstance(rows, list):
                 raise BenchmarkProviderError(f"Unexpected history response from {source.name}")
 
             # Some APIs ignore date filters and return their entire series.
-            # Always restrict the observations before compounding the rates.
+            # Always restrict the observations to the range asked for.
             rates: list[tuple[date, Decimal]] = []
             for row in rows:
                 if not isinstance(row, dict):
@@ -531,15 +561,23 @@ class DailyRateHistoryLoader:
                 if not rate.is_finite() or rate <= -100:
                     raise BenchmarkProviderError(f"Invalid daily rate from {source.name}")
                 rates.append((point_date, rate))
-            points = accumulate_daily_rates(rates)
-            if not all(math.isfinite(point.value) for point in points):
-                raise BenchmarkProviderError(f"Daily rates from {source.name} overflow the index")
-            return points
+            return rates
         except BenchmarkProviderError:
             raise
-        # ArithmeticError: a rate large enough to overflow while compounding.
-        except (httpx.HTTPError, ValueError, ArithmeticError, ET.ParseError) as exc:
+        except (httpx.HTTPError, ValueError, ET.ParseError) as exc:
             raise BenchmarkProviderError(f"Could not load history from {source.name}") from exc
+
+    @classmethod
+    async def _load(
+        cls, source: DailyRateSource, client: httpx.AsyncClient, start_date: date, end_date: date
+    ) -> list[BenchmarkHistoryPoint]:
+        try:
+            points = accumulate_daily_rates(await cls.rates(source, client, start_date, end_date))
+        except ArithmeticError as exc:  # a rate large enough to overflow while compounding
+            raise BenchmarkProviderError(f"Could not load history from {source.name}") from exc
+        if not all(math.isfinite(point.value) for point in points):
+            raise BenchmarkProviderError(f"Daily rates from {source.name} overflow the index")
+        return points
 
 
 class B3DIBenchmarkProvider(BenchmarkProvider):
@@ -552,24 +590,7 @@ class B3DIBenchmarkProvider(BenchmarkProvider):
     def __init__(self, *, client: Optional[httpx.AsyncClient] = None) -> None:
         self._history_loader = DailyRateHistoryLoader(
             (
-                SGSSoapRateSource(
-                    name="BCB SGS SOAP",
-                    url=BCB_SGS_SOAP_URL,
-                    series=12,
-                    date_field="DATA",
-                    rate_field="VALOR",
-                    date_format="%d/%m/%Y",
-                ),
-                DailyRateSource(
-                    name="BCB SGS",
-                    url=BCB_SGS_URL.format(series=12),
-                    date_field="data",
-                    rate_field="valor",
-                    date_format="%d/%m/%Y",
-                    params={"formato": "json"},
-                    start_param="dataInicial",
-                    end_param="dataFinal",
-                ),
+                *sgs_sources(SGS_CDI),
                 DailyRateSource(
                     name="Ipeadata",
                     url=IPEADATA_SERIES_URL.format(series="SGS366_CDI366"),

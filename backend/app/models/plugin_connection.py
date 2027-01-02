@@ -30,6 +30,9 @@ class PluginConnection(Base):
     )
     plugin_id: Mapped[str] = mapped_column(String(120))
     integration: Mapped[str] = mapped_column(String(64))
+    # The integration's name per locale, kept while the installed manifest doesn't
+    # have it: only the plugin's other copy does, and the connection waits for it.
+    integration_name: Mapped[dict[str, str] | None] = mapped_column(JSON, nullable=True)
     name: Mapped[str] = mapped_column(String(100))
     # pending: waiting for its first sync; needs_auth: sign-in to finish or redo.
     status: Mapped[str] = mapped_column(String(20), default="pending")

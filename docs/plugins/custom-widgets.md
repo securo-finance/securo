@@ -1,0 +1,351 @@
+# Custom widgets
+
+A plugin with code can draw a widget of its own: people type in it, move a
+slider, press a button, and the answer changes at once. It works on the
+dashboard and as a report
+([ADR 0114](../adr/0114-plugin-widgets-run-locked-in-the-browser.md)).
+
+The widget is a script that runs in the reader's browser, in a web worker
+without a page, a session or a network. It sends Securo a list of components,
+and Securo draws them with its own buttons and fields. So a widget looks like
+Securo in every theme, and the script never touches the page. What it can't work
+out in the browser it asks your code on the server, with an [action](#actions).
+
+The working references are
+[`examples/plugins/savings-time/`](../../examples/plugins/savings-time/), how
+long it takes to save an amount, all in the browser, and
+[`examples/plugins/price-check/`](../../examples/plugins/price-check/), what a
+price would leave in an account, which needs the server. Copy one of the folders
+to start. General plugin docs are on the docs site:
+[Writing a plugin](https://docs.usesecuro.com/docs/features/plugins/authoring) and
+[Writing a plugin with code](https://docs.usesecuro.com/docs/features/plugins/code).
+
+## A small one, whole
+
+Three files. The plugin splits an amount between people.
+
+`securo-plugin.json`, only what a widget adds to a plugin with code:
+
+```json
+{
+  "min_securo_version": "0.31.0",
+  "runtime": { "entrypoint": "split:plugin" },
+  "view_scripts": { "split": { "path": "split.js", "libraries": ["securo-ui@1"] } },
+  "contributes": {
+    "widgets": [{ "key": "split", "name": "Split an amount", "code": true, "width": "third" }]
+  }
+}
+```
+
+An older Securo can't read a manifest with `view_scripts` or `actions`. So
+`min_securo_version` must be at least 0.31.0, the first with custom widgets.
+People on an older one are then offered your newest release that still runs
+there.
+
+`split.py`, on the server:
+
+```python
+class Plugin:
+    def widget(self, params, context):
+        amount = 120
+        return {"blocks": [{
+            "type": "custom",
+            "script": "split",
+            "height": 170,
+            "data": {"amount": amount},
+            "fallback": {
+                "type": "table",
+                "columns": [
+                    {"key": "amount", "label": "Amount", "format": "currency"},
+                    {"key": "people", "label": "People"},
+                    {"key": "each", "label": "Each", "format": "currency"},
+                ],
+                "rows": [{"amount": amount, "people": n, "each": amount / n} for n in (2, 3, 4)],
+            },
+        }]}
+
+
+plugin = Plugin()
+```
+
+`split.js`, in the browser:
+
+```js
+const { React, start, ui, useSecuro } = Securo
+const h = React.createElement
+
+function Split({ data }) {
+  const { format, parseAmount } = useSecuro()
+  const [text, setText] = React.useState(null)
+  const [people, setPeople] = React.useState(2)
+  const amount = parseAmount(text ?? format.number(data.amount))
+  return h('div', { className: 'space-y-3' },
+    h(ui.Label, { htmlFor: 'amount' }, 'Amount'),
+    h(ui.AmountField, { id: 'amount', className: 'w-full', value: text ?? format.number(data.amount), onChange: setText }),
+    h(ui.Label, { htmlFor: 'people' }, `Between ${people}`),
+    h(ui.Slider, { id: 'people', min: 1, max: 10, value: people, onChange: (value) => setPeople(Number(value)) }),
+    h('p', { className: 'text-xl font-bold', role: 'status' }, amount === null ? '–' : format.currency(amount / people)))
+}
+
+start((data) => h(Split, { data }))
+```
+
+## The block
+
+`widget` and `report` return it like any other block, at most 4 in one view.
+What else they get and return is the same as for any report from code.
+
+| Key | |
+|---|---|
+| `script` | Which of the manifest's `view_scripts` draws it. Required |
+| `fallback` | The plain version: an ordinary block, with the fields in [`report_view.py`](../../backend/app/plugins/report_view.py). Required |
+| `data` | What the script starts from: any JSON, up to 256 KB. Everyone who can open the view gets it, viewers too |
+| `height` | 40 to 800 pixels, 240 if left out. It holds the place until the script has drawn. From then on the widget is as tall as what it draws |
+| `title`, `width` | As in any other block |
+
+**The plain version is a real part of the widget.** People see it when values
+are hidden, under "View as data", and when the script fails to draw or stops
+answering. The Android app and access tokens get it in place of the widget. The
+server makes it before anyone types, so let it say what its numbers are for, as
+the column with the amount does above. When values are hidden, only number fields
+are: a title, a label and a text cell show as you wrote them, so keep amounts out
+of them.
+
+**A `title` says which widget it is.** It belongs to the custom block, not to its
+fallback. With the same title for another month the widget stays open, with what
+someone typed. With another title it starts afresh. So keep the month out of it,
+and when a view has several widgets, give each a title of its own.
+
+## The script
+
+One file in the package, plain JavaScript in UTF-8, up to 256 KB. A plugin can
+have ten. `libraries` names what it uses, and `securo-ui@1` is the one there is.
+
+`Securo` holds everything:
+
+| | |
+|---|---|
+| `React` | React 19 with its hooks |
+| `start(view)` | Draws `view(data)`, and again whenever Securo has new `data`, for example for another month. What people typed is kept then, unless your code on the server fails for it or the title is another one. So read `data` where you need it: a copy in a state would stay the old one |
+| `ui` | The components below |
+| `useSecuro()` | The reader's side, see below |
+| `run(action, args)` | Has your code on the server work something out, see [Actions](#actions) |
+| `jsx` | For a build with JSX, see [With JSX](#with-jsx-and-types) |
+
+### Components
+
+| | Props, beside the common ones |
+|---|---|
+| `Button` | `variant` (`default`, `secondary`, `outline`, `ghost`, `link`, `destructive`), `size` (`default`, `xs`, `sm`, `lg`, and `icon` sizes), `disabled`, `onClick()` |
+| `Label` | `htmlFor`, the `id` of its field |
+| `Input` | `value`, `onChange(text)`, `onBlur(text)`, `onEnter()`, `placeholder`, `maxLength`, `disabled` |
+| `AmountField` | The same, and `suffix`: a short mark after the number, such as % or USD. Marked as wrong while the number can't be read |
+| `Select` | `value`, `options` (up to 500 of `{ value, label }`), `onValueChange(value)`, `placeholder`, `disabled`. Each option is drawn, also while the list is closed, so many long lists reach the [limits](#limits) |
+| `Slider` | `value`, `min` (0), `max` (100), `step` (1), `onChange(text)`, `disabled` |
+
+`div`, `section`, `span`, `p`, `strong`, `ul`, `li`, `h3` and `h4` are there too.
+
+Everything takes `id`, `className`, `role`, `dir`, `style` and `aria-` attributes:
+
+- `className` takes Tailwind's layout, text and color classes from a fixed list,
+  in [`frame.css`](../../frontend/widget-kit/frame.css). `sm:` and `md:` measure
+  the widget, not the window.
+- `style` takes `background`, `backgroundColor`, `accentColor`, `color`, `width`
+  and `height`. A color can be `var(--primary)`, `var(--chart-1)` and so on.
+
+What isn't on the list is left out, and the browser's console names it. (Firefox's
+console also has a line about a blocked `eval` for every widget: that is Securo
+checking its own lock.)
+
+### What differs from React in a page
+
+- `onChange`, `onBlur` and `onValueChange` get the value, not an event.
+- Only a `Button` can be clicked. A `div` takes no `onClick`.
+- Fields need a `value`: there is no `defaultValue`.
+- An error while drawing brings the plain version, unless an error boundary of
+  yours catches it. Once the widget is on the screen, an error in an event, a
+  timer or a promise doesn't: the widget and what someone typed stay, and only
+  the browser's console names it. Catch those yourself, and say what went wrong.
+- There is no `window`, `document` or `localStorage`, no `fetch`, and a `ref`
+  gives no element. What is left is in
+  [`prelude.ts`](../../frontend/widget-kit/prelude.ts).
+
+### The reader's side
+
+`useSecuro()` gives:
+
+| | |
+|---|---|
+| `lang`, `dir` | The language (`en`, `pt-BR`) and its direction. Write your texts in it |
+| `locale`, `currency` | The number format, which can differ from the language, and the view's currency |
+| `format.currency(value, code?)` | `$1,234.50` |
+| `format.percent(value, digits = 2)` | 12.5 is `12.50%` |
+| `format.number(value, digits = 2)` | A number to put in a field: no marks between thousands, and up to `digits` decimals |
+| `format.date(when, options?)` | A day (`2026-12-30`) or a time. `options` are those of `Intl.DateTimeFormat` |
+| `parseAmount(text)` | What someone typed as a number, or null. People write numbers their own way: `1,234.5` or `1.234,5` |
+| `dark`, `colors` | The theme, and its colors by name |
+
+## Actions
+
+Do a sum in the browser where you can: it is there at once. Ask the server for
+what the browser hasn't got, such as a balance as it is right now, or an answer
+from a host the plugin may reach. The manifest declares what can be asked:
+
+```json
+{
+  "api_scopes": [{ "scope": "accounts:read", "purpose": "The balance of the account you pick." }],
+  "actions": [{ "key": "check", "name": "Work out what a price leaves in an account", "inputs": ["accounts"] }]
+}
+```
+
+The `name` is shown to the owner before installing. `inputs` are those of a code
+report, each covered by `api_scopes`, without `transactions`, since an action has
+no period. They are read when the action runs, for the whole workspace, also when
+the dashboard shows only some accounts.
+
+In the script, `run` gives a promise:
+
+```js
+const { run } = Securo
+
+async function check() {
+  setBusy(true) // turns the button off
+  try {
+    setAnswer(await run('check', { account, price }))
+  } catch (error) {
+    setProblem(error.message) // a sentence for the reader
+  }
+  setBusy(false)
+}
+```
+
+On the server, your `action` method answers with any JSON. A float that is `NaN` or
+infinite arrives as `null`:
+
+```python
+class Refused(Exception):
+    pass
+
+
+class Plugin:
+    def action(self, params, context):
+        sent = params["args"]
+        account = next((a for a in params["data"]["accounts"] if a["id"] == sent["account"]), None)
+        if account is None:
+            raise Refused("This account isn't there any more. Pick another one.")
+        return {"left": float(account["balance"]) - sent["price"]}
+```
+
+| In `params` | |
+|---|---|
+| `action` | Which one, by its key |
+| `args` | What the script sent. It comes from a browser, so check it |
+| `data` | The `inputs` |
+| `today`, `currency`, `lang` | As a view gets them |
+
+**An action follows something the person did**: a click, Enter, a picked option, a
+change in a field. Each is good for one action, within five seconds. Leaving a field
+counts only after a change in it. So an action can't run when the widget opens, long
+after a click, or twice for one.
+
+**Turn the button off before you call `run`**, as above. The second click of a
+double click then does nothing.
+
+**While someone types or drags a slider, wait until they pause**, for 300 ms say,
+and then ask once. Securo runs a widget's actions one after the other. When more
+than five wait, the oldest gets an error, so what was asked for last is what shows
+in the end.
+
+**An action only answers.** Viewers can run it too, so it must not change anything
+at an outside service either. What it writes to its folder is gone for the next one,
+and so is what it leaves in `/tmp` or `/dev/shm`. Keep files in `HOME` or `TMPDIR` all
+the same: while a call runs, other plugins can see the names in those shared folders.
+
+**When it fails, the promise does too**, and what the person typed stays. The error's
+`message` is meant for them, in their language:
+
+- An error of a class named `Refused` is for what they can put right. Its text is
+  shown as you wrote it, up to 500 characters.
+- For any other error Securo has a sentence of its own. The browser's console names
+  the reason, and the backend's log the kind of error. What your code prints is in
+  the log of `plugins-runner`.
+- The same goes for an action that takes too long, a plugin that was switched off or
+  removed, and one that was updated while the widget was open. Then Securo also
+  offers to reload the widget.
+
+## With JSX and types
+
+[`securo.d.ts`](../../frontend/widget-kit/securo.d.ts) describes all of this. Copy
+it into your project, and an editor marks a component or a prop that Securo
+doesn't draw. In `tsconfig.json`:
+
+```json
+{
+  "compilerOptions": {
+    "target": "es2022", "lib": ["es2022"], "module": "esnext", "moduleResolution": "bundler",
+    "strict": true, "noEmit": true, "skipLibCheck": true, "types": [],
+    "jsx": "react-jsx", "jsxImportSource": "securo"
+  },
+  "include": ["src", "securo.d.ts"]
+}
+```
+
+Import `react` and `securo` as usual. Securo has both already, so the build points
+at them instead of packing them. With `esbuild`, and `@types/react` for the types:
+
+```js
+// build.mjs
+import { build } from 'esbuild'
+
+const GIVEN = { react: 'Securo.React', securo: 'Securo', 'react/jsx-runtime': 'Securo.jsx', 'securo/jsx-runtime': 'Securo.jsx' }
+await build({
+  entryPoints: ['src/split.tsx'], outfile: 'split.js', bundle: true, minify: true, format: 'iife', jsx: 'automatic', charset: 'utf8',
+  plugins: [{
+    name: 'given',
+    setup({ onResolve, onLoad }) {
+      onResolve({ filter: /^(react|securo)(\/jsx-runtime)?$/ }, ({ path }) => ({ path, namespace: 'given' }))
+      onLoad({ filter: /.*/, namespace: 'given' }, ({ path }) => ({ contents: `module.exports = ${GIVEN[path]}` }))
+    },
+  }],
+})
+```
+
+Commit the built script: Securo takes it from the package and builds nothing.
+
+## Before a release
+
+[Test your plugin locally](https://github.com/securo-finance/plugins#test-your-plugin-locally)
+says how to install it on a Securo of your own, which has to be version 0.31.0 or
+newer: an older one refuses the plugin. Or put its folder on your server, where each
+edit is offered as an update ([ADR 0115](../adr/0115-plugins-from-a-folder-on-the-server.md)).
+Look at the widget:
+
+- on a phone, 320 pixels wide, and in a narrow card on the dashboard
+- with the keyboard alone, and by touch
+- in a light and a dark theme, and in another language and number format
+- as data, and with values hidden
+
+## Limits
+
+| | |
+|---|---|
+| One drawing | 5,000 elements and texts, 20 levels deep, with 100,000 characters of text, also in fields, and a million in all. A list counts as twelve and each of its options as one, an amount field as three |
+| One element | 60 props, 5,000 characters in a text, 1,000 in an attribute, 200 in a style |
+| A script | Stopped when it doesn't answer for 5 seconds, sends over 1,500 messages in one, or keeps Securo drawing for most of 3 seconds |
+| An action | 64 KB sent, 256 KB back, 15 seconds with the time it waits for others. One person can have three of a plugin under way |
+| An open widget | Keeps its release. After an update, Securo offers to reload it |
+
+What is too long in one element is cut. Past the limits of a drawing or a script,
+the plain version takes the widget's place, and the browser's console says why.
+
+**Some boxes inside one another take room from what is in them**: grids, flex
+columns, and boxes as tall as what is around them (`h-full`, `min-h-full`, or a
+`height` that isn't a plain length). Safari lays out what is in there again and
+again. The first four cost next to nothing, or the first two if they are grids
+with columns. From then on each one more leaves room for less than half as much.
+Grids with columns directly in one another count from the second on, and each
+leaves room for a quarter. Nine cards with sixteen tiles each fit well. To stack a
+few lines, `space-y-1` does what a `grid gap-1` does and takes nothing.
+
+A widget keeps nothing: what people typed is gone when they leave the page, or move
+cards around on the dashboard.

@@ -179,7 +179,7 @@ describe('Value history of a holding with trades', () => {
     api.assetGroups.list.mockResolvedValue([])
     api.accounts.list.mockResolvedValue([])
     api.currencies.list.mockResolvedValue([])
-    api.priceHistory.gaps.mockResolvedValue({ gaps: [], filled_asset_ids: [] })
+    api.priceHistory.gaps.mockResolvedValue({ gaps: [], filled_asset_ids: [], accrual_asset_ids: [] })
   })
 
   const trades = [
@@ -357,9 +357,9 @@ describe('Value history of a holding with trades', () => {
   })
 
   it('marks the oldest value as the purchase when it is on the first buy\'s day', async () => {
-    // A value filled in from market history on the day of the first buy.
+    // A value filled in from market history on the day of the first buy, and one from a rate.
     api.assets.values.mockResolvedValue([
-      { id: 'v2', asset_id: 'asset-1', date: '2026-03-03', amount: 23, source: 'history' },
+      { id: 'v2', asset_id: 'asset-1', date: '2026-03-03', amount: 23, source: 'accrual' },
       { id: 'v1', asset_id: 'asset-1', date: '2026-03-02', amount: 21, source: 'history' },
     ])
     await openHistory(synced, trades)
@@ -367,6 +367,7 @@ describe('Value history of a holding with trades', () => {
     expect(within(oldest).getByText(t('assets.sourcePurchase'))).toBeInTheDocument()
     expect(oldest).toHaveTextContent(t('assets.valueHistoryBought', { amount: '$20.00' }))
     expect(within(oldest).getByText(t('assets.sourceHistory'))).toBeInTheDocument()
+    expect(within(historyRow('$23.00')).getByText(t('assets.sourceAccrual'))).toBeInTheDocument()
     expect(within(historyRow('$23.00')).queryByText(t('assets.sourcePurchase'))).not.toBeInTheDocument()
   })
 
@@ -380,9 +381,10 @@ describe('Value history of a holding with trades', () => {
     api.priceHistory.gaps.mockResolvedValue({
       gaps: [{
         asset_id: priced.id, name: priced.name, currency: 'USD', start: '2026-01-15', end: '2026-05-31',
-        query: 'AAPL', symbol: 'AAPL', has_filled_values: false,
+        query: 'AAPL', symbol: 'AAPL', has_filled_values: false, accrual: null,
       }],
       filled_asset_ids: [],
+      accrual_asset_ids: [],
     })
     let deliver: (value: { date: string; amount: number }[]) => void = () => {}
     api.assets.valueTrend.mockReturnValue(new Promise((resolve) => { deliver = resolve }))

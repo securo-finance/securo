@@ -438,6 +438,7 @@
     "allYears": "All years",
     "emptyYear": "W roku {{year}} nic nie wystawiono.",
     "showAllYears": "Show all years",
+    "openOtherYears": "Otwarte z innych lat: {{count}}",
     "label": {
       "invoice": "Invoice",
       "billTo": "Bill to",
@@ -3023,7 +3024,26 @@
     "priceHistoryResultTradesDisagree": "Nie można uzupełnić niczego przed {{date}}: ceny tego symbolu sprzed tej daty nie zgadzają się z transakcjami pozycji. Jeśli transakcje są poprawne, źródło prawdopodobnie skorygowało starsze ceny o zdarzenie, którego nie podaje jako podziału, na przykład emisję z prawem poboru.",
     "performanceIncludesIncome": "Stopy zwrotu obejmują dywidendy, odsetki i inne przychody zapisane przy Twoich pozycjach, przed opodatkowaniem.",
     "performanceIncomeHint": "Przychody, które wypłaciła Ci pozycja, liczą się do jej stopy zwrotu. Gdy wypłacana jest dywidenda, cena zwykle spada o mniej więcej tę samą kwotę, więc jedno równoważy drugie i nie wygląda to na stratę. Liczą się w dniu bez prawa do dywidendy albo w dniu wypłaty, jeśli go nie podano. Zapisuj tylko przychody, które Ci wypłacono: jeśli zostały w pozycji, jej wartość już je pokazuje.",
-    "performanceBenchmarkIncomeHint": "Akcje i fundusze, z którymi porównujesz, też uwzględniają swoje dywidendy. Wiele indeksów je pomija, więc mogą wyglądać gorzej, niż było naprawdę."
+    "performanceBenchmarkIncomeHint": "Akcje i fundusze, z którymi porównujesz, też uwzględniają swoje dywidendy. Wiele indeksów je pomija, więc mogą wyglądać gorzej, niż było naprawdę.",
+    "sourceAccrual": "Według oprocentowania",
+    "accrualGap": "Brak wartości przed {{date}}. Można je uzupełnić według oprocentowania.",
+    "accrualFilled": "Niektóre wartości uzupełniono według oprocentowania.",
+    "accrualFill": "Uzupełnij według oprocentowania",
+    "accrualRemoveConfirm": "Usuwa wszystkie wartości tej pozycji uzupełnione według oprocentowania. Wykres wróci dla tych dni do cen transakcji.",
+    "accrualDialogDescription": "Każdy dzień przed pierwszym saldem banku jest wyliczany z niego według oprocentowania poniżej. Nic nie zostanie uzupełnione tam, gdzie wynik nie zgadza się z zapłaconą ceną.",
+    "fillDialogTitle": "Uzupełnij dni sprzed dodania pozycji",
+    "fillDialogDescription": "Pozycja z symbolem rynkowym otrzymuje ceny zamknięcia, a instrument o stałym dochodzie jest wyliczany według oprocentowania. Nic nie zostanie uzupełnione tam, gdzie wynik nie zgadza się z wartościami i transakcjami samej pozycji.",
+    "accrualGrowsAt": "Rodzaj oprocentowania",
+    "accrualFixed": "Stałe oprocentowanie",
+    "accrualPercent": "% indeksu",
+    "accrualRate": "% rocznie",
+    "accrualPlus": "Plus % rocznie",
+    "accrualFromConnection": "Tak, jak podaje bank. Popraw, jeśli umowa mówi co innego.",
+    "accrualResultNoRate": "Najpierw podaj stałe oprocentowanie lub % indeksu.",
+    "accrualResultTradesDisagree": "Nie można uzupełnić niczego przed {{date}}: przy tym oprocentowaniu wcześniejsze transakcje nie zgadzają się z saldem banku. Sprawdź oprocentowanie. Jeśli jest poprawne, bank mógł podać wcześniejszy zakup z innym dniem lub po innej cenie.",
+    "accrualResultNoData": "Nie udało się wczytać indeksu dla tych dni. Spróbuj ponownie później.",
+    "accrualIndexesOff": "Indeksy są wyłączone na tym serwerze, więc można użyć tylko stałego oprocentowania.",
+    "accrualResultError": "Nie udało się uzupełnić. Spróbuj ponownie za minutę."
   },
   "reports": {
     "cashScenario": {
@@ -5003,7 +5023,9 @@
     "planTitle": {
       "install": "Zainstalować {{name}}?",
       "update": "Zaktualizować {{name}}?",
-      "remove": "Usunąć {{name}}?"
+      "remove": "Usunąć {{name}}?",
+      "use_local": "Użyć kopii lokalnej {{name}}?",
+      "disable": "Wyłączyć kopię lokalną {{name}}?"
     },
     "planIntro": "Oto co zmieni się w tym obszarze roboczym:",
     "planFailed": "Nie udało się wczytać, co by się zmieniło.",
@@ -5014,12 +5036,16 @@
     "confirm": {
       "install": "Zainstaluj",
       "update": "Zaktualizuj",
-      "remove": "Usuń"
+      "remove": "Usuń",
+      "use_local": "Użyj kopii lokalnej",
+      "disable": "Wyłącz"
     },
     "done": {
       "install": "Zainstalowano {{name}}",
       "update": "Zaktualizowano {{name}}",
-      "remove": "Usunięto {{name}}"
+      "remove": "Usunięto {{name}}",
+      "use_local": "{{name}} używa teraz kopii lokalnej",
+      "disable": "Kopia lokalna {{name}} wyłączona"
     },
     "kind": {
       "category_groups_one": "{{count}} grupa",
@@ -5063,7 +5089,8 @@
       },
       "status": {
         "installed": "Zainstalowane",
-        "updates": "Z aktualizacją"
+        "updates": "Z aktualizacją",
+        "local": "Lokalna"
       },
       "clear": "Wyczyść filtry",
       "trendingHint": "Najszybciej rosnące względem swojej wielkości",
@@ -5166,6 +5193,9 @@
     },
     "code": {
       "runsCode": "Ta wtyczka uruchamia kod na Twoim serwerze, odizolowany od Securo i Twoich danych. Securo nie weryfikuje wtyczek: instaluj tylko kod, któremu ufasz.",
+      "runsInBrowser": "Uruchamia też kod w Twojej przeglądarce, aby narysować swoje widżety. Ten kod nie ma dostępu do tej strony, Twojej sesji ani internetu.",
+      "actions": "Działania w jego widżetach",
+      "actionsHint": "To, co ludzie wpisują w widżetach, trafia do kodu wtyczki na Twoim serwerze. Mogą z nich korzystać także osoby z dostępem tylko do podglądu.",
       "network": "Łączy się z",
       "noNetwork": "Niczym: żadne dane nie opuszczają Twojego serwera.",
       "access": "Używa w tym obszarze roboczym",
@@ -5278,6 +5308,9 @@
       "fileAccepts": "{{types}}, do {{size}} KB",
       "fileAny": "Dowolny plik, do {{size}} KB",
       "currentFile": "obecny: {{name}}",
+      "choicePlaceholder": "Wybierz opcję",
+      "choiceNone": "Brak",
+      "choiceGone": "Opcja wybrana dla „{{field}}” nie jest już dostępna. Wybierz ponownie.",
       "fileSaved": "plik jest zapisany",
       "fileWrongType": "{{name}} nie jest plikiem {{types}}.",
       "fileTooBig": "{{name}} ma więcej niż {{size}} KB.",
@@ -5292,7 +5325,35 @@
       "serviceError": "Usługa zgłosiła błąd: {{message}}"
     },
     "onlyForBusiness": "Tylko firmowe obszary robocze",
-    "onlyForPersonal": "Tylko osobiste obszary robocze"
+    "onlyForPersonal": "Tylko osobiste obszary robocze",
+    "local": {
+      "mark": "Lokalna",
+      "markHint": "Z folderu na tym serwerze, nie z katalogu",
+      "available": "Dostępna kopia lokalna",
+      "off": "Wyłączona",
+      "use": "Użyj kopii lokalnej",
+      "disable": "Wyłącz kopię lokalną",
+      "installPublic": "Zainstaluj wersję publiczną",
+      "inUse": "Ten obszar roboczy używa kopii lokalnej. Jej wyłączenie przywraca wersję {{version}}.",
+      "inUseAlone": "Ten obszar roboczy używa kopii lokalnej. Jej wyłączenie zatrzymuje wtyczkę i zachowuje połączenia.",
+      "newerPublic": "W katalogu jest wersja {{version}}.",
+      "isOff": "Ta wtyczka jest wyłączona. Jej połączenia i ustawienia są zachowane.",
+      "folderGone": "Nie można odczytać jej folderu na tym serwerze. Zainstalowana kopia pozostaje bez zmian.",
+      "problems": "Foldery, których nie można użyć jako wtyczek",
+      "directory": "Folder wtyczek lokalnych",
+      "localOff": "Lokalna, wyłączona",
+      "paused": "Wstrzymane",
+      "pausedOff": "Wtyczka jest wyłączona.",
+      "pausedWaiting": "Używana wersja go nie obsługuje. Wznowi się z wersją, która je obsługuje.",
+      "plan": {
+        "use": "Ten obszar roboczy będzie używać kopii z folderu tego serwera, wersja {{version}}.",
+        "off": "Wtyczka przestaje działać w tym obszarze roboczym. Połączenia, ustawienia, kategorie i reguły zostają, a reguły nadal działają.",
+        "back": "Ten obszar roboczy wraca do wersji {{version}}. Dane zapisane przez kopię lokalną pozostają bez zmian.",
+        "waiting": "Połączenia wstrzymane i zachowane: {{count}}",
+        "lost": "Nie można przywrócić wersji {{version}}: nie ma jej już na tym serwerze ani w katalogu."
+      },
+      "failed": "Nie udało się wczytać wtyczek z folderu tego serwera."
+    }
   },
   "library": {
     "title": "Biblioteka",
@@ -6107,6 +6168,25 @@
     "taxPlaceholder": "0 lub 15%",
     "rateNeedsAmount": "Najpierw wpisz kwotę, aby obliczyć podatek.",
     "rateWorksOut": "{{rate}} → {{tax}}"
+  },
+  "customWidget": {
+    "broken": "Ten widżet napotkał problem, więc zamiast niego widzisz jego dane.",
+    "hung": "Ten widżet przestał odpowiadać, więc zamiast niego widzisz jego dane.",
+    "private": "Wartości są ukryte, a widżet wtyczki nie potrafi ukryć swoich. Zamiast niego widzisz jego dane.",
+    "showAnyway": "Pokaż mimo to",
+    "asData": "Pokaż jako dane",
+    "asWidget": "Pokaż jako widżet",
+    "updated": "Ta wtyczka została zaktualizowana. Do czasu ponownego wczytania widać starą wersję i jej stare liczby. Ponowne wczytanie usunie to, co wpisano.",
+    "reload": "Wczytaj widżet ponownie",
+    "action": {
+      "failed": "Nie udało się: wtyczka napotkała problem.",
+      "slow": "Wtyczka zbyt długo nie odpowiadała. Spróbuj ponownie za chwilę.",
+      "busy": "Zbyt wiele odpowiedzi jest jeszcze w drodze. Poczekaj chwilę i spróbuj ponownie.",
+      "updated": "Ta wtyczka została zaktualizowana. Wczytaj widżet ponownie i spróbuj jeszcze raz.",
+      "gone": "Ta wtyczka nie jest już aktywna w tym obszarze roboczym.",
+      "unavailable": "Nie można teraz połączyć się z wtyczką. Spróbuj ponownie za chwilę.",
+      "unasked": "Widżet próbował zrobić to sam. Najpierw naciśnij lub zmień w nim coś."
+    }
   },
   "fiscalDocuments": {
     "title": "Dokumenty fiskalne",

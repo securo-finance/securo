@@ -102,6 +102,15 @@ Below 768 px a transaction is a card (`frontend/src/components/mobile-transactio
 
 `frontend/src/components/mobile-transaction-row.test.tsx` covers the order, the amounts and the account names, and `frontend/src/lib/date-utils.test.ts` the day titles.
 
+## Plugin widgets
+
+A plugin can draw its own widget (ADR 0114), with the parts in `frontend/widget-kit/draw.tsx`. They are Securo's own components, so what this guide says of a control holds there too.
+
+- **The page says whose it is before someone types.** On the dashboard, "From ..." sits above a widget the plugin draws, and below everything else.
+- **What replaces a widget is never silent.** A short notice says why the plain version is there and has the one button that changes it. "View as data" and "View as widget" stay below the block.
+- **A bar that sticks to the top of the page carries `data-top-bar`.** A widget asks the page which part of it can be seen, to open a list where the reader looks, and the page counts what such a bar covers. The bars in `frontend/src/components/app-layout.tsx` have it.
+- **The slider** is the browser's own `range` input in Securo's look. The thumb carries a ring in `--muted-foreground` (4.76:1 light, 5.53:1 dark), whatever color the plugin gives it. A touch that turns out to scroll the page puts the value back.
+
 ## Fiscal documents
 
 - **One place says how a document is.** The card on the invoice shows a single state (on its way, waiting, being checked, issued, refused, cancelled) with one main action. Earlier documents stay folded under it.
@@ -109,6 +118,11 @@ Below 768 px a transaction is a card (`frontend/src/components/mobile-transactio
 - **What is missing is asked where it is missing.** The issue dialog opens with the missing fields in sight and the rest folded under what is already known. A failed submit moves the focus to the first field to fix, and nothing typed is lost.
 - **A refusal is a sentence and a next step.** The issuer's own message stays available, folded.
 - **A fiscal document is read on the page and goes by its number.** "View document" opens it among the invoice's files, without a download. Each of its files is titled with the document's number, never with the file's name, and carries the test and cancelled marks there too. A file made for the accountant (the XML) says so and offers its download, and none of them offers remove. `frontend/src/pages/invoice-fiscal-files.test.tsx` covers this.
+
+## Plugins
+
+- **Paused is not a failure.** A connection whose plugin is off, or that only the other copy of the plugin supports, shows a muted "Paused" and why, on the plugin's page and on Accounts. It keeps no error colour from its last sync and offers no sync, sign-in or edit, only its removal (`connectionPause` in `frontend/src/lib/plugin-connectors.ts`).
+- **A plugin from a folder on the server says so** wherever it is offered or installed, with the "Local" mark (`LocalMark` in `frontend/src/components/plugin-meta.tsx`) and its hint. It has no stars or dates to show, and a source link only when its manifest names a repository.
 
 ## Keeping this current
 

@@ -438,6 +438,7 @@
     "allYears": "All years",
     "emptyYear": "No se emitió nada en {{year}}.",
     "showAllYears": "Show all years",
+    "openOtherYears": "Pendientes de otros años: {{count}}",
     "label": {
       "invoice": "Invoice",
       "billTo": "Bill to",
@@ -2927,7 +2928,26 @@
     "priceHistoryResultTradesDisagree": "No se puede completar nada antes del {{date}}: los precios de este símbolo antes de esa fecha no coinciden con las operaciones de la posición. Si las operaciones son correctas, es probable que la fuente haya ajustado sus precios antiguos por un evento que no informa como split, como una ampliación de capital.",
     "performanceIncludesIncome": "Los retornos incluyen los dividendos, intereses y otros rendimientos registrados en tus activos, antes de impuestos.",
     "performanceIncomeHint": "Los rendimientos que te pagó un activo cuentan como parte de su retorno. Cuando se paga un dividendo, el precio suele bajar más o menos lo mismo, así que ambos se compensan en lugar de parecer una pérdida. Cuentan en la fecha ex-dividendo, o en la fecha de pago si no la indicaste. Registra solo los rendimientos que se te pagaron: si se quedaron en el activo, su valor ya los refleja.",
-    "performanceBenchmarkIncomeHint": "Las acciones y los fondos con los que comparas también cuentan sus dividendos. Muchos índices los dejan fuera, así que pueden parecer peores de lo que fueron."
+    "performanceBenchmarkIncomeHint": "Las acciones y los fondos con los que comparas también cuentan sus dividendos. Muchos índices los dejan fuera, así que pueden parecer peores de lo que fueron.",
+    "sourceAccrual": "Según su tipo de interés",
+    "accrualGap": "Sin valores antes del {{date}}. Se pueden completar según su tipo de interés.",
+    "accrualFilled": "Algunos valores se completaron según su tipo de interés.",
+    "accrualFill": "Completar según su tipo de interés",
+    "accrualRemoveConfirm": "Esto borra todos los valores completados según el tipo de interés de este activo. Su gráfico vuelve a los precios de las operaciones en esos días.",
+    "accrualDialogDescription": "Cada día anterior al primer saldo del banco se calcula a partir de él, con el tipo de abajo. No se completa nada donde el resultado no coincide con lo que se pagó.",
+    "fillDialogTitle": "Completar los días antes de que se añadieran los activos",
+    "fillDialogDescription": "Un activo con símbolo de mercado recibe sus precios de cierre, y la renta fija se calcula según su tipo de interés. No se completa nada donde el resultado no coincide con los valores y las operaciones del propio activo.",
+    "accrualGrowsAt": "Remuneración",
+    "accrualFixed": "Tipo fijo",
+    "accrualPercent": "% del índice",
+    "accrualRate": "% anual",
+    "accrualPlus": "Más % anual",
+    "accrualFromConnection": "Tal como lo indica el banco. Corrígelo si tu contrato dice otra cosa.",
+    "accrualResultNoRate": "Indica primero el tipo fijo o el % del índice.",
+    "accrualResultTradesDisagree": "No se puede completar nada antes del {{date}}: con este tipo, las operaciones anteriores no coinciden con el saldo del banco. Revisa el tipo. Si es correcto, puede que el banco informe de una compra anterior en otro día o a otro precio.",
+    "accrualResultNoData": "No se pudo cargar el índice de esos días. Inténtalo más tarde.",
+    "accrualIndexesOff": "Los índices están desactivados en este servidor, así que solo se puede usar un tipo fijo.",
+    "accrualResultError": "No se pudo completar. Inténtalo de nuevo en un minuto."
   },
   "reports": {
     "cashScenario": {
@@ -4876,7 +4896,9 @@
     "planTitle": {
       "install": "¿Instalar {{name}}?",
       "update": "¿Actualizar {{name}}?",
-      "remove": "¿Quitar {{name}}?"
+      "remove": "¿Quitar {{name}}?",
+      "use_local": "¿Usar la copia local de {{name}}?",
+      "disable": "¿Desactivar la copia local de {{name}}?"
     },
     "planIntro": "Esto es lo que cambia en este espacio de trabajo:",
     "planFailed": "No se pudo cargar lo que esto cambiaría.",
@@ -4887,12 +4909,16 @@
     "confirm": {
       "install": "Instalar",
       "update": "Actualizar",
-      "remove": "Quitar"
+      "remove": "Quitar",
+      "use_local": "Usar copia local",
+      "disable": "Desactivar"
     },
     "done": {
       "install": "{{name}} instalado",
       "update": "{{name}} actualizado",
-      "remove": "{{name}} quitado"
+      "remove": "{{name}} quitado",
+      "use_local": "{{name}} ahora usa la copia local",
+      "disable": "Copia local de {{name}} desactivada"
     },
     "kind": {
       "category_groups_one": "{{count}} grupo",
@@ -4928,7 +4954,8 @@
       },
       "status": {
         "installed": "Instalados",
-        "updates": "Con actualización"
+        "updates": "Con actualización",
+        "local": "Local"
       },
       "clear": "Quitar filtros",
       "trendingHint": "Los que más crecen, en proporción a su tamaño",
@@ -5025,6 +5052,9 @@
     },
     "code": {
       "runsCode": "Este plugin ejecuta código en tu servidor, aislado de Securo y de tus datos. Securo no revisa los plugins: instala solo código en el que confíes.",
+      "runsInBrowser": "También ejecuta código en tu navegador para dibujar sus widgets. Ese código no puede acceder a esta página, a tu sesión ni a internet.",
+      "actions": "Acciones en sus widgets",
+      "actionsHint": "Lo que la gente escribe en sus widgets va al código del plugin en tu servidor. Quienes solo pueden ver también pueden usarlas.",
       "network": "Accede a",
       "noNetwork": "Nada: ningún dato sale de tu servidor.",
       "access": "Usa en este espacio de trabajo",
@@ -5137,6 +5167,9 @@
       "fileAccepts": "{{types}}, hasta {{size}} KB",
       "fileAny": "Cualquier archivo, hasta {{size}} KB",
       "currentFile": "actual: {{name}}",
+      "choicePlaceholder": "Elige una opción",
+      "choiceNone": "Ninguna",
+      "choiceGone": "La opción elegida para «{{field}}» ya no está disponible. Elige otra vez.",
       "fileSaved": "hay un archivo guardado",
       "fileWrongType": "{{name}} no es un archivo {{types}}.",
       "fileTooBig": "{{name}} supera {{size}} KB.",
@@ -5151,7 +5184,35 @@
       "serviceError": "El servicio informó un error: {{message}}"
     },
     "onlyForBusiness": "Solo espacios de trabajo de negocios",
-    "onlyForPersonal": "Solo espacios de trabajo personales"
+    "onlyForPersonal": "Solo espacios de trabajo personales",
+    "local": {
+      "mark": "Local",
+      "markHint": "De una carpeta de este servidor, no del catálogo",
+      "available": "Copia local disponible",
+      "off": "Desactivado",
+      "use": "Usar copia local",
+      "disable": "Desactivar copia local",
+      "installPublic": "Instalar versión pública",
+      "inUse": "Este espacio usa la copia local. Al desactivarla vuelve a la versión {{version}}.",
+      "inUseAlone": "Este espacio usa la copia local. Al desactivarla, el plugin se detiene y sus conexiones se conservan.",
+      "newerPublic": "El catálogo tiene la versión {{version}}.",
+      "isOff": "Este plugin está desactivado. Sus conexiones y ajustes se conservan.",
+      "folderGone": "No se puede leer su carpeta en este servidor. La copia instalada sigue como está.",
+      "problems": "Carpetas que no se pueden usar como plugins",
+      "directory": "Carpeta de plugins locales",
+      "localOff": "Local, desactivado",
+      "paused": "En pausa",
+      "pausedOff": "Su plugin está desactivado.",
+      "pausedWaiting": "La versión en uso no la admite. Se reanuda con la que sí.",
+      "plan": {
+        "use": "Este espacio usará la copia de la carpeta de este servidor, versión {{version}}.",
+        "off": "El plugin deja de ejecutarse en este espacio. Sus conexiones, ajustes, categorías y reglas se quedan, y sus reglas siguen funcionando.",
+        "back": "Este espacio vuelve a la versión {{version}}. Los datos que guardó la copia local quedan como están.",
+        "waiting": "Conexiones que se pausan y se conservan: {{count}}",
+        "lost": "No se puede volver a la versión {{version}}: ya no está en este servidor ni en el catálogo."
+      },
+      "failed": "No se pudieron cargar los plugins de la carpeta de este servidor."
+    }
   },
   "library": {
     "title": "Biblioteca",
@@ -5950,6 +6011,25 @@
     "taxPlaceholder": "0 o 15%",
     "rateNeedsAmount": "Introduce primero el importe para calcular la retención.",
     "rateWorksOut": "{{rate}} → {{tax}}"
+  },
+  "customWidget": {
+    "broken": "Este widget tuvo un problema, así que aquí tienes sus datos.",
+    "hung": "Este widget dejó de responder, así que aquí tienes sus datos.",
+    "private": "Los valores están ocultos y el widget de un plugin no puede ocultar los suyos. Aquí tienes sus datos.",
+    "showAnyway": "Mostrar de todos modos",
+    "asData": "Ver como datos",
+    "asWidget": "Ver como widget",
+    "updated": "Este plugin se actualizó. Hasta que recargues, verás la versión anterior con sus números anteriores. Al recargar se borra lo que escribiste.",
+    "reload": "Recargar widget",
+    "action": {
+      "failed": "No funcionó: el plugin tuvo un problema.",
+      "slow": "El plugin tardó demasiado en responder. Inténtalo de nuevo en un momento.",
+      "busy": "Todavía hay demasiadas respuestas en camino. Espera un momento e inténtalo de nuevo.",
+      "updated": "Este plugin se actualizó. Recarga el widget e inténtalo de nuevo.",
+      "gone": "Este plugin ya no está activo en este espacio de trabajo.",
+      "unavailable": "Ahora mismo no se puede conectar con el plugin. Inténtalo de nuevo en un momento.",
+      "unasked": "El widget intentó hacer esto por su cuenta. Primero pulsa o cambia algo en él."
+    }
   },
   "fiscalDocuments": {
     "title": "Documentos fiscales",
