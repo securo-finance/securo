@@ -68,8 +68,9 @@ jobs:
         run: |
           set -euo pipefail
 
-          # backend/pyproject.toml is installed into the image with `pip install -e .`,
-          # so this is the version the running backend actually reports.
+          # backend/pyproject.toml ships in the image with the code, and the backend
+          # reads its version from it (app/core/app_version.py), so this is the
+          # version the running backend actually reports.
           sed -i -E "0,/^version = /s|^version = .*|version = \"$VERSION\"|" backend/pyproject.toml
 
           # frontend/package.json (+ its lockfile). The UI reads VITE_APP_VERSION,
@@ -86,10 +87,10 @@ jobs:
           set -euo pipefail
 
           # uv.lock carries the project's own version, so CI's `uv lock --check`
-          # fails if the pyproject bump lands alone. Same pinned uv as ci.yml and
-          # the backend image.
+          # fails if the pyproject bump lands alone. Same pinned uv as ci.yml,
+          # the backend image and scripts/lock.sh.
           # renovate: datasource=pypi depName=uv
-          pip install -q uv==0.12.5
+          pip install -q uv==0.14.0
           cd backend
           uv lock
           uv lock --check

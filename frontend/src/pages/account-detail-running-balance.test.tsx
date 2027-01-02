@@ -5,8 +5,8 @@
  * balance, so every row past the 500th was never applied: the Balance column,
  * the chart and the Projected Balance card all stopped short of the truth.
  * A non-credit-card account now pages through the list and takes each row's
- * balance, and the chart's series, from the server. A credit card keeps its
- * cycle math, over every page of the cycle.
+ * balance, and the chart's series, from the server. A credit card pages
+ * through its cycle and takes each row's balance from the server as well.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
@@ -29,6 +29,7 @@ const api = vi.hoisted(() => ({
   categories: { list: vi.fn() },
   categoryGroups: { list: vi.fn() },
 }))
+const viewport = vi.hoisted(() => ({ mobile: false }))
 
 vi.mock('@/lib/api', () => ({
   accounts: api.accounts,
@@ -36,10 +37,12 @@ vi.mock('@/lib/api', () => ({
   dashboard: api.dashboard,
   categories: api.categories,
   categoryGroups: api.categoryGroups,
+  timezones: { list: async () => ({ timezones: ['UTC'], default: 'UTC' }) },
 }))
-vi.mock('@/hooks/use-mobile', () => ({ useIsMobile: () => false }))
+vi.mock('@/hooks/use-mobile', () => ({ useIsMobile: () => viewport.mobile }))
 vi.mock('@/hooks/use-display-locale', () => ({
   useDisplayLocale: () => 'en-US',
+  useDisplayLocaleSettled: () => true,
   useDateLocale: () => 'en-US',
 }))
 vi.mock('@/hooks/use-privacy-mode', () => ({
@@ -48,7 +51,8 @@ vi.mock('@/hooks/use-privacy-mode', () => ({
 vi.mock('@/contexts/auth-context', () => ({
   useAuth: () => ({ user: { preferences: { currency_display: 'BRL' } } }),
 }))
-vi.mock('@/contexts/workspace-context', () => ({
+vi.mock('@/contexts/workspace-context', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/contexts/workspace-context')>(),
   useWorkspace: () => ({ canWrite: true }),
 }))
 
@@ -106,6 +110,7 @@ async function renderPage() {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  viewport.mobile = false
   vi.setSystemTime(new Date('2026-09-15T12:00:00'))
   api.accounts.list.mockResolvedValue([])
   api.accounts.bills.mockResolvedValue([])
@@ -184,6 +189,48 @@ describe('a non-credit-card account with more rows than one page', () => {
     expect(within(card).queryByText(/Not settled/)).not.toBeInTheDocument()
   })
 
+  it.each([
+    [
+      'a reporting date apart from the bank date',
+      [
+        tx(1, '2026-09-10', 9000),
+        tx(4, '2026-09-10', 8999),
+        tx(2, '2026-09-05', 8990),
+        { ...tx(3, '2026-09-10', 8980), reporting_date: '2026-09-01' },
+      ],
+      [
+        ['Mon, Sep 28', 'Rent'],
+        ['Thu, Sep 10', 'Payment 1', 'Payment 4'],
+        ['Sat, Sep 5', 'Payment 2'],
+        ['Tue, Sep 1', 'Payment 3'],
+      ],
+    ],
+    [
+      'a projection placed by bank date among rows ordered by reporting date',
+      [{ ...tx(1, '2026-08-31', 9100), reporting_date: '2026-09-30' }, tx(2, '2026-09-15', 8900)],
+      [
+        ['Wed, Sep 30', 'Payment 1'],
+        ['Mon, Sep 28', 'Rent'],
+        ['Today, Sep 15', 'Payment 2'],
+      ],
+    ],
+  ])('titles each day once, newest first, on a phone with %s', async (_name, rows, days) => {
+    viewport.mobile = true
+    // "Today" is the workspace's day, and the workspace here is on UTC.
+    vi.setSystemTime(new Date('2026-09-15T12:00:00Z'))
+    api.transactions.list.mockImplementation(async (args) => listPage(rows, args))
+
+    await renderPage()
+
+    await screen.findByText('Payment 1')
+    await screen.findByText('Rent')
+    const shown = screen.getAllByRole('heading', { level: 2 }).map((heading) => [
+      heading.textContent,
+      ...within(heading.parentElement!).getAllByText(/^(Payment \d|Rent)$/).map((row) => row.textContent),
+    ])
+    expect(shown).toEqual(days)
+  })
+
   it('appends the next page when asked to show more', async () => {
     const { user } = await renderPage()
 
@@ -208,8 +255,8 @@ describe('a non-credit-card account with more rows than one page', () => {
 
     await renderPage()
 
-    // The axis ticks are compact, so the series shows up as "R$20.0K".
-    expect(await screen.findByText('R$20.0K')).toBeInTheDocument()
+    // The axis ticks are compact, so the series shows up as "R$20K".
+    expect(await screen.findByText('R$20K')).toBeInTheDocument()
     expect(api.accounts.runningBalance).toHaveBeenCalledWith('acc-1', '2026-09-01', '2026-09-30')
   })
 })
@@ -218,18 +265,20 @@ describe('a credit-card cycle with more rows than one page', () => {
   it('loads every page of the cycle', async () => {
     api.accounts.get.mockResolvedValue(card)
     // One charge past a full page, newest first, 25 a day from 2026-09-21.
+    // The server stamps the balance after each row, seeded with the debt the
+    // cycle started with; the newest is -R$501.00 (#920).
     const cycle = Array.from({ length: 501 }, (_, i) =>
-      tx(i, `2026-09-${String(21 - Math.floor(i / 25)).padStart(2, '0')}`, null),
+      tx(i, `2026-09-${String(21 - Math.floor(i / 25)).padStart(2, '0')}`, -(501 - i)),
     )
     api.transactions.list.mockImplementation(async (args) => listPage(cycle, args))
 
     await renderPage()
 
     expect(await screen.findByText('Payment 500')).toBeInTheDocument()
-    // The top row carries the cumulative cycle spend: all 501 charges, not
-    // the first 500.
+    // The top row carries the balance after the newest charge, which the
+    // server walked over the whole cycle, not just the 500 rows first loaded.
     const topRow = screen.getAllByRole('row')[1]
-    expect(topRow.querySelectorAll('td')[4]).toHaveTextContent('R$501.00')
+    expect(topRow.querySelectorAll('td')[4]).toHaveTextContent('-R$501.00')
     expect(api.transactions.list).toHaveBeenCalledWith(expect.objectContaining({ page: 2, limit: 500 }))
     expect(api.accounts.runningBalance).not.toHaveBeenCalled()
     expect(screen.queryByRole('button', { name: /more$/ })).not.toBeInTheDocument()

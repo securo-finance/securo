@@ -5,6 +5,8 @@ balance-history and bills endpoints, plus 404/400 error branches and the
 non-primary-currency conversion path.
 """
 
+import uuid
+from datetime import timedelta
 from decimal import Decimal
 from unittest.mock import AsyncMock, patch
 
@@ -16,6 +18,7 @@ from app.core.app_clock import app_today
 from app.main import app
 from app.models.account import Account
 from app.models.fx_rate import FxRate
+from app.models.transaction import Transaction
 
 
 NONEXISTENT = "00000000-0000-0000-0000-000000000000"
@@ -95,6 +98,35 @@ async def test_list_accounts_primary_currency_has_no_fallback_flag(
     brl = next(a for a in resp.json() if a["id"] == str(test_account.id))
     assert brl["balance_primary"] is None
     assert brl["fx_fallback"] is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("code", ["rsd", " RSD", "Rsd "])
+async def test_list_accounts_converts_a_non_canonical_currency_code(
+    client: AsyncClient, auth_headers, session: AsyncSession, code: str
+):
+    """A code stored in another case or with spaces still finds its rate (#1474).
+
+    The rate lookup matched the code literally, so an account saved as "rsd"
+    got no rate, fell back to its raw amount and was summed 1:1 into a EUR
+    total, while the reverse direction (a canonical EUR account under an RSD
+    primary) converted fine.
+    """
+    session.add_all([
+        FxRate(base_currency="USD", quote_currency="RSD", date=app_today(),
+               rate=Decimal("100"), source="test"),
+        FxRate(base_currency="USD", quote_currency="BRL", date=app_today(),
+               rate=Decimal("5"), source="test"),
+    ])
+    await session.commit()
+    await client.post(
+        "/api/accounts", headers=auth_headers,
+        json={"name": "Wallet", "type": "checking", "balance": "-1000.00", "currency": code},
+    )
+    resp = await client.get("/api/accounts", headers=auth_headers)
+    wallet = next(a for a in resp.json() if a["name"] == "Wallet")
+    assert wallet["fx_fallback"] is False
+    assert wallet["balance_primary"] == pytest.approx(-50.0)
 
 
 # ---------------------------------------------------------------------------
@@ -290,6 +322,44 @@ async def test_account_summary_foreign_currency_conversion(
     data = resp.json()
     assert data["current_balance_primary"] == pytest.approx(500.0)
     assert data["fx_fallback"] is False
+
+
+@pytest.mark.asyncio
+async def test_account_summary_converts_the_net_bill_once(
+    client: AsyncClient, auth_headers, session: AsyncSession, test_user
+):
+    """The page shows projected_expenses - carried_credit. Converted, that net
+    is rounded once, as the balance is, not as two rounded parts: 75.03 spent
+    and 25.01 carried at 0.5 owe 25.01, not 37.52 - 12.50 = 25.02 (#2345)."""
+    session.add(FxRate(
+        base_currency="USD", quote_currency="BRL", date=app_today(),
+        rate=Decimal("0.5"), source="test",
+    ))
+    await session.commit()
+    created = await client.post(
+        "/api/accounts", headers=auth_headers,
+        json={"name": "USD Card", "type": "credit_card", "balance": "0", "currency": "USD"},
+    )
+    account_id = created.json()["id"]
+    today = app_today()
+    last_month = today.replace(day=1) - timedelta(days=1)
+    for amount, kind, day in (("25.01", "credit", last_month), ("75.03", "debit", today)):
+        session.add(Transaction(
+            user_id=test_user.id, account_id=uuid.UUID(account_id),
+            description=f"{kind} {amount}", amount=Decimal(amount), date=day,
+            type=kind, source="manual", status="posted", currency="USD",
+        ))
+    await session.commit()
+
+    resp = await client.get(f"/api/accounts/{account_id}/summary", headers=auth_headers)
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["carried_credit"] == pytest.approx(25.01)
+    assert data["projected_expenses_primary"] == pytest.approx(37.52)
+    net = Decimal(str(data["projected_expenses_primary"])) - Decimal(
+        str(data["carried_credit_primary"])
+    )
+    assert net == Decimal("25.01")
 
 
 @pytest.mark.asyncio

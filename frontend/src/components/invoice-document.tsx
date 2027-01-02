@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import { useDateLocale, useDisplayLocale } from '@/hooks/use-display-locale'
-import { formatCurrency } from '@/lib/format'
+import { useMediaQuery } from '@/hooks/use-media-query'
+import { formatCurrency, ltrAmount } from '@/lib/format'
 import type { InvoiceDocumentPayload } from '@/types'
 
 /**
@@ -105,14 +106,14 @@ function Party({
 
 function Field({ label, value }: { label: string; value: string }) {
   return (
-    <div>
+    <div className="min-w-0">
       <div
         className="text-[10px] font-semibold uppercase tracking-[0.14em]"
         style={{ color: MUTED }}
       >
         {label}
       </div>
-      <div className="mt-0.5 text-[13px] tabular-nums">{value}</div>
+      <div className="mt-0.5 break-words text-[13px] tabular-nums">{value}</div>
     </div>
   )
 }
@@ -121,6 +122,7 @@ export function InvoiceDocumentView({ document }: { document: InvoiceDocumentPay
   const { t } = useTranslation()
   const locale = useDisplayLocale()
   const dateLocale = useDateLocale()
+  const compact = useMediaQuery('(width < 40rem)')
   const L = document.labels
   const accent = document.accent_color
   const hasPaid = Number(document.amount_paid) > 0
@@ -128,13 +130,15 @@ export function InvoiceDocumentView({ document }: { document: InvoiceDocumentPay
 
   const money = (value: string) => formatCurrency(Number(value), document.currency, locale)
   const showDate = (iso: string) => new Date(`${iso}T00:00:00`).toLocaleDateString(dateLocale)
+  const quantity = (line: InvoiceDocumentPayload['lines'][number]) =>
+    `${Number(line.quantity)}${line.unit ? ` ${line.unit}` : ''}`
 
   const totals: { label: string; value: string; strong?: boolean }[] = []
   if (document.lines.length > 0) {
     totals.push({ label: L.subtotal, value: money(document.subtotal) })
   }
   if (Number(document.discount) > 0) {
-    totals.push({ label: L.discount, value: `-${money(document.discount)}` })
+    totals.push({ label: L.discount, value: ltrAmount(`-${money(document.discount)}`) })
   }
   if (Number(document.tax_total) > 0) {
     totals.push({ label: L.tax, value: money(document.tax_total) })
@@ -242,9 +246,9 @@ export function InvoiceDocumentView({ document }: { document: InvoiceDocumentPay
               <tbody>
                 {document.installments.map((row, index) => (
                   <tr key={index} style={{ borderBottom: `1px solid ${RULE}` }}>
-                    <td className="py-1.5 pr-4">{row.label ?? `${index + 1}/${document.installments.length}`}</td>
-                    <td className="py-1.5 pr-4 tabular-nums" style={{ color: MUTED }}>{showDate(row.due_date)}</td>
-                    <td className="py-1.5 text-right tabular-nums">{money(row.amount)}</td>
+                    <td className="py-1.5 pe-4">{row.label ?? `${index + 1}/${document.installments.length}`}</td>
+                    <td className="py-1.5 pe-4 tabular-nums" style={{ color: MUTED }}>{showDate(row.due_date)}</td>
+                    <td className="py-1.5 text-end tabular-nums">{money(row.amount)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -252,57 +256,7 @@ export function InvoiceDocumentView({ document }: { document: InvoiceDocumentPay
           </div>
         )}
 
-        {document.lines.length > 0 ? (
-          <table className="mt-9 w-full">
-            <thead>
-              <tr style={{ borderBottom: `1px solid ${RULE}` }}>
-                <th
-                  className="pb-2 text-left text-[10px] font-semibold uppercase tracking-[0.14em]"
-                  style={{ color: MUTED }}
-                >
-                  {L.description}
-                </th>
-                <th
-                  className="pb-2 text-right text-[10px] font-semibold uppercase tracking-[0.14em] w-20"
-                  style={{ color: MUTED }}
-                >
-                  {L.quantity}
-                </th>
-                <th
-                  className="pb-2 text-right text-[10px] font-semibold uppercase tracking-[0.14em] w-28"
-                  style={{ color: MUTED }}
-                >
-                  {L.unitPrice}
-                </th>
-                <th
-                  className="pb-2 text-right text-[10px] font-semibold uppercase tracking-[0.14em] w-28"
-                  style={{ color: MUTED }}
-                >
-                  {L.amount}
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {document.lines.map((line, index) => (
-                <tr key={index} style={{ borderBottom: `1px solid ${RULE}` }}>
-                  <td className="py-3 pr-4 text-[13.5px] leading-snug">{line.description}</td>
-                  <td className="py-3 text-right text-[13.5px] tabular-nums">
-                    {/* "12 hours", not "12": the unit is what lets the
-                        reader check the sum against what was agreed. */}
-                    {Number(line.quantity)}
-                    {line.unit ? ` ${line.unit}` : ''}
-                  </td>
-                  <td className="py-3 text-right text-[13.5px] tabular-nums">
-                    {money(line.unit_price)}
-                  </td>
-                  <td className="py-3 text-right text-[13.5px] tabular-nums">
-                    {money(line.total)}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        ) : (
+        {document.lines.length === 0 ? (
           // Not an error state: an invoice with no lines is the normal
           // case where the fiscal document was issued somewhere else and
           // this only tracks the money.
@@ -313,6 +267,68 @@ export function InvoiceDocumentView({ document }: { document: InvoiceDocumentPay
           >
             {t('invoices.document.noLines')}
           </p>
+        ) : compact ? (
+          <ul className="mt-7 space-y-3">
+            {document.lines.map((line, index) => (
+              <li key={index} className="space-y-2 border-b pb-3" style={{ borderColor: RULE }}>
+                <p className="break-words text-sm font-semibold">{line.description}</p>
+                <div className="grid grid-cols-2 gap-x-3 gap-y-2">
+                  <Field label={L.quantity} value={quantity(line)} />
+                  <Field label={L.unitPrice} value={money(line.unit_price)} />
+                  <Field label={L.amount} value={money(line.total)} />
+                </div>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <table className="mt-9 w-full">
+            <thead>
+              <tr style={{ borderBottom: `1px solid ${RULE}` }}>
+                <th
+                  className="pb-2 text-start text-[10px] font-semibold uppercase tracking-[0.14em]"
+                  style={{ color: MUTED }}
+                >
+                  {L.description}
+                </th>
+                <th
+                  className="pb-2 text-end text-[10px] font-semibold uppercase tracking-[0.14em] w-20"
+                  style={{ color: MUTED }}
+                >
+                  {L.quantity}
+                </th>
+                <th
+                  className="pb-2 text-end text-[10px] font-semibold uppercase tracking-[0.14em] w-28"
+                  style={{ color: MUTED }}
+                >
+                  {L.unitPrice}
+                </th>
+                <th
+                  className="pb-2 text-end text-[10px] font-semibold uppercase tracking-[0.14em] w-28"
+                  style={{ color: MUTED }}
+                >
+                  {L.amount}
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {document.lines.map((line, index) => (
+                <tr key={index} style={{ borderBottom: `1px solid ${RULE}` }}>
+                  <td className="py-3 pe-4 text-[13.5px] leading-snug">{line.description}</td>
+                  <td className="py-3 text-end text-[13.5px] tabular-nums">
+                    {/* "12 hours", not "12": the unit is what lets the
+                        reader check the sum against what was agreed. */}
+                    {quantity(line)}
+                  </td>
+                  <td className="py-3 text-end text-[13.5px] tabular-nums">
+                    {money(line.unit_price)}
+                  </td>
+                  <td className="py-3 text-end text-[13.5px] tabular-nums">
+                    {money(line.total)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         )}
 
         <div className="mt-7 flex justify-end">

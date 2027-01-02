@@ -52,5 +52,17 @@ class RunnerSettings:
     install_timeout: int = field(default_factory=lambda: _int("PLUGINS_INSTALL_TIMEOUT", 600))
     memory_mb: int = field(default_factory=lambda: _int("PLUGINS_MEMORY_MB", 512))
     max_calls: int = field(default_factory=lambda: _int("PLUGINS_MAX_CALLS", 4))
+    """Calls of all plugins together. From 2 up, syncs and views leave one free for widgets' actions."""
+    calls_per_plugin: int = field(default_factory=lambda: _int("PLUGINS_CALLS_PER_PLUGIN", 1))
+    """Of one plugin: so many views at once, and as many actions. Never more than one sync."""
+    @property
+    def processes(self) -> int:
+        """What each call may start: all of them together stay below the container's limit of 512 up to 30 calls at once.
+
+        Never fewer than 16, or a plugin that starts a few threads fails. So more
+        than 30 calls at once need a higher limit for the container too.
+        """
+        return max(16, min(128, 480 // max(1, self.max_calls)))
+
     archive_limit_mb: int = field(default_factory=lambda: _int("PLUGINS_ARCHIVE_LIMIT_MB", 20))
     first_uid: int = 20000

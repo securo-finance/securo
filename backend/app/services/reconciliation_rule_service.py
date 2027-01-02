@@ -223,6 +223,8 @@ def compose(node: str, rows: list[ReconciliationRule]) -> dict[str, Any]:
         # list: is not a departure from what we ship, and marking it as
         # one would offer to "restore" a rule that was never altered.
         merged["customised"] = bool(row and row.config)
+        if row and "description_similarity" in row.config.get("when", {}):
+            merged["_explicit_description_similarity"] = True
         asked = row is not None and row.position is not None
         place = float(row.position) if asked and row else float(index)
         ordered.append((place, 0 if asked else 1, index, merged))
@@ -1032,3 +1034,33 @@ async def _find(
         )
     )
     return result.scalar_one_or_none()
+
+
+def with_expected_payee(policy: dict[str, Any], payee_id: uuid.UUID) -> dict[str, Any]:
+    """Constrain bill strategies to its normalized payee, preserving workspace scope.
+
+    An amount outside tolerance is a question, never an automatic link. The
+    internal any-amount strategy keeps all other guards and follows every
+    ordinary strategy, so enabled rules and their precedence remain authoritative.
+    """
+    result = copy.deepcopy(policy)
+    fallbacks = []
+    for strategy in result.get("strategies", []):
+        when = strategy.setdefault("when", {})
+        when["counterparty"] = "same_payee"
+        allowed = when.get("payees", {}).get("in")
+        if allowed and str(payee_id) not in {str(value) for value in allowed}:
+            strategy["enabled"] = False
+        when["payees"] = {"in": [str(payee_id)]}
+        if strategy.get("origin") != "custom" and not strategy.get("_explicit_description_similarity"):
+            when.pop("description_similarity", None)
+            when["unique_candidate"] = True
+        if not strategy.get("enabled", True):
+            continue
+        fallback = copy.deepcopy(strategy)
+        fallback["id"] = f"{strategy['id']}:expected_payee_amount"
+        fallback["outcome"] = "suggest"
+        fallback["when"]["amount"] = {**when.get("amount", {}), "match": "any"}
+        fallbacks.append(fallback)
+    result.setdefault("strategies", []).extend(fallbacks)
+    return result

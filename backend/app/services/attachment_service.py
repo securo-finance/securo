@@ -47,6 +47,17 @@ def served_content_type(filename: str) -> str:
     return _SERVED_TYPES.get(ext, "application/octet-stream")
 
 
+def served_headers(filename: str) -> dict[str, str]:
+    """How a stored file is handed over: shown in place when it's an image or a PDF, downloaded otherwise.
+
+    Anything else (an XML file, say) is never rendered on the app's origin:
+    it goes out as bytes to save, and the browser is told not to guess
+    another type for it (ADR 0036).
+    """
+    disposition = "inline" if served_content_type(filename) != "application/octet-stream" else "attachment"
+    return {"Content-Disposition": f'{disposition}; filename="{filename}"', "X-Content-Type-Options": "nosniff"}
+
+
 def _validate_file(filename: str, size: int) -> None:
     settings = get_settings()
 
@@ -193,14 +204,26 @@ async def cleanup_attachment_files(
     session: AsyncSession, transaction_ids: list[uuid.UUID]
 ) -> None:
     """Delete storage files for all attachments belonging to the given transactions."""
+    await delete_storage_files(await attachment_storage_keys(session, transaction_ids))
+
+
+async def attachment_storage_keys(
+    session: AsyncSession, transaction_ids: list[uuid.UUID]
+) -> list[str]:
+    """The storage keys of the given transactions' attachments, read while
+    their rows still exist, for a caller that removes the files only once
+    the rows' deletion has committed."""
     if not transaction_ids:
-        return
+        return []
     result = await session.execute(
         select(TransactionAttachment.storage_key).where(
             TransactionAttachment.transaction_id.in_(transaction_ids)
         )
     )
-    storage_keys = [row[0] for row in result.all()]
+    return [row[0] for row in result.all()]
+
+
+async def delete_storage_files(storage_keys: list[str]) -> None:
     if not storage_keys:
         return
     storage = get_storage_provider()

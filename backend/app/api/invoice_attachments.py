@@ -18,7 +18,7 @@ from app.services.module_service import ModuleId
 from app.core.workspace_context import WorkspaceContext
 from app.schemas.invoice import InvoiceAttachmentRead, InvoiceAttachmentUpdate
 from app.services import invoice_attachment_service
-from app.services.attachment_service import served_content_type
+from app.services.attachment_service import served_content_type, served_headers
 
 router = APIRouter(
     prefix="/api/invoices/{invoice_id}/attachments", tags=["invoices"]
@@ -43,6 +43,9 @@ async def upload_attachment(
     session: AsyncSession = Depends(get_async_session),
 ):
     try:
+        await invoice_attachment_service.assert_not_reserved(
+            session, ctx.workspace.id, source, external_id
+        )
         return await invoice_attachment_service.upload(
             session=session,
             workspace_id=ctx.workspace.id,
@@ -86,12 +89,20 @@ async def download_attachment(
         attachment, data = await invoice_attachment_service.download(
             session, attachment_id, ctx.workspace.id
         )
+    except FileNotFoundError:
+        # The row is there and the bytes are not: storage was cleared or
+        # migrated without this file. Different from a missing row, and a
+        # 500 would say we broke when the truth is the file is gone.
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Attachment file is missing from storage",
+        )
     except LookupError:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Attachment not found")
     return Response(
         content=data,
         media_type=served_content_type(attachment.filename),
-        headers={"Content-Disposition": f'inline; filename="{attachment.filename}"'},
+        headers=served_headers(attachment.filename),
     )
 
 
@@ -124,3 +135,5 @@ async def delete_attachment(
         await invoice_attachment_service.delete(session, attachment_id, ctx.workspace.id)
     except LookupError:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Attachment not found")
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))

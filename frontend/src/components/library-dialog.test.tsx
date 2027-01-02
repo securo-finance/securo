@@ -13,7 +13,11 @@ const state = vi.hoisted(() => ({
   saves: [] as { surface: string; ids: string[]; items: { id: string; span?: number }[] }[],
   user: null as unknown as User,
   pluginsEnabled: true,
-  installed: [] as unknown[],
+  installed: [] as unknown[] | null,
+  catalog: [] as unknown[],
+  pluginReadFailed: false,
+  flagsFailed: false,
+  flagsUnknown: false,
   mode: 'light' as 'light' | 'dark',
   listeners: new Set<() => void>(),
 }))
@@ -37,10 +41,21 @@ const api = vi.hoisted(() => ({
   },
   auth: { updateMe: vi.fn(), me: vi.fn() },
   admin: { defaultColors: async () => ({ light: null, dark: null }) },
-  plugins: { installed: async () => state.installed },
+  plugins: {
+    catalog: vi.fn(async () => state.catalog),
+    installed: vi.fn(async () => {
+      if (state.installed === null) {
+        state.pluginReadFailed = true
+        throw new Error('down')
+      }
+      return state.installed
+    }),
+  },
 }))
 
 vi.mock('@/lib/api', () => api)
+
+const PET_LOGO = `/api/plugins/icons/${'a'.repeat(64)}.png`
 
 // A reactive signed-in user, so the dialog re-renders with what was saved.
 const updateUser = vi.fn((next: User) => {
@@ -60,12 +75,31 @@ vi.mock('@/contexts/auth-context', async () => {
 })
 
 vi.mock('@/hooks/use-feature-flags', () => ({
-  useFeatureFlags: () => ({ pluginsEnabled: state.pluginsEnabled, agentsEnabled: false }),
+  useFeatureFlags: () => ({
+    pluginsEnabled: state.pluginsEnabled, agentsEnabled: false, isError: state.flagsFailed, isKnown: !state.flagsUnknown,
+  }),
 }))
 
-vi.mock('next-themes', () => ({
-  useTheme: () => ({ resolvedTheme: state.mode }),
-}))
+vi.mock('next-themes', async () => {
+  const { useSyncExternalStore } = await import('react')
+  const subscribe = (notify: () => void) => {
+    state.listeners.add(notify)
+    return () => state.listeners.delete(notify)
+  }
+  return {
+    useTheme: () => {
+      const theme = useSyncExternalStore(subscribe, () => state.mode)
+      return {
+        theme,
+        resolvedTheme: theme,
+        setTheme: (next: typeof state.mode) => {
+          state.mode = next
+          state.listeners.forEach((notify) => notify())
+        },
+      }
+    },
+  }
+})
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -74,6 +108,10 @@ beforeEach(() => {
   state.held = null
   state.workspaces = []
   state.pluginsEnabled = true
+  state.installed = []
+  state.catalog = []
+  state.flagsFailed = false
+  state.flagsUnknown = false
   state.user = {
     id: 'u1',
     email: 'me@example.com',
@@ -164,7 +202,137 @@ describe('LibraryDialog', () => {
     open('reports')
     const remove = await screen.findByRole('button', { name: t('library.removeFrom.reports', { name: t('reports.cashFlow') }) })
     await waitFor(() => expect(remove).toBeDisabled())
-    expect(remove).toHaveAttribute('title', t('library.lastReport'))
+    expect(remove).toHaveAccessibleDescription(t('library.lastReport'))
+  })
+
+  it("lists an installed plugin's reports and adds one as a tab", async () => {
+    state.installed = [{
+      plugin_id: 'maria/casa', name: { en: 'Home' }, themes: [],
+      reports: [{ key: 'pets', name: { en: 'Pet spending' }, description: { en: 'What the pets cost.' }, measure: 'expenses', group_by: 'month', chart: 'bar' }],
+    }]
+    state.saved = { reports: [{ id: 'net_worth' }] }
+    const { user } = open('reports')
+    await user.click(await screen.findByRole('button', { name: t('library.addTo.reports', { name: 'Pet spending' }) }))
+    await waitFor(() => expect(state.saves.at(-1)?.ids).toEqual(['net_worth', 'plugin:maria/casa:pets']))
+    const row = screen.getByText('Pet spending').closest('li')!
+    expect(within(row).getByText('What the pets cost.')).toBeInTheDocument()
+    expect(within(row).getByText(t('library.fromPlugin', { name: 'Home' }))).toBeInTheDocument()
+    state.installed = []
+  })
+
+  it("lists an installed plugin's widgets and adds one to the dashboard", async () => {
+    state.installed = [{
+      plugin_id: 'maria/casa', name: { en: 'Home' }, themes: [],
+      reports: [{ key: 'pets', name: { en: 'Pet spending' }, measure: 'expenses', group_by: 'month', chart: 'bar' }],
+      widgets: [{ key: 'pets-card', name: { en: 'Pets this year' }, description: { en: 'Twelve months of pets.' }, measure: 'expenses', group_by: 'month', chart: 'bar', width: 'third', period: 'last_12_months' }],
+    }]
+    state.saved = { dashboard: [{ id: 'overview' }] }
+    const { user } = open('widgets')
+    await user.click(await screen.findByRole('button', { name: t('library.addTo.dashboard', { name: 'Pets this year' }) }))
+    await waitFor(() => expect(state.saves.at(-1)?.ids).toEqual(['overview', 'plugin:maria/casa:pets-card']))
+    const row = screen.getByText('Pets this year').closest('li')!
+    expect(within(row).getByText('Twelve months of pets.')).toBeInTheDocument()
+    expect(within(row).getByText(t('library.fromPlugin', { name: 'Home' }))).toBeInTheDocument()
+    // Its report belongs to the reports page, not the dashboard's list.
+    expect(screen.queryByText('Pet spending')).not.toBeInTheDocument()
+    state.installed = []
+  })
+
+  it.each(['widgets', 'reports'] as const)("keeps the plugins' %s in a section of their own, each with its plugin's logo", async (kind) => {
+    const item = (key: string, name: string) => ({ key, name: { en: name }, description: null, chart: 'bar', width: 'half', code: true })
+    state.installed = [
+      { plugin_id: 'maria/casa', name: { en: 'Home' }, themes: [], reports: [], widgets: [], [kind]: [item('pets', 'Pet spending')] },
+      { plugin_id: 'joao/carro', name: { en: 'My car' }, themes: [], reports: [], widgets: [], [kind]: [item('fuel', 'Fuel')] },
+    ]
+    state.catalog = [{ id: 'maria/casa', icon_url: PET_LOGO }, { id: 'joao/carro', icon_url: null }]
+    open(kind)
+    const plugins = await screen.findByRole('region', { name: t('accounts.pluginConnectors') })
+    const [pets, fuel, ...others] = within(plugins).getAllByRole('listitem')
+    expect(others).toHaveLength(0)
+    expect(within(pets).getByText('Pet spending')).toBeInTheDocument()
+    await waitFor(() => expect(pets.querySelector('img')).toHaveAttribute('src', PET_LOGO))
+    // The catalog has no logo for this one, so it shows the plugin's initials.
+    expect(within(fuel).getByText('MC')).toBeInTheDocument()
+    // Securo's own come first, and stay out of the plugins' section.
+    const [first] = screen.getAllByRole('region')
+    expect(first).toHaveAccessibleName(t('app.name'))
+    expect(within(first).getByText(t(kind === 'widgets' ? 'library.widget.overview' : 'reports.netWorth'))).toBeInTheDocument()
+    expect(within(first).queryByText('Pet spending')).not.toBeInTheDocument()
+  })
+
+  it("keeps what this workspace can't use last among Securo's own, above the plugins'", async () => {
+    state.installed = [{
+      plugin_id: 'maria/casa', name: { en: 'Home' }, themes: [], reports: [],
+      widgets: [{ key: 'pets', name: { en: 'Pet spending' }, chart: 'bar', width: 'half', code: true }],
+    }]
+    open('widgets')
+    const own = await screen.findByRole('region', { name: t('app.name') })
+    const unavailable = within(own).getAllByRole('listitem').map((row) => row.hasAttribute('aria-disabled'))
+    expect(unavailable).toContain(true)
+    expect(unavailable).toEqual([...unavailable].sort((a, b) => Number(a) - Number(b)))
+  })
+
+  it("shows one plain list, and doesn't ask the catalog for logos, while no plugin adds to it", async () => {
+    // This one only adds reports, so the widgets are still Securo's alone.
+    state.installed = [{
+      plugin_id: 'maria/casa', name: { en: 'Home' }, themes: [], widgets: [],
+      reports: [{ key: 'pets', name: { en: 'Pet spending' }, chart: 'bar', code: true }],
+    }]
+    open('widgets')
+    await waitFor(() => expect(api.plugins.installed).toHaveBeenCalled())
+    await new Promise((settle) => setTimeout(settle, 20))
+    expect(screen.getByText(t('library.widget.overview'))).toBeInTheDocument()
+    expect(screen.queryByRole('region')).not.toBeInTheDocument()
+    expect(screen.getAllByRole('list')).toHaveLength(1)
+    expect(api.plugins.catalog).not.toHaveBeenCalled()
+  })
+
+  it("keeps a plugin's saved report when the plugins can't be read", async () => {
+    state.installed = null
+    state.saved = { reports: [{ id: 'net_worth' }, { id: 'income_expenses' }, { id: 'plugin:maria/casa:pets' }] }
+    const { user } = open('reports')
+    const remove = await screen.findByRole('button', { name: t('library.removeFrom.reports', { name: t('reports.incomeExpenses') }) })
+    // Only once the read has failed: before that, nothing is known either way.
+    await waitFor(() => expect(state.pluginReadFailed).toBe(true))
+    await new Promise((settle) => setTimeout(settle, 20))
+    await user.click(remove)
+    await waitFor(() => expect(state.saves.at(-1)?.ids).toEqual(['net_worth', 'plugin:maria/casa:pets']))
+    state.installed = []
+  })
+
+  it("keeps a plugin's saved report when the feature flags can't be read", async () => {
+    // A failed read of the flags looks like plugins off; it isn't known to be.
+    state.pluginsEnabled = false
+    state.flagsFailed = true
+    state.saved = { reports: [{ id: 'net_worth' }, { id: 'income_expenses' }, { id: 'plugin:maria/casa:pets' }] }
+    const { user } = open('reports')
+    await user.click(await screen.findByRole('button', { name: t('library.removeFrom.reports', { name: t('reports.incomeExpenses') }) }))
+    await waitFor(() => expect(state.saves.at(-1)?.ids).toEqual(['net_worth', 'plugin:maria/casa:pets']))
+  })
+
+  it("keeps a plugin's saved report while the feature flags are still unread", async () => {
+    // Paused offline: not loading, no error, and no flags either.
+    state.pluginsEnabled = false
+    state.flagsUnknown = true
+    state.saved = { reports: [{ id: 'net_worth' }, { id: 'income_expenses' }, { id: 'plugin:maria/casa:pets' }] }
+    const { user } = open('reports')
+    await user.click(await screen.findByRole('button', { name: t('library.removeFrom.reports', { name: t('reports.incomeExpenses') }) }))
+    await waitFor(() => expect(state.saves.at(-1)?.ids).toEqual(['net_worth', 'plugin:maria/casa:pets']))
+  })
+
+  it('picks light, dark or system (#1203)', async () => {
+    const { user } = open('themes')
+    const mode = within(screen.getByRole('group', { name: t('library.appearance') }))
+    const pressed = () =>
+      mode.getAllByRole('button').filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.textContent)
+    try {
+      for (const key of ['themeSystem', 'themeLight', 'themeDark']) {
+        await user.click(mode.getByRole('button', { name: t(`settings.${key}`) }))
+        expect(pressed()).toEqual([t(`settings.${key}`)])
+      }
+    } finally {
+      state.mode = 'light'
+    }
   })
 
   it('applies a theme and saves it for the person', async () => {

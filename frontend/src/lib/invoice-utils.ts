@@ -1,4 +1,5 @@
-import type { Invoice, InvoiceCustomFieldDef, InvoiceState, InvoiceTemplate } from '@/types'
+import { formatAmountInput, parseAmountInput, roundHalfUp } from '@/lib/format'
+import type { Invoice, InvoiceCustomFieldDef, InvoiceLineInput, InvoiceState, InvoiceTemplate } from '@/types'
 
 /**
  * Pure helpers for the invoicing ledger.
@@ -110,16 +111,113 @@ export function customFieldDefs(template: InvoiceTemplate | null | undefined): I
   return Array.isArray(defs) ? defs.filter((d) => d && typeof d.key === 'string') : []
 }
 
+/** Reads what was typed in an amount field; null when it can't be read. */
+export type AmountReader = (value: string) => number | null
+
+/** Plain decimals, as the API writes them. The default for lines that came
+ *  from the server or a test rather than from a person typing. */
+const readPlain: AmountReader = (value) => parseAmountInput(value, 'en-US')
+
+/** A line's numbers as the server reads them: the quantity, price and tax
+ *  rate to four places, so the running total and what is sent read the same
+ *  figures. The price keeps its fourth place because the server computes the
+ *  line total from the price it is sent and an agreement term stores it as
+ *  sent: a stored 0.125 rounded to 0.13 would reprice the term. Null while a field can't be read
+ *  ("", "1.2.3"), the quantity is negative or the tax rate is outside
+ *  0-100, all of which the server refuses. */
+export function lineNumbers(
+  line: Pick<InvoiceLineInput, 'quantity' | 'unit_price' | 'tax_rate'>,
+  read: AmountReader = readPlain,
+): { quantity: number; unitPrice: number; taxRate: number | null } | null {
+  // The bounds are checked on what was typed, before rounding: "-0.00001"
+  // would round to a quantity of 0 and "100.00001" to a rate of 100.
+  const typedQuantity = read(line.quantity)
+  if (typedQuantity === null || typedQuantity < 0) return null
+  const quantity = roundHalfUp(typedQuantity, 4)
+  const unitPrice = roundHalfUp(read(line.unit_price) ?? Number.NaN, 4)
+  if (quantity === null || unitPrice === null) return null
+  const taxText = line.tax_rate?.trim() ?? ''
+  if (!taxText) return { quantity, unitPrice, taxRate: null }
+  const typedRate = read(taxText)
+  if (typedRate === null || typedRate < 0 || typedRate > 100) return null
+  const taxRate = roundHalfUp(typedRate, 4)
+  if (taxRate === null) return null
+  return { quantity, unitPrice, taxRate }
+}
+
 /** Total of the lines, computed client-side purely so the draft form can
  *  show a running total while typing. The server recomputes on save and
- *  its answer is the one that is stored. */
-export function linesTotal(lines: { quantity: string; unit_price: string }[]): number {
+ *  its answer is the one that is stored. A line still half-typed counts
+ *  for nothing. */
+export function linesTotal(
+  lines: Pick<InvoiceLineInput, 'quantity' | 'unit_price' | 'tax_rate'>[],
+  read: AmountReader = readPlain,
+): number {
   return lines.reduce((sum, line) => {
-    const quantity = Number(line.quantity)
-    const price = Number(line.unit_price)
-    if (!Number.isFinite(quantity) || !Number.isFinite(price)) return sum
-    return sum + quantity * price
+    const numbers = lineNumbers({ ...line, tax_rate: null }, read)
+    return numbers ? sum + numbers.quantity * numbers.unitPrice : sum
   }, 0)
+}
+
+/** The lines as the API reads them: the typed numbers ("12,50" in pt-BR)
+ *  as plain decimals. Sending the text was a 422, and the running total
+ *  had already read it as nothing. Null while any line can't be read, so
+ *  the form waits for it to be fixed instead of sending it. */
+export function linesPayload(lines: InvoiceLineInput[], read: AmountReader): InvoiceLineInput[] | null {
+  const out: InvoiceLineInput[] = []
+  for (const line of lines) {
+    const numbers = lineNumbers(line, read)
+    if (!numbers) return null
+    out.push({
+      ...line,
+      quantity: String(numbers.quantity),
+      unit_price: priceText(numbers.unitPrice),
+      ...(line.tax_rate !== undefined ? { tax_rate: numbers.taxRate === null ? null : String(numbers.taxRate) } : {}),
+    })
+  }
+  return out
+}
+
+/** A price as the API reads it: cents at least, up to four places, so
+ *  "10" goes as "10.00" and 0.125 as "0.125". Built from the number's
+ *  shortest text, since toFixed(4) on a large price adds binary digits
+ *  ("1099511627776.1001"). */
+function priceText(value: number): string {
+  const [whole, fraction = ''] = String(value).split('.')
+  return `${whole}.${fraction.padEnd(2, '0')}`
+}
+
+/** A stored amount ("1500.00", "7.5000") as text for an amount field in
+ *  the reader's notation ("1500,00", "7,5"), so the reader reads it back.
+ *  `guessed` says the reader only guessed the format (see
+ *  `useAmountNotation`); a settled one reads "0,125" as it is. */
+export function amountText(
+  value: string,
+  locale: string,
+  minimumFractionDigits = 0,
+  maximumFractionDigits = 4,
+  guessed = true,
+): string {
+  const number = Number(value)
+  if (!Number.isFinite(number)) return value
+  const text = formatAmountInput(number, locale, maximumFractionDigits, minimumFractionDigits)
+  // Three decimals ("1,125") read as a thousand under the other format, so
+  // a reader that only guessed the format refuses them. A fourth digit
+  // keeps a stored value readable as it is: "1,1250".
+  // The check reads the text as the reader will, with a Unicode minus or a
+  // direction mark (sv-SE writes "−1,125") taken out.
+  const bare = text.replace(/[\u200e\u200f\u061c\s]/g, '').replace(/\u2212/g, '-')
+  return guessed && /^-?\d+\D\d{3}$/.test(bare) && maximumFractionDigits > 3 ? `${text}0` : text
+}
+
+/** A stored line as the line editor shows it, in the reader's notation. */
+export function lineDraft<T extends InvoiceLineInput>(line: T, locale: string, guessed = true): T {
+  return {
+    ...line,
+    quantity: amountText(line.quantity, locale, 0, 4, guessed),
+    unit_price: amountText(line.unit_price, locale, 2, 4, guessed),
+    ...(line.tax_rate ? { tax_rate: amountText(line.tax_rate, locale, 0, 4, guessed) } : {}),
+  }
 }
 
 /** Days until due, negative once past. Used for the "vence em 3 dias"

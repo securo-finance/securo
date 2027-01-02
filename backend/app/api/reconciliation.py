@@ -59,11 +59,14 @@ from app.schemas.reconciliation import (
     SuggestionRead,
 )
 from app.services import (
+    asset_income_service,
     invoice_service,
     reconciliation_history_service as history,
     reconciliation_portability as portability,
     reconciliation_rule_service as rules,
+    reconciliation_service,
     reconciliation_suggestion_service as suggestions,
+    reimbursement_service,
 )
 from app.services.module_service import resolve_modules
 
@@ -559,6 +562,15 @@ async def _settle(
                 "suggestion_stale",
                 "These transactions changed since we asked. Check them again.",
             )
+        for leg in legs:
+            if await reimbursement_service.is_linked(
+                session, leg.id
+            ) or await asset_income_service.is_linked(session, leg.id):
+                # Linked as a reimbursement, or to a holding, since we asked.
+                raise invoice_service.InvoiceError(
+                    "suggestion_stale",
+                    "These transactions changed since we asked. Check them again.",
+                )
         pair_id = uuid.uuid4()
         for leg in legs:
             leg.transfer_pair_id = pair_id
@@ -581,16 +593,14 @@ async def _settle(
         )
         return
 
-    bill = await session.get(RecurringTransaction, row.expectation_id)
-    if bill is None or bill.workspace_id != ctx.workspace.id:
-        raise invoice_service.InvoiceError(
-            "bill_missing", "The recurring bill is no longer there"
-        )
-    from app.services import recurring_match_service
-
-    transaction = row.transaction
-    transaction.recurring_transaction_id = bill.id
-    recurring_match_service.advance_past(bill, transaction.date)
+    scores = row.scores or {}
+    asked = scores.get("amount_moved")
+    await reconciliation_service.accept_recurring(
+        session, ctx.workspace.id, row.expectation_id, row.transaction_id,
+        asked_amount=Decimal(str(asked)) if asked is not None else None,
+        # Questions raised before the currency was kept are checked by amount.
+        asked_currency=scores.get("currency_moved"),
+    )
 
 
 @router.post("/suggestions/{suggestion_id}/decline", response_model=SuggestionRead)
@@ -629,29 +639,6 @@ async def decline_suggestion(
     return await _with_label(session, row)
 
 
-async def _invoice_name(session: AsyncSession, invoice: Invoice) -> Optional[str]:
-    """The number as the client would recognise it.
-
-    Mirrors what every invoice screen shows, and for the same reason: the
-    snapshot taken at issue is authoritative: including when it recorded
-    *no* prefix, which is an answer rather than a gap. An invoice issued
-    as "2" must keep reading as "2" after somebody sets a prefix, or the
-    queue would name a document differently from the copy the client is
-    holding. An imported document keeps the name it arrived with; ours
-    would rename a supplier's reference.
-    """
-    if invoice.origin == "imported":
-        return invoice.external_number
-    if invoice.number is None:
-        return None
-    if invoice.snapshot is not None:
-        prefix = invoice.snapshot.get("number_prefix") or ""
-    else:
-        settings = await invoice_service.get_settings(session, invoice.workspace_id)
-        prefix = settings.number_prefix or ""
-    return f"{prefix}{invoice.number}"
-
-
 async def _with_label(session: AsyncSession, row) -> SuggestionRead:
     """Name the promises a suggestion points at.
 
@@ -686,10 +673,10 @@ async def _name_of(session: AsyncSession, row) -> Optional[str]:
         if leg is None:
             return None
         account = await session.get(Account, leg.account_id)
-        return account.name if account else leg.description
+        return account.shown_name if account else leg.description
     if row.expectation_kind == "invoice":
         invoice = await session.get(Invoice, row.expectation_id)
-        return await _invoice_name(session, invoice) if invoice else None
+        return await invoice_service.display_number(session, invoice) if invoice else None
     bill = await session.get(RecurringTransaction, row.expectation_id)
     return bill.description if bill else None
 

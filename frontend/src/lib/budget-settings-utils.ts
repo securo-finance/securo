@@ -1,6 +1,6 @@
 import type { Budget } from '@/types'
 import type { BudgetVsActual } from '@/types'
-import { parseAmountInput } from '@/lib/format'
+import { readAmountField } from '@/lib/amount-field'
 
 type DecimalAmount = number | string
 type BudgetVsActualApiRow = Omit<BudgetVsActual, 'budget_amount' | 'actual_amount' | 'projected_amount' | 'prev_month_amount' | 'projected_prev_month_amount' | 'percentage_used'> & {
@@ -24,17 +24,21 @@ export function normalizeBudgetComparisonRows(rows: BudgetVsActualApiRow[]): Bud
   }))
 }
 
+/** A budget's limit in the viewer's display currency (the API sends decimals as strings). */
+export function budgetDisplayAmount(budget: Budget): number {
+  return Number(budget.amount_primary ?? budget.amount)
+}
+
 export type BudgetOperation =
   | { type: 'create'; data: { category_id: string; amount: number; month: string; is_recurring: boolean } }
   | { type: 'update'; id: string; data: { amount: number; effective_month?: string } }
   | { type: 'delete'; id: string }
 
-/** Empty or zero removes a budget; invalid and negative values are rejected. */
+/** Empty or zero removes a budget; invalid, negative, past-the-column values
+ *  and more than two decimals are rejected. */
 export function parseBudgetDraft(draft: string, locale = 'en-US'): number | null {
-  if (!draft.trim()) return 0
-  const amount = parseAmountInput(draft, locale)
-  if (amount === null || amount < 0) return null
-  return Math.round(amount * 100) / 100
+  const { value, error } = readAmountField(draft, locale, { allowNegative: false })
+  return error === null ? value ?? 0 : null
 }
 
 function nextMonth(month: string): string {
@@ -68,8 +72,8 @@ export function planBudgetChange({
   series?: Budget[]
   month: string
 }): BudgetOperation[] {
-  // The API sends decimals as strings.
-  const currentAmount = Number(current?.amount ?? 0)
+  // What the editor shows, so an untouched limit plans no change.
+  const currentAmount = current ? budgetDisplayAmount(current) : 0
   if (amount > 0 && currentAmount === amount && current?.is_recurring === recurring) return []
 
   if (amount === 0) {

@@ -1,24 +1,30 @@
-import { useState, useMemo } from 'react'
+import { useState, useEffect, useMemo, useRef } from 'react'
 import { getAccountName } from '@/lib/account-utils'
 import { useParams, Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { useDisplayLocale, useDateLocale } from '@/hooks/use-display-locale'
+import { useDisplayLocale, useDisplayLocaleSettled, useDateLocale } from '@/hooks/use-display-locale'
 import { useQuery, useQueries, useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { format, addDays, addMonths, parseISO } from 'date-fns'
-import { accounts, dashboard, transactions, categories as categoriesApi, categoryGroups as categoryGroupsApi } from '@/lib/api'
+import { accounts, connections, dashboard, transactions, categories as categoriesApi, categoryGroups as categoryGroupsApi } from '@/lib/api'
 import { localDateString } from '@/lib/date-utils'
-import { applyTransactionToBalance, excludeMaterializedProjections, mergeRunningBalances, runningBalanceChartFrom, transactionAmountForBalance } from '@/lib/account-detail-utils'
+import { applyTransactionToBalance, cyclesAfterNewestBill, excludeMaterializedProjections, monthsWithoutBill, mergeRunningBalances, runningBalanceChartFrom, transactionAmountForBalance } from '@/lib/account-detail-utils'
 import { invalidateFinancialQueries } from '@/lib/invalidate-queries'
 import { shouldShowPendingBadge } from '@/lib/transaction-status'
 import { isTransferTransaction } from '@/lib/transaction-transfer'
+import { billNotice, isBillCovered } from '@/lib/card-bill-status'
 import { closeDateForBill, isOpenCycleWindow } from '@/lib/credit-card-cycle'
 import { toast } from 'sonner'
-import type { CreditCardBill, ProjectedTransaction, Transaction } from '@/types'
+import type { AccountCard, BillSettlement, CreditCardBill, ProjectedTransaction, Transaction, TransactionApplyScope } from '@/types'
+import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Button } from '@/components/ui/button'
-import { ArrowLeft, ArrowLeftRight, CalendarClock, ChevronLeft, ChevronRight, Clock, EyeClosed, HelpCircle, Paperclip, Pencil, Plus, X } from 'lucide-react'
+import { ArrowLeft, ArrowLeftRight, CalendarClock, ChevronLeft, ChevronRight, Clock, CreditCard, EyeClosed, HelpCircle, Paperclip, Pencil, Plus, Scale, Users, X } from 'lucide-react'
+import { cn } from '@/lib/utils'
 import { MobileTransactionRow } from '@/components/mobile-transaction-row'
+import { MobileDayGroup } from '@/components/mobile-day-group'
+import { MOBILE_LIST_CARD } from '@/lib/mobile-list-card'
 import { transactionDescription } from '@/lib/transaction-description'
+import { listDate } from '@/lib/list-date'
 import { ReportingDateBadge } from '@/components/reporting-date-badge'
 import { CategoryIcon } from '@/components/category-icon'
 import { CategorySplitBadge, TransactionCategoryIcon } from '@/components/category-lines-display'
@@ -26,19 +32,24 @@ import { isSplitByCategory, projectedSplitSource } from '@/lib/category-lines'
 import { ProjectedTransactionBadge } from '@/components/projected-transaction-badge'
 import { TransactionDialog, type TransactionSavePayload } from '@/components/transaction-dialog'
 import { extractApiError } from '@/lib/api-errors'
+import { isConnectionBusy } from '@/lib/sync-failure'
 import { TransferDialog } from '@/components/transfer-dialog'
 import { DatePickerInput } from '@/components/ui/date-picker-input'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { Hint } from '@/components/ui/tooltip'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { useAuth } from '@/contexts/auth-context'
 import { useWorkspace } from '@/contexts/workspace-context'
 import { useCreateTransaction } from '@/hooks/use-create-transaction'
 import { resolveDateFnsLocale } from '@/lib/date-fns-locale'
-import { formatCompactCurrency, formatCurrency } from '@/lib/format'
+import { formatAmountInput, formatCompactCurrency, formatCurrency, formatPercent } from '@/lib/format'
+import { AmountField } from '@/components/amount-field'
+import { BalanceAdjustmentDialog } from '@/components/balance-adjustment-dialog'
+import { amountText, readAmount, relocaleDraft, unreadableAmount } from '@/lib/amount-bounds'
 import { LoanScheduleCard } from '@/components/loan-schedule-card'
 import {
   AreaChart,
@@ -122,6 +133,59 @@ function defaultCycleForCreditCard(
   return creditCardCycleBoundaries(closeDay, refInsideCycle)
 }
 
+/** The one cycle a closed bill the provider has not published belongs to.
+ * A bank moves a due date around weekends, so look for the card's due day
+ * from some days before the bill's. */
+function cycleOfUnpublishedBill(
+  closeDay: number | null | undefined,
+  dueDay: number | null | undefined,
+  bill: BillSettlement,
+): { start: string; end: string } | null {
+  if (!closeDay || !dueDay) return null
+  const nearDue = addDays(parseISO(bill.due_date + 'T00:00:00'), -15)
+  return defaultCycleForCreditCard(closeDay, dueDay, nearDue)
+}
+
+/** The window a credit card's page opens on, and the one "Clear filters" goes
+ * back to: the cycle whose bill is due next (issue #2040).
+ *
+ * A published bill due today or later anchors it. Without one, cycle math
+ * picks the bill due next, so on the close day, and until the provider
+ * publishes the bill that just closed, the page shows that closed cycle and
+ * its due date instead of the empty cycle that opened today. A cycle the
+ * newest published bill already covers (its bank due date fell before the
+ * card's due day) is never reopened: the page moves to the cycle after it.
+ *
+ * Before all that, a newest closed bill past its due date with nothing paying
+ * it is the one to pay, so the page opens on it (issue #982). */
+function defaultWindowForCreditCard(
+  closeDay: number | null | undefined,
+  dueDay: number | null | undefined,
+  billsAsc: CreditCardBill[],
+  currentBill: BillSettlement | null | undefined,
+  reference: Date,
+): { start: string; end: string } {
+  const today = format(reference, 'yyyy-MM-dd')
+  if (currentBill && currentBill.due_date < today && !isBillCovered(currentBill)) {
+    const overdueIndex = billsAsc.findIndex(b => b.due_date === currentBill.due_date)
+    if (overdueIndex >= 0) {
+      return rangeForBill(billsAsc[overdueIndex], overdueIndex > 0 ? billsAsc[overdueIndex - 1] : null)
+    }
+    const cycle = cycleOfUnpublishedBill(closeDay, dueDay, currentBill)
+    if (cycle) return cycle
+  }
+  const upcomingIndex = billsAsc.findIndex(b => b.due_date >= today)
+  if (upcomingIndex >= 0) {
+    return rangeForBill(billsAsc[upcomingIndex], upcomingIndex > 0 ? billsAsc[upcomingIndex - 1] : null)
+  }
+  const cycle = defaultCycleForCreditCard(closeDay, dueDay, reference)
+  const newest = billsAsc.at(-1)
+  if (newest && closeDay && cycle.start < closeDateForBill(newest.due_date, closeDay)) {
+    return creditCardCycleBoundaries(closeDay, reference)
+  }
+  return cycle
+}
+
 /** Compute the bill due date for a credit card cycle whose end is `cycleEnd`.
  * Each bill is due on the next occurrence of `dueDay` strictly after the cycle's
  * statement close. Returns null when dueDay is not configured. */
@@ -169,6 +233,16 @@ function creditCardCycleLabel(
     bill = new Date(ny, nm, clamp(ny, nm))
   }
   return format(bill, 'MMM yyyy', { locale: dateFnsLocale })
+}
+
+/** One bar of the bill strip: a bill, a cycle with no bill yet, or a month
+ * between two bills that the provider sent no bill for (`missingMonth`). */
+type TimelineCycle = { start: string; end: string; bill?: CreditCardBill; missingMonth?: string }
+
+/** A published statement is authoritative once closed (or already due when
+ * its close is unknown). An open cycle still needs the sum of its rows. */
+function closedPublishedBill(bill: CreditCardBill | null | undefined, today: string): CreditCardBill | null {
+  return bill && (bill.settlement || bill.due_date <= today) ? bill : null
 }
 
 /** Build the [start, end] range a credit-card transaction would belong to
@@ -246,13 +320,6 @@ function formatFriendlyDate(dateStr: string, dateLocale: string) {
   })
 }
 
-function daysUntil(dateStr: string): number {
-  const target = new Date(dateStr + 'T00:00:00')
-  const today = new Date()
-  today.setHours(0, 0, 0, 0)
-  return Math.round((target.getTime() - today.getTime()) / (1000 * 60 * 60 * 24))
-}
-
 /** Label a window that belongs to no bill and is not the open cycle, which is
  * what a hand-edited date range produces. Naming it after a bill month would
  * claim it is a statement it is not, so it says what it actually is. The year
@@ -285,8 +352,10 @@ export default function AccountDetailPage() {
   const isMobile = useIsMobile()
   const queryClient = useQueryClient()
   const [dialogOpen, setDialogOpen] = useState(false)
+  const editorReturnFocus = useRef<HTMLButtonElement | null>(null)
   const [editingTx, setEditingTx] = useState<Transaction | null>(null)
   const [transferDialogOpen, setTransferDialogOpen] = useState(false)
+  const [adjustBalanceOpen, setAdjustBalanceOpen] = useState(false)
   const {
     mutation: createMutation,
     create: createTransaction,
@@ -312,6 +381,15 @@ export default function AccountDetailPage() {
     enabled: !!id,
   })
   const isCreditCard = account?.type === 'credit_card'
+  // A bank that held part of the data back (issue #2481) explains an empty
+  // or short list; the same query the accounts page uses.
+  const { data: connectionsList } = useQuery({
+    queryKey: ['connections'],
+    queryFn: () => connections.list(),
+    enabled: !!account?.connection_id,
+  })
+  const partialSync =
+    connectionsList?.find((c) => c.id === account?.connection_id)?.last_sync_failure?.code === 'partial_sync'
 
   // Bills (faturas) from the provider's bills feed — issue #92. Only fetched
   // for CC accounts; non-CC and CC-without-bills both return [] so the UI
@@ -320,6 +398,11 @@ export default function AccountDetailPage() {
   const { data: bills } = useQuery({
     queryKey: ['accounts', id, 'bills'],
     queryFn: () => accounts.bills(id!, 24),
+    enabled: !!id && account?.type === 'credit_card',
+  })
+  const linkedCardsQuery = useQuery({
+    queryKey: ['accounts', id, 'linked-cards'],
+    queryFn: () => accounts.linkedCards(id!),
     enabled: !!id && account?.type === 'credit_card',
   })
   // Bills sorted oldest → newest, for indexing helpers below.
@@ -369,14 +452,9 @@ export default function AccountDetailPage() {
   if (!cycleSource || cycleSource.account !== account || cycleSource.bills !== bills) {
     setCycleSource({ account, bills })
     if (account?.type === 'credit_card' && !filterTouched) {
-      const today = format(new Date(), 'yyyy-MM-dd')
-      const upcomingIndex = billsAsc.findIndex(b => b.due_date >= today)
-      const upcoming = billsAsc[upcomingIndex]
-      const range = upcoming
-        ? rangeForBill(upcoming, upcomingIndex > 0 ? billsAsc[upcomingIndex - 1] : null)
-        : billsAsc.length > 0 && account.statement_close_day
-          ? creditCardCycleBoundaries(account.statement_close_day, new Date())
-          : defaultCycleForCreditCard(account.statement_close_day, account.payment_due_day, new Date())
+      const range = defaultWindowForCreditCard(
+        account.statement_close_day, account.payment_due_day, billsAsc, account.current_bill, new Date(),
+      )
       setFilterFrom(range.start)
       setFilterTo(range.end)
     }
@@ -468,14 +546,21 @@ export default function AccountDetailPage() {
   // bill's actual due_date — so the bars match the bank statement-for-statement
   // even when the close day shifts month to month (issue #92). Otherwise we
   // fall back to local cycle math.
-  const timelineCycles: { start: string; end: string; bill?: CreditCardBill }[] = useMemo(() => {
+  const timelineCycles: TimelineCycle[] = useMemo(() => {
     if (!account || account.type !== 'credit_card') return []
 
     if (billsAsc.length > 0) {
-      const cycles: { start: string; end: string; bill?: CreditCardBill }[] = []
+      const cycles: TimelineCycle[] = []
       for (let i = 0; i < billsAsc.length; i++) {
         const b = billsAsc[i]
         const prev = i > 0 ? billsAsc[i - 1] : null
+        // A month the provider sent no bill for keeps its place in the strip
+        // as a "no bill" bar, so the months read in order (#2041).
+        if (prev) {
+          for (const month of monthsWithoutBill(prev.due_date, b.due_date)) {
+            cycles.push({ start: month, end: month, missingMonth: month })
+          }
+        }
         cycles.push({ ...rangeForBill(b, prev), bill: b })
       }
       // The current in-progress cycle (no bill yet) is ALWAYS a trailing
@@ -487,8 +572,16 @@ export default function AccountDetailPage() {
       // on the previous close (which belongs to the NEXT cycle per
       // Brazilian convention) shows up. The backend's `bill_id IS NULL`
       // filter prevents already-billed txs from leaking in.
+      // A cycle that has closed but whose bill isn't published yet gets its
+      // own bar too, or the strip skips a month between the newest bill and
+      // the open cycle.
       if (account.statement_close_day) {
-        cycles.push(creditCardCycleBoundaries(account.statement_close_day, new Date()))
+        const closeDay = account.statement_close_day
+        cycles.push(...cyclesAfterNewestBill(
+          closeDateForBill(billsAsc[billsAsc.length - 1].due_date, closeDay),
+          new Date(),
+          ref => creditCardCycleBoundaries(closeDay, ref),
+        ))
       }
       return cycles.slice(isMobile ? -4 : -6)
     }
@@ -518,13 +611,14 @@ export default function AccountDetailPage() {
         id!, c.start, c.end, c.bill?.id,
         c.bill ? undefined : (billsAsc.length > 0 || undefined),
       ),
-      enabled: !!id,
+      enabled: !!id && !c.missingMonth,
     })),
   })
 
-  // A credit-card cycle is bounded by its bill, so the card keeps the
-  // client-side cycle math below, which needs every row of the cycle rather
-  // than the first page (#1202).
+  // A credit-card cycle is bounded by its bill, so the card needs every row
+  // of the cycle rather than the first page (#1202). Each row carries the
+  // balance right after it, seeded with the debt carried into the window
+  // (#920), so the newest row lands on the account's balance.
   const { data: cycleTxData, isLoading: cycleTxLoading } = useQuery({
     queryKey: ['transactions', {
       account_id: id,
@@ -532,6 +626,7 @@ export default function AccountDetailPage() {
       from: filterFrom,
       to: filterTo,
       include_opening_balance: true,
+      include_running_balance: true,
       unbilled_only: isInProgressCycle,
       statement_view: isCreditCard,
     }],
@@ -554,6 +649,7 @@ export default function AccountDetailPage() {
         to: filterTo || undefined,
         limit: CYCLE_PAGE_SIZE,
         include_opening_balance: true,
+        include_running_balance: true,
       }
       const first = await transactions.list({ ...params, page: 1 })
       const items = [...first.items]
@@ -640,7 +736,8 @@ export default function AccountDetailPage() {
   })
 
   const deleteMutation = useMutation({
-    mutationFn: (txId: string) => transactions.delete(txId),
+    mutationFn: (payload: { id: string; applyTo?: TransactionApplyScope }) =>
+      transactions.delete(payload.id, payload.applyTo ?? 'this'),
     onSuccess: () => {
       invalidateFinancialQueries(queryClient)
       setDialogOpen(false)
@@ -671,15 +768,34 @@ export default function AccountDetailPage() {
       invalidateFinancialQueries(queryClient)
       toast.success(t('accounts.accountReopened'))
     },
-    onError: () => toast.error(t('common.error')),
+    onError: (err) => {
+      if (isConnectionBusy(err)) {
+        toast.warning(t('accounts.connectionBusy'))
+      } else {
+        toast.error(t('common.error'))
+      }
+    },
   })
 
   const [ccSettingsOpen, setCcSettingsOpen] = useState(false)
   const ccSettingsMutation = useMutation({
-    mutationFn: (data: { credit_limit?: number | null; statement_close_day?: number | null; payment_due_day?: number | null }) =>
-      accounts.update(id!, data),
+    mutationFn: async ({
+      settings,
+      cards,
+    }: {
+      settings: { credit_limit?: number | null; statement_close_day?: number | null; payment_due_day?: number | null }
+      cards: { id: string; label: string }[]
+    }) => {
+      await accounts.update(id!, settings)
+      if (cards.length === 0) return
+      // Settings are already saved even if the label call below fails.
+      await queryClient.invalidateQueries({ queryKey: ['accounts'] })
+      await accounts.updateLinkedCards(id!, cards)
+    },
     onSuccess: () => {
       invalidateFinancialQueries(queryClient)
+      queryClient.invalidateQueries({ queryKey: ['accounts', id, 'linked-cards'] })
+      queryClient.invalidateQueries({ queryKey: ['accounts', 'linked-cards'] })
       setCcSettingsOpen(false)
       toast.success(t('accounts.updated'))
     },
@@ -770,6 +886,7 @@ export default function AccountDetailPage() {
       installment_total_amount: null,
       installment_purchase_date: null,
       bill_id: null,
+      card_masked_number: null,
       effective_bill_date: null,
       reporting_date_override: null,
       recurring_transaction_id: p.recurring_id,
@@ -787,11 +904,16 @@ export default function AccountDetailPage() {
     ? (summary?.opening_balance_primary ?? summary?.opening_balance ?? 0)
     : (summary?.opening_balance ?? 0)
 
+  const ignoredCategoryIds = useMemo(
+    () => new Set((categoriesList ?? []).filter((c) => c.is_ignored).map((c) => c.id)),
+    [categoriesList],
+  )
+
   // Chart data:
   // - Non-CC: the server's end-of-day balance (pending rows included), with
   //   recurring projections added on top as a running forecast.
   // - CC: cumulative charges within the current cycle, starting at 0
-  //   (answers "how much have I spent this cycle", ignores bill payments/transfers)
+  //   (answers "how much have I spent this cycle", ignores bill payments/transfers and ignored rows)
   const chartData = useMemo(() => {
     if (isCreditCard) {
       if (!cycleTxData?.items) return []
@@ -800,6 +922,11 @@ export default function AccountDetailPage() {
         if (tx.type !== 'debit') continue
         if (tx.source === 'opening_balance') continue
         if (tx.transfer_pair_id) continue
+        if (
+          tx.is_ignored
+          || tx.category?.is_ignored
+          || (tx.category_id != null && ignoredCategoryIds.has(tx.category_id))
+        ) continue
         const amt = transactionAmountForBalance(tx, usePrimary, displayCurrency)
         if (amt == null) continue
         byDay.set(tx.date, (byDay.get(tx.date) ?? 0) + amt)
@@ -850,25 +977,21 @@ export default function AccountDetailPage() {
       const balance = usePrimary ? (point.balance_primary ?? point.balance) : point.balance
       return { label: formatDateStr(point.date, dateLocale), date: point.date, balance: balance + projected }
     })
-  }, [isCreditCard, cycleTxData, runningBalanceSeries, projectedRows, filterFrom, filterTo, dateLocale, usePrimary, displayCurrency, activeBill])
+  }, [isCreditCard, cycleTxData, ignoredCategoryIds, runningBalanceSeries, projectedRows, filterFrom, filterTo, dateLocale, usePrimary, displayCurrency, activeBill])
 
+  // The card's statement rows carry the balance right after each of them from
+  // the server, seeded with the debt carried into the window, so the newest
+  // row reconciles with the account balance instead of restarting at zero
+  // (#920). No projections: a card's statement is what the bank posted.
   const ccRunningTotal = useMemo((): TxWithBalance[] => {
     if (!isCreditCard || !cycleTxData?.items) return []
-    const ascending = [...cycleTxData.items].sort(
-      (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime(),
-    )
-    let running = 0
-    const withBalance = ascending.map((tx) => {
-      if (!tx.is_ignored && tx.source !== 'opening_balance' && !tx.transfer_pair_id) {
-        const amt = transactionAmountForBalance(tx, usePrimary, displayCurrency)
-        if (amt == null) return { ...tx, runningBalance: running }
-        if (tx.type === 'debit') running += amt
-        else if (tx.type === 'credit') running -= amt
-      }
-      return { ...tx, runningBalance: running }
+    return mergeRunningBalances(cycleTxData.items, [], {
+      openingBalance,
+      hasMore: false,
+      usePrimary,
+      displayCurrency,
     })
-    return withBalance.reverse()
-  }, [cycleTxData, isCreditCard, usePrimary, displayCurrency])
+  }, [cycleTxData, isCreditCard, usePrimary, displayCurrency, openingBalance])
 
   // Merged list: real transactions, pending rows, and virtual recurring
   // projections. The newest row is the forecast at the end of the range,
@@ -897,33 +1020,27 @@ export default function AccountDetailPage() {
   const hasProjectedExpenses = Math.abs(projectedExpenses - actualExpenses) > 0.005
 
   const resolvedDefaultRange = account?.type === 'credit_card'
-    ? defaultCycleForCreditCard(account.statement_close_day, account.payment_due_day, new Date())
+    ? defaultWindowForCreditCard(account.statement_close_day, account.payment_due_day, billsAsc, account.current_bill, new Date())
     : { start: defaultFrom(), end: defaultTo() }
   const hasFilters = filterFrom !== resolvedDefaultRange.start || filterTo !== resolvedDefaultRange.end
 
   // The mobile transaction view is intentionally grouped by day so the date
   // remains visible without spending a full column on every row.
   const groupedByDate = useMemo(() => {
-    const groups: { date: string; label: string; items: TxWithBalance[] }[] = []
-    let current: { date: string; label: string; items: TxWithBalance[] } | null = null
+    // A day is the date the server orders by. Projections are placed among the
+    // rows by bank date, so a day's rows are not always next to each other.
+    const days = new Map<string, TxWithBalance[]>()
     for (const tx of displayRows) {
-      if (!current || current.date !== tx.date) {
-        current = {
-          date: tx.date,
-          label: new Date(tx.date + 'T00:00:00').toLocaleDateString(dateLocale, {
-            weekday: 'short',
-            day: 'numeric',
-            month: 'short',
-            year: 'numeric',
-          }),
-          items: [],
-        }
-        groups.push(current)
-      }
-      current.items.push(tx)
+      const date = listDate(tx)
+      const items = days.get(date)
+      if (items) items.push(tx)
+      else days.set(date, [tx])
     }
-    return groups
-  }, [displayRows, dateLocale])
+    return Array.from(days, ([date, items]) => ({ date, items }))
+      .sort((a, b) => b.date.localeCompare(a.date))
+  }, [displayRows])
+
+  const dayBlocks = isMobile && !txLoading && displayRows.length > 0
 
   const isLoading = accountLoading || summaryLoading
 
@@ -948,37 +1065,40 @@ export default function AccountDetailPage() {
         {/* Breadcrumb */}
         <Link
           to="/accounts"
-          className="inline-flex items-center text-xs font-medium text-muted-foreground hover:text-foreground transition-colors"
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
         >
-          <ArrowLeft className="h-3.5 w-3.5 mr-1" />
+          <ArrowLeft aria-hidden="true" className="size-3.5 rtl:rotate-180" />
           {t('accounts.backToAccounts')}
         </Link>
 
         {/* Title row */}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0">
-            <h1 className="text-2xl sm:text-3xl font-semibold text-foreground tracking-tight truncate">
+            <h1 className="break-words text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
               {getAccountName(account)}
             </h1>
-            <div className="flex items-center gap-2 mt-1 overflow-hidden">
+            <div className="mt-1 flex flex-wrap items-center gap-2">
               <span className="text-xs font-medium text-muted-foreground">
                 {t(`accounts.type${account.type.split('_').map(s => s[0].toUpperCase() + s.slice(1)).join('')}`, account.type)}
               </span>
-              {isCreditCard && account.next_due_date && (() => {
-                const d = daysUntil(account.next_due_date)
-                if (d > 7) return null
-                const cfg = d < 0
-                  ? { bg: 'bg-rose-100 dark:bg-rose-500/20', text: 'text-rose-700 dark:text-rose-400', label: t('accounts.overdue') }
-                  : d === 0
-                    ? { bg: 'bg-rose-100 dark:bg-rose-500/20', text: 'text-rose-700 dark:text-rose-400', label: t('accounts.dueToday') }
-                    : d <= 3
-                      ? { bg: 'bg-rose-100 dark:bg-rose-500/20', text: 'text-rose-700 dark:text-rose-400', label: t('accounts.dueIn', { count: d }) }
-                      : { bg: 'bg-amber-100 dark:bg-amber-500/20', text: 'text-amber-700 dark:text-amber-400', label: t('accounts.dueIn', { count: d }) }
+              {(account.connection_links?.filter((l) => l.status === 'active').length ?? 0) > 1 && (
+                <Badge variant="secondary" className="text-[10px] px-1.5 py-0 h-4 inline-flex items-center gap-1">
+                  <Users className="h-2.5 w-2.5" />
+                  {t('accounts.jointAccount')}
+                </Badge>
+              )}
+              {isCreditCard && (() => {
+                const notice = billNotice(t, account.current_bill, account.next_due_date)
+                if (!notice || (notice.days != null && notice.days > 7)) return null
+                const tone =
+                  notice.days == null ? 'bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400'
+                  : notice.days <= 3 ? 'bg-rose-100 dark:bg-rose-500/20 text-rose-700 dark:text-rose-400'
+                  : 'bg-amber-100 dark:bg-amber-500/20 text-amber-700 dark:text-amber-400'
                 return (
                   <>
                     <span className="text-muted-foreground text-xs">·</span>
-                    <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold ${cfg.bg} ${cfg.text}`}>
-                      {cfg.label}
+                    <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold ${tone}`}>
+                      {notice.text}
                     </span>
                   </>
                 )
@@ -1000,39 +1120,45 @@ export default function AccountDetailPage() {
             </div>
           </div>
           {!account.is_closed && canWrite && (
-            <div className="flex shrink-0 items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 sm:shrink-0 sm:justify-end">
+              {!account.connection_id && account.type !== 'loan' && (
+                <Button variant="outline" size="sm" onClick={() => setAdjustBalanceOpen(true)}>
+                  <Scale className="h-4 w-4 me-1" />
+                  {t('accounts.adjustBalance')}
+                </Button>
+              )}
               <Button
                 variant="outline"
                 size="sm"
                 onClick={() => setTransferDialogOpen(true)}
               >
-                <ArrowLeftRight className="h-4 w-4 mr-1" />
+                <ArrowLeftRight className="h-4 w-4 me-1" />
                 {t('transactions.transfer')}
               </Button>
               <Button size="sm" onClick={openCreateDialog}>
-                <Plus className="h-4 w-4 mr-1" />
+                <Plus className="h-4 w-4 me-1" />
                 <span className="sm:hidden">{t('common.add')}</span>
                 <span className="hidden sm:inline">{t('transactions.addManual')}</span>
               </Button>
             </div>
           )}
         </div>
-        <div className="flex items-center gap-2 sm:gap-3">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
           {isCreditCard ? (
             <div className="flex items-center gap-1">
               <button
                 type="button"
-                className="h-8 w-8 flex items-center justify-center rounded-lg border border-border bg-card text-muted-foreground hover:border-border hover:text-foreground transition-all"
+                className="grid size-11 shrink-0 place-items-center rounded-lg border border-border bg-card text-muted-foreground transition-colors hover:text-foreground sm:size-8"
                 onClick={() => shiftCycleBy(-1)}
                 title={t('accounts.previousCycle')}
               >
-                <ChevronLeft size={16} />
+                <ChevronLeft aria-hidden="true" className="size-4 rtl:rotate-180" />
               </button>
               <Popover>
                 <PopoverTrigger asChild>
                   <button
                     type="button"
-                    className="inline-flex items-center justify-center gap-2 min-w-[140px] border border-border rounded-lg px-3 py-1.5 text-sm bg-card text-foreground hover:bg-muted/50 transition-all cursor-pointer capitalize"
+                    className="inline-flex min-h-11 min-w-0 flex-1 cursor-pointer items-center justify-center rounded-lg border border-border bg-card px-3 py-1.5 text-center text-sm text-foreground capitalize transition-colors hover:bg-muted/50 sm:min-h-8 sm:min-w-[140px]"
                   >
                     {activeBill
                       ? format(parseISO(activeBill.due_date + 'T00:00:00'), 'MMM yyyy', {
@@ -1064,11 +1190,11 @@ export default function AccountDetailPage() {
               </Popover>
               <button
                 type="button"
-                className="h-8 w-8 flex items-center justify-center rounded-lg border border-border bg-card text-muted-foreground hover:border-border hover:text-foreground transition-all"
+                className="grid size-11 shrink-0 place-items-center rounded-lg border border-border bg-card text-muted-foreground transition-colors hover:text-foreground sm:size-8"
                 onClick={() => shiftCycleBy(1)}
                 title={t('accounts.nextCycle')}
               >
-                <ChevronRight size={16} />
+                <ChevronRight aria-hidden="true" className="size-4 rtl:rotate-180" />
               </button>
             </div>
           ) : (
@@ -1096,14 +1222,12 @@ export default function AccountDetailPage() {
               variant="ghost"
               size="sm"
               className="text-muted-foreground hover:text-foreground min-h-[44px] min-w-[44px] px-3 shrink-0"
+              aria-label={t('transactions.clearFilters')}
+              title={t('transactions.clearFilters')}
               onClick={() => {
                 setFilterTouched(false)
                 if (account?.type === 'credit_card') {
-                  const { start, end } = defaultCycleForCreditCard(
-                    account.statement_close_day,
-                    account.payment_due_day,
-                    new Date(),
-                  )
+                  const { start, end } = resolvedDefaultRange
                   setFilterFrom(start)
                   setFilterTo(end)
                 } else {
@@ -1112,12 +1236,12 @@ export default function AccountDetailPage() {
                 }
               }}
             >
-              <X className="h-3.5 w-3.5 sm:mr-1" />
+              <X className="h-3.5 w-3.5 sm:me-1" />
               <span className="hidden sm:inline">{t('transactions.clearFilters')}</span>
             </Button>
           )}
           {isForeignCurrency && (
-            <div className="ml-auto inline-flex rounded-lg border border-border bg-muted p-0.5 text-xs font-medium">
+            <div className="ms-auto inline-flex rounded-lg border border-border bg-muted p-0.5 text-xs font-medium">
               <button
                 onClick={() => setShowPrimary(false)}
                 className={`px-3 py-1.5 rounded-md transition-colors ${!primaryShown ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
@@ -1156,26 +1280,51 @@ export default function AccountDetailPage() {
       {/* Bill timeline (last 6 cycles) — only for CC with cycle metadata */}
       {isCreditCard && timelineCycles.length > 0 && (() => {
         const dfLocale = resolveDateFnsLocale(i18n.resolvedLanguage ?? i18n.language)
+        const today = format(new Date(), 'yyyy-MM-dd')
         const totals = timelineQueries.map((q, i) => {
           const c = timelineCycles[i]
-          // Single source of truth: live debit sum from the summary endpoint,
-          // filtered by bill_id when the cycle has a bill (handles dynamic
-          // close days) or by [start, end] otherwise. Same number whether
-          // the bar is active or not — clicking doesn't shift the value.
-          const total = Number(q.data?.projected_expenses ?? q.data?.monthly_expenses ?? 0)
+          // As in the bill headline (#2557), a closed statement includes
+          // advance payments, discounts and other adjustments that the rows'
+          // sum may not capture. Keep the cycle forecast for open statements.
+          const published = closedPublishedBill(c.bill, today)
+          const total = Number(published?.total_amount ?? q.data?.projected_expenses ?? q.data?.monthly_expenses ?? 0)
           return {
             ...c,
             total,
-            loading: q.isLoading,
+            currency: published?.currency ?? account.currency,
+            loading: !published && q.isLoading,
           }
         })
         const max = Math.max(1, ...totals.map(c => c.total))
+        // Different currencies have no common scale without an FX rate for
+        // the published totals. Keep the labels but don't compare heights.
+        const comparable = new Set(totals.filter(c => !c.missingMonth && !c.loading).map(c => c.currency.toUpperCase())).size <= 1
         return (
           <div className="bg-card rounded-xl border border-border shadow-sm p-3 sm:p-4 mb-6">
             <div className="flex items-end gap-2 sm:gap-3 overflow-x-auto pb-1">
               {totals.map((c, i) => {
+                if (c.missingMonth) {
+                  // Nothing to open: the provider sent no bill for this month.
+                  return (
+                    <div
+                      key={i}
+                      data-testid="bill-strip-missing-month"
+                      className="flex-1 min-w-[60px] flex flex-col items-center gap-1.5 px-1 py-2"
+                    >
+                      <div className="h-12 w-full flex items-end justify-center">
+                        <div className="w-6 rounded-sm bg-muted-foreground/20" style={{ height: '4%' }} />
+                      </div>
+                      <p className="text-[10px] sm:text-xs font-medium capitalize text-muted-foreground">
+                        {format(parseISO(c.missingMonth + 'T00:00:00'), 'MMM yyyy', { locale: dfLocale })}
+                      </p>
+                      <p className="text-[10px] sm:text-xs text-muted-foreground">
+                        {t('accounts.noBillForMonth')}
+                      </p>
+                    </div>
+                  )
+                }
                 const isCurrent = c.start === filterFrom && c.end === filterTo
-                const heightPct = c.total > 0 ? Math.max(8, (c.total / max) * 100) : 4
+                const heightPct = c.total > 0 ? (comparable ? Math.max(8, (c.total / max) * 100) : 50) : 4
                 // When a bill anchors this cycle, label by the bill's actual
                 // month (handles dynamic close days). Otherwise fall back to
                 // the cycle-math label that maps close → due → month.
@@ -1207,7 +1356,7 @@ export default function AccountDetailPage() {
                       {label}
                     </p>
                     <p className={`text-[10px] sm:text-xs font-semibold tabular-nums ${isCurrent ? 'text-foreground' : 'text-muted-foreground'}`}>
-                      {c.loading ? '—' : mask(formatCurrency(c.total, account.currency, locale))}
+                      {c.loading ? '—' : mask(formatCurrency(c.total, c.currency, locale))}
                     </p>
                   </button>
                 )
@@ -1219,37 +1368,84 @@ export default function AccountDetailPage() {
 
       {/* Compact stat bar */}
       {isCreditCard ? (() => {
-        // Total da fatura. When a real bill is active, sum debits from the
-        // bill_id-filtered tx list (matches the bank app — bills' total_amount
-        // can lag any charges added since the last sync). Otherwise use the
-        // summary endpoint's monthly_expenses now nets refund credits against
-        // debits for CC accounts (matches the bank's bill total).
-        const billTotal = (primaryShown ? summary?.projected_expenses_primary : undefined) ?? summary?.projected_expenses ?? summary?.monthly_expenses ?? 0
+        // What the cycle's rows add up to: the summary endpoint nets refund
+        // credits against debits for CC accounts.
+        const cycleSpending = (primaryShown ? summary?.projected_expenses_primary : undefined) ?? summary?.projected_expenses ?? summary?.monthly_expenses ?? 0
+        // Total da fatura. A closed bill the bank published is what is owed:
+        // its total nets what was paid ahead and keeps the charges the bank put
+        // on it, which the rows can't tell (#2557). The rows' sum stays beside
+        // it. A bill still open for purchases, and a card without published
+        // bills, show the rows' sum. A bill has a settlement once its close is
+        // known and past; without a known close, one already due is closed too.
+        const publishedBill = closedPublishedBill(activeBill, format(new Date(), 'yyyy-MM-dd'))
+        // A card without bills from the bank takes off the credit earlier
+        // cycles left on it, so the bill matches the card's balance (#2345).
+        // Only a credit carries over: older debt is paid on its own bill.
+        const carriedCredit = billsAsc.length === 0
+          ? (primaryShown ? summary?.carried_credit_primary : undefined) ?? summary?.carried_credit ?? 0
+          : 0
+        const billTotal = publishedBill ? Number(publishedBill.total_amount) : cycleSpending - carriedCredit
+        const billCurrency = publishedBill ? publishedBill.currency : displayCurrency
+        // In another currency the two amounts can't be told apart by value.
+        const showCycleSpending = publishedBill != null ? (
+          billCurrency.toUpperCase() !== displayCurrency.toUpperCase()
+          || Math.abs(cycleSpending - billTotal) > 0.005
+        ) : carriedCredit > 0.005
         // "Default cycle" = the bill the user is here to pay (next due). The
         // AGORA tag on Limite disponível only shows when viewing a different cycle.
         const isDefaultCycle =
           filterFrom === resolvedDefaultRange.start && filterTo === resolvedDefaultRange.end
         // Compute the due date for THIS cycle. activeBill.due_date is the
         // bank-truth date and varies month-to-month with weekends/holidays.
+        // What was paid of the bill on screen. A card with no published bills
+        // only knows about its newest closed one, whose due date the bank may
+        // have moved off the card's due day. Only its own cycle takes that
+        // date; a published bill already has its window, and every other
+        // cycle keeps the card's due day.
+        const currentBill = account.current_bill
+        const nominalDueDate = dueDateForCycle(filterTo, account.payment_due_day)
+        const unpublishedCycle = currentBill && !billsAsc.some(b => b.due_date === currentBill.due_date)
+          ? cycleOfUnpublishedBill(account.statement_close_day, account.payment_due_day, currentBill)
+          : null
         const cycleDueDate = activeBill
           ? activeBill.due_date
-          : dueDateForCycle(filterTo, account.payment_due_day)
-        const dueIn = cycleDueDate ? daysUntil(cycleDueDate) : null
+          : currentBill && unpublishedCycle?.end === filterTo
+            ? currentBill.due_date
+            : nominalDueDate
+        const isCurrentBill = currentBill != null && currentBill.due_date === cycleDueDate
+        const settlement = activeBill?.settlement ?? (isCurrentBill ? currentBill : null)
+        const notice = billNotice(t, settlement, cycleDueDate)
         // Show the countdown whenever the due date is upcoming (future or today),
-        // OR when the default bill is overdue (urgent, needs paying). Hide for
+        // OR when the bill to pay is overdue (urgent, needs paying). Hide for
         // past bills the user can't act on.
         const dueSubtitle = (() => {
-          if (dueIn == null) return null
-          if (dueIn > 0) return t('accounts.dueIn', { count: dueIn })
-          if (dueIn === 0) return t('accounts.dueToday')
-          if (isDefaultCycle) return t('accounts.overdueDays', { count: Math.abs(dueIn) })
+          if (!notice) return null
+          if (notice.days == null || notice.days >= 0) return notice.text
+          if (isDefaultCycle || isCurrentBill) return t('accounts.overdueDays', { count: Math.abs(notice.days) })
           return null
         })()
         const dueSubtitleClass =
-          dueIn != null && dueIn < 0 ? 'text-rose-500'
-          : dueIn != null && dueIn <= 3 ? 'text-rose-500'
-          : dueIn != null && dueIn <= 7 ? 'text-amber-600'
+          notice?.covered ? 'text-emerald-600'
+          : notice?.days != null && notice.days <= 3 ? 'text-rose-500'
+          : notice?.days != null && notice.days <= 7 ? 'text-amber-600'
           : 'text-muted-foreground'
+        const paidSubtitle = (() => {
+          if (!settlement) return null
+          const billMoney = (amount: number) => mask(formatCurrency(amount, settlement.currency, locale))
+          if (settlement.status === 'partial') {
+            return t('accounts.billPartlyPaid', {
+              paid: billMoney(settlement.paid_amount),
+              remaining: billMoney(settlement.remaining_amount),
+            })
+          }
+          if (settlement.status === 'paid' && settlement.last_payment_date) {
+            return t('accounts.billPaidOn', {
+              amount: billMoney(settlement.paid_amount),
+              date: formatDateStr(settlement.last_payment_date, dateLocale),
+            })
+          }
+          return null
+        })()
         // Cycle-over-cycle comparison: any time we have a previous cycle to
         // compare against. A current bill of 0 is still meaningful (shows -100%
         // and tells the user "nothing spent yet vs last month").
@@ -1268,10 +1464,20 @@ export default function AccountDetailPage() {
             prevLabelBill = newest
           }
         }
+        // Without bills, the cycle before is also netted of the credit it
+        // carried, so both sides of the comparison are the same measure.
+        const previousCarriedCredit = billsAsc.length === 0
+          ? previousCycleSummary?.carried_credit ?? 0
+          : 0
         const prevTotal = prevLabelBill
           ? Number(prevLabelBill.total_amount)
-          : previousCycleSummary?.monthly_expenses ?? 0
-        const showComparison = (prevLabelBill || previousCycle) && prevTotal > 0
+          : (previousCycleSummary?.monthly_expenses ?? 0) - previousCarriedCredit
+        // A published bill is compared with the bill before it, one measure
+        // on both sides, and only in the same currency.
+        const sameMeasure = !publishedBill || (
+          prevLabelBill != null && prevLabelBill.currency.toUpperCase() === publishedBill.currency.toUpperCase()
+        )
+        const showComparison = (prevLabelBill || previousCycle) && prevTotal > 0 && sameMeasure
         const deltaPct = showComparison ? ((billTotal - prevTotal) / prevTotal) * 100 : null
         const prevCycleLabel = prevLabelBill
           ? format(parseISO(prevLabelBill.due_date + 'T00:00:00'), 'MMM yyyy', {
@@ -1281,35 +1487,51 @@ export default function AccountDetailPage() {
             ? creditCardCycleLabel(previousCycle.end, account.payment_due_day, i18n.language)
             : null
         return (
-          <div className="grid grid-cols-3 gap-2 sm:gap-4 mb-6">
-            <div className="bg-card rounded-xl border border-border shadow-sm p-3 sm:p-4 overflow-hidden">
-              <p className="text-[10px] sm:text-xs font-medium text-muted-foreground mb-1 truncate">
+          // Each figure stays on one line, so a card needs room for it: a
+          // third of a phone is about 66 px of text, and a third of 640 px
+          // still cut "R$ 8.765.432,10". Until the row itself is 56rem wide
+          // (896 px: about 256 px of text a card) the bill takes the whole
+          // row and the other two share the next one. The row's own width
+          // decides, not the window's, so the sidebar is counted.
+          <div className="@container mb-6">
+          <div className="grid grid-cols-2 @4xl:grid-cols-3 gap-2 sm:gap-4" data-testid="card-summary-row">
+            <div className="col-span-2 @4xl:col-span-1 bg-card rounded-xl border border-border shadow-sm p-3 sm:p-4 overflow-hidden">
+              <p className="mb-1 text-xs font-medium text-muted-foreground">
                 {t('accounts.cycleBillTotal')}
               </p>
-              <p className="text-[length:clamp(0.7rem,3.5vw,1.25rem)] sm:text-2xl font-bold tabular-nums text-foreground">
-                {mask(formatCurrency(billTotal, displayCurrency, locale))}
+              <p className="text-[length:clamp(0.7rem,3.5vw,1.25rem)] sm:text-2xl font-bold tabular-nums text-foreground whitespace-nowrap">
+                {mask(formatCurrency(billTotal, billCurrency, locale))}
               </p>
               {deltaPct != null && prevCycleLabel && (
                 <p className={`text-[10px] sm:text-xs font-medium mt-0.5 tabular-nums ${deltaPct > 0 ? 'text-rose-500' : 'text-emerald-600'}`}>
-                  {deltaPct > 0 ? '+' : ''}{deltaPct.toFixed(0)}% <span className="text-muted-foreground font-normal">vs {prevCycleLabel}</span>
+                  {/* The sign of the unrounded change: a 0.4% rise still reads "+0%". */}
+                  {mask(`${deltaPct > 0 ? '+' : ''}${formatPercent(deltaPct, locale, { digits: 0 })}`)} <span className="text-muted-foreground font-normal">vs {prevCycleLabel}</span>
                 </p>
+              )}
+              {showCycleSpending && (
+                // Label and figure on lines of their own: in a third of a
+                // phone's width a single line cut the figure off (#1145).
+                <div className="text-[10px] sm:text-xs text-muted-foreground mt-0.5">
+                  <p className="break-words">{t('accounts.cycleSpending')}</p>
+                  <p className="tabular-nums whitespace-nowrap">{mask(formatCurrency(cycleSpending, displayCurrency, locale))}</p>
+                </div>
               )}
             </div>
             <div className="bg-card rounded-xl border border-border shadow-sm p-3 sm:p-4 overflow-hidden">
-              <p className="text-[10px] sm:text-xs font-medium text-muted-foreground mb-1 flex items-center gap-1 truncate">
-                {t('accounts.availableCredit')}
+              <p className="text-xs font-medium text-muted-foreground mb-1 flex flex-wrap items-center gap-1">
+                <span className="min-w-0 break-words">{t('accounts.availableCredit')}</span>
                 <span className="inline-flex items-center px-1 py-0 rounded text-[8px] sm:text-[9px] font-bold uppercase tracking-wide bg-muted text-muted-foreground shrink-0">
                   {t('accounts.currentTag')}
                 </span>
               </p>
-              <p className="text-[length:clamp(0.7rem,3.5vw,1.25rem)] sm:text-2xl font-bold tabular-nums text-emerald-600">
+              <p className="text-[length:clamp(0.7rem,3.5vw,1.25rem)] sm:text-2xl font-bold tabular-nums text-emerald-600 whitespace-nowrap">
                 {account.available_credit != null
                   ? mask(formatCurrency(Number(account.available_credit), account.currency, locale))
                   : '—'}
               </p>
             </div>
             <div className="bg-card rounded-xl border border-border shadow-sm p-3 sm:p-4 overflow-hidden">
-              <p className="text-[10px] sm:text-xs font-medium text-muted-foreground mb-1 truncate">
+              <p className="mb-1 text-xs font-medium text-muted-foreground">
                 {t('accounts.dueDate')}
               </p>
               <p className="text-[length:clamp(0.7rem,3.5vw,1.25rem)] sm:text-2xl font-bold tabular-nums text-foreground">
@@ -1320,7 +1542,11 @@ export default function AccountDetailPage() {
                   {dueSubtitle}
                 </p>
               )}
+              {paidSubtitle && (
+                <p className="text-[10px] sm:text-xs text-muted-foreground tabular-nums">{paidSubtitle}</p>
+              )}
             </div>
+          </div>
           </div>
         )
       })() : (
@@ -1379,14 +1605,50 @@ export default function AccountDetailPage() {
         </div>
       )}
 
+      {!isCreditCard && (account.reserved_balances?.length ?? 0) > 0 && (
+        <div className="bg-card rounded-xl border border-border shadow-sm p-4 sm:p-5 mb-6">
+          <p className="text-sm font-semibold text-foreground mb-1">
+            {t('accounts.reservedBalances')}
+          </p>
+          <p className="text-[10px] sm:text-xs text-muted-foreground mb-3">
+            {t('accounts.reservedBalancesHint')}
+          </p>
+          <ul className="space-y-2">
+            {account.reserved_balances!.map((reserved) => (
+              <li
+                key={reserved.id}
+                className="flex items-center justify-between gap-3 text-sm"
+              >
+                <span className="text-muted-foreground truncate">
+                  {reserved.name || t('accounts.reservedBalanceFallback')}
+                </span>
+                <span className="tabular-nums text-foreground shrink-0">
+                  {mask(formatCurrency(Number(reserved.amount), reserved.currency, locale))}
+                </span>
+              </li>
+            ))}
+          </ul>
+          <div className="flex items-center justify-between gap-3 mt-3 pt-3 border-t border-border text-sm">
+            <span className="font-medium text-muted-foreground">
+              {t('accounts.reservedTotal')}
+            </span>
+            <span className="font-bold tabular-nums text-foreground">
+              {mask(formatCurrency(Number(account.reserved_total ?? 0), account.currency, locale))}
+            </span>
+          </div>
+        </div>
+      )}
+
       {isCreditCard && (() => {
         const limit = account.credit_limit != null ? Number(account.credit_limit) : null
-        // Cycle-bound utilization: how much of the limit was charged in the cycle
-        // currently being viewed. For the current cycle this matches the "current
-        // open balance" since nothing has been paid yet; for past cycles it shows
-        // that month's burn rate against the (current) limit.
-        const cycleBillTotal = (primaryShown ? summary?.projected_expenses_primary : undefined) ?? summary?.projected_expenses ?? summary?.monthly_expenses ?? 0
-        const utilized = limit != null ? cycleBillTotal : null
+        // The limit is taken by everything still owed on the card, across
+        // cycles (open bill, unpaid bills, future installments), not only by
+        // the cycle being viewed. The API already works that out as
+        // available_credit, in the card's currency, so the bar is the same
+        // whichever cycle is selected.
+        const utilized = limit != null && account.available_credit != null
+          ? limit - Number(account.available_credit)
+          : null
         const rawPct = limit != null && limit > 0 && utilized != null ? (utilized / limit) * 100 : null
         const pct = rawPct != null ? Math.min(100, rawPct) : null
         return (
@@ -1426,7 +1688,7 @@ export default function AccountDetailPage() {
                   <p className="text-[10px] sm:text-xs font-medium text-muted-foreground uppercase tracking-wide">
                     {t('accounts.utilization')}
                   </p>
-                  <p className={`text-sm font-bold tabular-nums ${rawPct >= 100 ? 'text-rose-500' : 'text-foreground'}`}>{rawPct.toFixed(1)}%</p>
+                  <p className={`text-sm font-bold tabular-nums ${rawPct >= 100 ? 'text-rose-500' : 'text-foreground'}`}>{mask(formatPercent(rawPct, locale, { digits: 1 }))}</p>
                 </div>
                 <div className="h-2 bg-muted/60 rounded-full overflow-hidden mb-2">
                   <div
@@ -1619,9 +1881,16 @@ export default function AccountDetailPage() {
       })()}
 
       {/* Transaction table */}
-      <div className="bg-card rounded-xl border border-border shadow-sm overflow-hidden">
-        <div className="px-5 py-4 border-b border-border">
+      <div className={cn(!dayBlocks && 'bg-card rounded-xl border border-border shadow-sm overflow-hidden')}>
+        <div className={dayBlocks ? 'px-1 pb-3' : 'px-5 py-4 border-b border-border'}>
           <p className="font-semibold text-foreground">{t('transactions.title')}</p>
+          {/* Shown with or without rows: a first partial import can still
+              leave the opening-balance row. */}
+          {partialSync && (
+            <p className="mt-1 text-xs text-amber-700 dark:text-amber-300" data-testid="partial-sync-note">
+              {t('accounts.syncFailure.partial_sync')}
+            </p>
+          )}
         </div>
         <div className="p-0">
           {txLoading ? (
@@ -1631,14 +1900,9 @@ export default function AccountDetailPage() {
           ) : displayRows.length === 0 ? (
             <p className="p-6 text-center text-muted-foreground">{t('accounts.noTransactions')}</p>
           ) : isMobile ? (
-            <div>
+            <div className="flex flex-col gap-3.5">
               {groupedByDate.map((group) => (
-                <div key={group.date}>
-                  <div className="bg-muted/80 px-4 py-1.5 border-b border-border">
-                    <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                      {group.label}
-                    </span>
-                  </div>
+                <MobileDayGroup key={group.date} date={group.date} locale={dateLocale}>
                   {group.items.map((tx) => (
                     <MobileTransactionRow
                       key={tx.id}
@@ -1655,18 +1919,19 @@ export default function AccountDetailPage() {
                       onSelect={() => {}}
                       showPayee
                       localizeOpeningBalance
-                      onClick={(clickedTx) => {
+                      onClick={(clickedTx, returnFocusTo) => {
                         // The opening-balance row is synthetic; the desktop
                         // table makes it non-clickable and mobile must match.
                         if (clickedTx.source === 'opening_balance') return
                         if (!clickedTx.is_shared && canWrite) {
+                          editorReturnFocus.current = returnFocusTo ?? null
                           setEditingTx(clickedTx)
                           setDialogOpen(true)
                         }
                       }}
                     />
                   ))}
-                </div>
+                </MobileDayGroup>
               ))}
             </div>
           ) : (
@@ -1674,11 +1939,11 @@ export default function AccountDetailPage() {
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b">
-                    <th className="px-2 sm:px-4 py-3 text-left font-medium whitespace-nowrap">{t('transactions.date')}</th>
-                    <th className="px-2 sm:px-4 py-3 text-left font-medium">{t('transactions.description')}</th>
-                    <th className="px-2 sm:px-4 py-3 text-left font-medium hidden md:table-cell">{t('transactions.category')}</th>
-                    <th className="px-2 sm:px-4 py-3 text-right font-medium whitespace-nowrap">{t('transactions.amount')}</th>
-                    <th className="px-2 sm:px-4 py-3 text-right font-medium hidden sm:table-cell whitespace-nowrap">{t('accounts.runningBalance')}</th>
+                    <th className="px-2 sm:px-4 py-3 text-start font-medium whitespace-nowrap">{t('transactions.date')}</th>
+                    <th className="px-2 sm:px-4 py-3 text-start font-medium">{t('transactions.description')}</th>
+                    <th className="px-2 sm:px-4 py-3 text-start font-medium hidden md:table-cell whitespace-nowrap">{t('transactions.category')}</th>
+                    <th className="px-2 sm:px-4 py-3 text-end font-medium whitespace-nowrap">{t('transactions.amount')}</th>
+                    <th className="px-2 sm:px-4 py-3 text-end font-medium hidden sm:table-cell whitespace-nowrap">{t('accounts.runningBalance')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1707,14 +1972,14 @@ export default function AccountDetailPage() {
                             <span className="font-semibold text-foreground text-sm truncate">{transactionDescription(tx.description, tx.source, t)}</span>
                             <div className="flex items-center gap-1 shrink-0">
                             {isTransfer && (
-                              <span className="ml-2 inline-flex items-center gap-1 text-xs text-blue-600 font-normal bg-blue-50 border border-blue-200 rounded px-1.5 py-0.5">
+                              <span className="ms-2 inline-flex items-center gap-1 text-xs text-blue-600 font-normal bg-blue-50 border border-blue-200 rounded px-1.5 py-0.5">
                                 <ArrowLeftRight className="h-3 w-3" />
                                 {t('transactions.transfer')}
                                 <span title={t('transactions.transferTooltip')}><HelpCircle className="h-3 w-3 text-blue-400" /></span>
                               </span>
                             )}
                             {isIgnored && (
-                              <span className="ml-2 inline-flex items-center gap-1 text-xs text-gray-600 font-normal bg-gray-100 border border-gray-200 rounded px-1.5 py-0.5">
+                              <span className="ms-2 inline-flex items-center gap-1 text-xs text-gray-600 font-normal bg-gray-100 border border-gray-200 rounded px-1.5 py-0.5">
                                 <EyeClosed className="h-3 w-3" />
                                 {t('transactions.ignored')}
                                 <span title={t('transactions.ignoreTransferHint')}><HelpCircle className="h-3 w-3 text-blue-400" /></span>
@@ -1733,7 +1998,7 @@ export default function AccountDetailPage() {
                             )}
                             {tx.installment_number != null && tx.total_installments != null && (
                               <span
-                                className="ml-2 inline-flex items-center text-[10px] font-bold tabular-nums text-amber-700 dark:text-amber-400 bg-amber-100 dark:bg-amber-500/20 border border-amber-200 dark:border-amber-500/30 px-1.5 py-0.5 rounded-full"
+                                className="ms-2 inline-flex items-center text-[10px] font-bold tabular-nums text-amber-700 dark:text-amber-400 bg-amber-100 dark:bg-amber-500/20 border border-amber-200 dark:border-amber-500/30 px-1.5 py-0.5 rounded-full"
                                 title={tx.installment_total_amount != null
                                   ? t('transactions.installmentTooltip', { count: tx.total_installments, total: tx.installment_total_amount })
                                   : undefined}
@@ -1751,7 +2016,7 @@ export default function AccountDetailPage() {
                             )}
                             {tx.effective_bill_date && (
                               <span
-                                className="ml-2 inline-flex items-center gap-1 text-xs text-violet-600 dark:text-violet-400 font-normal bg-violet-50 dark:bg-violet-500/10 border border-violet-200 dark:border-violet-500/30 rounded px-1.5 py-0.5"
+                                className="ms-2 inline-flex items-center gap-1 text-xs text-violet-600 dark:text-violet-400 font-normal bg-violet-50 dark:bg-violet-500/10 border border-violet-200 dark:border-violet-500/30 rounded px-1.5 py-0.5"
                                 title={t('transactions.billOverrideTooltip', 'Movida para a fatura com vencimento em {{date}}', { date: formatDateStr(tx.effective_bill_date, dateLocale) })}
                               >
                                 <CalendarClock className="h-3 w-3" />
@@ -1759,7 +2024,7 @@ export default function AccountDetailPage() {
                               </span>
                             )}
                             {(tx.attachment_count ?? 0) > 0 && (
-                              <Paperclip size={12} className="ml-2 inline text-muted-foreground" />
+                              <Paperclip size={12} className="ms-2 inline text-muted-foreground" />
                             )}
                             </div>
                           </div>
@@ -1767,30 +2032,41 @@ export default function AccountDetailPage() {
                             <p className="text-xs text-muted-foreground mt-0.5 truncate">{tx.payee_name || tx.payee}</p>
                           )}
                         </td>
-                        <td className="px-4 py-3 hidden md:table-cell">
+                        <td className="px-4 py-3 hidden md:table-cell whitespace-nowrap">
                           {isSplitByCategory(tx) ? (
-                            <span className="flex items-center gap-1.5">
+                            <span className="flex items-center gap-1.5 whitespace-nowrap">
                               <TransactionCategoryIcon tx={tx} size="sm" />
                               <CategorySplitBadge tx={tx} />
                             </span>
                           ) : tx.category ? (
-                            <span className="flex items-center gap-1.5">
+                            <span className="flex items-center gap-1.5 whitespace-nowrap">
                               <CategoryIcon icon={tx.category.icon} color={tx.category.color} size="sm" />
-                              <span className="text-sm text-muted-foreground">{tx.category.name}</span>
+                              {/* A long custom name stays on one line, capped so the
+                                  description and Balance columns keep their room. */}
+                              <Hint label={tx.category.name}>
+                                <span
+                                  tabIndex={0}
+                                  className="max-w-24 xl:max-w-40 min-w-0 truncate rounded-sm text-sm text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                >
+                                  {tx.category.name}
+                                </span>
+                              </Hint>
                             </span>
                           ) : (
                             <span className="text-muted-foreground">—</span>
                           )}
                         </td>
-                        <td className={`px-2 sm:px-4 py-3 text-right text-xs sm:text-sm font-semibold tabular-nums whitespace-nowrap ${tx.is_ignored ? 'text-gray-500' : tx.type === 'credit' ? 'text-emerald-600' : 'text-rose-500'}`}>
-                          {mask(`${tx.is_ignored ? ' ' : tx.type === 'credit' ? '+' : '-'}${formatCurrency(Math.abs(Number(tx.amount)), tx.currency, locale)}`)}
+                        <td className={`px-2 sm:px-4 py-3 text-end text-xs sm:text-sm font-semibold tabular-nums whitespace-nowrap ${tx.is_ignored ? 'text-gray-500' : tx.type === 'credit' ? 'text-emerald-600' : 'text-rose-500'}`}>
+                          <span dir="ltr">{mask(`${tx.is_ignored ? ' ' : tx.type === 'credit' ? '+' : '-'}${formatCurrency(Math.abs(Number(tx.amount)), tx.currency, locale)}`)}</span>
                           {tx.currency !== userCurrency && tx.amount_primary != null && (
                             <span className="block text-[10px] text-muted-foreground tabular-nums">
                               {mask(formatCurrency(Math.abs(tx.amount_primary), userCurrency, locale))}
                             </span>
                           )}
                         </td>
-                        <td className={`px-4 py-3 text-right tabular-nums text-sm hidden sm:table-cell whitespace-nowrap ${(account.type === 'credit_card' ? tx.runningBalance > 0 : tx.runningBalance < 0) ? 'text-rose-500' : 'text-muted-foreground'}`}>
+                        {/* A card's column holds the balance, not cycle spend,
+                            so debt is negative here like everywhere else (#920). */}
+                        <td className={`px-4 py-3 text-end tabular-nums text-sm hidden sm:table-cell whitespace-nowrap ${tx.runningBalance < 0 ? 'text-rose-500' : 'text-muted-foreground'}`}>
                           {mask(formatCurrency(tx.runningBalance, displayCurrency, locale))}
                         </td>
                       </tr>
@@ -1803,7 +2079,10 @@ export default function AccountDetailPage() {
           {!isCreditCard && ledger.hasNextPage && (
             <button
               type="button"
-              className="w-full px-4 py-2.5 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted transition-colors border-t border-border disabled:cursor-not-allowed disabled:opacity-50"
+              className={cn(
+                'w-full px-4 py-2.5 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted transition-colors disabled:cursor-not-allowed disabled:opacity-50',
+                dayBlocks ? cn(MOBILE_LIST_CARD, 'mt-3.5') : 'border-t border-border',
+              )}
               disabled={ledger.isFetchingNextPage}
               onClick={() => ledger.fetchNextPage()}
             >
@@ -1819,6 +2098,7 @@ export default function AccountDetailPage() {
 
       <TransactionDialog
         open={dialogOpen}
+        returnFocusRef={editorReturnFocus}
         onClose={() => {
           setDialogOpen(false)
           setEditingTx(null)
@@ -1839,7 +2119,7 @@ export default function AccountDetailPage() {
             createTransaction(data, recurringData, installmentData, pendingFiles, action)
           }
         }}
-        onDelete={editingTx ? () => deleteMutation.mutate(editingTx.id) : undefined}
+        onDelete={editingTx ? (applyTo) => deleteMutation.mutate({ id: editingTx.id, applyTo }) : undefined}
         onUnlinkTransfer={(pairId) => unlinkTransferMutation.mutate(pairId)}
         loading={createMutation.isPending || updateMutation.isPending || deleteMutation.isPending || unlinkTransferMutation.isPending}
         error={createMutation.error ? extractApiError(createMutation.error) : updateMutation.error ? extractApiError(updateMutation.error) : null}
@@ -1855,12 +2135,21 @@ export default function AccountDetailPage() {
         defaultFromAccountId={id}
       />
 
+      {/* Mounted only while open, so every opening starts empty. */}
+      {adjustBalanceOpen && (
+        <BalanceAdjustmentDialog open onClose={() => setAdjustBalanceOpen(false)} account={account} />
+      )}
+
       {account && (
         <CreditCardSettingsDialog
           open={ccSettingsOpen}
           onClose={() => setCcSettingsOpen(false)}
           account={account}
-          onSave={(data) => ccSettingsMutation.mutate(data)}
+          linkedCards={linkedCardsQuery.data ?? []}
+          linkedCardsLoading={linkedCardsQuery.isLoading}
+          linkedCardsError={linkedCardsQuery.isError}
+          onRetryLinkedCards={() => void linkedCardsQuery.refetch()}
+          onSave={(settings, cards) => ccSettingsMutation.mutate({ settings, cards })}
           loading={ccSettingsMutation.isPending}
         />
       )}
@@ -1868,34 +2157,105 @@ export default function AccountDetailPage() {
   )
 }
 
-function CreditCardSettingsDialog({
+/** The card's limit is money: cents, never below zero. */
+const LIMIT_BOUNDS = { places: 2, min: 0 }
+
+export function CreditCardSettingsDialog({
   open,
   onClose,
   account,
+  linkedCards,
+  linkedCardsLoading,
+  linkedCardsError,
+  onRetryLinkedCards,
   onSave,
   loading,
 }: {
   open: boolean
   onClose: () => void
   account: { credit_limit: number | null; statement_close_day: number | null; payment_due_day: number | null }
-  onSave: (data: { credit_limit: number | null; statement_close_day: number | null; payment_due_day: number | null }) => void
+  linkedCards: AccountCard[]
+  linkedCardsLoading: boolean
+  linkedCardsError: boolean
+  onRetryLinkedCards: () => void
+  onSave: (
+    settings: { credit_limit: number | null; statement_close_day: number | null; payment_due_day: number | null },
+    cards: { id: string; label: string }[],
+  ) => void
   loading: boolean
 }) {
   const { t } = useTranslation()
+  const locale = useDisplayLocale()
+  // The limit is read in the workspace's format: until it loads the field
+  // and Save wait, and the saved limit is written again once it lands (#2518).
+  const localeSettled = useDisplayLocaleSettled()
   const [creditLimit, setCreditLimit] = useState('')
   const [closeDay, setCloseDay] = useState('')
   const [dueDay, setDueDay] = useState('')
+  const [cardLabels, setCardLabels] = useState<Record<string, string>>({})
+  // Only labels the user touched are sent, so saving the limit never
+  // overwrites a label someone else changed after this dialog opened.
+  const [editedCardIds, setEditedCardIds] = useState<Set<string>>(() => new Set())
 
-  const formKey = JSON.stringify([open, account.credit_limit, account.statement_close_day, account.payment_due_day])
+  const formKey = JSON.stringify([
+    open,
+    account.credit_limit,
+    account.statement_close_day,
+    account.payment_due_day,
+  ])
   const [previousFormKey, setPreviousFormKey] = useState<string | null>(null)
+  // The locale the limit text was written in. When the format lands later
+  // the limit is written again in it, keeping the number it meant, and the
+  // day fields keep what the user typed meanwhile.
+  const [limitLocale, setLimitLocale] = useState(locale)
+  // A limit that did not read before a format change and would read after
+  // it stays refused until edited (see relocaleDraft).
+  const [staleLimit, setStaleLimit] = useState<string | null>(null)
+  const limitStale = staleLimit !== null && creditLimit === staleLimit
   if (formKey !== previousFormKey) {
     setPreviousFormKey(formKey)
     if (open) {
-      setCreditLimit(account.credit_limit != null ? String(account.credit_limit) : '')
+      setCreditLimit(amountText(account.credit_limit, locale))
+      setLimitLocale(locale)
+      setStaleLimit(null)
       setCloseDay(account.statement_close_day != null ? String(account.statement_close_day) : '')
       setDueDay(account.payment_due_day != null ? String(account.payment_due_day) : '')
     }
+  } else if (open && limitLocale !== locale) {
+    setLimitLocale(locale)
+    if (!limitStale) {
+      const { text, stale } = relocaleDraft(creditLimit, limitLocale, locale, LIMIT_BOUNDS.places)
+      setCreditLimit(text)
+      setStaleLimit(stale ? text : null)
+    }
   }
+
+  // Seed label drafts only when the dialog opens. A refresh after a partial
+  // save must not reset what the user typed before retrying.
+  const wasOpenRef = useRef(false)
+  useEffect(() => {
+    if (open && !wasOpenRef.current) {
+      setCardLabels(Object.fromEntries(linkedCards.map((card) => [card.id, card.label ?? ''])))
+      setEditedCardIds(new Set())
+    }
+    wasOpenRef.current = open
+  }, [open, linkedCards])
+
+  // Cards can arrive after the dialog opens. Add their labels without
+  // resetting what the user already typed in the settings fields.
+  useEffect(() => {
+    setCardLabels((current) => {
+      let next: Record<string, string> | null = null
+      for (const card of linkedCards) {
+        if (card.id in current) continue
+        next ??= { ...current }
+        next[card.id] = card.label ?? ''
+      }
+      return next ?? current
+    })
+  }, [linkedCards])
+
+  const limitReadable = localeSettled && !limitStale && !unreadableAmount(creditLimit, locale, LIMIT_BOUNDS)
 
   const parseDay = (v: string): number | null => {
     const n = parseInt(v, 10)
@@ -1911,11 +2271,17 @@ function CreditCardSettingsDialog({
         <form
           onSubmit={(e) => {
             e.preventDefault()
-            onSave({
-              credit_limit: creditLimit !== '' ? parseFloat(creditLimit) : null,
-              statement_close_day: parseDay(closeDay),
-              payment_due_day: parseDay(dueDay),
-            })
+            if (!limitReadable) return
+            onSave(
+              {
+                credit_limit: readAmount(creditLimit, locale, LIMIT_BOUNDS),
+                statement_close_day: parseDay(closeDay),
+                payment_due_day: parseDay(dueDay),
+              },
+              linkedCards
+                .filter((card) => editedCardIds.has(card.id))
+                .map((card) => ({ id: card.id, label: cardLabels[card.id] ?? '' })),
+            )
           }}
           className="space-y-4"
         >
@@ -1925,14 +2291,15 @@ function CreditCardSettingsDialog({
             </p>
           )}
           <div className="space-y-2">
-            <Label>{t('accounts.creditLimit')}</Label>
-            <Input
-              type="number"
-              step="0.01"
-              min="0"
+            <AmountField
+              label={t('accounts.creditLimit')}
               value={creditLimit}
-              onChange={(e) => setCreditLimit(e.target.value)}
-              placeholder="0.00"
+              onChange={setCreditLimit}
+              locale={locale}
+              bounds={LIMIT_BOUNDS}
+              stale={limitStale}
+              disabled={!localeSettled}
+              placeholder={formatAmountInput(0, locale, 2, 2)}
             />
           </div>
           <div className="grid grid-cols-2 gap-4">
@@ -1959,11 +2326,77 @@ function CreditCardSettingsDialog({
               />
             </div>
           </div>
+          <div className="border-t border-border pt-4 space-y-3">
+            <div>
+              <Label>{t('accounts.linkedCards')}</Label>
+              <p className="text-xs text-muted-foreground mt-1">{t('accounts.linkedCardsHint')}</p>
+            </div>
+            {linkedCardsLoading ? (
+              <p className="text-sm text-muted-foreground">{t('common.loading')}</p>
+            ) : linkedCardsError ? (
+              <div className="flex items-center gap-3">
+                <p className="text-sm text-destructive">{t('common.error')}</p>
+                <Button type="button" variant="outline" size="sm" onClick={onRetryLinkedCards}>
+                  {t('common.retry')}
+                </Button>
+              </div>
+            ) : linkedCards.length === 0 ? (
+              <p className="text-sm text-muted-foreground">{t('accounts.noLinkedCards')}</p>
+            ) : (
+              <div className="overflow-hidden rounded-lg border border-border">
+                <div className="hidden grid-cols-[minmax(0,1fr)_minmax(180px,1.2fr)] gap-4 bg-muted/40 px-3 py-2 sm:grid">
+                  <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                    {t('transactions.card')}
+                  </span>
+                  <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                    {t('accounts.cardLabel')}
+                  </span>
+                </div>
+                <div className="max-h-72 divide-y divide-border overflow-y-auto">
+                  {linkedCards.map((card) => {
+                    const inputId = `linked-card-label-${card.id}`
+                    return (
+                      <div
+                        key={card.id}
+                        className="grid gap-2 px-3 py-3 sm:grid-cols-[minmax(0,1fr)_minmax(180px,1.2fr)] sm:items-center sm:gap-4"
+                      >
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <div className="flex size-9 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
+                            <CreditCard className="size-4" aria-hidden="true" />
+                          </div>
+                          <span className="truncate text-sm font-medium tabular-nums">
+                            {t('accounts.cardEnding', { number: card.masked_number })}
+                          </span>
+                        </div>
+                        <div>
+                          <Label className="sr-only" htmlFor={inputId}>
+                            {t('accounts.cardLabel')}: {t('accounts.cardEnding', { number: card.masked_number })}
+                          </Label>
+                          <Input
+                            id={inputId}
+                            value={cardLabels[card.id] ?? ''}
+                            onChange={(event) => {
+                              const value = event.target.value
+                              setCardLabels((current) => ({ ...current, [card.id]: value }))
+                              setEditedCardIds((current) => new Set(current).add(card.id))
+                            }}
+                            placeholder={t('accounts.cardLabelPlaceholder')}
+                            maxLength={80}
+                            disabled={loading}
+                          />
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>
               {t('common.cancel')}
             </Button>
-            <Button type="submit" disabled={loading}>
+            <Button type="submit" disabled={loading || !limitReadable}>
               {loading ? t('common.loading') : t('common.save')}
             </Button>
           </DialogFooter>

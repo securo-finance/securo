@@ -131,6 +131,31 @@
   --color-sidebar-muted: var(--sidebar-muted);
 }
 
+/*
+ * Directional icons and arrows point the other way in right-to-left layouts:
+ * "next", "forward" and "open" lead toward the left there. Lucide icons are
+ * matched by class; text arrows use .rtl-mirror. Opt an icon out with
+ * .rtl-no-flip when its direction is handled on its own.
+ */
+[dir='rtl']
+  :is(
+    .lucide-arrow-left,
+    .lucide-arrow-right,
+    .lucide-chevron-left,
+    .lucide-chevron-right,
+    .lucide-chevrons-left,
+    .lucide-chevrons-right,
+    .lucide-move-left,
+    .lucide-move-right,
+    .rtl-mirror
+  ):not(.rtl-no-flip) {
+  transform: scaleX(-1);
+}
+
+.rtl-mirror {
+  display: inline-block;
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
@@ -144,6 +169,52 @@
   }
   h1, h2, h3 {
     letter-spacing: -0.035em;
+  }
+  /* The page scrolls on the document and its content is centred. Without a
+     reserved gutter, a page short enough to lose its scrollbar (a report tab
+     while it loads, or a short one) sits half a scrollbar to the right of the
+     others, and jumps back when the scrollbar returns. */
+  html {
+    scrollbar-gutter: stable;
+  }
+}
+
+/* With the gutter reserved, the margin Radix adds to the body to stand in for
+   the scrollbar it hides while a dialog is open would reserve that space
+   twice and squeeze the page. Unlayered and more specific than Radix's rule.
+   Only where the gutter is reserved: a browser without `scrollbar-gutter`
+   (Safari before 18.2) still needs Radix's margin. */
+@supports (scrollbar-gutter: stable) {
+  html body[data-scroll-locked] {
+    margin-right: 0 !important;
+  }
+}
+
+@media (width < 40rem) and (forced-colors: none) {
+  /* A native popup with an inset, theme-colored chevron. */
+  select:where(:not([multiple], [size], [aria-hidden="true"])) {
+    --chevron-stroke: transparent calc(50% - 0.75px), var(--muted-foreground) calc(50% - 0.75px) calc(50% + 0.75px), transparent calc(50% + 0.75px);
+    appearance: none;
+    padding-inline-end: 2.25rem;
+    text-overflow: ellipsis;
+    background-image: linear-gradient(45deg, var(--chevron-stroke)), linear-gradient(135deg, var(--chevron-stroke));
+    background-position: right 1.375rem center, right 1.0625rem center;
+    background-repeat: no-repeat;
+    background-size: 0.375rem 0.375rem;
+  }
+
+  html[dir="rtl"] select:where(:not([multiple], [size], [aria-hidden="true"])) {
+    background-position: left 1.0625rem center, left 1.375rem center;
+  }
+}
+
+/* Installed PWA: there is no browser chrome to refresh from, so a rubber-band
+   pull on the page itself only reads as a glitch. Browser tabs keep the
+   native pull-to-refresh. */
+@media (display-mode: standalone) {
+  html,
+  body {
+    overscroll-behavior-y: none;
   }
 }
 

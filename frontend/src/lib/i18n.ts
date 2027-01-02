@@ -13,12 +13,15 @@ const localeLoaders = import.meta.glob<{ default: ResourceLanguage }>([
 
 function syncHtmlLang(lng: string) {
   document.documentElement.lang = lng
+  // Right-to-left languages (Hebrew) flip the whole layout: the CSS uses
+  // logical properties (ms-/me-/ps-/pe-/start-/end-), which follow `dir`.
+  document.documentElement.dir = i18n.dir(lng)
 }
 
 export const i18nReady = i18n
   .use<BackendModule>({
     type: 'backend',
-    init() {},
+    init() { },
     read(language, _namespace, callback) {
       const load = localeLoaders[`../locales/${language}.json`]
       if (!load) {
@@ -48,6 +51,16 @@ export const i18nReady = i18n
     detection: {
       order: ['querystring', 'localStorage', 'cookie'],
       caches: ['localStorage'],
+      // 'iw' is the pre-1989 code for Hebrew; normalize it and any Chinese
+      // variant ('zh', 'zh-cn', 'zh-Hans', ...) so dynamic locale lookup hits
+      // the bundled file instead of silently falling back to English.
+      convertDetectedLanguage: (lng: string) => {
+        const normalized = lng.replace(/_/g, '-')
+        if (/^iw(-|$)/i.test(normalized)) return 'he'
+        if (/^zh-(hk|hant-hk)(-|$)/i.test(normalized)) return 'zh-HK'
+        if (/^zh(-|$)/i.test(normalized)) return 'zh-CN'
+        return normalized
+      },
     },
     interpolation: {
       escapeValue: false,
@@ -75,6 +88,9 @@ export type SupportedLang =
   | 'el'
   | 'hi'
   | 'ja'
+  | 'he'
+  | 'zh-CN'
+  | 'zh-HK'
 
 // Single source of truth for language pickers. When adding a locale, register
 // a locale JSON file and add one entry here; every picker stays in sync instead
@@ -98,6 +114,9 @@ export const SUPPORTED_LANGS: { code: SupportedLang; label: string }[] = [
   { code: 'el', label: 'Ελληνικά' },
   { code: 'hi', label: 'हिन्दी' },
   { code: 'ja', label: '日本語' },
+  { code: 'he', label: 'עברית' },
+  { code: 'zh-CN', label: '简体中文' },
+  { code: 'zh-HK', label: '繁體中文 (香港)' },
 ]
 
 // Normalise any browser/i18n language tag to one of our supported keys. The
@@ -109,7 +128,7 @@ export const SUPPORTED_LANGS: { code: SupportedLang; label: string }[] = [
 // tag selects European Portuguese; a bare 'pt' keeps its historical pt-BR
 // mapping so existing users are unaffected.
 export function resolveSupportedLang(lng?: string | null): SupportedLang {
-  const tag = (lng ?? '').toLowerCase()
+  const tag = (lng ?? '').toLowerCase().replace(/_/g, '-')
   if (tag.startsWith('pt-pt')) return 'pt-PT'
   if (tag.startsWith('pt')) return 'pt-BR'
   if (tag.startsWith('es')) return 'es'
@@ -126,6 +145,10 @@ export function resolveSupportedLang(lng?: string | null): SupportedLang {
   if (tag.startsWith('el')) return 'el'
   if (tag.startsWith('hi')) return 'hi'
   if (tag.startsWith('ja')) return 'ja'
+  // 'iw' is the pre-1989 code some browsers and Android versions still send.
+  if (tag.startsWith('he') || tag.startsWith('iw')) return 'he'
+  if (tag.startsWith('zh-hk') || tag.startsWith('zh-hant-hk')) return 'zh-HK'
+  if (tag.startsWith('zh')) return 'zh-CN'
   return 'en'
 }
 

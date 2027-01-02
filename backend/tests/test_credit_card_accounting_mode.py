@@ -1748,7 +1748,7 @@ class TestEffectiveBillDateFiltersList:
 
     @pytest.mark.asyncio
     async def test_override_past_in_progress_window_lands_in_in_progress(
-        self, session, test_user, test_workspace, cc_account
+        self, session, test_user, test_workspace, cc_account, monkeypatch
     ):
         """User sets `effective_bill_date` to a date past the in-progress
         cycle's right edge — typically because they want the tx on a future
@@ -1758,6 +1758,10 @@ class TestEffectiveBillDateFiltersList:
         Otherwise the tx vanishes (issue #162)."""
         from app.services.transaction_service import get_transactions
         from app.services.account_service import get_account_summary
+
+        # The window below is the cycle still open on this day; only that
+        # cycle catches overrides past it (#806).
+        _freeze_today(monkeypatch, date(2026, 5, 4))
 
         # Tx with override well past the in-progress cycle's right edge
         tx = await _make_tx(
@@ -1790,7 +1794,482 @@ class TestEffectiveBillDateFiltersList:
         )
 
         assert summary is not None
-        assert summary["monthly_expenses"] == 59.90
+        # With today inside the window, the 06-11 override is still ahead,
+        # so it counts as a forecast on this cycle.
+        assert summary["projected_expenses"] == 59.90
+
+
+def _freeze_today(monkeypatch, day: date) -> None:
+    """Pin "today" for the cycle list and the card summary."""
+    monkeypatch.setattr("app.services.transaction_service.app_today", lambda: day)
+    monkeypatch.setattr("app.services.account_service.app_today", lambda: day)
+
+
+# ---------------------------------------------------------------------------
+# A manual override on a card cycle without a published bill (#806).
+#
+# Close 25 / due 5, newest published bill due 2026-11-05, today 2026-12-05.
+# The strip shows two bars without a bill after it: the cycle that closed
+# 11-24 (due 12-05) and the one still open (due 2027-01-05). A purchase
+# overridden onto the 12-05 bill used to show on both: in the first through
+# the "override past the window" catch, and in the second because its
+# override date sits in that window.
+# ---------------------------------------------------------------------------
+
+
+@pytest_asyncio.fixture
+async def cc_account_close25_due5(session, test_user, test_connection):
+    account = Account(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        connection_id=test_connection.id,
+        external_id="cc-806",
+        name="close 25 card",
+        type="credit_card",
+        balance=Decimal("0"),
+        currency="BRL",
+        statement_close_day=25,
+        payment_due_day=5,
+        credit_limit=Decimal("5000"),
+    )
+    session.add(account)
+    await session.commit()
+    await session.refresh(account)
+    return account
+
+
+class TestOverrideOnCycleWithoutPublishedBill:
+    CLOSED = (date(2026, 10, 25), date(2026, 11, 24))  # bill due 2026-12-05
+    OPEN = (date(2026, 11, 25), date(2026, 12, 24))    # bill due 2027-01-05
+
+    async def _setup(self, session, test_user, account, override: date):
+        from app.models.credit_card_bill import CreditCardBill
+
+        session.add(CreditCardBill(
+            user_id=test_user.id, account_id=account.id,
+            external_id="nov", due_date=date(2026, 11, 5),
+            total_amount=Decimal("0"), currency="BRL",
+            created_at=datetime.now(timezone.utc),
+            updated_at=datetime.now(timezone.utc),
+        ))
+        moved = await _make_tx(
+            session, test_user.id, account.id,
+            date(2026, 10, 15), Decimal("55.55"), source="manual",
+        )
+        moved.effective_bill_date = override
+        apply_effective_date(moved, account)
+        closed_row = await _make_tx(
+            session, test_user.id, account.id,
+            date(2026, 11, 10), Decimal("100.00"), source="manual",
+        )
+        open_row = await _make_tx(
+            session, test_user.id, account.id,
+            date(2026, 12, 1), Decimal("200.00"), source="manual",
+        )
+        await session.commit()
+        return moved, closed_row, open_row
+
+    async def _bar(self, session, test_user, test_workspace, account, window):
+        from app.services.account_service import get_account_summary
+        from app.services.transaction_service import get_transactions
+
+        txs, _, _ = await get_transactions(
+            session, test_workspace.id, test_user.id, account_id=account.id,
+            from_date=window[0], to_date=window[1],
+            unbilled_only=True, statement_view=True, accounting_mode="cash",
+        )
+        summary = await get_account_summary(
+            session, account.id, test_workspace.id,
+            date_from=window[0], date_to=window[1], unbilled_only=True,
+        )
+        assert summary is not None
+        return {t.id for t in txs}, summary["projected_expenses"]
+
+    @pytest.mark.asyncio
+    async def test_override_lands_only_on_the_bar_it_names(
+        self, session, test_user, test_workspace, cc_account_close25_due5,
+        monkeypatch,
+    ):
+        account = cc_account_close25_due5
+        _freeze_today(monkeypatch, date(2026, 12, 5))
+        moved, closed_row, open_row = await self._setup(
+            session, test_user, account, override=date(2026, 12, 5),
+        )
+
+        closed_ids, closed_total = await self._bar(
+            session, test_user, test_workspace, account, self.CLOSED,
+        )
+        open_ids, open_total = await self._bar(
+            session, test_user, test_workspace, account, self.OPEN,
+        )
+
+        assert closed_ids == {moved.id, closed_row.id}
+        assert open_ids == {open_row.id}
+        assert closed_total == pytest.approx(155.55)
+        assert open_total == pytest.approx(200.00)
+        # Nothing counted twice across the bars without a bill.
+        assert closed_total + open_total == pytest.approx(355.55)
+
+    @pytest.mark.asyncio
+    async def test_override_past_every_bar_stays_on_the_open_one(
+        self, session, test_user, test_workspace, cc_account_close25_due5,
+        monkeypatch,
+    ):
+        """An override on a bill with no bar yet (issue #162) is caught by
+        the cycle still open today, and only by it."""
+        account = cc_account_close25_due5
+        _freeze_today(monkeypatch, date(2026, 12, 5))
+        moved, closed_row, open_row = await self._setup(
+            session, test_user, account, override=date(2027, 2, 5),
+        )
+
+        closed_ids, closed_total = await self._bar(
+            session, test_user, test_workspace, account, self.CLOSED,
+        )
+        open_ids, open_total = await self._bar(
+            session, test_user, test_workspace, account, self.OPEN,
+        )
+
+        assert closed_ids == {closed_row.id}
+        assert open_ids == {moved.id, open_row.id}
+        assert closed_total == pytest.approx(100.00)
+        assert open_total == pytest.approx(255.55)
+
+    @pytest.mark.asyncio
+    async def test_override_on_the_open_bill_stays_on_the_open_bar(
+        self, session, test_user, test_workspace, cc_account_close25_due5,
+        monkeypatch,
+    ):
+        account = cc_account_close25_due5
+        _freeze_today(monkeypatch, date(2026, 12, 5))
+        moved, closed_row, open_row = await self._setup(
+            session, test_user, account, override=date(2027, 1, 5),
+        )
+
+        closed_ids, closed_total = await self._bar(
+            session, test_user, test_workspace, account, self.CLOSED,
+        )
+        open_ids, open_total = await self._bar(
+            session, test_user, test_workspace, account, self.OPEN,
+        )
+
+        assert closed_ids == {closed_row.id}
+        assert open_ids == {moved.id, open_row.id}
+        assert closed_total == pytest.approx(100.00)
+        assert open_total == pytest.approx(255.55)
+
+    @pytest.mark.asyncio
+    async def test_override_made_before_its_bill_lands_on_it_once_published(
+        self, session, test_user, test_workspace, cc_account_close25_due5,
+        monkeypatch,
+    ):
+        """The override names the 12-05 bill while it does not exist yet;
+        the bill is then published and the manual row keeps no bill link.
+        The published bill must take it, and the open bar must not."""
+        from app.models.credit_card_bill import CreditCardBill
+        from app.services.account_service import get_account_summary
+        from app.services.transaction_service import get_transactions
+
+        account = cc_account_close25_due5
+        _freeze_today(monkeypatch, date(2026, 12, 5))
+        moved, closed_row, open_row = await self._setup(
+            session, test_user, account, override=date(2026, 12, 5),
+        )
+        dec = CreditCardBill(
+            user_id=test_user.id, account_id=account.id,
+            external_id="dec", due_date=date(2026, 12, 5),
+            total_amount=Decimal("0"), currency="BRL",
+            created_at=datetime.now(timezone.utc),
+            updated_at=datetime.now(timezone.utc),
+        )
+        session.add(dec)
+        await session.commit()
+        await session.refresh(moved)
+        assert moved.bill_id is None
+
+        bill_txs, _, _ = await get_transactions(
+            session, test_workspace.id, test_user.id, account_id=account.id,
+            from_date=self.CLOSED[0], to_date=self.CLOSED[1], bill_id=dec.id,
+            statement_view=True, accounting_mode="cash",
+        )
+        bill_summary = await get_account_summary(
+            session, account.id, test_workspace.id,
+            date_from=self.CLOSED[0], date_to=self.CLOSED[1], bill_id=dec.id,
+        )
+        assert bill_summary is not None
+        open_ids, open_total = await self._bar(
+            session, test_user, test_workspace, account, self.OPEN,
+        )
+
+        assert {t.id for t in bill_txs} == {moved.id, closed_row.id}
+        assert open_ids == {open_row.id}
+        assert bill_summary["projected_expenses"] == pytest.approx(155.55)
+        assert open_total == pytest.approx(200.00)
+
+    @pytest.mark.asyncio
+    async def test_bill_window_read_as_a_later_cycle_keeps_its_rows(
+        self, session, test_user, test_workspace, test_connection, monkeypatch,
+    ):
+        """Close 6 / due 5: the bill view sends the due-to-due window
+        [11-06, 12-05], which is also the purchase cycle of the bill due
+        2027-01-05. An unlinked override on 12-05 still belongs to the
+        bill due 12-05, not to the later cycle's rule, and a purchase made
+        after that bill's close stays off it (internal QA task 801)."""
+        from app.models.credit_card_bill import CreditCardBill
+        from app.services.account_service import get_account_summary
+        from app.services.transaction_service import get_transactions
+
+        account = Account(
+            id=uuid.uuid4(), user_id=test_user.id,
+            connection_id=test_connection.id, external_id="cc-806-close6",
+            name="close 6 card", type="credit_card", balance=Decimal("0"),
+            currency="BRL", statement_close_day=6, payment_due_day=5,
+            credit_limit=Decimal("5000"),
+        )
+        session.add(account)
+        await session.commit()
+        _freeze_today(monkeypatch, date(2026, 12, 10))
+        now = datetime.now(timezone.utc)
+        for ext, due in (("nov", date(2026, 11, 5)), ("dec", date(2026, 12, 5))):
+            session.add(CreditCardBill(
+                user_id=test_user.id, account_id=account.id, external_id=ext,
+                due_date=due, total_amount=Decimal("0"), currency="BRL",
+                created_at=now, updated_at=now,
+            ))
+        moved = await _make_tx(
+            session, test_user.id, account.id,
+            date(2026, 10, 20), Decimal("55.55"), source="manual",
+        )
+        moved.effective_bill_date = date(2026, 12, 5)
+        apply_effective_date(moved, account)
+        plain = await _make_tx(
+            session, test_user.id, account.id,
+            date(2026, 10, 25), Decimal("100.00"), source="manual",
+        )
+        # Made after the 11-06 close: the next bill's, not this one's.
+        late = await _make_tx(
+            session, test_user.id, account.id,
+            date(2026, 11, 20), Decimal("40.00"), source="manual",
+        )
+        await session.commit()
+        dec = await session.scalar(
+            select(CreditCardBill).where(
+                CreditCardBill.account_id == account.id,
+                CreditCardBill.external_id == "dec",
+            )
+        )
+        await session.refresh(moved)
+        assert moved.bill_id is None
+
+        window = (date(2026, 11, 6), date(2026, 12, 5))
+        bill_txs, _, _ = await get_transactions(
+            session, test_workspace.id, test_user.id, account_id=account.id,
+            from_date=window[0], to_date=window[1], bill_id=dec.id,
+            statement_view=True, accounting_mode="cash",
+        )
+        summary = await get_account_summary(
+            session, account.id, test_workspace.id,
+            date_from=window[0], date_to=window[1], bill_id=dec.id,
+        )
+        assert summary is not None
+
+        assert {t.id for t in bill_txs} == {moved.id, plain.id}
+        assert late.id not in {t.id for t in bill_txs}
+        assert summary["projected_expenses"] == pytest.approx(155.55)
+
+    @pytest.mark.asyncio
+    async def test_override_after_a_moved_due_date_stays_on_one_bar(
+        self, session, test_user, test_workspace, cc_account_close25_due5,
+        monkeypatch,
+    ):
+        """The newest bill was published due 12-03, and the card's due day
+        then changed to 5. The open bar's cycle math puts the previous due
+        date on 12-05, so an override on 12-04 fell after the published
+        bill and before the open bar's range, and showed on no bar. The
+        first bar after a published bill starts where that bill ends."""
+        from app.models.credit_card_bill import CreditCardBill
+        from app.services.account_service import get_account_summary
+        from app.services.transaction_service import get_transactions
+
+        account = cc_account_close25_due5
+        _freeze_today(monkeypatch, date(2026, 12, 10))
+        now = datetime.now(timezone.utc)
+        dec = CreditCardBill(
+            user_id=test_user.id, account_id=account.id, external_id="dec",
+            due_date=date(2026, 12, 3), total_amount=Decimal("0"),
+            currency="BRL", created_at=now, updated_at=now,
+        )
+        session.add(dec)
+        moved = await _make_tx(
+            session, test_user.id, account.id,
+            date(2026, 11, 1), Decimal("55.55"), source="manual",
+        )
+        moved.effective_bill_date = date(2026, 12, 4)
+        apply_effective_date(moved, account)
+        open_row = await _make_tx(
+            session, test_user.id, account.id,
+            date(2026, 12, 1), Decimal("200.00"), source="manual",
+        )
+        await session.commit()
+        await session.refresh(moved)
+        assert moved.bill_id is None
+
+        bill_window = (date(2026, 11, 4), date(2026, 12, 3))
+        bill_txs, _, _ = await get_transactions(
+            session, test_workspace.id, test_user.id, account_id=account.id,
+            from_date=bill_window[0], to_date=bill_window[1], bill_id=dec.id,
+            statement_view=True, accounting_mode="cash",
+        )
+        bill_summary = await get_account_summary(
+            session, account.id, test_workspace.id,
+            date_from=bill_window[0], date_to=bill_window[1], bill_id=dec.id,
+        )
+        assert bill_summary is not None
+        open_ids, open_total = await self._bar(
+            session, test_user, test_workspace, account, self.OPEN,
+        )
+
+        assert moved.id not in {t.id for t in bill_txs}
+        assert open_ids == {moved.id, open_row.id}
+        assert open_total == pytest.approx(255.55)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("bill_due, today", [
+        (date(2026, 11, 20), date(2026, 11, 28)),
+        (date(2026, 11, 20), date(2026, 12, 1)),
+        # Due on the close day itself: the bill still closed 10-25, a month
+        # before, as the account page's strip reads it too.
+        (date(2026, 11, 25), date(2026, 12, 5)),
+    ])
+    async def test_override_after_an_earlier_due_day_stays_on_one_bar(
+        self, session, test_user, test_workspace, cc_account_close25_due5,
+        monkeypatch, bill_due, today,
+    ):
+        """The newest bill closed 10-25 and was published due 11-20 (or
+        11-25), and the card's due day then moved earlier, to 5. Only the bar
+        whose cycle opens on that bill's close starts at its due date. The
+        bar after it keeps its own previous due date (12-05), so an override
+        on 11-28 shows on the first bar and not on both."""
+        from app.models.credit_card_bill import CreditCardBill
+
+        account = cc_account_close25_due5
+        _freeze_today(monkeypatch, today)
+        now = datetime.now(timezone.utc)
+        session.add(CreditCardBill(
+            user_id=test_user.id, account_id=account.id, external_id="nov",
+            due_date=bill_due, total_amount=Decimal("0"),
+            currency="BRL", created_at=now, updated_at=now,
+        ))
+        moved = await _make_tx(
+            session, test_user.id, account.id,
+            date(2026, 10, 15), Decimal("55.55"), source="manual",
+        )
+        moved.effective_bill_date = date(2026, 11, 28)
+        apply_effective_date(moved, account)
+        await session.commit()
+
+        closed_ids, closed_total = await self._bar(
+            session, test_user, test_workspace, account, self.CLOSED,
+        )
+        open_ids, open_total = await self._bar(
+            session, test_user, test_workspace, account, self.OPEN,
+        )
+
+        assert moved.id in closed_ids
+        assert closed_total == pytest.approx(55.55)
+        assert moved.id not in open_ids
+        assert open_total == pytest.approx(0)
+
+    @pytest.mark.asyncio
+    async def test_cycle_follows_the_account_list_over_account_id(
+        self, session, test_user, test_workspace, test_connection,
+        cc_account_close25_due5, monkeypatch,
+    ):
+        """`account_ids` decides which rows are listed, so it also decides
+        whose cycle calendar applies. The window is a closed cycle of the
+        close 25 card, not of the close 11 card whose row is listed, so the
+        close 11 card's override past the window stays caught."""
+        from app.services.transaction_service import get_transactions
+
+        other = Account(
+            id=uuid.uuid4(), user_id=test_user.id,
+            connection_id=test_connection.id, external_id="cc-806-close11",
+            name="close 11 card", type="credit_card", balance=Decimal("0"),
+            currency="BRL", statement_close_day=11, payment_due_day=16,
+            credit_limit=Decimal("5000"),
+        )
+        session.add(other)
+        await session.commit()
+        _freeze_today(monkeypatch, date(2026, 12, 5))
+        moved = await _make_tx(
+            session, test_user.id, other.id,
+            date(2026, 10, 30), Decimal("55.55"), source="manual",
+        )
+        moved.effective_bill_date = date(2026, 12, 16)
+        apply_effective_date(moved, other)
+        await session.commit()
+
+        txs, _, _ = await get_transactions(
+            session, test_workspace.id, test_user.id,
+            account_id=cc_account_close25_due5.id, account_ids=[other.id],
+            from_date=self.CLOSED[0], to_date=self.CLOSED[1],
+            unbilled_only=True, statement_view=True, accounting_mode="cash",
+        )
+
+        assert {t.id for t in txs} == {moved.id}
+
+    @pytest.mark.asyncio
+    async def test_payment_settles_a_charge_moved_onto_the_previous_bill(
+        self, session, test_user, test_workspace, cc_account_close25_due5,
+        monkeypatch,
+    ):
+        """On a selected bill whose window is one of the card's cycles, a
+        charge made in that window but moved onto the previous bill is
+        older debt, so a payment of it inside the window does not shrink
+        this bill's own charges."""
+        from app.models.credit_card_bill import CreditCardBill
+        from app.services.account_service import get_account_summary
+
+        account = cc_account_close25_due5
+        _freeze_today(monkeypatch, date(2026, 12, 10))
+        now = datetime.now(timezone.utc)
+        for ext, due in (("nov", date(2026, 11, 5)), ("dec", date(2026, 12, 5))):
+            session.add(CreditCardBill(
+                user_id=test_user.id, account_id=account.id, external_id=ext,
+                due_date=due, total_amount=Decimal("0"), currency="BRL",
+                created_at=now, updated_at=now,
+            ))
+        moved = await _make_tx(
+            session, test_user.id, account.id,
+            date(2026, 10, 28), Decimal("55.55"), source="manual",
+        )
+        moved.effective_bill_date = date(2026, 11, 5)
+        apply_effective_date(moved, account)
+        payment = await _make_tx(
+            session, test_user.id, account.id,
+            date(2026, 11, 3), Decimal("55.55"), tx_type="credit",
+            source="manual",
+        )
+        payment.transfer_pair_id = uuid.uuid4()
+        await _make_tx(
+            session, test_user.id, account.id,
+            date(2026, 11, 10), Decimal("100.00"), source="manual",
+        )
+        await session.commit()
+        dec = await session.scalar(
+            select(CreditCardBill).where(
+                CreditCardBill.account_id == account.id,
+                CreditCardBill.external_id == "dec",
+            )
+        )
+
+        summary = await get_account_summary(
+            session, account.id, test_workspace.id,
+            date_from=self.CLOSED[0], date_to=self.CLOSED[1], bill_id=dec.id,
+        )
+
+        assert summary is not None
+        assert summary["projected_expenses"] == pytest.approx(100.00)
 
 
 # ---------------------------------------------------------------------------
@@ -2328,3 +2807,388 @@ async def test_charge_moved_to_previous_bill_counts_as_prior_debt(
     assert aug is not None and sep is not None
     assert aug["monthly_expenses"] == pytest.approx(300.0)
     assert sep["monthly_expenses"] == pytest.approx(50.0)
+
+
+class TestBalanceEvolutionAccrual:
+    @pytest.mark.asyncio
+    async def test_balance_history_accrual_shifts_cc_spend_and_future_cutoff(
+        self, session, test_user, test_workspace, monkeypatch
+    ):
+        checking = Account(
+            id=uuid.uuid4(),
+            user_id=test_user.id,
+            workspace_id=test_workspace.id,
+            name="Checking",
+            type="checking",
+            balance=Decimal("0"),
+            currency="BRL",
+        )
+        cc = Account(
+            id=uuid.uuid4(),
+            user_id=test_user.id,
+            workspace_id=test_workspace.id,
+            name="Manual CC",
+            type="credit_card",
+            balance=Decimal("0"),
+            currency="BRL",
+            statement_close_day=31,
+            payment_due_day=10,
+        )
+        session.add_all([checking, cc])
+        await session.flush()
+
+        session.add_all([
+            Transaction(
+                id=uuid.uuid4(),
+                user_id=test_user.id,
+                workspace_id=test_workspace.id,
+                account_id=checking.id,
+                description="Opening",
+                amount=Decimal("1000.00"),
+                amount_primary=Decimal("1000.00"),
+                currency="BRL",
+                date=date(2026, 2, 28),
+                effective_date=date(2026, 2, 28),
+                type="credit",
+                source="opening_balance",
+                status="posted",
+                created_at=datetime.now(timezone.utc),
+            ),
+            Transaction(
+                id=uuid.uuid4(),
+                user_id=test_user.id,
+                workspace_id=test_workspace.id,
+                account_id=cc.id,
+                description="Mar CC Purchase",
+                amount=Decimal("200.00"),
+                amount_primary=Decimal("200.00"),
+                currency="BRL",
+                date=date(2026, 3, 28),
+                effective_date=date(2026, 4, 10),
+                type="debit",
+                source="manual",
+                status="posted",
+                created_at=datetime.now(timezone.utc),
+            ),
+        ])
+        await session.commit()
+
+        await _set_mode(session, "accrual")
+
+        # Past/current view: today = 2026-04-20
+        monkeypatch.setattr("app.services.dashboard_service.app_today", lambda: date(2026, 4, 20))
+        mar_hist = await dashboard_service.get_balance_history(
+            session, test_workspace.id, test_user.id, month=date(2026, 3, 1)
+        )
+        assert mar_hist.current[-1].balance == pytest.approx(1000.0)
+
+        apr_hist = await dashboard_service.get_balance_history(
+            session, test_workspace.id, test_user.id, month=date(2026, 4, 1)
+        )
+        assert apr_hist.opening_balance == pytest.approx(1000.0)
+        assert apr_hist.current[8].balance == pytest.approx(1000.0)  # Apr 9
+        assert apr_hist.current[9].balance == pytest.approx(800.0)   # Apr 10
+
+        months = await dashboard_service.get_balance_history_months(
+            session, test_workspace.id
+        )
+        assert months == ["2026-04"]
+
+        # Current-month straddle (today = 2026-04-05 < effective_date = 2026-04-10)
+        monkeypatch.setattr("app.services.dashboard_service.app_today", lambda: date(2026, 4, 5))
+        apr_mid = await dashboard_service.get_balance_history(
+            session, test_workspace.id, test_user.id, month=date(2026, 4, 1)
+        )
+        assert apr_mid.opening_balance == pytest.approx(1000.0)
+        assert apr_mid.current[4].balance == pytest.approx(1000.0)  # Apr 5 (cutoff day)
+
+        # Future-month view (today = 2026-03-30, viewing April): no double-count!
+        monkeypatch.setattr("app.services.dashboard_service.app_today", lambda: date(2026, 3, 30))
+        apr_future = await dashboard_service.get_balance_history(
+            session, test_workspace.id, test_user.id, month=date(2026, 4, 1)
+        )
+        assert apr_future.opening_balance == pytest.approx(1000.0)
+        assert apr_future.current[8].balance == pytest.approx(1000.0)
+        assert apr_future.current[9].balance == pytest.approx(800.0)
+
+    @pytest.mark.asyncio
+    async def test_balance_history_accrual_keeps_connected_posted_cc_future_bill(
+        self, session, test_user, test_workspace, test_connection, monkeypatch
+    ):
+        monkeypatch.setattr("app.services.dashboard_service.app_today", lambda: date(2026, 3, 30))
+
+        checking = Account(
+            id=uuid.uuid4(),
+            user_id=test_user.id,
+            workspace_id=test_workspace.id,
+            name="Checking",
+            type="checking",
+            balance=Decimal("0"),
+            currency="BRL",
+        )
+        connected_cc = Account(
+            id=uuid.uuid4(),
+            user_id=test_user.id,
+            workspace_id=test_workspace.id,
+            connection_id=test_connection.id,
+            external_id="cc-conn-1",
+            name="Connected CC",
+            type="credit_card",
+            balance=Decimal("200.00"),
+            currency="BRL",
+            statement_close_day=31,
+            payment_due_day=10,
+        )
+        session.add_all([checking, connected_cc])
+        await session.flush()
+        session.add_all([
+            Transaction(
+                id=uuid.uuid4(),
+                user_id=test_user.id,
+                workspace_id=test_workspace.id,
+                account_id=checking.id,
+                description="Opening",
+                amount=Decimal("1000.00"),
+                amount_primary=Decimal("1000.00"),
+                currency="BRL",
+                date=date(2026, 3, 1),
+                effective_date=date(2026, 3, 1),
+                type="credit",
+                source="opening_balance",
+                status="posted",
+                created_at=datetime.now(timezone.utc),
+            ),
+            Transaction(
+                id=uuid.uuid4(),
+                user_id=test_user.id,
+                workspace_id=test_workspace.id,
+                account_id=connected_cc.id,
+                description="Connected CC Charge",
+                amount=Decimal("200.00"),
+                amount_primary=Decimal("200.00"),
+                currency="BRL",
+                date=date(2026, 3, 28),
+                effective_date=date(2026, 4, 10),
+                type="debit",
+                source="sync",
+                status="posted",
+                created_at=datetime.now(timezone.utc),
+            ),
+        ])
+        await session.commit()
+
+        await _set_mode(session, "accrual")
+        apr_hist = await dashboard_service.get_balance_history(
+            session, test_workspace.id, test_user.id, month=date(2026, 4, 1)
+        )
+        assert apr_hist.opening_balance == pytest.approx(1000.0)
+        assert apr_hist.current[8].balance == pytest.approx(1000.0)
+        assert apr_hist.current[9].balance == pytest.approx(800.0)
+
+    @pytest.mark.asyncio
+    async def test_balance_history_accrual_defers_connected_pending_cc_future_bill(
+        self, session, test_user, test_workspace, test_connection, monkeypatch
+    ):
+        """A connected credit card's pending purchase dated <= today with a bill
+        due date after today must land on the bill date rather than being
+        deducted from day 1 of a future month."""
+        monkeypatch.setattr("app.services.dashboard_service.app_today", lambda: date(2026, 3, 30))
+
+        checking = Account(
+            id=uuid.uuid4(),
+            user_id=test_user.id,
+            workspace_id=test_workspace.id,
+            connection_id=test_connection.id,
+            external_id="chk-conn-pending",
+            name="Connected Checking",
+            type="checking",
+            balance=Decimal("950.00"),
+            currency="BRL",
+        )
+        connected_cc = Account(
+            id=uuid.uuid4(),
+            user_id=test_user.id,
+            workspace_id=test_workspace.id,
+            connection_id=test_connection.id,
+            external_id="cc-conn-pending",
+            name="Connected CC",
+            type="credit_card",
+            balance=Decimal("200.00"),
+            currency="BRL",
+            statement_close_day=31,
+            payment_due_day=10,
+        )
+        session.add_all([checking, connected_cc])
+        await session.flush()
+        session.add_all([
+            # Connected checking pending debit dated <= today (effective_date == date):
+            # already reflected in checking.balance (950), must NOT double-count.
+            Transaction(
+                id=uuid.uuid4(),
+                user_id=test_user.id,
+                workspace_id=test_workspace.id,
+                account_id=checking.id,
+                description="Checking Pending Coffee",
+                amount=Decimal("50.00"),
+                amount_primary=Decimal("50.00"),
+                currency="BRL",
+                date=date(2026, 3, 29),
+                effective_date=date(2026, 3, 29),
+                type="debit",
+                source="sync",
+                status="pending",
+                created_at=datetime.now(timezone.utc),
+            ),
+            # Connected CC pending charge dated <= today with bill due April 10:
+            # already reflected in connected_cc.balance (200), should land on April 10.
+            Transaction(
+                id=uuid.uuid4(),
+                user_id=test_user.id,
+                workspace_id=test_workspace.id,
+                account_id=connected_cc.id,
+                description="Connected CC Pending Charge",
+                amount=Decimal("200.00"),
+                amount_primary=Decimal("200.00"),
+                currency="BRL",
+                date=date(2026, 3, 28),
+                effective_date=date(2026, 4, 10),
+                type="debit",
+                source="sync",
+                status="pending",
+                created_at=datetime.now(timezone.utc),
+            ),
+        ])
+        await session.commit()
+
+        await _set_mode(session, "accrual")
+
+        apr_hist = await dashboard_service.get_balance_history(
+            session, test_workspace.id, test_user.id, month=date(2026, 4, 1)
+        )
+        assert apr_hist.opening_balance == pytest.approx(950.0)
+        assert apr_hist.current[8].balance == pytest.approx(950.0)  # Apr 9
+        assert apr_hist.current[9].balance == pytest.approx(750.0)  # Apr 10 (bill due)
+
+        may_hist = await dashboard_service.get_balance_history(
+            session, test_workspace.id, test_user.id, month=date(2026, 5, 1)
+        )
+        assert may_hist.opening_balance == pytest.approx(750.0)
+        assert may_hist.current[0].balance == pytest.approx(750.0)
+
+    @pytest.mark.asyncio
+    async def test_balance_history_accrual_keeps_transfers_and_repayments_on_tx_date(
+        self, session, test_user, test_workspace, monkeypatch
+    ):
+        monkeypatch.setattr("app.services.dashboard_service.app_today", lambda: date(2026, 5, 20))
+
+        checking = Account(
+            id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+            name="Checking", type="checking", balance=Decimal("0"), currency="BRL",
+        )
+        cc = Account(
+            id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+            name="Card", type="credit_card", balance=Decimal("0"), currency="BRL",
+            statement_close_day=31, payment_due_day=10,
+        )
+        transfer_cat = Category(
+            id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+            name="CC Payment", icon="arrow-left-right", color="#64748b",
+            treat_as_transfer=True,
+        )
+        session.add_all([checking, cc, transfer_cat])
+        await session.flush()
+
+        pair_id = uuid.uuid4()
+        session.add_all([
+            Transaction(
+                id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+                account_id=checking.id, description="Opening",
+                amount=Decimal("1000.00"), amount_primary=Decimal("1000.00"),
+                currency="BRL", date=date(2026, 3, 31), effective_date=date(2026, 3, 31),
+                type="credit", source="opening_balance", status="posted",
+                created_at=datetime.now(timezone.utc),
+            ),
+            Transaction(
+                id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+                account_id=checking.id, description="Pay CC",
+                amount=Decimal("500.00"), amount_primary=Decimal("500.00"),
+                currency="BRL", date=date(2026, 4, 5), effective_date=date(2026, 4, 5),
+                type="debit", source="transfer", transfer_pair_id=pair_id, status="posted",
+                created_at=datetime.now(timezone.utc),
+            ),
+            Transaction(
+                id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+                account_id=cc.id, description="Pay CC",
+                amount=Decimal("500.00"), amount_primary=Decimal("500.00"),
+                currency="BRL", date=date(2026, 4, 5), effective_date=date(2026, 5, 10),
+                type="credit", source="transfer", transfer_pair_id=pair_id, status="posted",
+                created_at=datetime.now(timezone.utc),
+            ),
+            Transaction(
+                id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+                account_id=cc.id, category_id=transfer_cat.id, description="Card Bill Credit",
+                amount=Decimal("100.00"), amount_primary=Decimal("100.00"),
+                currency="BRL", date=date(2026, 4, 5), effective_date=date(2026, 5, 10),
+                type="credit", source="manual", status="posted",
+                created_at=datetime.now(timezone.utc),
+            ),
+        ])
+        await session.commit()
+
+        await _set_mode(session, "accrual")
+        apr_hist = await dashboard_service.get_balance_history(
+            session, test_workspace.id, test_user.id, month=date(2026, 4, 1)
+        )
+        assert apr_hist.current[4].balance == pytest.approx(1100.0)
+        assert apr_hist.current[-1].balance == pytest.approx(1100.0)
+
+        may_hist = await dashboard_service.get_balance_history(
+            session, test_workspace.id, test_user.id, month=date(2026, 5, 1)
+        )
+        assert may_hist.opening_balance == pytest.approx(1100.0)
+        assert may_hist.current[9].balance == pytest.approx(1100.0)
+
+    @pytest.mark.asyncio
+    async def test_balance_history_accrual_backward_override_continuous(
+        self, session, test_user, test_workspace, monkeypatch
+    ):
+        monkeypatch.setattr("app.services.dashboard_service.app_today", lambda: date(2026, 4, 20))
+
+        checking = Account(
+            id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+            name="Checking", type="checking", balance=Decimal("0"), currency="BRL",
+        )
+        session.add(checking)
+        await session.flush()
+        session.add_all([
+            Transaction(
+                id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+                account_id=checking.id, description="Opening",
+                amount=Decimal("1000.00"), amount_primary=Decimal("1000.00"),
+                currency="BRL", date=date(2026, 2, 28), effective_date=date(2026, 2, 28),
+                type="credit", source="opening_balance", status="posted",
+                created_at=datetime.now(timezone.utc),
+            ),
+            Transaction(
+                id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+                account_id=checking.id, description="Backdated override",
+                amount=Decimal("100.00"), amount_primary=Decimal("100.00"),
+                currency="BRL", date=date(2026, 4, 2), effective_date=date(2026, 4, 2),
+                reporting_date_override=date(2026, 3, 30),
+                type="debit", source="manual", status="posted",
+                created_at=datetime.now(timezone.utc),
+            ),
+        ])
+        await session.commit()
+
+        await _set_mode(session, "accrual")
+        mar_hist = await dashboard_service.get_balance_history(
+            session, test_workspace.id, test_user.id, month=date(2026, 3, 1)
+        )
+        apr_hist = await dashboard_service.get_balance_history(
+            session, test_workspace.id, test_user.id, month=date(2026, 4, 1)
+        )
+        assert mar_hist.current[29].balance == pytest.approx(900.0)
+        assert mar_hist.current[-1].balance == pytest.approx(900.0)
+        assert apr_hist.opening_balance == pytest.approx(900.0)
+        assert apr_hist.current[1].balance == pytest.approx(900.0)

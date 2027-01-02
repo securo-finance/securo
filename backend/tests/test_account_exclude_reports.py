@@ -167,10 +167,11 @@ async def _seed_balance(
 
 async def _make_category(
     session: AsyncSession, user_id: uuid.UUID, name: str, *, treat_as_transfer: bool = False,
+    is_income: bool = False,
 ) -> Category:
     cat = Category(
         id=uuid.uuid4(), user_id=user_id, name=name, icon="tag", color="#000000",
-        is_system=False, treat_as_transfer=treat_as_transfer,
+        is_system=False, treat_as_transfer=treat_as_transfer, is_income=is_income,
     )
     session.add(cat)
     await session.commit()
@@ -351,9 +352,9 @@ async def test_income_expenses_excludes_flagged_account(
 ):
     mirror = await _make_account(session, test_user.id, "Mirror Co")
     checking = await _make_account(session, test_user.id, "Paycheck")
-    salary_m = await _make_category(session, test_user.id, "Mirror Salary")
+    salary_m = await _make_category(session, test_user.id, "Mirror Salary", is_income=True)
     food_m = await _make_category(session, test_user.id, "Mirror Food")
-    salary = await _make_category(session, test_user.id, "Salary")
+    salary = await _make_category(session, test_user.id, "Salary", is_income=True)
     food = await _make_category(session, test_user.id, "Food")
 
     await _add_txn(session, test_user.id, mirror.id, 5000, "credit", _day_of_month(2), category_id=salary_m.id)

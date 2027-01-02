@@ -18,9 +18,11 @@ from typing import Optional
 from fastapi import Depends, Header, HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.access_token_scopes import grants
 from app.core.app_clock import use_resolved_timezone, workspace_timezone
 from app.core.auth import current_active_user
 from app.core.database import get_async_session
+from app.core.row_security import bind_workspace
 from app.core.shared_scope import bound_to_workspace
 from app.models.user import User
 from app.models.workspace import Workspace, WorkspaceMember
@@ -30,6 +32,7 @@ from app.services.workspace_service import (
     get_membership,
     is_workspace_manager,
 )
+from app.services.workspace_status_service import account_write_refusal, write_hold
 
 
 @dataclass
@@ -37,6 +40,18 @@ class WorkspaceContext:
     workspace: Workspace
     member: WorkspaceMember
     user: User
+    # The scopes of the access token the request came with; None for a
+    # signed-in session, which reaches everything its role does.
+    token_scopes: Optional[list[str]] = None
+
+    def token_grants(self, scope: str) -> bool:
+        """Whether the request may read or write `scope` (`assets:read`).
+
+        The route's own scope is checked before the request gets here; this
+        is for a response that would also carry another resource's data,
+        such as the holdings a credit pays out for on a transaction.
+        """
+        return self.token_scopes is None or grants(self.token_scopes, scope)
 
     @property
     def id(self) -> uuid.UUID:
@@ -63,6 +78,16 @@ class WorkspaceContext:
     def require_write(self) -> None:
         if not self.can_write:
             raise HTTPException(status_code=403, detail="Read-only role")
+        # Outlives the role: not even the owner writes into a suspended
+        # workspace (ADR 0052), or one of an account the operator suspended
+        # (ADR 0060).
+        held = write_hold(self.workspace, self.user)
+        if held is not None:
+            raise HTTPException(status_code=403, detail=held)
+        # An account the operator is closing writes nowhere (ADR 0059).
+        refusal = account_write_refusal(self.user)
+        if refusal is not None:
+            raise HTTPException(status_code=403, detail=refusal)
 
     def require_owner(self) -> None:
         if not self.is_owner:
@@ -98,6 +123,10 @@ async def current_workspace(
                 raise HTTPException(status_code=403, detail="This access token belongs to another workspace")
         x_workspace_id = str(access_token.workspace_id)
     ctx = await resolve_workspace(x_workspace_id, user, session)
+    if access_token is not None:
+        ctx.token_scopes = list(access_token.scopes or [])
+    # A token gets nothing shared from other workspaces, here as in shared_scope.
+    await bind_workspace(session, ctx.id, user.id if access_token is None else None)
     with (
         use_resolved_timezone(workspace_timezone(ctx.workspace.timezone)),
         bound_to_workspace(ctx.workspace.id if access_token is not None else None),

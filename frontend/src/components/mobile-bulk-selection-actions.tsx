@@ -1,5 +1,5 @@
 import type { Category, CategoryGroup } from '@/types'
-import { ArrowLeftRight, Check, MoreHorizontal, SlidersHorizontal, Trash2, Users, X } from 'lucide-react'
+import { ArrowLeftRight, Check, Coins, Flag, MoreHorizontal, SlidersHorizontal, Trash2, Users, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { CategorySelect } from '@/components/category-select'
 import { Button } from '@/components/ui/button'
@@ -23,7 +23,13 @@ export type MobileBulkSelectionActionsProps = {
   transferDisabled: boolean
   transferTitle: string
   onCategoryChange: (value: string) => void
-  onOpenGroup: () => void
+  onOpenGroup?: () => void
+  onOpenAssetLink?: () => void
+  assetLinkLabel: string
+  // True when every selected row is flagged, so the action unflags them.
+  allFlagged: boolean
+  flagPending: boolean
+  onToggleFlag: () => void
   onOpenTransfer: () => void
   onCreateRule?: () => void
   onBulkDelete: () => void
@@ -96,12 +102,22 @@ function BulkActionItems(props: MobileBulkSelectionActionsProps) {
   const { t } = useTranslation()
   return (
     <>
-      <DropdownMenuItem disabled={props.groupPending} onSelect={props.onOpenGroup}>
-        <Users size={15} />{t('transactions.addToGroup')}
+      {props.onOpenGroup && (
+        <DropdownMenuItem disabled={props.groupPending} onSelect={props.onOpenGroup}>
+          <Users size={15} />{t('transactions.addToGroup')}
+        </DropdownMenuItem>
+      )}
+      <DropdownMenuItem disabled={props.flagPending} onSelect={props.onToggleFlag}>
+        <Flag size={15} />{props.allFlagged ? t('transactions.unflagAction') : t('transactions.flagAction')}
       </DropdownMenuItem>
       <DropdownMenuItem disabled={props.transferDisabled} title={props.transferTitle} onSelect={props.onOpenTransfer}>
         <ArrowLeftRight size={15} />{t('transactions.linkAsTransfer')}
       </DropdownMenuItem>
+      {props.onOpenAssetLink && (
+        <DropdownMenuItem onSelect={props.onOpenAssetLink}>
+          <Coins size={15} />{props.assetLinkLabel}
+        </DropdownMenuItem>
+      )}
       {props.onCreateRule && <DropdownMenuItem onSelect={props.onCreateRule}><SlidersHorizontal size={15} />{t('transactions.createRule')}</DropdownMenuItem>}
       <DropdownMenuItem onSelect={props.onBulkDelete} className="text-destructive">
         <Trash2 size={15} />{t('transactions.bulkDelete')}

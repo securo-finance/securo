@@ -1,10 +1,29 @@
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { cn } from '@/lib/utils'
-import { Component, memo, type ReactNode } from 'react'
+import { Component, isValidElement, memo, type ReactNode } from 'react'
 import { AgentChart, type ChartSpec } from '@/components/agents/agent-chart'
+import { ChatLink } from '@/components/agents/app-link'
 
 type NodeProps = { children?: ReactNode }
+
+
+/** The chart a fenced `securo-chart` block draws, or null for any other block. */
+function chartIn(children: ReactNode): ReactNode | null {
+  if (!isValidElement<{ className?: string; children?: ReactNode }>(children)) return null
+  if (children.props.className !== 'language-securo-chart') return null
+  const raw = String(children.props.children ?? '').trim()
+  try {
+    const spec = JSON.parse(raw) as ChartSpec
+    return (
+      <ChartErrorBoundary raw={raw}>
+        <AgentChart spec={spec} />
+      </ChartErrorBoundary>
+    )
+  } catch {
+    return null
+  }
+}
 
 interface Props {
   children: string
@@ -14,8 +33,8 @@ interface Props {
 /**
  * Tailwind-styled GFM markdown for chat messages.
  *
- * Deliberately conservative: no raw HTML, no images, links open in a new
- * tab with rel=noopener. Sized to feel right inside the chat bubble — not
+ * Deliberately conservative: no raw HTML, no images; links to other sites
+ * open in a new tab with rel=noopener, links inside Securo open in place. Sized to feel right inside the chat bubble — not
  * a documentation page.
  *
  * Wrapped in React.memo at the bottom so static assistant messages
@@ -30,8 +49,8 @@ function _Markdown({ children, className }: Props) {
         remarkPlugins={[remarkGfm]}
         components={{
           p: ({ children }: NodeProps) => <p className="my-2 whitespace-pre-wrap">{children}</p>,
-          ul: ({ children }: NodeProps) => <ul className="my-2 list-disc pl-5 space-y-0.5">{children}</ul>,
-          ol: ({ children }: NodeProps) => <ol className="my-2 list-decimal pl-5 space-y-0.5">{children}</ol>,
+          ul: ({ children }: NodeProps) => <ul className="my-2 list-disc ps-5 space-y-0.5">{children}</ul>,
+          ol: ({ children }: NodeProps) => <ol className="my-2 list-decimal ps-5 space-y-0.5">{children}</ol>,
           li: ({ children }: NodeProps) => <li className="marker:text-muted-foreground/70">{children}</li>,
           h1: ({ children }: NodeProps) => <h1 className="text-base font-bold mt-3 mb-1.5">{children}</h1>,
           h2: ({ children }: NodeProps) => <h2 className="text-[15px] font-semibold mt-3 mb-1.5">{children}</h2>,
@@ -41,20 +60,11 @@ function _Markdown({ children, className }: Props) {
           em: ({ children }: NodeProps) => <em className="italic">{children}</em>,
           del: ({ children }: NodeProps) => <del className="opacity-70">{children}</del>,
           blockquote: ({ children }: NodeProps) => (
-            <blockquote className="border-l-2 border-border pl-3 italic text-muted-foreground my-2">
+            <blockquote className="border-s-2 border-border ps-3 italic text-muted-foreground my-2">
               {children}
             </blockquote>
           ),
-          a: ({ href, children }: NodeProps & { href?: string }) => (
-            <a
-              href={href}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-primary underline underline-offset-2 hover:opacity-80"
-            >
-              {children}
-            </a>
-          ),
+          a: ChatLink,
           hr: () => <hr className="my-3 border-border" />,
           table: ({ children }: NodeProps) => (
             <div className="my-2 overflow-x-auto">
@@ -63,28 +73,11 @@ function _Markdown({ children, className }: Props) {
           ),
           thead: ({ children }: NodeProps) => <thead className="bg-muted/60">{children}</thead>,
           th: ({ children }: NodeProps) => (
-            <th className="border border-border px-2 py-1 text-left font-semibold">{children}</th>
+            <th className="border border-border px-2 py-1 text-start font-semibold">{children}</th>
           ),
           td: ({ children }: NodeProps) => <td className="border border-border px-2 py-1 align-top">{children}</td>,
           code: ({ className, children, ...props }: NodeProps & { className?: string }) => {
             const isFenced = typeof className === 'string' && className.startsWith('language-')
-            // Special-case our agent chart code-fence: parse the JSON
-            // body and render an inline recharts figure instead of a
-            // code block. Falls back to a plain pre/code on parse error
-            // so the user can still see what the model emitted.
-            if (className === 'language-securo-chart') {
-              const raw = String(children ?? '').trim()
-              try {
-                const spec = JSON.parse(raw) as ChartSpec
-                return (
-                  <ChartErrorBoundary raw={raw}>
-                    <AgentChart spec={spec} />
-                  </ChartErrorBoundary>
-                )
-              } catch {
-                // fall through to plain code rendering
-              }
-            }
             if (isFenced) {
               return (
                 <code className={cn('font-mono text-xs', className)} {...props}>
@@ -101,11 +94,17 @@ function _Markdown({ children, className }: Props) {
               </code>
             )
           },
-          pre: ({ children }: NodeProps) => (
-            <pre className="my-2 overflow-x-auto rounded-md border bg-background/60 p-3 text-xs leading-snug">
-              {children}
-            </pre>
-          ),
+          // A `securo-chart` fence is drawn as a chart, in place of the code
+          // block rather than inside it: in the <pre> it took the block's
+          // frame, padding, monospace font and whitespace on top of its own.
+          // A body that isn't JSON stays a code block, so the user still sees
+          // what the model emitted.
+          pre: ({ children }: NodeProps) =>
+            chartIn(children) ?? (
+              <pre className="my-2 overflow-x-auto rounded-md border bg-background/60 p-3 text-xs leading-snug">
+                {children}
+              </pre>
+            ),
           input: ({ checked, type }: { checked?: boolean; type?: string }) => {
             // GFM task lists.
             if (type === 'checkbox') {
@@ -114,7 +113,7 @@ function _Markdown({ children, className }: Props) {
                   type="checkbox"
                   checked={!!checked}
                   readOnly
-                  className="mr-1.5 align-middle accent-primary"
+                  className="me-1.5 align-middle accent-primary"
                 />
               )
             }

@@ -7,13 +7,15 @@ sides; mismatched secret = 401 every time.
 from __future__ import annotations
 
 import uuid
+import warnings
 from dataclasses import dataclass
 from typing import Optional
 
+import jwt
 from fastapi import HTTPException, Request, status
-from jose import JWTError, jwt
+from jwt.warnings import InsecureKeyLengthWarning
 
-from app.agents.config import get_agent_settings
+from app.agents.mcp.keys import resolve_mcp_jwt_secret
 
 
 JWT_ISSUER = "securo-backend"
@@ -39,14 +41,18 @@ class CallContext:
     # database on every tool call. None only when a handler is invoked
     # directly (tests), never on a request that went through the server.
     role: Optional[str] = None
+    # The workspace is suspended (ADR 0052), set by `authorize_call` too.
+    suspended: bool = False
+    # The user's account is being closed (ADR 0059), set by `authorize_call` too.
+    closing: bool = False
 
     @property
     def can_write(self) -> bool:
-        """False only for a role known to be read-only.
+        """False only for a role known to be read-only, a suspended workspace or a closing account.
 
-        Mirrors `WorkspaceContext.can_write` on the HTTP side.
+        Mirrors `WorkspaceContext.require_write` on the HTTP side.
         """
-        return self.role is None or self.role in WRITE_ROLES
+        return not (self.suspended or self.closing) and (self.role is None or self.role in WRITE_ROLES)
 
 
 WRITE_ROLES = frozenset({"owner", "editor", "manager"})
@@ -76,6 +82,7 @@ async def authorize_call(session, ctx: CallContext) -> uuid.UUID:
         get_membership,
         is_workspace_manager,
     )
+    from app.services.workspace_status_service import account_write_refusal, write_hold
 
     user = await session.get(User, ctx.user_id)
     if user is None or not user.is_active:
@@ -103,11 +110,34 @@ async def authorize_call(session, ctx: CallContext) -> uuid.UUID:
 
     ctx.workspace_id = workspace_id
     ctx.role = role
+    # The same answers as `WorkspaceContext.require_write` (ADR 0052, ADR 0059, ADR 0060).
+    ctx.suspended = write_hold(workspace, user) is not None
+    ctx.closing = account_write_refusal(user) is not None
     return workspace_id
 
 
-def _settings():
-    return get_agent_settings()
+def _signed_with_a_retired_key(token: str) -> bool:
+    from app.agents.mcp.keys import retired_public_keys
+
+    for key in retired_public_keys():
+        try:
+            # Some retired keys are short on purpose (they are the old public
+            # defaults); PyJWT's length warning says nothing useful here.
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", InsecureKeyLengthWarning)
+                jwt.decode(
+                    token, key, algorithms=[JWT_ALGO],
+                    options={
+                        "verify_aud": False,
+                        "verify_iss": False,
+                        "verify_exp": False,
+                        "verify_iat": False,
+                    },
+                )
+        except jwt.PyJWTError:
+            continue
+        return True
+    return False
 
 
 def verify_request(request: Request) -> CallContext:
@@ -115,15 +145,34 @@ def verify_request(request: Request) -> CallContext:
     if not auth.lower().startswith("bearer "):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="missing bearer token")
     token = auth.split(" ", 1)[1].strip()
+    # An unsafe key (public default, or derived from one) means no token can
+    # be trusted. `UnsafeMCPSecret` propagates: startup already refused, so
+    # reaching here would be a wiring bug, and guessing at a key would be worse.
+    signing_key = resolve_mcp_jwt_secret()
     try:
         payload = jwt.decode(
             token,
-            _settings().mcp_jwt_secret,
+            signing_key,
             algorithms=[JWT_ALGO],
             audience=JWT_AUDIENCE,
             issuer=JWT_ISSUER,
+            # The backend mints `iat` on its own clock, and a fresh token is
+            # minted per call: refusing an `iat` a second ahead would fail every
+            # call while the clocks differ. `exp` still bounds the token.
+            options={"verify_iat": False},
         )
-    except JWTError as exc:
+    except jwt.PyJWTError as exc:
+        if _signed_with_a_retired_key(token):
+            # Still refused: anyone can sign with that key. The message tells
+            # the person whose client stopped working what to do (#1173).
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail=(
+                    "This token was signed with a public default key that Securo no longer "
+                    "accepts. Create a new one in Securo under Agents > Connections > "
+                    "External MCP access."
+                ),
+            ) from exc
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=f"invalid token: {exc}") from exc
 
     sub = payload.get("sub")

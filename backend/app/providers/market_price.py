@@ -10,7 +10,11 @@ Why a thin abstraction: swapping Yahoo out (for Stooq, Alpha Vantage,
 CoinGecko, or a user-chosen source) is a realistic future, and keeping
 the asset service off the concrete provider makes those swaps non-events.
 
-yfinance usage notes (matches v1.3.x):
+Calls to Yahoo go through ``market_data_guard``: a cache shared by every
+workspace (keyed by the public symbol only) and an instance-wide throttle,
+because all workspaces of an instance reach Yahoo from the same address.
+
+yfinance usage notes (checked against v1.8.0, the version in ``uv.lock``):
   * ``yfinance.Search(query, max_results=..., news_count=..., enable_fuzzy_query=...)``
     returns a ``.quotes`` list of dicts with keys like ``symbol``, ``shortname``,
     ``longname``, ``exchange``, ``exchDisp``, ``quoteType``.
@@ -20,21 +24,47 @@ yfinance usage notes (matches v1.3.x):
   * ``yf.config.network.retries`` enables transient-error retries (exponential
     backoff). Set once at module import so both Search and Ticker benefit.
   * ``YFRateLimitError`` is raised when Yahoo rate-limits us — we surface it
-    so the caller can decide (UI toast vs. scheduled-task skip).
+    so the caller can decide (UI toast vs. scheduled-task skip). yfinance
+    re-raises it even while ``yf.config.debug.hide_exceptions`` (on by
+    default) swallows other errors.
+  * ``yf.download`` makes one HTTP request per ticker (a loop over
+    ``_download_one`` in ``yfinance/multi.py``), not one per batch.
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
+import math
 from abc import ABC, abstractmethod
+from datetime import date, datetime, timedelta
 from decimal import Decimal
-from typing import Optional
+from typing import Any, NamedTuple, Optional
 
+from app.providers import market_data_guard
 from app.providers.favicon import favicon_url_for
 from app.schemas.asset import MarketSymbolMatch, MarketSymbolQuote
 
 logger = logging.getLogger(__name__)
+
+
+class LatestClose(NamedTuple):
+    """A symbol's latest price and the trading day it closed on.
+
+    ``on`` is None when the provider can't say which day the price is from.
+    ``split_on`` is the day of a split the source lists after ``on``: before
+    the market opens on a split's day, the latest close is the day before's,
+    already divided by it.
+    """
+
+    price: Decimal
+    on: Optional[date]
+    split_on: Optional[date] = None
+
+    @property
+    def units_on(self) -> Optional[date]:
+        """The day whose units the price is quoted in: its own, or the split's."""
+        return self.split_on or self.on
 
 
 # Yahoo Finance occasionally reports prices in minor units (pence, cents).
@@ -43,7 +73,96 @@ logger = logging.getLogger(__name__)
 _MINOR_UNIT_CURRENCIES: dict[str, tuple[str, float]] = {
     "GBp": ("GBP", 0.01),  # British pence → pounds (e.g. IITU.L)
     "ZAc": ("ZAR", 0.01),  # South African cents → rand (e.g. JSE.JO)
+    "ILA": ("ILS", 0.01),  # Israeli agorot → shekels (e.g. TEVA.TA)
 }
+
+# Exchange suffixes whose tickers Yahoo may quote in one of the minor units above.
+_MINOR_UNIT_SUFFIXES = (".L", ".JO", ".TA")
+
+# Entries under "close" may still contain TASE closes in agorot, and those
+# under "close_v2" don't say whether a later split already divided the price.
+_CLOSE_CACHE_KIND = "close_v3"
+# Entries under "price" don't say which day the price is from.
+_QUOTE_CACHE_KIND = "price_v2"
+
+
+class DailyCloses(NamedTuple):
+    """A symbol's daily closes as they were quoted each day, and their currency.
+
+    ``closes`` is ascending by day, one per trading day. The prices are not
+    adjusted for any split after their day (see ``AssetValue.price``), and
+    minor units (pence, cents) are already converted to the major one.
+    """
+
+    currency: str
+    closes: list[tuple[date, Decimal]]
+    # The source's splits as (day, ratio): 2 for a 2-for-1, 0.1 for 1-for-10.
+    splits: list[tuple[date, Decimal]] = []
+
+
+def unadjust_for_splits(
+    closes: list[tuple[date, Decimal]], splits: list[tuple[date, Decimal]]
+) -> list[tuple[date, Decimal]]:
+    """Turn split-adjusted closes back into the prices quoted on each day.
+
+    Yahoo divides every close before a split by its ratio (a 2-for-1 split is
+    a ratio of 2, a 1-for-10 reverse split 0.1). The close on a split's own
+    day is already in the new units, so a day is multiplied back by the
+    ratios of the splits strictly after it.
+    """
+    ordered = sorted((d, r) for d, r in splits if r > 0)
+    out: list[tuple[date, Decimal]] = []
+    for day, price in closes:
+        factor = Decimal(1)
+        for split_day, ratio in ordered:
+            if split_day > day:
+                factor *= ratio
+        out.append((day, price * factor))
+    return out
+
+
+def _daily_closes_to_cache(value: DailyCloses) -> dict:
+    return {
+        "currency": value.currency,
+        "closes": [[d.isoformat(), str(p)] for d, p in value.closes],
+        "splits": [[d.isoformat(), str(r)] for d, r in value.splits],
+    }
+
+
+def _daily_closes_from_cache(raw: object) -> Optional[DailyCloses]:
+    if not isinstance(raw, dict) or not isinstance(raw.get("currency"), str):
+        return None
+    try:
+        closes = [(date.fromisoformat(d), Decimal(p)) for d, p in raw.get("closes") or []]
+        splits = [(date.fromisoformat(d), Decimal(r)) for d, r in raw.get("splits") or []]
+    except (TypeError, ValueError, ArithmeticError):
+        return None
+    if any(not p.is_finite() for _, p in closes) or any(not r.is_finite() or r <= 0 for _, r in splits):
+        return None
+    return DailyCloses(raw["currency"], closes, splits)
+
+
+def _close_to_cache(close: LatestClose) -> dict:
+    return {
+        "price": str(close.price),
+        "on": close.on.isoformat() if close.on else None,
+        "split_on": close.split_on.isoformat() if close.split_on else None,
+    }
+
+
+def _close_from_cache(raw: object) -> Optional[LatestClose]:
+    """A cached close, or ``None`` for a miss or anything unreadable."""
+    if not isinstance(raw, dict):
+        return None
+    try:
+        price = Decimal(raw["price"])
+        on = date.fromisoformat(raw["on"]) if raw.get("on") else None
+        split_on = date.fromisoformat(raw["split_on"]) if raw.get("split_on") else None
+    except (KeyError, TypeError, ValueError, ArithmeticError):
+        return None
+    if not price.is_finite():
+        return None
+    return LatestClose(price, on, split_on)
 
 
 def _normalize_currency_and_price(currency: str, price: float) -> tuple[str, float]:
@@ -107,6 +226,27 @@ class MarketPriceProvider(ABC):
                 out[key] = Decimal(str(quote.price))
         return out
 
+    async def get_latest_closes(self, symbols: list[str]) -> dict[str, Optional[LatestClose]]:
+        """`get_latest_prices` with the trading day each price closed on.
+
+        The refresh stores each price on its day, and uses the day to tell a
+        close from before a recorded split. The default doesn't know the day.
+        """
+        prices = await self.get_latest_prices(symbols)
+        return {s: LatestClose(p, None) if p is not None else None for s, p in prices.items()}
+
+    async def get_daily_closes(self, symbol: str, start: date, end: date) -> Optional[DailyCloses]:
+        """Daily closes from ``start`` to ``end`` (inclusive), as quoted each day.
+
+        None when the source has no history for the symbol. The default
+        provider has none.
+        """
+        return None
+
+    def has_daily_closes(self, symbol: str) -> bool:
+        """Whether ``get_daily_closes`` can answer for this kind of symbol."""
+        return False
+
 
 class YFinanceProvider(MarketPriceProvider):
     """Yahoo Finance provider backed by the ``yfinance`` Python library.
@@ -139,9 +279,14 @@ class YFinanceProvider(MarketPriceProvider):
         q = (query or "").strip()
         if not q:
             return []
-        raw = await asyncio.to_thread(self._search_sync, q, limit)
+        raw = await market_data_guard.cached(
+            "search",
+            f"{limit}:{q.casefold()}",
+            market_data_guard.SEARCH_TTL_SECONDS,
+            lambda: self._call_upstream(self._search_sync, q, limit),
+        )
         matches: list[MarketSymbolMatch] = []
-        for quote in raw:
+        for quote in raw or []:
             symbol = quote.get("symbol")
             if not symbol:
                 continue
@@ -157,54 +302,117 @@ class YFinanceProvider(MarketPriceProvider):
             )
         return matches
 
-    # Practical cap per `yf.download` request. Yahoo accepts more but starts
-    # silently dropping symbols beyond ~100 in community reports — we chunk
-    # above this to keep the success rate high.
+    async def _call_upstream(self, fn, *args):
+        """Run one blocking yfinance call under the instance-wide throttle.
+
+        No free slot, or Yahoo cooling down after a 429, raises the same
+        rate-limit error a 429 does, so routes answer "try again" and never
+        a 500. A 429 from Yahoo starts that cooldown for every caller.
+        """
+        if not await market_data_guard.take_call_slot():
+            raise MarketPriceRateLimitedError("Market data calls are throttled; try again shortly")
+        try:
+            return await asyncio.to_thread(fn, *args)
+        except MarketPriceRateLimitedError:
+            await market_data_guard.start_cooldown()
+            raise
+
+    # Tickers per `yf.download` call. yfinance still fetches them one HTTP
+    # request each; the chunk only bounds how much one failed call loses.
     _BATCH_CHUNK_SIZE = 100
 
     async def get_latest_prices(self, symbols: list[str]) -> dict[str, Optional[Decimal]]:
-        """One HTTP request per ~100 tickers via ``yfinance.download``.
+        """Latest close per ticker via ``yfinance.download``.
 
-        Much cheaper than looping ``get_quote`` for a scheduled refresh — a
-        portfolio of 50 market-priced assets goes from 50 calls to 1. The
-        tradeoff: ``download`` returns prices only (no currency/name/etc.).
+        ``download`` costs one HTTP request per ticker, the same count as
+        looping ``get_quote``'s price lookup, but skips the ``info`` fetch
+        and the per-call overhead. The tradeoff: ``download`` returns
+        prices only (no currency/name/etc.).
         That's fine here because ``Asset.currency`` is already cached from
         creation time; we just update the price and let ``current_value``
         recompute from ``units × last_price``.
 
-        Note on minor-unit currencies (GBp, ZAc on LSE/JSE): ``download``
-        returns the raw pence/cents close, so ``*.L`` / ``*.JO`` tickers get
-        a follow-up ``fast_info.currency`` lookup and are scaled ×0.01 to
-        match the GBP/ZAR normalization ``get_quote`` applies at creation.
+        Note on minor-unit currencies (GBp, ZAc, ILA on LSE/JSE/TASE):
+        ``download`` returns the raw pence/cents/agorot close, so ``*.L`` /
+        ``*.JO`` / ``*.TA`` tickers get a follow-up ``fast_info.currency``
+        lookup and are scaled ×0.01 to match the GBP/ZAR/ILS normalization
+        ``get_quote`` applies at creation.
         If that lookup fails for a ticker its price is returned as ``None``
         rather than raw, so the caller falls back to ``get_quote``.
         """
+        closes = await self.get_latest_closes(symbols)
+        return {s: c.price if c is not None else None for s, c in closes.items()}
+
+    async def get_latest_closes(self, symbols: list[str]) -> dict[str, Optional[LatestClose]]:
+        """The batch download behind `get_latest_prices`, keeping each close's day."""
         if not symbols:
             return {}
         unique = list(dict.fromkeys(s.strip().upper() for s in symbols if s and s.strip()))
         if not unique:
             return {}
 
-        out: dict[str, Optional[Decimal]] = {s: None for s in unique}
-        for i in range(0, len(unique), self._BATCH_CHUNK_SIZE):
-            chunk = unique[i : i + self._BATCH_CHUNK_SIZE]
-            try:
-                chunk_prices = await asyncio.to_thread(self._download_prices_sync, chunk)
-            except _rate_limit_exception_types():
-                raise MarketPriceRateLimitedError(
-                    "Yahoo Finance rate-limited the batch price download"
-                )
+        out: dict[str, Optional[LatestClose]] = {s: None for s in unique}
+        # The scheduled sweep asks once per workspace, and every workspace
+        # holding the same ticker would otherwise download it again. A close
+        # is public and the same for everyone, so it is shared through the
+        # cache for as long as a quote is.
+        missing: list[str] = []
+        for sym in unique:
+            hit = _close_from_cache(await market_data_guard.read(_CLOSE_CACHE_KIND, sym))
+            if hit is None:
+                missing.append(sym)
+            else:
+                out[sym] = hit
+        if not missing:
+            return out
 
-            # Normalize minor-unit prices (GBp → GBP, ZAc → ZAR, both ×0.01).
-            # yf.download returns raw pence/cents for LSE/JSE tickers without
-            # a currency tag; we fetch fast_info.currency only for the tickers
-            # that actually need it (*.L and *.JO suffixes) to keep the extra
-            # round-trips minimal.
+        refused = False
+        if await market_data_guard.cooling_down():
+            # Yahoo refused a moment ago: the cached closes are the answer
+            # and the rest waits for the next run instead of asking again.
+            missing = []
+            refused = True
+        for i in range(0, len(missing), self._BATCH_CHUNK_SIZE):
+            chunk = missing[i : i + self._BATCH_CHUNK_SIZE]
+            if not await market_data_guard.take_call_slot():
+                # The instance is out of call slots: a batch must not go
+                # around the throttle every other caller waits on.
+                refused = True
+                break
+            try:
+                chunk_prices, chunk_refused = await asyncio.to_thread(
+                    self._download_closes_sync, chunk
+                )
+            except (_rate_limit_exception_types() + (MarketPriceRateLimitedError,)):
+                await market_data_guard.start_cooldown()
+                refused = True
+                break
+
+            # Tickers `yf.download` could not price at all. A symbol dropped
+            # further down for an unknown minor unit is not one of these: it
+            # did answer, so it says nothing about Yahoo refusing.
+            unanswered = [s for s, p in chunk_prices.items() if p is None]
+
+            # Normalize minor-unit prices (GBp → GBP, ZAc → ZAR, ILA → ILS,
+            # all ×0.01). yf.download returns raw pence/cents/agorot for
+            # LSE/JSE/TASE tickers without a currency tag; we fetch
+            # fast_info.currency only for the tickers that actually need it
+            # (*.L, *.JO and *.TA suffixes) to keep the extra round-trips
+            # minimal.
             candidates = [
                 s for s, p in chunk_prices.items()
-                if p is not None and (s.endswith(".L") or s.endswith(".JO"))
+                if p is not None and s.endswith(_MINOR_UNIT_SUFFIXES)
             ]
-            if candidates:
+            if chunk_refused and candidates:
+                # `_get_currencies_sync` talks to Yahoo by itself, outside the
+                # throttle and the cooldown, so right after a refusal it would
+                # send one uncooled request per minor-unit ticker in the batch
+                # — up to a hundred. The closes cannot be scaled without their
+                # currency, so they are dropped here and fall back to
+                # `get_quote`, whose first call hits the cooldown started below.
+                for sym in candidates:
+                    chunk_prices[sym] = None
+            elif candidates:
                 try:
                     currencies = await asyncio.to_thread(
                         self._get_currencies_sync, candidates
@@ -223,41 +431,156 @@ class YFinanceProvider(MarketPriceProvider):
                         chunk_prices[sym] = None
                         continue
                     conv = _MINOR_UNIT_CURRENCIES.get(currency)
-                    price = chunk_prices[sym]
-                    if conv is not None and price is not None:
-                        chunk_prices[sym] = price * Decimal(str(conv[1]))
+                    close = chunk_prices[sym]
+                    if conv is not None and close is not None:
+                        chunk_prices[sym] = close._replace(price=close.price * Decimal(str(conv[1])))
 
+            # The closes that did come back are part of the answer as soon as
+            # they arrive: a refusal found below must not take them back.
             out.update(chunk_prices)
+            for sym, close in chunk_prices.items():
+                if close is not None:
+                    await market_data_guard.write(
+                        _CLOSE_CACHE_KIND, sym, _close_to_cache(close),
+                        market_data_guard.PRICE_TTL_SECONDS,
+                    )
+
+            if chunk_refused:
+                # The batch itself reported a 429 for one of its tickers. The
+                # frame cannot say which, and asking again may well succeed —
+                # the block lifts between calls as often as not — so the
+                # cooldown starts from what the batch said instead of waiting
+                # for the probe to reproduce it.
+                await market_data_guard.start_cooldown()
+                refused = True
+                break
+
+            if unanswered:
+                # `yf.download` records a per-ticker failure instead of
+                # raising it, so a rate limit inside the batch never reaches
+                # the handler above — and it can sit next to tickers that did
+                # answer, which a whole-chunk check would never look at. Every
+                # unanswered ticker is probed until one refuses: a delisted
+                # ticker answering without a price says nothing about the next
+                # one, whose 429 is hidden the same way. Probing stops at the
+                # first refusal, so the extra calls only happen while Yahoo is
+                # still answering them.
+                for symbol in unanswered:
+                    try:
+                        await self._call_upstream(self._price_sync, symbol)
+                    except MarketPriceRateLimitedError:
+                        refused = True
+                        break
+                if refused:
+                    break
+
+        if refused:
+            # A refusal partway through must not throw away the chunks that
+            # already answered: the caller commits what came in and lets the
+            # remaining tickers (still None here) fall back per holding, where
+            # the cooldown stops them at the first call. Only a batch that got
+            # nothing at all is worth raising for.
+            if all(price is None for price in out.values()):
+                raise MarketPriceRateLimitedError(
+                    "Yahoo Finance rate-limited the batch price download"
+                )
         return out
 
     async def get_quote(self, symbol: str) -> Optional[MarketSymbolQuote]:
         sym = (symbol or "").strip().upper()
         if not sym:
             return None
-        raw = await asyncio.to_thread(self._quote_sync, sym)
+        raw = await market_data_guard.cached(
+            _QUOTE_CACHE_KIND,
+            sym,
+            market_data_guard.PRICE_TTL_SECONDS,
+            lambda: self._price_for_cache(sym),
+        )
         if raw is None:
             return None
         price = raw.get("price")
         currency = raw.get("currency")
         if price is None or not currency:
             return None
+        # The name and website only matter for display; a throttled or
+        # failed lookup still returns the price.
+        try:
+            info = await market_data_guard.cached(
+                "info",
+                sym,
+                market_data_guard.INFO_TTL_SECONDS,
+                lambda: self._call_upstream(self._info_sync, sym),
+            )
+        except MarketPriceRateLimitedError:
+            info = None
+        info = info or {}
+        quote_type = raw.get("quote_type") or info.get("quote_type")
         normalized_currency, normalized_price = _normalize_currency_and_price(
             currency, float(price)
         )
         return MarketSymbolQuote(
             symbol=sym,
-            name=raw.get("name"),
+            name=info.get("name"),
             exchange=raw.get("exchange"),
             currency=normalized_currency,
             price=normalized_price,
-            quote_type=raw.get("quote_type"),
-            logo_url=_logo_url_for(raw.get("website")),
+            price_on=date.fromisoformat(raw["price_on"]) if raw.get("price_on") else None,
+            split_on=date.fromisoformat(raw["split_on"]) if raw.get("split_on") else None,
+            quote_type=quote_type,
+            logo_url=_logo_url_for(info.get("website")),
         )
+
+    async def get_daily_closes(self, symbol: str, start: date, end: date) -> Optional[DailyCloses]:
+        """One ``history`` request through today, shared by every workspace.
+
+        The request runs to today, whatever ``end`` is, because a split after
+        ``end`` still changes how Yahoo reports the closes before it, and it
+        starts on 1 January of ``start``'s year, so holdings of one symbol
+        bought in the same year share it. It is cached by symbol and range
+        only, never by workspace.
+        """
+        from app.core.app_clock import app_today
+
+        sym = (symbol or "").strip().upper()
+        today = app_today()
+        if not sym or start > end or start > today:
+            return None
+        year_start = date(start.year, 1, 1)
+        raw = await market_data_guard.cached(
+            "history",
+            f"{sym}:{year_start.isoformat()}:{today.isoformat()}",
+            market_data_guard.INFO_TTL_SECONDS,
+            lambda: self._history_for_cache(sym, year_start, today),
+        )
+        history = _daily_closes_from_cache(raw)
+        if history is None:
+            return None
+        return history._replace(closes=[(d, p) for d, p in history.closes if start <= d <= end])
+
+    def has_daily_closes(self, symbol: str) -> bool:
+        return bool((symbol or "").strip())
+
+    async def _history_for_cache(self, symbol: str, start: date, today: date) -> Optional[dict]:
+        history = await self._call_upstream(self._history_sync, symbol, start, today)
+        return _daily_closes_to_cache(history) if history is not None else None
+
+    async def _price_for_cache(self, symbol: str) -> Optional[dict]:
+        """The price payload, or ``None`` when it cannot be used.
+
+        ``cached`` does not store ``None``, so a quote Yahoo answered with no
+        price (``lastPrice`` and ``previousClose`` both empty) is retried on
+        the next request instead of pinning a 404 on the symbol for the whole
+        price TTL.
+        """
+        raw = await self._call_upstream(self._price_sync, symbol)
+        if not raw or raw.get("price") is None or not raw.get("currency"):
+            return None
+        return raw
 
     # ---- sync helpers (called via asyncio.to_thread) ----
 
     @staticmethod
-    def _search_sync(query: str, limit: int) -> list[dict]:
+    def _search_sync(query: str, limit: int) -> Optional[list[dict]]:
         import yfinance as yf
 
         try:
@@ -273,25 +596,34 @@ class YFinanceProvider(MarketPriceProvider):
                 raise_errors=False,
             )
             quotes = getattr(result, "quotes", None)
+            response = getattr(result, "response", None)
             if isinstance(quotes, list):
+                if not quotes and not response:
+                    # yfinance hides a JSON decode failure (``hide_exceptions``
+                    # is on by default) and leaves its response empty instead
+                    # of raising. That is a failed search, not "no matches",
+                    # so it must not be cached as one for the whole search TTL.
+                    logger.warning("yfinance search returned no payload for %r", query)
+                    return None
                 return quotes
             # Defensive fallback for any future shape drift.
-            response = getattr(result, "response", None) or {}
-            return list(response.get("quotes") or [])
+            return list((response or {}).get("quotes") or [])
         except _rate_limit_exception_types():
             raise MarketPriceRateLimitedError("Yahoo Finance rate-limited the search")
         except Exception as e:  # pragma: no cover (upstream flakiness, not logic)
             logger.warning("yfinance search failed for %r: %s", query, e)
-            return []
+            # None, not [], so a failure is not cached as "no matches".
+            return None
 
     @staticmethod
     def _get_currencies_sync(symbols: list[str]) -> dict[str, Optional[str]]:
         """Return ``fast_info.currency`` for each symbol.
 
         Used by ``get_latest_prices`` to identify minor-unit tickers (GBp,
-        ZAc) after a ``yf.download`` batch, which returns raw prices without
-        currency metadata. Only called for the small subset of tickers whose
-        exchange suffix suggests a minor-unit quote (``*.L``, ``*.JO``).
+        ZAc, ILA) after a ``yf.download`` batch, which returns raw prices
+        without currency metadata. Only called for the small subset of
+        tickers whose exchange suffix suggests a minor-unit quote (``*.L``,
+        ``*.JO``, ``*.TA``).
         """
         import yfinance as yf
 
@@ -305,20 +637,32 @@ class YFinanceProvider(MarketPriceProvider):
         return out
 
     @staticmethod
-    def _download_prices_sync(symbols: list[str]) -> dict[str, Optional[Decimal]]:
-        """Run ``yf.download`` and extract last-close per symbol.
+    def _download_closes_sync(
+        symbols: list[str],
+    ) -> tuple[dict[str, Optional[LatestClose]], bool]:
+        """Run ``yf.download`` and extract the last close per symbol, with its day.
 
-        ``yf.download`` returns a pandas DataFrame: flat columns for a
-        single symbol, MultiIndex (symbol, field) for multiple. Period is
+        ``yf.download`` returns a pandas DataFrame with (symbol, field)
+        MultiIndex columns, one symbol or many. Period is
         ``"5d"`` so we span weekends and market holidays while still
-        getting today's close once the market has ticked.
+        getting today's close once the market has ticked. Before the market
+        opens, the last row is the previous trading day.
+
+        The boolean says whether the batch recorded a Yahoo rate limit for
+        any of its tickers. It is a return value and not an exception
+        because the tickers this call did price are worth keeping, and only
+        the caller knows how to stop there.
         """
+        import pandas as pd
         import yfinance as yf
 
-        out: dict[str, Optional[Decimal]] = {s: None for s in symbols}
+        out: dict[str, Optional[LatestClose]] = {s: None for s in symbols}
         if not symbols:
-            return out
+            return out, False
 
+        yf_logger = logging.getLogger("yfinance")
+        capture = _BatchRateLimitCapture()
+        yf_logger.addHandler(capture)
         try:
             df = yf.download(
                 tickers=symbols,
@@ -329,24 +673,37 @@ class YFinanceProvider(MarketPriceProvider):
                 # own threading to avoid nested pools fighting each other.
                 threads=False,
                 auto_adjust=False,
+                # The splits come in the same response, one dated after the
+                # last close included.
+                actions=True,
                 group_by="ticker",
-                # raise_errors keeps us in control of exception handling.
-                # Swallowing upstream failures silently would leave callers
-                # unable to distinguish "no data" from "request blew up".
+                # `download` has no ``raise_errors`` argument: it catches each
+                # ticker's failure itself and returns an empty frame for it.
+                # A rate limit it does raise is re-raised below; the ones it
+                # swallows only reach the caller through its log, which the
+                # handler around this call captures.
+            )
+        except _rate_limit_exception_types():
+            raise MarketPriceRateLimitedError(
+                "Yahoo Finance rate-limited the batch price download"
             )
         except Exception as e:  # pragma: no cover (upstream flakiness)
             logger.warning("yfinance batch download failed for %d symbols: %s", len(symbols), e)
-            return out
+            return out, capture.rate_limited
+        finally:
+            yf_logger.removeHandler(capture)
 
+        rate_limited = capture.rate_limited
         if df is None or df.empty:
-            return out
+            return out, rate_limited
 
-        # Single-ticker downloads come back with flat columns — no MultiIndex.
-        # Multi-ticker downloads use group_by="ticker" → MultiIndex (sym, field).
-        if len(symbols) == 1:
-            close_series = df.get("Close") if "Close" in df.columns else None
-            out[symbols[0]] = _last_decimal_close(close_series)
-            return out
+        # With group_by="ticker" the columns are a (sym, field) MultiIndex,
+        # for a single ticker too (``multi_level_index`` defaults to True).
+        # Flat columns are still read, for a yfinance that drops the level.
+        if not isinstance(df.columns, pd.MultiIndex):
+            if len(symbols) == 1 and "Close" in df.columns:
+                out[symbols[0]] = _last_decimal_close(df["Close"], df.get("Stock Splits"))
+            return out, rate_limited
 
         level0 = set(df.columns.get_level_values(0))
         for sym in symbols:
@@ -357,52 +714,110 @@ class YFinanceProvider(MarketPriceProvider):
             except KeyError:
                 continue
             close_series = sym_df.get("Close") if "Close" in getattr(sym_df, "columns", []) else None
-            out[sym] = _last_decimal_close(close_series)
-        return out
+            out[sym] = _last_decimal_close(close_series, sym_df.get("Stock Splits"))
+        return out, rate_limited
 
     @staticmethod
-    def _quote_sync(symbol: str) -> Optional[dict]:
+    def _history_sync(symbol: str, start: date, today: date) -> Optional[DailyCloses]:
+        """Daily closes and splits from ``start`` through ``today``, un-split.
+
+        ``auto_adjust=False`` keeps dividends out of ``Close``; Yahoo still
+        adjusts it for splits, which ``unadjust_for_splits`` takes back out
+        with the ``Stock Splits`` column of the same frame.
+        """
+        import pandas as pd
         import yfinance as yf
 
         try:
             ticker = yf.Ticker(symbol)
-            fast = ticker.fast_info
+            df = ticker.history(
+                start=start.isoformat(),
+                end=(today + timedelta(days=1)).isoformat(),
+                interval="1d",
+                auto_adjust=False,
+                actions=True,
+                raise_errors=True,
+            )
+            metadata = ticker.get_history_metadata() or {}
+        except _rate_limit_exception_types():
+            raise MarketPriceRateLimitedError(
+                f"Yahoo Finance rate-limited the price history of {symbol}"
+            )
+        except Exception as e:
+            logger.warning("yfinance history failed for %s: %s", symbol, e)
+            return None
+        currency = metadata.get("currency")
+        if df is None or df.empty or "Close" not in df.columns or not isinstance(currency, str) or not currency:
+            return None
+
+        def positive(value: Any) -> Optional[Decimal]:
+            """A finite positive number, None for an empty cell (NaN, 0).
+            Raises ``ValueError`` for anything else: a cell that is not a number."""
+            if value is None or (isinstance(value, float) and pd.isna(value)):
+                return None
+            number = float(value)
+            if pd.isna(number) or number == 0:
+                return None
+            if number < 0 or number == float("inf"):
+                raise ValueError(f"not a price or a ratio: {value!r}")
+            return Decimal(str(number))
+
+        closes: list[tuple[date, Decimal]] = []
+        splits: list[tuple[date, Decimal]] = []
+        split_column = df["Stock Splits"] if "Stock Splits" in df.columns else None
+        try:
+            for label, close in df["Close"].items():
+                day = _trading_day(label)
+                if day is None:
+                    continue
+                ratio = positive(split_column.get(label)) if split_column is not None else None
+                if ratio is not None:
+                    splits.append((day, ratio))
+                price = positive(close)
+                if price is not None:
+                    closes.append((day, price))
+        except (TypeError, ValueError) as e:
+            # A split it cannot read would leave every earlier close in the
+            # wrong units: the whole answer is refused, not just that day.
+            logger.warning("yfinance history for %s has an unreadable value: %s", symbol, e)
+            return None
+
+        code, multiplier = _MINOR_UNIT_CURRENCIES.get(currency, (currency, 1))
+        scale = Decimal(str(multiplier))
+        closes = [(d, p * scale) for d, p in unadjust_for_splits(closes, splits)]
+        # One close per day: a frame can repeat a day around a time-zone change.
+        by_day = dict(closes)
+        if not by_day:
+            # A frame with only a split row: no answer, and nothing to cache.
+            return None
+        return DailyCloses(code, sorted(by_day.items()), sorted(splits))
+
+    @staticmethod
+    def _price_sync(symbol: str) -> Optional[dict]:
+        """The price half of a quote, from ``fast_info`` (cached short)."""
+        import yfinance as yf
+
+        try:
+            fast = yf.Ticker(symbol).fast_info
 
             # FastInfo's public API is camelCase (snake_case is tolerated but
             # not advertised). See yfinance/scrapers/quote.py FastInfo class.
             price = _fast_info_value(fast, "lastPrice")
+            dated = _dated_close(fast, price) if price is not None else None
             # `lastPrice` is None briefly at market open; fall back to the
             # previous close so the UI still surfaces *something* sensible.
             if price is None:
                 price = _fast_info_value(fast, "previousClose")
+            quote_type = _fast_info_value(fast, "quoteType")
             currency = _fast_info_value(fast, "currency")
             exchange = _fast_info_value(fast, "exchange")
-            quote_type = _fast_info_value(fast, "quoteType")
-
-            # `info` is the slow path (full quoteSummary fetch) and the only
-            # place the display name lives. Swallow any failure — the caller
-            # only truly needs price + currency.
-            try:
-                info = ticker.info or {}
-            except Exception:
-                info = {}
-            name = info.get("longName") or info.get("shortName") or None
-            if not quote_type:
-                quote_type = (info.get("quoteType") or "").upper() or None
-            else:
-                quote_type = str(quote_type).upper()
-
             return {
-                "symbol": symbol,
-                "name": name,
-                "exchange": exchange,
-                "currency": currency,
+                "currency": str(currency) if currency else None,
+                "exchange": str(exchange) if exchange else None,
                 "price": float(price) if price is not None else None,
-                "quote_type": quote_type,
-                # Yahoo's `info["website"]` is the source of truth for the
-                # company domain, from which we build the logo URL. Missing
-                # for most crypto/indices — caller will just skip the logo.
-                "website": info.get("website") or None,
+                "price_on": dated.on.isoformat() if dated and dated.on else None,
+                "split_on": dated.split_on.isoformat() if dated and dated.split_on else None,
+                "quote_type": str(quote_type).upper() if quote_type else None,
             }
         except _rate_limit_exception_types():
             raise MarketPriceRateLimitedError(
@@ -412,18 +827,76 @@ class YFinanceProvider(MarketPriceProvider):
             logger.warning("yfinance quote failed for %s: %s", symbol, e)
             return None
 
+    @staticmethod
+    def _info_sync(symbol: str) -> Optional[dict]:
+        """The display half of a quote, from ``info`` (cached long).
+
+        ``info`` is the slow path (full quoteSummary fetch) and the only
+        place the display name lives. A failure returns None, which the
+        caller treats as "no name" and does not cache.
+        """
+        import yfinance as yf
+
+        try:
+            info = yf.Ticker(symbol).info or {}
+            # Everything below reads a third-party payload, so it stays inside
+            # the handler: a malformed field must not fail a quote whose price
+            # is already in hand.
+            # First *usable* name wins: a wrongly typed `longName` must not
+            # keep a valid `shortName` out, or the day-long cache keeps a
+            # missing name for a symbol that did answer.
+            name = next(
+                (
+                    value
+                    for value in (info.get("longName"), info.get("shortName"))
+                    if isinstance(value, str) and value
+                ),
+                None,
+            )
+            quote_type = info.get("quoteType")
+            website = info.get("website") or None
+            metadata = {
+                "name": name,
+                "quote_type": (
+                    quote_type.upper()
+                    if isinstance(quote_type, str) and quote_type
+                    else None
+                ),
+                # Yahoo's `info["website"]` is the source of truth for the
+                # company domain, from which we build the logo URL. Missing
+                # for most crypto/indices — caller will just skip the logo.
+                "website": website if isinstance(website, str) else None,
+            }
+        except _rate_limit_exception_types():
+            raise MarketPriceRateLimitedError(
+                f"Yahoo Finance rate-limited while reading {symbol}"
+            )
+        except Exception as e:
+            logger.warning("yfinance info failed for %s: %s", symbol, e)
+            return None
+        if not any(metadata.values()):
+            # yfinance hides a failed quoteSummary by returning an `info` with
+            # nothing usable (e.g. {"trailingPegRatio": None}). That is a
+            # failure, not metadata: return None so the day-long cache stays
+            # out of it and the next request tries again.
+            logger.warning("yfinance info for %s had no usable fields", symbol)
+            return None
+        return metadata
+
 
 # Asset logos reuse the shared favicon helper. Kept as a module-local alias so
 # existing call sites stay untouched.
 _logo_url_for = favicon_url_for
 
 
-def _last_decimal_close(series) -> Optional[Decimal]:
+def _last_decimal_close(series, splits=None) -> Optional[LatestClose]:
     """Return the most recent non-NaN Close price from a pandas Series.
 
     Weekends and holidays are NaN; drop them and grab the tail. If the
     whole series is empty or all-NaN we return None so the caller can
-    skip the asset instead of writing garbage.
+    skip the asset instead of writing garbage. The row's index is the
+    trading day; a row without a readable date comes back with ``on=None``.
+    ``splits`` is the ``Stock Splits`` column of the same frame.
     """
     if series is None:
         return None
@@ -440,8 +913,49 @@ def _last_decimal_close(series) -> Optional[Decimal]:
     if pd.isna(val):
         return None
     try:
-        return Decimal(str(float(val)))
+        price = Decimal(str(float(val)))
     except (TypeError, ValueError):
+        return None
+    last = cleaned.index[-1]
+    split_on: Optional[date] = None
+    if splits is not None:
+        later = splits[(splits.index > last) & (splits > 0)]
+        split_on = _trading_day(later.index[-1]) if len(later) else None
+    return LatestClose(price, _trading_day(last), split_on)
+
+
+def _trading_day(label) -> Optional[date]:
+    """The calendar day of a ``yf.download`` row label (a pandas Timestamp)."""
+    if isinstance(label, datetime):
+        # A Timestamp is a datetime; its .date() is the exchange-local day.
+        return label.date()
+    if isinstance(label, date):
+        return label
+    return None
+
+
+def _dated_close(fast_info, price) -> Optional[LatestClose]:
+    """The daily close ``lastPrice`` is, with its day; None when it can't be told.
+
+    Read from the daily rows ``fast_info`` already fetched for that price, so
+    it costs no request. When the last row has no close yet, ``lastPrice`` is
+    the market's own price instead: it is dated by the last close when it is
+    that close (a fund's, the evening before). The market time is no help: it
+    can already be today's for yesterday's price. A failure only loses the
+    day, never the price.
+    """
+    try:
+        rows = fast_info._get_1y_prices()
+        close = _last_decimal_close(rows["Close"], rows.get("Stock Splits"))
+        if close is None or not math.isclose(float(close.price), float(price), rel_tol=1e-6):
+            # The rows are single precision and the market's price is rounded,
+            # so the same price is not always the same float.
+            return None
+        return close
+    except _rate_limit_exception_types():
+        raise
+    except Exception as e:
+        logger.debug("No trading day for a quote: %s", e)
         return None
 
 
@@ -461,6 +975,40 @@ def _fast_info_value(fast_info, key: str):
         return value
     # Attribute fallback covers versions where FastInfo was attribute-only.
     return getattr(fast_info, key, None)
+
+
+_RATE_LIMIT_LOG_MARKERS = (
+    "too many requests",
+    "rate limited",
+    "yfratelimiterror",
+)
+
+
+class _BatchRateLimitCapture(logging.Handler):
+    """Hear the failures ``yf.download`` records instead of raising.
+
+    yfinance 1.8.0 keeps each ticker's failure inside the download call's own
+    context (``multi._DownloadCtx.errors``), which the caller cannot reach, and
+    only writes them to the ``yfinance`` logger at ERROR ("N Failed downloads:").
+    A 429 it swallowed for one ticker is therefore invisible in the returned
+    frame, and it can sit next to tickers that answered. Its log is the only
+    surface saying the batch was refused, whatever a later probe finds.
+
+    Another call's failure can land here too, since the logger is shared; an
+    unrelated 429 means the cooldown should start for everyone anyway.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(level=logging.ERROR)
+        self.rate_limited = False
+
+    def emit(self, record: logging.LogRecord) -> None:
+        try:
+            message = record.getMessage().lower()
+        except Exception:  # pragma: no cover (a record we can't read isn't ours)
+            return
+        if any(marker in message for marker in _RATE_LIMIT_LOG_MARKERS):
+            self.rate_limited = True
 
 
 def _rate_limit_exception_types() -> tuple[type[BaseException], ...]:
@@ -531,6 +1079,25 @@ class CompositeMarketPriceProvider(MarketPriceProvider):
             out.update(await self._tesouro_latest_prices(tesouro))
         return out
 
+    async def get_daily_closes(self, symbol: str, start: date, end: date) -> Optional[DailyCloses]:
+        # Tesouro Direto prices are not a market history Yahoo can give.
+        if _is_tesouro_symbol(symbol):
+            return None
+        return await self.default_provider.get_daily_closes(symbol, start, end)
+
+    def has_daily_closes(self, symbol: str) -> bool:
+        return not _is_tesouro_symbol(symbol) and self.default_provider.has_daily_closes(symbol)
+
+    async def get_latest_closes(self, symbols: list[str]) -> dict[str, Optional[LatestClose]]:
+        tesouro = [s for s in symbols if _is_tesouro_symbol(s)]
+        regular = [s for s in symbols if not _is_tesouro_symbol(s)]
+        out: dict[str, Optional[LatestClose]] = {}
+        if regular:
+            out.update(await self.default_provider.get_latest_closes(regular))
+        if tesouro:
+            out.update(await self._tesouro_latest_closes(tesouro))
+        return out
+
     async def _search_tesouro(self, query: str, limit: int) -> list[MarketSymbolMatch]:
         from app.providers.tesouro_direto import (
             _normalize,
@@ -571,14 +1138,22 @@ class CompositeMarketPriceProvider(MarketPriceProvider):
             exchange="Tesouro Direto",
             currency="BRL",
             price=float(quote.pu_base),
+            price_on=quote.price_date,
             quote_type="BOND",
         )
 
     async def _tesouro_latest_prices(self, symbols: list[str]) -> dict[str, Optional[Decimal]]:
+        closes = await self._tesouro_latest_closes(symbols)
+        return {s: c.price if c is not None else None for s, c in closes.items()}
+
+    async def _tesouro_latest_closes(self, symbols: list[str]) -> dict[str, Optional[LatestClose]]:
         from app.providers.tesouro_direto import get_tesouro_direto_provider
 
         quotes = await get_tesouro_direto_provider().get_quotes_by_symbol(symbols)
-        return {symbol.upper(): (q.pu_base if q else None) for symbol, q in quotes.items()}
+        return {
+            symbol.upper(): LatestClose(q.pu_base, q.price_date) if q else None
+            for symbol, q in quotes.items()
+        }
 
 def _tesouro_enabled() -> bool:
     try:

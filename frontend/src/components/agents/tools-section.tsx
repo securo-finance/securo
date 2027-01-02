@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router-dom'
+import { AlertTriangle } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
@@ -39,20 +41,53 @@ export function ToolsSection({ agentId }: { agentId: string }) {
   }, {})
 
   const dirty = draft.some((tool, i) => (data?.tools[i]?.enabled ?? true) !== tool.enabled)
+  const enabledCount = draft.filter((tool) => tool.enabled).length
 
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <div>
           <h3 className="text-sm font-semibold">{t('agents.tools.title')}</h3>
-          <p className="text-xs text-muted-foreground">{t('agents.tools.subtitle')}</p>
+          <p className="text-xs text-muted-foreground">
+            {t('agents.tools.subtitle')}{' '}
+            <Link to="/agents/connections#mcp-servers" className="underline underline-offset-2 hover:text-foreground">
+              {t('agents.mcpServers.manage')}
+            </Link>
+          </p>
+          {draft.length > 0 && (
+            <p className="text-xs text-muted-foreground mt-1" data-testid="tools-enabled-count">
+              {t('agents.tools.enabledCount', { enabled: enabledCount, total: draft.length })}
+            </p>
+          )}
         </div>
         {canWrite && (
-          <Button size="sm" disabled={!dirty || save.isPending} onClick={() => save.mutate()}>
-            {save.isPending ? t('agents.tools.saving') : t('agents.tools.save')}
-          </Button>
+          <div className="flex items-center gap-2">
+            {enabledCount < draft.length && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setDraft((d) => d.map((x) => ({ ...x, enabled: true })))}
+              >
+                {t('agents.tools.enableAll')}
+              </Button>
+            )}
+            <Button size="sm" disabled={!dirty || save.isPending} onClick={() => save.mutate()}>
+              {save.isPending ? t('agents.tools.saving') : t('agents.tools.save')}
+            </Button>
+          </div>
         )}
       </div>
+
+      {(data?.unreachable?.length ?? 0) > 0 && (
+        // A server that didn't answer: its tools are missing below, not gone.
+        <div
+          className="flex items-start gap-2 rounded-lg border border-amber-300/60 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-500/30 dark:bg-amber-950/30 dark:text-amber-200"
+          data-testid="tools-unreachable"
+        >
+          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          <span>{t('agents.tools.unreachable', { servers: data?.unreachable?.join(', ') })}</span>
+        </div>
+      )}
 
       {Object.keys(grouped).length === 0 ? (
         <div className="rounded-lg border border-dashed p-6 text-sm text-muted-foreground text-center">

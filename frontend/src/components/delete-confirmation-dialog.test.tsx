@@ -47,6 +47,16 @@ describe('DeleteConfirmationDialog', () => {
     expect(t('common.delete')).toBe('Delete')
   })
 
+  it('keeps the dark destructive fill opaque for readable action text', () => {
+    renderWithProviders(<DeleteConfirmationDialog {...baseProps} />)
+
+    // The shared destructive variant otherwise uses a /60 dark fill,
+    // which fails contrast with this dialog's dark text.
+    const confirm = screen.getByRole('button', { name: 'Delete' })
+    expect(confirm).toHaveClass('text-foreground', 'dark:text-background', 'dark:bg-destructive', 'dark:hover:bg-destructive/90')
+    expect(confirm).not.toHaveClass('dark:bg-destructive/60')
+  })
+
   it('confirms through onConfirm', async () => {
     const onConfirm = vi.fn()
     const { user } = renderWithProviders(

@@ -6,27 +6,38 @@ first-class tools keeps the agent from falling back to text search.
 """
 from __future__ import annotations
 
+import uuid
 from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
 from app.models.asset_group import AssetGroup
 from app.models.user import User
+from app.models.workspace import Workspace
 from app.services import (
     asset_service,
     asset_transaction_service,
     budget_service,
     goal_service,
+    portfolio_performance_service,
     recurring_transaction_service,
 )
 from mcp_server.auth import CallContext
 from mcp_server.registry import tool
-from mcp_server.tools._helpers import num, parse_date, parse_uuid, resolve_workspace_id
+from mcp_server.tools._helpers import (
+    num,
+    parse_bool,
+    parse_date,
+    parse_uuid,
+    parse_uuid_list,
+    resolve_workspace_id,
+)
 
 
 # Mirrors asset_transaction_service._VALID_KINDS, which is private.
-_LEDGER_KINDS = frozenset({"buy", "sell"})
+_LEDGER_KINDS = frozenset({"buy", "sell", "split"})
 
 
 async def _group_names(session: AsyncSession, workspace_id) -> dict[str, str]:
@@ -111,8 +122,14 @@ async def list_recurring_transactions(
         "ledger: `average_price` and `total_invested` are null, but "
         "`gain_loss` can still come from a purchase price entered on the "
         "holding itself, and `realized_gain` reads 0 once a ledger has been "
-        "emptied. `current_value` and the cost fields are in the holding's "
-        "own `currency`. "
+        "emptied. `gain_loss` and `realized_gain` are price only: add "
+        "`payout_total` (dividends, interest and other payouts, before tax; "
+        "null with none) for the total return. `yield_on_cost` is the income "
+        "of the last twelve months as a percentage of cost, null when units "
+        "were sold in that time. "
+        "`current_value`, the cost fields, `gain_loss`, `realized_gain` and "
+        "`payout_total` are in the holding's own `currency`: never add "
+        "`payout_total` to a `_primary` figure. "
         "For totals across holdings use `current_value_primary` and "
         "`gain_loss_primary`, already converted to the user's "
         "`primary_currency` (returned alongside the items). They are null "
@@ -153,6 +170,7 @@ async def list_assets(
         items.append({
             "id": str(d.get("id")) if d.get("id") else None,
             "name": d.get("name"),
+            "display_name": d.get("display_name"),
             "type": d.get("type"),
             "currency": d.get("currency"),
             "current_value": num(d.get("current_value")),
@@ -166,6 +184,8 @@ async def list_assets(
             "gain_loss": num(d.get("gain_loss")),
             "gain_loss_primary": num(d.get("gain_loss_primary")),
             "realized_gain": num(d.get("realized_gain")),
+            "payout_total": num(d.get("payout_total")),
+            "yield_on_cost": num(d.get("yield_on_cost")),
             "transaction_count": int(d.get("transaction_count") or 0),
             "is_archived": bool(d.get("is_archived", False)),
         })
@@ -173,21 +193,156 @@ async def list_assets(
 
 
 @tool(
+    name="get_portfolio_performance",
+    description=(
+        "Calculate the portfolio's cash-flow-adjusted return, optional market "
+        "benchmark comparison and risk metrics with the same engine as the "
+        "Assets > Performance screen. Use for 'how did my portfolio do?', "
+        "'compare my investments with the S&P 500' or 'show my Sharpe ratio'. "
+        "Returns cover the requested period, count the payouts recorded on the "
+        "holdings (dividends, interest) before tax, and use the workspace's "
+        "currency. Payouts in `unconverted_payout_currencies` are left out for "
+        "lack of an exchange rate. "
+        "The summary omits the chart series by default; set include_series true "
+        "only when the individual portfolio and benchmark points are needed. "
+        "Use list_assets for current holdings and cost basis, not this tool."
+    ),
+    parameters={
+        "type": "object",
+        "properties": {
+            "period": {
+                "type": "string",
+                "enum": ["3m", "6m", "ytd", "1y", "3y", "5y", "max"],
+                "default": "1y",
+            },
+            "method": {
+                "type": "string",
+                "enum": ["twr", "mwr"],
+                "default": "twr",
+                "description": (
+                    "twr is the standard time-weighted return and carries risk "
+                    "metrics; mwr is the money-weighted IRR and has no risk metrics"
+                ),
+            },
+            "asset_group_ids": {
+                "type": "array",
+                "items": {"type": "string", "format": "uuid"},
+                "description": "Restrict to holdings in these wallets",
+            },
+            "asset_ids": {
+                "type": "array",
+                "items": {"type": "string", "format": "uuid"},
+                "description": "Restrict to these holding ids from list_assets",
+            },
+            "benchmark_provider": {
+                "type": "string",
+                "enum": ["yahoo", "b3", "custom"],
+                "description": "Benchmark provider; pair with benchmark_symbol",
+            },
+            "benchmark_symbol": {
+                "type": "string",
+                "maxLength": 64,
+                "description": (
+                    "Yahoo/B3 symbol such as ^GSPC, IBOV or B3:DI, "
+                    "or a custom benchmark UUID"
+                ),
+            },
+            "end_date": {
+                "type": "string",
+                "format": "date",
+                "description": "Optional inclusive end date (YYYY-MM-DD)",
+            },
+            "include_series": {
+                "type": "boolean",
+                "default": False,
+                "description": "Include the chart points and MWR input series",
+            },
+        },
+        "additionalProperties": False,
+    },
+    tags=["read", "assets"],
+)
+async def get_portfolio_performance(
+    *,
+    session: AsyncSession,
+    ctx: CallContext,
+    period: str = "1y",
+    method: str = "twr",
+    asset_group_ids: list[str] | None = None,
+    asset_ids: list[str] | None = None,
+    benchmark_provider: str | None = None,
+    benchmark_symbol: str | None = None,
+    end_date: str | None = None,
+    include_series: bool = False,
+) -> dict[str, Any]:
+    if period not in {"3m", "6m", "ytd", "1y", "3y", "5y", "max"}:
+        raise ValueError("period must be one of 3m, 6m, ytd, 1y, 3y, 5y or max")
+    if method not in {"twr", "mwr"}:
+        raise ValueError("method must be 'twr' or 'mwr'")
+    if (benchmark_provider is None) != (benchmark_symbol is None):
+        raise ValueError("benchmark_provider and benchmark_symbol must be provided together")
+    include_series = parse_bool(include_series, field="include_series", default=False)
+
+    comparisons: list[tuple[str, str]] = []
+    if benchmark_provider is not None and benchmark_symbol is not None:
+        provider = benchmark_provider.strip().lower()
+        symbol = benchmark_symbol.strip()
+        if provider not in {"yahoo", "b3", "custom"}:
+            raise ValueError("benchmark_provider must be yahoo, b3 or custom")
+        if not symbol or len(symbol) > 64:
+            raise ValueError("benchmark_symbol must contain between 1 and 64 characters")
+        if provider == "custom":
+            try:
+                uuid.UUID(symbol)
+            except ValueError as exc:
+                raise ValueError("benchmark_symbol must be a custom benchmark UUID") from exc
+        comparisons = [(provider, symbol)]
+
+    ws_id = await resolve_workspace_id(session, ctx)
+    workspace = await session.get(Workspace, ws_id)
+    if workspace is None:
+        raise ValueError("No workspace available for this user")
+    if not get_settings().performance_benchmarks_enabled:
+        comparisons = []
+
+    result = await portfolio_performance_service.get_portfolio_performance_multi(
+        session,
+        ws_id,
+        ctx.user_id,
+        workspace.default_currency,
+        comparisons,
+        period,
+        parse_uuid_list(asset_group_ids),
+        asset_ids=parse_uuid_list(asset_ids),
+        end_date=parse_date(end_date),
+        method=method,  # type: ignore[arg-type]
+    )
+    payload = result.model_dump(mode="json")
+    if not include_series:
+        payload.pop("points", None)
+        payload.pop("money_weighted", None)
+    return payload
+
+
+@tool(
     name="list_asset_transactions",
     description=(
-        "List the buy/sell entries of the user's investment ledger, newest "
-        "first. Use for 'when did I buy X?', 'what did I pay for X?' or "
-        "'show my orders'. Filter by asset_id, ticker, kind (buy/sell) and "
+        "List the buy, sell and split entries of the user's investment "
+        "ledger, newest first. Use for 'when did I buy X?', 'what did I pay "
+        "for X?' or 'show my orders'. Filter by asset_id, ticker, kind "
+        "(buy/sell/split) and "
         "date range; every filter is applied before the limit, so narrowing "
         "a range returns the newest rows inside it. Each row carries "
         "quantity, price per unit (in the asset's currency), fee, date, "
-        "source and the asset's name and ticker. `total` counts the rows "
+        "source and the asset's name and ticker. A split row has no "
+        "quantity, price or fee: `old_units` became `new_units` on its date "
+        "(a 100-for-1 split is 1 -> 100). `total` counts the rows "
         "returned; `has_more` is true when more rows match than the limit "
         "let through, so narrow the range or raise the limit (up to 500) "
         "before treating the list as complete. There is no offset: if a "
         "single day alone holds more than 500 matching rows, the rest of "
         "that day cannot be listed. Dividends and staking rewards are "
-        "NOT here: the ledger only records buys and sells, and any other "
+        "NOT here: the ledger only records buys, sells and splits, and any other "
         "`kind` is rejected. For the resulting position and cost basis use "
         "list_assets."
     ),
@@ -196,7 +351,7 @@ async def list_assets(
         "properties": {
             "asset_id": {"type": "string", "format": "uuid", "description": "Restrict to one holding (id from list_assets)"},
             "ticker": {"type": "string", "description": "Restrict by ticker, e.g. 'MSFT' or 'BTC-EUR'. Case-insensitive."},
-            "kind": {"type": "string", "enum": ["buy", "sell"], "description": "Only purchases or only sales"},
+            "kind": {"type": "string", "enum": ["buy", "sell", "split"], "description": "Only purchases, sales or stock splits"},
             "from_date": {"type": "string", "format": "date", "description": "Inclusive lower bound (YYYY-MM-DD)"},
             "to_date": {"type": "string", "format": "date", "description": "Inclusive upper bound (YYYY-MM-DD)"},
             "limit": {"type": "integer", "minimum": 1, "maximum": 500, "default": 100, "description": "Max rows (default 100, capped at 500)"},
@@ -224,7 +379,7 @@ async def list_asset_transactions(
         kind = kind.lower()
         if kind not in _LEDGER_KINDS:
             raise ValueError(
-                f"kind must be 'buy' or 'sell', got {kind!r}: the ledger "
+                f"kind must be 'buy', 'sell' or 'split', got {kind!r}: the ledger "
                 "does not record dividends or staking rewards"
             )
     capped = max(1, min(int(limit if limit is not None else 100), 500))
@@ -256,6 +411,8 @@ async def list_asset_transactions(
             "date": t.date.isoformat() if t.date else None,
             "source": t.source,
             "notes": t.notes,
+            "old_units": t.old_units,
+            "new_units": t.new_units,
         }
         for t in rows
     ]
@@ -292,9 +449,9 @@ async def list_goals(
             "target_amount": num(d.get("target_amount")),
             "current_amount": num(d.get("current_amount")),
             "currency": d.get("currency"),
-            "deadline": d.get("deadline"),
+            "deadline": d.get("target_date"),
             "status": d.get("status"),
-            "progress_pct": num(d.get("progress_pct")),
+            "progress_pct": num(d.get("percentage")),
             "category_id": str(d.get("category_id")) if d.get("category_id") else None,
         })
     return {"items": items, "total": len(items)}
@@ -326,6 +483,7 @@ async def list_budgets(
             "id": str(b.id),
             "category_id": str(b.category_id) if b.category_id else None,
             "amount": num(b.amount),
+            "currency": b.currency,
             "month": b.month.isoformat() if getattr(b, "month", None) else None,
             "is_recurring": bool(getattr(b, "is_recurring", False)),
         }

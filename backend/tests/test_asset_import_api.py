@@ -154,3 +154,55 @@ async def test_preview_lists_only_the_rows_it_will_import(client: AsyncClient, a
     body = resp.json()
     assert [o["ticker"] for o in body["orders"]] == ["AAPL"]
     assert [(e["row"], e["reason"]) for e in body["errors"]] == [(3, "unknown_ticker")]
+
+
+@pytest.mark.asyncio
+async def test_preview_drops_the_rows_it_already_has(client: AsyncClient, auth_headers):
+    """A row the dry run already finds in the ledger is counted as skipped, so
+    it must leave the table and the button too: uploading the same file twice
+    cannot promise to import more than it will."""
+    first = await client.post(
+        "/api/assets/import/preview",
+        files={"file": ("orders.csv", CSV, "text/csv")},
+        headers=auth_headers,
+    )
+    await client.post(
+        "/api/assets/import",
+        json={"orders": first.json()["orders"]},
+        headers=auth_headers,
+    )
+
+    again = await client.post(
+        "/api/assets/import/preview",
+        files={"file": ("orders.csv", CSV, "text/csv")},
+        headers=auth_headers,
+    )
+    body = again.json()
+    assert body["skipped"] == 2
+    assert body["orders"] == []
+
+
+@pytest.mark.asyncio
+async def test_import_closes_a_fractional_position_after_a_split(client: AsyncClient, auth_headers):
+    csv = (
+        b"ticker,date,kind,quantity,old_units,new_units,price\n"
+        b"AAPL,2020-03-30,buy,0.24488414,,,1122.98\n"
+        b"AAPL,2022-07-18,split,,1,20,\n"
+        b"AAPL,2023-06-21,sell,4.8976828,,,120.88\n"
+    )
+    preview = await client.post(
+        "/api/assets/import/preview",
+        files={"file": ("orders.csv", csv, "text/csv")},
+        headers=auth_headers,
+    )
+    assert preview.status_code == 200
+    assert preview.json()["errors"] == []
+    orders = preview.json()["orders"]
+    assert Decimal(orders[0]["quantity"]) == Decimal("0.24488414")
+
+    imported = await client.post("/api/assets/import", json={"orders": orders}, headers=auth_headers)
+    assert imported.status_code == 200
+    assert imported.json()["imported"] == 3
+    assert imported.json()["errors"] == []
+    assets = await client.get("/api/assets", headers=auth_headers)
+    assert Decimal(str(assets.json()[0]["units"])) == Decimal("0")

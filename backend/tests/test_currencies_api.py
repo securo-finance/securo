@@ -300,6 +300,18 @@ async def test_currencies_include_gel_with_metadata(client: AsyncClient):
     assert gel["name"] == "Georgian Lari"
     assert gel["flag"] == "🇬🇪"
 
+
+@pytest.mark.asyncio
+async def test_currencies_include_ils_with_metadata(client: AsyncClient):
+    response = await client.get("/api/currencies")
+    data = response.json()
+    ils = next((currency for currency in data if currency["code"] == "ILS"), None)
+
+    assert ils is not None
+    assert ils["symbol"] == "₪"
+    assert ils["name"] == "Israeli New Shekel"
+    assert ils["flag"] == "🇮🇱"
+
 @pytest.mark.asyncio
 async def test_currencies_include_pen_with_metadata(client: AsyncClient):
     response = await client.get("/api/currencies")
@@ -321,3 +333,38 @@ async def test_currencies_include_uyu_with_metadata(client: AsyncClient):
     assert uyu["symbol"] == "$U"
     assert uyu["name"] == "Peso Uruguayo"
     assert uyu["flag"] == "🇺🇾"
+
+
+@pytest.mark.asyncio
+async def test_currencies_include_tzs_with_metadata(client: AsyncClient):
+    response = await client.get("/api/currencies")
+    data = response.json()
+    tzs = next((currency for currency in data if currency["code"] == "TZS"), None)
+
+    assert tzs is not None
+    assert tzs["symbol"] == "TSh"
+    assert tzs["name"] == "Tanzanian Shilling"
+    assert tzs["flag"] == "🇹🇿"
+
+@pytest.mark.asyncio
+async def test_currencies_include_mad_with_metadata(client: AsyncClient):
+    response = await client.get("/api/currencies")
+    data = response.json()
+    mad = next((currency for currency in data if currency["code"] == "MAD"), None)
+
+    assert mad is not None
+    assert mad["symbol"] == "DH"
+    assert mad["name"] == "Moroccan Dirham"
+    assert mad["flag"] == "🇲🇦"
+
+
+@pytest.mark.asyncio
+async def test_currencies_include_isk_with_metadata(client: AsyncClient):
+    response = await client.get("/api/currencies")
+    data = response.json()
+    isk = next((currency for currency in data if currency["code"] == "ISK"), None)
+
+    assert isk is not None
+    assert isk["symbol"] == "kr"
+    assert isk["name"] == "Icelandic Króna"
+    assert isk["flag"] == "🇮🇸"

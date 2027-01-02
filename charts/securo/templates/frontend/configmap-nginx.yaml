@@ -8,12 +8,14 @@ metadata:
 data:
   default.conf.template: |
     server {
-        listen 8080;
+        listen ${PORT};
         root /usr/share/nginx/html;
         index index.html;
-        # Attachments go up to STORAGE_MAX_FILE_SIZE_MB (10 MB); nginx's default limit is 1 MB.
+        # Upload body limit (nginx's default is 1 MB). Defaults to 30m via
+        # NGINX_CLIENT_MAX_BODY_SIZE (frontend.clientMaxBodySize in values.yaml),
+        # leaving headroom for multipart/form-data overhead above the 25 MB backend default.
         # Mirrors frontend/default.conf.template.
-        client_max_body_size 15m;
+        client_max_body_size ${NGINX_CLIENT_MAX_BODY_SIZE};
 
         # API proxy to backend.
         # Resolve the backend hostname at request time instead of caching the IP
@@ -26,7 +28,18 @@ data:
             resolver ${NGINX_RESOLVER} valid=5s;
             set $upstream ${BACKEND_URL};
             proxy_pass $upstream;
-            proxy_set_header Host $host;
+
+            # Templated host header to support legacy deploys ($host) and PaaS dynamic overrides
+            proxy_set_header Host ${PROXY_HOST};
+
+            # Resolves SSL/SNI handshake failures in cloud environments
+            proxy_ssl_server_name on;
+            proxy_ssl_verify ${PROXY_SSL_VERIFY};
+            proxy_ssl_verify_depth 2;
+            proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
+            proxy_ssl_name $proxy_host;
+
+            # Forwards real client IPs without interfering with Host routing
             proxy_set_header X-Real-IP $remote_addr;
             proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
             proxy_set_header X-Forwarded-Proto $scheme;
@@ -40,20 +53,92 @@ data:
             set $upstream ${BACKEND_URL};
             proxy_pass $upstream;
             proxy_read_timeout 300s;
-            proxy_set_header Host $host;
+
+            # Uses PROXY_HOST header to prevent 508 proxy loop on PaaS deploys
+            proxy_set_header Host ${PROXY_HOST};
+
+            # Resolves SSL/SNI handshake failures in cloud environments
+            proxy_ssl_server_name on;
+            proxy_ssl_verify ${PROXY_SSL_VERIFY};
+            proxy_ssl_verify_depth 2;
+            proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
+            proxy_ssl_name $proxy_host;
+
+            # Forwards real client IPs
             proxy_set_header X-Real-IP $remote_addr;
             proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
             proxy_set_header X-Forwarded-Proto $scheme;
         }
 
-        # Never cache index.html so new deployments are always picked up immediately
+        # A manual sync (especially the first one after reconnecting a bank)
+        # fetches the full transaction history inline and can outlast nginx's
+        # default 60s read timeout (issue #2016).
+        # Mirrors frontend/default.conf.template.
+        location ~ ^/api/connections/[^/]+/sync$ {
+            resolver ${NGINX_RESOLVER} valid=5s;
+            set $upstream ${BACKEND_URL};
+            proxy_pass $upstream;
+            proxy_read_timeout 300s;
+
+            # Uses PROXY_HOST header to prevent 508 proxy loop on PaaS deploys
+            proxy_set_header Host ${PROXY_HOST};
+
+            # Resolves SSL/SNI handshake failures in cloud environments
+            proxy_ssl_server_name on;
+            proxy_ssl_verify ${PROXY_SSL_VERIFY};
+            proxy_ssl_verify_depth 2;
+            proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
+            proxy_ssl_name $proxy_host;
+
+            # Forwards real client IPs
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-Proto $scheme;
+        }
+
+        # Never cache index.html so new deployments are always picked up immediately.
+        # The SPA fallback below reaches this block through an internal redirect,
+        # and add_header here replaces the fallback's, so every app route served as
+        # index.html (/transactions, /accounts/...) gets its noindex from here.
+        # Mirrors frontend/default.conf.template.
         location = /index.html {
+            add_header Cache-Control "no-store, no-cache, must-revalidate";
+            add_header X-Robots-Tag "noindex, nofollow" always;
+            try_files $uri =404;
+        }
+
+        # The service worker must always be revalidated, or clients keep running a
+        # stale one after a deploy.
+        location = /sw.js {
             add_header Cache-Control "no-store, no-cache, must-revalidate";
             try_files $uri =404;
         }
 
+        # Content-hashed JS/CSS chunks never change at a given URL, so they are
+        # cached for a year; a missing one is a 404, never the SPA shell.
+        # Mirrors frontend/default.conf.template. The PDF.js worker is .mjs, which
+        # mime.types lacks; a types block replaces the inherited map, so the
+        # stock one is included first.
+        location /static/ {
+            include /etc/nginx/mime.types;
+            types { text/javascript mjs; }
+            add_header Cache-Control "public, max-age=31536000, immutable";
+            try_files $uri =404;
+        }
+
+        # The entry page stays indexable; every other app route (accounts,
+        # transactions, settings...) is private data and gets noindex, so a URL
+        # that leaks into a search engine is dropped from its index. try_files
+        # serves the file here without a redirect, so this block needs the same
+        # no-cache header as /index.html. Mirrors frontend/default.conf.template.
+        location = / {
+            add_header Cache-Control "no-store, no-cache, must-revalidate";
+            try_files /index.html =404;
+        }
+
         # SPA fallback — serve index.html for all non-file routes
         location / {
+            add_header X-Robots-Tag "noindex, nofollow" always;
             try_files $uri $uri/ /index.html;
         }
     }

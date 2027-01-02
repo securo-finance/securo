@@ -1,4 +1,9 @@
-from pydantic import BaseModel
+import uuid
+from datetime import date
+from decimal import Decimal
+from typing import Any, Literal
+
+from pydantic import BaseModel, Field
 
 
 class ReportBreakdown(BaseModel):
@@ -20,6 +25,9 @@ class ReportSummary(BaseModel):
     change_amount: float
     change_percent: float | None
     breakdowns: list[ReportBreakdown]
+    # True when some amount had no exchange rate to the primary currency and
+    # was counted 1:1, so the totals are an estimate (net worth only).
+    fx_fallback: bool = False
 
 
 class ReportCompositionItem(BaseModel):
@@ -38,6 +46,31 @@ class ReportDataPoint(BaseModel):
     composition: list[ReportCompositionItem] = []
 
 
+class CashFlowTimingChange(BaseModel):
+    from_date: date
+    to_date: date
+    amount: Decimal = Field(max_digits=15, decimal_places=2)
+
+
+class CashFlowScenarioRequest(CashFlowTimingChange):
+    """The cash flow report's settings plus the payment to move."""
+    months: int = Field(6, ge=1, le=12)
+    interval: Literal["daily", "weekly", "monthly"] = "daily"
+    baseline: bool = False
+    account_ids: list[uuid.UUID] | None = None
+
+    def timing_change(self) -> CashFlowTimingChange:
+        return CashFlowTimingChange(
+            from_date=self.from_date, to_date=self.to_date, amount=self.amount,
+        )
+
+
+class CashFlowScenarioResult(BaseModel):
+    runway_date: date | None
+    lowest_balance: Decimal
+    lowest_balance_date: date
+
+
 class ReportMeta(BaseModel):
     type: str
     series_keys: list[str]
@@ -53,6 +86,11 @@ class ReportMeta(BaseModel):
     runway_date: str | None = None
     lowest_balance: float | None = None
     lowest_balance_date: str | None = None
+    scenario: CashFlowScenarioResult | None = None
+    # Cash flow only: the card installments still to be billed that the
+    # starting balance leaves out, as a positive amount owed. Each one leaves
+    # on its own date in the projection instead.
+    held_installments: float | None = None
 
 
 class CategoryTrendItem(BaseModel):
@@ -103,3 +141,31 @@ class CategoryStatementResponse(BaseModel):
     months: list[str]
     income: CategoryStatementSection
     expenses: CategoryStatementSection
+
+
+class PluginReportRow(BaseModel):
+    """One group of a plugin's report: a category, a payee, a month..."""
+
+    key: str
+    #: Null for rows the frontend names itself: `none` (no category or payee) and `other`.
+    label: str | None
+    value: float
+    color: str | None = None
+
+
+class PluginReportResponse(BaseModel):
+    """A plugin's report for the period asked (ADR 0028).
+
+    A query report comes back as `rows` Securo added up; a code report as the
+    `view` the plugin computed, already checked.
+    """
+
+    key: str
+    code: bool = False
+    measure: str | None = None
+    group_by: str | None = None
+    chart: str | None = None
+    currency: str
+    rows: list[PluginReportRow] = []
+    total: float = 0
+    view: dict[str, Any] | None = None

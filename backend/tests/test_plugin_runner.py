@@ -3,12 +3,15 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import contextlib
 import hashlib
 import io
 import json
 import os
 import stat
+import subprocess
 import tarfile
+import time
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -18,10 +21,11 @@ import httpx
 import pytest
 
 from plugin_runner import egress_token, sandbox
+from plugin_runner import store as store_module
 from plugin_runner.config import RunnerSettings
 from plugin_runner.egress import EgressProxy, is_public
 from plugin_runner.main import create_app
-from plugin_runner.store import InstallRequest, PluginFailed, Store, StoreError, unpack
+from plugin_runner.store import InstallRequest, NotInstalled, PluginFailed, Store, StoreError, unpack
 
 SECRET = "egress-secret-for-tests-0123456789abcdef"
 TOKEN = "runner-token-for-tests-0123456789abcdef"
@@ -50,10 +54,45 @@ class Plugin:
             "proxy": os.environ.get("HTTPS_PROXY", ""),
             "secret_key": os.environ.get("SECRET_KEY"),
             "path": [p for p in sys.path if "site-packages" in p],
+            "threads": [os.environ.get(k) for k in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS")],
         }
 
     def leaves(self, params, context):
         os._exit(3)
+
+    def meet(self, params, context):
+        """Waits until so many calls are in the room at once, and says how many came."""
+        open(os.path.join(params["room"], str(os.getpid())), "w").close()
+        until = time.monotonic() + params.get("patience", 5)
+        while len(os.listdir(params["room"])) < params["guests"] and time.monotonic() < until:
+            time.sleep(0.02)
+        return len(os.listdir(params["room"]))
+
+    def dig(self, params, context):
+        for _ in range(params["levels"]):
+            os.mkdir("d")
+            os.chdir("d")
+        return "deep"
+
+    def litter(self, params, context):
+        """Leaves a readable file, a folder and a link to something outside in each folder it is given."""
+        for folder in params["folders"]:
+            note = os.path.join(folder, f"typed-{os.getpid()}")
+            with open(note, "w") as out:
+                out.write("what was typed")
+            os.chmod(note, 0o644)
+            os.makedirs(os.path.join(folder, "mine", "deep"), exist_ok=True)
+            os.symlink(params["outside"], os.path.join(folder, f"link-{os.getpid()}"))
+        if params.get("crash"):
+            os._exit(3)
+        time.sleep(params.get("hang", 0))
+        return "left"
+
+    def keep(self, params, context):
+        """Leaves a note in its home, and says which notes it found there."""
+        found = os.listdir()
+        open(params["note"], "w").close()
+        return {"home": os.path.basename(os.environ["HOME"]), "found": found}
 
 plugin = Plugin()
 '''
@@ -398,11 +437,261 @@ async def test_call_times_out_and_is_killed(installed):
     assert raised.value.kind == "Timeout"
 
 
+async def test_a_busy_plugin_does_not_hold_up_another(tmp_path):
+    store = Store(settings(tmp_path, max_calls=3))
+    archive = tarball({"echo_plugin.py": PLUGIN_SOURCE})
+    for plugin_id in ("acme/echo", "acme/other"):
+        await store.install(request(archive, plugin_id=plugin_id), archive)
+    # As many calls of one plugin as the runner has slots: the first runs, the others wait for it.
+    busy = [asyncio.create_task(store.call("acme/echo", "slow", {})) for _ in range(3)]
+    await asyncio.sleep(0)
+    try:
+        # Gives up well before the busy plugin's calls do.
+        assert await store.call("acme/other", "later", {}, timeout=5) == "async ok"
+        assert not any(call.done() for call in busy)
+    finally:
+        for call in busy:
+            call.cancel()
+        await asyncio.gather(*busy, return_exceptions=True)
+
+
+@pytest.mark.parametrize("queue", ["syncs", "views", "actions"])
+@pytest.mark.parametrize("ends", ["cancelled", "timed out"])
+async def test_a_call_that_gives_up_waiting_for_a_slot_frees_its_plugin(tmp_path, ends, queue):
+    store = Store(settings(tmp_path, max_calls=1))
+    archive = tarball({"echo_plugin.py": PLUGIN_SOURCE})
+    for plugin_id in ("acme/echo", "acme/other"):
+        await store.install(request(archive, plugin_id=plugin_id), archive)
+    running = asyncio.create_task(store.call("acme/other", "slow", {}))
+    await asyncio.sleep(0)
+    waiting = asyncio.create_task(store.call("acme/echo", "later", {}, timeout=1, queue=queue))
+    if ends == "cancelled":
+        await asyncio.sleep(0)
+        waiting.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await waiting
+    else:
+        with pytest.raises(PluginFailed, match="waited 1s"):
+            await waiting
+    running.cancel()
+    await asyncio.gather(running, return_exceptions=True)
+    # Both the plugin and the only slot are free again.
+    assert await store.call("acme/echo", "later", {}, timeout=5, queue=queue) == "async ok"
+
+
+# Queues and places -----------------------------------------------------------
+
+
+@contextlib.asynccontextmanager
+async def _running(*calls):
+    """These calls, well under way, and cancelled at the end."""
+    tasks = [asyncio.create_task(call) for call in calls]
+    await asyncio.sleep(0.05)
+    try:
+        yield tasks
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+
+async def _installed(tmp_path: Path, *plugin_ids: str, **overrides) -> Store:
+    store = Store(settings(tmp_path, **{"max_calls": 4, **overrides}))
+    archive = tarball({"echo_plugin.py": PLUGIN_SOURCE})
+    for plugin_id in plugin_ids or ("acme/echo",):
+        await store.install(request(archive, plugin_id=plugin_id), archive)
+    return store
+
+
+async def test_an_action_waits_for_neither_a_sync_nor_a_view_of_its_plugin(tmp_path):
+    store = await _installed(tmp_path)
+    async with _running(store.call("acme/echo", "slow", {})) as [sync]:
+        assert await store.call("acme/echo", "later", {}, timeout=5, queue="views") == "async ok"
+        async with _running(store.call("acme/echo", "slow", {}, queue="views")) as [view]:
+            assert await store.call("acme/echo", "later", {}, timeout=5, queue="actions") == "async ok"
+            assert not sync.done() and not view.done()
+
+
+@pytest.mark.parametrize("queue", ["syncs", "views", "actions"])
+async def test_a_plugin_runs_as_many_views_and_actions_at_once_as_the_setting_says(tmp_path, queue):
+    store = await _installed(tmp_path, calls_per_plugin=2, max_calls=6)
+    (room := tmp_path / "room").mkdir()
+    guests = {"room": str(room), "guests": 3, "patience": 1}
+    came = await asyncio.gather(*(store.call("acme/echo", "meet", guests, queue=queue) for _ in range(3)))
+    # The third comes in only once one of the first two has left. Syncs come one by one.
+    assert min(came) == (1 if queue == "syncs" else 2)
+
+
+@pytest.mark.parametrize("calls_per_plugin", [0, 1])
+async def test_one_at_a_time_unless_the_setting_says_otherwise(tmp_path, calls_per_plugin):
+    store = await _installed(tmp_path, calls_per_plugin=calls_per_plugin)
+    async with _running(store.call("acme/echo", "slow", {}, queue="actions")):
+        with pytest.raises(PluginFailed, match="waited 1s"):
+            await store.call("acme/echo", "later", {}, timeout=1, queue="actions")
+
+
+async def test_syncs_and_views_leave_one_slot_for_actions(tmp_path):
+    store = await _installed(tmp_path, "acme/one", "acme/two", "acme/echo", max_calls=3)
+    async with _running(*(store.call(plugin, "slow", {}, queue="views") for plugin in ("acme/one", "acme/two"))):
+        assert await store.call("acme/echo", "later", {}, timeout=5, queue="actions") == "async ok"
+        for queue in ("views", "syncs"):
+            with pytest.raises(PluginFailed, match="waited 1s"):
+                await store.call("acme/echo", "later", {}, timeout=1, queue=queue)
+
+
+@pytest.mark.parametrize(("max_calls", "each"), [(1, 128), (4, 120), (8, 60), (100, 16)])
+def test_each_call_may_start_fewer_processes_the_more_run_at_once(tmp_path, max_calls, each):
+    assert settings(tmp_path, max_calls=max_calls).processes == each
+
+
+def test_up_to_30_calls_together_stay_below_the_containers_process_limit(tmp_path):
+    for max_calls in range(1, 31):
+        assert settings(tmp_path, max_calls=max_calls).processes * max_calls <= 480
+
+
+async def test_each_place_has_a_user_and_a_home_of_its_own(tmp_path):
+    store = await _installed(tmp_path, calls_per_plugin=2)
+    used: list[tuple[int, str]] = []
+    run = sandbox.run
+
+    async def watched(*args, **kwargs):
+        used.append((kwargs["uid"], os.path.basename(kwargs["cwd"])))
+        return await run(*args, **kwargs)
+
+    with patch.object(sandbox, "run", watched):
+        for queue in ("syncs", "views", "actions"):
+            (room := tmp_path / queue).mkdir()
+            together = 1 if queue == "syncs" else 2
+            guests = {"room": str(room), "guests": together}
+            await asyncio.gather(*(store.call("acme/echo", "meet", guests, queue=queue) for _ in range(together)))
+    named = [home for _, home in used if home.startswith("home")]
+    assert sorted(named) == ["home", "home-views1", "home-views2"] and len({home for _, home in used}) == 5
+    assert len({uid for uid, _ in used}) == 5 and min(uid for uid, _ in used) == 20000
+
+
+async def test_what_an_action_leaves_in_its_home_is_gone_for_the_next(tmp_path):
+    store = await _installed(tmp_path)
+    for queue, found in (("actions", []), ("views", ["typed"]), ("syncs", ["typed"])):
+        await store.call("acme/echo", "keep", {"note": "typed"}, queue=queue)
+        assert (await store.call("acme/echo", "keep", {"note": "typed"}, queue=queue))["found"] == found
+    with pytest.raises(PluginFailed):
+        await store.call("acme/echo", "leaves", {}, queue="actions")
+    calls = tmp_path / "data/plugins/acme__echo/.calls"
+    assert list(calls.iterdir()) == []
+    # What a runner that was stopped in the middle left behind goes when it starts again.
+    (calls / "cut-off").mkdir()
+    Store(settings(tmp_path))
+    assert not calls.exists()
+
+
+async def test_folders_nested_too_deep_for_python_block_nothing(tmp_path):
+    store = await _installed(tmp_path)
+    calls = tmp_path / "data/plugins/acme__echo/.calls"
+    assert await store.call("acme/echo", "dig", {"levels": 3000}, queue="actions") == "deep"
+    assert list(calls.iterdir()) == []
+    # One that can't be deleted stays, and the next action has its own.
+    with patch("plugin_runner.store.subprocess.run", side_effect=subprocess.TimeoutExpired("rm", 1)):
+        assert await store.call("acme/echo", "dig", {"levels": 3000}, queue="actions") == "deep"
+    assert len(list(calls.iterdir())) == 1
+    assert (await store.call("acme/echo", "keep", {"note": "x"}, queue="actions"))["found"] == []
+    await store.remove("acme/echo")
+    assert not calls.parent.exists()
+
+
+@pytest.fixture
+def shared(tmp_path, monkeypatch) -> list[Path]:
+    """Folders standing in for /tmp, /dev/shm and /dev/mqueue: a test doesn't run as a plugin's own user."""
+    folders = [tmp_path / name for name in ("tmp", "shm", "mqueue")]
+    for folder in folders:
+        folder.mkdir()
+    monkeypatch.setattr(store_module, "_shared_folders", lambda: [str(f) for f in folders])
+    return folders
+
+
+@pytest.mark.parametrize("queue", ["syncs", "views", "actions"])
+async def test_nothing_a_call_leaves_in_the_shared_folders_stays(tmp_path, shared, queue):
+    store = await _installed(tmp_path)
+    (outside := tmp_path / "outside").write_text("not the plugin's")
+    params = {"folders": [str(f) for f in shared], "outside": str(outside)}
+    assert await store.call("acme/echo", "litter", params, queue=queue) == "left"
+    assert [list(f.iterdir()) for f in shared] == [[], [], []]
+    assert outside.read_text() == "not the plugin's"
+    # Also when the call that left them crashed, or was stopped for taking too long.
+    for ends in ({"crash": True}, {"hang": 30}):
+        with pytest.raises(PluginFailed):
+            await store.call("acme/echo", "litter", {**params, **ends}, queue=queue, timeout=1)
+        assert [list(f.iterdir()) for f in shared] == [[], [], []], ends
+
+
+async def test_what_a_runner_stopped_halfway_left_in_the_shared_folders_goes_when_it_starts(tmp_path, shared):
+    with patch("plugin_runner.store.subprocess.run", return_value=subprocess.CompletedProcess([], 0)) as ran:
+        store = Store(settings(tmp_path))
+    # Every plugin user's, the installer's included, and nobody else's.
+    argv = ran.call_args.args[0]
+    assert argv[1:4] == [str(f) for f in shared] and argv[-1] == "-delete"
+    # From the installer's user up to the last one handed out.
+    i = argv.index("-uid")
+    assert argv[i:i + 4] == ["-uid", f"+{store.installer_uid - 1}", "-uid", f"-{store._read_registry()['next_uid']}"]
+
+
+async def test_an_answer_isnt_held_back_by_shared_folders_that_take_long(tmp_path, shared, caplog):
+    store = await _installed(tmp_path)
+    given = []
+
+    def slow(argv, *args, timeout, **kwargs):
+        given.append(timeout)
+        if argv[0] == "rm":  # deleting the action's home takes part of the time
+            time.sleep(0.5)
+            return subprocess.CompletedProcess(argv, 0)
+        raise subprocess.TimeoutExpired(argv, timeout)
+
+    with patch("plugin_runner.store.subprocess.run", side_effect=slow):
+        assert await store.call("acme/echo", "later", {}, queue="actions") == "async ok"
+    # The sweep gets what is left of the same seconds, and the answer comes all the same.
+    home, swept = given
+    assert home == store_module.AFTER_CALL_TIMEOUT and swept < store_module.AFTER_CALL_TIMEOUT - 0.4
+    assert "couldn't delete all" in caplog.text
+
+
+async def test_an_answer_waits_only_briefly_for_its_folder_to_go(tmp_path):
+    store = await _installed(tmp_path)
+    timeouts = []
+    with patch("plugin_runner.store.subprocess.run", side_effect=lambda *a, timeout, **k: timeouts.append(timeout) or subprocess.CompletedProcess(a, 0)):
+        assert await store.call("acme/echo", "later", {}, queue="actions") == "async ok"
+    # The backend waits 15 seconds longer than the action may take.
+    assert timeouts == [store_module.AFTER_CALL_TIMEOUT] and store_module.AFTER_CALL_TIMEOUT < 15
+
+
+async def test_removing_waits_for_every_place_and_what_still_waits_never_runs(tmp_path):
+    store = await _installed(tmp_path, calls_per_plugin=2)
+    (room := tmp_path / "room").mkdir()
+    # Two actions that end together, and a view that is slower.
+    running = [
+        asyncio.create_task(store.call("acme/echo", "meet", {"room": str(room), "guests": 9, "patience": 1}, queue=queue))
+        for queue in ("actions", "actions", "views")
+    ]
+    await asyncio.sleep(0.05)
+    # In line behind those before it is removed, and asked for after.
+    early = [asyncio.create_task(store.call("acme/echo", "later", {}, queue="actions")) for _ in range(2)]
+    await asyncio.sleep(0.05)
+    removing = asyncio.create_task(store.remove("acme/echo"))
+    await asyncio.sleep(0.05)
+    late = [asyncio.create_task(store.call("acme/echo", "later", {}, queue=queue)) for queue in ("actions", "views", "syncs")]
+    await asyncio.sleep(0.2)
+    assert not removing.done()
+    assert await asyncio.gather(*running) == [3, 3, 3]
+    await removing
+    assert all(isinstance(end, NotInstalled) for end in await asyncio.gather(*early, *late, return_exceptions=True))
+    assert not (tmp_path / "data/plugins/acme__echo").exists()
+
+
 async def test_call_environment_has_no_core_secrets_and_no_site_packages(installed, monkeypatch):
     monkeypatch.setenv("SECRET_KEY", "core-secret")
     result = await installed.call("acme/echo", "environment", {})
     assert result["secret_key"] is None
     assert result["path"] == []
+    # Numeric libraries start one thread, so importing numpy fits a call's limits.
+    assert result["threads"] == ["1", "1", "1"]
     proxy = result["proxy"]
     assert proxy.startswith("http://plugin:") and proxy.endswith("@egress.test:3128")
     granted = egress_token.verify(SECRET, proxy.removeprefix("http://plugin:").split("@")[0])
@@ -451,6 +740,19 @@ async def test_a_lockfile_with_nothing_to_install_skips_pip(store):
     with patch("plugin_runner.store.sandbox.run", never):
         await store.install(request(archive, lockfile="requirements.txt"), archive)
     assert store.get("acme/echo").commit == COMMIT
+
+
+async def test_what_pip_left_in_the_shared_folders_goes_after_it(store, monkeypatch):
+    happened: list = []
+    monkeypatch.setattr(store_module, "_sweep", lambda owned, timeout: happened.append(("sweep", owned)))
+
+    async def fake_run(*args, **kwargs):
+        happened.append("pip")
+        return sandbox.Result(0, b"", b"")
+
+    monkeypatch.setattr(store_module.sandbox, "run", fake_run)
+    await store._run_pip(["pip"], Path("/nowhere"), {})
+    assert happened == ["pip", ("sweep", ["-user", str(store.installer_uid)])]
 
 
 async def test_a_failed_dependency_install_keeps_the_previous_version(installed):
@@ -527,6 +829,11 @@ async def test_runner_api(tmp_path):
     failed = await client.post("/plugins/acme/echo/call", headers=auth, json={"method": "boom"})
     assert failed.json() == {"ok": False, "error": {"type": "ValueError", "message": "bad input"}}
     assert (await client.post("/plugins/acme/other/call", headers=auth, json={"method": "echo"})).status_code == 404
+    for queue, named in (("views", True), ("actions", False)):
+        call = {"method": "keep", "params": {"note": "x"}, "queue": queue}
+        home = (await client.post("/plugins/acme/echo/call", headers=auth, json=call)).json()["result"]["home"]
+        assert (home == "home-views1") is named
+    assert (await client.post("/plugins/acme/echo/call", headers=auth, json={"method": "echo", "queue": "vip"})).status_code == 422
 
     assert (await client.delete("/plugins/acme/echo", headers=auth)).status_code == 204
     assert (await client.delete("/plugins/acme/echo", headers=auth)).status_code == 404
@@ -574,6 +881,25 @@ async def test_client_talks_to_the_runner(tmp_path):
         async with runner.RunnerClient(transport=transport) as client:
             with pytest.raises(runner.RunnerUnavailable, match="token"):
                 await client.installed()
+
+
+async def test_client_tells_a_runner_that_never_answers_from_one_out_of_reach():
+    from app.plugins import runner
+
+    def never(request):
+        raise httpx.ReadTimeout("no answer")
+
+    def refuse(request):
+        raise httpx.ConnectError("refused")
+
+    with patch("app.plugins.runner.get_settings", return_value=_settings()):
+        async with runner.RunnerClient(transport=httpx.MockTransport(never)) as client:
+            with pytest.raises(runner.RunnerTimedOut):
+                await client.call("acme/echo", "echo")
+        async with runner.RunnerClient(transport=httpx.MockTransport(refuse)) as client:
+            with pytest.raises(runner.RunnerUnavailable) as raised:
+                await client.call("acme/echo", "echo")
+            assert not isinstance(raised.value, runner.RunnerTimedOut)
 
 
 async def test_client_reports_an_unreachable_runner():

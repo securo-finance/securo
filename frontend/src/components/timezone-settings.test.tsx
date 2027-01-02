@@ -54,6 +54,7 @@ it('refreshes date-sensitive data without invalidating unrelated settings', asyn
     ['asset-values'],
     ['asset-trend'],
     ['portfolio-trend'],
+    ['asset-performance', 'workspace-id'],
     ['fx-rates'],
     ['invoice', 'invoice-id'],
     ['invoices'],

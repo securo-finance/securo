@@ -35,6 +35,7 @@ function product(prices: ProductPrice[], overrides: Partial<Product> = {}): Prod
     external_id: null,
     custom_fields: null,
     fiscal_refs: null,
+    fiscal_document_type: null,
     prices,
     created_at: '2026-01-01T00:00:00Z',
     invoice_count: 0,
@@ -92,11 +93,13 @@ describe('lineFromProduct', () => {
         ...current,
         product_id: 'old-product',
         fiscal_refs: { service_code: 'old-code' },
+        fiscal_document_type: 'none',
       }
       const line = lineFromProduct(previous, product([], { fiscal_refs }), null)
 
       expect(line.product_id).toBe('prod')
       expect('fiscal_refs' in line).toBe(false)
+      expect('fiscal_document_type' in line).toBe(false)
     },
   )
 })

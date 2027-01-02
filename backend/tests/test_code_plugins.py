@@ -19,11 +19,15 @@ import httpx
 import pytest
 from httpx import AsyncClient
 from pydantic import ValidationError
-from sqlalchemy import select
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import app_clock
 from app.models.access_token import AccessToken
+from app.models.app_settings import AppSetting
 from app.models.plugin_connection import PluginConnection
+from app.models.user import User
+from app.models.workspace import Workspace, WorkspaceMember
 from app.models.workspace_plugin import WorkspacePlugin
 from app.plugins import connections, index, runner, service, vault
 from app.plugins.manifest import parse_manifest
@@ -61,6 +65,8 @@ class Plugin:
                 "token_in_secrets": any(k.startswith("__securo") for k in context.secrets),
                 "workspace": context.securo.get("workspace_id"),
                 "integration": context.securo.get("integration"),
+                "timezone": context.securo.get("timezone"),
+                "languages": context.securo.get("languages"),
             },
             "secrets": {"refreshed": "yes"},
         }
@@ -119,25 +125,26 @@ class Catalog:
         self.archives = {V1: _tarball(SOURCE)}
         self.commit = V1
         self.archive_tampered = False
+        self.listed: list[str] | None = None
+        """Every release the index lists, by commit; None lists only the latest (`commit`)."""
 
     def _manifest(self, commit: str) -> bytes:
         return json.dumps(self.manifests[commit]).encode()
 
     def index(self) -> dict:
-        m = self.manifests[self.commit]
+        return {"plugins": [self._entry(commit) for commit in self.listed or [self.commit]]}
+
+    def _entry(self, commit: str) -> dict:
+        m = self.manifests[commit]
         return {
-            "plugins": [
-                {
-                    "id": PLUGIN, "repository": REPO, "release": f"v{m['version']}", "commit": self.commit,
-                    "manifest": f"manifests/{self.commit}.json",
-                    "manifest_sha256": hashlib.sha256(self._manifest(self.commit)).hexdigest(),
-                    "archive": f"archives/{self.commit}.tar.gz",
-                    "archive_sha256": hashlib.sha256(self.archives[self.commit]).hexdigest(),
-                    "name": m["name"], "description": m["description"], "version": m["version"],
-                    "license": m["license"], "min_securo_version": m["min_securo_version"],
-                    "contributes": {k: len(v) for k, v in m["contributes"].items()},
-                }
-            ]
+            "id": PLUGIN, "repository": REPO, "release": f"v{m['version']}", "commit": commit,
+            "manifest": f"manifests/{commit}.json",
+            "manifest_sha256": hashlib.sha256(self._manifest(commit)).hexdigest(),
+            "archive": f"archives/{commit}.tar.gz",
+            "archive_sha256": hashlib.sha256(self.archives[commit]).hexdigest(),
+            "name": m["name"], "description": m["description"], "version": m["version"],
+            "license": m["license"], "min_securo_version": m["min_securo_version"],
+            "contributes": {k: len(v) for k, v in m["contributes"].items()},
         }
 
     def handle(self, request: httpx.Request) -> httpx.Response:
@@ -164,6 +171,7 @@ def catalog(monkeypatch) -> Catalog:
     fake = Catalog()
     monkeypatch.setattr(index, "http_client", lambda: httpx.AsyncClient(transport=httpx.MockTransport(fake.handle)))
     index._manifests.clear()
+    monkeypatch.setattr(index, "_last_archive", None)
     monkeypatch.setenv("PLUGINS_ENABLED", "true")
     return fake
 
@@ -472,11 +480,87 @@ async def test_sync_runs_the_plugin_and_keeps_its_cursor(session: AsyncSession, 
     assert connection.status == "active" and connection.last_sync_at is not None
     assert connection.state == {
         "runs": 1, "key": "sk_live_1", "token": True, "token_in_secrets": False, "workspace": str(workspace_id),
-        "integration": "keys",
+        "integration": "keys", "timezone": app_clock.environment_timezone().key, "languages": ["pt-BR"],
     }
     assert vault.unseal(connection.secrets)["refreshed"] == "yes"
     await connections.sync(session, connection)
     assert connection.state["runs"] == 2
+
+
+@pytest.mark.parametrize(
+    ("workspace_zone", "app_zone", "expected"),
+    [
+        ("America/Sao_Paulo", "Asia/Tokyo", "America/Sao_Paulo"),
+        (None, "Asia/Tokyo", "Asia/Tokyo"),
+        ("Not/AZone", "Asia/Tokyo", "Asia/Tokyo"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_the_plugin_is_told_the_workspace_timezone(
+    session: AsyncSession, ids, catalog, plugin_runner, workspace_zone, app_zone, expected
+):
+    workspace_id, user_id = ids
+    workspace = await session.get(Workspace, workspace_id)
+    assert workspace is not None
+    workspace.timezone = workspace_zone
+    session.add(AppSetting(key="timezone", value=app_zone))
+    await session.commit()
+    await _apply(session, workspace_id, user_id)
+    connection, _ = await _connect(session, workspace_id, user_id)
+    await connections.sync(session, connection)
+    assert connection.state["timezone"] == expected
+
+
+@pytest.mark.parametrize(
+    ("role", "preferences", "is_active", "expected"),
+    [
+        ("editor", {"language": "es"}, True, ["es", "pt-BR"]),
+        ("editor", {"language": "pt-BR"}, True, ["pt-BR"]),
+        ("editor", {"date_format": "DD/MM/YYYY"}, True, ["en", "pt-BR"]),
+        ("editor", {"language": "Ana Souza, ana@example.com"}, True, ["en", "pt-BR"]),
+        ("viewer", {"language": "es"}, True, ["pt-BR"]),
+        ("editor", {"language": "es"}, False, ["pt-BR"]),
+        ("manager", {"language": "es"}, True, ["es", "pt-BR"]),
+    ],
+    ids=["editor", "same-language-once", "no-language-is-english", "not-a-code-is-english", "viewer-left-out",
+         "inactive-left-out", "external-manager"],
+)
+@pytest.mark.asyncio
+async def test_the_plugin_is_told_the_languages_its_writers_read(
+    session: AsyncSession, ids, catalog, plugin_runner, role, preferences, is_active, expected
+):
+    """The owner (test_user) reads pt-BR; one more person joins in `role`."""
+    workspace_id, user_id = ids
+    person = User(
+        id=uuid.uuid4(), email="second@example.com", hashed_password="x", is_active=is_active,
+        is_superuser=False, is_verified=True, preferences=preferences,
+    )
+    session.add(person)
+    await session.flush()
+    if role == "manager":
+        workspace = await session.get(Workspace, workspace_id)
+        assert workspace is not None
+        workspace.managed_by_user_id = person.id
+    else:
+        session.add(WorkspaceMember(id=uuid.uuid4(), workspace_id=workspace_id, user_id=person.id, role=role))
+    await session.commit()
+    await _apply(session, workspace_id, user_id)
+    connection, _ = await _connect(session, workspace_id, user_id)
+    await connections.sync(session, connection)
+    assert connection.state["languages"] == expected
+
+
+@pytest.mark.asyncio
+async def test_with_nobody_to_read_the_plugin_is_told_english(session: AsyncSession, ids, catalog, plugin_runner):
+    workspace_id, user_id = ids
+    await _apply(session, workspace_id, user_id)
+    connection, _ = await _connect(session, workspace_id, user_id)
+    owner = await session.get(User, user_id)
+    assert owner is not None
+    owner.is_active = False
+    await session.commit()
+    await connections.sync(session, connection)
+    assert connection.state["languages"] == ["en"]
 
 
 @pytest.mark.asyncio
@@ -597,6 +681,35 @@ async def test_api_connections(client: AsyncClient, auth_headers: dict, catalog,
 
 
 @pytest.mark.asyncio
+async def test_api_a_manager_installs_code(
+    client: AsyncClient, auth_headers: dict, session: AsyncSession, test_user, catalog, plugin_runner
+):
+    """`is_owner` covers the manager (ADR 0003), so a managed workspace installs code too."""
+    from app.models.workspace import Workspace
+
+    managed = Workspace(
+        id=uuid.uuid4(),
+        name="Managed",
+        kind="personal",
+        created_by_user_id=test_user.id,
+        managed_by_user_id=test_user.id,
+        default_currency="USD",
+        locale="en",
+    )
+    session.add(managed)
+    await session.commit()
+
+    headers = {**auth_headers, "X-Workspace-Id": str(managed.id)}
+    plan = (await client.get(f"/api/plugins/{PLUGIN}/plan", params={"action": "install"}, headers=headers)).json()
+    assert plan["commit"] == V1
+    body = {"action": "install", "commit": plan["commit"], "token": plan["token"]}
+    resp = await client.post(f"/api/plugins/{PLUGIN}/apply", json=body, headers=headers)
+    assert resp.status_code == 200, resp.text
+    installed = (await client.get("/api/plugins", headers=headers)).json()
+    assert [i["plugin_id"] for i in installed] == [PLUGIN]
+
+
+@pytest.mark.asyncio
 async def test_api_viewers_cannot_connect(
     client: AsyncClient, auth_headers: dict, viewer_auth_headers: dict, catalog, plugin_runner
 ):
@@ -685,6 +798,55 @@ async def test_a_lost_commit_is_reinstalled_from_the_catalog(session: AsyncSessi
 
 
 @pytest.mark.asyncio
+async def test_a_lost_commit_is_reinstalled_while_the_index_still_lists_its_release(
+    session: AsyncSession, ids, catalog, plugin_runner
+):
+    workspace_id, user_id = ids
+    await _apply(session, workspace_id, user_id)
+    connection, _ = await _connect(session, workspace_id, user_id)
+    catalog.publish(V2, lambda m: m.update(version="1.1.0"))
+    catalog.listed = [V2, V1]  # a newer release, and the one this workspace runs
+    async with plugin_runner() as client:
+        await client.remove(PLUGIN)
+    await connections.sync(session, connection)
+    assert connection.status == "active"
+    assert await _runner_commits(plugin_runner) == [V1]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("change", ["updated", "switched off", "removed"])
+async def test_code_that_went_while_a_call_waited_stays_gone(
+    session: AsyncSession, ids, catalog, plugin_runner, monkeypatch, change
+):
+    workspace_id, user_id = ids
+    await _apply(session, workspace_id, user_id)
+    connection, _ = await _connect(session, workspace_id, user_id)
+    record = (await service.installed_plugins(session, workspace_id))[PLUGIN]
+    to = {
+        "updated": update(WorkspacePlugin).values(commit=V2),
+        "switched off": update(WorkspacePlugin).values(enabled=False),
+        "removed": delete(WorkspacePlugin),
+    }[change]
+    call = plugin_runner.call
+
+    waiting = [True]
+
+    async def waited(self, *args, **kwargs):
+        if not waiting:  # only the first call waits; a second one would be a reinstall's
+            return await call(self, *args, **kwargs)
+        waiting.clear()
+        # Somebody else's doing: what this request has loaded doesn't know.
+        await session.execute(to, execution_options={"synchronize_session": False})
+        await self.remove(PLUGIN)
+        return await call(self, *args, **kwargs)
+
+    monkeypatch.setattr(plugin_runner, "call", waited)
+    with pytest.raises(runner.RunnerRefused, match="not installed"):
+        await connections._call(session, connection, "sync", {}, record=record)
+    assert await _runner_commits(plugin_runner) == []
+
+
+@pytest.mark.asyncio
 async def test_an_update_to_a_version_without_code_drops_connections(
     session: AsyncSession, ids, catalog, plugin_runner
 ):
@@ -728,7 +890,8 @@ async def test_a_connection_syncs_once_at_a_time(session: AsyncSession, ids, cat
     await _apply(session, workspace_id, user_id)
     connection, _ = await _connect(session, workspace_id, user_id)
     sync_locks.add(f"plugin-sync:{connection.id}")  # another sync is running
-    await connections.sync(session, connection)
+    with pytest.raises(connections.ConnectionBusy):
+        await connections.sync(session, connection)
     assert connection.state == {} and connection.last_sync_at is None
     sync_locks.clear()
     await connections.sync(session, connection)

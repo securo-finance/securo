@@ -32,6 +32,7 @@ PLUGIN = "maria/casa"
 REPO = "https://github.com/maria/securo-casa"
 V1, V2 = "a" * 40, "b" * 40
 INDEX_URL = "https://plugins.usesecuro.com/v1/index.json"
+NOTES_URL = "https://plugins.usesecuro.com/v1/release-notes/maria--casa.json"
 
 MANIFEST = {
     "id": PLUGIN,
@@ -74,38 +75,63 @@ class Catalog:
         self.tampered = False
         self.down = False
         self.readme = b"# Home\n\nCategories for a home with pets."
+        self.listed: list[str] | None = None
+        """Every release the index lists, by commit; None lists only the latest (`commit`)."""
+        self.per_release: dict[str, dict] = {}
+        """Fields to override on one release's entry, by commit."""
+        self.notes: list | dict | bytes | None = None
+        """What the plugin's release notes file holds; None when the index has none."""
+        self.tampered_notes = False
+        self.asked: list[str] = []
 
     def _body(self, commit: str) -> bytes:
         return json.dumps(self.manifests[commit]).encode()
 
     def index(self) -> dict:
-        m = self.manifests[self.commit]
-        entry = {
-            "id": PLUGIN, "repository": REPO, "release": f"v{m['version']}", "commit": self.commit,
-            "manifest": f"manifests/{self.commit}.json",
-            "manifest_sha256": hashlib.sha256(self._body(self.commit)).hexdigest(),
+        return {
+            "plugins": [
+                self._entry(commit) | self.extra | self.per_release.get(commit, {})
+                for commit in self.listed or [self.commit]
+            ]
+        }
+
+    def _entry(self, commit: str) -> dict:
+        m = self.manifests[commit]
+        notes = {} if self.notes is None else {
+            "release_notes": "release-notes/maria--casa.json",
+            "release_notes_sha256": hashlib.sha256(self._notes_body()).hexdigest(),
+        }
+        return notes | {
+            "id": PLUGIN, "repository": REPO, "release": f"v{m['version']}", "commit": commit,
+            "manifest": f"manifests/{commit}.json",
+            "manifest_sha256": hashlib.sha256(self._body(commit)).hexdigest(),
             "name": m["name"], "description": m["description"], "version": m["version"], "license": m["license"],
             "min_securo_version": m["min_securo_version"],
             "contributes": {kind: len(items) for kind, items in m["contributes"].items()},
             "stars": 12, "stars_7d": 3,
-            "readme": f"readmes/{self.commit}.md", "readme_sha256": hashlib.sha256(self.readme).hexdigest(),
+            "readme": f"readmes/{commit}.md", "readme_sha256": hashlib.sha256(self.readme).hexdigest(),
         }
-        return {"plugins": [entry | self.extra]}
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         if self.down:
             raise httpx.ConnectError("down")
         url = str(request.url)
+        self.asked.append(url)
         if url == INDEX_URL:
             return httpx.Response(200, json=self.index())
         for commit in self.manifests:
             if url == f"https://plugins.usesecuro.com/v1/manifests/{commit}.json":
                 return httpx.Response(200, content=self._body(commit) + (b" " if self.tampered else b""))
-        if url == f"https://plugins.usesecuro.com/v1/readmes/{self.commit}.md":
+        if url in {f"https://plugins.usesecuro.com/v1/readmes/{commit}.md" for commit in self.manifests}:
             return httpx.Response(200, content=self.readme + (b" " if self.tampered else b""))
+        if url == NOTES_URL and self.notes is not None:
+            return httpx.Response(200, content=self._notes_body() + (b" " if self.tampered_notes else b""))
         if url.startswith("https://evil.example.com/"):  # answers, so only the host check can refuse it
             return httpx.Response(200, content=self.readme)
         return httpx.Response(404)
+
+    def _notes_body(self) -> bytes:
+        return self.notes if isinstance(self.notes, bytes) else json.dumps(self.notes).encode()
 
     def publish(self, commit: str, change) -> None:
         manifest = copy.deepcopy(self.manifests[V1])
@@ -122,6 +148,7 @@ def catalog(monkeypatch) -> Catalog:
     )
     index._manifests.clear()
     index._readmes.clear()
+    index._release_notes.clear()
     monkeypatch.setenv("PLUGINS_ENABLED", "true")
     return fake
 
@@ -190,12 +217,16 @@ def test_a_condition_group_is_stored_the_way_the_rule_engine_reads_it():
         lambda m: m["contributes"]["category_groups"][0].update(name={"en": "Home", "pt-BR": "x" * 101}),
         lambda m: m["contributes"]["rules"][1].update(name="pet SHOP"),
         lambda m: m.update(version="1.0." + "1" * 30),
+        lambda m: m.update(workspaces=["family"]),
+        lambda m: m.update(workspaces=[]),
+        lambda m: m.update(workspaces=["business", "business"]),
     ],
     ids=[
         "code", "network", "unsupported contribution", "unknown category", "set_payee needs an id",
         "account id", "bad regex", "unknown group", "translation without en", "contributes nothing",
         "regex matching everything", "category name too long", "group translation too long",
         "duplicate rule names", "version too long",
+        "unknown workspace type", "no workspace type", "repeated workspace type",
     ],
 )
 def test_manifests_that_break_the_contract_are_rejected(change):
@@ -401,6 +432,111 @@ async def test_a_plugin_for_a_newer_securo_is_refused(session: AsyncSession, ids
         await service.plan(session, workspace_id, PLUGIN, "install", lang="en")
 
 
+# --- Several releases in the index (ADR 0089) ----------------------------------------------
+
+
+def _release_needing_a_newer_securo(catalog: Catalog) -> None:
+    """v1.0.0 runs here; v1.1.0 needs a Securo that doesn't exist yet. The index lists both."""
+    catalog.publish(V2, lambda m: m.update(version="1.1.0", min_securo_version="99.0.0"))
+    catalog.listed = [V2, V1]
+
+
+@pytest.mark.asyncio
+async def test_the_catalog_offers_the_newest_release_this_securo_runs(session: AsyncSession, ids, catalog):
+    workspace_id, user_id = ids
+    _release_needing_a_newer_securo(catalog)
+    [item] = await service.catalog(session, workspace_id)
+    assert (item.entry.commit, item.entry.version, item.entry.compatible) == (V1, "1.0.0", True)
+    assert (item.entry.newer_version, item.entry.newer_min_securo_version) == ("1.1.0", "99.0.0")
+
+    plan = await _install(session, workspace_id, user_id)
+    assert plan.commit == V1
+    assert (await _of(session, WorkspacePlugin, workspace_id))[0].version == "1.0.0"
+    with pytest.raises(service.PluginUnavailable, match="up to date"):  # update stops at what runs
+        await service.plan(session, workspace_id, PLUGIN, "update", lang="en")
+
+
+@pytest.mark.asyncio
+async def test_with_no_release_that_runs_the_newest_is_shown_as_needing_securo(session: AsyncSession, ids, catalog):
+    workspace_id, _ = ids
+    catalog.manifests[V1]["min_securo_version"] = "98.0.0"
+    _release_needing_a_newer_securo(catalog)
+    [item] = await service.catalog(session, workspace_id)
+    assert (item.entry.version, item.entry.compatible, item.entry.newer_version) == ("1.1.0", False, None)
+    with pytest.raises(service.PluginUnavailable, match="99.0.0"):
+        await service.plan(session, workspace_id, PLUGIN, "install", lang="en")
+
+
+@pytest.mark.asyncio
+async def test_the_order_of_releases_in_the_index_does_not_matter(session: AsyncSession, ids, catalog):
+    workspace_id, _ = ids
+    catalog.publish(V2, lambda m: m.update(version="1.10.0"))
+    catalog.manifests[V1]["version"] = "1.9.0"
+    catalog.listed = [V1, V2]  # 1.10.0 is newer than 1.9.0, though listed second
+    [item] = await service.catalog(session, workspace_id)
+    assert (item.entry.version, item.entry.newer_version) == ("1.10.0", None)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("claim", ["9.9.9", 1, {"not": "a version"}])
+async def test_the_index_cannot_claim_a_newer_release(session: AsyncSession, ids, catalog, claim):
+    workspace_id, _ = ids
+    catalog.extra = {"newer_version": claim, "newer_min_securo_version": claim}
+    [item] = await service.catalog(session, workspace_id)  # whatever the value, the plugin stays listed
+    assert item.entry.newer_version is None and item.entry.newer_min_securo_version is None
+
+
+@pytest.mark.asyncio
+async def test_a_revoked_release_revokes_the_older_one_offered(session: AsyncSession, ids, catalog):
+    workspace_id, _ = ids
+    _release_needing_a_newer_securo(catalog)
+    catalog.per_release[V2] = {"revoked": True, "revoked_reason": "stole tokens"}  # only the newer one
+    [item] = await service.catalog(session, workspace_id)
+    assert (item.entry.version, item.entry.revoked, item.entry.revoked_reason) == ("1.0.0", True, "stole tokens")
+    with pytest.raises(service.PluginUnavailable, match="stole tokens"):
+        await service.plan(session, workspace_id, PLUGIN, "install", lang="en")
+
+
+@pytest.mark.asyncio
+async def test_the_first_copy_of_a_version_wins(session: AsyncSession, ids, catalog):
+    workspace_id, _ = ids
+    catalog.publish(V2, lambda m: m.update(description="A second copy of 1.0.0."))
+    catalog.listed = [V1, V2]
+    [item] = await service.catalog(session, workspace_id)
+    assert item.entry.commit == V1
+
+
+@pytest.mark.asyncio
+async def test_a_plugins_page_shows_the_release_offered(session: AsyncSession, ids, catalog):
+    workspace_id, _ = ids
+    _release_needing_a_newer_securo(catalog)
+    details = await service.details(session, workspace_id, PLUGIN)
+    assert (details.item.entry.commit, details.item.entry.newer_version) == (V1, "1.1.0")
+    assert details.readme is not None and details.contents is not None
+
+
+@pytest.mark.asyncio
+async def test_a_newer_release_installed_is_not_updated_to_an_older_one(session: AsyncSession, ids, catalog):
+    """After a Securo downgrade the catalog can offer less than a workspace has: that's no update."""
+    workspace_id, user_id = ids
+    catalog.publish(V2, lambda m: m.update(version="1.1.0"))
+    await _install(session, workspace_id, user_id)  # 1.1.0, which ran on the Securo of the time
+    catalog.manifests[V2]["min_securo_version"] = "99.0.0"
+    catalog.listed = [V2, V1]
+    [item] = await service.catalog(session, workspace_id)
+    assert item.entry.version == "1.0.0" and item.update_available is False
+    with pytest.raises(service.PluginUnavailable, match="up to date"):
+        await service.plan(session, workspace_id, PLUGIN, "update", lang="en")
+
+
+@pytest.mark.asyncio
+async def test_the_api_notes_a_newer_release_that_needs_securo(client: AsyncClient, auth_headers: dict, catalog):
+    _release_needing_a_newer_securo(catalog)
+    [entry] = (await client.get("/api/plugins/catalog", headers=auth_headers)).json()
+    assert (entry["version"], entry["compatible"]) == ("1.0.0", True)
+    assert (entry["newer_version"], entry["newer_min_securo_version"]) == ("1.1.0", "99.0.0")
+
+
 @pytest.mark.asyncio
 async def test_a_manifest_naming_another_plugin_is_refused(session: AsyncSession, ids, catalog):
     workspace_id, _ = ids
@@ -444,6 +580,45 @@ async def test_a_plugin_with_contributions_this_version_cannot_apply_is_listed_n
     assert items[0].entry.supported is False
     with pytest.raises(service.PluginUnavailable, match="can't apply"):
         await service.plan(session, workspace_id, PLUGIN, "install", lang="en")
+
+
+def test_a_plugin_is_for_both_workspace_types_unless_it_says_otherwise():
+    assert parse_manifest(MANIFEST).workspaces == ["personal", "business"]
+    assert parse_manifest({**MANIFEST, "workspaces": ["business"]}).workspaces == ["business"]
+
+
+@pytest.mark.asyncio
+async def test_a_plugin_for_another_workspace_type_is_listed_not_installable(session: AsyncSession, ids, catalog):
+    workspace_id, _ = ids  # the test user's workspace is personal
+    catalog.manifests[V1]["workspaces"] = ["business"]
+    catalog.extra["workspaces"] = ["business"]
+    items = await service.catalog(session, workspace_id)
+    assert items[0].fits_workspace is False
+    with pytest.raises(service.PluginUnavailable, match="business workspaces"):
+        await service.plan(session, workspace_id, PLUGIN, "install", lang="en")
+
+
+@pytest.mark.asyncio
+async def test_the_manifest_decides_the_workspace_type(session: AsyncSession, ids, catalog):
+    workspace_id, _ = ids
+    catalog.manifests[V1]["workspaces"] = ["business"]  # the index entry still says both
+    assert (await service.catalog(session, workspace_id))[0].fits_workspace is True
+    with pytest.raises(service.PluginUnavailable, match="business workspaces"):
+        await service.plan(session, workspace_id, PLUGIN, "install", lang="en")
+
+
+@pytest.mark.asyncio
+async def test_an_update_for_another_workspace_type_is_refused_and_removing_still_works(
+    session: AsyncSession, ids, catalog
+):
+    workspace_id, user_id = ids
+    await _install(session, workspace_id, user_id)
+    catalog.publish(V2, lambda m: m.update(workspaces=["business"]))
+    catalog.extra["workspaces"] = ["business"]
+    with pytest.raises(service.PluginUnavailable, match="business workspaces"):
+        await service.plan(session, workspace_id, PLUGIN, "update", lang="en")
+    await _install(session, workspace_id, user_id, action="remove")
+    assert await _of(session, Rule, workspace_id, source=PLUGIN) == []
 
 
 @pytest.mark.asyncio
@@ -497,6 +672,7 @@ async def test_api_catalog_plan_and_apply(client: AsyncClient, auth_headers: dic
     assert entries[0]["contributes"] == {"category_groups": 1, "categories": 2, "rules": 2}
     assert (entries[0]["owner"], entries[0]["stars"], entries[0]["stars_7d"]) == ("maria", 12, 3)
     assert entries[0]["compatible"] is True and entries[0]["supported"] is True
+    assert entries[0]["workspaces"] == ["personal", "business"] and entries[0]["fits_workspace"] is True
     assert entries[0]["installed_version"] is None
     assert "manifest_sha256" not in entries[0]
 
@@ -575,10 +751,134 @@ async def test_details_never_read_a_readme_off_the_catalog_host(client: AsyncCli
 async def test_details_of_a_plugin_this_securo_cannot_apply_have_no_contents(
     client: AsyncClient, auth_headers, catalog
 ):
-    catalog.extra = {"contributes": {"widgets": 2}}
+    catalog.extra = {"contributes": {"parsers": 2}}
     body = (await client.get(f"/api/plugins/{PLUGIN}", headers=auth_headers)).json()
     assert body["contents"] is None and body["readme"].startswith("# Home")
     assert (await client.get("/api/plugins/nobody/nothing", headers=auth_headers)).status_code == 404
+
+
+def _notes(version: str, notes: str) -> dict:
+    return {"version": version, "release": f"v{version}", "published_at": "2026-12-01T10:00:00Z", "notes": notes}
+
+
+async def _with_an_update(client: AsyncClient, auth_headers: dict, catalog: Catalog, offered: str = "1.10.0") -> None:
+    """1.0.0 is installed, and the catalog now offers `offered`."""
+    plan = (await client.get(f"/api/plugins/{PLUGIN}/plan?action=install", headers=auth_headers)).json()
+    body = {"action": "install", "commit": plan["commit"], "token": plan["token"]}
+    assert (await client.post(f"/api/plugins/{PLUGIN}/apply", headers=auth_headers, json=body)).status_code == 200
+    catalog.publish(V2, lambda m: m.update(version=offered))
+    catalog.notes = [_notes("1.2.0", ""), _notes("1.10.0", "Adds **rules**."), _notes("1.11.0", "Not offered."),
+                     _notes("1.0.0", "Installed."), _notes("1.9.0", "Fixes a crash."), _notes("0.9.0", "Old.")]
+
+
+async def _details(client: AsyncClient, auth_headers: dict) -> dict:
+    response = await client.get(f"/api/plugins/{PLUGIN}", headers=auth_headers)
+    assert response.status_code == 200
+    return response.json()
+
+
+async def _plan(client: AsyncClient, auth_headers: dict, action: str) -> dict:
+    response = await client.get(f"/api/plugins/{PLUGIN}/plan?action={action}", headers=auth_headers)
+    assert response.status_code == 200
+    return response.json()
+
+
+@pytest.mark.asyncio
+async def test_details_list_every_release_and_which_an_update_brings(client: AsyncClient, auth_headers, catalog):
+    await _with_an_update(client, auth_headers, catalog)
+    body = await _details(client, auth_headers)
+    # By version, not as text; the one that isn't offered (it needs a newer Securo, say) is no news.
+    assert [r["version"] for r in body["releases"]] == ["1.11.0", "1.10.0", "1.9.0", "1.2.0", "1.0.0", "0.9.0"]
+    assert body["whats_new"] == ["1.10.0", "1.9.0", "1.2.0"]
+    offered = body["releases"][1]
+    assert (offered["release"], offered["notes"]) == ("v1.10.0", "Adds **rules**.")
+    assert offered["published_at"].startswith("2026-12-01T10:00:00")
+    assert not {"release_notes", "release_notes_sha256"} & set(body["plugin"])
+
+
+@pytest.mark.asyncio
+async def test_a_plugin_not_installed_lists_its_releases_with_nothing_new(client: AsyncClient, auth_headers, catalog):
+    catalog.notes = [_notes("1.0.0", "First.")]
+    body = await _details(client, auth_headers)
+    assert [r["version"] for r in body["releases"]] == ["1.0.0"] and body["whats_new"] == []
+
+
+@pytest.mark.asyncio
+async def test_the_preview_of_an_install_or_update_says_whats_new(client: AsyncClient, auth_headers, catalog):
+    catalog.notes = [_notes("1.0.0", "First."), _notes("0.9.0", "Old.")]
+    install = await _plan(client, auth_headers, "install")
+    assert [r["version"] for r in install["whats_new"]] == ["1.0.0"]  # only the release being installed
+    assert install["repository"] == REPO  # not the one its id would name
+
+    await _with_an_update(client, auth_headers, catalog)
+    update = await _plan(client, auth_headers, "update")
+    assert update["repository"] == REPO
+    assert [(r["version"], r["notes"]) for r in update["whats_new"]] == [
+        ("1.10.0", "Adds **rules**."), ("1.9.0", "Fixes a crash."), ("1.2.0", ""),
+    ]
+    remove = await _plan(client, auth_headers, "remove")
+    assert remove["whats_new"] == [] and remove["repository"] is None
+
+
+@pytest.mark.asyncio
+async def test_release_notes_are_not_read_to_list_the_catalog_or_remove(client: AsyncClient, auth_headers, catalog):
+    await _with_an_update(client, auth_headers, catalog)
+    catalog.asked.clear()
+    await client.get("/api/plugins/catalog", headers=auth_headers)
+    await _plan(client, auth_headers, "remove")
+    assert NOTES_URL not in catalog.asked
+
+
+@pytest.mark.asyncio
+async def test_releases_that_say_nothing_are_no_news(client: AsyncClient, auth_headers, catalog):
+    await _with_an_update(client, auth_headers, catalog)
+    catalog.notes = [_notes("1.10.0", ""), _notes("1.0.0", "Installed.")]
+    body = await _details(client, auth_headers)
+    assert body["plugin"]["update_available"] is True
+    assert len(body["releases"]) == 2 and body["whats_new"] == []
+    assert (await _plan(client, auth_headers, "update"))["whats_new"] == []
+
+
+@pytest.mark.asyncio
+async def test_an_invalid_release_is_skipped_and_the_others_shown(client: AsyncClient, auth_headers, catalog):
+    await _with_an_update(client, auth_headers, catalog)
+    catalog.notes = [_notes("1.10.0", "Adds rules."), _notes("1.9.0\n", "Broken."), "1.8.0",
+                     _notes("1.10.0", "A second copy.")]
+    assert [(r["version"], r["notes"]) for r in (await _details(client, auth_headers))["releases"]] == [
+        ("1.10.0", "Adds rules."),
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("broken", [
+    {"tampered_notes": True},
+    {"extra": {"release_notes": "https://evil.example.com/notes.json"}},
+    {"extra": {"release_notes": "release-notes/gone.json"}},
+    {"extra": {"release_notes": {"1.10.0": "Adds rules."}}},
+    {"extra": {"release_notes": "x" * 513}},
+    {"extra": {"release_notes": "//[x"}},
+    {"extra": {"release_notes": "release-notes/\x01.json"}},
+    {"extra": {"release_notes_sha256": "not a checksum"}},
+    {"notes": [_notes("1.10.0", "x" * index._MAX_RELEASE_NOTES_BYTES)]},
+    {"notes": [_notes("latest", "Not a version.")]},
+    {"notes": [_notes("9" * 5000 + ".0.0", "More digits than Python reads.")]},
+    {"notes": {"1.10.0": "Not a list."}},
+    {"notes": b"["},
+    {"notes": b"[" * 200_000},
+], ids=["checksum", "another-host", "missing", "path-not-text", "long-path", "bad-host", "bad-character", "bad-checksum", "too-large", "bad-version", "long-version", "bad-shape",
+        "not-json", "deep-json"])
+async def test_release_notes_that_cant_be_trusted_or_read_cost_only_themselves(
+    client: AsyncClient, auth_headers, catalog, broken
+):
+    await _with_an_update(client, auth_headers, catalog)
+    index._release_notes.clear()
+    for field, value in broken.items():
+        setattr(catalog, field, value)
+    body = await _details(client, auth_headers)
+    assert body["releases"] == [] and body["whats_new"] == []
+    assert body["readme"] and body["contents"] and body["plugin"]["update_available"] is True
+    assert (await _plan(client, auth_headers, "update"))["whats_new"] == []  # and the update still goes ahead
+    assert not [url for url in catalog.asked if "evil" in url]
 
 
 # --- What the catalog can't slip past a preview ------------------------------------------
@@ -639,3 +939,58 @@ async def test_a_default_group_created_for_a_rule_also_holds_the_plugins_categor
     garden = (await _of(session, Category, workspace_id, source_key="garden"))[0]
     housing = (await _of(session, Category, workspace_id, name="Housing"))[0]
     assert garden.group_id is not None and garden.group_id == housing.group_id
+
+
+@pytest.mark.asyncio
+async def test_a_plugins_category_in_the_default_income_group_counts_credits_as_income(
+    session: AsyncSession, ids, catalog
+):
+    """#1177: otherwise a plugin's salary category would net spending."""
+    workspace_id, user_id = ids
+    catalog.publish(V2, lambda m: m["contributes"]["categories"].append(
+        {"key": "tips", "name": {"en": "Tips"}, "group": "income"}
+    ))
+    plan = await service.plan(session, workspace_id, PLUGIN, "install", lang="en")
+    await service.apply(session, workspace_id, user_id, PLUGIN, "install", commit=V2, token=plan.sync.token, lang="en")
+    assert [c.is_income for c in await _of(session, Category, workspace_id, name="Tips")] == [True]
+    assert [c.is_income for c in await _of(session, Category, workspace_id, name="Pets")] == [False]
+
+
+@pytest.mark.asyncio
+async def test_a_plugins_own_income_group_adopting_the_default_one_counts_credits_as_income(
+    session: AsyncSession, ids, catalog
+):
+    workspace_id, user_id = ids
+    from app.services.category_service import create_default_categories
+
+    await create_default_categories(session, user_id, "en", workspace_id=workspace_id)
+    await session.commit()
+
+    def v2(m):
+        m["contributes"]["category_groups"].append({"key": "earnings", "name": {"en": "Income"}})
+        m["contributes"]["categories"].append({"key": "tips", "name": {"en": "Tips"}, "group": "earnings"})
+
+    catalog.publish(V2, v2)
+    plan = await service.plan(session, workspace_id, PLUGIN, "install", lang="en")
+    await service.apply(session, workspace_id, user_id, PLUGIN, "install", commit=V2, token=plan.sync.token, lang="en")
+    assert [c.is_income for c in await _of(session, Category, workspace_id, name="Tips")] == [True]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("flag, kept", [(True, True), (False, False)])
+async def test_changing_what_a_plugin_categorys_credits_count_as_makes_it_the_persons(
+    session: AsyncSession, ids, catalog, flag, kept
+):
+    """Sending the value it already has changes nothing."""
+    from app.schemas.category import CategoryUpdate
+    from app.services.category_service import update_category
+
+    workspace_id, user_id = ids
+    await _install(session, workspace_id, user_id)
+    [pets] = await _of(session, Category, workspace_id, name="Pets")
+    await update_category(session, pets.id, workspace_id, CategoryUpdate(is_income=flag))
+
+    await _install(session, workspace_id, user_id, action="remove")
+
+    left = await _of(session, Category, workspace_id, name="Pets")
+    assert [(c.is_income, c.source) for c in left] == ([(True, None)] if kept else [])

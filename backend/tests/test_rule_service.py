@@ -31,6 +31,8 @@ from app.services.rule_service import (
     get_rule,
     get_rules,
     import_rules,
+    preview_rule,
+    preview_rules_for_transaction,
     update_rule,
 )
 from app.services.transaction_service import update_transaction
@@ -208,7 +210,7 @@ async def test_update_rule_duplicate_name_raises(session: AsyncSession, test_use
 
 @pytest.mark.asyncio
 async def test_create_rule_rejects_unknown_action(session: AsyncSession, test_user, test_workspace):
-    with pytest.raises(ValueError, match="Invalid rule action"):
+    with pytest.raises(ValueError, match="Invalid action: unsupported op 'explode'"):
         await create_rule(
             session,
             test_workspace.id,
@@ -217,6 +219,35 @@ async def test_create_rule_rejects_unknown_action(session: AsyncSession, test_us
                 name="Bad Action",
                 conditions=[RuleCondition(field="description", op="contains", value="X")],
                 actions=[RuleAction(op="explode", value="nope")],
+            ),
+        )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("field", "op", "expected"),
+    [
+        (
+            "amount",
+            "less_than_or_equal",
+            "Invalid condition: unsupported op 'less_than_or_equal' for field 'amount'",
+        ),
+        ("amount", ">", "Invalid condition: unsupported op '>' for field 'amount'"),
+        ("foo", "equals", "Invalid condition: unsupported field 'foo'"),
+    ],
+)
+async def test_create_rule_names_the_rejected_condition(
+    session: AsyncSession, test_user, test_workspace, field, op, expected
+):
+    with pytest.raises(ValueError, match=expected):
+        await create_rule(
+            session,
+            test_workspace.id,
+            test_user.id,
+            RuleCreate(
+                name="Bad condition",
+                conditions=[RuleCondition(field=field, op=op, value=0)],
+                actions=[RuleAction(op="ignore", value=True)],
             ),
         )
 
@@ -662,6 +693,78 @@ async def test_apply_rules_skips_a_payee_deleted_after_the_rule_was_saved(
 
     assert txn.payee_id is None
     assert txn.notes == "#ride"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("apply", ["to_transaction", "single_rule", "all_rules", "preview"])
+@pytest.mark.parametrize("source", ["transfer", "sync"])
+async def test_rules_never_ignore_a_transfer_leg_but_still_categorize_it(
+    session: AsyncSession, test_user, test_workspace, test_account, test_categories,
+    apply, source,
+):
+    """Ignoring one leg of a transfer, directly or through an ignored
+    category, takes it out of its account's balance while the other leg stays
+    (#1276). Rules skip those two actions on any paired row and keep the rest."""
+    ignored_category, safe_category = test_categories[:2]
+    ignored_category.is_ignored = True
+    await session.commit()
+
+    unsafe_rule = await create_rule(
+        session, test_workspace.id, test_user.id,
+        RuleCreate(
+            name="Hide card payments",
+            conditions=[RuleCondition(field="description", op="contains", value="CARD PAYMENT")],
+            actions=[
+                RuleAction(op="ignore", value=True),
+                RuleAction(op="set_category", value=str(ignored_category.id)),
+                RuleAction(op="append_notes", value="#card"),
+            ],
+            priority=10,
+            apply_to_existing=False,
+        ),
+    )
+    safe_rule = await create_rule(
+        session, test_workspace.id, test_user.id,
+        RuleCreate(
+            name="Categorize card payments",
+            conditions=[RuleCondition(field="description", op="contains", value="CARD PAYMENT")],
+            actions=[RuleAction(op="set_category", value=str(safe_category.id))],
+            priority=20,
+            apply_to_existing=False,
+        ),
+    )
+    leg, ordinary = [
+        Transaction(
+            id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+            account_id=test_account.id, description="CARD PAYMENT",
+            amount=Decimal("25.50"), date=date(2025, 3, 1), type="debit",
+            source=source if paired else "manual",
+            transfer_pair_id=uuid.uuid4() if paired else None, is_ignored=False,
+        )
+        for paired in (True, False)
+    ]
+    session.add_all([leg, ordinary])
+    await session.commit()
+
+    if apply == "to_transaction":
+        for txn in (leg, ordinary):
+            await apply_rules_to_transaction(session, test_user.id, txn)
+    elif apply == "single_rule":
+        await apply_single_rule(session, test_workspace.id, unsafe_rule)
+        await apply_single_rule(session, test_workspace.id, safe_rule)
+    elif apply == "all_rules":
+        await apply_all_rules(session, test_workspace.id)
+    else:
+        leg, ordinary = [
+            await preview_rules_for_transaction(session, test_user.id, txn)
+            for txn in (leg, ordinary)
+        ]
+
+    assert leg.is_ignored is False
+    assert leg.category_id == safe_category.id
+    assert ordinary.is_ignored is True
+    assert ordinary.category_id == ignored_category.id
+    assert leg.notes == ordinary.notes == "#card"
 
 
 # ---------------------------------------------------------------------------
@@ -1410,13 +1513,18 @@ async def test_create_rule_accepts_status_condition(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("op", "value"),
-    [("contains", "pending"), ("regex", "pend"), ("gt", "pending"), ("equals", "reserved")],
+    ("op", "value", "expected"),
+    [
+        ("contains", "pending", "Invalid condition: unsupported op 'contains' for field 'status'"),
+        ("regex", "pend", "Invalid condition: unsupported op 'regex' for field 'status'"),
+        ("gt", "pending", "Invalid condition: unsupported op 'gt' for field 'status'"),
+        ("equals", "reserved", "Invalid condition: unsupported status value 'reserved'"),
+    ],
 )
 async def test_create_rule_rejects_invalid_status_condition(
-    session: AsyncSession, test_user, test_workspace, op, value
+    session: AsyncSession, test_user, test_workspace, op, value, expected
 ):
-    with pytest.raises(ValueError, match="Invalid rule condition"):
+    with pytest.raises(ValueError, match=expected):
         await create_rule(
             session,
             test_workspace.id,
@@ -1477,3 +1585,648 @@ async def test_status_rule_applies_to_pending_transaction_only(
     await apply_rules_to_transaction(session, test_user.id, posted)
 
     assert (pending.category_id, posted.category_id) == (test_categories[1].id, None)
+
+
+@pytest.mark.asyncio
+async def test_provider_category_rule_applies_to_raw_data_category(
+    session: AsyncSession, test_user, test_workspace, test_categories
+):
+    await create_rule(
+        session,
+        test_workspace.id,
+        test_user.id,
+        RuleCreate(
+            name="Provider category",
+            conditions=[
+                RuleCondition(
+                    field="provider_category", op="equals", value="Eating out"
+                )
+            ],
+            actions=[RuleAction(op="set_category", value=str(test_categories[1].id))],
+        ),
+    )
+
+    account = Account(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        name="ProviderCategoryAcc",
+        type="checking",
+        balance=Decimal("1000"),
+        currency="BRL",
+    )
+    session.add(account)
+    await session.commit()
+
+    transaction = Transaction(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        account_id=account.id,
+        description="RESTAURANT",
+        amount=Decimal("45.00"),
+        date=date(2025, 3, 1),
+        type="debit",
+        source="sync",
+        raw_data={"category": "Eating out"},
+        created_at=datetime.now(timezone.utc),
+    )
+    session.add(transaction)
+    await session.commit()
+
+    await apply_rules_to_transaction(session, test_user.id, transaction)
+
+    assert transaction.category_id == test_categories[1].id
+
+
+@pytest.mark.asyncio
+async def test_preview_rule_matches_provider_category(
+    session: AsyncSession, test_user, test_workspace
+):
+    account = Account(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        name="ProviderCategoryPreviewAcc",
+        type="checking",
+        balance=Decimal("1000"),
+        currency="BRL",
+    )
+    session.add(account)
+    await session.commit()
+
+    transaction = Transaction(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=account.id,
+        description="RESTAURANT",
+        amount=Decimal("45.00"),
+        date=date(2025, 3, 1),
+        type="debit",
+        source="sync",
+        raw_data={"category": "Provider Preview Probe"},
+        created_at=datetime.now(timezone.utc),
+    )
+    session.add(transaction)
+    await session.commit()
+    transaction_id = transaction.id
+    workspace_id = test_workspace.id
+    # The preview request runs in its own session; expire so load_only must
+    # fetch raw_data for real instead of reusing this identity-mapped row.
+    session.expire_all()
+
+    preview = await preview_rule(
+        session,
+        workspace_id,
+        "and",
+        [
+            {
+                "field": "provider_category",
+                "op": "equals",
+                "value": "Provider Preview Probe",
+            }
+        ],
+        [],
+    )
+
+    assert preview.matched == 1
+    assert preview.sample[0].id == transaction_id
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("op", ["gt", "gte", "lt", "lte"])
+async def test_create_rule_rejects_numeric_op_on_provider_category(
+    session: AsyncSession, test_user, test_workspace, op
+):
+    with pytest.raises(
+        ValueError,
+        match=f"unsupported op '{op}' for field 'provider_category'",
+    ):
+        await create_rule(
+            session,
+            test_workspace.id,
+            test_user.id,
+            RuleCreate(
+                name=f"Provider category {op}",
+                conditions=[RuleCondition(field="provider_category", op=op, value=0)],
+                actions=[RuleAction(op="ignore", value=True)],
+            ),
+        )
+
+
+# ---------------------------------------------------------------------------
+# category_id and category_group_id conditions (#926)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("field_name", ["category_id", "category_group_id"])
+@pytest.mark.parametrize("op", ["contains", "not_contains", "starts_with", "regex", "gt"])
+async def test_create_rule_rejects_unsupported_ops_on_category_conditions(
+    session: AsyncSession, test_user, test_workspace, field_name, op
+):
+    with pytest.raises(
+        ValueError,
+        match=f"unsupported op '{op}' for field '{field_name}'",
+    ):
+        await create_rule(
+            session,
+            test_workspace.id,
+            test_user.id,
+            RuleCreate(
+                name=f"Invalid {field_name} {op}",
+                conditions=[RuleCondition(field=field_name, op=op, value=str(uuid.uuid4()))],
+                actions=[RuleAction(op="append_notes", value="#tag")],
+            ),
+        )
+
+
+@pytest.mark.asyncio
+async def test_create_rule_rejects_unknown_or_foreign_category_and_group_conditions(
+    session: AsyncSession, test_user, test_workspace
+):
+    from app.models.category_group import CategoryGroup
+    from app.models.workspace import Workspace
+
+    other_ws = Workspace(id=uuid.uuid4(), name="Foreign WS", created_by_user_id=test_user.id)
+    foreign_group = CategoryGroup(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=other_ws.id,
+        name="Foreign Group",
+        icon="folder",
+        color="#111111",
+        position=0,
+    )
+    foreign_cat = Category(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=other_ws.id,
+        group_id=foreign_group.id,
+        name="Foreign Cat",
+        icon="tag",
+        color="#222222",
+    )
+    session.add_all([other_ws, foreign_group, foreign_cat])
+    await session.commit()
+
+    with pytest.raises(ValueError, match="Category not found"):
+        await create_rule(
+            session,
+            test_workspace.id,
+            test_user.id,
+            RuleCreate(
+                name="Foreign cat cond",
+                conditions=[
+                    RuleCondition(field="category_id", op="equals", value=str(foreign_cat.id))
+                ],
+                actions=[RuleAction(op="append_notes", value="#x")],
+            ),
+        )
+
+    with pytest.raises(ValueError, match="Category group not found"):
+        await create_rule(
+            session,
+            test_workspace.id,
+            test_user.id,
+            RuleCreate(
+                name="Foreign group cond",
+                conditions=[
+                    RuleCondition(
+                        field="category_group_id", op="equals", value=str(foreign_group.id)
+                    )
+                ],
+                actions=[RuleAction(op="append_notes", value="#x")],
+            ),
+        )
+
+
+@pytest.mark.asyncio
+async def test_category_and_category_group_conditions_preview_and_apply(
+    session: AsyncSession, test_user, test_workspace
+):
+    from app.models.category_group import CategoryGroup
+    from app.models.transaction_category_line import TransactionCategoryLine
+
+    housing_group = CategoryGroup(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Housing",
+        icon="home",
+        color="#336699",
+        position=0,
+    )
+    food_group = CategoryGroup(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Food",
+        icon="utensils",
+        color="#339966",
+        position=1,
+    )
+    rent_cat = Category(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        group_id=housing_group.id,
+        name="Rent",
+        icon="home",
+        color="#336699",
+    )
+    utilities_cat = Category(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        group_id=housing_group.id,
+        name="Utilities",
+        icon="zap",
+        color="#336699",
+    )
+    groceries_cat = Category(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        group_id=food_group.id,
+        name="Groceries",
+        icon="shopping-cart",
+        color="#339966",
+    )
+    ungrouped_cat = Category(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        group_id=None,
+        name="Misc Ungrouped",
+        icon="tag",
+        color="#999999",
+    )
+    account = Account(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Checking",
+        type="checking",
+        balance=Decimal("1000"),
+        currency="USD",
+    )
+    session.add_all(
+        [housing_group, food_group, rent_cat, utilities_cat, groceries_cat, ungrouped_cat, account]
+    )
+    await session.flush()
+
+    tx_rent = Transaction(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=account.id,
+        description="Monthly rent",
+        amount=Decimal("1500.00"),
+        date=date(2026, 4, 1),
+        effective_date=date(2026, 4, 1),
+        type="debit",
+        source="manual",
+        category_id=rent_cat.id,
+        created_at=datetime.now(timezone.utc),
+    )
+    tx_utils = Transaction(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=account.id,
+        description="Electric bill",
+        amount=Decimal("120.00"),
+        date=date(2026, 4, 2),
+        effective_date=date(2026, 4, 2),
+        type="debit",
+        source="manual",
+        category_id=utilities_cat.id,
+        created_at=datetime.now(timezone.utc),
+    )
+    tx_groceries = Transaction(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=account.id,
+        description="Market",
+        amount=Decimal("80.00"),
+        date=date(2026, 4, 3),
+        effective_date=date(2026, 4, 3),
+        type="debit",
+        source="manual",
+        category_id=groceries_cat.id,
+        created_at=datetime.now(timezone.utc),
+    )
+    tx_ungrouped = Transaction(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=account.id,
+        description="Misc",
+        amount=Decimal("20.00"),
+        date=date(2026, 4, 4),
+        effective_date=date(2026, 4, 4),
+        type="debit",
+        source="manual",
+        category_id=ungrouped_cat.id,
+        created_at=datetime.now(timezone.utc),
+    )
+    tx_uncategorized = Transaction(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=account.id,
+        description="Unknown",
+        amount=Decimal("10.00"),
+        date=date(2026, 4, 5),
+        effective_date=date(2026, 4, 5),
+        type="debit",
+        source="manual",
+        category_id=None,
+        created_at=datetime.now(timezone.utc),
+    )
+    tx_split = Transaction(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=account.id,
+        description="Mixed store",
+        amount=Decimal("200.00"),
+        date=date(2026, 4, 6),
+        effective_date=date(2026, 4, 6),
+        type="debit",
+        source="manual",
+        category_id=None,
+        has_category_lines=True,
+        created_at=datetime.now(timezone.utc),
+    )
+    session.add_all([tx_rent, tx_utils, tx_groceries, tx_ungrouped, tx_uncategorized, tx_split])
+    await session.flush()
+    session.add_all([
+        TransactionCategoryLine(
+            transaction_id=tx_split.id,
+            workspace_id=test_workspace.id,
+            category_id=rent_cat.id,
+            share_type="exact",
+            amount=Decimal("100.00"),
+            position=0,
+        ),
+        TransactionCategoryLine(
+            transaction_id=tx_split.id,
+            workspace_id=test_workspace.id,
+            category_id=groceries_cat.id,
+            share_type="exact",
+            amount=Decimal("100.00"),
+            position=1,
+        ),
+    ])
+    ws_id = test_workspace.id
+    user_id = test_user.id
+    housing_group_id = housing_group.id
+    rent_cat_id = rent_cat.id
+    utilities_cat_id = utilities_cat.id
+    tx_rent_id = tx_rent.id
+    tx_utils_id = tx_utils.id
+    tx_split_id = tx_split.id
+
+    await session.commit()
+    session.expire_all()
+
+    # Preview by category_group_id = Housing matches tx_rent, tx_utils, and tx_split.
+    preview = await preview_rule(
+        session,
+        ws_id,
+        "and",
+        [{"field": "category_group_id", "op": "equals", "value": str(housing_group_id)}],
+        [{"op": "append_notes", "value": "#housing"}],
+    )
+    assert preview.matched == 3
+    assert preview.will_change == 3
+    assert {item.id for item in preview.sample} == {tx_rent_id, tx_utils_id, tx_split_id}
+
+    # Apply a category_id rule and a category_group_id rule via apply_single_rule & apply_all_rules.
+    rule_rent = await create_rule(
+        session,
+        ws_id,
+        user_id,
+        RuleCreate(
+            name="Tag rent",
+            conditions=[RuleCondition(field="category_id", op="equals", value=str(rent_cat_id))],
+            actions=[RuleAction(op="append_notes", value="#rent")],
+            priority=1,
+        ),
+    )
+    rule_group = await create_rule(
+        session,
+        ws_id,
+        user_id,
+        RuleCreate(
+            name="Tag housing",
+            conditions=[
+                RuleCondition(
+                    field="category_group_id", op="equals", value=str(housing_group_id)
+                )
+            ],
+            actions=[RuleAction(op="append_notes", value="#housing")],
+            priority=2,
+        ),
+    )
+
+    assert await apply_single_rule(session, ws_id, rule_rent) == 2
+    assert await apply_single_rule(session, ws_id, rule_group) == 3
+
+    await session.refresh(tx_rent)
+    await session.refresh(tx_utils)
+    await session.refresh(tx_groceries)
+    await session.refresh(tx_ungrouped)
+    await session.refresh(tx_uncategorized)
+    await session.refresh(tx_split)
+
+    assert tx_rent.notes == "#rent #housing"
+    assert tx_utils.notes == "#housing"
+    assert tx_split.notes == "#rent #housing"
+    assert tx_groceries.notes is None
+    assert tx_ungrouped.notes is None
+    assert tx_uncategorized.notes is None
+
+    # Reapplying all rules must NOT wipe tx_rent's category_id when matching rules
+    # have no set_category action.
+    await apply_all_rules(session, ws_id)
+    await session.refresh(tx_rent)
+    await session.refresh(tx_utils)
+    assert tx_rent.category_id == rent_cat_id
+    assert tx_rent.notes == "#rent #housing"
+    assert tx_utils.category_id == utilities_cat_id
+    assert tx_utils.notes == "#housing"
+
+
+@pytest.mark.asyncio
+async def test_chained_rules_match_category_group_set_by_earlier_rule(
+    session: AsyncSession, test_user, test_workspace
+):
+    from app.models.category_group import CategoryGroup
+
+    housing_group = CategoryGroup(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Housing Chain",
+        icon="home",
+        color="#336699",
+        position=0,
+    )
+    rent_cat = Category(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        group_id=housing_group.id,
+        name="Rent Chain",
+        icon="home",
+        color="#336699",
+    )
+    account = Account(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Checking",
+        type="checking",
+        balance=Decimal("1000"),
+        currency="USD",
+    )
+    session.add_all([housing_group, rent_cat, account])
+    await session.commit()
+
+    await create_rule(
+        session,
+        test_workspace.id,
+        test_user.id,
+        RuleCreate(
+            name="Categorize landlord",
+            conditions=[RuleCondition(field="description", op="contains", value="LANDLORD")],
+            actions=[RuleAction(op="set_category", value=str(rent_cat.id))],
+            priority=1,
+        ),
+    )
+    await create_rule(
+        session,
+        test_workspace.id,
+        test_user.id,
+        RuleCreate(
+            name="Tag housing group",
+            conditions=[
+                RuleCondition(
+                    field="category_group_id", op="equals", value=str(housing_group.id)
+                )
+            ],
+            actions=[RuleAction(op="append_notes", value="#fixed")],
+            priority=2,
+        ),
+    )
+
+    tx = Transaction(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=account.id,
+        description="LANDLORD LLC",
+        amount=Decimal("1500.00"),
+        date=date(2026, 4, 1),
+        effective_date=date(2026, 4, 1),
+        type="debit",
+        source="manual",
+        created_at=datetime.now(timezone.utc),
+    )
+    await apply_rules_to_transaction(session, test_user.id, tx)
+    assert tx.category_id == rent_cat.id
+    assert tx.notes == "#fixed"
+
+
+@pytest.mark.asyncio
+async def test_export_and_import_rules_map_category_and_group_conditions_by_name(
+    session: AsyncSession, test_user, test_workspace
+):
+    from app.models.category_group import CategoryGroup
+    from app.models.workspace import Workspace
+
+    group_a = CategoryGroup(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="Housing Export",
+        icon="home",
+        color="#336699",
+        position=0,
+    )
+    cat_a = Category(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        group_id=group_a.id,
+        name="Rent Export",
+        icon="home",
+        color="#336699",
+    )
+    target_ws = Workspace(id=uuid.uuid4(), name="Target WS", created_by_user_id=test_user.id)
+    group_b = CategoryGroup(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=target_ws.id,
+        name="Housing Export",
+        icon="home",
+        color="#336699",
+        position=0,
+    )
+    cat_b = Category(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        workspace_id=target_ws.id,
+        group_id=group_b.id,
+        name="Rent Export",
+        icon="home",
+        color="#336699",
+    )
+    session.add_all([group_a, cat_a, target_ws, group_b, cat_b])
+    await session.commit()
+
+    await create_rule(
+        session,
+        test_workspace.id,
+        test_user.id,
+        RuleCreate(
+            name="Portable category rule",
+            conditions_op="and",
+            conditions=[
+                RuleCondition(
+                    field="category_id", op="equals", value=f" {str(cat_a.id).upper()} "
+                ),
+                RuleConditionGroup(
+                    op="or",
+                    conditions=[
+                        RuleCondition(
+                            field="category_group_id",
+                            op="equals",
+                            value=str(group_a.id).upper(),
+                        )
+                    ],
+                ),
+            ],
+            actions=[RuleAction(op="append_notes", value="#portable")],
+        ),
+    )
+
+    exported = await export_rules(session, test_workspace.id)
+    exported_rule = next(r for r in exported.rules if r.name == "Portable category rule")
+    first_cond = exported_rule.conditions[0]
+    second_cond = exported_rule.conditions[1]
+    assert isinstance(first_cond, RuleCondition)
+    assert first_cond.value == "Rent Export"
+    assert isinstance(second_cond, RuleConditionGroup)
+    assert second_cond.conditions[0].value == "Housing Export"
+
+    imported = await import_rules(session, target_ws.id, test_user.id, exported)
+    assert imported.imported == 1
+    assert imported.skipped == 0
+
+    target_rules = await get_rules(session, target_ws.id)
+    assert len(target_rules) == 1
+    assert target_rules[0].conditions[0]["value"] == str(cat_b.id)
+    assert target_rules[0].conditions[1]["conditions"][0]["value"] == str(group_b.id)

@@ -21,6 +21,7 @@ vi.mock('@/hooks/use-privacy-mode', () => ({
   usePrivacyMode: () => ({ mask: (value: string) => value }),
 }))
 vi.mock('@/hooks/use-display-locale', () => ({
+  useDisplayLocaleSettled: () => true,
   useDisplayLocale: () => 'en-US', useDateLocale: () => 'en-US',
 }))
 

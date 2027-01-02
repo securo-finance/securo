@@ -24,7 +24,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from plugin_runner import sandbox
 from plugin_runner.config import RunnerSettings, secret_problem
-from plugin_runner.store import InstallRequest, NotInstalled, PluginFailed, Store, StoreError
+from plugin_runner.store import InstallRequest, NotInstalled, PluginFailed, Queue, Store, StoreError
 
 logger = logging.getLogger("plugin_runner")
 
@@ -46,6 +46,7 @@ class CallRequest(BaseModel):
     commit: str | None = Field(default=None, pattern=r"^[0-9a-f]{40}$")
     """The commit the caller agreed to; 404 if that commit isn't installed. Latest when omitted."""
     timeout: int | None = Field(default=None, ge=1)
+    queue: Queue = "syncs"
 
 
 def create_app(settings: RunnerSettings | None = None) -> FastAPI:
@@ -104,7 +105,7 @@ def create_app(settings: RunnerSettings | None = None) -> FastAPI:
             result = await store.call(
                 f"{owner}/{name}", body.method, body.params,
                 secrets=body.secrets, config=body.config, securo=body.securo,
-                commit=body.commit, timeout=body.timeout,
+                commit=body.commit, timeout=body.timeout, queue=body.queue,
             )
         except NotInstalled as exc:
             raise HTTPException(404, str(exc)) from exc

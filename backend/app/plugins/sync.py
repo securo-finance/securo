@@ -36,7 +36,13 @@ from app.plugins.provenance import (
     row_hash,
     rule_content_hash,
 )
-from app.services.category_defaults import DEFAULT_GROUPS, name_variants
+from app.services.category_defaults import (
+    DEFAULT_GROUPS,
+    default_category_source_keys,
+    default_group_source_keys,
+    name_variants,
+)
+from app.services.category_group_service import get_rules_referencing_category_group
 from app.services.category_service import get_category_usage
 from app.services.rule_service import (
     ensure_default_categories,
@@ -159,14 +165,28 @@ async def _plan(
         CATEGORIES: await _rows(session, Category, workspace_id, source, lock),
         RULES: await _rows(session, Rule, workspace_id, source, lock),
     }
-    group_names = await _group_names(session, workspace_id, source)
+    group_names, unkeyed_group_names, default_group_ids = await _workspace_groups(
+        session, workspace_id, source
+    )
     category_rows = (
         await session.execute(
-            select(Category.id, Category.name, Category.source).where(Category.workspace_id == workspace_id)
+            select(
+                Category.id,
+                Category.name,
+                Category.source,
+                Category.source_key,
+                Category.is_system,
+                Category.is_hidden,
+            ).where(Category.workspace_id == workspace_id)
         )
     ).all()
-    category_names = {name: str(cid) for cid, name, src in category_rows}
-    foreign_category_names = {name: cid for cid, name, src in category_rows if src != source}
+    unkeyed_category_names = {
+        name: str(cid) for cid, name, _, key, _, _ in category_rows if key is None
+    }
+    foreign_category_names = {name: cid for cid, name, src, _, _, _ in category_rows if src != source}
+    default_category_keys = default_category_source_keys(
+        (cid, src, key, is_sys, is_hid) for cid, _, src, key, is_sys, is_hid in category_rows
+    )
     rule_names = await existing_rule_names(session, workspace_id)
     own_rule_names = {row.name for row in rows[RULES].values()}
 
@@ -179,7 +199,9 @@ async def _plan(
     target_groups = {g.key: g for g in contributes.category_groups} if contributes else {}
     target_categories = {c.key: c for c in contributes.categories} if contributes else {}
     target_rules = {r.key: r for r in contributes.rules} if contributes else {}
-    default_ids = resolve_default_category_keys(category_names)
+    default_ids = resolve_default_category_keys(
+        unkeyed_category_names, categories_by_source_key=default_category_keys
+    )
     planned_refs: set[str] = set()
     """Category ids the plugin's rules will point at after this sync."""
 
@@ -204,7 +226,7 @@ async def _plan(
             if key in rows[GROUPS]:
                 return rows[GROUPS][key].id
             return state.adopted[GROUPS].get(key) or f"new:{key}"
-        return _default_group_id(key, group_names)
+        return _default_group_id(key, unkeyed_group_names, default_group_ids)
 
     # Categories
     for key, category in target_categories.items():
@@ -298,7 +320,11 @@ async def _plan(
             await session.execute(select(Category.id).where(Category.group_id == row.id))
         ).scalars().all()
         empty = all(member in deleted_categories for member in members)
-        bucket = "delete" if is_untouched(row) and empty else "release"
+        referencing_rules = await get_rules_referencing_category_group(
+            session, workspace_id, row.id, include_inactive=True
+        )
+        held_by_rules = any(r.id not in deleted_rules for r in referencing_rules)
+        bucket = "delete" if is_untouched(row) and empty and not held_by_rules else "release"
         buckets[bucket].append(Item(GROUPS, key, row.name, row.id))
 
     plan = SyncPlan(
@@ -333,15 +359,39 @@ async def _rows(session: AsyncSession, model: Any, workspace_id: uuid.UUID, sour
     return {row.source_key: row for row in (await session.execute(query)).scalars().all()}
 
 
-async def _group_names(session: AsyncSession, workspace_id: uuid.UUID, source: str) -> dict[str, uuid.UUID]:
-    """The workspace's groups that aren't this plugin's, by name: for default group keys."""
-    rows = await session.execute(
-        select(CategoryGroup.id, CategoryGroup.name, CategoryGroup.source).where(CategoryGroup.workspace_id == workspace_id)
+async def _workspace_groups(
+    session: AsyncSession, workspace_id: uuid.UUID, source: str
+) -> tuple[dict[str, uuid.UUID], dict[str, uuid.UUID], dict[str, uuid.UUID]]:
+    """The workspace's non-plugin groups by name, unkeyed groups by name, and default `source_key`."""
+    rows = (
+        await session.execute(
+            select(
+                CategoryGroup.id,
+                CategoryGroup.name,
+                CategoryGroup.source,
+                CategoryGroup.source_key,
+                CategoryGroup.is_system,
+                CategoryGroup.is_hidden,
+            ).where(CategoryGroup.workspace_id == workspace_id)
+        )
+    ).all()
+    names = {name: gid for gid, name, src, _, _, _ in rows if src != source}
+    unkeyed_names = {
+        name: gid for gid, name, src, key, _, _ in rows if src != source and key is None
+    }
+    default_ids = default_group_source_keys(
+        (gid, src, key, is_sys, is_hid) for gid, _, src, key, is_sys, is_hid in rows
     )
-    return {name: gid for gid, name, src in rows.all() if src != source}
+    return names, unkeyed_names, default_ids
 
 
-def _default_group_id(key: str, group_names: dict[str, uuid.UUID]) -> uuid.UUID | None:
+def _default_group_id(
+    key: str,
+    group_names: dict[str, uuid.UUID],
+    default_group_ids: dict[str, uuid.UUID],
+) -> uuid.UUID | None:
+    if key in default_group_ids:
+        return default_group_ids[key]
     data = DEFAULT_GROUPS.get(key)
     if data is None:
         return None
@@ -418,15 +468,28 @@ async def apply_sync(
         group_ids |= {row.source_key: row.id for row in result.created[GROUPS]}
 
         # Creating default categories may have created their default groups too.
-        group_names = await _group_names(session, workspace_id, source)
+        _, unkeyed_group_names, default_group_ids = await _workspace_groups(
+            session, workspace_id, source
+        )
         categories = {c.key: c for c in contributes.categories}
+        # The workspace's default income group, whether the plugin names it
+        # or adopted it under a key of its own (`targets`: the plugin's groups).
+        income_group_id = _default_group_id("income", unkeyed_group_names, default_group_ids)
         for item in plan.of("create", CATEGORIES) + plan.of("update", CATEGORIES):
             spec = categories[item.key]
             group_id = group_ids.get(spec.group) if spec.group in group_ids else (
-                _default_group_id(spec.group, group_names) if spec.group else None
+                _default_group_id(spec.group, unkeyed_group_names, default_group_ids) if spec.group else None
             )
             if item in plan.create:
-                row = Category(user_id=user_id, workspace_id=workspace_id, is_system=False)
+                # In the default income group, its credits are income (#1177).
+                # Set once: the person may change it afterwards.
+                row = Category(
+                    user_id=user_id, workspace_id=workspace_id, is_system=False,
+                    is_income=(group_id is not None and group_id == income_group_id)
+                    # Asked for the default income group, which this workspace
+                    # no longer has: the category is still meant for income.
+                    or (spec.group == "income" and spec.group not in targets),
+                )
                 session.add(row)
                 result.created[CATEGORIES].append(row)
             else:
@@ -439,13 +502,24 @@ async def apply_sync(
         # Rules resolve their categories against the workspace as it is now.
         category_rows = (
             await session.execute(
-                select(Category.id, Category.name, Category.source, Category.source_key).where(
-                    Category.workspace_id == workspace_id
-                )
+                select(
+                    Category.id,
+                    Category.name,
+                    Category.source,
+                    Category.source_key,
+                    Category.is_system,
+                    Category.is_hidden,
+                ).where(Category.workspace_id == workspace_id)
             )
         ).all()
-        default_ids = resolve_default_category_keys({name: str(cid) for cid, name, _, _ in category_rows})
-        own = {key: str(cid) for cid, _, src, key in category_rows if src == source}
+        default_category_keys = default_category_source_keys(
+            (cid, src, key, is_sys, is_hid) for cid, _, src, key, is_sys, is_hid in category_rows
+        )
+        default_ids = resolve_default_category_keys(
+            {name: str(cid) for cid, name, _, key, _, _ in category_rows if key is None},
+            categories_by_source_key=default_category_keys,
+        )
+        own = {key: str(cid) for cid, _, src, key, _, _ in category_rows if src == source and key}
         own |= {key: str(cid) for key, cid in state.adopted[CATEGORIES].items()}
         own_keys = {c.key for c in contributes.categories}
 

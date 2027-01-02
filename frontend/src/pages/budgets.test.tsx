@@ -1,21 +1,27 @@
+import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { Toaster } from 'sonner'
 
 import { monthLabel, monthRange } from '@/lib/month-utils'
 
+import { WorkspaceContext } from '@/contexts/workspace-context'
 import BudgetsPage from '@/pages/budgets'
 import { renderWithProviders, t } from '@/test/utils'
 import type { Budget, BudgetVsActual, Category } from '@/types'
 
 const api = vi.hoisted(() => ({
   activeAccountIds: null as string[] | null,
+  locale: 'en-US',
+  localeSettled: true,
   canWrite: true,
+  workspaceExtra: {} as object,
   privacyMode: false,
   mask: vi.fn((value: string) => value),
   dashboard: { spendingByCategory: vi.fn(), projectedTransactions: vi.fn() },
   transactions: { list: vi.fn() },
   admin: { accountingMode: vi.fn() },
-  budgets: { list: vi.fn(), comparison: vi.fn(), suggestions: vi.fn(), createBatch: vi.fn(), create: vi.fn(), update: vi.fn(), delete: vi.fn() },
+  budgets: { list: vi.fn(), comparison: vi.fn(), suggestions: vi.fn(), createBatch: vi.fn(), create: vi.fn(), update: vi.fn(), delete: vi.fn(), copyMonth: vi.fn() },
   categories: { listIncludingHidden: vi.fn() },
   categoryGroups: { listIncludingHidden: vi.fn() },
 }))
@@ -24,16 +30,43 @@ vi.mock('@/lib/api', () => ({
   budgets: api.budgets, categories: api.categories, categoryGroups: api.categoryGroups,
   dashboard: api.dashboard, transactions: api.transactions, admin: api.admin,
 }))
-vi.mock('@/hooks/use-display-locale', () => ({ useDisplayLocale: () => 'en-US', useDateLocale: () => 'en-US' }))
-vi.mock('@/hooks/use-timezone', () => ({ useEffectiveTimezone: () => 'UTC' }))
+vi.mock('@/hooks/use-display-locale', () => ({ useDisplayLocale: () => api.locale, useDisplayLocaleSettled: () => api.localeSettled, useDateLocale: () => 'en-US' }))
+vi.mock('@/hooks/use-timezone', () => ({
+  useEffectiveTimezone: () => 'UTC',
+  useTimezones: () => ({ isPending: false }),
+}))
 vi.mock('@/contexts/auth-context', () => ({ useAuth: () => ({ user: { preferences: { currency_display: 'USD' } } }) }))
-vi.mock('@/contexts/workspace-context', () => ({ useWorkspace: () => ({ canWrite: api.canWrite }) }))
+vi.mock('@/contexts/workspace-context', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/contexts/workspace-context')>()),
+  useWorkspace: () => ({ canWrite: api.canWrite, current: { id: 'ws-1' }, ...api.workspaceExtra }),
+}))
 vi.mock('@/contexts/collection-filter-context', () => ({
   useCollectionFilter: () => ({ activeAccountIds: api.activeAccountIds }),
 }))
 vi.mock('@/hooks/use-privacy-mode', () => ({
   usePrivacyMode: () => ({ mask: api.mask, privacyMode: api.privacyMode, MASK: '••••' }),
 }))
+const toasts = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
+// The spies forward to sonner's real toast, and a test renders its real
+// Toaster, so what the user would read is asserted on the screen and not only
+// on the mock.
+vi.mock('sonner', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('sonner')>()
+  return {
+    ...actual,
+    toast: {
+      ...actual.toast,
+      success: vi.fn((...args: Parameters<typeof actual.toast.success>) => {
+        toasts.success(...args)
+        return actual.toast.success(...args)
+      }),
+      error: vi.fn((...args: Parameters<typeof actual.toast.error>) => {
+        toasts.error(...args)
+        return actual.toast.error(...args)
+      }),
+    },
+  }
+})
 
 function category(id: string, name: string, is_hidden = false): Category {
   return { id, user_id: 'u', group_id: 'g', name, icon: 'circle-help', color: '#000', is_system: false, is_hidden, treat_as_transfer: false, is_ignored: false }
@@ -52,10 +85,13 @@ const hiddenBudget: Budget = { id: 'b-hidden', user_id: 'u', category_id: 'hidde
 const foodTombstone: Budget = { id: 'b-food-zero', user_id: 'u', category_id: 'food', amount: 0, month: '2026-09-01', is_recurring: true }
 
 beforeEach(() => {
+  api.workspaceExtra = {}
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date(Date.UTC(2026, 9, 10, 12)))
   vi.clearAllMocks()
   api.activeAccountIds = null
+  api.locale = 'en-US'
+  api.localeSettled = true
   api.canWrite = true
   api.privacyMode = false
   api.mask.mockImplementation(value => value)
@@ -108,6 +144,161 @@ describe('Budget settings page', () => {
     })
   })
 
+  it('reads suggested amounts in the display format, so "10,25" under pt-BR is 10.25', async () => {
+    api.locale = 'pt-BR'
+    const { user } = renderWithProviders(<BudgetsPage />)
+
+    await user.click(await screen.findByRole('button', { name: t('budgets.suggest') }))
+    const dialog = await screen.findByRole('dialog')
+    const amount = await within(dialog).findByRole('textbox', { name: `Groceries ${t('budgets.amount')}` })
+    await user.clear(amount)
+    await user.type(amount, '10,25')
+    await user.click(within(dialog).getByRole('button', { name: t('budgets.suggestCreate') }))
+
+    await waitFor(() => {
+      expect(api.budgets.createBatch).toHaveBeenCalledWith({
+        month: '2026-10-01', is_recurring: false, items: [{ category_id: 'food', amount: 10.25 }],
+      })
+    })
+  })
+
+  it('never sends "10.25" under pt-BR as 1025', async () => {
+    api.locale = 'pt-BR'
+    const { user } = renderWithProviders(<BudgetsPage />)
+
+    await user.click(await screen.findByRole('button', { name: t('budgets.suggest') }))
+    const dialog = await screen.findByRole('dialog')
+    const amount = await within(dialog).findByRole('textbox', { name: `Groceries ${t('budgets.amount')}` })
+    await user.clear(amount)
+    await user.type(amount, '10.25')
+    await user.click(within(dialog).getByRole('button', { name: t('budgets.suggestCreate') }))
+
+    await waitFor(() => expect(api.budgets.createBatch).toHaveBeenCalled())
+    expect(api.budgets.createBatch.mock.calls[0][0].items).toEqual([{ category_id: 'food', amount: 10.25 }])
+  })
+
+  it('shows why a suggested amount is refused and keeps Create off', async () => {
+    api.locale = 'pt-BR'
+    const { user } = renderWithProviders(<BudgetsPage />)
+
+    await user.click(await screen.findByRole('button', { name: t('budgets.suggest') }))
+    const dialog = await screen.findByRole('dialog')
+    const amount = await within(dialog).findByRole('textbox', { name: `Groceries ${t('budgets.amount')}` })
+    const create = within(dialog).getByRole('button', { name: t('budgets.suggestCreate') })
+
+    for (const [text, message] of [
+      ['abc', t('budgets.invalidAmount')],
+      ['10,255', t('budgets.invalidAmount')],
+      ['-5', t('budgets.invalidAmount')],
+      ['10000000000000', t('budgets.amountTooLarge')],
+    ]) {
+      await user.clear(amount)
+      await user.type(amount, text)
+      expect(within(dialog).getByRole('alert')).toHaveTextContent(message)
+      expect(amount).toHaveAttribute('aria-invalid', 'true')
+      expect(create).toBeDisabled()
+    }
+    expect(api.budgets.createBatch).not.toHaveBeenCalled()
+  })
+
+  it('refuses a checked suggestion left blank instead of dropping it from the batch', async () => {
+    const { user } = renderWithProviders(<BudgetsPage />)
+
+    await user.click(await screen.findByRole('button', { name: t('budgets.suggest') }))
+    const dialog = await screen.findByRole('dialog')
+    const amount = await within(dialog).findByRole('textbox', { name: `Groceries ${t('budgets.amount')}` })
+    await user.clear(amount)
+
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(t('budgets.invalidAmount'))
+    expect(amount).toHaveAttribute('aria-invalid', 'true')
+    expect(within(dialog).getByRole('button', { name: t('budgets.suggestCreate') })).toBeDisabled()
+    // Unchecked, the blank row is left out and blocks nothing.
+    await user.click(within(dialog).getByRole('checkbox', { name: 'Groceries' }))
+    expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('keeps suggested amounts and Create closed until the number format loads', async () => {
+    api.localeSettled = false
+    const { user } = renderWithProviders(<BudgetsPage />)
+
+    await user.click(await screen.findByRole('button', { name: t('budgets.suggest') }))
+    const dialog = await screen.findByRole('dialog')
+    expect(await within(dialog).findByRole('textbox', { name: `Groceries ${t('budgets.amount')}` })).toBeDisabled()
+    expect(within(dialog).getByRole('button', { name: t('budgets.suggestCreate') })).toBeDisabled()
+  })
+
+  it('writes an untouched suggested amount in the settled format, even after its checkbox was toggled', async () => {
+    api.localeSettled = false
+    api.budgets.suggestions.mockResolvedValue({
+      month: '2026-10-01', months_requested: 3, months_analyzed: 3,
+      suggestions: [{
+        category_id: 'food', category_name: 'Groceries', category_icon: 'x', category_color: '#000', group_id: 'g', group_name: 'Housing',
+        suggested_amount: '10.25', total_spent: '30.75', months_with_data: 3, existing_budget: false,
+      }],
+    })
+    const { user, rerender } = renderWithProviders(<BudgetsPage />)
+
+    await user.click(await screen.findByRole('button', { name: t('budgets.suggest') }))
+    const dialog = await screen.findByRole('dialog')
+    const checkbox = await within(dialog).findByRole('checkbox', { name: 'Groceries' })
+    await user.click(checkbox)
+    await user.click(checkbox)
+    expect(within(dialog).getByRole('textbox', { name: `Groceries ${t('budgets.amount')}` })).toHaveValue('10.25')
+
+    api.locale = 'pt-BR'
+    api.localeSettled = true
+    rerender(<BudgetsPage />)
+
+    expect(within(dialog).getByRole('textbox', { name: `Groceries ${t('budgets.amount')}` })).toHaveValue('10,25')
+    expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: t('budgets.suggestCreate') }))
+    await waitFor(() => {
+      expect(api.budgets.createBatch).toHaveBeenCalledWith({
+        month: '2026-10-01', is_recurring: false, items: [{ category_id: 'food', amount: 10.25 }],
+      })
+    })
+  })
+
+  it('lets the suggestion dialog body shrink so long rows cannot push past its edge', async () => {
+    const { user } = renderWithProviders(<BudgetsPage />)
+
+    await user.click(await screen.findByRole('button', { name: t('budgets.suggest') }))
+    const description = await screen.findByText(t('budgets.suggestDescription', { months: 3 }))
+
+    // jsdom has no layout, so the class that stops the grid item growing is what can be asserted.
+    expect(description.parentElement).toHaveClass('min-w-0')
+  })
+
+  it('keeps the category name and the full suggested amount in a narrow suggestion row', async () => {
+    const longName = 'Restaurants and food delivery'
+    api.budgets.suggestions.mockResolvedValue({
+      month: '2026-10-01', months_requested: 3, months_analyzed: 3,
+      suggestions: [{
+        category_id: 'food', category_name: longName, category_icon: 'x', category_color: '#000', group_id: 'g', group_name: 'Housing',
+        suggested_amount: '2806.00', total_spent: '8418.00', months_with_data: 3, existing_budget: false,
+      }],
+    })
+    const { user } = renderWithProviders(<BudgetsPage />)
+
+    await user.click(await screen.findByRole('button', { name: t('budgets.suggest') }))
+    const dialog = await screen.findByRole('dialog')
+    const name = await within(dialog).findByText(longName)
+    const amount = within(dialog).getByRole('textbox', { name: `${longName} ${t('budgets.amount')}` })
+    const spent = within(dialog).getByText(t('budgets.suggestSpent', { amount: '$8,418.00' }))
+
+    expect(amount).toHaveValue('2806')
+    // jsdom has no layout, so the classes that decide the 390px layout are what can be asserted:
+    // below sm the name wraps on its own line instead of truncating to nothing, the spent text
+    // can wrap, and the amount input keeps its width.
+    expect(name).toHaveClass('min-w-0', 'break-words', 'sm:truncate')
+    expect(name).not.toHaveClass('truncate')
+    expect(name.parentElement).toHaveClass('flex-col', 'sm:flex-row')
+    expect(spent).not.toHaveClass('whitespace-nowrap')
+    expect(spent.parentElement).toContainElement(amount)
+    expect(amount).toHaveClass('w-28', 'shrink-0')
+    expect(amount).not.toHaveClass('w-full')
+  })
+
   it('saves budget edits together and persists a recurring toggle-off without changing amount', async () => {
     const { user } = renderWithProviders(<BudgetsPage />)
     const rentInput = await screen.findByRole('textbox', { name: t('budgets.budgetFor', { category: 'Rent' }) })
@@ -122,6 +313,43 @@ describe('Budget settings page', () => {
     })
     expect(api.budgets.update).toHaveBeenCalledWith('b-rent', { amount: 950, effective_month: '2026-10-01' })
     expect(api.budgets.delete).not.toHaveBeenCalledWith('b-food-zero')
+  })
+
+  it('refuses a limit past what can be stored before saving', async () => {
+    const { user } = renderWithProviders(<BudgetsPage />)
+    const rentInput = await screen.findByRole('textbox', { name: t('budgets.budgetFor', { category: 'Rent' }) })
+    await user.clear(rentInput)
+    await user.type(rentInput, '99999999999999')
+
+    expect(rentInput).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByText(t('budgets.amountTooLarge'))).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: t('common.save') })).toBeDisabled()
+    expect(api.budgets.update).not.toHaveBeenCalled()
+  })
+
+  it('shows the limit error a rejected save answers with, in the page language', async () => {
+    api.budgets.update.mockRejectedValue({
+      response: {
+        data: {
+          detail: [
+            {
+              type: 'budget_amount_too_large',
+              loc: ['body', 'amount'],
+              msg: 'The budget limit is too large',
+              ctx: {},
+            },
+          ],
+        },
+      },
+    })
+    const { user } = renderWithProviders(<><BudgetsPage /><Toaster /></>)
+    const rentInput = await screen.findByRole('textbox', { name: t('budgets.budgetFor', { category: 'Rent' }) })
+    await user.clear(rentInput)
+    await user.type(rentInput, '1000')
+    await user.click(screen.getByRole('button', { name: t('common.save') }))
+
+    await waitFor(() => expect(toasts.error).toHaveBeenCalledWith(t('budgets.amountTooLarge')))
+    expect(await screen.findByText(t('budgets.amountTooLarge'))).toBeInTheDocument()
   })
 })
 
@@ -213,6 +441,18 @@ describe('Budget spending in the inline editor', () => {
     expect(budgetRow().getByRole('progressbar').firstElementChild).toHaveClass(color)
   })
 
+  it('edits a limit typed in another currency in the display currency', async () => {
+    api.budgets.list.mockResolvedValue([{ ...rent, amount: 4500, currency: 'BRL', amount_primary: '900.00' }])
+    mockSpending()
+    renderWithProviders(<BudgetsPage />)
+    await screen.findByText('$450.00')
+
+    expect(budgetInput()).toHaveValue('900')
+    expect(budgetRow().getByRole('progressbar')).toHaveAttribute('aria-valuenow', '50')
+    expect(screen.getByRole('button', { name: t('common.save') })).toBeDisabled()
+    expectNoBudgetWrites()
+  })
+
   it('previews a valid draft without persisting anything before Save', async () => {
     mockSpending()
     const { user } = renderWithProviders(<BudgetsPage />)
@@ -273,6 +513,24 @@ describe('Budget spending in the inline editor', () => {
     }
   })
 
+  it.each([[null, '$400.00'], [['checking'], '$450.00']] as const)(
+    'totals the panel as the spending it opens from, with accounts %s', async (accountIds, total) => {
+      mockSpending()
+      api.activeAccountIds = accountIds as never
+      api.transactions.list.mockResolvedValue({ items: [{
+        id: 'tx-rent', description: 'October rent payment', date: selectedMonth, type: 'debit',
+        amount: 450, amount_primary: 450, currency: 'USD', status: 'posted',
+        // A friend paid part of it back; picked accounts count full amounts.
+        reimbursed_part: 50, reimbursed_part_primary: 50,
+      }], total: 1 })
+      const { user } = renderWithProviders(<BudgetsPage />)
+      await screen.findByText('$450.00')
+      await user.click(categoryTrigger())
+
+      expect(await screen.findByText('October rent payment')).toBeInTheDocument()
+      expect(within(screen.getByRole('complementary')).getAllByText(total).length).toBeGreaterThan(0)
+    })
+
   it('opens the real panel by keyboard without losing drafts, and restores focus when closed', async () => {
     mockSpending()
     api.transactions.list.mockResolvedValue({ items: [{
@@ -293,7 +551,7 @@ describe('Budget spending in the inline editor', () => {
     expect(await screen.findByText('October rent payment')).toBeInTheDocument()
     expect(screen.getByRole('complementary')).toHaveFocus()
     expect(api.transactions.list).toHaveBeenCalledWith(expect.objectContaining({
-      category_id: 'rent', type: 'debit', ...monthRange('2026-10'),
+      category_id: 'rent', type: 'expense', ...monthRange('2026-10'),
       account_ids: undefined, user_pnl_only: true,
     }))
     expect(budgetInput()).toHaveValue('1200')
@@ -513,5 +771,208 @@ describe('Budget spending in the inline editor', () => {
     expect(budgetRow().getByText('$0.00')).toBeInTheDocument()
     expect(budgetRow().getByRole('progressbar')).toHaveAttribute('aria-valuenow', '0')
     expect(api.dashboard.spendingByCategory).toHaveBeenCalledTimes(calls)
+  })
+})
+
+describe('A rule changed while the copy dialog is open', () => {
+  it('keeps the dialog on its month, unable to copy, until the new spans arrive', async () => {
+    // Past the 21st, so the month keyed November, not the calendar October.
+    vi.setSystemTime(new Date(Date.UTC(2026, 9, 25, 12)))
+    const workspace = { current: { id: 'ws-1', financial_month_mode: 'fixed_day', financial_month_day: 21 } }
+    const value = (extra: object) => ({ ...workspace, ...extra }) as unknown as React.ContextType<typeof WorkspaceContext>
+    // No spans yet: the current month would read as the calendar's.
+    const loading = { financialMonthPending: true, financialMonthTable: { rule: { mode: 'fixed_day', day: 21 }, spans: [] } }
+    function Page() {
+      const [extra, setExtra] = useState<object>({})
+      return (
+        <WorkspaceContext.Provider value={value(extra)}>
+          <button onClick={() => setExtra(loading)}>change the rule</button>
+          <button onClick={() => setExtra({ current: { ...workspace.current, financial_month_day: 27 } })}>apply the rule</button>
+          <BudgetsPage />
+        </WorkspaceContext.Provider>
+      )
+    }
+    // Copying November takes from October, which has a category November lacks.
+    api.budgets.list.mockImplementation(async (month?: string) =>
+      month === '2026-10-01' ? [rent, { ...rent, id: 'b-food', category_id: 'food', amount: 300 }] : [rent])
+    const { user } = renderWithProviders(<Page />)
+    await screen.findByRole('textbox', { name: t('budgets.budgetFor', { category: 'Rent' }) })
+    await user.click(screen.getByRole('button', { name: t('budgets.copyAction') }))
+    const confirm = within(await screen.findByRole('dialog')).getByRole('button', { name: t('budgets.copyConfirm') })
+    await waitFor(() => expect(confirm).toBeEnabled())
+    const adjustment = screen.getByLabelText(t('budgets.copyAdjustment'))
+    await user.type(adjustment, '10')
+    await user.click(document.getElementById('budget-copy-source')!)
+    expect(screen.getAllByRole('dialog')).toHaveLength(2)
+    api.budgets.list.mockClear()
+
+    // The dialog covers the button, so it is clicked past the pointer check.
+    fireEvent.click(screen.getByText('change the rule'))
+
+    // The picker is portalled out of the disabled fields, so it is closed.
+    expect(screen.getAllByRole('dialog')).toHaveLength(1)
+    // Still November, copying from October.
+    expect(api.budgets.list).not.toHaveBeenCalledWith('2026-09-01', 'ws-1', '2026-10-01')
+    expect(adjustment).toBeDisabled()
+    expect(confirm).toBeDisabled()
+
+    // Under the new rule today is still in October: the open dialog stays put.
+    fireEvent.click(screen.getByText('apply the rule'))
+    expect(screen.getByLabelText(t('budgets.copyAdjustment'))).toHaveValue('10')
+    expect(screen.getByLabelText(t('budgets.copyAdjustment'))).toBeEnabled()
+    await waitFor(() => expect(confirm).toBeEnabled())
+  })
+})
+
+describe('A rule changed while the suggestions dialog is open', () => {
+  it('cannot create the amounts worked out under the old rule', async () => {
+    const workspace = { current: { id: 'ws-1', financial_month_mode: 'fixed_day', financial_month_day: 21 } }
+    function Page() {
+      const [day, setDay] = useState(21)
+      return (
+        <WorkspaceContext.Provider value={{ current: { ...workspace.current, financial_month_day: day } } as unknown as React.ContextType<typeof WorkspaceContext>}>
+          <button onClick={() => setDay(27)}>apply the rule</button>
+          <BudgetsPage />
+        </WorkspaceContext.Provider>
+      )
+    }
+    const { user } = renderWithProviders(<Page />)
+    await user.click(await screen.findByRole('button', { name: t('budgets.suggest') }))
+    const create = within(await screen.findByRole('dialog')).getByRole('button', { name: t('budgets.suggestCreate') })
+    await waitFor(() => expect(create).toBeEnabled())
+
+    api.budgets.suggestions.mockReturnValue(new Promise(() => {}))
+    fireEvent.click(screen.getByText('apply the rule'))
+
+    await waitFor(() => expect(create).toBeDisabled())
+  })
+})
+
+describe('A failed reload of the spans with a budget dialog open', () => {
+  it('can be retried from inside the copy dialog', async () => {
+    const retry = vi.fn()
+    const value = (extra: object) => ({
+      current: { id: 'ws-1' }, canWrite: true, hasModule: () => true, ...extra,
+    }) as unknown as React.ContextType<typeof WorkspaceContext>
+    function Page() {
+      const [extra, setExtra] = useState<object>({})
+      return (
+        <WorkspaceContext.Provider value={value(extra)}>
+          <button onClick={() => {
+            retry.mockImplementation(() => {
+              api.workspaceExtra = {}
+              setExtra({})
+            })
+            const failure = { financialMonthFailed: true, retryFinancialMonth: retry }
+            api.workspaceExtra = failure
+            setExtra(failure)
+          }}>fail</button>
+          <BudgetsPage />
+        </WorkspaceContext.Provider>
+      )
+    }
+    const { user } = renderWithProviders(<Page />)
+    await screen.findByRole('textbox', { name: t('budgets.budgetFor', { category: 'Rent' }) })
+    await user.click(screen.getByRole('button', { name: t('budgets.copyAction') }))
+    const dialog = await screen.findByRole('dialog')
+    const adjustment = within(dialog).getByLabelText(t('budgets.copyAdjustment'))
+    await user.type(adjustment, '10')
+    fireEvent.click(screen.getByText('fail'))
+
+    await user.click(within(dialog).getByRole('button', { name: t('common.retry') }))
+
+    await waitFor(() => expect(within(dialog).queryByRole('button', { name: t('common.retry') })).not.toBeInTheDocument())
+    expect(adjustment).toHaveValue('10')
+    expect(adjustment).toBeEnabled()
+  })
+})
+
+describe('Copying the previous month', () => {
+  it('opens the copy dialog from the page header', async () => {
+    const { user } = renderWithProviders(<BudgetsPage />)
+    await screen.findByRole('textbox', { name: t('budgets.budgetFor', { category: 'Rent' }) })
+
+    await user.click(screen.getByRole('button', { name: t('budgets.copyAction') }))
+
+    expect(await screen.findByRole('dialog')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: t('budgets.copyTitle') })).toBeInTheDocument()
+    // Pinned to the active workspace, so a switch in another tab cannot move
+    // it, and read at the target month's rate for the preview total.
+    expect(api.budgets.list).toHaveBeenCalledWith('2026-09-01', 'ws-1', '2026-10-01')
+  })
+
+  it('offers the copy action in the empty month state', async () => {
+    api.budgets.list.mockImplementation(async (month?: string) => (month === '2026-10-01' ? [] : [rent]))
+    const { user } = renderWithProviders(<BudgetsPage />)
+
+    expect(await screen.findByText(t('budgets.empty'))).toBeInTheDocument()
+    expect(screen.getByText(t('budgets.copyEmptyHint'))).toBeInTheDocument()
+    const copyButtons = screen.getAllByRole('button', { name: t('budgets.copyAction') })
+    expect(copyButtons).toHaveLength(2)
+
+    await user.click(copyButtons[1])
+    expect(await screen.findByRole('dialog')).toBeInTheDocument()
+  })
+
+  it('keeps the header copy action disabled until the month has loaded', async () => {
+    let resolveTable: (budgets: Budget[]) => void = () => {}
+    api.budgets.list.mockImplementation((month?: string) => (
+      month === '2026-10-01'
+        ? new Promise<Budget[]>((resolve) => { resolveTable = resolve })
+        : Promise.resolve([rent])
+    ))
+    renderWithProviders(<BudgetsPage />)
+
+    const button = await screen.findByRole('button', { name: t('budgets.copyAction') })
+    expect(button).toBeDisabled()
+
+    await act(async () => { resolveTable([rent]) })
+    await waitFor(() => expect(button).toBeEnabled())
+  })
+
+  it('keeps the copy actions disabled while the month is refetched after a copy', async () => {
+    api.budgets.copyMonth.mockResolvedValue([rent])
+    let targetCalls = 0
+    let resolveRefresh: (budgets: Budget[]) => void = () => {}
+    api.budgets.list.mockImplementation((month?: string) => {
+      if (month !== '2026-10-01') return Promise.resolve([rent])
+      targetCalls += 1
+      return targetCalls === 1
+        ? Promise.resolve([])
+        : new Promise<Budget[]>((resolve) => { resolveRefresh = resolve })
+    })
+    const { user } = renderWithProviders(<BudgetsPage />)
+
+    expect(await screen.findByText(t('budgets.empty'))).toBeInTheDocument()
+    await user.click(screen.getAllByRole('button', { name: t('budgets.copyAction') })[1])
+    const confirm = await screen.findByRole('button', { name: t('budgets.copyConfirm') })
+    await waitFor(() => expect(confirm).toBeEnabled())
+    await user.click(confirm)
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+    // The copy invalidated the month, and the rows on screen are the ones from
+    // before it until the refetch lands — so no second copy yet, and no empty
+    // state that claims the month has nothing.
+    const header = screen.getByRole('button', { name: t('budgets.copyAction') })
+    expect(header).toBeDisabled()
+    expect(screen.queryByText(t('budgets.copyEmptyHint'))).not.toBeInTheDocument()
+
+    await act(async () => { resolveRefresh([]) })
+    await waitFor(() => expect(header).toBeEnabled())
+  })
+
+  it('hides the copy action from a viewer, with and without budgets in the month', async () => {
+    api.canWrite = false
+    const { unmount } = renderWithProviders(<BudgetsPage />)
+    await screen.findByRole('textbox', { name: t('budgets.budgetFor', { category: 'Rent' }) })
+    expect(screen.queryByRole('button', { name: t('budgets.copyAction') })).not.toBeInTheDocument()
+    unmount()
+
+    api.budgets.list.mockImplementation(async (month?: string) => (month === '2026-10-01' ? [] : [rent]))
+    renderWithProviders(<BudgetsPage />)
+    await waitFor(() => expect(api.budgets.list).toHaveBeenCalledWith('2026-10-01'))
+    await screen.findByRole('textbox', { name: t('budgets.budgetFor', { category: 'Rent' }) })
+
+    expect(screen.queryByRole('button', { name: t('budgets.copyAction') })).not.toBeInTheDocument()
   })
 })

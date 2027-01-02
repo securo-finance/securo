@@ -5,7 +5,7 @@ the single-asset price refresh branches, portfolio-trend, value-trend, and
 the 404 branches on the value sub-resources.
 """
 import uuid
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from unittest.mock import AsyncMock, patch
 
@@ -14,6 +14,7 @@ import pytest_asyncio
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.app_clock import app_today
 from app.models.asset import Asset
 from app.models.asset_value import AssetValue
 from app.models.user import User
@@ -317,6 +318,51 @@ async def test_delete_value_not_found_404(client: AsyncClient, auth_headers, tes
 async def test_portfolio_trend(client: AsyncClient, auth_headers, manual_asset):
     resp = await client.get("/api/assets/portfolio-trend", headers=auth_headers)
     assert resp.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_portfolio_trend_ends_today_with_entries_dated_ahead(
+    client: AsyncClient, auth_headers, test_user
+):
+    """A valuation dated after today is accepted and stored, but the chart
+    ends today: no point after it, and its Total equals the holdings list
+    and the dashboard for today (QA task 811)."""
+    today = app_today()
+    ahead = today + timedelta(days=5)
+
+    house = await client.post(
+        "/api/assets",
+        headers=auth_headers,
+        json={
+            "name": "Ahead House", "type": "real_estate", "currency": "BRL",
+            "valuation_method": "manual", "current_value": "100",
+            "purchase_date": (today - timedelta(days=3)).isoformat(),
+        },
+    )
+    assert house.status_code == 201, house.text
+    house_id = house.json()["id"]
+    future_value = await client.post(
+        f"/api/assets/{house_id}/values",
+        headers=auth_headers,
+        json={"amount": 150, "date": ahead.isoformat()},
+    )
+    assert future_value.status_code == 201, future_value.text
+
+    trend = await client.get("/api/assets/portfolio-trend", headers=auth_headers)
+    assert trend.status_code == 200
+    body = trend.json()
+    assert body["trend"]
+    assert max(row["date"] for row in body["trend"]) <= today.isoformat()
+    assert body["total"] == pytest.approx(100.0)
+
+    listed = await client.get("/api/assets", headers=auth_headers)
+    assert listed.status_code == 200
+    [listed_house] = [a for a in listed.json() if a["id"] == house_id]
+    assert body["total"] == pytest.approx(listed_house["current_value"])
+
+    summary = await client.get("/api/dashboard/summary", headers=auth_headers)
+    assert summary.status_code == 200
+    assert body["total"] == pytest.approx(summary.json()["assets_value_primary"])
 
 
 @pytest.mark.asyncio

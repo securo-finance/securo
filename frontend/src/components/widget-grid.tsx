@@ -24,6 +24,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { resizeItem, snapSpan, SPANS, widgetSpan, type LayoutItem, type Span, type WidgetEntry } from '@/lib/library'
+import { localized } from '@/lib/localized-text'
 import { cn } from '@/lib/utils'
 
 // Tailwind only ships classes it can see written out.
@@ -80,7 +81,7 @@ export function WidgetGrid({
           <p className="mt-1 text-xs text-muted-foreground">{t('library.emptyDashboardHint')}</p>
         </div>
         <Button size="sm" onClick={onAdd}>
-          <Plus size={14} className="mr-1" />
+          <Plus size={14} className="me-1" />
           {t('library.addWidget')}
         </Button>
       </div>
@@ -150,8 +151,9 @@ function SortableWidget({
   onRemove: () => void
   children: ReactNode
 }) {
-  const { t } = useTranslation()
-  const title = t(entry.titleKey)
+  const { t, i18n } = useTranslation()
+  // A plugin's widget carries its own name, in the languages it gave.
+  const title = entry.plugin ? localized(entry.plugin.title, i18n.language) : t(entry.titleKey)
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({
     id: entry.id,
     disabled: !editing,
@@ -166,11 +168,13 @@ function SortableWidget({
     const handle = event.currentTarget
     handle.setPointerCapture(event.pointerId)
     const startX = event.clientX
+    // The handle sits on the end edge: the left one in right-to-left layouts.
+    const towardEnd = getComputedStyle(section).direction === 'rtl' ? -1 : 1
     const startWidth = section.getBoundingClientRect().width
     const column = (grid.getBoundingClientRect().width + GAP_PX) / 12
     let next = span
     const onMove = (move: PointerEvent) => {
-      const width = startWidth + (move.clientX - startX)
+      const width = startWidth + towardEnd * (move.clientX - startX)
       next = snapSpan((width + GAP_PX) / column, entry.minSpan)
       onPreview(next)
     }
@@ -201,7 +205,11 @@ function SortableWidget({
       style={style}
       aria-label={title}
       className={cn(
-        'relative grid',
+        // min-w-0: a grid item is as wide as its content by default, so one
+        // long nowrap line would widen the whole column and every widget in it.
+        // grid-cols-1 (minmax(0, 1fr)) does the same for the section's own
+        // track: an implicit `auto` column grows to its content's min-content.
+        'relative grid min-w-0 grid-cols-1',
         SPAN_CLASS[shownSpan],
         entry.tall && 'min-h-[380px]',
         // While editing, each widget sits in a frame with its own header, so
@@ -271,7 +279,11 @@ function SortableWidget({
           </div>
         </div>
       )}
-      <div inert={editing} className={cn('grid', editing && 'select-none')}>
+      {/* grid-cols-1, not an implicit `auto` track: that track is never
+          narrower than the widget's min-content, so a nowrap line (the
+          uncategorized banner, a transaction description) pushed the card past
+          the screen on a phone instead of truncating. */}
+      <div inert={editing} className={cn('grid min-w-0 grid-cols-1', editing && 'select-none')}>
         {children || (
           <div className="flex items-center justify-center rounded-xl border border-dashed bg-card px-6 py-10 text-sm text-muted-foreground">
             {t('library.nothingToShow')}
@@ -287,7 +299,7 @@ function SortableWidget({
           tabIndex={-1}
           aria-hidden
           onPointerDown={startResize}
-          className="group absolute -right-3 top-1/2 z-10 hidden h-16 w-4 -translate-y-1/2 cursor-ew-resize touch-none items-center justify-center lg:flex"
+          className="group absolute -end-3 top-1/2 z-10 hidden h-16 w-4 -translate-y-1/2 cursor-ew-resize touch-none items-center justify-center lg:flex"
         >
           <span className="h-10 w-1.5 rounded-full bg-primary/40 transition-colors group-hover:bg-primary group-active:bg-primary" />
         </button>

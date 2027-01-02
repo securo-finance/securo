@@ -5,6 +5,10 @@ metadata:
   name: {{ include "securo.fullname" . }}
   labels:
     {{- include "securo.labels" . | nindent 4 }}
+  {{- with .Values.httpRoute.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
 spec:
   parentRefs:
     {{- toYaml .Values.httpRoute.parentRefs | nindent 4 }}
@@ -25,7 +29,7 @@ spec:
       backendRefs:
         - name: {{ include "securo.fullname" . }}-frontend
           port: {{ .Values.frontend.service.port }}
-    {{- if .Values.mcpServer.enabled }}
+    {{- if and .Values.mcpServer.enabled .Values.mcpServer.publicRoute }}
     - matches:
         - path:
             type: PathPrefix

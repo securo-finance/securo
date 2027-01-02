@@ -9,11 +9,11 @@
  * Rows whose counterpart the server could not resolve keep the plain badge.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { screen, waitFor } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 
 import TransactionsPage from '@/pages/transactions'
 import { MobileTransactionRow } from '@/components/mobile-transaction-row'
-import { renderWithProviders } from '@/test/utils'
+import { renderWithProviders, t } from '@/test/utils'
 import type { Account, Transaction } from '@/types'
 
 const api = vi.hoisted(() => ({
@@ -35,6 +35,7 @@ const api = vi.hoisted(() => ({
 }))
 
 vi.mock('@/lib/api', () => ({
+  timezones: { list: async () => ({ timezones: ['UTC'], default: 'UTC' }) },
   transactions: api.transactions,
   categories: api.categories,
   categoryGroups: api.categoryGroups,
@@ -48,9 +49,12 @@ vi.mock('@/lib/api', () => ({
   currencies: api.currencies,
   settings: api.settings,
 }))
-vi.mock('@/hooks/use-mobile', () => ({ useIsMobile: () => false }))
+const viewport = vi.hoisted(() => ({ mobile: false }))
+vi.mock('@/hooks/use-mobile', () => ({ useIsMobile: () => viewport.mobile }))
 vi.mock('@/hooks/use-display-locale', () => ({
   useDisplayLocale: () => 'en-US',
+  useDisplayLocaleSettled: () => true,
+  useDisplayLocaleFailed: () => false,
   useDateLocale: () => 'en-US',
 }))
 vi.mock('@/hooks/use-privacy-mode', () => ({
@@ -63,12 +67,16 @@ vi.mock('@/contexts/workspace-context', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/contexts/workspace-context')>()
   return { ...actual, useWorkspace: () => ({ canWrite: true, hasModule: () => true }) }
 })
-vi.mock('@/contexts/collection-filter-context', () => ({
-  useCollectionFilter: () => ({
-    collections: [], activeCollectionId: null, activeCollection: null,
-    setActiveCollectionId: () => {}, activeAccountIds: null, activeWalletIds: null,
-  }),
-}))
+vi.mock('@/contexts/collection-filter-context', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/contexts/collection-filter-context')>()
+  return {
+    ...actual,
+    useCollectionFilter: () => ({
+      collections: [], activeCollectionId: null, activeCollection: null,
+      setActiveCollectionId: () => {}, activeAccountIds: null, activeWalletIds: null,
+    }),
+  }
+})
 
 const TOOLTIP = 'Transfers are excluded from report and dashboard totals'
 
@@ -110,6 +118,7 @@ async function renderPage() {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  viewport.mobile = false
   vi.setSystemTime(new Date('2026-10-20T12:00:00'))
   api.transactions.list.mockResolvedValue({ items: rows, total: rows.length, page: 1, limit: 50 })
   api.categories.list.mockResolvedValue([])
@@ -178,5 +187,118 @@ describe('transfer rows in the transactions list', () => {
     // so it works on touch, not only as a hover tooltip.
     expect(screen.getByText('Checking')).toBeInTheDocument()
     expect(screen.getByText('Savings')).toBeInTheDocument()
+  })
+
+  it('makes a transaction recurring from the one open on a phone', async () => {
+    viewport.mobile = true
+    const { user } = await renderPage()
+
+    // The phone list has no context menu: the open transaction is the way in.
+    const row = (await screen.findByText('GROCERIES')).closest('button')!
+    // A plain click event: the pointer sequence over the whole editor is slow
+    // enough to run past the test limit on a busy machine.
+    fireEvent.click(row)
+    fireEvent.click(
+      await screen.findByRole('button', { name: t('transactions.makeRecurring') }),
+    )
+
+    expect(await screen.findByText(t('recurring.makeFromTransaction'))).toBeInTheDocument()
+    expect(screen.getByDisplayValue('GROCERIES')).toBeInTheDocument()
+    // The editor gave way to the form, and closing it lands back on the row.
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(row).toHaveFocus())
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  }, 10000)
+
+  it('asks before making recurring discards what was typed on a phone', async () => {
+    viewport.mobile = true
+    await renderPage()
+
+    const row = (await screen.findByText('GROCERIES')).closest('button')!
+    fireEvent.click(row)
+    const description = await screen.findByDisplayValue('GROCERIES')
+    fireEvent.change(description, { target: { value: 'GROCERIES and more' } })
+    const recurring = screen.getByRole('button', { name: t('transactions.makeRecurring') })
+    fireEvent.click(recurring)
+
+    const confirm = await screen.findByRole('dialog', { name: t('transactions.discardChanges') })
+    expect(screen.queryByText(t('recurring.makeFromTransaction'))).not.toBeInTheDocument()
+    fireEvent.click(within(confirm).getByRole('button', { name: t('common.cancel') }))
+    await waitFor(() => expect(confirm).not.toBeInTheDocument())
+    expect(description).toHaveValue('GROCERIES and more')
+    expect(screen.queryByText(t('recurring.makeFromTransaction'))).not.toBeInTheDocument()
+
+    fireEvent.click(recurring)
+    fireEvent.click(await screen.findByRole('button', { name: t('transactions.discardChanges') }))
+    expect(await screen.findByText(t('recurring.makeFromTransaction'))).toBeInTheDocument()
+    expect(screen.getByDisplayValue('GROCERIES')).toBeInTheDocument()
+  }, 15000)
+
+  it('does not take a split that only loaded for a change', async () => {
+    viewport.mobile = true
+    const split = tx({
+      id: 'tx-split', description: 'DINNER', amount: 10,
+      splits: [
+        { id: 's-2', group_member_id: 'm-2', share_type: 'equal', share_amount: 5, share_pct: null },
+        { id: 's-1', group_member_id: 'm-1', share_type: 'equal', share_amount: 5, share_pct: null },
+      ] as Transaction['splits'],
+    })
+    api.transactions.list.mockResolvedValue({ items: [split], total: 1, page: 1, limit: 50 })
+    const group = {
+      id: 'g-1', name: 'Home', default_currency: 'BRL',
+      members: [{ id: 'm-1', name: 'Ana', is_self: true }, { id: 'm-2', name: 'Bia', is_self: false }],
+    }
+    api.groups.list.mockResolvedValue([group])
+    api.groups.get.mockResolvedValue(group)
+    await renderPage()
+
+    fireEvent.click((await screen.findByText('DINNER')).closest('button')!)
+    // Save opens up once the section has rebuilt the split from the group.
+    await screen.findByText('Bia')
+    await waitFor(() => expect(screen.getByRole('button', { name: t('common.save') })).toBeEnabled())
+    fireEvent.click(screen.getByRole('button', { name: t('transactions.makeRecurring') }))
+
+    expect(await screen.findByText(t('recurring.makeFromTransaction'))).toBeInTheDocument()
+  }, 15000)
+
+  it('toggles cards by their text during a selection on a phone, shared rows aside', async () => {
+    viewport.mobile = true
+    const items = [
+      tx({ id: 'tx-one', description: 'ONE' }),
+      tx({ id: 'tx-two', description: 'TWO' }),
+      tx({ id: 'tx-shared', description: 'SHARED', is_shared: true, group_id: 'g-1' }),
+    ]
+    api.transactions.list.mockResolvedValue({ items, total: items.length, page: 1, limit: 50 })
+    await renderPage()
+    const select = (description: string) =>
+      screen.queryByRole('button', { name: t('transactions.selectTransaction', { description }) })
+
+    await screen.findByText('ONE')
+    fireEvent.click(select('ONE')!)
+    fireEvent.click(screen.getByText('TWO'))
+
+    expect(select('TWO')).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(select('SHARED')).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['a linked transfer on a phone', true, { transfer_pair_id: pair }],
+    ['an already recurring row on a phone', true, { recurring_transaction_id: 'rec-1' }],
+    ['a plain row on desktop, where the context menu has it', false, {}],
+  ])('offers no make recurring in the open transaction: %s', async (_, mobile, over) => {
+    viewport.mobile = mobile
+    api.transactions.list.mockResolvedValue({
+      items: [tx({ id: 'tx-open', description: 'GROCERIES', ...over })],
+      total: 1, page: 1, limit: 50,
+    })
+    const { user } = await renderPage()
+
+    await user.click(await screen.findByText('GROCERIES'))
+
+    expect(await screen.findByRole('button', { name: t('common.delete') })).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: t('transactions.makeRecurring') }),
+    ).not.toBeInTheDocument()
   })
 })

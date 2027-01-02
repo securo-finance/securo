@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { useAuth } from '@/contexts/auth-context'
 import { auth } from '@/lib/api'
+import { isOidcSession } from '@/lib/oidc-session'
 import {
   Dialog,
   DialogContent,
@@ -21,7 +22,7 @@ interface ChangePasswordDialogProps {
 
 export function ChangePasswordDialog({ open, onClose }: ChangePasswordDialogProps) {
   const { t } = useTranslation()
-  const { user } = useAuth()
+  const { user, loginWithToken } = useAuth()
   const [currentPassword, setCurrentPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
@@ -43,10 +44,18 @@ export function ChangePasswordDialog({ open, onClose }: ChangePasswordDialogProp
     }
 
     setLoading(true)
+    // The token this browser held when the change started: if the person signs
+    // out (or someone else signs in) before the answer arrives, keep it that way.
+    const session = localStorage.getItem('token')
     try {
       // Verify current password by attempting login
       await auth.login(user!.email, currentPassword)
-      await auth.changePassword(newPassword)
+      const { sessionToken } = await auth.changePassword(newPassword)
+      // The old session ended with the old password; keep this browser signed
+      // in, still marked as OIDC when it was, so signing out ends the provider's.
+      if (sessionToken && session !== null && localStorage.getItem('token') === session) {
+        loginWithToken(sessionToken, isOidcSession())
+      }
       toast.success(t('auth.passwordChanged'))
       handleClose()
     } catch {

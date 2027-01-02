@@ -1,7 +1,9 @@
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useId } from 'react'
 import { getAccountLabel, sortAccountsByDisplayName } from '@/lib/account-utils'
 import { useTranslation } from 'react-i18next'
 import { localDateString } from '@/lib/date-utils'
+import { formatAmountInput, parseAmountInput } from '@/lib/format'
+import { useDisplayLocale, useDisplayLocaleSettled } from '@/hooks/use-display-locale'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -15,6 +17,22 @@ import {
 } from '@/components/ui/dialog'
 import { ArrowRight, Info } from 'lucide-react'
 import type { Account } from '@/types'
+
+type AmountReading = { value: number | null; error: 'invalid' | 'notPositive' | null }
+
+/**
+ * A transfer amount as typed, read with the display locale's separators like
+ * the transaction dialog's amount. A browser number field read it with the
+ * browser's own, so "10,25" meant one amount here and another there (#2518).
+ * More than two decimals is refused, as the old field's step did.
+ */
+function readTransferAmount(text: string, locale: string): AmountReading {
+  if (text.trim() === '') return { value: null, error: null }
+  const value = parseAmountInput(text, locale)
+  if (value == null || Math.round(value * 100) / 100 !== value) return { value: null, error: 'invalid' }
+  if (value <= 0) return { value: null, error: 'notPositive' }
+  return { value, error: null }
+}
 
 export function TransferDialog({
   open,
@@ -40,6 +58,12 @@ export function TransferDialog({
   defaultFromAccountId?: string
 }) {
   const { t } = useTranslation()
+  const id = useId()
+  const locale = useDisplayLocale()
+  // Until the number-format setting settles, the locale is only a fallback:
+  // "1.000" would read as 1 under en-US and as 1000 once de-DE lands. The
+  // amounts stay closed until then so a typed value never changes meaning.
+  const localeSettled = useDisplayLocaleSettled()
   const sortedAccounts = useMemo(() => sortAccountsByDisplayName(accounts), [accounts])
   const firstAccountId = sortedAccounts[0]?.id ?? ''
   const [fromAccountId, setFromAccountId] = useState(defaultFromAccountId || firstAccountId)
@@ -71,6 +95,15 @@ export function TransferDialog({
 
   const availableToAccounts = sortedAccounts.filter((a) => a.id !== fromAccountId)
 
+  const amountReading = readTransferAmount(amount, locale)
+  const destinationReading = isCrossCurrency
+    ? readTransferAmount(destinationAmount, locale)
+    : { value: null, error: null }
+  const amountErrorText = (error: AmountReading['error']) =>
+    error === 'notPositive'
+      ? t('transactions.amountErrors.notPositive')
+      : t('common.invalidAmount', { example: formatAmountInput(1234.56, locale, 2, 2) })
+
   return (
     <Dialog open={open} onOpenChange={onClose}>
       <DialogContent className="sm:max-w-lg">
@@ -80,24 +113,24 @@ export function TransferDialog({
         <form
           onSubmit={(e) => {
             e.preventDefault()
+            if (!localeSettled || amountReading.value == null || destinationReading.error) return
             onSave({
               from_account_id: fromAccountId,
               to_account_id: toAccountId,
-              amount: parseFloat(amount),
+              amount: amountReading.value,
               date,
               description,
               notes: notes.trim() || undefined,
-              destination_amount: isCrossCurrency && destinationAmount
-                ? parseFloat(destinationAmount)
-                : undefined,
+              destination_amount: destinationReading.value ?? undefined,
             })
           }}
           className="space-y-4"
         >
-          <div className="grid grid-cols-[1fr,auto,1fr] items-end gap-2">
+          <div className="grid items-end gap-2 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
             <div className="space-y-2">
-              <Label>{t('transactions.transferFromAccount')}</Label>
+              <Label htmlFor={`${id}-from-account`}>{t('transactions.transferFromAccount')}</Label>
               <select
+                id={`${id}-from-account`}
                 className="w-full border border-border rounded-md px-3 py-2 text-sm bg-card focus:outline-none focus-visible:ring-ring/30 focus-visible:ring-[2px]"
                 value={fromAccountId}
                 onChange={(e) => {
@@ -115,12 +148,13 @@ export function TransferDialog({
                 ))}
               </select>
             </div>
-            <div className="pb-2">
-              <ArrowRight size={18} className="text-muted-foreground" />
+            <div className="justify-self-center sm:pb-2">
+              <ArrowRight aria-hidden="true" className="size-4 rotate-90 text-muted-foreground sm:rotate-none sm:rtl:rotate-180" />
             </div>
             <div className="space-y-2">
-              <Label>{t('transactions.transferToAccount')}</Label>
+              <Label htmlFor={`${id}-to-account`}>{t('transactions.transferToAccount')}</Label>
               <select
+                id={`${id}-to-account`}
                 className="w-full border border-border rounded-md px-3 py-2 text-sm bg-card focus:outline-none focus-visible:ring-ring/30 focus-visible:ring-[2px]"
                 value={toAccountId}
                 onChange={(e) => {
@@ -152,50 +186,70 @@ export function TransferDialog({
             </div>
           )}
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)] gap-3 sm:grid-cols-2 sm:gap-4">
             <div className="space-y-2">
-              <Label>
+              <Label htmlFor={`${id}-amount`}>
                 {t('transactions.transferAmount')}
-                {fromAccount && <span className="text-muted-foreground ml-1">({fromAccount.currency})</span>}
+                {fromAccount && <span className="text-muted-foreground ms-1">({fromAccount.currency})</span>}
               </Label>
               <Input
-                type="number"
-                step="0.01"
-                min="0.01"
+                id={`${id}-amount`}
+                type="text"
+                inputMode="decimal"
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
+                disabled={!localeSettled}
+                placeholder={formatAmountInput(0, locale, 2, 2)}
+                aria-invalid={amountReading.error ? true : undefined}
+                aria-describedby={amountReading.error ? `${id}-amount-error` : undefined}
                 required
               />
+              {amountReading.error && (
+                <p id={`${id}-amount-error`} role="alert" className="text-xs text-destructive">
+                  {amountErrorText(amountReading.error)}
+                </p>
+              )}
             </div>
             <div className="space-y-2">
-              <Label>{t('transactions.date')}</Label>
+              <Label htmlFor={`${id}-date`} id={`${id}-date-label`}>{t('transactions.date')}</Label>
               <DatePickerInput
+                id={`${id}-date`}
+                labelledBy={`${id}-date-label`}
                 value={date}
                 onChange={setDate}
-                className="w-full justify-start"
+                className="w-full min-w-0 justify-start max-sm:gap-1.5 max-sm:px-2"
               />
             </div>
           </div>
 
           {isCrossCurrency && (
             <div className="space-y-2 p-3 bg-muted/50 border border-border rounded-md">
-              <Label className="text-xs">
+              <Label htmlFor={`${id}-destination-amount`} className="text-xs">
                 {t('transactions.convertedAmount', { currency: toAccount?.currency })}
               </Label>
               <Input
-                type="number"
-                step="0.01"
-                min="0.01"
+                id={`${id}-destination-amount`}
+                type="text"
+                inputMode="decimal"
                 value={destinationAmount}
                 onChange={(e) => setDestinationAmount(e.target.value)}
+                disabled={!localeSettled}
                 placeholder={t('transactions.autoCalculated')}
+                aria-invalid={destinationReading.error ? true : undefined}
+                aria-describedby={destinationReading.error ? `${id}-destination-amount-error` : undefined}
               />
+              {destinationReading.error && (
+                <p id={`${id}-destination-amount-error`} role="alert" className="text-xs text-destructive">
+                  {amountErrorText(destinationReading.error)}
+                </p>
+              )}
             </div>
           )}
 
           <div className="space-y-2">
-            <Label>{t('transactions.transferDescription')}</Label>
+            <Label htmlFor={`${id}-description`}>{t('transactions.transferDescription')}</Label>
             <Input
+              id={`${id}-description`}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               required
@@ -203,11 +257,12 @@ export function TransferDialog({
           </div>
 
           <div className="space-y-2">
-            <Label>
+            <Label htmlFor={`${id}-notes`}>
               {t('transactions.transferNotes')}{' '}
               <span className="text-muted-foreground font-normal text-xs">({t('transactions.notesHint')})</span>
             </Label>
             <textarea
+              id={`${id}-notes`}
               className="w-full border border-input rounded-md px-3 py-2 text-sm bg-card resize-none focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-0"
               rows={2}
               value={notes}
@@ -221,7 +276,10 @@ export function TransferDialog({
             </Button>
             <Button
               type="submit"
-              disabled={loading || !fromAccountId || !toAccountId || !!isSameAccount}
+              disabled={
+                loading || !localeSettled || !fromAccountId || !toAccountId || !!isSameAccount
+                || amountReading.value == null || !!destinationReading.error
+              }
             >
               {loading ? t('common.loading') : t('common.save')}
             </Button>

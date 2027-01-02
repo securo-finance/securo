@@ -12,7 +12,7 @@
  *  you see is what we ship with whatever you changed applied over it, so a
  *  rule you never touched keeps improving when we improve it.
  */
-import { useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
@@ -21,9 +21,17 @@ import {
   payees as payeesApi,
 } from '@/lib/api'
 import { extractApiError } from '@/lib/api-errors'
+import { unreadableAmount, type AmountBounds } from '@/lib/amount-bounds'
+import { MAX_STORED_AMOUNT } from '@/lib/amount-field'
+import { formatAmountInput, localeSeparators } from '@/lib/format'
+import { useAmountNotation } from '@/hooks/use-amount-reader'
+import { useDisplayLocaleSettled } from '@/hooks/use-display-locale'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
+import { Switch } from '@/components/ui/switch'
+import { Hint } from '@/components/ui/tooltip'
+import { iconAction, iconDanger } from '@/lib/icon-action'
 import {
   Dialog,
   DialogContent,
@@ -39,9 +47,10 @@ import type {
   ReconciliationPolicyFile,
   ReconciliationRule,
 } from '@/types'
-import { Plus, RotateCcw, Trash2, Zap, HelpCircle, ChevronUp, ChevronDown, Power, Download, Upload } from 'lucide-react'
+import { Plus, RotateCcw, Trash2, Zap, HelpCircle, ChevronUp, ChevronDown, Download, Upload } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { ACCOUNT_TYPE_CONFIG } from '@/lib/account-type-config'
+import { getAccountName } from '@/lib/account-utils'
 import { DeleteConfirmationDialog } from '@/components/delete-confirmation-dialog'
 
 /** Names for the rules we ship. Kept here rather than sent by the API so
@@ -252,7 +261,10 @@ function conditionSummary(
     parts.push(
       t('reconciliation.cond.accounts', {
         names: when.accounts.in
-          .map((id) => names.accounts.find((a) => a.id === id)?.name ?? '?')
+          .map((id) => {
+            const account = names.accounts.find((a) => a.id === id)
+            return account ? getAccountName(account) : '?'
+          })
           .join(', '),
       }),
     )
@@ -371,7 +383,7 @@ function Step({
     <section className="rounded-lg border border-border">
       <header className="px-3 py-2 bg-muted/40 border-b border-border rounded-t-lg">
         <p className="text-sm font-semibold text-foreground">
-          <span className="text-muted-foreground mr-1.5">{index}.</span>
+          <span className="text-muted-foreground me-1.5">{index}.</span>
           {title}
         </p>
         {hint && <p className="text-xs text-muted-foreground mt-0.5">{hint}</p>}
@@ -444,6 +456,17 @@ const EMPTY: ReconciliationConditions = {
 
 const TRANSFER_NODE = 'reconciliation.match_transfer'
 
+type NumberField = 'min' | 'max' | 'percent' | 'similarity'
+
+const NUMBER_BOUNDS: Record<NumberField, AmountBounds> = {
+  min: { min: 0, max: MAX_STORED_AMOUNT },
+  max: { min: 0, max: MAX_STORED_AMOUNT },
+  percent: { places: 6, min: 0 },
+  similarity: { places: 6, min: 0 },
+}
+
+const NUMBER_EXAMPLE: Record<NumberField, number> = { min: 1234.56, max: 1234.56, percent: 2.5, similarity: 0.85 }
+
 /** What a brand new rule starts as, which is not the same in every set.
  *
  *  A transfer is by definition money crossing between two accounts, so a
@@ -488,6 +511,12 @@ function RuleEditor({ open, node, rule, onClose }: EditorProps) {
   )
   const [when, setWhen] = useState<ReconciliationConditions>(rule?.when ?? blankFor(node))
 
+  // Typed and read in the workspace number format: "2,5" in pt-BR.
+  const id = useId()
+  const notation = useAmountNotation()
+  const separators = localeSeparators(notation.locale)
+  const [typed, setTyped] = useState<Partial<Record<NumberField, string>>>({})
+
   // The dialog is mounted once and reused, so it has to be re-seeded
   // whenever it opens, and the seed has to be *forgotten* when it closes.
   // Without the second half, reopening the same rule after cancelling
@@ -503,6 +532,7 @@ function RuleEditor({ open, node, rule, onClose }: EditorProps) {
     setOutcome(rule?.outcome ?? 'suggest')
     setTrigger(rule?.trigger ?? (node === TRANSFER_NODE ? 'both' : 'money_arrives'))
     setWhen(rule?.when ?? blankFor(node))
+    setTyped({})
   }
 
   const save = useMutation({
@@ -534,6 +564,45 @@ function RuleEditor({ open, node, rule, onClose }: EditorProps) {
 
   const inputClass =
     'w-full px-3 py-2 text-sm border border-input rounded-md bg-background'
+
+  /** Null when the text does not read as a number. */
+  const readNumber = (key: NumberField, text: string): string | null => {
+    if (text.trim() === '') return ''
+    const bounds = NUMBER_BOUNDS[key]
+    const decimals = text.trim().split(separators.decimal)[1]?.replace(/0+$/, '') ?? ''
+    if (decimals.length > (bounds.places ?? 2) || unreadableAmount(text, notation.locale, bounds)) return null
+    const value = notation.read(text)
+    return value === null ? null : String(value)
+  }
+  const unreadable = (key: NumberField) => readNumber(key, typed[key] ?? '') === null
+  const anyUnreadable = (Object.keys(typed) as NumberField[]).some(unreadable)
+
+  const numberInput = (
+    key: NumberField,
+    saved: string | undefined,
+    onRead: (next: string) => void,
+    props: { className: string; placeholder?: string; 'aria-label'?: string },
+  ) => (
+    <input
+      inputMode="decimal"
+      {...props}
+      value={typed[key] ?? saved?.replace('.', separators.decimal) ?? ''}
+      onChange={(e) => {
+        setTyped({ ...typed, [key]: e.target.value })
+        const next = readNumber(key, e.target.value)
+        if (next !== null) onRead(next)
+      }}
+      aria-invalid={unreadable(key) || undefined}
+      aria-describedby={unreadable(key) ? `${id}-${key}-error` : undefined}
+    />
+  )
+
+  const numberError = (key: NumberField) =>
+    unreadable(key) && (
+      <p id={`${id}-${key}-error`} role="alert" className="text-xs text-destructive mt-1">
+        {t('common.invalidAmount', { example: formatAmountInput(NUMBER_EXAMPLE[key], notation.locale) })}
+      </p>
+    )
 
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!next) onClose() }}>
@@ -646,7 +715,7 @@ function RuleEditor({ open, node, rule, onClose }: EditorProps) {
               t('reconciliation.field.accounts'),
               null,
               <MultiPicker
-                options={accountList.map((a) => ({ id: a.id, label: a.name }))}
+                options={accountList.map((a) => ({ id: a.id, label: getAccountName(a) }))}
                 selected={when.accounts?.in ?? []}
                 onChange={(ids) =>
                   setWhen({ ...when, accounts: ids.length ? { in: ids } : undefined })
@@ -730,38 +799,38 @@ function RuleEditor({ open, node, rule, onClose }: EditorProps) {
               t('reconciliation.field.amountBand'),
               t('reconciliation.field.amountBandHint'),
               <div className="flex gap-2">
-                <input
-                  type="number"
-                  min={0}
-                  className={inputClass}
-                  placeholder={t('reconciliation.field.noMinimum')}
-                  value={when.amount?.min ?? ''}
-                  onChange={(e) =>
-                    setWhen({
-                      ...when,
-                      amount: {
-                        ...(when.amount ?? { match: 'exact' }),
-                        min: e.target.value || undefined,
-                      },
-                    })
-                  }
-                />
-                <input
-                  type="number"
-                  min={0}
-                  className={inputClass}
-                  placeholder={t('reconciliation.field.noMaximum')}
-                  value={when.amount?.max ?? ''}
-                  onChange={(e) =>
-                    setWhen({
-                      ...when,
-                      amount: {
-                        ...(when.amount ?? { match: 'exact' }),
-                        max: e.target.value || undefined,
-                      },
-                    })
-                  }
-                />
+                <div className="flex-1">
+                  {numberInput(
+                    'min',
+                    when.amount?.min,
+                    (next) =>
+                      setWhen({
+                        ...when,
+                        amount: {
+                          ...(when.amount ?? { match: 'exact' }),
+                          min: next || undefined,
+                        },
+                      }),
+                    { className: inputClass, placeholder: t('reconciliation.field.noMinimum') },
+                  )}
+                  {numberError('min')}
+                </div>
+                <div className="flex-1">
+                  {numberInput(
+                    'max',
+                    when.amount?.max,
+                    (next) =>
+                      setWhen({
+                        ...when,
+                        amount: {
+                          ...(when.amount ?? { match: 'exact' }),
+                          max: next || undefined,
+                        },
+                      }),
+                    { className: inputClass, placeholder: t('reconciliation.field.noMaximum') },
+                  )}
+                  {numberError('max')}
+                </div>
               </div>,
             )}
 
@@ -912,11 +981,12 @@ function RuleEditor({ open, node, rule, onClose }: EditorProps) {
                         | 'partial'
                         | 'set'
                       const kept = { min: when.amount?.min, max: when.amount?.max }
+                      setTyped({ ...typed, percent: undefined })
                       setWhen({
                         ...when,
                         amount:
                           match === 'tolerance'
-                            ? { match, percent: when.amount?.percent ?? '2', ...kept }
+                            ? { match, percent: when.amount?.percent || '2', ...kept }
                             : match === 'partial'
                               ? {
                                   match,
@@ -928,7 +998,7 @@ function RuleEditor({ open, node, rule, onClose }: EditorProps) {
                                 ? {
                                     match,
                                     max_invoices: when.amount?.max_invoices ?? 6,
-                                    percent: when.amount?.percent ?? '0',
+                                    percent: when.amount?.percent || '0',
                                     ...kept,
                                   }
                                 : { match, ...kept },
@@ -943,28 +1013,28 @@ function RuleEditor({ open, node, rule, onClose }: EditorProps) {
                   </select>
                   {amountMatch === 'tolerance' && (
                     <div className="flex items-center gap-1 shrink-0">
-                      <input
-                        type="number"
-                        min={0}
-                        max={100}
-                        step="0.5"
-                        className="w-20 px-3 py-2 text-sm border border-input rounded-md bg-background"
-                        value={when.amount?.percent ?? '2'}
-                        onChange={(e) =>
+                      {numberInput(
+                        'percent',
+                        when.amount?.percent ?? '2',
+                        (next) =>
                           setWhen({
                             ...when,
                             amount: {
                               ...(when.amount ?? { match: 'tolerance' }),
                               match: 'tolerance',
-                              percent: e.target.value,
+                              percent: next,
                             },
-                          })
-                        }
-                      />
+                          }),
+                        {
+                          className: 'w-20 px-3 py-2 text-sm border border-input rounded-md bg-background',
+                          'aria-label': t('reconciliation.amount.tolerance'),
+                        },
+                      )}
                       <span className="text-sm text-muted-foreground">%</span>
                     </div>
                   )}
                 </div>
+                {amountMatch === 'tolerance' && numberError('percent')}
                 {amountMatch === 'partial' && (
                   <p className="text-xs text-muted-foreground mt-1">
                     {t('reconciliation.amount.partialHint')}
@@ -1003,28 +1073,25 @@ function RuleEditor({ open, node, rule, onClose }: EditorProps) {
                           {t('reconciliation.amount.setFee')}
                         </span>
                         <div className="flex items-center gap-1 mt-0.5">
-                          <input
-                            type="number"
-                            min={0}
-                            max={20}
-                            step="0.5"
-                            className={inputClass}
-                            value={when.amount?.percent ?? '0'}
-                            onChange={(e) =>
+                          {numberInput(
+                            'percent',
+                            when.amount?.percent ?? '0',
+                            (next) =>
                               setWhen({
                                 ...when,
                                 amount: {
                                   ...(when.amount ?? { match: 'set' }),
                                   match: 'set',
-                                  percent: e.target.value,
+                                  percent: next,
                                 },
-                              })
-                            }
-                          />
+                              }),
+                            { className: inputClass },
+                          )}
                           <span className="text-sm text-muted-foreground">%</span>
                         </div>
                       </label>
                     </div>
+                    {numberError('percent')}
                     <p className="text-xs text-muted-foreground">
                       {t('reconciliation.amount.setFeeHint')}
                     </p>
@@ -1090,23 +1157,23 @@ function RuleEditor({ open, node, rule, onClose }: EditorProps) {
             {field(
               t('reconciliation.field.similarity'),
               t('reconciliation.field.similarityHint'),
-              <input
-                type="number"
-                min={0}
-                max={1}
-                step="0.05"
-                className="w-28 px-3 py-2 text-sm border border-input rounded-md bg-background"
-                value={when.description_similarity?.min ?? ''}
-                placeholder={t('reconciliation.field.similarityOff')}
-                onChange={(e) =>
-                  setWhen({
-                    ...when,
-                    description_similarity: e.target.value
-                      ? { min: e.target.value }
-                      : undefined,
-                  })
-                }
-              />,
+              <>
+                {numberInput(
+                  'similarity',
+                  when.description_similarity?.min,
+                  (next) =>
+                    setWhen({
+                      ...when,
+                      description_similarity: next ? { min: next } : undefined,
+                    }),
+                  {
+                    className: 'w-28 px-3 py-2 text-sm border border-input rounded-md bg-background',
+                    placeholder: t('reconciliation.field.similarityOff'),
+                    'aria-label': t('reconciliation.field.similarity'),
+                  },
+                )}
+                {numberError('similarity')}
+              </>,
             )}
           </Step>
         </div>
@@ -1115,7 +1182,7 @@ function RuleEditor({ open, node, rule, onClose }: EditorProps) {
           <Button variant="outline" onClick={onClose}>
             {t('common.cancel')}
           </Button>
-          <Button onClick={() => save.mutate()} disabled={save.isPending}>
+          <Button onClick={() => save.mutate()} disabled={save.isPending || anyUnreadable}>
             {t('common.save')}
           </Button>
         </div>
@@ -1160,12 +1227,32 @@ export function ReconciliationRules({ canWrite }: { canWrite: boolean }) {
     queryFn: () => payeesApi.list(),
   })
   const names = { accounts: accountList, payees: payeeList }
+  // The editor keeps the notation it mounts with, so it waits for the setting.
+  const formatSettled = useDisplayLocaleSettled()
 
+  // The switch moves at once and holds while the save runs; only the rule
+  // being saved ignores clicks, the others stay usable. A custom rule's id
+  // comes from its name, so two sets can share one: the key carries the set.
+  const pendingKey = (node: string, id: string) => `${node}/${id}`
+  const [toggling, setToggling] = useState<Record<string, boolean>>({})
   const toggle = useMutation({
     mutationFn: ({ node, rule }: { node: string; rule: ReconciliationRule }) =>
       reconciliationApi.updateRule(node, rule.id, { enabled: !rule.enabled }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['reconciliation-rules'] }),
+    onMutate: ({ node, rule }) => setToggling((prev) => ({ ...prev, [pendingKey(node, rule.id)]: !rule.enabled })),
+    onSuccess: async (updated, { node, rule }) => {
+      // Keep the saved state even if the refetch below fails.
+      queryClient.setQueryData<ReconciliationNode[]>(['reconciliation-rules'], (old) =>
+        old?.map((group) =>
+          group.node !== node
+            ? group
+            : { ...group, rules: group.rules.map((r) => (r.id === rule.id ? { ...r, enabled: updated.enabled } : r)) },
+        ),
+      )
+      await queryClient.invalidateQueries({ queryKey: ['reconciliation-rules'] })
+    },
     onError: (error) => toast.error(extractApiError(error, t('common.error'))),
+    onSettled: (_result, _error, { node, rule }) =>
+      setToggling((prev) => { const next = { ...prev }; delete next[pendingKey(node, rule.id)]; return next }),
   })
 
   // Moving one rule sends the whole order, because that is what the API
@@ -1278,42 +1365,51 @@ export function ReconciliationRules({ canWrite }: { canWrite: boolean }) {
                 thresholds. Scoped to this set, so the file says what the
                 heading above it says. */}
             <div className="flex items-center gap-1.5 shrink-0">
-              <Button
-                size="sm"
-                variant="outline"
-                className="gap-1.5 h-8"
-                onClick={() => exporting.mutate(group.node)}
-                disabled={exporting.isPending}
-              >
-                <Download size={12} />
-                <span className="hidden sm:inline">{t('rules.export')}</span>
-              </Button>
-              {canWrite && (
+              <Hint label={t('rules.export')}>
                 <Button
                   size="sm"
                   variant="outline"
                   className="gap-1.5 h-8"
-                  onClick={() => {
-                    importTarget.current = group.node
-                    fileInput.current?.click()
-                  }}
-                  disabled={importing.isPending}
+                  onClick={() => exporting.mutate(group.node)}
+                  disabled={exporting.isPending}
+                  aria-label={t('rules.export')}
                 >
-                  <Upload size={12} />
-                  <span className="hidden sm:inline">{t('rules.import')}</span>
+                  <Download size={12} />
+                  <span className="hidden sm:inline">{t('rules.export')}</span>
                 </Button>
+              </Hint>
+              {canWrite && (
+                <Hint label={t('rules.import')}>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="gap-1.5 h-8"
+                    onClick={() => {
+                      importTarget.current = group.node
+                      fileInput.current?.click()
+                    }}
+                    disabled={importing.isPending}
+                    aria-label={t('rules.import')}
+                  >
+                    <Upload size={12} />
+                    <span className="hidden sm:inline">{t('rules.import')}</span>
+                  </Button>
+                </Hint>
               )}
               {canWrite && (
                 // Last and solid, the same place, shape and word as on
                 // the categorization card above.
-                <Button
-                  size="sm"
-                  className="gap-1.5 h-8"
-                  onClick={() => setEditing({ node: group.node, rule: null })}
-                >
-                  <Plus size={13} />
-                  <span className="hidden sm:inline">{t('rules.add')}</span>
-                </Button>
+                <Hint label={t('rules.add')}>
+                  <Button
+                    size="sm"
+                    className="gap-1.5 h-8"
+                    onClick={() => setEditing({ node: group.node, rule: null })}
+                    aria-label={t('rules.add')}
+                  >
+                    <Plus size={13} />
+                    <span className="hidden sm:inline">{t('rules.add')}</span>
+                  </Button>
+                </Hint>
               )}
             </div>
           </div>
@@ -1325,7 +1421,7 @@ export function ReconciliationRules({ canWrite }: { canWrite: boolean }) {
                 className={cn(
                   'px-4 sm:px-5 py-3 hover:bg-muted transition-colors',
                   canWrite && 'cursor-pointer',
-                  !rule.enabled && 'opacity-55',
+                  !(toggling[pendingKey(group.node, rule.id)] ?? rule.enabled) && 'opacity-55',
                 )}
                 onClick={() => { if (canWrite) setEditing({ node: group.node, rule }) }}
               >
@@ -1345,26 +1441,30 @@ export function ReconciliationRules({ canWrite }: { canWrite: boolean }) {
                         className="flex flex-col -space-y-1 mt-0.5"
                         onClick={(e) => e.stopPropagation()}
                       >
-                        <button
-                          className="text-muted-foreground hover:text-foreground disabled:opacity-25 disabled:hover:text-muted-foreground"
-                          disabled={index === 0 || move.isPending}
-                          title={t('reconciliation.moveUp')}
-                          onClick={() =>
-                            move.mutate({ node: group.node, ids: swap(group.rules, index, index - 1) })
-                          }
-                        >
-                          <ChevronUp size={13} />
-                        </button>
-                        <button
-                          className="text-muted-foreground hover:text-foreground disabled:opacity-25 disabled:hover:text-muted-foreground"
-                          disabled={index === group.rules.length - 1 || move.isPending}
-                          title={t('reconciliation.moveDown')}
-                          onClick={() =>
-                            move.mutate({ node: group.node, ids: swap(group.rules, index, index + 1) })
-                          }
-                        >
-                          <ChevronDown size={13} />
-                        </button>
+                        <Hint label={t('reconciliation.moveUp')}>
+                          <button
+                            aria-label={t('reconciliation.moveUp')}
+                            className={cn('p-0.5', iconAction)}
+                            disabled={index === 0 || move.isPending}
+                            onClick={() =>
+                              move.mutate({ node: group.node, ids: swap(group.rules, index, index - 1) })
+                            }
+                          >
+                            <ChevronUp size={13} />
+                          </button>
+                        </Hint>
+                        <Hint label={t('reconciliation.moveDown')}>
+                          <button
+                            aria-label={t('reconciliation.moveDown')}
+                            className={cn('p-0.5', iconAction)}
+                            disabled={index === group.rules.length - 1 || move.isPending}
+                            onClick={() =>
+                              move.mutate({ node: group.node, ids: swap(group.rules, index, index + 1) })
+                            }
+                          >
+                            <ChevronDown size={13} />
+                          </button>
+                        </Hint>
                       </div>
                     )}
                   </div>
@@ -1384,7 +1484,7 @@ export function ReconciliationRules({ canWrite }: { canWrite: boolean }) {
                           )}
                         </span>
                       )}
-                      {!rule.enabled && (
+                      {!(toggling[pendingKey(group.node, rule.id)] ?? rule.enabled) && (
                         <span className="text-[10px] font-semibold bg-muted text-muted-foreground px-1.5 py-0.5 rounded-full">
                           {t('rules.inactive')}
                         </span>
@@ -1406,19 +1506,17 @@ export function ReconciliationRules({ canWrite }: { canWrite: boolean }) {
                           categorization rule and a matching rule are the
                           same promise made twice and reading as two
                           unrelated features was the whole complaint. */}
-                      <button
-                        className={cn(
-                          'p-1.5 rounded-md transition-colors hover:bg-background',
-                          rule.enabled
-                            ? 'text-emerald-600 hover:text-emerald-700'
-                            : 'text-muted-foreground hover:text-foreground',
-                        )}
-                        title={t(rule.enabled ? 'rules.turnOff' : 'rules.turnOn')}
-                        onClick={() => toggle.mutate({ node: group.node, rule })}
-                        disabled={toggle.isPending}
-                      >
-                        <Power size={13} />
-                      </button>
+                      <Hint label={t((toggling[pendingKey(group.node, rule.id)] ?? rule.enabled) ? 'rules.activeHint' : 'rules.inactiveHint')}>
+                        <span className="inline-flex px-1">
+                          <Switch
+                            size="sm"
+                            tone="success"
+                            checked={toggling[pendingKey(group.node, rule.id)] ?? rule.enabled}
+                            onCheckedChange={() => { if (!(pendingKey(group.node, rule.id) in toggling)) toggle.mutate({ node: group.node, rule }) }}
+                            aria-label={t((toggling[pendingKey(group.node, rule.id)] ?? rule.enabled) ? 'rules.turnOff' : 'rules.turnOn')}
+                          />
+                        </span>
+                      </Hint>
                       {/* Only where there is something to undo. Putting
                           a rule back the way we ship it and getting rid
                           of it are different wishes, and one icon for
@@ -1426,14 +1524,16 @@ export function ReconciliationRules({ canWrite }: { canWrite: boolean }) {
                           version of a rule or keep it, and nothing
                           else. */}
                       {rule.customised && rule.origin === 'default' && (
-                        <button
-                          className="p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-background transition-colors"
-                          title={t('reconciliation.restore')}
-                          onClick={() => reset.mutate({ node: group.node, id: rule.id })}
-                          disabled={reset.isPending}
-                        >
-                          <RotateCcw size={13} />
-                        </button>
+                        <Hint label={t('reconciliation.restore')}>
+                          <button
+                            aria-label={t('reconciliation.restore')}
+                            className={cn('p-1.5', iconAction)}
+                            onClick={() => reset.mutate({ node: group.node, id: rule.id })}
+                            disabled={reset.isPending}
+                          >
+                            <RotateCcw size={13} />
+                          </button>
+                        </Hint>
                       )}
                       {/* No rule we refuse to remove, ours included. A
                           matching policy decides what happens to
@@ -1441,14 +1541,16 @@ export function ReconciliationRules({ canWrite }: { canWrite: boolean }) {
                           believe in is not a reason to make them keep
                           it. What we keep is the name, so the list below
                           can offer it back. */}
-                      <button
-                        className="p-1.5 rounded-md text-muted-foreground hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950 transition-colors"
-                        title={t('common.delete')}
-                        onClick={() => setDeleting({ node: group.node, rule })}
-                        disabled={remove.isPending}
-                      >
-                        <Trash2 size={13} />
-                      </button>
+                      <Hint label={t('common.delete')}>
+                        <button
+                          aria-label={t('common.delete')}
+                          className={cn('p-1.5', iconDanger)}
+                          onClick={() => setDeleting({ node: group.node, rule })}
+                          disabled={remove.isPending}
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </Hint>
                     </div>
                   )}
                 </div>
@@ -1473,15 +1575,15 @@ export function ReconciliationRules({ canWrite }: { canWrite: boolean }) {
                 {t('reconciliation.discarded')}
               </span>
               {group.discarded.map((gone) => (
-                <button
-                  key={gone.id}
-                  className="text-[11px] font-medium text-muted-foreground hover:text-foreground underline decoration-dotted underline-offset-2 disabled:opacity-50"
-                  disabled={!canWrite || reset.isPending}
-                  title={t('reconciliation.restore')}
-                  onClick={() => reset.mutate({ node: group.node, id: gone.id })}
-                >
-                  {t(SHIPPED_NAME[gone.id] ?? 'reconciliation.rule.unknown')}
-                </button>
+                <Hint key={gone.id} label={t('reconciliation.restore')}>
+                  <button
+                    className="text-[11px] font-medium text-muted-foreground hover:text-foreground underline decoration-dotted underline-offset-2 disabled:opacity-50"
+                    disabled={!canWrite || reset.isPending}
+                    onClick={() => reset.mutate({ node: group.node, id: gone.id })}
+                  >
+                    {t(SHIPPED_NAME[gone.id] ?? 'reconciliation.rule.unknown')}
+                  </button>
+                </Hint>
               ))}
             </div>
           )}
@@ -1565,12 +1667,14 @@ export function ReconciliationRules({ canWrite }: { canWrite: boolean }) {
         </DialogContent>
       </Dialog>
 
-      <RuleEditor
-        open={editing !== null}
-        node={editing?.node ?? ''}
-        rule={editing?.rule ?? null}
-        onClose={() => setEditing(null)}
-      />
+      {formatSettled && (
+        <RuleEditor
+          open={editing !== null}
+          node={editing?.node ?? ''}
+          rule={editing?.rule ?? null}
+          onClose={() => setEditing(null)}
+        />
+      )}
     </>
   )
 }

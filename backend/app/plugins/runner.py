@@ -8,21 +8,33 @@ call needs travel in its body, never in a URL.
 from __future__ import annotations
 
 import json
+import time
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import quote
 
 import httpx
 
 from app.core.config import get_settings
 
-#: The runner waits up to its own call timeout; this leaves room for it.
+#: Seconds for a call that asks for no time of its own, as the runner would otherwise give it all of PLUGINS_CALL_TIMEOUT.
+_CALL_TIMEOUT = 60
+#: The runner waits that long itself; this leaves room for it.
 _CALL_MARGIN = 15.0
 _INSTALL_TIMEOUT = 660.0
+_HEALTH_TIMEOUT = 3.0
+_REACHABILITY_TTL = 15.0
+
+#: Last `/health` probe: ((url, token), client_cls, checked_at, reachable).
+_reachability_cache: tuple[tuple[str, str], object, float, bool] | None = None
 
 
 class RunnerUnavailable(Exception):
     """No runner is configured, or it can't be reached."""
+
+
+class RunnerTimedOut(RunnerUnavailable):
+    """The runner took the request and gave no answer in time."""
 
 
 class RunnerRefused(Exception):
@@ -54,6 +66,38 @@ def configured() -> bool:
     return bool(settings.plugins_runner_url and settings.plugins_runner_token)
 
 
+def reset_reachability_cache() -> None:
+    """Forget the cached runner health check so the next probe contacts the runner."""
+    global _reachability_cache
+    _reachability_cache = None
+
+
+async def reachable(*, force: bool = False) -> bool:
+    """Whether the configured plugin runner currently responds to `/health`.
+
+    Cached for a short TTL keyed by runner URL and token so listing the catalog
+    stays responsive while still noticing when the runner comes up or goes down.
+    """
+    global _reachability_cache
+    if not configured():
+        return False
+    settings = get_settings()
+    key = (settings.plugins_runner_url, settings.plugins_runner_token)
+    now = time.monotonic()
+    if not force and _reachability_cache is not None:
+        cached_key, cached_client, checked_at, cached_result = _reachability_cache
+        if cached_key == key and cached_client is RunnerClient and (now - checked_at) < _REACHABILITY_TTL:
+            return cached_result
+    try:
+        async with RunnerClient() as client:
+            await client.health(timeout=_HEALTH_TIMEOUT)
+        ok = True
+    except Exception:
+        ok = False
+    _reachability_cache = (key, RunnerClient, time.monotonic(), ok)
+    return ok
+
+
 def _path(plugin_id: str) -> str:
     owner, _, name = plugin_id.partition("/")
     return f"/plugins/{quote(owner, safe='')}/{quote(name, safe='')}"
@@ -81,6 +125,8 @@ class RunnerClient:
     async def _send(self, method: str, url: str, **kwargs: Any) -> httpx.Response:
         try:
             response = await self._client.request(method, url, **kwargs)
+        except httpx.ReadTimeout as exc:
+            raise RunnerTimedOut(f"the plugin runner didn't answer in time: {exc}") from exc
         except httpx.HTTPError as exc:
             raise RunnerUnavailable(f"the plugin runner can't be reached: {exc}") from exc
         if response.status_code == 401:
@@ -93,8 +139,8 @@ class RunnerClient:
             raise RunnerRefused(str(detail or f"runner error {response.status_code}"), response.status_code)
         return response
 
-    async def health(self) -> dict[str, Any]:
-        return (await self._send("GET", "/health")).json()
+    async def health(self, *, timeout: float = _HEALTH_TIMEOUT) -> dict[str, Any]:
+        return (await self._send("GET", "/health", timeout=timeout)).json()
 
     async def installed(self) -> list[RunnerPlugin]:
         rows = (await self._send("GET", "/plugins")).json()
@@ -133,21 +179,23 @@ class RunnerClient:
         securo: dict[str, Any] | None = None,
         commit: str | None = None,
         timeout: int | None = None,
+        queue: Literal["syncs", "views", "actions"] = "syncs",
     ) -> Any:
-        """Run `method` at `commit` (the latest installed when omitted); RunnerRefused 404 if it isn't there."""
+        """Run `method` at `commit` (the latest installed when omitted); RunnerRefused 404 if it isn't there.
+
+        `queue` says what for: a plugin's views and actions don't wait for its syncs, nor for each other.
+        """
         body: dict[str, Any] = {
             "method": method, "params": params or {}, "secrets": secrets or {},
-            "config": config or {}, "securo": securo or {},
+            "config": config or {}, "securo": securo or {}, "queue": queue, "timeout": timeout or _CALL_TIMEOUT,
         }
         if commit is not None:
             body["commit"] = commit
-        if timeout is not None:
-            body["timeout"] = timeout
         response = await self._send(
             "POST",
             f"{_path(plugin_id)}/call",
             json=body,
-            timeout=(timeout or 60) + _CALL_MARGIN,
+            timeout=body["timeout"] + _CALL_MARGIN,
         )
         reply = response.json()
         if not reply.get("ok"):

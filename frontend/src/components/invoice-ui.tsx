@@ -106,19 +106,21 @@ export function Segmented<T extends string>({
   testIdPrefix: string
 }) {
   return (
-    <div className="inline-flex rounded-lg border border-border bg-muted p-0.5 text-xs font-medium">
+    <div className="inline-flex max-w-full flex-wrap rounded-lg border border-border bg-muted p-0.5 text-xs font-medium">
       {options.map((option) => {
         const active = value === option.value
         return (
           <button
             key={option.value}
+            type="button"
+            aria-pressed={active}
             onClick={() => onChange(option.value)}
             data-testid={`${testIdPrefix}-${option.value}`}
             className={cn(
-              'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md transition-colors whitespace-nowrap',
+              'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md max-sm:min-h-11 transition-colors whitespace-nowrap',
               active
                 ? 'bg-card text-foreground shadow-sm'
-                : 'text-muted-foreground hover:text-foreground',
+                : 'text-foreground/70 hover:text-foreground',
             )}
           >
             {option.label}
@@ -130,7 +132,7 @@ export function Segmented<T extends string>({
                 data-testid={`${testIdPrefix}-${option.value}-count`}
                 className={cn(
                   'tabular-nums text-[11px]',
-                  active ? 'text-muted-foreground' : 'text-muted-foreground/70',
+                  active ? 'text-muted-foreground' : 'text-foreground/70',
                 )}
               >
                 {option.count}

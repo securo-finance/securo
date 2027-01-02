@@ -15,6 +15,7 @@ vi.mock('@/contexts/auth-context', () => ({
 }))
 vi.mock('@/contexts/workspace-context', () => ({
   useWorkspace: () => ({ canWrite: true }),
+  useHasModule: () => () => true,
 }))
 vi.mock('@/contexts/collection-filter-context', () => ({
   useCollectionFilter: () => ({ activeAccountIds: null }),
@@ -23,8 +24,10 @@ vi.mock('@/hooks/use-privacy-mode', () => ({
   usePrivacyMode: () => ({ mask: (value: string) => value }),
 }))
 vi.mock('@/hooks/use-display-locale', () => ({
+  useDisplayLocaleSettled: () => true,
   useDisplayLocale: () => 'en', useDateLocale: () => 'en-US',
 }))
+vi.mock('@/hooks/use-timezone', () => ({ useEffectiveTimezone: () => 'UTC' }))
 vi.mock('@/components/bank-connect-dialog', () => ({ BankConnectDialog: () => null }))
 vi.mock('@/components/connector-select-dialog', () => ({ ConnectorSelectDialog: () => null }))
 vi.mock('@/components/oauth-connect-dialog', () => ({ OAuthConnectDialog: () => null }))
@@ -160,6 +163,13 @@ describe('account edit payload', () => {
       }
     },
   )
+
+  it.each([null, 'synthetic-connection'])('marks excluded open rows without hiding them: %s', async (connection_id) => {
+    stored = account({ connection_id, exclude_from_reports: true })
+    renderWithProviders(<AccountsPage />, { route: '/accounts' })
+    const row = (await screen.findByText('Original label')).closest('a')!
+    expect(within(row).getByText(t('accounts.excludedBadge'))).toBeVisible()
+  })
 
   it('keeps a closed account out of the edit UI entirely', async () => {
     stored = account({ is_closed: true, closed_at: '2026-07-01T00:00:00Z' })

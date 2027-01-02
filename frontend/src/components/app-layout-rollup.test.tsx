@@ -27,16 +27,25 @@ vi.mock('@/contexts/workspace-context', () => ({
 vi.mock('@/contexts/collection-filter-context', () => ({
   useCollectionFilter: () => ({ activeAccountIds: state.activeAccountIds }),
 }))
+vi.mock('@/hooks/use-media-query', () => ({ useMediaQuery: () => true }))
 vi.mock('@/hooks/use-feature-flags', () => ({
   useFeatureFlags: () => ({ agentsEnabled: false }),
 }))
 vi.mock('@/hooks/use-local-auth', () => ({ useLocalAuthEnabled: () => false }))
-vi.mock('@/hooks/use-display-locale', () => ({ useDisplayLocale: () => 'en-US' }))
+vi.mock('@/hooks/use-display-locale', () => ({
+  useDisplayLocale: () => 'en-US',
+  useDateLocale: () => 'en-US',
+}))
 vi.mock('next-themes', () => ({ useTheme: () => ({ theme: 'light', setTheme: vi.fn() }) }))
 vi.mock('@/lib/api', () => ({
   auth: {},
   admin: { defaultColors: async () => ({ light: null, dark: null }) },
   accounts: { list: async () => state.accounts },
+  notifications: {
+    list: async () => ({ items: [], unread_count: 0 }),
+    markRead: vi.fn(),
+    markAllRead: vi.fn(),
+  },
 }))
 vi.mock('@/components/collection-selector', () => ({ CollectionSelector: () => null }))
 vi.mock('@/components/workspace-switcher', () => ({ WorkspaceSwitcher: () => null }))

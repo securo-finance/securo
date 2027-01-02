@@ -22,6 +22,11 @@ migration = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(migration)
 
 
+def test_account_exclusion_migration_follows_local_plugins():
+    assert migration.revision == "187"
+    assert migration.down_revision == "186"
+
+
 def test_account_exclusion_migration_preserves_rows_and_roundtrips():
     engine = sa.create_engine("sqlite://")
     try:

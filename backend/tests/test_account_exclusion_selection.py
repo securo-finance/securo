@@ -63,7 +63,11 @@ async def selection_scene(session, test_user, test_workspace, monkeypatch):
         id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
         name="Other", icon="tag", color="#111111",
     )
-    session.add_all([food, other])
+    salary = Category(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Salary", icon="tag", color="#222222", is_income=True,
+    )
+    session.add_all([food, other, salary])
     await session.flush()
     accounts = {}
     for name, opening, income, expense, pending, virtual in [
@@ -88,12 +92,13 @@ async def selection_scene(session, test_user, test_workspace, monkeypatch):
             ("pending", pending, "debit", date(2026, 7, 20), "manual", "pending"),
         ]:
             split = name == "flagged" and description == "expense"
+            category = salary if direction == "credit" else food
             tx = Transaction(
                 id=uuid.uuid4(), user_id=test_user.id, workspace_id=ws,
                 account_id=account.id, description=f"{name} {description}",
                 amount=Decimal(amount), amount_primary=Decimal(amount), currency="BRL",
                 date=when, effective_date=when, type=direction, source=source, status=status,
-                category_id=food.id if ws == test_workspace.id and not split else None,
+                category_id=category.id if ws == test_workspace.id and not split else None,
                 has_category_lines=split,
             )
             if split:
@@ -228,15 +233,60 @@ async def test_registered_aggregate_selection_sum(
         session, CallContext(user_id=scene["user"], workspace_id=scene["workspace"]),
         "aggregate", arguments,
     )
-    # Split flagged expenses must not reappear through a non-account grouping.
-    assert sum(item["value"] for item in result["items"]) == expense
+    # A genuine empty MCP array is omission, so it reads the implicit default
+    # rollup; only foreign/unknown selections produce no buckets.
+    expected_expense = 30 if scope == "empty" else expense
+    assert sum(item["value"] for item in result["items"]) == expected_expense
     assert result["total"] == len(result["items"])
-    if scope in {"empty", "foreign", "unknown"}:
+    if scope == "empty":
+        assert {item["bucket"]: (item["value"], item["count"]) for item in result["items"]} == {
+            str(scene["food"]): (30, 2),
+        }
+    elif scope in {"foreign", "unknown"}:
         assert result["items"] == []
     elif scope in {"flagged", "flagged-and-foreign"}:
         assert {item["bucket"]: (item["value"], item["count"]) for item in result["items"]} == {
             str(scene["food"]): (50, 1), str(scene["other"]): (20, 1),
         }
+
+
+async def test_registered_aggregate_empty_array_means_implicit_default(session, selection_scene):
+    """An empty MCP array is omission, not a request for zero money.
+
+    RED against pre-correction: aggregate reconstructs [] and returns no
+    buckets (0.0), while the implicit default rollup returns the included
+    expense and still omits the flagged split.
+    """
+    scene = selection_scene
+
+    async def run(account_ids):
+        arguments: dict[str, object] = {
+            "metric": "sum", "group_by": "category", "tx_type": "expense",
+            "from_date": "2026-07-01", "to_date": "2026-07-31",
+        }
+        if account_ids is not None:
+            arguments["account_ids"] = account_ids
+        return await call_tool(
+            session,
+            CallContext(user_id=scene["user"], workspace_id=scene["workspace"]),
+            "aggregate",
+            arguments,
+        )
+
+    omitted = await run(None)
+    assert omitted["items"] and sum(item["value"] for item in omitted["items"]) == 30
+
+    # The explicit flagged selection still restores the flagged split.
+    flagged = await run([str(scene["accounts"]["flagged"].id)])
+    assert sum(item["value"] for item in flagged["items"]) == 70
+
+    # Malformed input is still rejected, never reinterpreted as "all money".
+    with pytest.raises(ValueError):
+        await run(["not-a-uuid"])
+
+    empty = await run([])
+    # RED against pre-correction: ([], 0) against the implicit default buckets.
+    assert (empty["items"], empty["total"]) == (omitted["items"], omitted["total"])
 
 
 @pytest.mark.parametrize("metric,expected", [("sum", 70), ("count", 1), ("avg", 70)])
@@ -463,7 +513,9 @@ async def test_selected_flagged_fx_split_preserves_parts_balance_and_raw_rows(se
     session.add_all([ignored, FxRate(base_currency="USD", quote_currency="BRL",
         date=date(2026, 6, 1), rate=Decimal("5"), source="test")])
     tx = await session.scalar(select(Transaction).where(Transaction.description == "flagged expense"))
-    tx.currency, tx.amount_primary = "USD", Decimal("350")
+    # A row in another currency carries its account-currency value (ADR 0027);
+    # the account balance reads that column, not the primary stamp.
+    tx.currency, tx.amount_primary, tx.amount_account = "USD", Decimal("350"), Decimal("350")
     tx.category_lines[0].amount = Decimal("40")
     tx.category_lines.append(TransactionCategoryLine(
         id=uuid.uuid4(), workspace_id=scene["workspace"], category=ignored,

@@ -125,6 +125,51 @@ async def test_every_pack_installs_whole_and_passes_the_rule_validator(session: 
         await validate_rule_definition(session, workspace_id, rule.conditions, rule.actions)
 
 
+# --- What the BR pack categorizes ----------------------------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("description", "txn_type", "is_transfer"),
+    [
+        # Pix and TED from or to someone else are income and expenses (issue #221).
+        ("PIX RECEBIDO JOAO DA SILVA", "credit", False),
+        ("TRANSFERENCIA RECEBIDA PIX MARIA", "credit", False),
+        ("PIX ENVIADO PADARIA DO ZE", "debit", False),
+        ("PIX TRANSF ENVIADA JOAO DA SILVA", "debit", False),
+        # Money moved between the user's own accounts stays a transfer.
+        ("TED MESMA TITULARIDADE", "debit", True),
+        ("TRANSFERENCIA ENTRE CONTAS", "credit", True),
+        ("PIX ENVIADO CONTA PROPRIA", "debit", True),
+    ],
+)
+async def test_br_pack_files_only_own_account_moves_as_transfers(
+    session: AsyncSession, ids, description, txn_type, is_transfer,
+):
+    from app.services.rule_service import apply_rules_to_transaction
+
+    workspace_id, user_id = ids
+    rules = (await install_rule_pack(session, workspace_id, user_id, "BR", "pt-BR", create_missing_categories=True)).rules
+    transfers_id = next(
+        uuid.UUID(a["value"]) for r in rules if r.source_key == "transferencia"
+        for a in r.actions if a["op"] == "set_category"
+    )
+    account = Account(
+        user_id=user_id, workspace_id=workspace_id, name="Conta", type="checking",
+        balance=Decimal("0"), currency="BRL",
+    )
+    session.add(account)
+    await session.flush()
+    txn = Transaction(
+        user_id=user_id, workspace_id=workspace_id, account_id=account.id, description=description,
+        amount=Decimal("250"), date=date(2026, 11, 3), type=txn_type, currency="BRL", source="manual",
+    )
+
+    await apply_rules_to_transaction(session, user_id, txn)
+
+    assert (txn.category_id == transfers_id) is is_transfer
+
+
 # --- Installing records the origin --------------------------------------------------
 
 
@@ -468,3 +513,210 @@ async def test_api_refuses_a_stale_or_foreign_preview(
     for headers in (auth_headers, other):
         packs = {p["code"]: p for p in (await client.get("/api/rules/packs", headers=headers)).json()}
         assert packs["BR"]["rules_from_pack"] == total
+
+
+# --- What the BR pack's utility, fee and brand rules categorize (issue #285) ---------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("description", "txn_type", "category"),
+    [
+        # Utilities: energy, water and gas concessionaires are housing.
+        ("ENEL DISTRIBUICAO SAO PAULO", "debit", "housing"),
+        ("LIGHT SERVICOS DE ELETRICIDADE", "debit", "housing"),
+        ("CPFL PAULISTA", "debit", "housing"),
+        ("SABESP CONTA 0123", "debit", "housing"),
+        ("ÁGUAS DO RIO", "debit", "housing"),
+        ("IGUA SANEAMENTO", "debit", "housing"),
+        ("COMGAS", "debit", "housing"),
+        ("CEG RIO", "debit", "housing"),
+        # A word that only contains a utility's name is not that utility.
+        ("SPOTLIGHT CINEMAS", "debit", None),
+        ("SHOPPING IGUATEMI", "debit", None),
+        # Bank fees and charges are taxes, before any merchant in the line.
+        ("IOF COMPRA INTERNACIONAL STEAM", "debit", "taxes"),
+        ("TARIFA PACOTE SERVICOS", "debit", "taxes"),
+        ("JUROS ROTATIVO", "debit", "taxes"),
+        ("ENCARGOS ATRASO", "debit", "taxes"),
+        ("TARIFA SAQUE", "debit", "taxes"),
+        # Interest the bank pays is income, not a charge.
+        ("JUROS S/ CAPITAL", "credit", None),
+        # A cash withdrawal moves the user's own money, like the pack's transfers.
+        ("SAQUE BANCO24HORAS", "debit", "transfers"),
+        # Brands.
+        ("ZÉ DELIVERY", "debit", "food"),
+        ("POSTO IPIRANGA", "debit", "transport"),
+        ("PETROBRAS BR", "debit", "transport"),
+        ("VELOE", "debit", "transport"),
+        ("CONECTCAR", "debit", "transport"),
+        ("ATACADAO SA", "debit", "groceries"),
+        ("PÃO DE AÇÚCAR 1234", "debit", "groceries"),
+        ("DROGARIASPACHECO", "debit", "health"),
+        ("PAGUEMENOS 0987", "debit", "health"),
+        # The brand is written both glued and with a space.
+        ("PAGUE MENOS 0451", "debit", "health"),
+        ("TICKETMASTER BRASIL", "debit", "leisure"),
+        ("STEAMGAMES.COM", "debit", "leisure"),
+        # A surname is not a pharmacy chain.
+        ("BOLETO JOAO PACHECO", "debit", None),
+        # A telecom name only counts as a whole word, at the start of the line
+        # and on a debit, as the bill and the top-up charge write it.
+        ("TIM CONTROLE", "debit", "subscriptions"),
+        ("VIVO FIBRA", "debit", "subscriptions"),
+        ("CLARO NET", "debit", "subscriptions"),
+        ("CLARO NET VIRTUA", "debit", "subscriptions"),
+        ("TIM CELULAR", "debit", "subscriptions"),
+        ("PAG*CLARO NET", "debit", "subscriptions"),
+        ("PAG*CLARO RECARGA", "debit", "subscriptions"),
+        ("PAG* VIVO", "debit", "subscriptions"),
+        ("DEB.AUTOM. TIM CONTROLE", "debit", "subscriptions"),
+        ("DEB AUTOMATICO CLARO", "debit", "subscriptions"),
+        ("DEB AUTOM TIM S A", "debit", "subscriptions"),
+        ("DEBITO AUTOMATICO VIVO", "debit", "subscriptions"),
+        ("RECARGA TIM", "debit", "subscriptions"),
+        ("RECARGA VIVO", "debit", "subscriptions"),
+        ("TIMBER STORE", "debit", None),
+        ("TIMBER STEAKHOUSE", "debit", None),
+        ("CLAROS CONTABILIDADE", "debit", None),
+        # Not the carrier; the restaurant rule files it as food.
+        ("CLAROS RESTAURANTE", "debit", "food"),
+        ("VIVOBOX", "debit", None),
+        ("TIM KEYD", "debit", None),
+        # A coffee chain that opens with a carrier's three letters.
+        ("TIM HORTONS", "debit", None),
+        ("PAG*TIM HORTONS", "debit", None),
+        # Anywhere past the start, the name is somebody's or something else's:
+        # a Pix to a person, a show, a bar, a coffee, bottled water.
+        ("PIX ENVIADO TIM SOUZA", "debit", None),
+        ("PIX RECEBIDO MARIA CLARO", "credit", None),
+        ("SHOW AO VIVO INGRESSO", "debit", None),
+        ("BAR VIVO RIO", "debit", None),
+        ("CAFE CLARO", "debit", None),
+        ("AGUA CLARO MINERAL", "debit", None),
+        # Money coming back from the carrier is not the subscription charge.
+        ("CLARO NET VIRTUA", "credit", None),
+        # Vivo Keyd is an esports team, not the carrier: the line falls to the
+        # gym rule on ACADEMIA instead of Subscriptions.
+        ("VIVO KEYD ACADEMIA", "debit", "health"),
+        # A merchant counts wherever the bank puts it, after its own prefix.
+        ("PIX ENVIADO - Cp :12345678-IFOODCOM AGENCIA DE RESTAURANTES", "debit", "food"),
+        ("Transferência enviada|IFOOD.COM AGENCIA", "debit", "food"),
+        ("CB CARREFOUR EXPRE FACT 123", "debit", "groceries"),
+        ("COMPRA CARTAO - No estabelecimento SHELL BOX", "debit", "transport"),
+        ("PAG*MERCADOLIVRE", "debit", "shopping"),
+        ("COMPRA CARTAO - No estabelecimento SHOPEE", "debit", "shopping"),
+        ("ASSAI ATACADISTA", "debit", "groceries"),
+        # IMPOSTO holds POSTO: it is a tax, never fuel.
+        ("PAGAMENTO DE IMPOSTO", "debit", "taxes"),
+        ("POSTO SAO JORGE", "debit", "transport"),
+        # 99 is the app's name, not any number in the line.
+        ("99 APP", "debit", "transport"),
+        ("99POP*VIAGEM", "debit", "transport"),
+        ("PIX ENVIADO - Cp :12345678-99 TECNOLOGIA LTDA", "debit", "transport"),
+        ("FRANPRIX 5599", "debit", None),
+        # Uber rides and Uber Eats are told apart.
+        ("UBER *TRIP 9921", "debit", "transport"),
+        ("UBER EATS", "debit", "food"),
+        ("Uber Eats - Jantar", "debit", "food"),
+        # Streaming, and Amazon's video apart from its store.
+        ("NETFLIX.COM", "debit", "subscriptions"),
+        ("Ebn*Spotify", "debit", "subscriptions"),
+        ("APPLE.COM/BILL", "debit", "subscriptions"),
+        ("AMAZON PRIME VIDEO", "debit", "subscriptions"),
+        ("AMAZON MKTPLACE PMTS", "debit", "shopping"),
+        # Restaurants, bakeries, neighborhood markets, clinics, stores, transit.
+        ("PIX ENVIADO - Cp :12345678-PIZZARIA DO BAIRRO LTDA", "debit", "food"),
+        ("PADARIA SANTA ROSA", "debit", "food"),
+        ("ACAI DA PRAIA", "debit", "food"),
+        ("HORTIFRUTI LARANJEIRAS", "debit", "groceries"),
+        ("MERCADINHO DA ESQUINA", "debit", "groceries"),
+        ("CLINICA ODONTOLOGICA SORRISO", "debit", "health"),
+        ("LABORATORIO EXEMPLO EXAMES", "debit", "health"),
+        ("UNIMED RIO", "debit", "health"),
+        ("LOJAS RENNER", "debit", "shopping"),
+        ("ALIEXPRESS", "debit", "shopping"),
+        ("RECARGA BILHETE UNICO", "debit", "transport"),
+        ("LATAM AIRLINES", "debit", "transport"),
+        # A Pix to a person whose surname is a brand stays uncategorized.
+        ("PIX ENVIADO - Cp :12345678-Ana Renner Souza", "debit", None),
+        ("PIX ENVIADO - Cp :12345678-Paulo Metropolitano", "debit", None),
+        ("FAMILIA SILVA", "debit", None),
+        # A bus company, a surname, a real estate agency and a fashion label
+        # that share a word with a merchant rule.
+        ("EXPRESSO GUANABARA PASSAGEM", "debit", None),
+        ("SUPERMERCADOS GUANABARA", "debit", "groceries"),
+        ("PIX ENVIADO - Cp :12345678-Maria Fleury Campos", "debit", None),
+        ("METRO QUADRADO IMOVEIS", "debit", None),
+        ("METRO RIO CARTAO", "debit", "transport"),
+        ("EMPORIO ARMANI", "debit", None),
+    ],
+)
+async def test_br_pack_categorizes_utilities_fees_and_brands(
+    session: AsyncSession, ids, description, txn_type, category,
+):
+    from app.services.rule_service import apply_rules_to_transaction
+
+    workspace_id, user_id = ids
+    manifest = json.loads((PACKS_DIR / "br.json").read_text(encoding="utf-8"))
+    category_key_by_rule = {
+        r["key"]: a["value"]
+        for r in manifest["contributes"]["rules"] for a in r["actions"] if a["op"] == "set_category"
+    }
+    rules = (await install_rule_pack(session, workspace_id, user_id, "BR", "pt-BR", create_missing_categories=True)).rules
+    category_ids = {
+        category_key_by_rule[r.source_key]: uuid.UUID(a["value"])
+        for r in rules for a in r.actions if a["op"] == "set_category"
+    }
+    account = Account(
+        user_id=user_id, workspace_id=workspace_id, name="Conta", type="checking",
+        balance=Decimal("0"), currency="BRL",
+    )
+    session.add(account)
+    await session.flush()
+    txn = Transaction(
+        user_id=user_id, workspace_id=workspace_id, account_id=account.id, description=description,
+        amount=Decimal("120"), date=date(2026, 11, 3), type=txn_type, currency="BRL", source="manual",
+    )
+
+    await apply_rules_to_transaction(session, user_id, txn)
+
+    expected = category_ids.get(category) if category else None
+    assert category is None or expected is not None, f"no BR rule files into {category}"
+    assert txn.category_id == expected
+
+
+@pytest.mark.asyncio
+async def test_br_streaming_comes_before_a_generic_amazon_rule(session: AsyncSession, ids):
+    """A person's own "Amazon" rule at the usual priority, sorted first by id,
+    does not take Prime Video away from the streaming rule."""
+    from app.services.rule_service import apply_rules_to_transaction
+
+    workspace_id, user_id = ids
+    rules = (await install_rule_pack(session, workspace_id, user_id, "BR", "pt-BR", create_missing_categories=True)).rules
+    subscriptions = next(
+        uuid.UUID(a["value"]) for r in rules if r.source_key == "streaming-assinaturas" for a in r.actions
+    )
+    shopping = next(
+        uuid.UUID(a["value"]) for r in rules if r.source_key == "lojas-online-departamento" for a in r.actions
+    )
+    session.add(Rule(
+        id=uuid.UUID("00000000-0000-4000-8000-000000000001"), user_id=user_id, workspace_id=workspace_id,
+        name="Amazon", conditions_op="and", priority=10, is_active=True,
+        conditions=[{"field": "description", "op": "contains", "value": "AMAZON"}],
+        actions=[{"op": "set_category", "value": str(shopping)}],
+    ))
+    account = Account(
+        user_id=user_id, workspace_id=workspace_id, name="Conta", type="checking",
+        balance=Decimal("0"), currency="BRL",
+    )
+    session.add(account)
+    await session.flush()
+    txn = Transaction(
+        user_id=user_id, workspace_id=workspace_id, account_id=account.id, description="AMAZON PRIME VIDEO",
+        amount=Decimal("19.90"), date=date(2026, 11, 3), type="debit", currency="BRL", source="manual",
+    )
+
+    await apply_rules_to_transaction(session, user_id, txn)
+
+    assert txn.category_id == subscriptions

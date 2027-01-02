@@ -321,11 +321,20 @@ def csv_export_parts(
     primaries: list[Optional[Decimal]] = [None] * len(lines)
     if tx.amount_primary is not None:
         primary = Decimal(str(tx.amount_primary))
-        # Zero-cent shares are kept: the column must still add up to the
-        # transaction's primary amount, however small.
-        shares = _distribute(abs(primary), [line.amount for line in lines], allow_zero=True)
+        # The reports' cents (`_line_share_in_cents`): each part is the
+        # rounded running total through it minus the one before it, so the
+        # column adds up to the primary amount and matches the budget and the
+        # Statement part by part. Zero-cent parts are kept, however small.
+        whole = sum((Decimal(str(line.amount)) for line in lines), Decimal("0"))
+        running = [Decimal("0")]
+        for line in lines:
+            running.append(running[-1] + Decimal(str(line.amount)))
+        rounded = [
+            (abs(primary) * through / whole).quantize(_CENT, rounding=ROUND_HALF_UP)
+            for through in running
+        ]
         primary_sign = Decimal("-1") if primary < 0 else Decimal("1")
-        primaries = [share * primary_sign for share in shares]
+        primaries = [(after - before) * primary_sign for before, after in zip(rounded, rounded[1:])]
     return [
         (line.amount * sign, primaries[i], line.category, str(tx.id), str(i + 1))
         for i, line in enumerate(lines)

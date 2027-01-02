@@ -5,10 +5,10 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.app_clock import app_today
-from app.services import dashboard_service, report_service
+from app.services import dashboard_service, financial_month, report_service
 from mcp_server.auth import CallContext
 from mcp_server.registry import tool
-from mcp_server.tools._helpers import parse_date, resolve_workspace_id
+from mcp_server.tools._helpers import parse_bool, parse_date, resolve_workspace_id
 
 
 def _pri_currency(ctx: CallContext) -> str:
@@ -79,12 +79,17 @@ async def get_income_expenses(
 
 @tool(
     name="get_cash_flow",
-    description="Forward-looking cash flow projection — current balance plus future bookings and recurring transactions.",
+    description=(
+        "Forward-looking cash flow projection — current balance plus future bookings and "
+        "recurring transactions. With baseline=true, the recurring projections are replaced "
+        "by a historical-mean baseline."
+    ),
     parameters={
         "type": "object",
         "properties": {
             "months": {"type": "integer", "minimum": 1, "maximum": 24, "default": 6},
             "interval": {"type": "string", "enum": ["daily", "weekly", "monthly"], "default": "daily"},
+            "baseline": {"type": "boolean", "default": False},
         },
         "additionalProperties": False,
     },
@@ -96,10 +101,18 @@ async def get_cash_flow(
     ctx: CallContext,
     months: int = 6,
     interval: str = "daily",
+    baseline: bool = False,
 ) -> dict[str, Any]:
+    baseline = parse_bool(baseline, field="baseline", default=False)
     ws_id = await resolve_workspace_id(session, ctx)
     rep = await report_service.get_cash_flow_report(
-        session, ws_id, ctx.user_id, months=int(months), interval=interval, currency=_pri_currency(ctx)
+        session,
+        ws_id,
+        ctx.user_id,
+        months=int(months),
+        interval=interval,
+        currency=_pri_currency(ctx),
+        baseline=baseline,
     )
     return _serialize_report(rep)
 
@@ -113,7 +126,11 @@ async def get_cash_flow(
     parameters={
         "type": "object",
         "properties": {
-            "month": {"type": "string", "format": "date", "description": "Any date inside the target month"},
+            "month": {"type": "string", "format": "date", "description": (
+                "The target month, as any date whose year and month name it. Omit "
+                "for the current one. A workspace may start its months on another "
+                "day; the reply gives the dates covered."
+            )},
         },
         "additionalProperties": False,
     },
@@ -125,9 +142,14 @@ async def get_dashboard_snapshot(
     ctx: CallContext,
     month: str | None = None,
 ) -> dict[str, Any]:
-    target = parse_date(month) or app_today().replace(day=1)
     ws_id = await resolve_workspace_id(session, ctx)
+    span = await financial_month.span_for(session, ws_id, parse_date(month), app_today())
+    target = financial_month.key_date(span)
     summary = await dashboard_service.get_summary(session, ws_id, ctx.user_id, month=target)
     if hasattr(summary, "model_dump"):
-        return summary.model_dump(mode="json")
+        return {
+            **summary.model_dump(mode="json"),
+            "from": span.start.isoformat(),
+            "to": span.end.isoformat(),
+        }
     return {"value": str(summary)}

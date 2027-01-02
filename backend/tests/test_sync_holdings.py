@@ -14,6 +14,7 @@ idempotency, and sparse-field merging.
 from __future__ import annotations
 
 import uuid
+from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Optional
@@ -23,7 +24,8 @@ import pytest_asyncio
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.asset import Asset
+from app.core.app_clock import app_today
+from app.models.asset import PROVIDER_ACCRUAL_METADATA_KEY, PROVIDER_VALUE_DATE_METADATA_KEY, Asset
 from app.models.asset_group import AssetGroup
 from app.models.asset_value import AssetValue
 from app.models.bank_connection import BankConnection
@@ -31,12 +33,22 @@ from app.models.user import User
 from app.providers import register_provider
 from app.providers.base import (
     AccountData,
+    AccrualRate,
     BankProvider,
     ConnectionData,
     HoldingData,
     TransactionData,
 )
+from app.schemas.asset import AssetUpdate, AssetValueCreate
+from app.services.asset_service import (
+    add_asset_value,
+    get_asset,
+    get_portfolio_trend,
+    update_asset,
+    get_asset_values_at,
+)
 from app.services.connection_service import _sync_holdings
+from app.services.report_service import get_net_worth_report
 
 
 # ---------------------------------------------------------------------------
@@ -125,6 +137,7 @@ def _holding(
     quantity: Optional[Decimal] = Decimal("1"),
     is_withdrawn: bool = False,
     metadata: Optional[dict] = None,
+    value_date: Optional[date] = None,
 ) -> HoldingData:
     return HoldingData(
         external_id=external_id,
@@ -134,6 +147,7 @@ def _holding(
         quantity=quantity,
         purchase_price=purchase_price,
         purchase_date=purchase_date,
+        value_date=value_date,
         is_withdrawn=is_withdrawn,
         metadata=(
             metadata
@@ -464,6 +478,84 @@ async def test_same_day_resync_updates_asset_value_in_place(
 
 
 @pytest.mark.asyncio
+async def test_a_sync_value_keeps_the_reported_unit_price(
+    session: AsyncSession, test_user: User, mock_connection: BankConnection
+):
+    """The day's value keeps the provider's price per unit, so a chart built
+    from the ledger can value each day's units at the provider's own price."""
+    holding = _holding(external_id="h-1", current_value=Decimal("125"), quantity=Decimal("10"))
+    holding.unit_price = Decimal("12.5")
+    _MockProvider._holdings = [holding]
+    assert mock_connection.credentials is not None
+    await _sync_holdings(session, test_user.id, mock_connection, mock_connection.credentials)
+    await session.commit()
+    [asset] = await _assets_for(session, test_user)
+
+    again = _holding(external_id="h-1", current_value=Decimal("130"), quantity=Decimal("10"))
+    again.unit_price = Decimal("13")
+    _MockProvider._holdings = [again]
+    await _sync_holdings(session, test_user.id, mock_connection, mock_connection.credentials)
+    await session.commit()
+
+    [today] = [v for v in await _values_for(session, asset.id) if v.date == date.today()]
+    assert (today.amount, today.price) == (Decimal("130"), Decimal("13"))
+
+
+@pytest.mark.asyncio
+async def test_a_balance_reported_as_one_unit_stores_no_unit_price(
+    session: AsyncSession, test_user: User, mock_connection: BankConnection
+):
+    """A CDB the bank reports as quantity 1 is a balance, not one share: a
+    price equal to the balance would make every deposit read as return."""
+    _MockProvider._holdings = [
+        _holding(
+            external_id="cdb",
+            current_value=Decimal("1500"),
+            quantity=Decimal("1"),
+            metadata={"status": "ACTIVE", "type": "FIXED_INCOME"},
+        )
+    ]
+    assert mock_connection.credentials is not None
+    await _sync_holdings(session, test_user.id, mock_connection, mock_connection.credentials)
+    await session.commit()
+
+    [asset] = await _assets_for(session, test_user)
+    [today] = [v for v in await _values_for(session, asset.id) if v.date == app_today()]
+    assert (today.amount, today.price) == (Decimal("1500"), None)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"metadata": {"status": "ACTIVE", "type": "ETF"}},
+        {"ticker": "IVVB11"},
+        {"asset_type": "stock"},
+    ],
+)
+async def test_one_exchange_traded_unit_keeps_its_unit_price(
+    session: AsyncSession, test_user: User, mock_connection: BankConnection, fields: dict
+):
+    """One share of an ETF is a real share count, so its price is kept."""
+    holding = _holding(
+        external_id="etf",
+        current_value=Decimal("320"),
+        quantity=Decimal("1"),
+        metadata=fields.get("metadata", {"status": "ACTIVE"}),
+    )
+    holding.ticker = fields.get("ticker")
+    holding.asset_type = fields.get("asset_type")
+    _MockProvider._holdings = [holding]
+    assert mock_connection.credentials is not None
+    await _sync_holdings(session, test_user.id, mock_connection, mock_connection.credentials)
+    await session.commit()
+
+    [asset] = await _assets_for(session, test_user)
+    [today] = [v for v in await _values_for(session, asset.id) if v.date == app_today()]
+    assert (today.amount, today.price) == (Decimal("320"), Decimal("320"))
+
+
+@pytest.mark.asyncio
 async def test_sparse_fields_are_preserved_on_later_sync(
     session: AsyncSession, test_user: User, mock_connection: BankConnection
 ):
@@ -609,6 +701,139 @@ async def test_disappeared_holding_gets_archived(
 
 
 @pytest.mark.asyncio
+async def test_disappeared_holding_keeps_the_months_it_was_held(
+    session: AsyncSession, test_user: User, test_workspace, mock_connection: BankConnection
+):
+    """Archiving a vanished holding must not rewrite the past (#2279).
+
+    The sync dates the sale on the day it stops seeing the holding, so the
+    portfolio trend and the net worth report keep its earlier months.
+    """
+    today = app_today()
+    start = today - timedelta(days=10)
+    _MockProvider._holdings = [
+        _holding(
+            external_id="h-1", current_value=Decimal("500"),
+            purchase_date=today - timedelta(days=5),
+        ),
+        _holding(
+            external_id="h-2", current_value=Decimal("200"),
+            purchase_price=Decimal("200"), purchase_date=start,
+        ),
+    ]
+    assert mock_connection.credentials is not None
+    await _sync_holdings(session, test_user.id, mock_connection, mock_connection.credentials)
+    await session.commit()
+
+    _MockProvider._holdings = [_holding(external_id="h-1", current_value=Decimal("510"))]
+    await _sync_holdings(session, test_user.id, mock_connection, mock_connection.credentials)
+    await session.commit()
+
+    assets = {a.external_id: a for a in await _assets_for(session, test_user)}
+    gone = assets["h-2"]
+    assert gone.is_archived is True
+    assert gone.sell_date == today
+
+    trend = await get_portfolio_trend(
+        session, test_workspace.id, test_user.id, primary_currency="BRL"
+    )
+    assert str(gone.id) in {a["id"] for a in trend["assets"]}
+    assert trend["total"] == 510.0
+    past = [row for row in trend["trend"] if str(row["date"]) == start.isoformat()]
+    assert past and past[0][str(gone.id)] == 200.0
+
+    current, _ = await get_asset_values_at(
+        session, test_workspace.id, by_workspace=True
+    )
+    assert current == {"BRL": 510.0}
+    then, _ = await get_asset_values_at(
+        session, test_workspace.id, as_of_date=start, by_workspace=True
+    )
+    assert then == {"BRL": 200.0}
+
+    report = await get_net_worth_report(
+        session, test_workspace.id, test_user.id, currency="BRL",
+        interval="daily", start_date=start, end_date=today,
+    )
+    by_day = {point.date: point for point in report.trend}
+    assert by_day[start.isoformat()].breakdowns["assets"] == 200.0
+    assert by_day[today.isoformat()].breakdowns["assets"] == 510.0
+
+
+@pytest.mark.asyncio
+async def test_archive_without_sale_date_stays_out_of_history(
+    session: AsyncSession, test_user: User, test_workspace, mock_connection: BankConnection
+):
+    """An asset archived by hand with no sale date is not counted anywhere."""
+    _MockProvider._holdings = [_holding(external_id="h-1", current_value=Decimal("500"))]
+    assert mock_connection.credentials is not None
+    await _sync_holdings(session, test_user.id, mock_connection, mock_connection.credentials)
+    await session.commit()
+    (asset,) = await _assets_for(session, test_user)
+    asset.is_archived = True
+    await session.commit()
+
+    trend = await get_portfolio_trend(
+        session, test_workspace.id, test_user.id, primary_currency="BRL"
+    )
+    assert trend["assets"] == []
+
+
+@pytest.mark.asyncio
+async def test_restoring_an_archived_holding_clears_only_the_sale_date_the_sync_set(
+    session: AsyncSession, test_user: User, test_workspace, mock_connection: BankConnection
+):
+    _MockProvider._holdings = [
+        _holding(external_id="h-1", current_value=Decimal("500")),
+        _holding(external_id="h-2", current_value=Decimal("200")),
+    ]
+    assert mock_connection.credentials is not None
+    await _sync_holdings(session, test_user.id, mock_connection, mock_connection.credentials)
+    await session.commit()
+    assets = {a.external_id: a for a in await _assets_for(session, test_user)}
+    user_date = app_today() - timedelta(days=3)
+    assets["h-2"].sell_date = user_date
+    await session.commit()
+
+    _MockProvider._holdings = []
+    await _sync_holdings(session, test_user.id, mock_connection, mock_connection.credentials)
+    await session.commit()
+    assets = {a.external_id: a for a in await _assets_for(session, test_user)}
+    assert assets["h-1"].sell_date == app_today()
+
+    restore = AssetUpdate(is_archived=False)
+    for asset in assets.values():
+        await update_asset(session, asset.id, test_workspace.id, test_user.id, restore)
+        await session.refresh(asset)
+        assert asset.is_archived is False
+
+    assert assets["h-1"].sell_date is None
+    assert assets["h-2"].sell_date == user_date
+
+
+@pytest.mark.asyncio
+async def test_disappeared_holding_keeps_a_sale_date_already_set(
+    session: AsyncSession, test_user: User, mock_connection: BankConnection
+):
+    _MockProvider._holdings = [_holding(external_id="h-1", current_value=Decimal("500"))]
+    assert mock_connection.credentials is not None
+    await _sync_holdings(session, test_user.id, mock_connection, mock_connection.credentials)
+    await session.commit()
+    (asset,) = await _assets_for(session, test_user)
+    sold_on = app_today() - timedelta(days=3)
+    asset.sell_date = sold_on
+    await session.commit()
+
+    _MockProvider._holdings = []
+    await _sync_holdings(session, test_user.id, mock_connection, mock_connection.credentials)
+    await session.commit()
+
+    await session.refresh(asset)
+    assert asset.is_archived is True
+    assert asset.sell_date == sold_on
+
+
+@pytest.mark.asyncio
 async def test_returned_holding_is_unarchived_after_reconnect(
     session: AsyncSession, test_user: User, mock_connection: BankConnection
 ):
@@ -655,6 +880,8 @@ async def test_returned_holding_is_unarchived_after_reconnect(
 
     assets = {a.external_id: a for a in await _assets_for(session, test_user)}
     assert assets["h-1"].is_archived is False
+    # The sale date the sync gave it while it was gone goes with the archive.
+    assert assets["h-1"].sell_date is None
 
 
 @pytest.mark.asyncio
@@ -767,3 +994,217 @@ async def test_next_day_sync_appends_new_asset_value(
     assert len(rows) == 2
     assert rows[0].date == yesterday and rows[0].amount == Decimal("100")
     assert rows[1].date == date.today() and rows[1].amount == Decimal("105")
+
+
+@pytest.mark.asyncio
+async def test_provider_value_date_reaches_the_asset_and_follows_each_sync(
+    session: AsyncSession, test_user: User, mock_connection: BankConnection
+):
+    """A provider can keep serving a frozen balance while the sync writes a
+    fresh value row dated today. The provider's own value date is what exposes
+    that, so it must reach the API, move with each payload, and clear when the
+    provider stops reporting one.
+    """
+    assert mock_connection.credentials is not None
+    frozen = date(2026, 3, 17)
+    _MockProvider._holdings = [_holding(value_date=frozen)]
+    await _sync_holdings(
+        session, test_user.id, mock_connection, mock_connection.credentials
+    )
+    await session.commit()
+
+    (asset,) = await _assets_for(session, test_user)
+    read = await get_asset(session, asset.id, asset.workspace_id)
+    assert read is not None
+    assert read.provider_value_date == frozen
+    # The Securo marker sits next to the provider blob, not in place of it.
+    assert asset.external_metadata is not None
+    assert asset.external_metadata["status"] == "ACTIVE"
+
+    _MockProvider._holdings = [_holding(value_date=date(2026, 3, 18))]
+    await _sync_holdings(
+        session, test_user.id, mock_connection, mock_connection.credentials
+    )
+    await session.commit()
+    read = await get_asset(session, asset.id, asset.workspace_id)
+    assert read is not None
+    assert read.provider_value_date == date(2026, 3, 18)
+
+    _MockProvider._holdings = [_holding()]
+    await _sync_holdings(
+        session, test_user.id, mock_connection, mock_connection.credentials
+    )
+    await session.commit()
+    read = await get_asset(session, asset.id, asset.workspace_id)
+    assert read is not None
+    assert read.provider_value_date is None
+
+
+@pytest.mark.asyncio
+async def test_provider_cannot_write_the_reserved_value_date_marker(
+    session: AsyncSession, test_user: User, mock_connection: BankConnection
+):
+    """The marker belongs to Securo, so a payload that sends the reserved key
+    without reporting a value date is not taken at its word."""
+    assert mock_connection.credentials is not None
+    _MockProvider._holdings = [
+        _holding(
+            metadata={
+                "status": "ACTIVE",
+                PROVIDER_VALUE_DATE_METADATA_KEY: "2026-01-01",
+            }
+        )
+    ]
+    await _sync_holdings(
+        session, test_user.id, mock_connection, mock_connection.credentials
+    )
+    await session.commit()
+
+    (asset,) = await _assets_for(session, test_user)
+    read = await get_asset(session, asset.id, asset.workspace_id)
+    assert read is not None
+    assert read.provider_value_date is None
+    assert asset.external_metadata is not None
+    assert PROVIDER_VALUE_DATE_METADATA_KEY not in asset.external_metadata
+    # The rest of the provider blob is kept as it came.
+    assert asset.external_metadata["status"] == "ACTIVE"
+
+
+@pytest.mark.asyncio
+async def test_the_rate_a_provider_states_reaches_the_asset_and_follows_each_sync(
+    session: AsyncSession, test_user: User, mock_connection: BankConnection
+):
+    """Only what the provider maps says a holding grows at a rate (ADR 0113):
+    a payload that sends the reserved key is not taken at its word."""
+    assert mock_connection.credentials is not None
+    stated = AccrualRate(Decimal("1.5"), "CDI", Decimal(110))
+    forged = {"status": "ACTIVE", PROVIDER_ACCRUAL_METADATA_KEY: {"convention": "BR", "annual_rate": "900"}}
+    for holding, kept in (
+        (replace(_holding(), accrual_convention="BR", accrual_rate=stated),
+         {"convention": "BR", "annual_rate": "1.5", "index": "CDI", "index_percent": "110"}),
+        # Grows at a rate the provider doesn't state.
+        (replace(_holding(), accrual_convention="BR"), {"convention": "BR"}),
+        (_holding(metadata=forged), None),
+    ):
+        _MockProvider._holdings = [holding]
+        await _sync_holdings(session, test_user.id, mock_connection, mock_connection.credentials)
+        await session.commit()
+        (asset,) = await _assets_for(session, test_user)
+        await session.refresh(asset)
+        assert (asset.external_metadata or {}).get(PROVIDER_ACCRUAL_METADATA_KEY) == kept
+
+
+@pytest.mark.asyncio
+async def test_withdrawal_drops_the_reserved_value_date_from_the_payload(
+    session: AsyncSession, test_user: User, mock_connection: BankConnection
+):
+    """A closed position carries no provider date: the withdrawal payload goes
+    through the same strip as the active one, so a smuggled key cannot date the
+    last valuation of a holding the provider has just closed."""
+    assert mock_connection.credentials is not None
+    _MockProvider._holdings = [
+        _holding(external_id="h-1", value_date=date(2026, 3, 17))
+    ]
+    await _sync_holdings(
+        session, test_user.id, mock_connection, mock_connection.credentials
+    )
+    await session.commit()
+    (asset,) = await _assets_for(session, test_user)
+
+    _MockProvider._holdings = [
+        _holding(
+            external_id="h-1",
+            current_value=Decimal("0"),
+            is_withdrawn=True,
+            metadata={
+                "status": "TOTAL_WITHDRAWAL",
+                PROVIDER_VALUE_DATE_METADATA_KEY: "2026-01-01",
+            },
+        )
+    ]
+    await _sync_holdings(
+        session, test_user.id, mock_connection, mock_connection.credentials
+    )
+    await session.commit()
+    await session.refresh(asset)
+
+    assert asset.sell_date is not None
+    assert asset.external_metadata is not None
+    assert PROVIDER_VALUE_DATE_METADATA_KEY not in asset.external_metadata
+    assert asset.external_metadata["status"] == "TOTAL_WITHDRAWAL"
+    read = await get_asset(session, asset.id, asset.workspace_id)
+    assert read is not None
+    assert read.provider_value_date is None
+
+
+@pytest.mark.asyncio
+async def test_manual_valuation_on_a_synced_asset_hides_the_provider_date(
+    session: AsyncSession, test_user: User, mock_connection: BankConnection
+):
+    """The warning is about the provider's figure. Once a manual valuation is
+    the one on screen, pointing at the connection describes another number.
+    """
+    assert mock_connection.credentials is not None
+    frozen = date(2026, 3, 17)
+    _MockProvider._holdings = [_holding(value_date=frozen)]
+    await _sync_holdings(
+        session, test_user.id, mock_connection, mock_connection.credentials
+    )
+    await session.commit()
+
+    (asset,) = await _assets_for(session, test_user)
+    read = await get_asset(session, asset.id, asset.workspace_id)
+    assert read is not None
+    assert read.provider_value_date == frozen
+
+    # The sync ran yesterday; the user values the holding by hand today. A
+    # valuation dated after today would not be on screen yet (#646).
+    for value in await _values_for(session, asset.id):
+        if value.source == "sync":
+            value.date = app_today() - timedelta(days=1)
+    await session.commit()
+    await add_asset_value(
+        session,
+        asset.id,
+        asset.workspace_id,
+        AssetValueCreate(amount=Decimal("1200.00"), date=app_today()),
+    )
+
+    read = await get_asset(session, asset.id, asset.workspace_id)
+    assert read is not None
+    assert read.current_value == 1200.0
+    assert read.provider_value_date is None
+
+
+@pytest.mark.asyncio
+async def test_market_priced_holding_keeps_the_provider_date_until_it_has_a_quote(
+    session: AsyncSession, test_user: User, mock_connection: BankConnection
+):
+    """A market-priced holding shows units times its quote once there is one;
+    before that the sync's amount is what the row displays, so the date that
+    describes it stays.
+    """
+    assert mock_connection.credentials is not None
+    frozen = date(2026, 3, 17)
+    _MockProvider._holdings = [_holding(value_date=frozen)]
+    await _sync_holdings(
+        session, test_user.id, mock_connection, mock_connection.credentials
+    )
+    asset = (await _assets_for(session, test_user))[0]
+    asset.valuation_method = "market_price"
+    asset.units = Decimal("100")
+    await session.commit()
+
+    # No cached quote yet: the displayed value is still the provider's amount.
+    read = await get_asset(session, asset.id, asset.workspace_id)
+    assert read is not None
+    assert read.current_value == 1000.0
+    assert read.provider_value_date == frozen
+
+    # With a quote, the row shows units times that quote instead.
+    asset.last_price = Decimal("12")
+    await session.commit()
+    read = await get_asset(session, asset.id, asset.workspace_id)
+    assert read is not None
+    assert read.current_value == 1200.0
+    assert read.provider_value_date is None

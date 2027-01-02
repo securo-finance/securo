@@ -1,4 +1,4 @@
-import { useState, useRef, useCallback } from 'react'
+import { useState, useRef, useCallback, useEffect } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { getAccountName, sortAccountsByDisplayName } from '@/lib/account-utils'
 import { useTranslation } from 'react-i18next'
@@ -15,7 +15,7 @@ import type {
   ImportReviewTransaction,
   FailedRow,
 } from '@/types'
-import { Upload, FileText, X, CheckCircle2, AlertCircle, Settings2, Download } from 'lucide-react'
+import { Upload, FileText, X, CheckCircle2, AlertCircle, Settings2, Download, ScanText } from 'lucide-react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog'
 import { PageHeader } from '@/components/page-header'
 import { AssetImportPanel } from '@/components/asset-import-panel'
@@ -24,6 +24,16 @@ import { ImportReviewTable } from '@/components/import-review-table'
 import { ImportHistory } from '@/components/import-history'
 import { useAuth } from '@/contexts/auth-context'
 import { useWorkspace } from '@/contexts/workspace-context'
+import { DocumentStatementSummary } from '@/components/document-statement-summary'
+import {
+  DOCUMENT_EXTENSIONS,
+  documentErrorMessage,
+  errorFromResponse,
+  isDocumentFile,
+  isImageFile,
+  useDocumentAiStatus,
+  useDocumentExtraction,
+} from '@/hooks/use-document-extraction'
 
 const TYPE_LABELS: Record<AccountType, string> = {
   checking: 'accounts.typeChecking',
@@ -88,6 +98,36 @@ function TransactionImportPanel() {
   const [csvInflowColumn, setCsvInflowColumn] = useState('')
   const [csvOutflowColumn, setCsvOutflowColumn] = useState('')
   const [csvColumnMapping, setCsvColumnMapping] = useState<Record<string, string>>({})
+  const [previewStale, setPreviewStale] = useState(false)
+  const previewRequestIdRef = useRef(0)
+
+  // Document reading (when an admin turned it on): a PDF or a photo is read by a
+  // model in the background, then lands in the same review table.
+  const { enabled: documentAiEnabled, status: documentAiStatus } = useDocumentAiStatus()
+  const doc = useDocumentExtraction('statement')
+  const [appliedExtractionId, setAppliedExtractionId] = useState<string | null>(null)
+  const extraction = doc.extraction
+
+  useEffect(() => {
+    if (!extraction || extraction.status !== 'done' || appliedExtractionId === extraction.id) return
+    setAppliedExtractionId(extraction.id)
+    setPreviewData({ transactions: extraction.transactions, detected_format: 'pdf' })
+    setReviewTransactions(toReviewTransactions(extraction.transactions))
+    setSearchQuery('')
+    setFilterCategoryIds([])
+    setFilterUncategorized(false)
+    setStatusFilter('all')
+    setCurrentPage(1)
+    if (extraction.suggested_account_id) {
+      setSelectedAccount(prev => prev || (extraction.suggested_account_id as string))
+    }
+  }, [extraction, appliedExtractionId])
+
+  useEffect(() => {
+    if (doc.uploadError) toast.error(errorFromResponse(t, doc.uploadError))
+  }, [doc.uploadError, t])
+
+  const documentFailed = extraction?.status === 'failed'
 
   const { data: accountsList } = useQuery({
     queryKey: ['accounts'],
@@ -105,9 +145,11 @@ function TransactionImportPanel() {
   })
 
   const previewMutation = useMutation({
-    mutationFn: ({ file, options }: { file: File; options?: { date_format?: string; flip_amount?: boolean; inflow_column?: string; outflow_column?: string; column_mapping?: Record<string, string> } }) =>
+    mutationFn: ({ file, options }: { file: File; requestId: number; options?: { date_format?: string; flip_amount?: boolean; inflow_column?: string; outflow_column?: string; column_mapping?: Record<string, string> } }) =>
       transactionsApi.previewImport(file, options),
-    onSuccess: (data) => {
+    onSuccess: (data, variables) => {
+      if (variables.requestId !== previewRequestIdRef.current) return
+      setPreviewStale(false)
       setPreviewData(data)
       setCsvHeaders(data.csv_columns ?? [])
       setReviewTransactions(toReviewTransactions(data.transactions))
@@ -117,7 +159,8 @@ function TransactionImportPanel() {
       setStatusFilter('all')
       setCurrentPage(1)
     },
-    onError: (error: unknown) => {
+    onError: (error: unknown, variables) => {
+      if (variables.requestId !== previewRequestIdRef.current) return
       const detail = (error as { response?: { data?: { detail?: string } } })?.response?.data?.detail
       toast.error(detail || t('import.processError'))
     },
@@ -148,7 +191,9 @@ function TransactionImportPanel() {
         txns,
         fileName ?? '',
         previewData!.detected_format,
-        isCsvFile ? { detect_duplicates: csvDetectDuplicates } : undefined,
+        isCsvFile
+          ? { detect_duplicates: csvDetectDuplicates }
+          : extraction?.status === 'done' ? { document_extraction_id: extraction.id } : undefined,
       )
     },
     onSuccess: (data) => {
@@ -167,11 +212,13 @@ function TransactionImportPanel() {
       setFileName(null)
       setCurrentFile(null)
       resetCsvOptions()
+      doc.reset()
+      setAppliedExtractionId(null)
       if (fileInputRef.current) fileInputRef.current.value = ''
     },
     onError: (error: unknown) => {
-      const detail = (error as { response?: { data?: { detail?: string } } })?.response?.data?.detail
-      toast.error(detail || t('import.importError'))
+      const detail = (error as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail
+      toast.error(typeof detail === 'string' ? detail : detail ? errorFromResponse(t, error) : t('import.importError'))
     },
   })
 
@@ -184,15 +231,33 @@ function TransactionImportPanel() {
     setCsvOutflowColumn('')
     setCsvColumnMapping({})
     setCsvHeaders([])
+    setPreviewStale(false)
   }
 
   function processFile(file: File) {
     setFileName(file.name)
     setCurrentFile(file)
     resetCsvOptions()
+    // A new file never carries the last document's rows or its id, whether
+    // it is read by the model or parsed (an OFX must not import as a PDF).
+    doc.reset()
+    setAppliedExtractionId(null)
+    if (documentAiEnabled && isDocumentFile(file.name)) {
+      previewRequestIdRef.current += 1
+      setPreviewData(null)
+      setReviewTransactions([])
+      if (isImageFile(file.name) && documentAiStatus?.vision === 'no') {
+        toast.error(t('documentAi.errors.vision_required'))
+        return
+      }
+      doc.start(file)
+      return
+    }
     // CSV headers come back from the preview response (csv_columns), which
     // parses the file server-side and handles any delimiter/quoting.
-    previewMutation.mutate({ file })
+    const requestId = ++previewRequestIdRef.current
+    setPreviewStale(true)
+    previewMutation.mutate({ file, requestId })
   }
 
   // Re-run the preview with the current CSV options. Accepts overrides so a
@@ -223,7 +288,9 @@ function TransactionImportPanel() {
     }
     const cleanMapping = Object.fromEntries(Object.entries(mapping).filter(([, v]) => v))
     if (Object.keys(cleanMapping).length > 0) options.column_mapping = cleanMapping
-    previewMutation.mutate({ file: currentFile, options })
+    const requestId = ++previewRequestIdRef.current
+    setPreviewStale(true)
+    previewMutation.mutate({ file: currentFile, requestId, options })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentFile, csvDateFormat, csvFlipAmount, csvSplitColumns, csvInflowColumn, csvOutflowColumn, csvColumnMapping])
 
@@ -248,6 +315,9 @@ function TransactionImportPanel() {
   }
 
   const handleReset = () => {
+    previewRequestIdRef.current += 1
+    doc.reset()
+    setAppliedExtractionId(null)
     setPreviewData(null)
     setReviewTransactions([])
     setFileName(null)
@@ -276,7 +346,10 @@ function TransactionImportPanel() {
     ))
   }, [])
 
-  const isCsvFile = fileName?.toLowerCase().endsWith('.csv') ?? false
+  // A spreadsheet goes through the same column mapping as a CSV; only the
+  // texts name it as what it is.
+  const isXlsxFile = fileName?.toLowerCase().endsWith('.xlsx') ?? false
+  const isCsvFile = isXlsxFile || (fileName?.toLowerCase().endsWith('.csv') ?? false)
   // QIF dates are ambiguous for days 1-12 (DD/MM vs MM/DD), so the file
   // options panel is shown for QIF too, limited to the date-format selector.
   const isQifFile = fileName?.toLowerCase().endsWith('.qif') ?? false
@@ -290,24 +363,55 @@ function TransactionImportPanel() {
     <div className="space-y-6">
       {/* Upload zone */}
       {canWrite && <div
-        className={`bg-card rounded-xl border-2 border-dashed transition-all cursor-pointer ${
-          dragOver ? 'border-primary bg-primary/5' : 'border-border hover:border-border'
-        }`}
+        className={`bg-card rounded-xl border-2 border-dashed transition-all cursor-pointer ${dragOver ? 'border-primary bg-primary/5' : 'border-border hover:border-border'
+          }`}
         onDragOver={(e) => { e.preventDefault(); setDragOver(true) }}
         onDragLeave={() => setDragOver(false)}
         onDrop={handleDrop}
-        onClick={() => !previewMutation.isPending && fileInputRef.current?.click()}
+        onClick={() => !previewMutation.isPending && !doc.reading && !documentFailed && fileInputRef.current?.click()}
       >
         <input
           ref={fileInputRef}
           type="file"
-          accept=".ofx,.qfx,.csv,.qif,.xml,.camt"
+          accept={documentAiEnabled ? `.ofx,.qfx,.csv,.xlsx,.qif,.xml,.camt,${DOCUMENT_EXTENSIONS.join(',')}` : '.ofx,.qfx,.csv,.xlsx,.qif,.xml,.camt'}
           onChange={handleFileChange}
           className="hidden"
         />
 
         <div className="flex flex-col items-center justify-center py-12 px-6 text-center">
-          {previewMutation.isPending ? (
+          {doc.reading ? (
+            <>
+              <div className="w-12 h-12 rounded-full bg-primary/10 flex items-center justify-center mb-4 animate-pulse">
+                <ScanText size={22} className="text-primary" />
+              </div>
+              <p className="text-sm font-semibold text-foreground">{t('documentAi.reading')}</p>
+              <p className="text-xs text-muted-foreground mt-1">{fileName}</p>
+              <p className="text-xs text-muted-foreground mt-1">
+                {t('documentAi.readingHint', { model: extraction?.model ?? documentAiStatus?.model ?? '' })}
+              </p>
+            </>
+          ) : documentFailed ? (
+            <>
+              <div className="w-12 h-12 rounded-full bg-rose-100 dark:bg-rose-500/15 flex items-center justify-center mb-4">
+                <AlertCircle size={22} className="text-rose-500" />
+              </div>
+              <p className="text-sm font-semibold text-foreground">{t('documentAi.failed')}</p>
+              <p className="text-xs text-muted-foreground mt-1 max-w-md">
+                {documentErrorMessage(t, extraction?.error_code, extraction?.error)}
+              </p>
+              <div className="mt-3 flex items-center gap-3">
+                <Button size="sm" variant="outline" disabled={doc.retrying} onClick={(e) => { e.stopPropagation(); doc.retry() }}>
+                  {t('documentAi.retry')}
+                </Button>
+                <button
+                  className="text-xs text-muted-foreground hover:text-rose-500 transition-colors flex items-center gap-1"
+                  onClick={(e) => { e.stopPropagation(); handleReset() }}
+                >
+                  <X size={12} /> {t('import.removeFile')}
+                </button>
+              </div>
+            </>
+          ) : previewMutation.isPending ? (
             <>
               <div className="w-12 h-12 rounded-full bg-primary/10 flex items-center justify-center mb-4 animate-pulse">
                 <FileText size={22} className="text-primary" />
@@ -339,7 +443,9 @@ function TransactionImportPanel() {
               <p className="text-sm font-semibold text-foreground mb-1">
                 {t('import.dragOrClick')}
               </p>
-              <p className="text-xs text-muted-foreground">{t('import.acceptedFormats')}</p>
+              <p className="text-xs text-muted-foreground">
+                {documentAiEnabled ? t('documentAi.acceptedFormats') : t('import.acceptedFormats')}
+              </p>
               <button
                 className="mt-2 text-xs text-primary hover:text-primary/80 transition-colors flex items-center gap-1"
                 onClick={(e) => {
@@ -407,20 +513,24 @@ function TransactionImportPanel() {
             </div>
           </div>
 
+          {extraction?.status === 'done' && appliedExtractionId === extraction.id && (
+            <DocumentStatementSummary extraction={extraction} />
+          )}
+
           {/* CSV/QIF Options */}
           {(isCsvFile || isQifFile) && previewData && (
             <div className="px-5 py-4 border-b border-border bg-muted/30">
               <div className="flex items-center gap-2 mb-3">
                 <Settings2 size={14} className="text-muted-foreground" />
                 <p className="text-xs font-medium text-muted-foreground">
-                  {isCsvFile ? t('import.csvOptions') : t('import.importOptions')}
+                  {isXlsxFile ? t('import.xlsxOptions') : isCsvFile ? t('import.csvOptions') : t('import.importOptions')}
                 </p>
               </div>
 
               {previewData.parse_error && (
                 <div className="flex items-start gap-2 text-xs text-amber-700 bg-amber-50 border border-amber-200 px-3 py-2 rounded-lg mb-3">
                   <AlertCircle size={14} className="shrink-0 mt-0.5" />
-                  <span>{t('import.mappingNeeded')}</span>
+                  <span>{t(isXlsxFile ? 'import.mappingNeededXlsx' : 'import.mappingNeeded')}</span>
                 </div>
               )}
 
@@ -433,7 +543,7 @@ function TransactionImportPanel() {
                     </span>
                     <button
                       type="button"
-                      className="ml-2 font-semibold underline hover:text-amber-800 focus:outline-none"
+                      className="ms-2 font-semibold underline hover:text-amber-800 focus:outline-none"
                       onClick={() => setIsFailedRowsOpen(true)}
                     >
                       {t('import.viewDetails')}
@@ -524,7 +634,7 @@ function TransactionImportPanel() {
               {csvHeaders.length > 0 && (
                 <div className="mt-4 pt-4 border-t border-border">
                   <p className="text-xs font-medium text-muted-foreground">{t('import.columnMapping')}</p>
-                  <p className="text-xs text-muted-foreground mt-0.5 mb-3">{t('import.columnMappingHint')}</p>
+                  <p className="text-xs text-muted-foreground mt-0.5 mb-3">{t(isXlsxFile ? 'import.columnMappingHintXlsx' : 'import.columnMappingHint')}</p>
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                     {CSV_MAPPING_FIELDS
                       .filter((f) => !(csvSplitColumns && f.key === 'amount'))
@@ -587,7 +697,7 @@ function TransactionImportPanel() {
             </button>
             <Button
               onClick={() => importMutation.mutate()}
-              disabled={!selectedAccount || importMutation.isPending || includedCount === 0}
+              disabled={!selectedAccount || importMutation.isPending || previewMutation.isPending || previewStale || includedCount === 0}
               className="gap-2"
             >
               <Upload size={14} />
@@ -605,16 +715,16 @@ function TransactionImportPanel() {
       <Dialog open={isFailedRowsOpen} onOpenChange={setIsFailedRowsOpen}>
         <DialogContent className="max-w-2xl max-h-[85vh] flex flex-col p-6">
           <DialogHeader>
-            <DialogTitle className="text-base font-semibold">{t('import.failedRowsTitle')}</DialogTitle>
+            <DialogTitle className="text-base font-semibold">{t(isXlsxFile ? 'import.failedRowsTitleXlsx' : 'import.failedRowsTitle')}</DialogTitle>
             <DialogDescription className="text-xs text-muted-foreground mt-1">
-              {t('import.failedRowsDesc')}
+              {t(isXlsxFile ? 'import.failedRowsDescXlsx' : 'import.failedRowsDesc')}
             </DialogDescription>
           </DialogHeader>
-          <div className="flex-1 border border-border rounded-lg overflow-hidden bg-card text-foreground mt-4 max-h-[50vh] overflow-y-auto">
-            <table className="w-full text-left text-xs border-collapse">
+          <div className="flex-1 border border-border rounded-lg bg-card text-foreground mt-4 max-h-[50vh] overflow-auto">
+            <table className="w-full text-start text-xs border-collapse">
               <thead>
                 <tr className="bg-muted text-muted-foreground border-b border-border sticky top-0">
-                  <th className="px-3 py-2 font-semibold w-16">{t('import.lineNumber')}</th>
+                  <th className="px-3 py-2 font-semibold w-12 sm:w-16">{t('import.lineNumber')}</th>
                   <th className="px-3 py-2 font-semibold">{t('import.description')}</th>
                   <th className="px-3 py-2 font-semibold">{t('import.rawValue')}</th>
                   <th className="px-3 py-2 font-semibold">{t('import.errorReason')}</th>
@@ -624,9 +734,9 @@ function TransactionImportPanel() {
                 {previewData?.failed_rows?.map((row, idx) => (
                   <tr key={idx} className="border-b border-border last:border-0 hover:bg-muted/50">
                     <td className="px-3 py-2 text-muted-foreground">{row.line_number}</td>
-                    <td className="px-3 py-2 truncate max-w-[200px]" title={row.description}>{row.description || '-'}</td>
-                    <td className="px-3 py-2 font-mono break-all max-w-[150px]">{row.raw_value}</td>
-                    <td className="px-3 py-2 text-amber-600 font-medium">{t(`import.errors.${row.error_reason}`)}</td>
+                    <td className="px-3 py-2 truncate max-w-[110px] sm:max-w-[200px]" title={row.description}>{row.description || '-'}</td>
+                    <td className="px-3 py-2 font-mono break-all max-w-[90px] sm:max-w-[150px]">{row.raw_value}</td>
+                    <td className="px-3 py-2 text-amber-600 font-medium break-words min-w-[90px]">{t(`import.errors.${row.error_reason}`)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -672,9 +782,8 @@ export default function ImportPage() {
             key={value}
             type="button"
             onClick={() => selectTab(value)}
-            className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
-              tab === value ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
-            }`}
+            className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${tab === value ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
+              }`}
           >
             {t(value === 'transactions' ? 'import.tabTransactions' : 'import.tabInvestments')}
           </button>

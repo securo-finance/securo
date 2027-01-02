@@ -58,6 +58,22 @@ describe('sumDrillDownTotals', () => {
     ], 'USD')).toMatchObject({ absTotal: 487.68, postedTotal: 487.68 })
   })
 
+  it('counts the primary stamp of a row already in the user currency', () => {
+    // Issue #467: the row's own amount is the account charge (10.03); the
+    // stamp is the conversion the user typed (10.00, ADR 0031), which is the
+    // figure the dashboard counter and the list summary total. The footer
+    // follows the stamp so it agrees with the counter that opened it.
+    expect(sumDrillDownTotals([
+      row({ amount: 10.03, amountPrimary: 10, currency: 'BRL' }),
+    ], 'BRL')).toMatchObject({ absTotal: 10, postedTotal: 10 })
+  })
+
+  it('falls back to the amount when a row in the user currency has no stamp', () => {
+    expect(sumDrillDownTotals([
+      row({ amount: 42.5, amountPrimary: null, currency: 'BRL' }),
+    ], 'BRL')).toMatchObject({ absTotal: 42.5 })
+  })
+
   it('skips a foreign row with no conversion rather than counting it raw', () => {
     expect(sumDrillDownTotals([
       row({ amount: 2500, amountPrimary: null, currency: 'BRL' }),
@@ -92,5 +108,28 @@ describe('sumDrillDownTotals', () => {
       pendingTotal: 0,
       projectedTotal: 0,
     })
+  })
+})
+
+describe('sumDrillDownTotals with money back', () => {
+  const row = (type: 'debit' | 'credit', amount: number, extra = {}) => ({
+    amount, amountPrimary: amount, currency: 'USD', isPending: false, isProjected: false, type, ...extra,
+  })
+
+  it('takes a refund off the expenses, as the card does', () => {
+    const totals = sumDrillDownTotals([row('debit', 100), row('credit', 30)], 'USD', 'credit')
+    expect(totals.absTotal).toBe(70)
+    expect(totals.postedTotal).toBe(70)
+  })
+
+  it('takes a pending refund off the pending part', () => {
+    const totals = sumDrillDownTotals(
+      [row('debit', 100), row('credit', 30, { isPending: true })], 'USD', 'credit',
+    )
+    expect([totals.postedTotal, totals.pendingTotal, totals.absTotal]).toEqual([100, -30, 70])
+  })
+
+  it('adds every row when nothing is to be taken off', () => {
+    expect(sumDrillDownTotals([row('debit', 100), row('credit', 30)], 'USD').absTotal).toBe(130)
   })
 })

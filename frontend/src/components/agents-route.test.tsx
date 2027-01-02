@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { screen } from '@testing-library/react'
-import { Route, Routes } from 'react-router-dom'
+import { Route, Routes, useLocation } from 'react-router-dom'
 
 import { AgentsRoute } from '@/components/agents-route'
 import { renderWithProviders } from '@/test/utils'
@@ -8,10 +8,16 @@ import { renderWithProviders } from '@/test/utils'
 const useFeatureFlags = vi.hoisted(() => vi.fn())
 vi.mock('@/hooks/use-feature-flags', () => ({ useFeatureFlags }))
 
+function Home() {
+  const location = useLocation()
+  const state = location.state as { openAssistant?: boolean } | null
+  return <div>{state?.openAssistant ? 'home with assistant' : 'home'}</div>
+}
+
 function renderGuard() {
   return renderWithProviders(
     <Routes>
-      <Route path="/" element={<div>home</div>} />
+      <Route path="/" element={<Home />} />
       <Route
         path="/agents"
         element={
@@ -42,6 +48,16 @@ describe('AgentsRoute', () => {
     renderGuard()
 
     expect(screen.getByText('home')).toBeInTheDocument()
+    expect(screen.queryByText('agents page')).not.toBeInTheDocument()
+  })
+
+  it('sends a hosted instance home with the chat to open, never the builder', () => {
+    // A managed instance has one assistant per workspace and no builder.
+    useFeatureFlags.mockReturnValue({ agentsEnabled: true, managedInstance: true, isLoading: false })
+
+    renderGuard()
+
+    expect(screen.getByText('home with assistant')).toBeInTheDocument()
     expect(screen.queryByText('agents page')).not.toBeInTheDocument()
   })
 

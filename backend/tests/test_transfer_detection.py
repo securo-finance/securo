@@ -7,10 +7,13 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.account import Account
+from app.models.category import Category
 from app.models.transaction import Transaction
+from app.services._query_filters import counts_as_pnl
 from app.services.transfer_detection_service import (
     detect_transfer_pairs,
     unlink_transfer_pair,
@@ -256,6 +259,65 @@ async def test_unlink_transfer_pair(session: AsyncSession, test_user, test_works
 
 
 @pytest.mark.asyncio
+async def test_unlinked_legs_count_in_pnl_until_given_a_transfer_category(
+    session: AsyncSession, test_user, test_workspace,
+):
+    """What the unlink dialog warns about (issue #1160).
+
+    Unlinking only clears the pair id: a leg with no category starts
+    counting in income and expense totals, while a leg whose category is
+    flagged `treat_as_transfer` keeps it and stays out, and giving a leg
+    such a category takes it out again.
+    """
+    acc1 = await _make_account(session, test_user.id, "Report A")
+    acc2 = await _make_account(session, test_user.id, "Report B")
+    today = date.today()
+    transfers = Category(
+        id=uuid.uuid4(), user_id=test_user.id, workspace_id=test_workspace.id,
+        name="Transfers", treat_as_transfer=True,
+    )
+    session.add(transfers)
+    await session.commit()
+
+    debit = await _add_txn(session, test_user.id, acc1.id, 1374.96, "debit", today)
+    credit = await _add_txn(session, test_user.id, acc2.id, 1374.96, "credit", today)
+    credit.category_id = transfers.id
+    await session.commit()
+    await detect_transfer_pairs(session, test_workspace.id)
+    await session.commit()
+    await session.refresh(debit)
+    pair_id = debit.transfer_pair_id
+    assert pair_id is not None
+
+    async def pnl_ids() -> set[uuid.UUID]:
+        rows = await session.execute(
+            select(Transaction.id).where(
+                Transaction.workspace_id == test_workspace.id,
+                counts_as_pnl(Transaction.category_id),
+            )
+        )
+        return set(rows.scalars())
+
+    assert (await pnl_ids()) == set()
+
+    await unlink_transfer_pair(session, test_workspace.id, pair_id)
+    await session.commit()
+    await session.refresh(debit)
+    await session.refresh(credit)
+
+    # Nothing but the link changes: same categories, same amounts.
+    assert debit.category_id is None
+    assert credit.category_id == transfers.id
+    assert debit.amount == credit.amount == Decimal("1374.96")
+    assert (await pnl_ids()) == {debit.id}
+
+    debit.category_id = transfers.id
+    await session.commit()
+
+    assert (await pnl_ids()) == set()
+
+
+@pytest.mark.asyncio
 async def test_unlink_nonexistent_pair(session: AsyncSession, test_user, test_workspace):
     """Unlinking a nonexistent pair returns 0."""
     unlinked = await unlink_transfer_pair(session, test_workspace.id,uuid.uuid4())
@@ -368,3 +430,108 @@ async def test_both_sides_imported_together(session: AsyncSession, test_user, te
     await session.refresh(debit)
     await session.refresh(credit)
     assert debit.transfer_pair_id == credit.transfer_pair_id
+
+
+async def _chain(session, user_id, amount=801.56):
+    """Money moved A -> B, then B -> C, the same amount on the same day."""
+    a, b, c = [await _make_account(session, user_id, name) for name in ("Chain A", "Chain B", "Chain C")]
+    today = date.today()
+    rows = {
+        "a_out": await _add_txn(session, user_id, a.id, amount, "debit", today),
+        "b_in": await _add_txn(session, user_id, b.id, amount, "credit", today),
+        "b_out": await _add_txn(session, user_id, b.id, amount, "debit", today),
+        "c_in": await _add_txn(session, user_id, c.id, amount, "credit", today),
+    }
+    return rows
+
+
+async def _pair_of(session, row):
+    await session.refresh(row)
+    return row.transfer_pair_id
+
+
+@pytest.mark.asyncio
+async def test_a_same_amount_chain_through_one_account_is_paired(session, test_user, test_workspace):
+    """A's debit could reach B or C, and C's credit could come from A or B,
+    but only one pairing explains all four rows: A to B, then B to C."""
+    rows = await _chain(session, test_user.id)
+
+    assert await detect_transfer_pairs(session, test_workspace.id) == 2
+    await session.commit()
+
+    assert await _pair_of(session, rows["a_out"]) == await _pair_of(session, rows["b_in"]) is not None
+    assert await _pair_of(session, rows["b_out"]) == await _pair_of(session, rows["c_in"]) is not None
+    assert rows["a_out"].transfer_pair_id != rows["b_out"].transfer_pair_id
+
+
+@pytest.mark.asyncio
+async def test_a_chain_arriving_in_one_sync_is_paired(session, test_user, test_workspace):
+    rows = await _chain(session, test_user.id)
+
+    pairs = await detect_transfer_pairs(
+        session, test_workspace.id, candidate_ids=[row.id for row in rows.values()]
+    )
+    await session.commit()
+    assert pairs == 2
+
+
+@pytest.mark.asyncio
+async def test_a_chain_is_not_paired_when_a_contender_was_not_examined(session, test_user, test_workspace):
+    """Only A's debit is new: B's debit, which contests C's credit, is not
+    among the rows a sync examines, so the cluster is not known whole."""
+    rows = await _chain(session, test_user.id)
+
+    pairs = await detect_transfer_pairs(session, test_workspace.id, candidate_ids=[rows["a_out"].id])
+    await session.commit()
+    assert pairs == 0
+    assert await _pair_of(session, rows["a_out"]) is None
+
+
+@pytest.mark.asyncio
+async def test_two_complete_pairings_stay_a_question(session, test_user, test_workspace):
+    """Two debits and two credits of one amount on four accounts pair whole
+    in two ways, so nothing is linked."""
+    accounts = [await _make_account(session, test_user.id, f"Twin {i}") for i in range(4)]
+    today = date.today()
+    rows = [
+        await _add_txn(session, test_user.id, accounts[0].id, 300, "debit", today),
+        await _add_txn(session, test_user.id, accounts[1].id, 300, "debit", today),
+        await _add_txn(session, test_user.id, accounts[2].id, 300, "credit", today),
+        await _add_txn(session, test_user.id, accounts[3].id, 300, "credit", today),
+    ]
+
+    assert await detect_transfer_pairs(session, test_workspace.id) == 0
+    await session.commit()
+    for row in rows:
+        assert await _pair_of(session, row) is None
+
+
+@pytest.mark.asyncio
+async def test_a_debit_with_two_credits_and_one_left_over_stays_a_question(session, test_user, test_workspace):
+    accounts = [await _make_account(session, test_user.id, f"Spare {i}") for i in range(3)]
+    today = date.today()
+    debit = await _add_txn(session, test_user.id, accounts[0].id, 300, "debit", today)
+    await _add_txn(session, test_user.id, accounts[1].id, 300, "credit", today)
+    await _add_txn(session, test_user.id, accounts[2].id, 300, "credit", today)
+
+    assert await detect_transfer_pairs(session, test_workspace.id) == 0
+    await session.commit()
+    assert await _pair_of(session, debit) is None
+
+
+@pytest.mark.asyncio
+async def test_a_chain_near_a_pair_made_in_pass_one_stays_a_question(session, test_user, test_workspace):
+    """E to F pairs on its own, two days before the chain. Its rows were also
+    candidates for the chain's, so the chain is not settled by elimination."""
+    rows = await _chain(session, test_user.id)
+    e, f = [await _make_account(session, test_user.id, name) for name in ("Chain E", "Chain F")]
+    earlier = date.today() - timedelta(days=2)
+    e_out = await _add_txn(session, test_user.id, e.id, 801.56, "debit", earlier)
+    f_in = await _add_txn(session, test_user.id, f.id, 801.56, "credit", earlier)
+
+    assert await detect_transfer_pairs(session, test_workspace.id) == 1
+    await session.commit()
+
+    assert await _pair_of(session, e_out) == await _pair_of(session, f_in) is not None
+    for row in rows.values():
+        assert await _pair_of(session, row) is None

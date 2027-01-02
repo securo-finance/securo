@@ -31,8 +31,9 @@ vi.mock('@/contexts/auth-context', () => ({
   useAuth: () => ({ user: { preferences: { currency_display: 'USD' } } }),
 }))
 
+const privacy = vi.hoisted(() => ({ on: false }))
 vi.mock('@/hooks/use-privacy-mode', () => ({
-  usePrivacyMode: () => ({ mask: (value: string) => value, privacyMode: false, MASK: '••••' }),
+  usePrivacyMode: () => ({ mask: (value: string) => (privacy.on ? '••••' : value), privacyMode: privacy.on, MASK: '••••' }),
 }))
 
 vi.mock('@/components/transaction-drill-down', () => ({
@@ -255,6 +256,17 @@ describe('IncomeExpenseStatement', () => {
     )
   })
 
+  it('masks the percentage change in privacy mode', async () => {
+    privacy.on = true
+    try {
+      renderWithProviders(<Statement />)
+      await screen.findByText('Living')
+      expect(screen.queryByText('-50%')).not.toBeInTheDocument()
+    } finally {
+      privacy.on = false
+    }
+  })
+
   it('hides the percentage change when turned off', async () => {
     const { user } = renderWithProviders(<Statement />)
     await screen.findByText('Living')
@@ -264,5 +276,32 @@ describe('IncomeExpenseStatement', () => {
     await user.click(screen.getByRole('switch'))
 
     expect(screen.queryByText('-50%')).not.toBeInTheDocument()
+  })
+
+  it('caps an extreme change without forming an arrow ligature', async () => {
+    api.reports.categoryStatement.mockResolvedValue({
+      ...statement,
+      income: {
+        totals: [100, 2000, 2000, 2000],
+        rows: [row({ key: 'salary', label: 'Salary', category_ids: ['salary'], values: [100, 2000, 2000, 2000] })],
+      },
+      expenses: {
+        totals: [-2100, -1999, -1900, -1900],
+        rows: [
+          row({ key: 'spike', label: 'Spike', category_ids: ['spike'], values: [-2000, -1, -100, -100] }),
+          row({ key: 'other', label: 'Other', category_ids: ['other'], values: [-100, -1998, -1800, -1800] }),
+        ],
+      },
+    })
+    renderWithProviders(<Statement />)
+    await screen.findByText('Spike')
+
+    // The net row swings from +1 to -2000, a -200100% change, capped at -999%.
+    // "<-999%" renders as an arrow with the default font's contextual
+    // alternates, so the cap uses a spaced U+2212 minus instead.
+    expect(screen.getByText('< \u2212999%')).toBeInTheDocument()
+    expect(screen.queryByText('<-999%')).not.toBeInTheDocument()
+    // The positive cap keeps its plain ">999%" form.
+    expect(screen.getByText('>999%')).toBeInTheDocument()
   })
 })

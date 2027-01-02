@@ -15,7 +15,15 @@ const STEPS: TourStep[] = [
   { target: '[data-tour="nav-transactions"]', titleKey: 'onboarding.transactions', descKey: 'onboarding.transactionsDesc' },
   { target: '[data-tour="nav-import"]', titleKey: 'onboarding.import', descKey: 'onboarding.importDesc' },
   { target: '[data-tour="nav-categories"]', titleKey: 'onboarding.categories', descKey: 'onboarding.categoriesDesc' },
+  { target: '[data-tour="getting-started"]', titleKey: 'onboarding.gettingStarted', descKey: 'onboarding.gettingStartedDesc' },
 ]
+
+/** The steps whose target is on the screen: a module turned off hides its
+ *  sidebar item, and the first steps card only shows on the dashboard. */
+function presentSteps(): TourStep[] {
+  const present = STEPS.filter((s) => document.querySelector(s.target))
+  return present.length > 0 ? present : STEPS.slice(0, 1)
+}
 
 interface Props {
   onComplete: () => void
@@ -24,16 +32,32 @@ interface Props {
 export function OnboardingTour({ onComplete }: Props) {
   const { t } = useTranslation()
   const [current, setCurrent] = useState(0)
+  const [steps, setSteps] = useState<TourStep[]>(STEPS)
   const [rect, setRect] = useState<DOMRect | null>(null)
   const tooltipRef = useRef<HTMLDivElement>(null)
 
   const updateRect = useCallback(() => {
-    const step = STEPS[current]
-    const el = document.querySelector(step.target)
+    const step = steps[current]
+    const el = step && document.querySelector(step.target)
     if (el) {
-      setRect(el.getBoundingClientRect())
+      // Bring a target below the fold (the first steps card on a short
+      // screen) into view before measuring it.
+      const box = el.getBoundingClientRect()
+      if (box.bottom > window.innerHeight || box.top < 0) {
+        el.scrollIntoView?.({ block: 'center' })
+        setRect(el.getBoundingClientRect())
+      } else {
+        setRect(box)
+      }
     }
-  }, [current])
+  }, [current, steps])
+
+  useEffect(() => {
+    // Small delay to let the sidebar and the dashboard render; the steps are
+    // settled then, once.
+    const timer = setTimeout(() => setSteps(presentSteps()), 100)
+    return () => clearTimeout(timer)
+  }, [])
 
   useEffect(() => {
     // Small delay to let the sidebar render
@@ -47,21 +71,26 @@ export function OnboardingTour({ onComplete }: Props) {
     }
   }, [updateRect])
 
-  const next = () => {
-    if (current < STEPS.length - 1) {
-      setCurrent(current + 1)
-    } else {
+  // The page keeps rendering while the tour runs (the first steps card waits
+  // for its data), so each move looks again at which targets are there.
+  const move = (delta: 1 | -1) => {
+    // The button said "finish" for the list on screen: finish, even if a
+    // target appeared since.
+    if (delta === 1 && current >= steps.length - 1) {
       onComplete()
+      return
     }
+    const present = presentSteps()
+    const at = present.findIndex((s) => s.target === steps[current]?.target)
+    const to = (at === -1 ? current : at) + delta
+    setSteps(present)
+    if (to >= present.length) onComplete()
+    else setCurrent(Math.max(0, to))
   }
+  const next = () => move(1)
+  const back = () => move(-1)
 
-  const back = () => {
-    if (current > 0) {
-      setCurrent(current - 1)
-    }
-  }
-
-  const step = STEPS[current]
+  const step = steps[Math.min(current, steps.length - 1)]
   const pad = 6
 
   // Tooltip position: to the right of the target element. A fixed width
@@ -78,10 +107,15 @@ export function OnboardingTour({ onComplete }: Props) {
       }
     : { display: 'none' }
 
-  // If tooltip would go off screen right, put it below instead
+  // If tooltip would go off screen right, put it to the left of the target
+  // (right-to-left layouts, where the sidebar is on the right) or below it.
   if (rect && rect.right + 16 + tooltipWidth > window.innerWidth) {
-    tooltipStyle.left = Math.max(8, Math.min(rect.left, window.innerWidth - tooltipWidth - 8))
-    tooltipStyle.top = rect.bottom + 12
+    if (rect.left - 16 - tooltipWidth >= 8) {
+      tooltipStyle.left = rect.left - 16 - tooltipWidth
+    } else {
+      tooltipStyle.left = Math.max(8, Math.min(rect.left, window.innerWidth - tooltipWidth - 8))
+      tooltipStyle.top = Math.max(8, Math.min(rect.bottom + 12, window.innerHeight - 220))
+    }
   }
 
   return (
@@ -138,7 +172,7 @@ export function OnboardingTour({ onComplete }: Props) {
           <div className="flex items-center justify-between">
             <h3 className="font-semibold text-base">{t(step.titleKey)}</h3>
             <span className="text-xs text-muted-foreground tabular-nums">
-              {current + 1}/{STEPS.length}
+              {current + 1}/{steps.length}
             </span>
           </div>
           <p className="text-sm text-muted-foreground leading-relaxed">{t(step.descKey)}</p>
@@ -146,14 +180,14 @@ export function OnboardingTour({ onComplete }: Props) {
             <Button variant="ghost" size="sm" onClick={onComplete} className="text-muted-foreground">
               {t('onboarding.skip')}
             </Button>
-            <div className="ml-auto flex gap-2">
+            <div className="ms-auto flex gap-2">
               {current > 0 && (
                 <Button variant="outline" size="sm" onClick={back}>
                   {t('onboarding.back')}
                 </Button>
               )}
               <Button size="sm" onClick={next}>
-                {current === STEPS.length - 1 ? t('onboarding.finish') : t('onboarding.next')}
+                {current === steps.length - 1 ? t('onboarding.finish') : t('onboarding.next')}
               </Button>
             </div>
           </div>

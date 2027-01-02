@@ -1,14 +1,17 @@
 import uuid
 from typing import Optional
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.schemas.category import ICON_MAX_LENGTH
+from app.schemas.ordering import ListPosition, OrderedIds
 
 
 class AssetGroupBase(BaseModel):
     name: str
-    icon: str = "wallet"
+    icon: str = Field("wallet", max_length=ICON_MAX_LENGTH)
     color: str = "#0EA5E9"
-    position: int = 0
+    position: ListPosition = 0
 
 
 class AssetGroupCreate(AssetGroupBase):
@@ -17,12 +20,19 @@ class AssetGroupCreate(AssetGroupBase):
 
 class AssetGroupUpdate(BaseModel):
     name: Optional[str] = None
-    icon: Optional[str] = None
+    icon: Optional[str] = Field(None, max_length=ICON_MAX_LENGTH)
     color: Optional[str] = None
-    position: Optional[int] = None
+    position: Optional[ListPosition] = None
+
+
+class AssetGroupReorder(BaseModel):
+    group_ids: OrderedIds
 
 
 class AssetGroupRead(AssetGroupBase):
+    # Read back as stored: a wallet saved with a negative position before the
+    # range check still has to list.
+    position: int = 0
     id: uuid.UUID
     user_id: uuid.UUID
     source: str = "manual"

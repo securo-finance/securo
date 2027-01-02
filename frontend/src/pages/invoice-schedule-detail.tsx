@@ -33,17 +33,20 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { FormDialogBody, FormDialogContent, FormField } from '@/components/form-dialog'
 import { PageHeader } from '@/components/page-header'
 import { IconAction, SectionCard, SectionHeader, StateBadge, TH } from '@/components/invoice-ui'
 import { EndConditionFields, ScheduleBadge } from '@/components/invoice-schedule-ui'
 import { InvoiceLineEditor } from '@/components/invoice-line-editor'
+import { ClientField } from '@/components/client-field'
 import { cn } from '@/lib/utils'
-import { formatCurrency } from '@/lib/format'
+import { formatAmountInput, formatCurrency, toCents } from '@/lib/format'
 import { useDisplayLocale, useDateLocale } from '@/hooks/use-display-locale'
+import { useAmountNotation } from '@/hooks/use-amount-reader'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { useWorkspace } from '@/contexts/workspace-context'
-import { invoiceSchedules as schedulesApi, invoices as invoicesApi, payees as payeesApi } from '@/lib/api'
-import { displayNumber, invoiceErrorKey, linesTotal } from '@/lib/invoice-utils'
+import { invoiceSchedules as schedulesApi, invoices as invoicesApi } from '@/lib/api'
+import { amountText, displayNumber, invoiceErrorKey, lineDraft, linesPayload, linesTotal } from '@/lib/invoice-utils'
 import {
   FREQUENCIES,
   endPayload,
@@ -204,7 +207,7 @@ export default function InvoiceScheduleDetailPage() {
             <div className="flex flex-wrap items-center gap-2">
               {actions.canChangePrice && (
                 <Button size="sm" variant="outline" onClick={() => setTermTarget('new')} data-testid="schedule-change-price">
-                  <Pencil className="h-4 w-4 mr-1.5" />
+                  <Pencil className="h-4 w-4 me-1.5" />
                   {t('invoices.schedules.action.changePrice')}
                 </Button>
               )}
@@ -215,7 +218,7 @@ export default function InvoiceScheduleDetailPage() {
                   disabled={generateMutation.isPending}
                   data-testid="schedule-generate"
                 >
-                  <Zap className="h-4 w-4 mr-1.5" />
+                  <Zap className="h-4 w-4 me-1.5" />
                   {t('invoices.schedules.action.generate')}
                 </Button>
               )}
@@ -361,7 +364,7 @@ export default function InvoiceScheduleDetailPage() {
                       {term.lines.map((line) => line.description).join(' · ')}
                     </p>
                   </div>
-                  <div className="text-right">
+                  <div className="text-end">
                     <p className="text-sm font-bold tabular-nums">{money(term.total)}</p>
                     <p className="text-[11px] text-muted-foreground tabular-nums">
                       {t('invoices.schedules.terms.perMonth', {
@@ -394,7 +397,7 @@ export default function InvoiceScheduleDetailPage() {
             action={
               canWrite && schedule.status !== 'ended' ? (
                 <Button size="sm" variant="outline" onClick={() => setLinkOpen(true)} data-testid="schedule-link-invoice">
-                  <Link2 className="h-4 w-4 mr-1.5" />
+                  <Link2 className="h-4 w-4 me-1.5" />
                   {t('invoices.schedules.action.linkInvoice')}
                 </Button>
               ) : undefined
@@ -414,11 +417,11 @@ export default function InvoiceScheduleDetailPage() {
               <table className="w-full">
                 <thead>
                   <tr className="border-b border-border">
-                    <th className={`${TH} pl-4 sm:pl-5 text-left`}>{t('invoices.schedules.column.period')}</th>
-                    <th className={`${TH} text-left w-24 hidden sm:table-cell`}>{t('invoices.column.number')}</th>
-                    <th className={`${TH} text-left w-32 hidden md:table-cell`}>{t('invoices.column.due')}</th>
-                    <th className={`${TH} text-right w-32`}>{t('invoices.column.total')}</th>
-                    <th className={`${TH} pr-4 sm:pr-5 text-right w-28`}>{t('invoices.column.state')}</th>
+                    <th className={`${TH} ps-4 sm:ps-5 text-start`}>{t('invoices.schedules.column.period')}</th>
+                    <th className={`${TH} text-start w-24 hidden sm:table-cell`}>{t('invoices.column.number')}</th>
+                    <th className={`${TH} text-start w-32 hidden md:table-cell`}>{t('invoices.column.due')}</th>
+                    <th className={`${TH} text-end w-32`}>{t('invoices.column.total')}</th>
+                    <th className={`${TH} pe-4 sm:pe-5 text-end w-28`}>{t('invoices.column.state')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -431,7 +434,7 @@ export default function InvoiceScheduleDetailPage() {
                         data-testid="schedule-invoice-row"
                         className="border-b border-border last:border-0 hover:bg-muted transition-colors cursor-pointer"
                       >
-                        <td className="py-3 pl-4 sm:pl-5 text-sm tabular-nums">
+                        <td className="py-3 ps-4 sm:ps-5 text-sm tabular-nums">
                           {invoice.period_start && invoice.period_end
                             ? periodLabel(invoice.period_start, invoice.period_end, dateLocale)
                             : showDate(invoice.issue_date)}
@@ -442,8 +445,8 @@ export default function InvoiceScheduleDetailPage() {
                         <td className="py-3 text-xs text-muted-foreground tabular-nums hidden md:table-cell">
                           {showDate(invoice.due_date)}
                         </td>
-                        <td className="py-3 text-right text-sm tabular-nums">{money(invoice.total)}</td>
-                        <td className="py-3 pr-4 sm:pr-5 text-right">
+                        <td className="py-3 text-end text-sm tabular-nums">{money(invoice.total)}</td>
+                        <td className="py-3 pe-4 sm:pe-5 text-end">
                           <StateBadge state={invoice.state} />
                         </td>
                       </tr>
@@ -509,11 +512,6 @@ function EditScheduleDialog({
 }) {
   const { t } = useTranslation()
   const onError = useScheduleError()
-  const { data: clients = [] } = useQuery({
-    queryKey: ['payees', 'for-invoice'],
-    queryFn: () => payeesApi.list({}),
-    enabled: open,
-  })
   const [name, setName] = useState(schedule.name)
   const [payeeId, setPayeeId] = useState(schedule.payee_id ?? '')
   const [frequency, setFrequency] = useState<InvoiceScheduleFrequency>(schedule.frequency)
@@ -549,8 +547,8 @@ function EditScheduleDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg">
-        <DialogHeader>
+      <FormDialogContent className="sm:max-w-lg">
+        <DialogHeader className="shrink-0">
           <DialogTitle>{t('invoices.schedules.editTitle')}</DialogTitle>
           <DialogDescription>
             {calendarLocked
@@ -558,29 +556,25 @@ function EditScheduleDialog({
               : t('invoices.schedules.editDescription')}
           </DialogDescription>
         </DialogHeader>
-        <div className="space-y-4">
+        <FormDialogBody data-testid="edit-schedule-body">
           <div className="space-y-1.5">
             <Label htmlFor="edit-schedule-name">{t('invoices.schedules.field.name')}</Label>
             <Input id="edit-schedule-name" data-testid="edit-schedule-name" value={name} onChange={(e) => setName(e.target.value)} />
           </div>
-          <div className="space-y-1.5">
-            <Label>{t('invoices.field.client')}</Label>
-            <Select value={payeeId} onValueChange={setPayeeId}>
-              <SelectTrigger data-testid="edit-schedule-client">
-                <SelectValue placeholder={t('invoices.field.clientPlaceholder')} />
-              </SelectTrigger>
-              <SelectContent>
-                {clients.map((client) => (
-                  <SelectItem key={client.id} value={client.id}>{client.name}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="grid grid-cols-3 gap-3">
-            <div className="space-y-1.5">
-              <Label>{t('invoices.schedules.field.frequency')}</Label>
+          <ClientField
+            id="edit-schedule-client"
+            label={t('invoices.field.client')}
+            testId="edit-schedule-client"
+            value={payeeId}
+            onChange={setPayeeId}
+            documentType={null}
+            placeholder={t('invoices.field.clientPlaceholder')}
+          />
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+            <div className="min-w-0 space-y-1.5">
+              <Label htmlFor="edit-schedule-frequency">{t('invoices.schedules.field.frequency')}</Label>
               <Select value={frequency} onValueChange={(v) => setFrequency(v as InvoiceScheduleFrequency)} disabled={calendarLocked}>
-                <SelectTrigger data-testid="edit-schedule-frequency"><SelectValue /></SelectTrigger>
+                <SelectTrigger id="edit-schedule-frequency" className="w-full min-w-0" data-testid="edit-schedule-frequency"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {FREQUENCIES.map((value) => (
                     <SelectItem key={value} value={value}>{t(`invoices.schedules.frequency.${value}`)}</SelectItem>
@@ -588,11 +582,11 @@ function EditScheduleDialog({
                 </SelectContent>
               </Select>
             </div>
-            <div className="space-y-1.5">
+            <div className="min-w-0 space-y-1.5">
               <Label htmlFor="edit-schedule-start">{t('invoices.schedules.field.startDate')}</Label>
               <Input id="edit-schedule-start" type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} disabled={calendarLocked} />
             </div>
-            <div className="space-y-1.5">
+            <div className="min-w-0 space-y-1.5">
               <Label htmlFor="edit-schedule-terms">{t('invoices.schedules.field.paymentTerms')}</Label>
               <Input id="edit-schedule-terms" type="number" min={0} value={paymentTerms} onChange={(e) => setPaymentTerms(e.target.value)} />
             </div>
@@ -608,14 +602,14 @@ function EditScheduleDialog({
             <Label htmlFor="edit-schedule-notes">{t('invoices.field.notes')}</Label>
             <Input id="edit-schedule-notes" value={notes} onChange={(e) => setNotes(e.target.value)} />
           </div>
-        </div>
-        <DialogFooter className="gap-2">
+        </FormDialogBody>
+        <DialogFooter className="shrink-0 gap-2">
           <Button variant="ghost" onClick={() => onOpenChange(false)}>{t('common.cancel')}</Button>
           <Button onClick={() => mutation.mutate()} disabled={!name.trim() || mutation.isPending} data-testid="edit-schedule-save">
             {t('common.save')}
           </Button>
         </DialogFooter>
-      </DialogContent>
+      </FormDialogContent>
     </Dialog>
   )
 }
@@ -656,10 +650,10 @@ function EndScheduleDialog({
           <DialogDescription>{t('invoices.schedules.endDescription')}</DialogDescription>
         </DialogHeader>
         <div className="grid grid-cols-2 gap-3">
-          <div className="space-y-1.5">
-            <Label>{t('invoices.schedules.field.endReason')}</Label>
+          <div className="min-w-0 space-y-1.5">
+            <Label htmlFor="end-schedule-reason">{t('invoices.schedules.field.endReason')}</Label>
             <Select value={reason} onValueChange={(v) => setReason(v as InvoiceScheduleEndReason)}>
-              <SelectTrigger data-testid="end-schedule-reason"><SelectValue /></SelectTrigger>
+              <SelectTrigger id="end-schedule-reason" className="w-full min-w-0" data-testid="end-schedule-reason"><SelectValue /></SelectTrigger>
               <SelectContent>
                 {END_REASONS.map((value) => (
                   <SelectItem key={value} value={value}>{t(`invoices.schedules.endReason.${value}`)}</SelectItem>
@@ -667,7 +661,7 @@ function EndScheduleDialog({
               </SelectContent>
             </Select>
           </div>
-          <div className="space-y-1.5">
+          <div className="min-w-0 space-y-1.5">
             <Label htmlFor="end-schedule-date">{t('invoices.schedules.field.endedAt')}</Label>
             <Input id="end-schedule-date" data-testid="end-schedule-date" type="date" value={endedAt} onChange={(e) => setEndedAt(e.target.value)} />
           </div>
@@ -710,15 +704,31 @@ function TermDialog({
   const [effectiveFrom, setEffectiveFrom] = useState(
     term?.effective_from ?? schedule.next_period_start ?? localToday(),
   )
+  // Amounts are text in the reader's notation ("12,50" in pt-BR): the
+  // stored decimals are shown in it and read back before sending.
+  // Seeded and read under the notation the dialog opened with, so stored
+  // text isn't re-read under a format that landed later.
+  const notation = useAmountNotation()
+  const { read } = notation
   const [lines, setLines] = useState<InvoiceLineInput[]>(
-    source ? source.lines.map((line) => ({ ...line })) : [{ description: '', quantity: '1', unit_price: '0' }],
+    source ? source.lines.map((line) => lineDraft(line, notation.locale, notation.guessed)) : [{ description: '', quantity: '1', unit_price: '0' }],
   )
-  const [discount, setDiscount] = useState(source?.discount ?? '')
+  const [discount, setDiscount] = useState(source?.discount ? amountText(source.discount, notation.locale, 2, 2) : '')
 
-  const perPeriod = linesTotal(lines) - Number(discount || 0)
+  const sentLines = linesPayload(lines, read)
+  const parsedDiscount = discount.trim() ? read(discount) : 0
+  const sentDiscount = parsedDiscount === null || parsedDiscount < 0 ? null : toCents(parsedDiscount)
+  const unreadable = sentLines === null || sentDiscount === null
+  const perPeriod = linesTotal(lines, read) - (sentDiscount ?? 0)
   const mutation = useMutation({
     mutationFn: () => {
-      const payload = { effective_from: effectiveFrom, lines, discount: discount || null }
+      const payload = {
+        effective_from: effectiveFrom,
+        lines: sentLines ?? [],
+        // Always a figure: on an edit the server keeps the old discount
+        // for a null, so a cleared field has to say zero.
+        discount: (sentDiscount ?? 0).toFixed(2),
+      }
       return term
         ? schedulesApi.updateTerm(schedule.id, term.id, payload)
         : schedulesApi.addTerm(schedule.id, payload)
@@ -733,8 +743,8 @@ function TermDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex flex-col max-h-[calc(100dvh-2rem)] sm:max-w-3xl">
-        <DialogHeader>
+      <FormDialogContent steady className="sm:max-w-3xl">
+        <DialogHeader className="shrink-0">
           <DialogTitle>
             {term ? t('invoices.schedules.terms.editTitle') : t('invoices.schedules.action.changePrice')}
           </DialogTitle>
@@ -744,23 +754,50 @@ function TermDialog({
               difference to appear on its own. */}
           <DialogDescription>{t('invoices.schedules.terms.changeDescription')}</DialogDescription>
         </DialogHeader>
-        <div className="space-y-4">
+        {/* Scrolls on a phone so Save stays on screen as lines are added. */}
+        <FormDialogBody data-testid="term-dialog-body">
           <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <Label htmlFor="term-from">{t('invoices.schedules.terms.effectiveFrom')}</Label>
-              <Input id="term-from" data-testid="term-from-input" type="date" value={effectiveFrom} onChange={(e) => setEffectiveFrom(e.target.value)} />
-              {schedule.next_period_start && (
-                <p className="text-[11px] text-muted-foreground">
-                  {t('invoices.schedules.terms.nextPeriodHint', {
-                    date: new Date(`${schedule.next_period_start}T00:00:00`).toLocaleDateString(dateLocale),
-                  })}
-                </p>
-              )}
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="term-discount">{t('invoices.schedules.terms.discount')}</Label>
-              <Input id="term-discount" data-testid="term-discount-input" inputMode="decimal" value={discount} onChange={(e) => setDiscount(e.target.value)} placeholder="0.00" />
-            </div>
+            <FormField
+              id="term-from"
+              label={t('invoices.schedules.terms.effectiveFrom')}
+              hint={
+                schedule.next_period_start
+                  ? t('invoices.schedules.terms.nextPeriodHint', {
+                      date: new Date(`${schedule.next_period_start}T00:00:00`).toLocaleDateString(dateLocale),
+                    })
+                  : ''
+              }
+            >
+              <Input
+                id="term-from"
+                data-testid="term-from-input"
+                type="date"
+                value={effectiveFrom}
+                onChange={(e) => setEffectiveFrom(e.target.value)}
+                aria-describedby="term-from-note"
+              />
+            </FormField>
+            <FormField
+              id="term-discount"
+              label={t('invoices.schedules.terms.discount')}
+              hint=""
+              error={
+                sentDiscount === null
+                  ? t('common.invalidAmount', { example: formatAmountInput(1234.56, notation.locale, 2, 2) })
+                  : undefined
+              }
+            >
+              <Input
+                id="term-discount"
+                data-testid="term-discount-input"
+                inputMode="decimal"
+                value={discount}
+                onChange={(e) => setDiscount(e.target.value)}
+                placeholder={formatAmountInput(0, notation.locale, 2, 2)}
+                aria-invalid={sentDiscount === null || undefined}
+                aria-describedby="term-discount-note"
+              />
+            </FormField>
           </div>
           <InvoiceLineEditor
             lines={lines}
@@ -768,6 +805,7 @@ function TermDialog({
             currency={schedule.currency}
             showTax={(settings?.tax_fields ?? 'hidden') !== 'hidden'}
             required
+            notation={notation}
           />
           <p className="text-xs text-muted-foreground" data-testid="term-monthly-preview">
             {t('invoices.schedules.terms.preview', {
@@ -775,14 +813,14 @@ function TermDialog({
               monthly: formatCurrency(monthlyEquivalent(perPeriod, schedule.frequency), schedule.currency, locale),
             })}
           </p>
-        </div>
-        <DialogFooter className="gap-2">
+        </FormDialogBody>
+        <DialogFooter className="shrink-0 gap-2">
           <Button variant="ghost" onClick={() => onOpenChange(false)}>{t('common.cancel')}</Button>
-          <Button onClick={() => mutation.mutate()} disabled={perPeriod <= 0 || !effectiveFrom || mutation.isPending} data-testid="term-save">
+          <Button onClick={() => mutation.mutate()} disabled={unreadable || perPeriod <= 0 || !effectiveFrom || mutation.isPending} data-testid="term-save">
             {t('common.save')}
           </Button>
         </DialogFooter>
-      </DialogContent>
+      </FormDialogContent>
     </Dialog>
   )
 }
@@ -892,7 +930,7 @@ function LinkInvoiceDialog({
         <DialogFooter className="gap-2">
           <Button variant="ghost" onClick={() => onOpenChange(false)}>{t('common.cancel')}</Button>
           <Button onClick={() => mutation.mutate()} disabled={!invoiceId || !periodStart || mutation.isPending} data-testid="link-invoice-submit">
-            <Plus className="h-4 w-4 mr-1.5" />
+            <Plus className="h-4 w-4 me-1.5" />
             {t('invoices.schedules.action.link')}
           </Button>
         </DialogFooter>

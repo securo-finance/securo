@@ -13,6 +13,8 @@
  *  is not something a person can check, and a queue nobody can check is a
  *  queue they clear without reading.
  */
+import { Hint } from '@/components/ui/tooltip'
+import { iconAction } from '@/lib/icon-action'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -162,7 +164,7 @@ export function ReconciliationQueue({ canWrite }: { canWrite: boolean }) {
         <p className="text-sm font-semibold text-foreground">
           {t('reconciliation.queue.title')}
           {suggestions.length > 0 && (
-            <span className="ml-2 text-[10px] font-semibold bg-amber-50 text-amber-700 dark:bg-amber-950 dark:text-amber-300 px-1.5 py-0.5 rounded-full">
+            <span className="ms-2 text-[10px] font-semibold bg-amber-50 text-amber-700 dark:bg-amber-950 dark:text-amber-300 px-1.5 py-0.5 rounded-full">
               {suggestions.length}
             </span>
           )}
@@ -265,28 +267,33 @@ export function ReconciliationQueue({ canWrite }: { canWrite: boolean }) {
                       className="flex items-center gap-1"
                       onClick={(e) => e.stopPropagation()}
                     >
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="h-8 gap-1"
-                        onClick={() => accept.mutate(suggestion.id)}
-                        disabled={accept.isPending || decline.isPending}
-                      >
-                        <Check size={13} />
-                        <span className="hidden sm:inline">
-                          {t('reconciliation.queue.accept')}
-                        </span>
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        className="h-8 gap-1 text-muted-foreground"
-                        onClick={() => decline.mutate(suggestion.id)}
-                        disabled={accept.isPending || decline.isPending}
-                        title={t('reconciliation.queue.declineHint')}
-                      >
-                        <X size={13} />
-                      </Button>
+                      <Hint label={t('reconciliation.queue.accept')}>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-8 gap-1"
+                          onClick={() => accept.mutate(suggestion.id)}
+                          disabled={accept.isPending || decline.isPending}
+                          aria-label={t('reconciliation.queue.accept')}
+                        >
+                          <Check size={13} />
+                          <span className="hidden sm:inline">
+                            {t('reconciliation.queue.accept')}
+                          </span>
+                        </Button>
+                      </Hint>
+                      <Hint label={t('reconciliation.queue.declineHint')}>
+                        <Button
+                          aria-label={t('reconciliation.queue.declineHint')}
+                          size="sm"
+                          variant="ghost"
+                          className={cn('h-8 gap-1', iconAction)}
+                          onClick={() => decline.mutate(suggestion.id)}
+                          disabled={accept.isPending || decline.isPending}
+                        >
+                          <X size={13} />
+                        </Button>
+                      </Hint>
                     </div>
                   )}
                 </div>

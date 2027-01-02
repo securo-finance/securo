@@ -2,11 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
-import { RefreshCw, Search, ShieldCheck, Star, X } from 'lucide-react'
+import { RefreshCw, Search, ShieldCheck, Star, TriangleAlert, X } from 'lucide-react'
 
 import { PageHeader } from '@/components/page-header'
 import { PluginAvatar } from '@/components/plugin-avatar'
-import { PluginStatus, PluginTypes } from '@/components/plugin-meta'
+import { LocalMark, PluginStatus, PluginTypes } from '@/components/plugin-meta'
 import { usePluginSummary } from '@/hooks/use-plugin-summary'
 import { PluginPlanDialog, type PluginTarget } from '@/components/plugin-plan-dialog'
 import { Button } from '@/components/ui/button'
@@ -14,32 +14,36 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useWorkspace } from '@/contexts/workspace-context'
-import { plugins as pluginsApi } from '@/lib/api'
 import { localized } from '@/lib/localized-text'
 import {
   NO_FILTERS,
   PLUGIN_TYPES,
+  WORKSPACE_TYPES,
   type PluginFilters,
+  type PluginListing,
   type PluginSort,
   contributedKinds,
   filterPlugins,
   hasFilters,
   newPlugins,
+  onlyFor,
   pluginLocales,
   sortPlugins,
   trendingPlugins,
+  withLocal,
 } from '@/lib/plugin-catalog'
+import { localPluginsQuery, pluginCatalogQuery } from '@/lib/plugin-catalog-query'
 import { compactNumber, languageName, pluginPath, relativeDate } from '@/lib/plugin-format'
 import { cn } from '@/lib/utils'
 import type { PluginAction, PluginCatalogEntry } from '@/types'
 
 type View = 'all' | 'trending' | 'new'
-type FacetKey = 'type' | 'kind' | 'locale' | 'status'
+export type FacetKey = 'type' | 'kind' | 'locale' | 'status' | 'workspace'
 
 const SORTS: PluginSort[] = ['popular', 'trending', 'updated', 'newest', 'name']
-const STATUSES = ['installed', 'updates'] as const
+const STATUSES = ['installed', 'updates', 'local'] as const
 
-interface Facet {
+export interface Facet {
   key: FacetKey
   title: string
   options: { value: string; label: string; count: number }[]
@@ -56,12 +60,9 @@ export default function PluginsPage() {
   const [target, setTarget] = useState<PluginTarget | null>(null)
 
   // One request to the catalog, made because the user opened this page.
-  const { data: entries, isFetching, isError, refetch } = useQuery({
-    queryKey: ['plugins', 'catalog'],
-    queryFn: pluginsApi.catalog,
-    staleTime: 5 * 60 * 1000,
-    retry: 1,
-  })
+  const { data: entries, isFetching, isError, refetch } = useQuery(pluginCatalogQuery)
+  // The server's own folders, read apart: they are there with the catalog out of reach.
+  const { data: local, isError: localFailed, isFetching: localFetching, refetch: refetchLocal } = useQuery(localPluginsQuery)
 
   // "/" focuses the search, as in most catalogs, unless the user is typing.
   useEffect(() => {
@@ -76,7 +77,9 @@ export default function PluginsPage() {
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
-  const list = useMemo(() => entries ?? [], [entries])
+  const list = useMemo(() => withLocal(entries ?? [], local?.plugins ?? []), [entries, local])
+  const catalogFailed = isError && !isFetching
+  const hasLocal = list.some((entry) => entry.has_local || entry.source === 'local')
   const nameOf = (entry: PluginCatalogEntry) => localized(entry.name, lang)
   const update = (change: Partial<PluginFilters>) => setFilters((current) => ({ ...current, ...change }))
   const clearFacets = () => setFilters((current) => ({ ...NO_FILTERS, query: current.query }))
@@ -105,9 +108,18 @@ export default function PluginsPage() {
         .sort((a, b) => a.label.localeCompare(b.label)),
     },
     {
+      key: 'workspace',
+      title: t('plugins.page.facet.workspace'),
+      options: WORKSPACE_TYPES.map((workspace) => ({
+        value: workspace,
+        label: t(workspace === 'business' ? 'workspace.kindBusiness' : 'workspace.kindPersonal'),
+        count: countWith({ workspace }),
+      })),
+    },
+    {
       key: 'status',
       title: t('plugins.page.facet.status'),
-      options: STATUSES.map((status) => ({ value: status, label: t(`plugins.page.status.${status}`), count: countWith({ status }) })),
+      options: STATUSES.filter((status) => status !== 'local' || hasLocal).map((status) => ({ value: status, label: t(`plugins.page.status.${status}`), count: countWith({ status }) })),
     },
   ]
   const choose = (key: FacetKey, value: string | null) => update({ [key]: value } as Partial<PluginFilters>)
@@ -118,7 +130,7 @@ export default function PluginsPage() {
       : view === 'new' ? newPlugins(filtered, filtered.length)
         : sortPlugins(filtered, sort, nameOf)
   const authors = new Set(list.map((entry) => entry.owner)).size
-  const act = (entry: PluginCatalogEntry, action: PluginAction) => setTarget({ id: entry.id, name: nameOf(entry), action })
+  const act = (entry: PluginCatalogEntry, action: PluginAction) => setTarget({ id: entry.id, name: nameOf(entry), action, source: action === 'install' ? entry.source : undefined })
 
   const views: { value: View; label: string }[] = [
     { value: 'all', label: t('plugins.page.view.all') },
@@ -138,35 +150,35 @@ export default function PluginsPage() {
         section={t('plugins.page.section')}
         title={t('plugins.title')}
         action={
-          entries && entries.length > 0 ? (
+          entries && list.length > 0 ? (
             <p className="text-sm text-muted-foreground">
-              {t('plugins.page.count', { count: entries.length })} · {t('plugins.page.authors', { count: authors })}
+              {t('plugins.page.count', { count: list.length })} · {t('plugins.page.authors', { count: authors })}
             </p>
           ) : undefined
         }
       />
 
       <div className="relative mb-8">
-        <Search size={18} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
+        <Search size={18} className="pointer-events-none absolute start-3.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
         <Input
           ref={searchRef}
           value={filters.query}
           onChange={(event) => update({ query: event.target.value })}
           placeholder={t('plugins.page.search')}
           aria-label={t('plugins.page.search')}
-          className="h-11 rounded-xl bg-card pl-11 pr-11 text-base shadow-xs md:text-sm"
+          className="h-11 rounded-xl bg-card ps-11 pe-11 text-base shadow-xs md:text-sm"
         />
         {filters.query ? (
           <button
             type="button"
             onClick={() => update({ query: '' })}
             aria-label={t('plugins.page.clearSearch')}
-            className="absolute right-3 top-1/2 -translate-y-1/2 rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            className="absolute end-3 top-1/2 -translate-y-1/2 rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
           >
             <X size={16} />
           </button>
         ) : (
-          <kbd className="pointer-events-none absolute right-3.5 top-1/2 hidden -translate-y-1/2 rounded-md border bg-muted px-1.5 font-mono text-xs leading-5 text-muted-foreground sm:block">
+          <kbd className="pointer-events-none absolute end-3.5 top-1/2 hidden -translate-y-1/2 rounded-md border bg-muted px-1.5 font-mono text-xs leading-5 text-muted-foreground sm:block">
             /
           </kbd>
         )}
@@ -174,11 +186,11 @@ export default function PluginsPage() {
 
       <div className="grid gap-x-10 gap-y-6 lg:grid-cols-[13rem_minmax(0,1fr)]">
         <aside className="hidden lg:block">
-          <div className="sticky top-6 space-y-7">
+          <div className="sticky top-22 space-y-7">
             {facets.map((facet) => (facet.options.length ? <FacetList key={facet.key} facet={facet} value={filters[facet.key]} onChoose={choose} /> : null))}
             {facetsActive && (
               <Button variant="ghost" size="sm" className="h-8 px-2 text-muted-foreground" onClick={clearFacets}>
-                <X size={14} className="mr-1" />
+                <X size={14} className="me-1" />
                 {t('plugins.page.clear')}
               </Button>
             )}
@@ -226,13 +238,18 @@ export default function PluginsPage() {
             )}
           </div>
 
-          <div className="-mx-4 mb-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] lg:hidden">
+          {/* A wrapping row, not a sideways scroller. Radix's Select opens on
+              `click` for touch (its pointerdown path is mouse-only), and a tap
+              inside a horizontal pan surface can be consumed by the scroll
+              gesture, so the menu never opened. Wrapping removes the pan
+              surface; the chips still fit and no facet needs a swipe. */}
+          <div className="mb-4 flex flex-wrap items-center gap-2 lg:hidden">
             {facets.map((facet) =>
               facet.options.length ? <FacetSelect key={facet.key} facet={facet} value={filters[facet.key]} onChoose={choose} /> : null,
             )}
             {facetsActive && (
               <Button variant="ghost" size="sm" className="h-8 shrink-0 rounded-full text-muted-foreground" onClick={clearFacets}>
-                <X size={14} className="mr-1" />
+                <X size={14} className="me-1" />
                 {t('plugins.page.clear')}
               </Button>
             )}
@@ -244,15 +261,35 @@ export default function PluginsPage() {
             </p>
           )}
 
-          {isError && !isFetching ? (
+          {(local?.problems.length ?? 0) > 0 && (
+            <section className="mb-4 rounded-xl border px-4 py-3 text-sm" aria-labelledby="folder-problems">
+              <h2 id="folder-problems" className="flex items-center gap-2 font-medium">
+                <TriangleAlert size={14} className="shrink-0 text-amber-700 dark:text-amber-300" />
+                {t('plugins.local.problems')}
+              </h2>
+              <ul className="mt-2 space-y-1.5">
+                {local!.problems.map((problem) => (
+                  <li key={problem.folder ?? ''} className="break-words">
+                    <span className="font-mono text-xs">{problem.folder ?? t('plugins.local.directory')}</span>
+                    <span className="block text-xs text-muted-foreground">{problem.reason}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          {localFailed && !localFetching && <LoadFailed text={t('plugins.local.failed')} onRetry={() => void refetchLocal()} />}
+          {catalogFailed && list.length > 0 && <LoadFailed text={t('plugins.catalogFailed')} onRetry={() => void refetch()} />}
+
+          {catalogFailed && !list.length ? (
             <Empty>
               {t('plugins.catalogFailed')}
               <Button variant="outline" size="sm" onClick={() => void refetch()}>
-                <RefreshCw size={14} className="mr-1" />
+                <RefreshCw size={14} className="me-1" />
                 {t('common.retry')}
               </Button>
             </Empty>
-          ) : !entries ? (
+          ) : !entries && !catalogFailed ? (
             <div className="divide-y rounded-xl border bg-card">
               {Array.from({ length: 5 }, (_, i) => (
                 <div key={i} className="flex gap-4 p-5">
@@ -265,7 +302,7 @@ export default function PluginsPage() {
                 </div>
               ))}
             </div>
-          ) : !entries.length ? (
+          ) : !list.length ? (
             <Empty>{t('plugins.catalogEmpty')}</Empty>
           ) : shown.length ? (
             <ol className="divide-y overflow-hidden rounded-xl border bg-card">
@@ -316,7 +353,7 @@ function FacetList({ facet, value, onChoose }: { facet: Facet; value: string | n
                 disabled={!active && option.count === 0}
                 onClick={() => onChoose(facet.key, active ? null : option.value)}
                 className={cn(
-                  'flex w-full items-center justify-between gap-3 rounded-md px-2 py-1.5 text-left text-sm transition-colors',
+                  'flex w-full items-center justify-between gap-3 rounded-md px-2 py-1.5 text-start text-sm transition-colors',
                   active ? 'bg-accent font-medium text-accent-foreground' : 'text-foreground/80 hover:bg-muted hover:text-foreground',
                   'disabled:pointer-events-none disabled:opacity-40',
                 )}
@@ -332,19 +369,23 @@ function FacetList({ facet, value, onChoose }: { facet: Facet; value: string | n
   )
 }
 
-/** Below `lg` the facets sit in one scrolling row of selects instead of a sidebar. */
-function FacetSelect({ facet, value, onChoose }: { facet: Facet; value: string | null; onChoose: (key: FacetKey, value: string | null) => void }) {
+/**
+ * Below `lg` the facets sit in one wrapping row of selects instead of a sidebar.
+ *
+ * It shows the chosen label through `SelectValue`, not a bare span: the
+ * trigger's value node is what Radix measures to place the menu, and without
+ * it the menu stayed unanchored below the page.
+ */
+export function FacetSelect({ facet, value, onChoose }: { facet: Facet; value: string | null; onChoose: (key: FacetKey, value: string | null) => void }) {
   const { t } = useTranslation()
   return (
     <Select value={value ?? 'any'} onValueChange={(next) => onChoose(facet.key, next === 'any' ? null : next)}>
       <SelectTrigger
         size="sm"
         aria-label={facet.title}
-        className={cn('h-8 w-auto shrink-0 rounded-full text-sm', value && 'border-foreground/30 bg-accent dark:bg-accent')}
+        className={cn('h-8 w-auto shrink-0 rounded-full text-sm', !value && 'text-muted-foreground', value && 'border-foreground/30 bg-accent dark:bg-accent')}
       >
-        <span className={cn(!value && 'text-muted-foreground')}>
-          {value ? facet.options.find((option) => option.value === value)?.label : facet.title}
-        </span>
+        <SelectValue>{value ? facet.options.find((option) => option.value === value)?.label : facet.title}</SelectValue>
       </SelectTrigger>
       <SelectContent>
         <SelectItem value="any">{t('plugins.page.any')}</SelectItem>
@@ -366,13 +407,27 @@ function Empty({ children }: { children: React.ReactNode }) {
   )
 }
 
+/** One of the two lists didn't load, beside what the other one has. */
+function LoadFailed({ text, onRetry }: { text: string; onRetry: () => void }) {
+  const { t } = useTranslation()
+  return (
+    <div className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-dashed px-4 py-3 text-sm text-muted-foreground">
+      {text}
+      <Button variant="outline" size="sm" onClick={onRetry}>
+        <RefreshCw size={14} className="me-1" />
+        {t('common.retry')}
+      </Button>
+    </div>
+  )
+}
+
 function PluginRow({
   entry,
   rank,
   canWrite,
   onAction,
 }: {
-  entry: PluginCatalogEntry
+  entry: PluginListing
   rank?: number
   canWrite: boolean
   onAction: (entry: PluginCatalogEntry, action: PluginAction) => void
@@ -381,25 +436,27 @@ function PluginRow({
   const lang = i18n.language
   const summary = usePluginSummary()
   const name = localized(entry.name, lang)
-  const installable = canWrite && !entry.revoked && entry.compatible && entry.supported
+  const installable = canWrite && !entry.revoked && entry.compatible && entry.supported && entry.fits_workspace
+  const only = onlyFor(entry)
   const action: PluginAction | null = !installable ? null : entry.update_available ? 'update' : entry.installed_version ? null : 'install'
 
   return (
     <li className={cn('relative flex gap-4 px-4 py-4 transition-colors hover:bg-muted/40 sm:px-5', entry.revoked && 'opacity-60')}>
       {rank !== undefined && (
-        <span className="hidden w-4 shrink-0 pt-2.5 text-right text-sm font-medium tabular-nums text-muted-foreground sm:block">
+        <span className="hidden w-4 shrink-0 pt-2.5 text-end text-sm font-medium tabular-nums text-muted-foreground sm:block">
           {rank}
         </span>
       )}
-      <PluginAvatar seed={entry.id} label={name} className="size-10 text-sm" />
+      <PluginAvatar seed={entry.id} label={name} src={entry.icon_url} className="size-10 text-sm" />
       <div className="min-w-0 flex-1">
         <div className="flex min-w-0 items-center gap-2">
-          <h3 className="min-w-0 truncate text-[15px] font-semibold leading-6">
+          <h3 className="min-w-0 break-words text-[15px] font-semibold leading-6 sm:truncate">
             {/* The whole row opens the plugin; its own button sits above this link. */}
             <Link to={pluginPath(entry.id)} className="outline-none after:absolute after:inset-0 focus-visible:underline">
               {name}
             </Link>
           </h3>
+          {(entry.source === 'local' || entry.installed_source === 'local') && <LocalMark />}
           <PluginStatus entry={entry} />
         </div>
         <p className="truncate text-[13px] leading-5 text-muted-foreground">{entry.owner}</p>
@@ -409,15 +466,20 @@ function PluginRow({
         <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
           <PluginTypes entry={entry} />
           <span>{summary(entry)}</span>
+          {/* When it doesn't fit, the status pill already says so. */}
+          {only && entry.fits_workspace && <span>{t(only === 'business' ? 'plugins.onlyForBusiness' : 'plugins.onlyForPersonal')}</span>}
           <span className="tabular-nums">v{entry.version}</span>
+          {entry.has_local && entry.source !== 'local' && <span>{t('plugins.local.available')}</span>}
           {entry.updated_at && <span>{t('plugins.page.updated', { when: relativeDate(entry.updated_at, lang) })}</span>}
         </div>
       </div>
       <div className="flex shrink-0 flex-col items-end gap-2">
-        <span className="flex items-center gap-1 text-sm tabular-nums text-muted-foreground" title={t('plugins.page.stars', { count: entry.stars })}>
-          <Star size={14} className="fill-amber-400 text-amber-400" />
-          {compactNumber(entry.stars, lang)}
-        </span>
+        {entry.source !== 'local' && (
+          <span className="flex items-center gap-1 text-sm tabular-nums text-muted-foreground" title={t('plugins.page.stars', { count: entry.stars })}>
+            <Star size={14} className="fill-amber-400 text-amber-400" />
+            {compactNumber(entry.stars, lang)}
+          </span>
+        )}
         {action && (
           <Button
             size="sm"

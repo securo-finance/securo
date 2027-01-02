@@ -24,6 +24,12 @@ class DashboardSummary(BaseModel):
     pending_categorization_amount: float
     assets_value: dict[str, float] = Field(default_factory=dict)  # currency -> total asset value
     assets_value_primary: float = 0.0
+    # Liquid / near-liquid cash (checking + savings + wallet). Not investments.
+    cash_balance: dict[str, float] = Field(default_factory=dict)
+    cash_balance_primary: float = 0.0
+    # Brokerage / investment *accounts* (type=investment). Distinct from assets_value.
+    investment_accounts: dict[str, float] = Field(default_factory=dict)
+    investment_accounts_primary: float = 0.0
     primary_currency: str = "USD"
     # No real FX rate for at least one currency bucket: the *_primary totals
     # sum that bucket at 1:1, so they are an estimate, not a conversion.
@@ -69,9 +75,16 @@ class DailyBaseline(BaseModel):
 
 class BalanceHistory(BaseModel):
     current: list[DailyBalance]
+    # True when the curve counts linked rows for the user's share only
+    # (netting); False when it is the real balance, including when netting was
+    # asked for but the chart is scoped to some accounts.
+    netted: bool = False
     opening_balance: float
     baseline: list[DailyBaseline]  # cumulative change since month opening
     comparison: Optional[list[DailyBalance]] = None
+    # The months ("YYYY-MM") the chart was compared to: the ones asked for,
+    # or when none were, those with data among the previous 12.
+    comparison_months: list[str] = []
     comparison_month: Optional[str] = None
     comparison_opening_balance: Optional[float] = None
 
@@ -85,6 +98,7 @@ class ProjectedCategoryLine(BaseModel):
     category_color: Optional[str] = None
     amount: float
     treat_as_transfer: bool = False
+    pnl_direction: str = "expense"
 
 
 class ProjectedTransaction(BaseModel):
@@ -96,11 +110,27 @@ class ProjectedTransaction(BaseModel):
     currency: str
     type: str  # debit, credit
     date: str  # YYYY-MM-DD
+    # The date the month list files it under: the card bill's due date in
+    # accrual mode, else ``date``.
+    reporting_date: Optional[str] = None
     category_id: Optional[str]
     category_name: Optional[str]
     category_icon: Optional[str]
     category_color: Optional[str] = None
     category_treat_as_transfer: bool = False
+    # "income" or "expense": the total the occurrence counts in (#1177).
+    pnl_direction: str = "expense"
     # Split template: `category_*` are empty and the parts are listed here.
     has_category_lines: bool = False
     category_lines: list[ProjectedCategoryLine] = []
+
+
+class GettingStartedProgress(BaseModel):
+    """Which first steps the workspace has already taken."""
+
+    accounts: bool
+    transactions: bool
+    bank_connection: bool
+    budget: bool
+    goal: bool
+    shared: bool

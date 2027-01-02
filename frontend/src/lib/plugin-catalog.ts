@@ -1,10 +1,19 @@
 import type { PluginCatalogEntry } from '@/types'
 
-export type PluginType = 'data' | 'interface' | 'code'
+export type PluginType = 'data' | 'interface' | 'code' | 'agents'
 export type PluginSort = 'popular' | 'trending' | 'updated' | 'newest' | 'name'
-export type PluginStatus = 'installed' | 'updates'
+export type PluginStatus = 'installed' | 'updates' | 'local'
+export type WorkspaceType = 'personal' | 'business'
 
-/** What each contribution kind makes a plugin: data, interface, or code. */
+export const WORKSPACE_TYPES: WorkspaceType[] = ['personal', 'business']
+
+/** The one workspace type a plugin is limited to, or null when it's for both. */
+export function onlyFor(entry: PluginCatalogEntry): WorkspaceType | null {
+  const types = WORKSPACE_TYPES.filter((type) => entry.workspaces.includes(type))
+  return types.length === 1 ? types[0] : null
+}
+
+/** What each contribution kind makes a plugin: data, interface, code, or tools for the agents. */
 export const KIND_TYPE: Record<string, PluginType> = {
   category_groups: 'data',
   categories: 'data',
@@ -21,9 +30,10 @@ export const KIND_TYPE: Record<string, PluginType> = {
   parsers: 'code',
   price_providers: 'code',
   agent_tools: 'code',
+  mcp_servers: 'agents',
 }
 
-export const PLUGIN_TYPES: PluginType[] = ['data', 'interface', 'code']
+export const PLUGIN_TYPES: PluginType[] = ['data', 'interface', 'code', 'agents']
 
 export interface PluginFilters {
   query: string
@@ -31,12 +41,39 @@ export interface PluginFilters {
   kind: string | null
   locale: string | null
   status: PluginStatus | null
+  workspace: WorkspaceType | null
 }
 
-export const NO_FILTERS: PluginFilters = { query: '', type: null, kind: null, locale: null, status: null }
+export const NO_FILTERS: PluginFilters = { query: '', type: null, kind: null, locale: null, status: null, workspace: null }
+
+/** A plugin in the list, and whether a folder on the server has a copy of it. */
+export interface PluginListing extends PluginCatalogEntry {
+  has_local?: boolean
+}
+
+/**
+ * The catalog with the server's own folders in it, one row per plugin. A
+ * folder's copy takes the place of the public one, except where the workspace
+ * runs the public version: that row is what its updates are about.
+ */
+export function withLocal(catalog: PluginCatalogEntry[], local: PluginCatalogEntry[]): PluginListing[] {
+  if (!local.length) return catalog
+  const folders = new Map(local.map((entry) => [entry.id, entry]))
+  const listed = catalog.map((entry): PluginListing => {
+    const folder = folders.get(entry.id)
+    if (!folder) return entry
+    folders.delete(entry.id)
+    // The folder's word on what is installed: it's read afresh, while the catalog's may be an older answer.
+    const { installed_version, installed_source, enabled } = folder
+    const shown = installed_source === 'catalog' ? entry : folder
+    return { ...shown, installed_version, installed_source, enabled, has_local: !folder.folder_missing }
+  })
+  const own = [...folders.values()].map((entry): PluginListing => ({ ...entry, has_local: !entry.folder_missing }))
+  return [...own, ...listed]
+}
 
 export function hasFilters(filters: PluginFilters): boolean {
-  return Boolean(filters.query.trim() || filters.type || filters.kind || filters.locale || filters.status)
+  return Boolean(filters.query.trim() || filters.type || filters.kind || filters.locale || filters.status || filters.workspace)
 }
 
 /** The contribution kinds a plugin actually brings. */
@@ -80,7 +117,7 @@ function matches(entry: PluginCatalogEntry, query: string): boolean {
   return words.every((word) => haystack.includes(word))
 }
 
-export function filterPlugins(entries: PluginCatalogEntry[], filters: PluginFilters): PluginCatalogEntry[] {
+export function filterPlugins(entries: PluginListing[], filters: PluginFilters): PluginListing[] {
   return entries.filter(
     (entry) =>
       matches(entry, filters.query) &&
@@ -88,7 +125,9 @@ export function filterPlugins(entries: PluginCatalogEntry[], filters: PluginFilt
       (!filters.kind || contributedKinds(entry).includes(filters.kind)) &&
       (!filters.locale || pluginLocales(entry).includes(filters.locale)) &&
       (filters.status !== 'installed' || entry.installed_version !== null) &&
-      (filters.status !== 'updates' || entry.update_available),
+      (filters.status !== 'updates' || entry.update_available) &&
+      (filters.status !== 'local' || entry.has_local === true || entry.source === 'local') &&
+      (!filters.workspace || entry.workspaces.includes(filters.workspace)),
   )
 }
 
@@ -96,7 +135,7 @@ function time(value: string | null): number {
   return value ? Date.parse(value) : 0
 }
 
-export function sortPlugins(entries: PluginCatalogEntry[], sort: PluginSort, nameOf: (e: PluginCatalogEntry) => string) {
+export function sortPlugins(entries: PluginListing[], sort: PluginSort, nameOf: (e: PluginCatalogEntry) => string): PluginListing[] {
   const byName = (a: PluginCatalogEntry, b: PluginCatalogEntry) => nameOf(a).localeCompare(nameOf(b))
   const compare: Record<PluginSort, (a: PluginCatalogEntry, b: PluginCatalogEntry) => number> = {
     popular: (a, b) => b.stars - a.stars || byName(a, b),
@@ -109,7 +148,7 @@ export function sortPlugins(entries: PluginCatalogEntry[], sort: PluginSort, nam
 }
 
 /** Plugins that gained stars this week, fastest-growing first. */
-export function trendingPlugins(entries: PluginCatalogEntry[], limit: number): PluginCatalogEntry[] {
+export function trendingPlugins(entries: PluginListing[], limit: number): PluginListing[] {
   return entries
     .filter((entry) => entry.stars_7d > 0 && !entry.revoked)
     .sort((a, b) => trendScore(b) - trendScore(a))
@@ -117,7 +156,7 @@ export function trendingPlugins(entries: PluginCatalogEntry[], limit: number): P
 }
 
 /** Plugins that joined the catalog in the last `days` days, newest first. */
-export function newPlugins(entries: PluginCatalogEntry[], limit: number, days = 30, now = Date.now()): PluginCatalogEntry[] {
+export function newPlugins(entries: PluginListing[], limit: number, days = 30, now = Date.now()): PluginListing[] {
   const since = now - days * 24 * 60 * 60 * 1000
   return entries
     .filter((entry) => time(entry.added_at) >= since && !entry.revoked)

@@ -12,6 +12,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { Input } from '@/components/ui/input'
+import { Hint } from '@/components/ui/tooltip'
 import { CategorySelect } from '@/components/category-select'
 import { CategoryFilterDropdown } from '@/components/category-filter-dropdown'
 import {
@@ -50,6 +51,23 @@ interface ImportReviewTableProps {
   onUncategorizedChange: (value: boolean) => void
   onStatusFilterChange: (filter: 'all' | 'included' | 'excluded') => void
   onPageChange: (page: number) => void
+}
+
+/** Cut to one line; a tap shows all of it, since the hint does not open on touch. */
+function ExpandableDescription({ text }: { text: string }) {
+  const [expanded, setExpanded] = useState(false)
+  return (
+    <Hint label={text}>
+      <button
+        type="button"
+        aria-expanded={expanded}
+        onClick={() => setExpanded(!expanded)}
+        className={`block w-full rounded-sm text-start max-sm:min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${expanded ? 'whitespace-normal break-words' : 'truncate'}`}
+      >
+        {text}
+      </button>
+    </Hint>
+  )
 }
 
 export function ImportReviewTable({
@@ -190,11 +208,13 @@ export function ImportReviewTable({
       </div>
 
       {/* Table */}
-      <div className="max-h-[480px] overflow-auto">
+      {/* This box scrolls both ways. The table's own container would put its
+          horizontal scroll bar below the last row, out of sight. */}
+      <div className="max-h-[480px] overflow-auto [&>[data-slot=table-container]]:overflow-visible">
         <Table>
           <TableHeader>
             <TableRow className="hover:bg-transparent bg-transparent border-b border-border">
-              <TableHead className="text-xs font-medium text-muted-foreground py-3 pl-4 w-[40px]">
+              <TableHead className="text-xs font-medium text-muted-foreground py-3 ps-4 w-[40px]">
                 <input
                   ref={selectAllRef}
                   type="checkbox"
@@ -211,16 +231,16 @@ export function ImportReviewTable({
               <TableHead className="text-xs font-medium text-muted-foreground py-3 w-[100px]">
                 {t('transactions.date')}
               </TableHead>
-              <TableHead className="text-xs font-medium text-muted-foreground py-3">
+              <TableHead className="text-xs font-medium text-muted-foreground py-3 w-full min-w-[160px]">
                 {t('transactions.description')}
               </TableHead>
-              <TableHead className="text-xs font-medium text-muted-foreground py-3 text-right w-[120px]">
+              <TableHead className="text-xs font-medium text-muted-foreground py-3 text-end w-[120px]">
                 {t('transactions.amount')}
               </TableHead>
-              <TableHead className="text-xs font-medium text-muted-foreground py-3 w-[160px]">
+              <TableHead className="text-xs font-medium text-muted-foreground py-3 w-[160px] min-w-[160px]">
                 {t('import.category')}
               </TableHead>
-              <TableHead className="text-xs font-medium text-muted-foreground py-3 pr-4 w-[90px]">
+              <TableHead className="text-xs font-medium text-muted-foreground py-3 pe-4 w-[90px]">
                 {t('transactions.status')}
               </TableHead>
             </TableRow>
@@ -232,7 +252,7 @@ export function ImportReviewTable({
                   key={tx._id}
                   className={`border-b border-border last:border-0 hover:bg-muted ${tx.excluded ? 'opacity-50' : ''}`}
                 >
-                  <TableCell className="py-2.5 pl-4">
+                  <TableCell className="py-2.5 ps-4">
                     <input
                       type="checkbox"
                       checked={!tx.excluded}
@@ -243,11 +263,11 @@ export function ImportReviewTable({
                   <TableCell className="py-2.5 text-xs text-muted-foreground whitespace-nowrap">
                     {formatLocalDate(tx.date, dateLocale)}
                   </TableCell>
-                  <TableCell className={`py-2.5 text-sm ${tx.excluded ? 'line-through text-muted-foreground' : 'text-foreground'}`}>
-                    {tx.description}
+                  <TableCell className={`max-w-0 py-2.5 max-sm:py-1.5 text-sm ${tx.excluded ? 'line-through text-muted-foreground' : 'text-foreground'}`}>
+                    <ExpandableDescription text={tx.description} />
                   </TableCell>
-                  <TableCell className={`py-2.5 text-right text-sm font-bold tabular-nums ${tx.type === 'credit' ? 'text-emerald-600' : 'text-rose-500'}`}>
-                    {tx.type === 'credit' ? '+' : '−'}{formatCurrency(Math.abs(Number(tx.amount)), userCurrency, locale)}
+                  <TableCell className={`py-2.5 text-end text-sm font-bold tabular-nums ${tx.type === 'credit' ? 'text-emerald-600' : 'text-rose-500'}`}>
+                    <span dir="ltr">{tx.type === 'credit' ? '+' : '−'}{formatCurrency(Math.abs(Number(tx.amount)), userCurrency, locale)}</span>
                   </TableCell>
                   <TableCell className="py-2.5">
                     {tx.category_lines?.length ? (
@@ -294,7 +314,7 @@ export function ImportReviewTable({
                     />
                     )}
                   </TableCell>
-                  <TableCell className="py-2.5 pr-4">
+                  <TableCell className="py-2.5 pe-4">
                     {tx.excluded ? (
                       <span className="text-xs bg-muted text-muted-foreground px-2 py-0.5 rounded">
                         {t('import.excluded')}
@@ -322,7 +342,7 @@ export function ImportReviewTable({
                 disabled={safePage <= 1}
                 onClick={() => onPageChange(safePage - 1)}
               >
-                ← {t('common.previous', 'Previous')}
+                <span aria-hidden="true" className="rtl-mirror">←</span> {t('common.previous', 'Previous')}
               </button>
               <span className="text-xs text-muted-foreground">
                 {t('import.page', { current: safePage, total: totalPages })}
@@ -332,7 +352,7 @@ export function ImportReviewTable({
                 disabled={safePage >= totalPages}
                 onClick={() => onPageChange(safePage + 1)}
               >
-                {t('common.next', 'Next')} →
+                {t('common.next', 'Next')} <span aria-hidden="true" className="rtl-mirror">→</span>
               </button>
             </div>
           ) : (

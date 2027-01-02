@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Literal, Optional, get_args
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, String, UniqueConstraint
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, UniqueConstraint
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -25,6 +25,12 @@ if TYPE_CHECKING:
 # workspace that turns out to be the wrong kind is a new workspace.
 WorkspaceKind = Literal["personal", "business"]
 WORKSPACE_KINDS: tuple[str, ...] = get_args(WorkspaceKind)
+
+# Whether a workspace can be written to (ADR 0052). Set by an instance
+# administrator; unrelated to `is_archived`, which is the owner's own choice
+# and hides the workspace.
+WorkspaceStatus = Literal["active", "suspended"]
+WORKSPACE_ACTIVE: WorkspaceStatus = "active"
 
 # Roles a member can hold inside a workspace. `owner` is the
 # member-management + workspace-config role; `editor` can read/write
@@ -53,6 +59,21 @@ class Workspace(Base):
     # is too aggressive; archived workspaces stay in the DB until an
     # admin purge.
     is_archived: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    # See `WorkspaceStatus`. A suspended workspace is read and exported, never
+    # written: `WorkspaceContext.require_write` and the scheduled jobs check it.
+    status: Mapped[str] = mapped_column(
+        String(20), default=WORKSPACE_ACTIVE, server_default=WORKSPACE_ACTIVE
+    )
+    status_changed_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    # Set while the operator of a managed instance has suspended the account
+    # that created this workspace (#1970). Kept apart from `status`, the
+    # administrator's, so lifting one never lifts the other; either one holds
+    # every write, through the same checks (`workspace_status_service`).
+    account_suspended_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     # Optional external administrator. When set, this user has effective
     # owner rights in the workspace without being a member. Use case:
     # one user provisions and operates a workspace on behalf of another
@@ -71,6 +92,15 @@ class Workspace(Base):
     # means "follow the application timezone", which is what every workspace
     # did before the column existed. See `core.app_clock`.
     timezone: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    # The financial month rule (ADR 0105): which span this workspace groups and
+    # totals as one month. All four null is the default, the calendar month.
+    # `financial_month_day` and `financial_month_shift_to_banking_day` belong to the
+    # `fixed_day` mode; the holiday calendar applies to a shift and to the
+    # working-day modes.
+    financial_month_mode: Mapped[Optional[str]] = mapped_column(String(24), nullable=True)
+    financial_month_day: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    financial_month_shift_to_banking_day: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
+    financial_month_holiday_calendar: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
     # Where this workspace operates fiscally. Selects the jurisdiction pack
     # that names and validates fiscal documents, and the axis any future
     # threshold or tax date keys on.
@@ -92,6 +122,21 @@ class Workspace(Base):
     tax_jurisdiction: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)
     icon: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
     color: Mapped[Optional[str]] = mapped_column(String(7), nullable=True)
+    # The modules this workspace may use on a managed instance, copied from
+    # its creator's `user_module_limits` row (ADR 0054). Null means every
+    # module, and with MANAGED_INSTANCE off it is never read.
+    module_allowlist: Mapped[Optional[list[str]]] = mapped_column(JSON, nullable=True)
+    # What the person told the first-run conversation they want from this
+    # workspace: who it is for, up to two intents and the answer to one
+    # follow-up question (`onboarding_service`). Null until they answer or
+    # skip it. Shapes the first steps on the dashboard and the assistant's
+    # context; never a permission.
+    onboarding: Mapped[Optional[dict]] = mapped_column(JSON(none_as_null=True), nullable=True)
+    # Per built-in rule pack id, the version and checksum of the pack last
+    # brought into this workspace, by installing it or by a refresh (ADR
+    # 0079). Rules the pack added after that version are created once; a
+    # rule the person deletes later is not brought back.
+    rule_packs_applied: Mapped[Optional[dict]] = mapped_column(JSON(none_as_null=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
     )

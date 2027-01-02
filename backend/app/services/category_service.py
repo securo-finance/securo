@@ -1,6 +1,6 @@
 import uuid
 from dataclasses import dataclass, field
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from itertools import groupby
 from typing import Optional
 
@@ -8,6 +8,7 @@ from sqlalchemy import func, or_, select, update as sa_update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.app_clock import app_today
 from app.models.account import Account
 from app.models.budget import Budget
 from app.models.category import Category
@@ -21,9 +22,16 @@ from app.schemas.category import CategoryCreate, CategoryUpdate
 from app.services.category_defaults import (
     CATEGORY_TO_GROUP,
     DEFAULT_CATEGORIES,
+    default_category_key_for_name,
     localized_name,
 )
 from app.services.category_group_service import create_default_groups
+from app.services.fx_rate_service import convert_or_none
+from app.services.rule_engine import (
+    canonical_uuid_str,
+    conditions_reference_id,
+    repoint_condition_id,
+)
 
 
 class CategoryVisibilityError(ValueError):
@@ -38,12 +46,20 @@ class CategoryTransferError(ValueError):
     """Raised when the destination given for a deletion cannot take the references."""
 
 
+class CategoryGroupNotFoundError(ValueError):
+    """Raised when a category points at a group outside the workspace."""
+
+
 async def create_default_categories(
     session: AsyncSession,
     user_id: uuid.UUID,
     lang: str = "pt-BR",
     workspace_id: Optional[uuid.UUID] = None,
+    *,
+    commit: bool = True,
 ) -> list[Category]:
+    """Seed the starter categories. ``commit=False`` leaves them in the
+    caller's transaction, flushed."""
     # Guard against double-creation. Scope the check to the workspace
     # when one is provided so a user creating a SECOND workspace still
     # gets the defaults seeded there — the prior guard checked
@@ -86,12 +102,17 @@ async def create_default_categories(
             icon=data["icon"],
             color=data["color"],
             is_system=True,
+            source_key=key,
             group_id=group.id if group else None,
             treat_as_transfer=data.get("treat_as_transfer", False),
+            is_income=group_key == "income",
         )
         session.add(category)
         categories.append(category)
-    await session.commit()
+    if commit:
+        await session.commit()
+    else:
+        await session.flush()
     return categories
 
 
@@ -149,12 +170,35 @@ async def get_category(
     return result.scalar_one_or_none()
 
 
+async def _ensure_group_in_workspace(
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    group_id: Optional[uuid.UUID],
+) -> None:
+    """Refuse a group that is missing or belongs to another workspace.
+
+    Both cases answer the same, so the response never tells a caller whether
+    an id exists somewhere else.
+    """
+    if group_id is None:
+        return
+    result = await session.execute(
+        select(CategoryGroup.id).where(
+            CategoryGroup.id == group_id,
+            CategoryGroup.workspace_id == workspace_id,
+        )
+    )
+    if result.scalar_one_or_none() is None:
+        raise CategoryGroupNotFoundError("Category group not found")
+
+
 async def create_category(
     session: AsyncSession,
     workspace_id: uuid.UUID,
     user_id: uuid.UUID,
     data: CategoryCreate,
 ) -> Category:
+    await _ensure_group_in_workspace(session, workspace_id, data.group_id)
     category = Category(user_id=user_id, workspace_id=workspace_id, **data.model_dump())
     session.add(category)
     await session.commit()
@@ -190,9 +234,43 @@ async def get_rules_assigning_category(
         rule
         for rule in result.scalars().all()
         if any(
-            action.get("op") == "set_category" and str(action.get("value")) == target
+            action.get("op") == "set_category"
+            and canonical_uuid_str(action.get("value")) == target
             for action in (rule.actions or [])
         )
+    ]
+
+
+async def get_rules_referencing_category(
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    category_id: uuid.UUID,
+    *,
+    include_inactive: bool = False,
+) -> list[Rule]:
+    """Rules that reference this category in either `set_category` actions or
+    top-level/nested `category_id` conditions.
+
+    Used by deletion and transfer so neither actions nor conditions are left
+    pointing at a deleted category UUID (which would break future rule edits
+    and workspace backup restores).
+    """
+    filters = [Rule.workspace_id == workspace_id]
+    if not include_inactive:
+        filters.append(Rule.is_active.is_(True))
+    result = await session.execute(
+        select(Rule).where(*filters).order_by(Rule.priority, Rule.id)
+    )
+    target = str(category_id)
+    return [
+        rule
+        for rule in result.scalars().all()
+        if any(
+            action.get("op") == "set_category"
+            and canonical_uuid_str(action.get("value")) == target
+            for action in (rule.actions or [])
+        )
+        or conditions_reference_id(rule.conditions, "category_id", category_id)
     ]
 
 
@@ -225,6 +303,8 @@ async def update_category(
         return None
 
     changes = data.model_dump(exclude_unset=True)
+    if "group_id" in changes:
+        await _ensure_group_in_workspace(session, workspace_id, changes["group_id"])
     if changes.get("is_hidden") is True and not category.is_system:
         raise CategoryVisibilityError("Only system categories can be hidden")
     if (
@@ -244,6 +324,12 @@ async def update_category(
         and await _used_in_card_credit_lines(session, workspace_id, category_id)
     ):
         raise CategoryVisibilityError(_CARD_CREDIT_TRANSFER)
+
+    if changes.get("is_income", category.is_income) != category.is_income:
+        # The person's choice makes a plugin's category theirs. The flag stays
+        # out of the fingerprint: migration 169 set it on rows already stamped,
+        # which would all read as edited.
+        category.source_hash = None
 
     for key, value in changes.items():
         setattr(category, key, value)
@@ -320,7 +406,7 @@ async def get_category_usage(
     )
     counts["recurring_transactions"] += int(split_recurring or 0)
 
-    rules = await get_rules_assigning_category(
+    rules = await get_rules_referencing_category(
         session, workspace_id, category_id, include_inactive=True
     )
     return CategoryUsage(**counts, rules=rules)
@@ -377,7 +463,13 @@ async def _used_in_card_credit_lines(
     return False
 
 
-_Limit = tuple[Decimal, Decimal | None]
+_MERGE_NEEDS_RATE = (
+    "These budgets are in different currencies and there is no exchange rate "
+    "for their month to combine them."
+)
+
+# (amount, amount_primary, currency) of one member's limit.
+_Limit = tuple[Decimal, Decimal | None, str | None]
 
 
 async def _merge_budgets(
@@ -426,12 +518,12 @@ async def _merge_budgets(
     # category's carried-over default) lands on a kept row, destination first.
     ordered = sorted([*moving, *existing], key=lambda b: (b.month, not b.is_recurring))
     recurring: dict[uuid.UUID, dict[uuid.UUID, _Limit]] = {}
-    for (_, is_recurring), slot in groupby(ordered, key=lambda b: (b.month, b.is_recurring)):
+    for (month, is_recurring), slot in groupby(ordered, key=lambda b: (b.month, b.is_recurring)):
         rows = list(slot)
         limits: dict[uuid.UUID, dict[uuid.UUID, _Limit]] = {}
         for budget in rows:
             limits.setdefault(budget.category_id, {})[budget.user_id] = (
-                budget.amount, budget.amount_primary,
+                budget.amount, budget.amount_primary, budget.currency,
             )
         if is_recurring:
             # Store immutable amounts before changing any ORM row. An
@@ -452,8 +544,31 @@ async def _merge_budgets(
 
         for user_id, target in kept.items():
             target.category_id = destination_id
-            target.amount = sum((amount for amount, _ in shares[user_id]), Decimal("0"))
-            primary = [value for _, value in shares[user_id] if value is not None]
+            # Limits keep the currency they were typed in, so each part is
+            # brought into the kept row's currency, at the slot's rate, before
+            # the sum: US$ 100 onto R$ 1,000 is R$ 1,500 at 5, not 1,100.
+            currency = target.currency or next(
+                (c for _, _, c in shares[user_id] if c), None
+            )
+            total = Decimal("0")
+            for amount, _, share_currency in shares[user_id]:
+                if not currency or not share_currency or share_currency == currency:
+                    total += amount
+                    continue
+                # A missing rate must stop the move: the 1:1 read fallback
+                # would store US$ 100 onto R$ 1,000 as 1,100. Stored rates
+                # only: the on-demand sync commits the session, which would
+                # keep the moves made so far even when the transfer is refused.
+                converted, _ = await convert_or_none(
+                    session, amount, share_currency, currency, min(month, app_today()),
+                    allow_fetch=False,
+                )
+                if converted is None:
+                    raise CategoryTransferError(_MERGE_NEEDS_RATE)
+                total += converted
+            target.amount = total.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            target.currency = currency
+            primary = [value for _, value, _ in shares[user_id] if value is not None]
             target.amount_primary = (
                 sum(primary, Decimal("0")) if len(primary) == len(shares[user_id]) else None
             )
@@ -468,14 +583,15 @@ async def _repoint_rules(
     category_id: uuid.UUID,
     destination_id: uuid.UUID,
 ) -> None:
-    """Rewrite the `set_category` actions that name the category being deleted.
+    """Rewrite `set_category` actions and `category_id` conditions that name
+    the category being deleted.
 
-    A rule keeps the category id inside a JSON action with no foreign key
-    behind it, so nothing at the database level notices it going stale. A rule
-    left pointing at a deleted id fails the next time it files a transaction,
-    and it takes the whole import or sync batch down with it.
+    A rule keeps category ids inside JSON columns with no foreign key behind
+    them, so nothing at the database level notices them going stale. Leaving
+    either an action or a condition pointing at a deleted id breaks subsequent
+    rule edits, workspace backup restores, and rule execution.
     """
-    rules = await get_rules_assigning_category(
+    rules = await get_rules_referencing_category(
         session, workspace_id, category_id, include_inactive=True
     )
     target = str(category_id)
@@ -485,10 +601,15 @@ async def _repoint_rules(
         # JSON column changing when the attribute itself is set.
         rule.actions = [
             {**action, "value": replacement}
-            if action.get("op") == "set_category" and str(action.get("value")) == target
+            if action.get("op") == "set_category"
+            and canonical_uuid_str(action.get("value")) == target
             else action
             for action in (rule.actions or [])
         ]
+        if conditions_reference_id(rule.conditions, "category_id", category_id):
+            rule.conditions = repoint_condition_id(
+                rule.conditions, "category_id", category_id, destination_id
+            )
 
 
 def _join_notes(*notes: Optional[str], limit: int) -> Optional[str]:
@@ -584,6 +705,44 @@ async def _transfer_category_references(
     await _repoint_rules(session, workspace_id, category_id, destination_id)
 
 
+def _is_verified_default_duplicate(
+    source_cat: Category,
+    destination: Category,
+) -> bool:
+    """True only when `destination` is demonstrably the same unkeyed default.
+
+    Ordinary reference transfers (`delete_category(..., transfer_to_id=...)`)
+    must never silently stamp a canonical default `source_key` onto a custom
+    category or onto a different default whose identity cannot be verified
+    (e.g. merging `transfers` or `groceries` into an unkeyed renamed
+    `Fast Food`). Automatic key transfer is therefore limited to merging a
+    duplicate back into an unkeyed system row whose own name matches the exact
+    same default key and whose transfer/ignored flags agree with both the
+    deleted row and the canonical default definition.
+    """
+    key = source_cat.source_key
+    if (
+        not source_cat.is_system
+        or source_cat.source is not None
+        or key not in DEFAULT_CATEGORIES
+    ):
+        return False
+    if (
+        not destination.is_system
+        or destination.source is not None
+        or destination.source_key is not None
+    ):
+        return False
+    if default_category_key_for_name(destination.name) != key:
+        return False
+    expected_transfer = bool(DEFAULT_CATEGORIES[key].get("treat_as_transfer", False))
+    return (
+        source_cat.treat_as_transfer == expected_transfer
+        and destination.treat_as_transfer == expected_transfer
+        and destination.is_ignored == source_cat.is_ignored
+    )
+
+
 async def delete_category(
     session: AsyncSession,
     category_id: uuid.UUID,
@@ -605,7 +764,26 @@ async def delete_category(
     if transfer_to_id is not None:
         if transfer_to_id == category_id:
             raise CategoryTransferError("A category cannot be transferred into itself.")
-        destination = await get_category(session, transfer_to_id, workspace_id)
+        # Lock both source and destination rows in id order and refresh them
+        # from the database so concurrent merges of the same source (or
+        # opposite-direction merges) serialize cleanly and cannot double-stamp
+        # a canonical `source_key` (#466).
+        locked_result = await session.execute(
+            select(Category)
+            .where(
+                Category.workspace_id == workspace_id,
+                Category.id.in_((category_id, transfer_to_id)),
+            )
+            .order_by(Category.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        locked_rows = {row.id: row for row in locked_result.scalars().all()}
+        locked_source = locked_rows.get(category_id)
+        if locked_source is None:
+            raise CategoryTransferError("Source category no longer exists.")
+        category = locked_source
+        destination = locked_rows.get(transfer_to_id)
         if not destination:
             raise CategoryTransferError("Destination category not found.")
         if (destination.is_ignored or destination.is_hidden) and await _used_in_category_lines(
@@ -624,6 +802,22 @@ async def delete_category(
         await _transfer_category_references(
             session, workspace_id, category_id, transfer_to_id
         )
+        if _is_verified_default_duplicate(category, destination):
+            other_holder = await session.scalar(
+                select(Category.id)
+                .where(
+                    Category.workspace_id == workspace_id,
+                    Category.source.is_(None),
+                    Category.source_key == category.source_key,
+                    Category.id != category.id,
+                )
+                .limit(1)
+            )
+            if other_holder is None:
+                # Merging a verified duplicate of the same default (e.g. an
+                # unkeyed localized copy left unstamped by migration 152)
+                # preserves the canonical key on the surviving row (#466).
+                destination.source_key = category.source_key
     else:
         usage = await get_category_usage(session, workspace_id, category_id)
         if not usage.is_empty:

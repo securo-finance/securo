@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { ArrowLeftRight, CalendarDays, Copy, Download, List, MoreHorizontal, RefreshCw } from 'lucide-react'
+import { ArrowLeftRight, CalendarDays, Copy, Download, List, MoreHorizontal, RefreshCw, ScanText } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { MonthStepper } from '@/components/month-stepper'
 import { TransactionsViewSwitcher, type TransactionsViewSwitcherProps } from '@/components/transactions-view-switcher'
@@ -34,6 +34,8 @@ export type TransactionsPageActionsProps = {
   onAdd?: () => void
   onDuplicate?: () => void
   onTransfer?: () => void
+  /** Read a receipt into a transaction (document reading on). */
+  onScanReceipt?: () => void
   /** Refetch the current list; `refreshing` spins the icon while it runs. */
   onRefresh?: () => void
   refreshing?: boolean
@@ -42,7 +44,7 @@ export type TransactionsPageActionsProps = {
 
 function HeaderMonthStepper({ month }: { month: MonthStepperConfig }) {
   return (
-    <div className="min-w-0 flex-1 sm:flex-none">
+    <div className="min-w-max flex-1 max-[359px]:basis-full sm:flex-none">
       <MonthStepper {...month} />
     </div>
   )
@@ -68,10 +70,11 @@ function DesktopSecondaryActions(props: TransactionsPageActionsProps) {
         </Button>
       )}
       <Button variant="outline" disabled={props.exporting} onClick={props.onExport}>
-        <Download size={16} className="mr-1.5" />{props.exportLabel}
+        <Download size={16} className="me-1.5" />{props.exportLabel}
       </Button>
-      {props.onDuplicate && <Button variant="outline" onClick={props.onDuplicate}><Copy size={16} className="mr-1.5" />{t('transactions.duplicate')}</Button>}
-      {props.onTransfer && <Button variant="outline" onClick={props.onTransfer}><ArrowLeftRight size={16} className="mr-1.5" />{t('transactions.transfer')}</Button>}
+      {props.onDuplicate && <Button variant="outline" onClick={props.onDuplicate}><Copy size={16} className="me-1.5" />{t('transactions.duplicate')}</Button>}
+      {props.onTransfer && <Button variant="outline" onClick={props.onTransfer}><ArrowLeftRight size={16} className="me-1.5" />{t('transactions.transfer')}</Button>}
+      {props.onScanReceipt && <Button variant="outline" onClick={props.onScanReceipt} data-testid="scan-receipt"><ScanText size={16} className="me-1.5" />{t('documentAi.receipt.action')}</Button>}
     </div>
   )
 }
@@ -80,7 +83,7 @@ function PrimaryAddAction({ onAdd }: { onAdd?: () => void }) {
   const { t } = useTranslation()
   if (!onAdd) return null
   return (
-    <Button className="shrink-0 px-3" onClick={onAdd}>
+    <Button className="shrink-0 px-3 max-sm:h-10" onClick={onAdd}>
       + <span className="sm:hidden">{t('common.add')}</span>
       <span className="hidden sm:inline">{t('transactions.addManual')}</span>
     </Button>
@@ -95,7 +98,7 @@ function MobileSecondaryMenu(props: TransactionsPageActionsProps) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="outline" size="icon" className="!size-9 sm:hidden" aria-label={t('common.more')}>
+        <Button variant="outline" size="icon" className="size-10 sm:hidden" aria-label={t('common.more')}>
           <MoreHorizontal size={18} />
         </Button>
       </DropdownMenuTrigger>
@@ -105,23 +108,24 @@ function MobileSecondaryMenu(props: TransactionsPageActionsProps) {
           <DropdownMenuRadioItem value="calendar"><CalendarDays />{props.view.calendarLabel}</DropdownMenuRadioItem>
         </DropdownMenuRadioGroup>
         <DropdownMenuSeparator />
-        <DropdownMenuItem disabled={props.exporting} onClick={props.onExport}><Download size={16} className="mr-2" />{props.exportLabel}</DropdownMenuItem>
-        {props.onRefresh && <DropdownMenuItem onClick={props.onRefresh}><RefreshCw size={16} className="mr-2" />{t('transactions.refresh')}</DropdownMenuItem>}
-        {props.onDuplicate && <DropdownMenuItem onClick={props.onDuplicate}><Copy size={16} className="mr-2" />{t('transactions.duplicate')}</DropdownMenuItem>}
-        {props.onTransfer && <DropdownMenuItem onClick={props.onTransfer}><ArrowLeftRight size={16} className="mr-2" />{t('transactions.transfer')}</DropdownMenuItem>}
+        <DropdownMenuItem disabled={props.exporting} onClick={props.onExport}><Download size={16} className="me-2" />{props.exportLabel}</DropdownMenuItem>
+        {props.onRefresh && <DropdownMenuItem onClick={props.onRefresh}><RefreshCw size={16} className="me-2" />{t('transactions.refresh')}</DropdownMenuItem>}
+        {props.onDuplicate && <DropdownMenuItem onClick={props.onDuplicate}><Copy size={16} className="me-2" />{t('transactions.duplicate')}</DropdownMenuItem>}
+        {props.onTransfer && <DropdownMenuItem onClick={props.onTransfer}><ArrowLeftRight size={16} className="me-2" />{t('transactions.transfer')}</DropdownMenuItem>}
+        {props.onScanReceipt && <DropdownMenuItem onClick={props.onScanReceipt}><ScanText size={16} className="me-2" />{t('documentAi.receipt.action')}</DropdownMenuItem>}
       </DropdownMenuContent>
     </DropdownMenu>
   )
 }
 
 /**
- * Keeps month, primary transaction action, and mobile overflow on one compact row.
+ * Keeps the month controls together when the actions wrap on a narrow screen.
  * @example `<TransactionsPageActions month={month} view={view} columnPicker={picker} exportLabel="Export" exporting={false} onExport={exportCsv} />`
  */
 export function TransactionsPageActions(props: TransactionsPageActionsProps) {
   // Secondary actions stay labelled on desktop and collapse only where width is scarce.
   return (
-    <div className="flex w-full min-w-0 items-center gap-2 sm:w-auto sm:flex-wrap sm:justify-end" data-testid={props.testId}>
+    <div className="flex w-full min-w-0 flex-wrap items-center gap-2 sm:w-auto sm:justify-end" data-testid={props.testId}>
       <HeaderMonthStepper month={props.month} />
       <DesktopSecondaryActions {...props} />
       <PrimaryAddAction onAdd={props.onAdd} />

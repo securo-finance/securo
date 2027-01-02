@@ -88,9 +88,19 @@ STEPS: list[Step] = [
         "apply_to_existing": False,
     }),
     Step("asset_group_id", "POST", "/api/asset-groups", lambda w: {"name": "Brokerage"}),
+    Step("asset_class_id", "POST", "/api/asset-classes", lambda w: {"name": "Long term"}),
     Step("asset_id", "POST", "/api/assets",
          lambda w: {"name": "House", "type": "real_estate", "currency": "USD"}),
+    Step("benchmark_id", "POST", "/api/assets/benchmarks/custom", lambda w: {
+        "name": "World Blend",
+        "components": [
+            {"provider": "yahoo", "symbol": "SPY", "name": "SPDR S&P 500", "weight": "80.00"},
+            {"provider": "yahoo", "symbol": "AGG", "name": "iShares Core Agg", "weight": "20.00"},
+        ],
+    }),
     Step("value_id", "POST", "/api/assets/{asset_id}/values", lambda w: {"amount": 250000, "date": DAY}),
+    Step("income_id", "POST", "/api/assets/{asset_id}/incomes",
+         lambda w: {"income_type": "dividend", "amount": "10.00", "date": DAY}),
     Step("collection_id", "POST", "/api/collections", lambda w: {"name": "Trip"}),
     Step("product_id", "POST", "/api/products", lambda w: {"name": "Consulting hour"}),
     Step("price_id", "POST", "/api/products/{product_id}/prices",
@@ -111,6 +121,18 @@ STEPS: list[Step] = [
          files=lambda w: {"file": ("receipt.png", PNG_BYTES, "image/png")}),
     Step("agents_connection_id", "POST", "/api/agents/connections",
          lambda w: {"name": "Local LLM", "kind": "ollama", "base_url": "http://ollama:11434"}),
+    # An MCP server added by hand (ADR 0069), on an address that never resolves.
+    # A routine (ADR 0070) of the world's agent, daily.
+    Step("routine_id", "POST", "/api/agents/routines",
+         lambda w: {"agent_id": w["agent_id"], "name": "Contract routine", "instructions": "Check.",
+                    "schedule": {"frequency": "daily", "time": "08:00"}}),
+    # Run now hands the run to a broker the sweep can't reach: it stays queued.
+    Step("run_id", "POST", "/api/agents/routines/{routine_id}/run"),
+    # A memory entry (ADR 0071) about the world's owner.
+    Step("memory_id", "POST", "/api/agents/memory",
+         lambda w: {"agent_id": w["agent_id"], "scope": "person", "content": "Prefers short answers"}),
+    Step("server_id", "POST", "/api/agents/mcp-servers",
+         lambda w: {"label": "Contract tools", "url": "https://tools.invalid/mcp"}),
     # A loan with contract terms, so the loan schedule route has a happy path.
     Step("loan_account_id", "POST", "/api/accounts",
          lambda w: {"name": "Car loan", "type": "loan", "balance": 1200, "currency": "USD",
@@ -153,3 +175,42 @@ async def build_world(client: AsyncClient, headers: dict, fixtures: dict) -> dic
             continue
         world[step.key] = resp.json().get(step.id_field)
     return world
+
+
+async def seed_split_suggestion(session, workspace_id, user_id) -> str:
+    """A market-priced holding with a pending split suggestion, and its id.
+
+    A suggestion comes from a price refresh, which the sweep can't run (no
+    network), so it is written straight to the database.
+    """
+    import uuid
+    from datetime import date, datetime, timezone
+    from decimal import Decimal
+
+    from app.models.asset import Asset
+    from app.models.asset_split_suggestion import AssetSplitSuggestion
+    from app.models.asset_transaction import AssetTransaction
+    from app.services import asset_transaction_service
+
+    asset = Asset(
+        id=uuid.uuid4(), user_id=user_id, workspace_id=workspace_id, name="Split Corp", type="stock",
+        currency="USD", valuation_method="market_price", ticker="SPLT", last_price=Decimal("5"),
+        last_price_at=datetime(2026, 4, 28, 12, tzinfo=timezone.utc), position=0,
+    )
+    session.add(asset)
+    await session.flush()
+    session.add(AssetTransaction(
+        asset_id=asset.id, workspace_id=workspace_id, kind="buy", quantity=Decimal("10"),
+        price=Decimal("50"), fee=Decimal("0"), date=date(2026, 1, 5), source="manual",
+        created_at=datetime(2026, 1, 5, tzinfo=timezone.utc),
+    ))
+    await session.flush()
+    await asset_transaction_service.recompute_and_cache(session, asset)
+    suggestion = AssetSplitSuggestion(
+        id=uuid.uuid4(), workspace_id=workspace_id, asset_id=asset.id, ticker="SPLT",
+        date=date(2026, 4, 27), old_units=1, new_units=10, source="estimated",
+        price_before=Decimal("50"), price_after=Decimal("5"),
+    )
+    session.add(suggestion)
+    await session.commit()
+    return str(suggestion.id)

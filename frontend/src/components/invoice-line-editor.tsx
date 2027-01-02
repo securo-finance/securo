@@ -4,10 +4,13 @@ import { Package, Plus, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { formatCurrency } from '@/lib/format'
+import { Hint } from '@/components/ui/tooltip'
+import { formatAmountInput, formatCurrency } from '@/lib/format'
 import { useDisplayLocale } from '@/hooks/use-display-locale'
-import { linesTotal } from '@/lib/invoice-utils'
+import { useAmountNotation, type AmountNotation } from '@/hooks/use-amount-reader'
+import { lineNumbers, linesTotal } from '@/lib/invoice-utils'
 import { lineFromProduct } from '@/lib/product-utils'
+import { cn } from '@/lib/utils'
 import { ProductPicker } from '@/components/product-picker'
 import type { InvoiceLineInput } from '@/types'
 
@@ -27,19 +30,14 @@ import type { InvoiceLineInput } from '@/types'
  *
  * The running totals here are a convenience while typing; the server
  * recomputes on save from the same quantities and prices, and its answer
- * is the one that gets stored.
+ * is the one that gets stored. The fields hold text in the reader's
+ * notation ("12,50" in pt-BR): each form turns it into plain decimals with
+ * `linesPayload` before sending, and seeds stored lines with `lineDraft`.
  */
 const BLANK: InvoiceLineInput = { description: '', quantity: '1', unit_price: '0' }
 
 /** Table header cell, matching the module's other tables. */
 const TH = 'text-[11px] font-medium text-muted-foreground pb-1.5'
-
-function lineAmount(line: InvoiceLineInput): number {
-  const quantity = Number(line.quantity)
-  const price = Number(line.unit_price)
-  if (!Number.isFinite(quantity) || !Number.isFinite(price)) return 0
-  return quantity * price
-}
 
 export function InvoiceLineEditor({
   lines,
@@ -47,6 +45,8 @@ export function InvoiceLineEditor({
   currency,
   showTax,
   required = false,
+  totalShownAbove = false,
+  notation,
 }: {
   lines: InvoiceLineInput[]
   onChange: (lines: InvoiceLineInput[]) => void
@@ -56,9 +56,16 @@ export function InvoiceLineEditor({
    *  one empty row so the requirement is visible before the submit, not
    *  after it. */
   required?: boolean
+  /** The form already has a field that says what the lines add up to. */
+  totalShownAbove?: boolean
+  /** The form's notation, so the rows and what the form sends read the
+   *  same text the same way. */
+  notation?: AmountNotation
 }) {
   const { t } = useTranslation()
-  const locale = useDisplayLocale()
+  const displayLocale = useDisplayLocale()
+  const ownNotation = useAmountNotation()
+  const { locale: textLocale, guessed, read } = notation ?? ownNotation
 
   // A render decision, not state: seeding the parent's array from an
   // effect would fight the parent for ownership of it.
@@ -69,8 +76,13 @@ export function InvoiceLineEditor({
   }
 
   const add = () => onChange([...rows, { ...BLANK }])
-  const money = (value: number) => formatCurrency(value, currency, locale)
-  const total = linesTotal(rows)
+  const money = (value: number) => formatCurrency(value, currency, displayLocale)
+  const total = linesTotal(rows, read)
+  // The server refuses a negative quantity, so it is as unreadable as text.
+  const quantityInvalid = (value: string) => {
+    const quantity = read(value)
+    return quantity === null || quantity < 0
+  }
 
   return (
     <div className="space-y-2" data-testid="invoice-line-editor">
@@ -78,7 +90,7 @@ export function InvoiceLineEditor({
         <Label>{t('invoices.field.lines')}</Label>
         {rows.length > 0 && (
           <Button size="sm" variant="ghost" onClick={add} data-testid="invoice-add-line">
-            <Plus className="h-3.5 w-3.5 mr-1" />
+            <Plus className="h-3.5 w-3.5 me-1" />
             {t('invoices.field.addLine')}
           </Button>
         )}
@@ -103,12 +115,12 @@ export function InvoiceLineEditor({
         <div className="rounded-lg border border-border overflow-hidden">
           {/* Headers on the wide layout only: on a narrow screen the rows
               stack and each field carries its own label instead. */}
-          <div className="hidden sm:grid grid-cols-[1fr_4.5rem_5rem_7rem_6rem_2rem] gap-2 px-3 pt-2.5 bg-muted/40">
+          <div className="hidden sm:grid grid-cols-[minmax(0,1fr)_4.5rem_5rem_7rem_6rem_2rem] gap-2 px-3 pt-2.5 bg-muted/40">
             <span className={TH}>{t('invoices.field.lineDescription')}</span>
-            <span className={`${TH} text-right`}>{t('invoices.column.quantity')}</span>
+            <span className={`${TH} text-end`}>{t('invoices.column.quantity')}</span>
             <span className={TH}>{t('invoices.field.unit')}</span>
-            <span className={`${TH} text-right`}>{t('invoices.field.unitPrice')}</span>
-            <span className={`${TH} text-right`}>{t('invoices.column.amount')}</span>
+            <span className={`${TH} text-end`}>{t('invoices.field.unitPrice')}</span>
+            <span className={`${TH} text-end`}>{t('invoices.column.amount')}</span>
             <span className={TH} />
           </div>
 
@@ -117,7 +129,7 @@ export function InvoiceLineEditor({
               <div
                 key={index}
                 data-testid="invoice-line-row"
-                className="grid grid-cols-2 sm:grid-cols-[1fr_4.5rem_5rem_7rem_6rem_2rem] gap-2 px-3 py-2.5 items-center"
+                className="grid grid-cols-2 sm:grid-cols-[minmax(0,1fr)_4.5rem_5rem_7rem_6rem_2rem] gap-2 px-3 py-2.5 items-center"
               >
                 <div className="col-span-2 sm:col-span-1 flex items-center gap-1.5">
                   {/* The catalog, one click away and never in the way: the
@@ -127,38 +139,46 @@ export function InvoiceLineEditor({
                     currency={currency}
                     onPick={(product, price) =>
                       onChange(
-                        rows.map((row, i) => (i === index ? lineFromProduct(row, product, price) : row)),
+                        rows.map((row, i) => (i === index ? lineFromProduct(row, product, price, textLocale, guessed) : row)),
                       )
                     }
                   />
-                  <Input
-                    className="h-9"
-                    placeholder={t('invoices.field.lineDescription')}
-                    value={line.description}
-                    onChange={(e) => update(index, { description: e.target.value })}
-                    data-testid={`invoice-line-description-${index}`}
-                    aria-label={t('invoices.field.lineDescription')}
-                  />
-                  {line.product_id && (
-                    <span
-                      className="inline-flex shrink-0 items-center text-muted-foreground"
-                      title={t('invoices.products.fromCatalog')}
-                      aria-label={t('invoices.products.fromCatalog')}
-                      data-testid={`invoice-line-from-catalog-${index}`}
-                    >
-                      <Package className="h-3.5 w-3.5" />
-                    </span>
-                  )}
+                  {/* What says it came from the catalog sits inside the
+                      field, so picking a product doesn't narrow it. */}
+                  <div className="relative min-w-0 flex-1">
+                    <Input
+                      className={cn('h-9', line.product_id && 'pe-9')}
+                      placeholder={t('invoices.field.lineDescription')}
+                      value={line.description}
+                      onChange={(e) => update(index, { description: e.target.value })}
+                      data-testid={`invoice-line-description-${index}`}
+                      aria-label={t('invoices.field.lineDescription')}
+                    />
+                    {line.product_id && (
+                      <Hint label={t('invoices.products.fromCatalog')}>
+                        <span
+                          role="img"
+                          className="absolute inset-y-0 end-0 flex w-9 items-center justify-center text-muted-foreground"
+                          aria-label={t('invoices.products.fromCatalog')}
+                          data-testid={`invoice-line-from-catalog-${index}`}
+                        >
+                          <Package className="h-3.5 w-3.5" />
+                        </span>
+                      </Hint>
+                    )}
+                  </div>
                 </div>
 
                 <Field label={t('invoices.column.quantity')}>
                   <Input
-                    className="h-9 text-right"
+                    className="h-9 text-end"
                     inputMode="decimal"
                     value={line.quantity}
                     onChange={(e) => update(index, { quantity: e.target.value })}
                     data-testid={`invoice-line-quantity-${index}`}
                     aria-label={t('invoices.column.quantity')}
+                    aria-invalid={quantityInvalid(line.quantity) || undefined}
+                    aria-describedby={quantityInvalid(line.quantity) ? `invoice-line-quantity-error-${index}` : undefined}
                   />
                 </Field>
 
@@ -178,19 +198,21 @@ export function InvoiceLineEditor({
 
                 <Field label={t('invoices.field.unitPrice')}>
                   <Input
-                    className="h-9 text-right"
+                    className="h-9 text-end"
                     inputMode="decimal"
                     value={line.unit_price}
                     onChange={(e) => update(index, { unit_price: e.target.value })}
                     data-testid={`invoice-line-price-${index}`}
                     aria-label={t('invoices.field.unitPrice')}
+                    aria-invalid={read(line.unit_price) === null || undefined}
+                    aria-describedby={read(line.unit_price) === null ? `invoice-line-price-error-${index}` : undefined}
                   />
                 </Field>
 
                 {/* What this row comes to. Not an input: it is the product
                     of the two fields beside it, and a place to type it
                     would be a place for it to disagree with them. */}
-                <div className="text-right">
+                <div className="text-end">
                   <span className="sm:hidden text-[11px] text-muted-foreground block">
                     {t('invoices.column.amount')}
                   </span>
@@ -198,7 +220,7 @@ export function InvoiceLineEditor({
                     className="text-sm font-medium tabular-nums"
                     data-testid={`invoice-line-amount-${index}`}
                   >
-                    {money(lineAmount(line))}
+                    {money(lineAmount(line, read))}
                   </span>
                 </div>
 
@@ -215,6 +237,20 @@ export function InvoiceLineEditor({
                   </Button>
                 </div>
 
+                {/* Said beside the row, as the product and account dialogs
+                    do: a price that can't be read holds the buttons, and
+                    greyed buttons alone don't say why. */}
+                {quantityInvalid(line.quantity) && (
+                  <p id={`invoice-line-quantity-error-${index}`} role="alert" className="col-span-2 sm:col-span-6 text-xs text-rose-700 dark:text-rose-400">
+                    {t('common.invalidAmount', { example: formatAmountInput(1.5, textLocale, 2) })}
+                  </p>
+                )}
+                {read(line.unit_price) === null && (
+                  <p id={`invoice-line-price-error-${index}`} role="alert" className="col-span-2 sm:col-span-6 text-xs text-rose-700 dark:text-rose-400">
+                    {t('common.invalidAmount', { example: formatAmountInput(1234.56, textLocale, 2, 2) })}
+                  </p>
+                )}
+
                 {/* Only when the workspace shows tax at all — a rate field
                     on a tracking-preset invoice is a question nobody
                     asked. On its own row so the columns above stay put. */}
@@ -224,7 +260,7 @@ export function InvoiceLineEditor({
                       {t('invoices.field.taxRate')}
                     </span>
                     <Input
-                      className="h-8 w-20 text-right"
+                      className="h-8 w-20 text-end"
                       inputMode="decimal"
                       placeholder="%"
                       value={line.tax_rate ?? ''}
@@ -242,12 +278,14 @@ export function InvoiceLineEditor({
             <span className="text-xs text-muted-foreground">
               {t('invoices.field.lineCount', { count: rows.length })}
             </span>
-            <span className="text-sm">
-              <span className="text-muted-foreground mr-2">{t('invoices.column.total')}</span>
-              <span className="font-semibold tabular-nums" data-testid="invoice-lines-total">
-                {money(total)}
+            {!totalShownAbove && (
+              <span className="text-sm">
+                <span className="text-muted-foreground me-2">{t('invoices.column.total')}</span>
+                <span className="font-semibold tabular-nums" data-testid="invoice-lines-total">
+                  {money(total)}
+                </span>
               </span>
-            </span>
+            )}
           </div>
         </div>
       )}
@@ -264,4 +302,10 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
       {children}
     </div>
   )
+}
+
+/** What a row comes to, from the same rounded figures the total adds up. */
+function lineAmount(line: InvoiceLineInput, read: (value: string) => number | null): number {
+  const numbers = lineNumbers({ ...line, tax_rate: null }, read)
+  return numbers ? numbers.quantity * numbers.unitPrice : 0
 }

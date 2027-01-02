@@ -9,8 +9,30 @@ from app.models.group import GroupMember
 from app.services import transaction_service
 from app.services._query_filters import reporting_date_value
 from mcp_server.auth import CallContext
-from mcp_server.registry import tool
-from mcp_server.tools._helpers import num, parse_date, parse_uuid, parse_uuid_list, resolve_workspace_id
+from mcp_server.registry import ToolInputError, tool
+from mcp_server.tools._helpers import num, parse_bool, parse_date, parse_uuid, parse_uuid_list, resolve_workspace_id
+
+
+_STATUS_ALIASES = {"all": None, "any": None, "both": None, "": None, "posted": "posted", "pending": "pending"}
+_TX_TYPE_ALIASES = {"debit": "debit", "expense": "debit", "credit": "credit", "income": "credit", "": None}
+
+
+def _normalize_status(status: str | None) -> str | None:
+    if status is None:
+        return None
+    key = status.strip().lower()
+    if key not in _STATUS_ALIASES:
+        raise ToolInputError("status must be one of: posted, pending, all")
+    return _STATUS_ALIASES[key]
+
+
+def _normalize_tx_type(tx_type: str | None) -> str | None:
+    if tx_type is None:
+        return None
+    key = tx_type.strip().lower()
+    if key not in _TX_TYPE_ALIASES:
+        raise ToolInputError("tx_type must be one of: debit, credit, expense, income")
+    return _TX_TYPE_ALIASES[key]
 
 
 @tool(
@@ -40,7 +62,9 @@ from mcp_server.tools._helpers import num, parse_date, parse_uuid, parse_uuid_li
         "uncategorized, and each part is {category_id, category_name, "
         "amount, share_pct}. Reports count each part in its own category. "
         "Filtering by a category returns a split row when any part matches, "
-        "and `matched_amount` is the part inside that filter."
+        "and `matched_amount` is the part inside that filter. "
+        "Synthetic opening_balance rows are excluded from items and `total` "
+        "by default; set include_opening_balance=true to include them."
     ),
     parameters={
         "type": "object",
@@ -71,10 +95,16 @@ from mcp_server.tools._helpers import num, parse_date, parse_uuid, parse_uuid_li
                 "exclusiveMinimum": 0,
                 "description": "Maximum absolute amount (primary-currency view).",
             },
-            "tx_type": {"type": "string", "enum": ["debit", "credit"], "description": "debit = expense, credit = income"},
-            "status": {"type": "string", "enum": ["posted", "pending"], "description": "Filter by posting status: posted = settled, pending = not yet settled."},
+            "tx_type": {
+                "type": "string",
+                "enum": ["debit", "credit", "expense", "income"],
+                "description": "debit (or expense) = money out, credit (or income) = money in.",
+            },
+            "status": {"type": "string", "enum": ["posted", "pending", "all"], "description": "Filter by posting status: posted = settled, pending = not yet settled, all (or omitted) = both."},
+            "exclude_ignored": {"type": "boolean", "default": False, "description": "Exclude rows marked ignored, including ignored categories."},
             "uncategorized": {"type": "boolean", "default": False, "description": "Only transactions without a category"},
             "exclude_transfers": {"type": "boolean", "default": False, "description": "Exclude transfers between user's own accounts"},
+            "include_opening_balance": {"type": "boolean", "default": False, "description": "Include synthetic opening_balance rows in items and `total`. Excluded by default."},
             "tags": {"type": "array", "items": {"type": "string"}, "description": "Match any of these tags"},
             "sort_by": {
                 "type": "string",
@@ -118,8 +148,10 @@ async def list_transactions(
     max_amount: float | None = None,
     tx_type: str | None = None,
     status: str | None = None,
+    exclude_ignored: bool | None = False,
     uncategorized: bool = False,
     exclude_transfers: bool = False,
+    include_opening_balance: bool | None = False,
     tags: list[str] | None = None,
     sort_by: str = "transaction_date",
     sort_dir: str = "desc",
@@ -130,6 +162,17 @@ async def list_transactions(
     # Hard cap regardless of what the LLM asks — the schema says 50 but
     # not every provider enforces additionalProperties / maximum.
     limit = max(1, min(int(limit), 50))
+    # Nor does every provider hold the model to the enums. A value the filter
+    # does not know used to match nothing, and an empty list for a busy week
+    # sent the model retrying until it ran out of tool calls. The words the
+    # aggregate tool uses are read the same way here; anything else is refused
+    # with the values that work, so the model can correct itself.
+    status = _normalize_status(status)
+    tx_type = _normalize_tx_type(tx_type)
+    include_opening_balance = parse_bool(
+        include_opening_balance, field="include_opening_balance", default=False
+    )
+    exclude_ignored = parse_bool(exclude_ignored, field="exclude_ignored", default=False)
     ws_id = await resolve_workspace_id(session, ctx)
     txs, total, _ = await transaction_service.get_transactions(
         session,
@@ -148,8 +191,10 @@ async def list_transactions(
         max_amount=float(max_amount) if max_amount is not None else None,
         txn_type=tx_type,
         status=status,
+        exclude_ignored=exclude_ignored,
         uncategorized=uncategorized,
         exclude_transfers=exclude_transfers,
+        include_opening_balance=include_opening_balance,
         tags=tags or None,
         sort_by=sort_by,
         sort_dir=sort_dir,
@@ -217,6 +262,15 @@ async def list_transactions(
         {
             "id": str(t.id),
             "date": t.date.isoformat() if t.date else None,
+            "effective_bill_date": t.effective_bill_date.isoformat() if t.effective_bill_date else None,
+            "bill_id": str(t.bill_id) if t.bill_id else None,
+            "installment_number": t.installment_number,
+            "total_installments": t.total_installments,
+            "installment_purchase_date": t.installment_purchase_date.isoformat() if t.installment_purchase_date else None,
+            "installment_series_id": str(t.installment_series_id) if t.installment_series_id else None,
+            "is_paid": t.is_paid,
+            "is_ignored": bool(t.is_ignored or (t.category and t.category.is_ignored)),
+            "source": t.source,
             "effective_date": t.effective_date.isoformat() if getattr(t, "effective_date", None) else None,
             "reporting_date": reporting_date_value(t, accounting_mode or "cash").isoformat(),
             "reporting_date_override": (
