@@ -1143,6 +1143,7 @@
       "nextWeek": "O týždeň",
       "nextMonth": "O mesiac"
     },
+    "arrivedOn": "Prijaté {{date}}",
     "newBadge": "Nová",
     "newBadgeTooltip": "Prišla synchronizáciou alebo importom a ešte nebola otvorená",
     "onlyUnread": "Len nové transakcie",

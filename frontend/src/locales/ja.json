@@ -1125,6 +1125,7 @@
       "nextWeek": "1週間後",
       "nextMonth": "1か月後"
     },
+    "arrivedOn": "{{date}}に着金",
     "newBadge": "新着",
     "newBadgeTooltip": "同期またはインポートで届き、まだ開かれていません",
     "onlyUnread": "新しい取引のみ",

@@ -1125,6 +1125,7 @@
       "nextWeek": "一周后",
       "nextMonth": "一个月后"
     },
+    "arrivedOn": "{{date}}到账",
     "newBadge": "新",
     "newBadgeTooltip": "通过同步或导入新增，尚未查看",
     "onlyUnread": "仅看新交易",

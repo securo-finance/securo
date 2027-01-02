@@ -1125,6 +1125,7 @@
       "nextWeek": "Over een week",
       "nextMonth": "Over een maand"
     },
+    "arrivedOn": "Aangekomen op {{date}}",
     "newBadge": "Nieuw",
     "newBadgeTooltip": "Binnengekomen via synchronisatie of import en nog niet geopend",
     "onlyUnread": "Alleen nieuwe transacties",

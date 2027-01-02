@@ -1138,6 +1138,7 @@
       "nextWeek": "בעוד שבוע",
       "nextMonth": "בעוד חודש"
     },
+    "arrivedOn": "התקבל ב-{{date}}",
     "newBadge": "חדשה",
     "newBadgeTooltip": "הגיעה מסנכרון או מייבוא ועדיין לא נפתחה",
     "onlyUnread": "רק תנועות חדשות",
