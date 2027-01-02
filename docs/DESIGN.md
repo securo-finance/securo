@@ -88,7 +88,7 @@ How Securo's screens behave, for anyone changing the frontend. This is a living 
 
 ## Transaction cards on a phone
 
-Below 768 px a transaction is a card (`frontend/src/components/mobile-transaction-row.tsx`) of three columns: category icon, name and account, and the amount. The amount column is 108 px; a tag is cut there and only a long amount widens it.
+Below 768 px a transaction is a card (`frontend/src/components/mobile-transaction-row.tsx`) of three columns: category icon, name and account, and the amount. The amount column is 108 px; a long amount or reimbursement tag widens it, and any other tag is cut at 109 px.
 
 - **Each day is a block of its own** (`frontend/src/components/mobile-day-group.tsx`): its title outside, "Today, Dec 29" or "Sun, Dec 27" with the year only when it is not the current one, and its rows in one card. "Today" is the workspace's day. The title is in the interface's language; the date format only orders it within that language.
 - **The amount column reads tags, amount, what it was before.** A foreign amount leads with the server's conversion and shows the original under it; a reimbursed one leads with what is left, in its own currency, over "of …". Without a real conversion the original leads, and so does an amount in the account's own currency on that account's page. A reimbursed row or a viewer's share shows no conversion, which would be of the whole amount.
@@ -97,7 +97,8 @@ Below 768 px a transaction is a card (`frontend/src/components/mobile-transactio
 - **Grey means money that does not count or has not happened:** ignored (also struck through, shown in full with its sign), projected, and fully reimbursed.
 - **An amount never wraps and is never cut.** It steps down from 15 px to 13, 12 and 11 px as it gets longer.
 - **The icon selects, and so does holding the card.** The icon's button covers the card's left corner; while anything is selected a tap anywhere on a card toggles it (Shift+click selects the range), and the selected card shows a round check in place of its icon, over a `primary` tint. Grey text on that tint takes 30% of `foreground`, which keeps it at 6.03:1 or more in every built-in theme. In light mode the income amount (emerald-800) and the savings (emerald-700), holding (emerald-700) and investment (amber-700) icons take a darker tone there, for 4.5:1 on text and 3:1 on icons.
-- **The account takes one line.** A card with known digits reads "Bank ••1234", the digits being those of the card the purchase was made with, else the account's: "Cartão de Crédito" at the end of its name is dropped, whoever named it. A long name ends in "…"; the digits are never cut.
+- **The description takes three lines at most** and ends in "…"; the whole text stays in the DOM for a screen reader.
+- **The account takes one line, a transfer two:** the account the money leaves over the one that receives it, which follows ⇄. A card with known digits reads "Bank ••1234", the digits being those of the card the purchase was made with, else the account's: "Cartão de Crédito" at the end of its name is dropped, whoever named it. A long name ends in "…"; the digits are never cut.
 
 `frontend/src/components/mobile-transaction-row.test.tsx` covers the order, the amounts and the account names, and `frontend/src/lib/date-utils.test.ts` the day titles.
 

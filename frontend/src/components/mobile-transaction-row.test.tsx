@@ -182,6 +182,13 @@ describe('MobileTransactionRow description line (#433)', () => {
     expect(description.contains(badges)).toBe(false)
   })
 
+  // jsdom lays nothing out, so the class is the only sign of the limit.
+  it('limits a long description to three lines and keeps it whole for a screen reader', () => {
+    const description = `Pix|${'Example Store '.repeat(12)}end`
+    renderRow(makeTx({ description }))
+    expect(screen.getByRole('button', { name: description })).toHaveClass('line-clamp-3')
+  })
+
   it('renders no badge line when the row has no badges', () => {
     renderRow(makeTx({ description: 'Supermercado Pão de Açúcar' }))
     expect(screen.getByText('Supermercado Pão de Açúcar')).toBeInTheDocument()
@@ -409,6 +416,22 @@ describe('MobileTransactionRow account line', () => {
     renderRow(makeTx({ card_masked_number: card }), { type, name, masked_number: ending })
     expect(screen.getByText(shownName)).toBeInTheDocument()
     expect(screen.getByText(shownDigits)).toBeInTheDocument()
+  })
+
+  // The account that receives the money goes below, after the transfer icon.
+  it.each([
+    ['debit', 'Checking A', 'Savings B'],
+    ['credit', 'Savings B', 'Checking A'],
+  ] as const)('orders the two accounts of a %s transfer from %s to %s', (type, from, to) => {
+    renderRow(makeTx({
+      type,
+      transfer_pair_id: 'pair-1',
+      transfer_counterpart: { account_id: 'acc-2', account_name: 'Savings B' },
+    }))
+    const shown = [screen.getByText(from), screen.getByLabelText('transactions.transfer'), screen.getByText(to)]
+    shown.slice(1).forEach((element, i) => {
+      expect(shown[i].compareDocumentPosition(element)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    })
   })
 })
 

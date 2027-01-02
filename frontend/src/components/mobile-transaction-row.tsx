@@ -138,7 +138,7 @@ export function MobileTransactionRow({
     toggle && !selected ? toggle : undefined,
   )
   const active = selecting ? selectable : canOpen
-  const descriptionClassName = 'block w-full break-words rounded-sm text-start text-sm font-semibold leading-[19px] text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
+  const descriptionClassName = 'line-clamp-3 w-full break-words rounded-sm text-start text-sm font-semibold leading-[19px] text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
   // A bank often glues words with "|" or "*"; the line may break after either.
   const name = withoutInstallmentSuffix(description, tx)
     .split(/(?<=[|*])/)
@@ -211,6 +211,24 @@ export function MobileTransactionRow({
   const digits = accountName?.digits && (
     <bdi dir="ltr" className="shrink-0 whitespace-nowrap tabular-nums">{`••${accountName.digits}`}</bdi>
   )
+  const accountPart = shownAccount && accountName && accountType && AccountTypeIcon && (
+    <span className="flex min-w-0 max-w-full items-center gap-[5px]">
+      <AccountTypeIcon
+        className={cn(
+          'size-[13px] shrink-0',
+          accountType.color,
+          accountType.darkColor,
+          selected && SELECTED_ICON_TONE[shownAccount.type],
+        )}
+        role="img"
+        aria-label={t(accountType.label)}
+      />
+      <span className="flex min-w-0 gap-1">
+        {accountName.name && <span className="truncate" dir="auto">{accountName.name}</span>}
+        {digits}
+      </span>
+    </span>
+  )
   const showAccountLine =
     !!shownPayee || !!shownAccount || showTransferIcon || showExcludedIcon ||
     showAttachmentIcon || showAssetLinkIcon
@@ -220,6 +238,25 @@ export function MobileTransactionRow({
       role="img"
       aria-label={t('transactions.transfer')}
     />
+  )
+
+  const counterpartPart = counterpart && (
+    <span className="min-w-0 max-w-full truncate" dir="auto">{counterpart.account_name}</span>
+  )
+  const trailingIcons = (
+    <>
+      {showAttachmentIcon && <Paperclip className="size-3 shrink-0" />}
+      {showExcludedIcon && (
+        <ChartNoAxesColumn
+          className="h-3 w-3 shrink-0"
+          role="img"
+          aria-label={t('transactions.excludedFromReports')}
+        />
+      )}
+      {showAssetLinkIcon && tx.asset_links && (
+        <Coins className={cn('h-3 w-3 shrink-0 dark:text-emerald-400', selected ? 'text-emerald-700' : 'text-emerald-600')} role="img" aria-label={t('assetIncome.chipHint', { assets: tx.asset_links.map((l) => getAssetLabel({ name: l.asset_name, ticker: l.ticker, type: l.asset_type, isin: l.isin }).primary).join(', ') })} />
+      )}
+    </>
   )
 
   return (
@@ -308,42 +345,25 @@ export function MobileTransactionRow({
           ) : (
             <p className={descriptionClassName}>{name}</p>
           )}
-          {showAccountLine && (
+          {showAccountLine && (counterpart ? (
+            // A transfer takes two lines: the account the money leaves, then
+            // the one that receives it.
+            <div className="mt-0.5 flex flex-col items-start text-xs leading-[19px] text-muted-foreground">
+              {tx.type === 'credit' ? counterpartPart : accountPart}
+              <div className="flex min-w-0 max-w-full items-center gap-x-[3px]">
+                {transferIcon}
+                {tx.type === 'credit' ? accountPart : counterpartPart}
+                {trailingIcons}
+              </div>
+            </div>
+          ) : (
             <div className="mt-0.5 flex items-center gap-x-1.5 text-xs leading-[19px] text-muted-foreground">
               {shownPayee && <span className="min-w-0 truncate" dir="auto">{shownPayee}</span>}
-              {shownAccount && accountName && accountType && AccountTypeIcon && (
-                <span className="flex min-w-0 max-w-full items-center gap-[5px]">
-                  <AccountTypeIcon
-                    className={cn(
-                      'size-[13px] shrink-0',
-                      accountType.color,
-                      accountType.darkColor,
-                      selected && SELECTED_ICON_TONE[shownAccount.type],
-                    )}
-                    role="img"
-                    aria-label={t(accountType.label)}
-                  />
-                  <span className="flex min-w-0 gap-1">
-                    {accountName.name && <span className="truncate" dir="auto">{accountName.name}</span>}
-                    {digits}
-                  </span>
-                </span>
-              )}
+              {accountPart}
               {transferIcon}
-              {counterpart && <span className="min-w-0 truncate" dir="auto">{counterpart.account_name}</span>}
-              {showAttachmentIcon && <Paperclip className="size-3 shrink-0" />}
-              {showExcludedIcon && (
-                <ChartNoAxesColumn
-                  className="h-3 w-3 shrink-0"
-                  role="img"
-                  aria-label={t('transactions.excludedFromReports')}
-                />
-              )}
-              {showAssetLinkIcon && tx.asset_links && (
-                <Coins className={cn('h-3 w-3 shrink-0 dark:text-emerald-400', selected ? 'text-emerald-700' : 'text-emerald-600')} role="img" aria-label={t('assetIncome.chipHint', { assets: tx.asset_links.map((l) => getAssetLabel({ name: l.asset_name, ticker: l.ticker, type: l.asset_type, isin: l.isin }).primary).join(', ') })} />
-              )}
+              {trailingIcons}
             </div>
-          )}
+          ))}
         </div>
 
         {/* Tags and amount. A very long amount widens the column rather than wrap. */}

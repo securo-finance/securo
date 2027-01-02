@@ -30,8 +30,9 @@ const TONES = {
   teal: 'border-teal-200 bg-teal-50 text-teal-700 dark:border-teal-900 dark:bg-teal-950/40 dark:text-teal-300',
 }
 
+// A longer tag is cut at 109 px, a hair over the amount column's 108.
 const TAG =
-  'inline-flex max-w-full items-center gap-1 rounded-full border px-1.5 text-[10px] font-semibold uppercase tabular-nums leading-[15px] tracking-wide'
+  'inline-flex max-w-[6.8125rem] items-center gap-1 rounded-full border px-1.5 text-[10px] font-semibold uppercase tabular-nums leading-[15px] tracking-wide'
 
 interface TagProps {
   icon: LucideIcon
@@ -41,12 +42,14 @@ interface TagProps {
   label?: string
   iconClassName?: string
   flag?: string
+  /** Never cut: the column widens to fit the text. */
+  whole?: boolean
 }
 
-function Tag({ icon: Icon, tone, children, label, iconClassName, flag }: TagProps) {
+function Tag({ icon: Icon, tone, children, label, iconClassName, flag, whole }: TagProps) {
   return (
     <span
-      className={cn(TAG, TONES[tone], tone === 'installment' && 'gap-[3px]')}
+      className={cn(TAG, TONES[tone], tone === 'installment' && 'gap-[3px]', whole && 'max-w-none')}
       role={label ? 'img' : undefined}
       aria-label={label}
       data-flag-state={flag}
@@ -102,9 +105,7 @@ export function MobileTransactionTags({
   )
 
   return (
-    // A longer tag is cut: 109 px, as "Reembolsado" is a hair over the
-    // column's 108.
-    <div className="mb-0.5 flex max-w-[6.8125rem] flex-col items-end gap-[3px]" data-testid="transaction-badges">
+    <div className="mb-0.5 flex flex-col items-end gap-[3px]" data-testid="transaction-badges">
       {flag !== 'none' && (
         <Tag
           icon={Flag}
@@ -138,7 +139,7 @@ export function MobileTransactionTags({
         <CategorySplitBadge
           tx={tx}
           className={cn(
-            'relative max-w-full py-0 leading-[15px] [&_svg]:size-3 [&_svg]:shrink-0 [&>span]:truncate after:absolute after:inset-x-0',
+            'relative max-w-[6.8125rem] py-0 leading-[15px] [&_svg]:size-3 [&_svg]:shrink-0 [&>span]:truncate after:absolute after:inset-x-0',
             flag !== 'none' || unpaid || pending || recurring || installment
               ? 'after:-top-[27px] after:-bottom-0.5'
               : 'after:-top-[11px] after:-bottom-[18px]',
@@ -161,7 +162,8 @@ export function MobileTransactionTags({
       {projected && <Tag icon={CalendarClock} tone="indigo">{t('transactions.projected')}</Tag>}
       {tx.is_ignored && <Tag icon={EyeClosed} tone="gray">{t('transactions.ignored')}</Tag>}
       {reimbursement && (
-        <Tag icon={Undo2} tone="teal">
+        // The word tells what the amount is, so it shows whole in every language.
+        <Tag icon={Undo2} tone="teal" whole>
           {reimbursement === 'partial'
             ? t('reimbursements.partial')
             : reimbursement === 'reimbursed'
