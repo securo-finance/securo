@@ -70,17 +70,17 @@ export type ReimbursementState = 'partial' | 'reimbursed' | 'received'
  */
 export function MobileTransactionTags({
   tx,
-  groupName,
+  groupNameById,
   dateLocale,
   reimbursement,
 }: {
   tx: Transaction
-  groupName: string | undefined
+  groupNameById: ReadonlyMap<string, string>
   /** Locale for the reminder date (follows the date-format setting). */
   dateLocale: string
   reimbursement: ReimbursementState | null
 }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const flag = flagState(tx)
   const unpaid = tx.is_paid === false
   const pending = shouldShowPendingBadge(tx)
@@ -89,6 +89,7 @@ export function MobileTransactionTags({
   const installment = tx.installment_number != null && tx.total_installments != null
   const split = isSplitByCategory(tx)
   const group = !!tx.group_id
+  const groupName = tx.group_id ? groupNameById.get(tx.group_id) : undefined
   const payback = !!tx.settled_by?.length
 
   const any =
@@ -103,6 +104,26 @@ export function MobileTransactionTags({
     dateLocale,
     t,
   )
+
+  // Who paid back, by name. One unknown name and the tag keeps the plain word:
+  // a count or a list that leaves a group out would not say which paid.
+  const paidBy = [...new Set(tx.settled_by?.map((s) => s.group_id))].map((id) => groupNameById.get(id))
+  const paidByNames = paidBy.filter((name) => name !== undefined)
+  let paybackText = t('splitGroups.settlementBadge')
+  // "Payback (settlement)" is too long to show and reads like a reimbursement.
+  let paybackLabel = t('splitGroups.shareSettlement')
+  if (payback && paidByNames.length === paidBy.length) {
+    if (paidByNames.length === 1) {
+      paybackText = paidByNames[0]
+      paybackLabel = t('splitGroups.settlementFromGroup', { group: paidByNames[0] })
+    } else {
+      paybackText = t('splitGroups.settlementGroupCount', { count: paidByNames.length })
+      paybackLabel = t('splitGroups.settlementFromGroups', {
+        count: paidByNames.length,
+        groups: new Intl.ListFormat(i18n.language).format(paidByNames),
+      })
+    }
+  }
 
   return (
     <div className="mb-0.5 flex flex-col items-end gap-[3px]" data-testid="transaction-badges">
@@ -154,9 +175,8 @@ export function MobileTransactionTags({
         </Tag>
       )}
       {payback && (
-        // "Payback (settlement)" is too long here and reads like a reimbursement.
-        <Tag icon={HandCoins} tone="violet" label={t('splitGroups.shareSettlement')}>
-          {t('splitGroups.settlementBadge')}
+        <Tag icon={HandCoins} tone="violet" label={paybackLabel}>
+          {paybackText}
         </Tag>
       )}
       {projected && <Tag icon={CalendarClock} tone="indigo">{t('transactions.projected')}</Tag>}
