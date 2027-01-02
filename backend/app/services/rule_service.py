@@ -648,18 +648,20 @@ async def list_provider_categories(
     )
 
 
-def _normalize_category_condition_uuids(conditions: list[dict]) -> list[dict]:
-    """Canonicalize UUID strings on category/group conditions for consistent storage and lookup."""
+def _normalize_condition_uuids(conditions: list[dict]) -> list[dict]:
+    """Canonicalize UUID strings on category/group/card conditions for consistent storage and lookup."""
     normalized: list[dict] = []
     for node in conditions or []:
         nested = node.get("conditions") if isinstance(node, dict) else None
         if isinstance(nested, list):
             normalized.append({
                 **node,
-                "conditions": _normalize_category_condition_uuids(nested),
+                "conditions": _normalize_condition_uuids(nested),
             })
             continue
-        if isinstance(node, dict) and node.get("field") in _CATEGORY_CONDITION_FIELDS:
+        if isinstance(node, dict) and (
+            node.get("field") in _CATEGORY_CONDITION_FIELDS or node.get("field") == "linked_card_id"
+        ):
             canonical = canonical_uuid_str(node.get("value"))
             if canonical is not None:
                 normalized.append({**node, "value": canonical})
@@ -902,7 +904,7 @@ async def create_rule(
         workspace_id=workspace_id,
         name=data.name,
         conditions_op=data.conditions_op,
-        conditions=_normalize_category_condition_uuids([c.model_dump() for c in data.conditions]),
+        conditions=_normalize_condition_uuids([c.model_dump() for c in data.conditions]),
         actions=[a.model_dump() for a in data.actions],
         priority=data.priority,
         is_active=data.is_active,
@@ -936,7 +938,7 @@ async def update_rule(
             raise DuplicateRuleError(f"A rule named '{update_data['name']}' already exists")
 
     if data.conditions is not None:
-        update_data["conditions"] = _normalize_category_condition_uuids(
+        update_data["conditions"] = _normalize_condition_uuids(
             [c.model_dump() for c in data.conditions]
         )
     if data.actions is not None:

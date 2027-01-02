@@ -2320,6 +2320,27 @@ async def test_create_rule_rejects_a_card_of_another_workspace(
 
 
 @pytest.mark.asyncio
+async def test_linked_card_id_is_stored_in_canonical_form(
+    session: AsyncSession, test_user, test_workspace, test_categories
+):
+    _, (card,) = await _card_account(session, test_user, test_workspace, "4242")
+    rule = await create_rule(
+        session,
+        test_workspace.id,
+        test_user.id,
+        _card_rule(card.id.hex.upper(), test_categories[1].id),
+    )
+    assert rule.conditions[0]["value"] == str(card.id)
+
+    conditions = [RuleCondition(field="linked_card_id", op="equals", value=str(card.id).upper())]
+    updated = await update_rule(
+        session, rule.id, test_workspace.id, RuleUpdate(conditions=conditions)
+    )
+    assert updated is not None
+    assert updated.conditions[0]["value"] == str(card.id)
+
+
+@pytest.mark.asyncio
 async def test_linked_card_rule_applies_to_new_and_existing_transactions(
     session: AsyncSession, test_user, test_workspace, test_categories
 ):
