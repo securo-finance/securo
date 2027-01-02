@@ -1807,6 +1807,57 @@ async def test_a_confirmed_sale_counts_the_banks_cost_over_partial_orders(
     assert (read["sold_cost"], read["sale_proceeds"], read["realized_gain"]) == (2500, 3000, 500)
 
 
+ROUND_TRIP = [("buy", "100", "25", date(2026, 1, 1)), ("sell", "100", "30", date(2026, 2, 1))]
+
+
+@pytest.mark.parametrize("imported", ["before", "after"])
+@pytest.mark.parametrize(
+    "orders, expected",
+    [
+        (ROUND_TRIP, (2500, 3000, 500)),
+        (
+            [
+                ROUND_TRIP[0],
+                ("sell", "40", "30", date(2026, 2, 1)),
+                ("sell", "60", "30", date(2026, 2, 2)),
+            ],
+            (2500, 3000, 500),
+        ),
+        (
+            [
+                ("buy", "100", "25", date(2024, 1, 1)),
+                ("sell", "100", "30", date(2024, 2, 1)),
+                *ROUND_TRIP,
+            ],
+            (5000, 6000, 1000),
+        ),
+    ],
+    ids=["one-sale", "sold-in-parts", "after-an-earlier-round-trip"],
+)
+async def test_a_confirmed_sale_the_orders_record_is_counted_once(
+    client, auth_headers, session, market, test_connection, monkeypatch, orders, expected, imported
+):
+    await _sync(session, test_connection, monkeypatch, **BANK)
+
+    async def confirm():
+        await _withdrawn_without_proof(session, market)
+        resp = await client.patch(
+            f"/api/assets/{market.id}", headers=auth_headers,
+            json={"sell_date": "2026-03-01", "sell_price": 3000},
+        )
+        assert resp.status_code == 200, resp.text
+
+    async def import_orders():
+        summary = await _import(session, market, *orders)
+        assert summary["imported"] == len(orders), summary
+
+    for step in (import_orders, confirm) if imported == "before" else (confirm, import_orders):
+        await step()
+
+    read = (await client.get(f"/api/assets/{market.id}", headers=auth_headers)).json()
+    assert (read["sold_cost"], read["sale_proceeds"], read["realized_gain"]) == expected
+
+
 async def test_a_confirmed_sale_can_be_undone_when_the_hand_orders_cancel_out(
     client, auth_headers, session, market
 ):

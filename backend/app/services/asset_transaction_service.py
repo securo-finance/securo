@@ -229,6 +229,28 @@ def closed_position(
     }
 
 
+def records_sale_of(transactions: list[AssetTransaction], units: Decimal) -> bool:
+    """Whether the ledger already has the sale that closed a position of `units`.
+
+    It holds nothing, and one of its sales since it last held nothing was made
+    while it held those units. The rest may have been sold in parts.
+    """
+    largest = max([units, *(_d(tx.quantity) for tx in transactions)])
+    held = Decimal("0")
+    found = False
+    for tx in sorted(transactions, key=_replay_order):
+        if tx.kind == "split":
+            held = _units_after_split(held, tx)
+        elif tx.kind == "buy":
+            if asset_service._same_units(held, Decimal("0"), largest):
+                found = False
+            held += _d(tx.quantity)
+        else:
+            found = found or asset_service._same_units(held, units, largest)
+            held -= min(_d(tx.quantity), held)
+    return found and asset_service._same_units(held, Decimal("0"), largest)
+
+
 def _detect_oversell(transactions: list[AssetTransaction]) -> Optional[tuple[Decimal, Decimal]]:
     """Replay the ledger in date order and return the first sell that exceeds
     the units held at that point as (attempted, available), else None.

@@ -1263,7 +1263,7 @@ async def _fill_sale_results(
     A ledger-backed holding is read from its transactions (one query for all
     of them), whether the position closed or a sale left units behind. One
     sold by hand is read from its purchase and sell prices. A sale the person
-    confirmed on units the ledger still holds (ADR 0106) adds the two up.
+    confirmed on units the ledger has no sale of (ADR 0106) adds the two up.
     """
     # Local import: asset_transaction_service imports this module.
     from app.services import asset_transaction_service
@@ -1317,7 +1317,11 @@ async def _fill_sale_results(
             ):
                 continue
             if position is not None:
-                _add_confirmed_sale(asset, read, position)
+                # Orders that record that very sale already count its units.
+                if not asset_transaction_service.records_sale_of(
+                    by_asset[asset.id], provider_units(asset)
+                ):
+                    _add_confirmed_sale(asset, read, position)
                 continue
             # The ledger's gain of zero says only that it knows of no sale.
             read.realized_gain = (
