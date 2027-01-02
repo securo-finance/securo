@@ -433,6 +433,7 @@ describe('AccountsPage last sync failure', () => {
     [409, { message: 'Bank wants the PSU present', code: 'psu_present_required' }, 'accounts.syncFailure.psu_present_required'],
     [409, { message: 'Token revoked', code: 'credentials_invalid' }, 'accounts.syncFailure.consent_expired'],
     [409, { message: 'Connection was reconnected during sync', code: 'connection_reconnected' }, 'accounts.connectionReconnected'],
+    [409, { message: 'The client is gone', code: 'connection_account_lost' }, 'accounts.connectionAccountLost'],
     [409, { message: 'Bridge wants it reauthorized', code: 'some_new_code' }, 'accounts.syncFailure.provider_error'],
     [409, 'Connection was disconnected', 'accounts.connectionDisconnected'],
     [410, 'Session expired', 'accounts.syncFailure.consent_expired'],

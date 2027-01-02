@@ -624,6 +624,16 @@ export const categoryGroups = {
 
 // Bank Connections
 export const connections = {
+  ownCredentials: async (): Promise<OwnProviderCredentialStatus[]> => {
+    const { data } = await api.get('/own-provider-credentials')
+    return data
+  },
+  setOwnCredentials: async (provider: string, values: Record<string, string>): Promise<void> => {
+    await api.put(`/own-provider-credentials/${encodeURIComponent(provider)}`, { values })
+  },
+  removeOwnCredentials: async (provider: string): Promise<void> => {
+    await api.delete(`/own-provider-credentials/${encodeURIComponent(provider)}`)
+  },
   list: async (): Promise<BankConnection[]> => {
     const { data } = await api.get('/connections')
     return data
@@ -2684,6 +2694,26 @@ export interface ProviderSettingStatus {
   redirect_uri?: string | null
 }
 
+/** The signed-in member's own provider account in this workspace. */
+export interface OwnProviderCredentialStatus {
+  provider: string
+  fields: string[]
+  has_credentials: boolean
+  invalid: boolean
+  /** Whether there is a client to fall back to without their own. */
+  shared_available: boolean
+  can_store_secrets: boolean
+}
+
+export interface MemberProviderCredentialStatus {
+  user_id: string
+  email: string
+  /** Connections under this member's own account. */
+  connections: number
+  has_credentials: boolean
+  invalid: boolean
+}
+
 export interface WorkspaceProviderCredentialStatus {
   workspace_id: string
   name: string
@@ -2691,6 +2721,9 @@ export interface WorkspaceProviderCredentialStatus {
   connections: number
   has_credentials: boolean
   invalid: boolean
+  members: MemberProviderCredentialStatus[]
+  /** Someone outside the members works in it too, under the workspace's account. */
+  has_manager: boolean
 }
 
 export interface TimezoneSetting {
@@ -2830,6 +2863,17 @@ export const admin = {
   },
   removeWorkspaceProviderCredentials: async (provider: string, workspaceId: string): Promise<void> => {
     await api.delete(`/admin/provider-settings/${encodeURIComponent(provider)}/workspaces/${encodeURIComponent(workspaceId)}`)
+  },
+  setMemberProviderCredentials: async (provider: string, workspaceId: string, userId: string, values: Record<string, string>): Promise<void> => {
+    await api.put(
+      `/admin/provider-settings/${encodeURIComponent(provider)}/workspaces/${encodeURIComponent(workspaceId)}/members/${encodeURIComponent(userId)}`,
+      { values },
+    )
+  },
+  removeMemberProviderCredentials: async (provider: string, workspaceId: string, userId: string): Promise<void> => {
+    await api.delete(
+      `/admin/provider-settings/${encodeURIComponent(provider)}/workspaces/${encodeURIComponent(workspaceId)}/members/${encodeURIComponent(userId)}`,
+    )
   },
   getSetting: async (key: string): Promise<AppSetting> => {
     const { data } = await api.get(`/admin/settings/${key}`)

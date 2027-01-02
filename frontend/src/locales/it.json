@@ -34,6 +34,7 @@
     "revokeError": "Impossibile revocare il token."
   },
   "workspace": {
+    "memberBankConnections": "Questo membro ha collegato banche con il proprio account del provider. Scollegale prima: {{banks}}",
     "settingsTitle": "Impostazioni area di lavoro",
     "settingsDescription": "Gestisci i dettagli dell'area di lavoro e chi vi ha accesso.",
     "settingsMenu": "Impostazioni area di lavoro",
@@ -1499,6 +1500,7 @@
     },
     "connected": "Banca collegata con successo",
     "connectedImportFailed": "Banca collegata, ma la prima importazione non è riuscita. Ripeti la sincronizzazione per completare.",
+    "connectionAccountLost": "Questa banca è stata collegata con un client non più disponibile. Imposta di nuovo quel client, oppure scollega la banca e collegala come nuova.",
     "connectError": "Impossibile collegare la banca",
     "disconnected": "Connessione rimossa",
     "confirmDisconnectTitle": "Disconnettere la connessione bancaria?",
@@ -4742,18 +4744,39 @@
     "workspaces": {
       "pluggy": {
         "title": "Client Pluggy per area di lavoro",
-        "description": "Un'area con un proprio client collega le banche a quell'account Pluggy. Le altre usano le credenziali dell'istanza.",
+        "description": "Le aree usano il client della scheda «{{tab}}» finché non ne assegni loro uno proprio.",
         "own": "Client proprio",
         "shared": "Client condiviso",
         "invalid": "Non leggibile",
-        "connections": "Connessioni Pluggy: {{count}}",
-        "set": "Imposta client",
-        "replace": "Sostituisci",
+        "connections_one": "{{count}} banca",
+        "connections_other": "{{count}} banche",
         "remove": "Rimuovi",
         "removeTitle": "Rimuovere il client Pluggy di {{workspace}}?",
-        "removeDescription": "Quest'area tornerà a usare le credenziali condivise per le nuove operazioni.",
-        "dialogDescription": "Queste credenziali valgono solo per quest'area. Impostale prima che qualcuno colleghi una banca qui.",
-        "clientChanged": "Quest'area ha connessioni con un altro client Pluggy. Elimina prima quelle connessioni."
+        "removeDescription": "Quest'area tornerà a usare il client della scheda «{{tab}}».",
+        "dialogDescription": "Le banche collegate in quest'area useranno questo client, tranne quelle dei membri che ne hanno uno proprio. Impostalo prima che qualcuno colleghi una banca qui.",
+        "clientChanged": "Quest'area ha connessioni con un altro client Pluggy. Elimina prima quelle connessioni.",
+        "memberDescription": "I membri usano il client condiviso finché non ne assegni loro uno proprio.",
+        "memberShared": "Usa il client condiviso",
+        "memberDialogDescription": "Le banche che questo membro collegherà d'ora in poi useranno questo client. Quelle già collegate restano dove sono.",
+        "memberRemoveDescription": "Le banche che questo membro collegherà d'ora in poi useranno il client condiviso.",
+        "memberClientChanged": "Questo membro ha banche sul proprio client Pluggy. Prima scollegale.",
+        "instanceDescription": "Tutte le aree usano questo client, tranne quelle che ne hanno uno proprio.",
+        "sharedInherited": "Dalla scheda «{{tab}}»",
+        "sharedOwn": "Impostato per quest'area",
+        "ownMembers": "Membri con un client proprio: {{count}}",
+        "yours": {
+          "title": "Il tuo client Pluggy",
+          "shared": "Si collega con il client condiviso",
+          "own": "Si collega con il tuo client",
+          "none": "Non ancora configurato",
+          "useOwn": "Usa il tuo",
+          "change": "Cambia",
+          "formDescription": "Le banche che colleghi d'ora in poi useranno questo client. Quelle già collegate restano dove sono. Viene salvato cifrato e non viene mai mostrato, nemmeno a un amministratore.",
+          "clientChanged": "Hai banche su questo client Pluggy. Prima scollegale.",
+          "removeTitle": "Rimuovere il tuo client Pluggy?",
+          "removeDescription": "Le banche che colleghi d'ora in poi useranno il client condiviso.",
+          "removeWithoutShared": "Non potrai collegare banche con Pluggy finché non imposti di nuovo un client."
+        }
       }
     },
     "catalog": {

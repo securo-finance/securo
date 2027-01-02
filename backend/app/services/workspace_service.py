@@ -13,8 +13,8 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
-from app.core.row_security import bind_workspace
-from app.services import module_limit_service, quota_service
+from app.core.row_security import bind_workspace, bound
+from app.services import module_limit_service, provider_settings, quota_service
 from app.models.user import User
 from app.models.workspace import (
     MANAGER_VIRTUAL_ROLE,
@@ -499,6 +499,7 @@ async def remove_member(
     workspace_id: uuid.UUID,
     user_id: uuid.UUID,
 ) -> None:
+    await provider_settings.lock_every_provider_account(session)
     await _lock_workspace(session, workspace_id)
     member = await get_membership(session, workspace_id, user_id)
     if member is None:
@@ -512,5 +513,25 @@ async def remove_member(
         )
         if len(owners.scalars().all()) <= 1:
             raise HTTPException(status_code=400, detail="Cannot remove the sole owner")
+    async with bound(session, workspace_id):
+        # Their provider account leaves with them, and these banks sync only
+        # under it (ADR 0118).
+        connections = await provider_settings.member_account_connections(
+            session, workspace_id, user_id
+        )
+        if connections:
+            banks = ", ".join(c.display_name or c.institution_name for c in connections)
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "member_bank_connections",
+                    "message": (
+                        "This member connected banks with their own provider account. "
+                        f"Disconnect them first: {banks}"
+                    ),
+                    "banks": banks,
+                },
+            )
+        await provider_settings.forget_member(session, workspace_id, user_id)
     await session.delete(member)
     await session.flush()

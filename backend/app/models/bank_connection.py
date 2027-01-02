@@ -25,6 +25,11 @@ class BankConnection(Base):
     )
     provider: Mapped[str] = mapped_column(String(128))  # "pluggy", "belvo", "plugin:<plugin id>", etc.
     external_id: Mapped[str] = mapped_column(String(255))  # Provider's item ID
+    # Set when external_id lives under a provider account of `user_id`'s own:
+    # which one (`provider_settings.account_hash`), so that it is never looked
+    # for under another they have since. Null: the workspace's or the instance's
+    # (ADR 0118). The connection keeps its account whoever syncs it.
+    member_account_hash: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     institution_name: Mapped[str] = mapped_column(String(255))
     display_name: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     # Fully-formed institution logo URL captured from the provider (Pluggy
@@ -73,6 +78,9 @@ class BankConnection(Base):
             return {**value, "detail": None}
         return value
 
+
+# Status of a connection the user disconnected while keeping its accounts.
+DISCONNECTED_STATUS = "disconnected"
 
 # Key in BankConnection.settings holding the last sync failure, and its codes.
 LAST_SYNC_FAILURE_KEY = "last_sync_failure"

@@ -318,8 +318,11 @@ def reencrypt_with(old_keys: Iterable[str]) -> OnCreated:
             # Only the provider credentials there are encrypted; any other value
             # fails to open with every key and is left as it was.
             "provider_settings": await _rewrite_settings(conn, agents_value),
-            "workspace_provider_credentials": await _rewrite_workspace_credentials(
-                conn, agents_value
+            "workspace_provider_credentials": await _rewrite_scoped_credentials(
+                conn, "workspace_provider_credentials", ("workspace_id", "key"), agents_value
+            ),
+            "member_provider_credentials": await _rewrite_scoped_credentials(
+                conn, "member_provider_credentials", ("workspace_id", "user_id", "key"), agents_value
             ),
         }
         logger.warning("Re-encrypted saved credentials under the new instance key: %s", counts)
@@ -348,25 +351,23 @@ async def _rewrite_bank_credentials(
     return changed
 
 
-async def _rewrite_workspace_credentials(
-    conn: AsyncConnection, rewrite: Callable[[str], str | None]
+async def _rewrite_scoped_credentials(
+    conn: AsyncConnection, table: str, key: tuple[str, ...], rewrite: Callable[[str], str | None]
 ) -> int:
-    if not await _table_exists(conn, "workspace_provider_credentials"):
+    """The provider credentials of a workspace or a member; `key` is the table's primary key."""
+    if not await _table_exists(conn, table):
         return 0
-    rows = (await conn.execute(text(
-        "SELECT workspace_id, key, value FROM workspace_provider_credentials"
-        f"{_locking(conn)}"
-    ))).all()
+    rows = (await conn.execute(
+        text(f"SELECT {', '.join(key)}, value FROM {table}{_locking(conn)}")
+    )).all()
+    where = " AND ".join(f"{column} = :{column}" for column in key)
     changed = 0
-    for workspace_id, key, value in rows:
+    for *ids, value in rows:
         new_value = rewrite(value)
         if new_value is not None:
             await conn.execute(
-                text(
-                    "UPDATE workspace_provider_credentials SET value = :v "
-                    "WHERE workspace_id = :w AND key = :k"
-                ),
-                {"v": new_value, "w": workspace_id, "k": key},
+                text(f"UPDATE {table} SET value = :v WHERE {where}"),
+                {"v": new_value, **dict(zip(key, ids, strict=True))},
             )
             changed += 1
     return changed

@@ -34,6 +34,7 @@
     "revokeError": "トークンを取り消せませんでした。"
   },
   "workspace": {
+    "memberBankConnections": "このメンバーは自分のプロバイダーアカウントで銀行を接続しています。先に接続を解除してください: {{banks}}",
     "settingsTitle": "ワークスペース設定",
     "settingsDescription": "ワークスペースの詳細とアクセス権を管理します。",
     "settingsMenu": "ワークスペース設定",
@@ -1491,6 +1492,7 @@
     },
     "connected": "銀行を接続しました",
     "connectedImportFailed": "銀行に接続しましたが、最初のインポートに失敗しました。同期を再試行して完了してください。",
+    "connectionAccountLost": "この銀行は、利用できなくなったクライアントで接続されていました。そのクライアントを再び設定するか、銀行の接続を解除して新しく接続し直してください。",
     "connectError": "銀行の接続に失敗しました",
     "disconnected": "接続を削除しました",
     "confirmDisconnectTitle": "銀行接続を切断しますか?",
@@ -4723,18 +4725,39 @@
     "workspaces": {
       "pluggy": {
         "title": "ワークスペースごとの Pluggy クライアント",
-        "description": "専用クライアントを持つワークスペースは、その Pluggy アカウントで銀行を接続します。それ以外はインスタンスの認証情報を使用します。",
+        "description": "専用クライアントを設定するまで、ワークスペースは「{{tab}}」タブのクライアントを使用します。",
         "own": "専用クライアント",
         "shared": "共有クライアント",
         "invalid": "読み取れません",
-        "connections": "Pluggy 接続: {{count}}",
-        "set": "クライアントを設定",
-        "replace": "置き換え",
+        "connections_one": "{{count}} 件の銀行",
+        "connections_other": "{{count}} 件の銀行",
         "remove": "削除",
         "removeTitle": "{{workspace}} の Pluggy クライアントを削除しますか?",
-        "removeDescription": "このワークスペースは、新しい操作で共有の認証情報に戻ります。",
-        "dialogDescription": "この認証情報はこのワークスペースにのみ適用されます。銀行を接続する前に設定してください。",
-        "clientChanged": "このワークスペースには別の Pluggy クライアントの接続があります。先にそれらの接続を削除してください。"
+        "removeDescription": "このワークスペースは「{{tab}}」タブのクライアントに戻ります。",
+        "dialogDescription": "このワークスペースで接続する銀行は、専用クライアントを持つメンバーを除き、このクライアントを使用します。銀行を接続する前に設定してください。",
+        "clientChanged": "このワークスペースには別の Pluggy クライアントの接続があります。先にそれらの接続を削除してください。",
+        "memberDescription": "専用クライアントを設定するまで、メンバーは共有クライアントを使用します。",
+        "memberShared": "共有クライアントを使用",
+        "memberDialogDescription": "このメンバーが今後接続する銀行は、このクライアントを使用します。接続済みの銀行はそのままです。",
+        "memberRemoveDescription": "このメンバーが今後接続する銀行は、共有クライアントを使用します。",
+        "memberClientChanged": "このメンバーには、自分専用の Pluggy クライアントで接続した銀行があります。先に接続を解除してください。",
+        "instanceDescription": "専用クライアントを持つワークスペースを除き、すべてのワークスペースがこのクライアントを使用します。",
+        "sharedInherited": "「{{tab}}」タブから",
+        "sharedOwn": "このワークスペース用に設定済み",
+        "ownMembers": "専用クライアントを持つメンバー: {{count}}",
+        "yours": {
+          "title": "あなたの Pluggy クライアント",
+          "shared": "共有クライアントで接続します",
+          "own": "あなた専用のクライアントで接続します",
+          "none": "まだ設定されていません",
+          "useOwn": "自分のものを使う",
+          "change": "変更",
+          "formDescription": "今後あなたが接続する銀行は、このクライアントを使用します。接続済みの銀行はそのままです。暗号化して保存され、管理者を含め誰にも表示されません。",
+          "clientChanged": "この Pluggy クライアントで接続した銀行があります。先に接続を解除してください。",
+          "removeTitle": "あなたの Pluggy クライアントを削除しますか？",
+          "removeDescription": "今後あなたが接続する銀行は、共有クライアントを使用します。",
+          "removeWithoutShared": "クライアントを再び設定するまで、Pluggy で銀行を接続できません。"
+        }
       }
     },
     "catalog": {

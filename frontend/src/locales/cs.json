@@ -34,6 +34,7 @@
     "revokeError": "Token se nepodařilo zneplatnit."
   },
   "workspace": {
+    "memberBankConnections": "Tento člen připojil banky přes vlastní účet u poskytovatele. Nejprve je odpojte: {{banks}}",
     "settingsTitle": "Nastavení pracovního prostoru",
     "settingsDescription": "Spravovat údaje pracovního prostoru a přístupy.",
     "settingsMenu": "Nastavení pracovního prostoru",
@@ -1569,6 +1570,7 @@
     },
     "connected": "Banka úspěšně propojena",
     "connectedImportFailed": "Banka připojena, ale první import se nezdařil. Zopakujte synchronizaci pro dokončení.",
+    "connectionAccountLost": "Tato banka byla připojena přes klienta, který už není k dispozici. Nastavte ho znovu, nebo banku odpojte a připojte ji jako novou.",
     "connectError": "Banku se nepodařilo propojit",
     "disconnected": "Propojení odstraněno",
     "confirmDisconnectTitle": "Odpojit propojení banky?",
@@ -4915,18 +4917,41 @@
     "workspaces": {
       "pluggy": {
         "title": "Klienti Pluggy podle pracovního prostoru",
-        "description": "Prostor s vlastním klientem připojuje banky přes tento účet Pluggy. Ostatní používají údaje instance.",
+        "description": "Prostory používají klienta z karty „{{tab}}“, dokud jim nedáte vlastního.",
         "own": "Vlastní klient",
         "shared": "Sdílený klient",
         "invalid": "Nelze přečíst",
-        "connections": "Připojení Pluggy: {{count}}",
-        "set": "Nastavit klienta",
-        "replace": "Nahradit",
+        "connections_one": "{{count}} banka",
+        "connections_few": "{{count}} banky",
+        "connections_many": "{{count}} banky",
+        "connections_other": "{{count}} bank",
         "remove": "Odebrat",
         "removeTitle": "Odebrat klienta Pluggy prostoru {{workspace}}?",
-        "removeDescription": "Tento prostor bude pro nové operace znovu používat sdílené údaje.",
-        "dialogDescription": "Tyto údaje platí pouze pro tento prostor. Nastavte je dříve, než zde někdo připojí banku.",
-        "clientChanged": "Tento prostor má připojení pod jiným klientem Pluggy. Nejprve tato připojení odstraňte."
+        "removeDescription": "Tento prostor se vrátí ke klientovi z karty „{{tab}}“.",
+        "dialogDescription": "Banky připojené v tomto prostoru budou používat tohoto klienta, kromě členů s vlastním klientem. Nastavte ho dříve, než zde někdo připojí banku.",
+        "clientChanged": "Tento prostor má připojení pod jiným klientem Pluggy. Nejprve tato připojení odstraňte.",
+        "memberDescription": "Členové používají sdíleného klienta, dokud jim nedáte vlastního.",
+        "memberShared": "Používá sdíleného klienta",
+        "memberDialogDescription": "Banky, které tento člen odteď připojí, budou používat tohoto klienta. Již připojené banky zůstanou, kde jsou.",
+        "memberRemoveDescription": "Banky, které tento člen odteď připojí, budou používat sdíleného klienta.",
+        "memberClientChanged": "Tento člen má banky připojené přes vlastního klienta Pluggy. Nejprve je odpojte.",
+        "instanceDescription": "Tohoto klienta používají všechny prostory kromě těch s vlastním.",
+        "sharedInherited": "Z karty „{{tab}}“",
+        "sharedOwn": "Nastaveno pro tento prostor",
+        "ownMembers": "Členové s vlastním klientem: {{count}}",
+        "yours": {
+          "title": "Váš klient Pluggy",
+          "shared": "Připojuje přes sdíleného klienta",
+          "own": "Připojuje přes vašeho klienta",
+          "none": "Zatím nenastaveno",
+          "useOwn": "Použít vlastního",
+          "change": "Změnit",
+          "formDescription": "Banky, které odteď připojíte, budou používat tohoto klienta. Již připojené banky zůstanou, kde jsou. Ukládá se šifrovaně a nikdy se nezobrazuje, ani správci.",
+          "clientChanged": "Přes tohoto klienta Pluggy máte připojené banky. Nejprve je odpojte.",
+          "removeTitle": "Odebrat vašeho klienta Pluggy?",
+          "removeDescription": "Banky, které odteď připojíte, budou používat sdíleného klienta.",
+          "removeWithoutShared": "Dokud znovu nenastavíte klienta, nebudete moci přes Pluggy připojovat banky."
+        }
       }
     },
     "catalog": {

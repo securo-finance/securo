@@ -293,6 +293,7 @@ async def close(
     deleted workspaces are removed after it: a file the storage refuses then
     is counted in `files_failed` and logged, never brought back as a row.
     """
+    await user_removal_service.hold_own_provider_accounts(session, user_id)
     user = await _locked(session, user_id)
     if user.closing_on is None:
         raise ClosingError("closing_not_scheduled", "This account has no closing scheduled.")

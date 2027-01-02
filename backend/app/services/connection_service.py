@@ -50,7 +50,7 @@ from app.models.asset_income import AssetIncome
 from app.models.asset_group import AssetGroup
 from app.models.asset_transaction import AssetTransaction
 from app.models.asset_value import AssetValue, reported_values
-from app.models.bank_connection import LAST_SYNC_FAILURE_KEY, BankConnection
+from app.models.bank_connection import DISCONNECTED_STATUS, LAST_SYNC_FAILURE_KEY, BankConnection
 from app.models.account import Account
 from app.models.account_card import AccountCard
 from app.models.account_connection_link import AccountConnectionLink
@@ -114,7 +114,13 @@ from app.providers.base import (
 )
 from app.providers.market_price import MarketPriceRateLimitedError
 from app.providers.pluggy import transaction_day
-from app.services.provider_settings import ensure_account_unchanged, resolve_settings
+from app.services.provider_settings import (
+    ConnectionAccountLost,
+    ensure_account_unchanged,
+    has_lost_its_account,
+    resolve_connection_settings,
+    resolve_settings,
+)
 from app.services.deleted_synced_service import is_deleted, without_deleted
 from app.services import asset_service
 from app.services import oauth_state
@@ -1474,7 +1480,7 @@ async def _fetch_holdings(
     """
     try:
         provider = provider or get_provider(
-            connection.provider, settings=await resolve_settings(session, connection.workspace_id)
+            connection.provider, settings=await resolve_connection_settings(session, connection)
         )
         # A plugin's payload may leave holdings out of a run: nothing to sync.
         if getattr(provider, "holdings_fetched", True) is False:
@@ -2100,7 +2106,7 @@ async def _sync_holdings(
     if _HOLDING_TRADES in (connection.settings or {}):
         try:
             trade_provider = provider or get_provider(
-                connection.provider, settings=await resolve_settings(session, connection.workspace_id)
+                connection.provider, settings=await resolve_connection_settings(session, connection)
             )
         except ValueError:
             logger.exception("Provider %s is not configured; skipping trades", source)
@@ -3863,7 +3869,9 @@ async def get_oauth_url(
     reconnect_connection_id: Optional[uuid.UUID] = None,
     session: AsyncSession | None = None,
 ) -> str:
-    provider = get_provider(provider_name, settings=await resolve_settings(session, workspace_id))
+    provider = get_provider(
+        provider_name, settings=await resolve_settings(session, workspace_id, user_id)
+    )
     state = await oauth_state.store_state(
         {
             "user_id": str(user_id),
@@ -3887,7 +3895,9 @@ async def get_reauth_url(
     connection = await get_connection(session, connection_id, workspace_id)
     if not connection:
         raise ValueError("Connection not found")
-    provider = get_provider(connection.provider, settings=await resolve_settings(session, workspace_id))
+    provider = get_provider(
+        connection.provider, settings=await resolve_connection_settings(session, connection)
+    )
     state = await oauth_state.store_state(
         {
             "user_id": str(user_id),
@@ -3910,8 +3920,11 @@ async def list_provider_institutions(
     country: Optional[str] = None,
     session: AsyncSession | None = None,
     workspace_id: uuid.UUID | None = None,
+    user_id: uuid.UUID | None = None,
 ) -> dict:
-    provider = get_provider(provider_name, settings=await resolve_settings(session, workspace_id))
+    provider = get_provider(
+        provider_name, settings=await resolve_settings(session, workspace_id, user_id)
+    )
     data = await provider.list_institutions(country)
     return {
         "countries": data.countries,
@@ -3936,12 +3949,24 @@ async def create_connect_token(
     session: AsyncSession | None = None,
     workspace_id: uuid.UUID | None = None,
     oauth_redirect_uri: str | None = None,
+    connection: BankConnection | None = None,
 ) -> dict:
     """A widget token; ``oauth_redirect_uri`` is a native app's return address,
-    accepted only when PLUGGY_APP_OAUTH_REDIRECT_URIS lists it (ValueError otherwise)."""
+    accepted only when PLUGGY_APP_OAUTH_REDIRECT_URIS lists it (ValueError otherwise).
+
+    With ``connection`` the token reopens that connection's item, under the
+    account the item lives under (ADR 0118)."""
     if oauth_redirect_uri is not None and oauth_redirect_uri not in allowed_app_oauth_redirect_uris():
         raise ValueError("oauth_redirect_uri is not an allowed app address")
-    provider = get_provider(provider_name, settings=await resolve_settings(session, workspace_id))
+    if connection is not None:
+        if session is None:
+            raise ValueError("A connection's credentials are read in its own session")
+        if await has_lost_its_account(session, connection):
+            raise ConnectionAccountLost("The provider account this bank was connected with is gone")
+        settings = await resolve_connection_settings(session, connection)
+    else:
+        settings = await resolve_settings(session, workspace_id, user_id)
+    provider = get_provider(provider_name, settings=settings)
     if oauth_redirect_uri is None:
         token_data = await provider.create_connect_token(str(user_id), item_id=item_id)
     else:
@@ -4531,12 +4556,22 @@ async def handle_oauth_callback(
     if not provider_name:
         raise ValueError("OAuth callback missing provider")
 
-    used_settings = await resolve_settings(session, workspace_id)
+    if existing_reconnect is not None:
+        used_settings = await resolve_connection_settings(session, existing_reconnect)
+    else:
+        used_settings = await resolve_settings(session, workspace_id, user_id)
     provider = get_provider(provider_name, settings=used_settings)
     connection_data = await provider.handle_oauth_callback(code)
     # The connection exists under the account the provider was built with; an
-    # admin may have moved the workspace since. Holds the lock until it commits.
-    await ensure_account_unchanged(session, provider_name, workspace_id, used_settings)
+    # admin may have changed that account since. Holds the lock until it commits.
+    member_account_hash = await ensure_account_unchanged(
+        session,
+        provider_name,
+        workspace_id,
+        used_settings,
+        user_id=user_id,
+        reconnect_id=existing_reconnect.id if existing_reconnect is not None else None,
+    )
 
     if existing_reconnect is None:
         existing_reconnect = await _connection_holding_these_accounts(
@@ -4554,6 +4589,9 @@ async def handle_oauth_callback(
             raise ValueError("Reconnect target connection not found")
         existing_reconnect = locked_reconnect
         _reactivate_connection(existing_reconnect, connection_data)
+        # A bank connected again rather than reconnected may now live under
+        # another account than before: the member's own, or the workspace's.
+        existing_reconnect.member_account_hash = member_account_hash
         await session.execute(
             update(AccountConnectionLink)
             .where(AccountConnectionLink.connection_id == existing_reconnect.id)
@@ -4580,6 +4618,7 @@ async def handle_oauth_callback(
         user_id=user_id,
         provider=provider_name,
         external_id=connection_data.external_id,
+        member_account_hash=member_account_hash,
         institution_name=connection_data.institution_name,
         logo_url=_clean_logo_url(connection_data.logo_url),
         credentials=connection_data.credentials,
@@ -10498,11 +10537,15 @@ async def _sync_connection(
     import_pending = conn_settings.get("import_pending", True)
     use_provider_cats = await admin_service.use_provider_categories(session)
 
+    if await has_lost_its_account(session, connection):
+        raise ConnectionAccountLost("The provider account this bank was connected with is gone")
     # Resolve the provider before the error-handling block: an unregistered
     # provider is a server misconfiguration, and the catch-all below would
     # wrongly stamp the (healthy) connection with status="error".
     try:
-        provider = provider or get_provider(connection.provider, settings=await resolve_settings(session, connection.workspace_id))
+        provider = provider or get_provider(
+            connection.provider, settings=await resolve_connection_settings(session, connection)
+        )
     except ValueError as exc:
         raise ProviderNotConfiguredError(
             f"Provider '{connection.provider}' is not configured. "
@@ -12386,9 +12429,6 @@ async def _sync_connection(
             failure=_sync_failure_for(exc),
         )
         raise
-
-
-DISCONNECTED_STATUS = "disconnected"
 
 
 async def _mark_failed_sync(

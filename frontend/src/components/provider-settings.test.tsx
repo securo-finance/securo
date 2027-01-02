@@ -110,7 +110,7 @@ describe('provider settings', () => {
       { ...pluggy, name: 'enable_banking', workspace_fields: null },
     ])
     vi.mocked(admin.workspaceProviderCredentials).mockResolvedValue([{
-      workspace_id: 'ws-1', name: 'Family', creator_email: null, connections: 0, has_credentials: false, invalid: false,
+      workspace_id: 'ws-1', name: 'Family', creator_email: null, connections: 0, has_credentials: false, invalid: false, members: [], has_manager: false
     }])
     const { user } = renderWithProviders(<ProviderSettings />)
 
@@ -122,6 +122,7 @@ describe('provider settings', () => {
     const dialog = screen.getByRole('dialog')
     // The instance credentials open first; the workspaces have a tab of their own.
     expect(within(dialog).getByRole('form', { name: 'Pluggy' })).toBeVisible()
+    expect(within(dialog).getByText('Every workspace uses this client, except those with their own.')).toBeVisible()
     await user.click(within(dialog).getByRole('tab', { name: 'Workspaces' }))
     expect(await within(dialog).findByRole('region', { name: 'Pluggy clients by workspace' })).toBeVisible()
     expect(within(dialog).getByText('Family')).toBeVisible()
@@ -139,7 +140,7 @@ describe('provider settings', () => {
       { ...pluggy, workspace_fields: ['pluggy_client_id', 'pluggy_client_secret'] },
     ])
     vi.mocked(admin.workspaceProviderCredentials).mockResolvedValue([{
-      workspace_id: 'ws-1', name: 'Family', creator_email: null, connections: 0, has_credentials: false, invalid: false,
+      workspace_id: 'ws-1', name: 'Family', creator_email: null, connections: 0, has_credentials: false, invalid: false, members: [], has_manager: false
     }])
     vi.mocked(admin.setWorkspaceProviderCredentials).mockResolvedValue()
     const { user } = renderWithProviders(<ProviderSettings />)
@@ -148,7 +149,7 @@ describe('provider settings', () => {
     const instance = screen.getByRole('form', { name: 'Pluggy' })
     await user.type(within(instance).getByLabelText('Client ID'), 'typed-but-not-saved')
     await user.click(screen.getByRole('tab', { name: 'Workspaces' }))
-    await user.click(await screen.findByRole('button', { name: 'Set client: Family' }))
+    await user.click(await screen.findByRole('button', { name: /^Family/ }))
     const family = screen.getByRole('form', { name: 'Family' })
     const [clientId, clientSecret] = Array.from(family.querySelectorAll('input'))
     await user.type(clientId, 'family-client')
@@ -157,6 +158,34 @@ describe('provider settings', () => {
 
     await waitFor(() => expect(admin.setWorkspaceProviderCredentials).toHaveBeenCalledTimes(1))
     expect(admin.updateProviderSettings).not.toHaveBeenCalled()
+  })
+
+  it('stays open while a workspace client is being saved', async () => {
+    vi.mocked(admin.providerSettings).mockResolvedValue([
+      { ...pluggy, workspace_fields: ['pluggy_client_id', 'pluggy_client_secret'] },
+    ])
+    vi.mocked(admin.workspaceProviderCredentials).mockResolvedValue([{
+      workspace_id: 'ws-1', name: 'Family', creator_email: null, connections: 0, has_credentials: false, invalid: false, members: [], has_manager: false
+    }])
+    let refuse: (reason: Error) => void = () => {}
+    vi.mocked(admin.setWorkspaceProviderCredentials).mockReturnValue(new Promise((_, reject) => { refuse = reject }))
+    const { user } = renderWithProviders(<ProviderSettings />)
+
+    await user.click(await screen.findByRole('button', { name: 'Manage Pluggy' }))
+    await user.click(screen.getByRole('tab', { name: 'Workspaces' }))
+    await user.click(await screen.findByRole('button', { name: /^Family/ }))
+    const family = screen.getByRole('form', { name: 'Family' })
+    for (const input of family.querySelectorAll('input')) await user.type(input, 'x')
+    await user.click(within(family).getByRole('button', { name: 'Save changes' }))
+
+    expect(screen.queryByRole('button', { name: 'Close' })).not.toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'Credentials' })).toBeDisabled()
+    await user.keyboard('{Escape}')
+    expect(screen.getByRole('form', { name: 'Family' })).toBeInTheDocument()
+
+    refuse(new Error('down'))
+    expect(await screen.findByRole('button', { name: 'Close' })).toBeInTheDocument()
+    expect(screen.getByRole('form', { name: 'Family' })).toBeInTheDocument()
   })
 
   it('asks before deleting a saved value and explains the environment fallback', async () => {

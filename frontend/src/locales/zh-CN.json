@@ -34,6 +34,7 @@
     "revokeError": "无法撤销令牌。"
   },
   "workspace": {
+    "memberBankConnections": "该成员使用自己的提供商账户连接了银行。请先断开这些银行：{{banks}}",
     "settingsTitle": "工作区设置",
     "settingsDescription": "管理工作区信息及成员访问权限。",
     "settingsMenu": "工作区设置",
@@ -1491,6 +1492,7 @@
     },
     "connected": "银行连接成功",
     "connectedImportFailed": "银行已连接，但首次导入失败。请重试同步以完成导入。",
+    "connectionAccountLost": "此银行是通过已不可用的客户端连接的。请重新设置该客户端，或断开此银行并将其作为新银行连接。",
     "connectError": "银行连接失败",
     "disconnected": "连接已移除",
     "confirmDisconnectTitle": "断开银行连接？",
@@ -4723,18 +4725,39 @@
     "workspaces": {
       "pluggy": {
         "title": "按工作区设置 Pluggy 客户端",
-        "description": "拥有自己客户端的工作区会在该 Pluggy 账户下连接银行。其他工作区使用实例凭据。",
+        "description": "在您为工作区设置专属客户端之前，工作区使用“{{tab}}”标签页中的客户端。",
         "own": "自有客户端",
         "shared": "共享客户端",
         "invalid": "无法读取",
-        "connections": "Pluggy 连接：{{count}}",
-        "set": "设置客户端",
-        "replace": "替换",
+        "connections_one": "{{count}} 家银行",
+        "connections_other": "{{count}} 家银行",
         "remove": "移除",
         "removeTitle": "移除 {{workspace}} 的 Pluggy 客户端？",
-        "removeDescription": "新的操作将让此工作区重新使用共享凭据。",
-        "dialogDescription": "这些凭据仅适用于此工作区。请在有人在此连接银行之前设置。",
-        "clientChanged": "此工作区在另一个 Pluggy 客户端下有连接。请先删除这些连接。"
+        "removeDescription": "此工作区将重新使用“{{tab}}”标签页中的客户端。",
+        "dialogDescription": "在此工作区连接的银行将使用此客户端，拥有自己客户端的成员除外。请在有人在此连接银行之前设置。",
+        "clientChanged": "此工作区在另一个 Pluggy 客户端下有连接。请先删除这些连接。",
+        "memberDescription": "在您为成员设置专属客户端之前，成员使用共享客户端。",
+        "memberShared": "使用共享客户端",
+        "memberDialogDescription": "该成员今后连接的银行将使用此客户端。已连接的银行保持不变。",
+        "memberRemoveDescription": "该成员今后连接的银行将使用共享客户端。",
+        "memberClientChanged": "该成员有银行在自己的 Pluggy 客户端下。请先断开这些银行。",
+        "instanceDescription": "所有工作区都使用此客户端，拥有自己客户端的工作区除外。",
+        "sharedInherited": "来自“{{tab}}”标签页",
+        "sharedOwn": "已为此工作区设置",
+        "ownMembers": "拥有自己客户端的成员：{{count}}",
+        "yours": {
+          "title": "您的 Pluggy 客户端",
+          "shared": "使用共享客户端连接",
+          "own": "使用您自己的客户端连接",
+          "none": "尚未设置",
+          "useOwn": "使用自己的",
+          "change": "更改",
+          "formDescription": "您今后连接的银行将使用此客户端。已连接的银行保持不变。它会加密保存，绝不显示，管理员也看不到。",
+          "clientChanged": "您有银行在此 Pluggy 客户端下。请先断开它们。",
+          "removeTitle": "移除您的 Pluggy 客户端？",
+          "removeDescription": "您今后连接的银行将使用共享客户端。",
+          "removeWithoutShared": "在重新设置客户端之前，您将无法通过 Pluggy 连接银行。"
+        }
       }
     },
     "catalog": {

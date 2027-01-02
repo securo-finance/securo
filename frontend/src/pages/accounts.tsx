@@ -321,7 +321,9 @@ export default function AccountsPage() {
           t(
             detailCode === 'connection_reconnected'
               ? 'accounts.connectionReconnected'
-              : 'accounts.connectionDisconnected',
+              : detailCode === 'connection_account_lost'
+                ? 'accounts.connectionAccountLost'
+                : 'accounts.connectionDisconnected',
           ),
         )
         return

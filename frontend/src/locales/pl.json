@@ -34,6 +34,7 @@
     "revokeError": "Nie udało się unieważnić tokenu."
   },
   "workspace": {
+    "memberBankConnections": "Ten członek połączył banki przez własne konto dostawcy. Najpierw je rozłącz: {{banks}}",
     "settingsTitle": "Ustawienia obszaru roboczego",
     "settingsDescription": "Zarządzaj szczegółami obszaru roboczego i dostępem.",
     "settingsMenu": "Ustawienia obszaru roboczego",
@@ -1541,6 +1542,7 @@
     },
     "connected": "Pomyślnie połączono bank",
     "connectedImportFailed": "Bank połączony, ale pierwszy import nie powiódł się. Powtórz synchronizację, aby dokończyć.",
+    "connectionAccountLost": "Ten bank połączono przez klienta, który nie jest już dostępny. Ustaw go ponownie albo odłącz bank i połącz go jako nowy.",
     "connectError": "Nie udało się połączyć banku",
     "disconnected": "Usunięto połączenie",
     "confirmDisconnectTitle": "Odłączyć połączenie bankowe?",
@@ -4867,18 +4869,41 @@
     "workspaces": {
       "pluggy": {
         "title": "Klienci Pluggy według obszaru roboczego",
-        "description": "Obszar z własnym klientem łączy banki przez to konto Pluggy. Pozostałe używają danych instancji.",
+        "description": "Obszary używają klienta z karty „{{tab}}”, dopóki nie dasz im własnego.",
         "own": "Własny klient",
         "shared": "Wspólny klient",
         "invalid": "Nie można odczytać",
-        "connections": "Połączenia Pluggy: {{count}}",
-        "set": "Ustaw klienta",
-        "replace": "Zastąp",
+        "connections_one": "{{count}} bank",
+        "connections_few": "{{count}} banki",
+        "connections_many": "{{count}} banków",
+        "connections_other": "{{count}} banku",
         "remove": "Usuń",
         "removeTitle": "Usunąć klienta Pluggy obszaru {{workspace}}?",
-        "removeDescription": "Ten obszar wróci do wspólnych danych przy nowych operacjach.",
-        "dialogDescription": "Te dane dotyczą tylko tego obszaru. Ustaw je, zanim ktoś połączy tu bank.",
-        "clientChanged": "Ten obszar ma połączenia w innym kliencie Pluggy. Najpierw usuń te połączenia."
+        "removeDescription": "Ten obszar wróci do klienta z karty „{{tab}}”.",
+        "dialogDescription": "Banki połączone w tym obszarze będą używać tego klienta, z wyjątkiem członków, którzy mają własnego. Ustaw go, zanim ktoś połączy tu bank.",
+        "clientChanged": "Ten obszar ma połączenia w innym kliencie Pluggy. Najpierw usuń te połączenia.",
+        "memberDescription": "Członkowie używają wspólnego klienta, dopóki nie dasz im własnego.",
+        "memberShared": "Używa wspólnego klienta",
+        "memberDialogDescription": "Banki, które ten członek połączy od teraz, będą używać tego klienta. Już połączone banki pozostają tam, gdzie są.",
+        "memberRemoveDescription": "Banki, które ten członek połączy od teraz, będą używać wspólnego klienta.",
+        "memberClientChanged": "Ten członek ma banki na własnym kliencie Pluggy. Najpierw je odłącz.",
+        "instanceDescription": "Tego klienta używają wszystkie obszary oprócz tych, które mają własnego.",
+        "sharedInherited": "Z karty „{{tab}}”",
+        "sharedOwn": "Ustawiony dla tego obszaru",
+        "ownMembers": "Członkowie z własnym klientem: {{count}}",
+        "yours": {
+          "title": "Twój klient Pluggy",
+          "shared": "Łączy przez wspólnego klienta",
+          "own": "Łączy przez Twojego klienta",
+          "none": "Jeszcze nie ustawiono",
+          "useOwn": "Użyj własnego",
+          "change": "Zmień",
+          "formDescription": "Banki, które połączysz od teraz, będą używać tego klienta. Już połączone banki pozostają tam, gdzie są. Jest zapisywany w postaci zaszyfrowanej i nigdy nie jest pokazywany, nawet administratorowi.",
+          "clientChanged": "Masz banki na tym kliencie Pluggy. Najpierw je odłącz.",
+          "removeTitle": "Usunąć Twojego klienta Pluggy?",
+          "removeDescription": "Banki, które połączysz od teraz, będą używać wspólnego klienta.",
+          "removeWithoutShared": "Nie połączysz banków przez Pluggy, dopóki ponownie nie ustawisz klienta."
+        }
       }
     },
     "catalog": {

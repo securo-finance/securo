@@ -34,6 +34,7 @@
     "revokeError": "Kan het token niet intrekken."
   },
   "workspace": {
+    "memberBankConnections": "Dit lid heeft banken gekoppeld met een eigen provideraccount. Ontkoppel ze eerst: {{banks}}",
     "settingsTitle": "Workspace-instellingen",
     "settingsDescription": "Beheer workspacegegevens en wie toegang heeft.",
     "settingsMenu": "Workspace-instellingen",
@@ -1492,6 +1493,7 @@
     },
     "connected": "Bank succesvol verbonden",
     "connectedImportFailed": "Bank gekoppeld, maar de eerste import is mislukt. Herhaal de synchronisatie om af te ronden.",
+    "connectionAccountLost": "Deze bank is gekoppeld met een client die niet meer beschikbaar is. Stel die client opnieuw in, of ontkoppel de bank en koppel hem als nieuwe bank.",
     "connectError": "Kan geen verbinding maken met de bank",
     "disconnected": "Verbinding verwijderd",
     "confirmDisconnectTitle": "Bankverbinding verbreken?",
@@ -4725,18 +4727,39 @@
     "workspaces": {
       "pluggy": {
         "title": "Pluggy-clients per werkruimte",
-        "description": "Een werkruimte met een eigen client koppelt banken aan dat Pluggy-account. Andere gebruiken de gegevens van de instantie.",
+        "description": "Werkruimten gebruiken de client van het tabblad ‘{{tab}}’ totdat je ze een eigen client geeft.",
         "own": "Eigen client",
         "shared": "Gedeelde client",
         "invalid": "Niet leesbaar",
-        "connections": "Pluggy-koppelingen: {{count}}",
-        "set": "Client instellen",
-        "replace": "Vervangen",
+        "connections_one": "{{count}} bank",
+        "connections_other": "{{count}} banken",
         "remove": "Verwijderen",
         "removeTitle": "Pluggy-client van {{workspace}} verwijderen?",
-        "removeDescription": "Deze werkruimte gebruikt voor nieuwe bewerkingen weer de gedeelde gegevens.",
-        "dialogDescription": "Deze gegevens gelden alleen voor deze werkruimte. Stel ze in voordat iemand hier een bank koppelt.",
-        "clientChanged": "Deze werkruimte heeft koppelingen onder een andere Pluggy-client. Verwijder die koppelingen eerst."
+        "removeDescription": "Deze werkruimte gebruikt dan weer de client van het tabblad ‘{{tab}}’.",
+        "dialogDescription": "Banken die in deze werkruimte worden gekoppeld, gebruiken deze client, behalve bij leden met een eigen client. Stel hem in voordat iemand hier een bank koppelt.",
+        "clientChanged": "Deze werkruimte heeft koppelingen onder een andere Pluggy-client. Verwijder die koppelingen eerst.",
+        "memberDescription": "Leden gebruiken de gedeelde client totdat je ze een eigen client geeft.",
+        "memberShared": "Gebruikt de gedeelde client",
+        "memberDialogDescription": "Banken die dit lid vanaf nu koppelt, gebruiken deze client. Al gekoppelde banken blijven waar ze zijn.",
+        "memberRemoveDescription": "Banken die dit lid vanaf nu koppelt, gebruiken de gedeelde client.",
+        "memberClientChanged": "Dit lid heeft banken onder zijn eigen Pluggy-client. Ontkoppel die eerst.",
+        "instanceDescription": "Elke werkruimte gebruikt deze client, behalve die met een eigen client.",
+        "sharedInherited": "Van het tabblad ‘{{tab}}’",
+        "sharedOwn": "Ingesteld voor deze werkruimte",
+        "ownMembers": "Leden met een eigen client: {{count}}",
+        "yours": {
+          "title": "Jouw Pluggy-client",
+          "shared": "Koppelt met de gedeelde client",
+          "own": "Koppelt met je eigen client",
+          "none": "Nog niet ingesteld",
+          "useOwn": "Eigen client gebruiken",
+          "change": "Wijzigen",
+          "formDescription": "Banken die je vanaf nu koppelt, gebruiken deze client. Al gekoppelde banken blijven waar ze zijn. Hij wordt versleuteld opgeslagen en nooit getoond, ook niet aan een beheerder.",
+          "clientChanged": "Je hebt banken onder deze Pluggy-client. Ontkoppel die eerst.",
+          "removeTitle": "Jouw Pluggy-client verwijderen?",
+          "removeDescription": "Banken die je vanaf nu koppelt, gebruiken de gedeelde client.",
+          "removeWithoutShared": "Je kunt geen banken via Pluggy koppelen totdat je opnieuw een client instelt."
+        }
       }
     },
     "catalog": {

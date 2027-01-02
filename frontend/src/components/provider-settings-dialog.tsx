@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useIsMutating, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { AlertCircle, Copy, ExternalLink, Loader2, LockKeyhole } from 'lucide-react'
 import { toast } from 'sonner'
@@ -10,6 +10,7 @@ import { DeleteConfirmationDialog } from '@/components/delete-confirmation-dialo
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ProviderSettingsField } from '@/components/provider-settings-field'
 import { WorkspaceProviderCredentials } from '@/components/workspace-provider-credentials'
+import { workspaceCredentialsMutation } from '@/lib/workspace-credentials'
 import { admin, type ProviderSettingStatus } from '@/lib/api'
 
 type Props = {
@@ -88,6 +89,7 @@ function ProviderEditor({ provider, name, description, icon, guideUrl, onClose }
       )
       void queryClient.invalidateQueries({ queryKey: ['admin', 'provider-settings'] })
       void queryClient.invalidateQueries({ queryKey: ['connections', 'providers'] })
+      void queryClient.invalidateQueries({ queryKey: ['connections', 'own-credentials'] })
       void queryClient.invalidateQueries({ queryKey: ['fx-rates'] })
       setResetField(null)
       setDraft((current) => {
@@ -102,6 +104,8 @@ function ProviderEditor({ provider, name, description, icon, guideUrl, onClose }
     onError: (error: Error) =>
       toast.error(error.message === 'accountChange' ? t('providerSettings.instanceAccountChanged') : t('common.error')),
   })
+  // Closing now would hide which client a refusal is about.
+  const isBusy = useIsMutating({ mutationKey: workspaceCredentialsMutation }) > 0 || save.isPending
   const canSave = hasChanges && !hasBlankCredential && !cannotStoreSecrets && !save.isPending
   // Providers that take workspace credentials list them in a tab of their own.
   const workspaceFields = provider.workspace_fields?.length ? provider.workspace_fields : null
@@ -118,6 +122,8 @@ function ProviderEditor({ provider, name, description, icon, guideUrl, onClose }
           <div className="space-y-1.5">
             {/* Under tabs, the tab already says it. */}
             {!workspaceFields && <h3 className="text-sm font-semibold">{t('providerSettings.catalog.credentialsTitle')}</h3>}
+            {/* Next to the workspaces' own clients, say whose this one is. */}
+            {workspaceFields && <p className="text-sm leading-relaxed text-foreground">{t(`providerSettings.workspaces.${provider.name}.instanceDescription`)}</p>}
             <p className="text-sm leading-relaxed text-muted-foreground">{t('providerSettings.catalog.credentialsDescription')}</p>
           </div>
         )}
@@ -167,9 +173,9 @@ function ProviderEditor({ provider, name, description, icon, guideUrl, onClose }
           ? 'flex h-[min(40rem,calc(100dvh-2rem))] flex-col gap-0 overflow-hidden p-0 sm:max-w-xl'
           : 'max-h-[calc(100dvh-2rem)] gap-0 overflow-y-auto p-0 sm:max-w-lg'
       }
-      showCloseButton={!save.isPending}
-      onInteractOutside={(event) => { if (save.isPending) event.preventDefault() }}
-      onEscapeKeyDown={(event) => { if (save.isPending) event.preventDefault() }}
+      showCloseButton={!isBusy}
+      onInteractOutside={(event) => { if (isBusy) event.preventDefault() }}
+      onEscapeKeyDown={(event) => { if (isBusy) event.preventDefault() }}
     >
       <DialogHeader className="shrink-0 border-b border-border/60 px-5 py-5 text-start sm:px-6">
         <div className="mb-2 flex size-10 items-center justify-center rounded-lg border border-border/60 bg-muted/40">{icon}</div>
@@ -191,7 +197,7 @@ function ProviderEditor({ provider, name, description, icon, guideUrl, onClose }
         <Tabs defaultValue="credentials" className="min-h-0 flex-1 gap-0">
           <div className="shrink-0 border-b border-border/60 px-5 sm:px-6">
             <TabsList variant="line" className="h-11">
-              <TabsTrigger value="credentials">{t('providerSettings.catalog.credentialsTitle')}</TabsTrigger>
+              <TabsTrigger value="credentials" disabled={isBusy}>{t('providerSettings.catalog.credentialsTitle')}</TabsTrigger>
               <TabsTrigger value="workspaces">{t('providerSettings.workspacesTab')}</TabsTrigger>
             </TabsList>
           </div>

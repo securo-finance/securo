@@ -31,8 +31,10 @@ export function BankConnectDialog({
   const quotaNotice = useQuotaNotice()
   const [connectToken, setConnectToken] = useState<string | null>(null)
 
-  const onTokenError = useEffectEvent(() => {
-    toast.error(t('accounts.connectError'))
+  const onTokenError = useEffectEvent((error: unknown) => {
+    // Reconnecting can't work here, and saying only that it failed would invite another try.
+    const detail = (error as { response?: { data?: { detail?: { code?: string } } } })?.response?.data?.detail
+    toast.error(t(detail?.code === 'connection_account_lost' ? 'accounts.connectionAccountLost' : 'accounts.connectError'))
     onClose()
   })
 
@@ -49,9 +51,9 @@ export function BankConnectDialog({
           ? await connections.getReconnectToken(reconnectConnectionId)
           : await connections.getConnectToken(provider)
         if (!cancelled) setConnectToken(token)
-      } catch {
+      } catch (error) {
         if (!cancelled) {
-          onTokenError()
+          onTokenError(error)
         }
       }
     }
