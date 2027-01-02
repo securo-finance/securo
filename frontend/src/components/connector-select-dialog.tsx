@@ -63,7 +63,6 @@ function ConnectorSelectSession({ open, onClose, onSelect, plugins = [], onSelec
   const [managed, setManaged] = useState(false)
   const [loading, setLoading] = useState(true)
   const icons = usePluginIcons(plugins.length > 0)
-  const [reads, setReads] = useState(0)
   const [ownProvider, setOwnProvider] = useState<string | null>(null)
   const [cameFrom, setCameFrom] = useState<string | null>(null)
   const isSavingClient = useIsMutating({ mutationKey: workspaceCredentialsMutation }) > 0
@@ -91,14 +90,21 @@ function ConnectorSelectSession({ open, onClose, onSelect, plugins = [], onSelec
       setLoading(false)
     }).catch(() => {
       if (cancelled) return
-      // The list shown stays when only its reload fails.
+      setProviders([])
       setLoading(false)
     })
     return () => { cancelled = true }
-  }, [reads])
+  }, [])
 
   const canSetUp = !managed && user?.is_superuser
-  const isAvailable = (p: Provider) => p.configured && (!managed || (HOSTED_REGIONS[p.name]?.offered ?? true))
+  // What a member connects with follows their own client as soon as they change it;
+  // the catalog was read before that.
+  const isConfigured = (p: Provider) => {
+    const own = ownClients?.find((client) => client.provider === p.name)
+    if (!own) return p.configured
+    return own.has_credentials ? !own.invalid : own.shared_available
+  }
+  const isAvailable = (p: Provider) => isConfigured(p) && (!managed || (HOSTED_REGIONS[p.name]?.offered ?? true))
   // Self-hosted keeps unconfigured providers in the list: there an admin can
   // set one up, and a member learns whom to ask.
   const listed = managed ? providers.filter(isAvailable) : providers
@@ -114,7 +120,7 @@ function ConnectorSelectSession({ open, onClose, onSelect, plugins = [], onSelec
           <OwnProviderClientForm
             client={openClient}
             onBack={closeClient}
-            onChanged={() => { setReads((count) => count + 1); closeClient() }}
+            onChanged={closeClient}
           />
         ) : <div className="-mx-1 max-h-[65vh] space-y-2 overflow-y-auto px-1 pt-2">
           {loading ? (

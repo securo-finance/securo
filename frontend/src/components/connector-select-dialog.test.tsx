@@ -124,7 +124,6 @@ describe('a member’s own client', () => {
     await userEvent.click(line)
     api.setOwnCredentials.mockResolvedValue(undefined)
     api.ownCredentials.mockResolvedValue([mine])
-    api.getProviderCatalog.mockResolvedValue({ providers: [pluggy, simplefin], managed: false })
     await fill()
     // Now there is something to connect with.
     expect(await screen.findByRole('button', { name: /^Pluggy/ })).toBeEnabled()
@@ -164,15 +163,27 @@ describe('a member’s own client', () => {
     expect(screen.getByRole('form', { name: 'Your Pluggy client' })).toBeInTheDocument()
   })
 
-  it('keeps the list when only its reload fails after a save', async () => {
-    show(none)
-    await userEvent.click(await screen.findByRole('button', { name: /Use your own/ }))
+  it('connects with a client just saved, without reading anything again', async () => {
+    const { onSelect } = show({ ...none, shared_available: false }, false)
+    await userEvent.click(await screen.findByRole('button', { name: /^Not set up yet/ }))
     api.setOwnCredentials.mockResolvedValue(undefined)
-    api.ownCredentials.mockResolvedValue([mine])
+    api.ownCredentials.mockRejectedValue(new Error('down'))
     api.getProviderCatalog.mockRejectedValue(new Error('down'))
     await fill()
     expect(await screen.findByRole('button', { name: /^Connects with your own client/ })).toBeVisible()
-    expect(screen.getByText('SimpleFIN')).toBeVisible()
+    await userEvent.click(screen.getByRole('button', { name: /^Pluggy/ }))
+    expect(onSelect).toHaveBeenCalled()
+  })
+
+  it('has nothing to connect with once the only client is removed', async () => {
+    show({ ...mine, shared_available: false })
+    await userEvent.click(await screen.findByRole('button', { name: /Change/ }))
+    await userEvent.click(screen.getByRole('button', { name: 'Remove' }))
+    api.removeOwnCredentials.mockResolvedValue(undefined)
+    api.ownCredentials.mockRejectedValue(new Error('down'))
+    await userEvent.click(within(screen.getByRole('dialog', { name: 'Remove your Pluggy client?' })).getByRole('button', { name: 'Remove' }))
+    expect(await screen.findByRole('button', { name: /^Not set up yet/ })).toBeVisible()
+    expect(screen.queryByRole('button', { name: /^Pluggy/ })).not.toBeInTheDocument()
   })
 
   it('isn’t offered where nothing can be saved', async () => {

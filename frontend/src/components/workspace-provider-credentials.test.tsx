@@ -218,6 +218,17 @@ describe('Pluggy clients by workspace', () => {
     expect(search).toHaveFocus()
   })
 
+  it('keeps the search while it filters a list that got shorter', async () => {
+    vi.mocked(admin.workspaceProviderCredentials).mockResolvedValue([shared, own, ...others])
+    const { user, queryClient } = renderWithProviders(<WorkspaceProviderCredentials provider="pluggy" fields={FIELDS} canStoreSecrets />)
+    await user.type(await screen.findByRole('searchbox'), 'mine')
+    vi.mocked(admin.workspaceProviderCredentials).mockResolvedValue([shared])
+    await act(() => queryClient.refetchQueries({ queryKey: ['admin', 'workspace-credentials', 'pluggy'] }))
+    expect(await screen.findByText('No results')).toBeInTheDocument()
+    await user.clear(screen.getByRole('searchbox'))
+    expect(screen.getByText('Mom')).toBeInTheDocument()
+  })
+
   it('keeps what was typed when the list fails to reload', async () => {
     const { user, queryClient } = renderWithProviders(<WorkspaceProviderCredentials provider="pluggy" fields={FIELDS} canStoreSecrets />)
     await user.click(await screen.findByRole('button', { name: /^Mom/ }))

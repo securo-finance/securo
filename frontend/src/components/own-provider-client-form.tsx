@@ -32,33 +32,37 @@ export function OwnProviderClientForm({
 }: {
   client: OwnProviderCredentialStatus
   onBack: () => void
-  /** Saved or removed: what the picker offers may be different now. */
+  /** Saved or removed. */
   onChanged: () => void
 }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const [isRemoving, setIsRemoving] = useState(false)
   const text = (key: string) => t(`providerSettings.workspaces.${client.provider}.yours.${key}`)
-  const settle = {
+  const settle = (hasCredentials: boolean) => ({
     onSuccess: () => {
+      // Shown at once, whether or not the refetch below gets through.
+      queryClient.setQueryData<OwnProviderCredentialStatus[]>(['connections', 'own-credentials'], (current) =>
+        current?.map((item) => item.provider === client.provider ? { ...item, has_credentials: hasCredentials, invalid: false } : item),
+      )
       void queryClient.invalidateQueries({ queryKey: ['connections'] })
       void queryClient.invalidateQueries({ queryKey: ['admin', 'workspace-credentials', client.provider] })
       toast.success(t('admin.settings.updated'))
       onChanged()
     },
     onError: (error: Error) => toast.error(error.message === 'accountChange' ? text('clientChanged') : t('common.error')),
-  }
+  })
   const save = useMutation({
     mutationKey: workspaceCredentialsMutation,
     gcTime: 0,
     mutationFn: (values: Record<string, string>) => withoutBody(connections.setOwnCredentials(client.provider, values)),
-    ...settle,
+    ...settle(true),
   })
   const remove = useMutation({
     mutationKey: workspaceCredentialsMutation,
     mutationFn: () => withoutBody(connections.removeOwnCredentials(client.provider)),
     onSettled: () => setIsRemoving(false),
-    ...settle,
+    ...settle(false),
   })
 
   return (

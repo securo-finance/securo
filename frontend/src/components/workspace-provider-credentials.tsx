@@ -245,7 +245,8 @@ export function WorkspaceProviderCredentials({
         </>
       ) : (
         <>
-          {data.length >= SEARCH_FROM && (
+          {/* A list that gets shorter must not take away the way to clear its filter. */}
+          {(data.length >= SEARCH_FROM || search) && (
             <div className="relative">
               <Search className="pointer-events-none absolute start-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
               <Input
