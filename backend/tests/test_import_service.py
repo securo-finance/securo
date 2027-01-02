@@ -3552,23 +3552,39 @@ class TestCsvDuplicateDetectionToggle:
         assert imported == 0
         assert skipped == 1
 
+    @staticmethod
+    def _camt_transfers(*transfers: tuple[str, str]) -> list:
+        """Money in, 50.00 on one day, for each (sender, receiver)."""
+        entries = ''.join(
+            '<Ntry><Amt Ccy="EUR">50.00</Amt><CdtDbtInd>CRDT</CdtDbtInd>'
+            '<BookgDt><Dt>2026-01-01</Dt></BookgDt><NtryDtls><TxDtls><RltdPties>'
+            f'<Dbtr><Nm>{sender}</Nm></Dbtr><Cdtr><Nm>{receiver}</Nm></Cdtr>'
+            '</RltdPties></TxDtls></NtryDtls></Ntry>'
+            for sender, receiver in transfers
+        )
+        transactions, _ = parse_camt(
+            f'<Document><BkToCstmrStmt><Stmt>{entries}</Stmt></BkToCstmrStmt></Document>'.encode()
+        )
+        return transactions
+
+    @staticmethod
+    def _as_named_before(transactions: list) -> list:
+        """The entries as the version that named them after the receiver read them."""
+        return [
+            t.model_copy(update={
+                "description": t.previous_description or t.description,
+                "previous_description": None,
+            })
+            for t in transactions
+        ]
+
     @pytest.mark.asyncio
     async def test_camt_reimport_finds_rows_named_after_the_account_holder(
         self, session: AsyncSession, test_user: User, test_workspace, test_account: Account,
     ):
         """Entries imported before they were named after the counterparty."""
         def statement(*senders: str) -> list:
-            entries = ''.join(
-                '<Ntry><Amt Ccy="EUR">50.00</Amt><CdtDbtInd>CRDT</CdtDbtInd>'
-                '<BookgDt><Dt>2026-01-01</Dt></BookgDt><NtryDtls><TxDtls><RltdPties>'
-                f'<Dbtr><Nm>{sender}</Nm></Dbtr><Cdtr><Nm>Me</Nm></Cdtr>'
-                '</RltdPties></TxDtls></NtryDtls></Ntry>'
-                for sender in senders
-            )
-            transactions, _ = parse_camt(
-                f'<Document><BkToCstmrStmt><Stmt>{entries}</Stmt></BkToCstmrStmt></Document>'.encode()
-            )
-            return transactions
+            return self._camt_transfers(*((sender, "Me") for sender in senders))
 
         async def run(transactions: list) -> tuple[int, int]:
             imported, skipped, _, _ = await import_transactions(
@@ -3577,18 +3593,73 @@ class TestCsvDuplicateDetectionToggle:
             )
             return imported, skipped
 
-        # As the previous version stored them: both named after the holder.
-        stored = [
-            t.model_copy(update={"description": "Me", "previous_description": None})
-            for t in statement("Ann", "Bob")
-        ]
-        assert await run(stored) == (2, 0)
+        assert await run(self._as_named_before(statement("Ann", "Bob"))) == (2, 0)
 
         assert await run(statement("Ann", "Bob")) == (0, 2)
         # A third payment of the same amount and day is a new one, and the
         # name it gets now comes first when all three are read again.
         assert await run(statement("Cleo", "Ann", "Bob")) == (1, 2)
         assert await run(statement("Ann", "Bob", "Cleo")) == (0, 3)
+
+    @pytest.mark.asyncio
+    async def test_camt_reimport_finds_rows_without_an_original_description(
+        self, session: AsyncSession, test_user: User, test_workspace, test_account: Account,
+    ):
+        """Rows from before the original description was kept have none."""
+        from sqlalchemy import update
+
+        from app.models.transaction import Transaction
+
+        statement = self._camt_transfers(("Ann", "Me"), ("Bob", "Me"))
+        await import_transactions(
+            session, test_workspace.id, test_user.id, test_account.id,
+            self._as_named_before(statement), "camt", detected_format="camt",
+        )
+        await session.execute(
+            update(Transaction)
+            .where(Transaction.account_id == test_account.id)
+            .values(original_description=None)
+        )
+        await session.commit()
+
+        imported, skipped, _, _ = await import_transactions(
+            session, test_workspace.id, test_user.id, test_account.id,
+            statement, "camt", detected_format="camt",
+        )
+        assert (imported, skipped) == (0, 2)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("backwards", [False, True])
+    @pytest.mark.parametrize(
+        "transfers",
+        [
+            [("Bob Miller", "Joint account"), ("Ann Miller", "Bob Miller")],
+            [("Bob", "Joint"), ("Ann", "Bob"), ("Dan", "Ann")],
+        ],
+        ids=["two", "three in a row"],
+    )
+    async def test_camt_reimport_when_an_earlier_name_is_another_entrys_name_now(
+        self, session: AsyncSession, test_user: User, test_workspace, test_account: Account,
+        transfers, backwards,
+    ):
+        """Bob's entry has the name that Ann's was stored under."""
+        statement = self._camt_transfers(*transfers)
+        if backwards:
+            statement.reverse()
+
+        async def run(transactions: list) -> tuple[int, int]:
+            imported, skipped, _, _ = await import_transactions(
+                session, test_workspace.id, test_user.id, test_account.id,
+                transactions, "camt", detected_format="camt",
+            )
+            return imported, skipped
+
+        assert await run(self._as_named_before(statement)) == (len(transfers), 0)
+        assert await run(statement) == (0, len(transfers))
+        # A third payment is still a new one.
+        more = statement + self._camt_transfers(("Cleo", transfers[1][1]))
+        assert await run(more) == (1, len(transfers))
+        assert await run(more) == (0, len(transfers) + 1)
 
 
 class TestApplyRuleEngineCorrectly:

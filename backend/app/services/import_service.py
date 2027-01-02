@@ -2215,7 +2215,6 @@ class _StatementRows:
 
         lenient_match: Optional[Transaction] = None
         adopted_match: Optional[Transaction] = None
-        previous_match: Optional[Transaction] = None
         for row in self.rows:
             if row.type != txn_data.type or _cents(row.amount) != _cents(txn_data.amount):
                 continue
@@ -2242,18 +2241,7 @@ class _StatementRows:
                 # A row recording a statement row this file lists is that
                 # row's; recording another, it is any format's match.
                 return row
-            elif (
-                txn_data.previous_description
-                and previous_match is None
-                and row.date == txn_data.date
-                and row.id not in matched_existing_ids
-                and row.id not in owned_by_file
-                and row.original_description == txn_data.previous_description
-            ):
-                # Only when no row has the name the entry gets now: several
-                # entries can share the earlier one.
-                previous_match = row
-        return lenient_match or adopted_match or previous_match
+        return lenient_match or adopted_match
 
 
 async def import_transactions(
@@ -2392,6 +2380,7 @@ async def import_transactions(
     #
     # 1. Rows the account already holds: `duplicate_of` against the stored
     #    rows, in file order, a row matched by its fields matched once.
+    #    Then the rows it holds under the name an entry got before.
     # 2. Repeats within the file. A row with a FITID repeats an earlier one
     #    with the same FITID, date, type, amount and counterparty (some banks
     #    reuse a FITID for entries of one day to different people). A row without one repeats, by its fields, an earlier file row
@@ -2482,6 +2471,54 @@ async def import_transactions(
             if txn_data.external_id:
                 repeatable[fields_of(txn_data)] = repeatable.get(fields_of(txn_data), 0) + 1
                 fitid_entries.setdefault(fields_of(txn_data), []).append(index)
+
+        # Entries the account holds under the name they got before. The name of
+        # one before can be the name of another now, which then took its row
+        # above: that one moves to a row under its own earlier name, along the
+        # shortest way to a free row. A name that leads to none is not tried
+        # again.
+        def earlier_name_of(txn_data: TransactionImport) -> Optional[tuple]:
+            if txn_data.external_id or not txn_data.previous_description:
+                return None
+            return (*fields_of(txn_data)[:3], txn_data.previous_description)
+
+        held_as: dict[tuple, list[Transaction]] = {}
+        for row in statement_rows.rows:
+            if row.id not in owned_here:
+                # Rows from before the original description was kept have only
+                # the displayed one.
+                name = row.original_description or row.description
+                held_as.setdefault((row.date, row.type, _cents(row.amount), name), []).append(row)
+        holder_of = {row.id: index for index, row in skip_against.items()}
+        dead_ends: set[tuple] = set()
+        for index in entries:
+            start = earlier_name_of(included[index])
+            if start is None or start in dead_ends:
+                continue
+            reached: dict[tuple, Optional[tuple[tuple, Transaction]]] = {start: None}
+            names = deque([start])
+            free_row: Optional[Transaction] = None
+            while names and free_row is None:
+                name_key = names.popleft()
+                for row in held_as.get(name_key, ()):
+                    if row.id not in holder_of:
+                        free_row = row
+                        break
+                    other = earlier_name_of(included[holder_of[row.id]])
+                    if other is not None and other not in reached and other not in dead_ends:
+                        reached[other] = (name_key, row)
+                        names.append(other)
+            if free_row is None:
+                dead_ends.update(reached)
+                continue
+            claimed.add(free_row.id)
+            while (step := reached[name_key]) is not None:
+                name_key, taken = step
+                mover = holder_of[taken.id]
+                skip_against[mover], holder_of[free_row.id] = free_row, mover
+                free_row = taken
+            skip_against[index], holder_of[free_row.id] = free_row, index
+        entries = [index for index in entries if index not in skip_against]
 
         synced_pool = [
             row
