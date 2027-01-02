@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -1831,29 +1832,36 @@ it('sends Hide from dashboard only when the checkbox changed (#2056)', async () 
   expect(onSave.mock.calls[1][0].hide_from_dashboard).toBe(false)
 })
 
-it('offers the retry inside the editor when the financial month could not be loaded', () => {
+it('offers the retry inside the editor when the financial month could not be loaded', async () => {
   vi.spyOn(currencies, 'list').mockResolvedValue([])
   vi.spyOn(payees, 'list').mockResolvedValue([])
   vi.spyOn(groups, 'list').mockResolvedValue([])
-  const retryFinancialMonth = vi.fn()
-  const workspace = { current: { id: 'ws-1' }, canWrite: true, financialMonthFailed: true, retryFinancialMonth }
-  renderWithProviders(
-    <WorkspaceContext.Provider value={workspace as never}>
-      <TransactionDialog
-        open
-        onClose={vi.fn()}
-        transaction={null}
-        categories={[]}
-        categoryGroups={[]}
-        accounts={[]}
-        onSave={vi.fn()}
-        loading={false}
-        error={null}
-      />
-    </WorkspaceContext.Provider>,
-  )
+  function Editor() {
+    const [failed, setFailed] = useState(true)
+    const workspace = { current: { id: 'ws-1' }, canWrite: true, financialMonthFailed: failed, retryFinancialMonth: () => setFailed(false) }
+    return (
+      <WorkspaceContext.Provider value={workspace as never}>
+        <TransactionDialog
+          open
+          onClose={vi.fn()}
+          transaction={null}
+          categories={[]}
+          categoryGroups={[]}
+          accounts={[]}
+          onSave={vi.fn()}
+          loading={false}
+          error={null}
+        />
+      </WorkspaceContext.Provider>
+    )
+  }
+  const { user } = renderWithProviders(<Editor />)
+  const dialog = screen.getByRole('dialog')
+  const description = within(dialog).getByLabelText(t('transactions.description'))
+  await user.type(description, 'Rent')
 
-  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: t('common.retry') }))
+  await user.click(within(dialog).getByRole('button', { name: t('common.retry') }))
 
-  expect(retryFinancialMonth).toHaveBeenCalled()
+  expect(within(dialog).queryByRole('button', { name: t('common.retry') })).not.toBeInTheDocument()
+  expect(description).toHaveValue('Rent')
 })

@@ -1230,6 +1230,12 @@ async def get_spending_by_category(
     return spending
 
 
+def _first_grouped_day(oldest: Optional[date], today: date) -> date:
+    """Where the month keys of a grouped read start. A date typed centuries back
+    would otherwise ask for months that cannot be named; it is left out."""
+    return min(max(oldest or today, date(1900, 1, 1)), today)
+
+
 async def get_monthly_trend(
     session: AsyncSession,
     workspace_id: uuid.UUID,
@@ -1245,11 +1251,17 @@ async def get_monthly_trend(
     rule = await financial_month.load_rule(session, workspace_id)
     first_day = today
     if rule != financial_month.DEFAULT_RULE:
-        # The CASE key needs the window it covers: back to the oldest row.
+        # The CASE key needs the window it covers: back to the oldest row read.
         oldest_day = (await session.execute(
-            select(func.min(report_date)).where(Transaction.workspace_id == workspace_id)
+            select(func.min(report_date)).where(
+                Transaction.workspace_id == workspace_id,
+                Transaction.source != "opening_balance",
+                Transaction.status == "posted",
+                report_date <= today,
+                *acct_filter,
+            )
         )).scalar()
-        first_day = min(oldest_day or today, today)
+        first_day = _first_grouped_day(oldest_day, today)
     month_expr = financial_month.key_expression(rule, report_date, first_day, today)
     month_label = month_expr.label('month')
     # A row imported since `first_day` was read, dated before its month, has no key.
@@ -2993,10 +3005,24 @@ async def get_balance_history_months(
     date_col = _balance_history_date_expr(accounting_mode)
     rule = await financial_month.load_rule(session, workspace_id)
     today = app_today()
+    conditions = [
+        Transaction.workspace_id == workspace_id,
+        Account.is_closed == False,
+        Account.type != "loan",
+        date_col <= today,
+        Transaction.status == "posted",
+        Transaction.is_ignored == False,
+        Transaction.source != "opening_balance",
+        or_(
+            Transaction.category_id.is_(None),
+            Category.is_ignored == False,
+        ),
+        *([Transaction.account_id.in_(account_ids)] if account_ids is not None else []),
+    ]
     if rule == financial_month.DEFAULT_RULE:
         group_by = [extract("year", date_col), extract("month", date_col)]
     else:
-        # The CASE key needs the window it covers: back to the oldest row.
+        # The CASE key needs the window it covers: back to the oldest row read.
         # Joined as below: in accrual mode the date expression reads the
         # account and the category, which may be absent.
         oldest_day = (await session.execute(
@@ -3004,28 +3030,16 @@ async def get_balance_history_months(
             .select_from(Transaction)
             .join(Account, Transaction.account_id == Account.id)
             .outerjoin(Category, Transaction.category_id == Category.id)
-            .where(Transaction.workspace_id == workspace_id)
+            .where(*conditions)
         )).scalar()
-        first_day = min(oldest_day or today, today)
-        group_by = [financial_month.key_expression(rule, date_col, first_day, today).label("month")]
+        month_key = financial_month.key_expression(rule, date_col, _first_grouped_day(oldest_day, today), today)
+        conditions.append(month_key.is_not(None))
+        group_by = [month_key.label("month")]
     result = await session.execute(
         select(*group_by)
         .join(Account, Transaction.account_id == Account.id)
         .outerjoin(Category, Transaction.category_id == Category.id)
-        .where(
-            Transaction.workspace_id == workspace_id,
-            Account.is_closed == False,
-            Account.type != "loan",
-            date_col <= app_today(),
-            Transaction.status == "posted",
-            Transaction.is_ignored == False,
-            Transaction.source != "opening_balance",
-            or_(
-                Transaction.category_id.is_(None),
-                Category.is_ignored == False,
-            ),
-            *([Transaction.account_id.in_(account_ids)] if account_ids is not None else []),
-        )
+        .where(*conditions)
         .group_by(*group_by)
         .order_by(*group_by)
     )

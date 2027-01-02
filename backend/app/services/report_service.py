@@ -66,7 +66,8 @@ from app.schemas.report import (
     ReportResponse,
     ReportSummary,
 )
-from app.services import invoice_forecast_service
+from app.services import financial_month, invoice_forecast_service
+from app.services.financial_month import FinancialMonthRule
 from app.services.dashboard_service import (
     _account_balance_at,
     _account_balances_at,
@@ -107,6 +108,7 @@ def _report_start_date(
     days: int | None = None,
     financial_year_start_month: int = 1,
     start_date: date | None = None,
+    rule: FinancialMonthRule = financial_month.DEFAULT_RULE,
 ) -> date:
     """Resolve historical report start date.
 
@@ -121,14 +123,22 @@ def _report_start_date(
     if days:
         return today - timedelta(days=days - 1)
 
+    # Month presets count financial months by key and start where one starts.
+    current = financial_month.key_date(financial_month.month_of(rule, today))
     if period == "ytd":
         if not 1 <= financial_year_start_month <= 12:
             raise ValueError("financial_year_start_month must be between 1 and 12")
-        year = today.year - (today.month < financial_year_start_month)
-        return date(year, financial_year_start_month, 1)
+        year = current.year - (current.month < financial_year_start_month)
+        return financial_month.span_of_key(rule, f"{year}-{financial_year_start_month:02d}").start
 
-    start = date(today.year, today.month, 1) - timedelta(days=months * 30)
-    return start.replace(day=1)
+    # A financial month steps back by keys: 30-day blocks overshoot the short
+    # February of a rule keyed by the month a span ends in. The calendar month
+    # keeps the day arithmetic it has always used.
+    if rule != financial_month.DEFAULT_RULE:
+        key = financial_month.shift_key(f"{current.year}-{current.month:02d}", -months)
+        return financial_month.span_of_key(rule, key).start
+    start = current - timedelta(days=months * 30)
+    return financial_month.span_of_key(rule, f"{start.year}-{start.month:02d}").start
 
 
 async def _get_report_assets(
@@ -325,22 +335,30 @@ async def _net_worth_at(
     )
 
 
-def _format_date_label(d: date, interval: str) -> str:
-    """Format a date point based on interval granularity."""
+def _format_date_label(
+    d: date, interval: str, rule: FinancialMonthRule = financial_month.DEFAULT_RULE
+) -> str:
+    """Format a date point based on interval granularity.
+
+    Monthly and yearly buckets are named by financial month key (ADR 0105).
+    """
     if interval == "daily":
         return d.isoformat()
     elif interval == "weekly":
         iso_year, iso_week, _ = d.isocalendar()
         return f"{iso_year}-W{iso_week:02d}"
     elif interval == "monthly":
-        return f"{d.year}-{d.month:02d}"
+        return financial_month.month_of(rule, d).key
     elif interval == "yearly":
-        return str(d.year)
+        return financial_month.month_of(rule, d).key[:4]
     return d.isoformat()
 
 
 def _date_points(
-    start: date, end: date, interval: str
+    start: date,
+    end: date,
+    interval: str,
+    rule: FinancialMonthRule = financial_month.DEFAULT_RULE,
 ) -> list[date]:
     """Generate date points between start and end for the given interval."""
     points: list[date] = []
@@ -355,28 +373,30 @@ def _date_points(
             points.append(current)
             current += timedelta(weeks=1)
     elif interval == "monthly":
-        # One snapshot per month: last day of the month, capped at end
-        current = date(start.year, start.month, 1)
-        while current <= end:
-            last_day = calendar.monthrange(current.year, current.month)[1]
-            points.append(min(date(current.year, current.month, last_day), end))
-            if current.month == 12:
-                current = date(current.year + 1, 1, 1)
-            else:
-                current = date(current.year, current.month + 1, 1)
+        # One snapshot per month: its last day, capped at end
+        for month in financial_month.months_between(rule, start, end):
+            points.append(min(month.end, end))
     elif interval == "yearly":
-        # One snapshot per calendar year: December 31, capped at end
+        # One snapshot per financial year: its last day, capped at end
         if start <= end:
-            points = [min(date(year, 12, 31), end) for year in range(start.year, end.year + 1)]
+            first_year, last_year = (
+                int(financial_month.month_of(rule, d).key[:4]) for d in (start, end)
+            )
+            points = [
+                min(financial_month.span_of_key(rule, f"{year:04d}-12").end, end)
+                for year in range(first_year, last_year + 1)
+            ]
     else:
         # Default to monthly
-        return _date_points(start, end, "monthly")
+        return _date_points(start, end, "monthly", rule)
 
     # Ensure the last point uses `end` so the final snapshot reflects today's data.
     # If the last generated point is in the same period as `end`, replace it;
     # otherwise append `end` as a new point.
     if points and points[-1] < end:
-        if _format_date_label(points[-1], interval) == _format_date_label(end, interval):
+        if _format_date_label(points[-1], interval, rule) == _format_date_label(
+            end, interval, rule
+        ):
             points[-1] = end  # same label, use today's cutoff
         else:
             points.append(end)
@@ -435,16 +455,17 @@ async def get_net_worth_report(
         account_ids = []
     real_today = app_today()
     axis_end = end_date or real_today
+    rule = await financial_month.load_rule(session, workspace_id)
     start = _report_start_date(
         axis_end, months, period, financial_year_start_month=financial_year_start_month,
-        start_date=start_date,
+        start_date=start_date, rule=rule,
     )
 
     # Get user's primary currency
     user = await session.get(User, user_id)
     primary_currency = user.primary_currency if user else get_settings().default_currency
 
-    points = _date_points(start, axis_end, interval)
+    points = _date_points(start, axis_end, interval, rule)
 
     # Fetch the account list once, including accounts closed during the
     # period; each point below keeps the ones still open on its date.
@@ -478,7 +499,7 @@ async def get_net_worth_report(
             accounts=accounts, assets=assets, balances=balances, rates=rates,
             last_items=last_items,
         )
-        dp.date = _format_date_label(point, interval)
+        dp.date = _format_date_label(point, interval, rule)
         dp.change = round(dp.value - trend[-1].value, 2) if trend else None
         trend.append(dp)
         headline_estimated = rates.estimated
@@ -551,9 +572,22 @@ async def get_net_worth_report(
     return ReportResponse(summary=summary, trend=trend, meta=meta, composition=composition)
 
 
-def _interval_label_expr(interval: str, date_col=None):
-    """SQL expression that groups transaction dates into interval buckets."""
+def _interval_label_expr(
+    interval: str,
+    date_col=None,
+    rule: FinancialMonthRule = financial_month.DEFAULT_RULE,
+    window: tuple[date, date] | None = None,
+):
+    """SQL expression that groups transaction dates into interval buckets.
+
+    A financial month rule needs `window`, the first and last date the query
+    reads.
+    """
     col = date_col if date_col is not None else Transaction.date
+    if rule != financial_month.DEFAULT_RULE and interval not in ("daily", "weekly"):
+        assert window is not None
+        unit = "year" if interval == "yearly" else "month"
+        return financial_month.key_expression(rule, col, *window, unit=unit)
     if interval == "daily":
         return func.to_char(col, 'YYYY-MM-DD')
     elif interval == "weekly":
@@ -796,6 +830,7 @@ async def get_income_expenses_report(
     acct_filter = [Transaction.account_id.in_(account_ids)] if filtered else []
     real_today = app_today()
     axis_end = end_date or real_today
+    rule = await financial_month.load_rule(session, workspace_id)
     start = _report_start_date(
         axis_end,
         months,
@@ -803,6 +838,7 @@ async def get_income_expenses_report(
         days=days,
         financial_year_start_month=financial_year_start_month,
         start_date=start_date,
+        rule=rule,
     )
 
     # Get user's primary currency + global reporting mode
@@ -812,7 +848,9 @@ async def get_income_expenses_report(
     accounting_mode = await get_credit_card_accounting_mode(session)
     report_date = reporting_date_col(accounting_mode)
 
-    label_expr = _interval_label_expr(interval, report_date).label('period')
+    label_expr = _interval_label_expr(
+        interval, report_date, rule, (start, axis_end)
+    ).label('period')
 
     # Use amount_primary when available, fall back to amount. Every query
     # summing it joins the category lines, so a split transaction counts part
@@ -1062,11 +1100,13 @@ async def get_income_expenses_report(
     # so the whole window is one read per source: walking month by month
     # re-read the same recurring rules for every month and returned no rows on
     # most of them (issue #584).
-    from app.services.dashboard_service import _month_range, _get_recurring_projections
+    from app.services.dashboard_service import _get_recurring_projections
 
     # Months up to the window's end: a window stepped back ends before today,
     # and its summary must not pick up the months after it.
-    window_end = _month_range(axis_end)[1]
+    # Daily and weekly series stay on the calendar (ADR 0105).
+    span_rule = financial_month.DEFAULT_RULE if interval in ("daily", "weekly") else rule
+    window_end = financial_month.month_of(span_rule, axis_end).end + timedelta(days=1)
     # One read of the window feeds the summary and the category composition
     # below. Composition covers whole months, so the read starts on the first
     # day of the window's first month; the summary drops the rows before its
@@ -1074,7 +1114,7 @@ async def get_income_expenses_report(
     forecast_entries: list[_ForecastEntry] = []
     claims = []
     if include_forecasts and start <= axis_end:
-        forecast_start = start.replace(day=1)
+        forecast_start = financial_month.month_of(span_rule, start).start
         projections = await _get_recurring_projections(
             session, workspace_id, forecast_start, window_end, account_ids,
             accounting_mode=accounting_mode,
@@ -1164,7 +1204,7 @@ async def get_income_expenses_report(
             amount *= float(ratio) * entry.fraction
         else:
             amount *= entry.fraction
-        label = _format_date_label(entry.date, interval)
+        label = _format_date_label(entry.date, interval, rule)
         existing_income, existing_expenses = forecast_map.get(label, (0.0, 0.0))
         if entry.group == "income":
             forecast_map[label] = (existing_income + amount, existing_expenses)
@@ -1178,7 +1218,7 @@ async def get_income_expenses_report(
             session, claim.amount, claim.currency, primary_currency,
         )
         claim_amount = abs(float(converted))
-        label = _format_date_label(claim.due_date, interval)
+        label = _format_date_label(claim.due_date, interval, rule)
         existing_income, existing_expenses = forecast_map.get(label, (0.0, 0.0))
         if claim.direction == "receivable":
             forecast_map[label] = (existing_income + claim_amount, existing_expenses)
@@ -1186,12 +1226,12 @@ async def get_income_expenses_report(
             forecast_map[label] = (existing_income, existing_expenses + claim_amount)
 
     # Generate all expected date points and map to results
-    points = _date_points(start, axis_end, interval)
+    points = _date_points(start, axis_end, interval, rule)
     trend: list[ReportDataPoint] = []
     total_income = 0.0
     total_expenses = 0.0
     for point in points:
-        label = _format_date_label(point, interval)
+        label = _format_date_label(point, interval, rule)
         income, expenses = data_map.get(label, (0.0, 0.0))
         forecast_income, forecast_expenses = forecast_map.get(label, (0.0, 0.0))
         net = round(income - expenses, 2)
@@ -1541,7 +1581,7 @@ async def get_income_expenses_report(
     # read, including the ones before the summary's own start.
     cat_cache: dict[str, dict] = {}
     for entry in forecast_entries:
-        period_label = _format_date_label(entry.date, interval)
+        period_label = _format_date_label(entry.date, interval, rule)
         if entry.parts:
             tx_amount = entry.amount * entry.fraction
             parts = [
@@ -1614,7 +1654,7 @@ async def get_income_expenses_report(
         ))
 
     # Build period labels from the same points used by the trend
-    period_labels = [_format_date_label(p, interval) for p in points]
+    period_labels = [_format_date_label(p, interval, rule) for p in points]
 
     # Top 6 + Other per group
     category_trend: list[CategoryTrendItem] = []
@@ -1893,12 +1933,20 @@ async def get_cash_flow_report(
 
     acct_filter = [Transaction.account_id.in_(account_ids)] if account_ids is not None else []
     today = app_today()
-    # Whole calendar months on both edges, so the first and last monthly bars
-    # aren't partial.
-    first_of_month = today.replace(day=1)
-    chart_start = _add_months(first_of_month, -_PAST_HISTORY_MONTHS)
-    end_month = _add_months(first_of_month, months)
-    end = end_month.replace(day=calendar.monthrange(end_month.year, end_month.month)[1])
+    # Whole months on both edges, so the first and last monthly bars aren't
+    # partial. Monthly bars are financial months; the daily and weekly series
+    # stay on the calendar (ADR 0105).
+    rule = (
+        await financial_month.load_rule(session, workspace_id)
+        if interval == "monthly" else financial_month.DEFAULT_RULE
+    )
+    current_key = financial_month.month_of(rule, today).key
+    chart_start = financial_month.span_of_key(
+        rule, financial_month.shift_key(current_key, -_PAST_HISTORY_MONTHS)
+    ).start
+    end = financial_month.span_of_key(
+        rule, financial_month.shift_key(current_key, months)
+    ).end
 
     user = await session.get(User, user_id)
     primary_currency = user.primary_currency if user else get_settings().default_currency
@@ -2255,7 +2303,7 @@ async def get_cash_flow_report(
     )
 
     # 5. Aggregate to interval.
-    points = _date_points(chart_start, end, interval)
+    points = _date_points(chart_start, end, interval, rule)
     trend: list[ReportDataPoint] = []
 
     if interval == "daily":
@@ -2272,7 +2320,7 @@ async def get_cash_flow_report(
         groups: dict[str, dict] = {}
         cur = chart_start
         while cur <= end:
-            label = _format_date_label(cur, interval)
+            label = _format_date_label(cur, interval, rule)
             g = groups.setdefault(
                 label,
                 {"balance": daily_balance.get(cur, running), "last_d": cur,
@@ -2287,7 +2335,7 @@ async def get_cash_flow_report(
 
         seen: set[str] = set()
         for p in points:
-            label = _format_date_label(p, interval)
+            label = _format_date_label(p, interval, rule)
             if label in seen:
                 continue
             seen.add(label)
@@ -2348,7 +2396,7 @@ async def get_cash_flow_report(
         series_keys=["balance"],
         currency=primary_currency,
         interval=interval,
-        forecast_start_date=_format_date_label(today, interval),
+        forecast_start_date=_format_date_label(today, interval, rule),
         baseline_active=baseline,
         baseline_lookback_days=baseline_lookback_days if baseline else None,
         scenario=scenario,
