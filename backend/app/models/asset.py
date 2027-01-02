@@ -46,6 +46,29 @@ PROVIDER_UNIT_VALUE_METADATA_KEY = "_securo_provider_unit_value"
 # external_metadata key for the stalled quote of a linked ticker and, while it
 # is the price in use, the broker's value (`app/services/stalled_quote.py`).
 STALLED_QUOTE_METADATA_KEY = "_securo_stalled_quote"
+# external_metadata keys for what a synced holding had before trades typed on
+# it cached their own cost on the row, put back when those trades don't cover
+# the position (ADR 0101): the cost, purchase day and units its provider
+# reported, and the purchase day the row had when the provider never dated one.
+PROVIDER_COST_METADATA_KEY = "_securo_provider_cost"
+PROVIDER_COST_DATE_METADATA_KEY = "_securo_provider_cost_date"
+PROVIDER_UNITS_METADATA_KEY = "_securo_provider_units"
+OWN_PURCHASE_DATE_METADATA_KEY = "_securo_own_purchase_date"
+# external_metadata key for the day the sync dated the provider's cost as a
+# start for the chart. It tells that value from a valuation the provider
+# reported on the same day, which nothing on the row itself does (ADR 0101).
+COST_SEED_DATE_METADATA_KEY = "_securo_cost_seed_date"
+# Set while the provider reports an open holding as withdrawn and nothing
+# proves a sale (ADR 0106): it stays held at its last value until it comes
+# back, a proof turns up or the person confirms the sale. Kept once the person
+# confirms, so clearing that date asks the question again.
+UNCONFIRMED_WITHDRAWAL_METADATA_KEY = "_securo_unconfirmed_withdrawal"
+# Set when the person clears the sale date of a synced holding: the sync does
+# not mark it sold again until the provider next reports it active.
+SALE_DISMISSED_METADATA_KEY = "_securo_sale_dismissed"
+# Set while the provider says a holding grows at a rate (ADR 0113): how its
+# interest is counted and, when the provider states it, that rate.
+PROVIDER_ACCRUAL_METADATA_KEY = "_securo_provider_accrual"
 # Asset.external_id prefix of a reserve synced as an asset (ADR 0093).
 RESERVE_ASSET_EXTERNAL_ID_PREFIX = "reserved:"
 # external_metadata key set on a reserve asset the sync archived (the reserve
@@ -145,6 +168,13 @@ class Asset(Base):
         Numeric(precision=18, scale=6), nullable=True
     )
     last_price_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    # The trading day `last_price` is from (ADR 0104), where `last_price_at` is
+    # when it was fetched. None when the provider didn't say.
+    last_price_on: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    # The day a connected holding was linked to its ticker: the values before
+    # it are its provider's. None for other holdings, and for links from
+    # before this was recorded.
+    market_priced_since: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
     # Weighted-average cost per unit (preço médio), derived from the
     # asset_transactions ledger and cached here for cheap list reads. For
     # ledger-backed holdings `purchase_price` caches the total cost basis of

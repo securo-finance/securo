@@ -15,9 +15,10 @@ doing so.
 
 Generating the key re-encrypts, in the same transaction, the credentials that
 were encrypted with the public default, so bank connections, LLM keys,
-provider settings and plugin secrets keep working. Decryption also accepts the
-earlier keys (see `secret_key_fallbacks`), so a value written by a process
-that was still running the old key is not lost either. Signatures are never
+provider settings, plugin secrets and what fiscal document issuers sign with
+keep working. Decryption also accepts the earlier keys (see
+`secret_key_fallbacks`), so a value written by a process that was still
+running the old key is not lost either. Signatures are never
 checked against a public default: sessions signed with one end, and people
 sign in again once.
 """
@@ -256,7 +257,11 @@ async def _rewrite_column(
 def reencrypt_with(old_keys: Iterable[str]) -> OnCreated:
     """Build the hook that moves every saved credential from the old keys to
     the new instance key, inside the transaction that stores that key."""
-    from app.core.fernet_keys import credentials_fernet, plugin_secrets_fernet
+    from app.core.fernet_keys import (
+        credentials_fernet,
+        fiscal_credentials_fernet,
+        plugin_secrets_fernet,
+    )
 
     # An empty key is a real one here: installs that ran with SECRET_KEY=""
     # encrypted with it.
@@ -284,6 +289,9 @@ def reencrypt_with(old_keys: Iterable[str]) -> OnCreated:
         def plugin_value(token: str) -> str | None:
             return move(plugin_secrets_fernet, token)
 
+        def fiscal_value(token: str) -> str | None:
+            return move(fiscal_credentials_fernet, token)
+
         def bank_credentials(raw: object) -> str | None:
             data = json.loads(raw) if isinstance(raw, str) else raw
             if not isinstance(data, dict):
@@ -303,6 +311,9 @@ def reencrypt_with(old_keys: Iterable[str]) -> OnCreated:
                 conn, "agent_llm_connections", "api_key_encrypted", agents_value
             ),
             "plugin_secrets": await _rewrite_column(conn, "plugin_connections", "secrets", plugin_value),
+            "fiscal_credentials": await _rewrite_column(
+                conn, "fiscal_credentials", "sealed", fiscal_value
+            ),
             "bank_credentials": await _rewrite_bank_credentials(conn, bank_credentials),
             # Only the provider credentials there are encrypted; any other value
             # fails to open with every key and is left as it was.

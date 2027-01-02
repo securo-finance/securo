@@ -12,7 +12,7 @@
  *  you see is what we ship with whatever you changed applied over it, so a
  *  rule you never touched keeps improving when we improve it.
  */
-import { useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
@@ -21,6 +21,11 @@ import {
   payees as payeesApi,
 } from '@/lib/api'
 import { extractApiError } from '@/lib/api-errors'
+import { unreadableAmount, type AmountBounds } from '@/lib/amount-bounds'
+import { MAX_STORED_AMOUNT } from '@/lib/amount-field'
+import { formatAmountInput, localeSeparators } from '@/lib/format'
+import { useAmountNotation } from '@/hooks/use-amount-reader'
+import { useDisplayLocaleSettled } from '@/hooks/use-display-locale'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
@@ -451,6 +456,17 @@ const EMPTY: ReconciliationConditions = {
 
 const TRANSFER_NODE = 'reconciliation.match_transfer'
 
+type NumberField = 'min' | 'max' | 'percent' | 'similarity'
+
+const NUMBER_BOUNDS: Record<NumberField, AmountBounds> = {
+  min: { min: 0, max: MAX_STORED_AMOUNT },
+  max: { min: 0, max: MAX_STORED_AMOUNT },
+  percent: { places: 6, min: 0 },
+  similarity: { places: 6, min: 0 },
+}
+
+const NUMBER_EXAMPLE: Record<NumberField, number> = { min: 1234.56, max: 1234.56, percent: 2.5, similarity: 0.85 }
+
 /** What a brand new rule starts as, which is not the same in every set.
  *
  *  A transfer is by definition money crossing between two accounts, so a
@@ -495,6 +511,12 @@ function RuleEditor({ open, node, rule, onClose }: EditorProps) {
   )
   const [when, setWhen] = useState<ReconciliationConditions>(rule?.when ?? blankFor(node))
 
+  // Typed and read in the workspace number format: "2,5" in pt-BR.
+  const id = useId()
+  const notation = useAmountNotation()
+  const separators = localeSeparators(notation.locale)
+  const [typed, setTyped] = useState<Partial<Record<NumberField, string>>>({})
+
   // The dialog is mounted once and reused, so it has to be re-seeded
   // whenever it opens, and the seed has to be *forgotten* when it closes.
   // Without the second half, reopening the same rule after cancelling
@@ -510,6 +532,7 @@ function RuleEditor({ open, node, rule, onClose }: EditorProps) {
     setOutcome(rule?.outcome ?? 'suggest')
     setTrigger(rule?.trigger ?? (node === TRANSFER_NODE ? 'both' : 'money_arrives'))
     setWhen(rule?.when ?? blankFor(node))
+    setTyped({})
   }
 
   const save = useMutation({
@@ -541,6 +564,45 @@ function RuleEditor({ open, node, rule, onClose }: EditorProps) {
 
   const inputClass =
     'w-full px-3 py-2 text-sm border border-input rounded-md bg-background'
+
+  /** Null when the text does not read as a number. */
+  const readNumber = (key: NumberField, text: string): string | null => {
+    if (text.trim() === '') return ''
+    const bounds = NUMBER_BOUNDS[key]
+    const decimals = text.trim().split(separators.decimal)[1]?.replace(/0+$/, '') ?? ''
+    if (decimals.length > (bounds.places ?? 2) || unreadableAmount(text, notation.locale, bounds)) return null
+    const value = notation.read(text)
+    return value === null ? null : String(value)
+  }
+  const unreadable = (key: NumberField) => readNumber(key, typed[key] ?? '') === null
+  const anyUnreadable = (Object.keys(typed) as NumberField[]).some(unreadable)
+
+  const numberInput = (
+    key: NumberField,
+    saved: string | undefined,
+    onRead: (next: string) => void,
+    props: { className: string; placeholder?: string; 'aria-label'?: string },
+  ) => (
+    <input
+      inputMode="decimal"
+      {...props}
+      value={typed[key] ?? saved?.replace('.', separators.decimal) ?? ''}
+      onChange={(e) => {
+        setTyped({ ...typed, [key]: e.target.value })
+        const next = readNumber(key, e.target.value)
+        if (next !== null) onRead(next)
+      }}
+      aria-invalid={unreadable(key) || undefined}
+      aria-describedby={unreadable(key) ? `${id}-${key}-error` : undefined}
+    />
+  )
+
+  const numberError = (key: NumberField) =>
+    unreadable(key) && (
+      <p id={`${id}-${key}-error`} role="alert" className="text-xs text-destructive mt-1">
+        {t('common.invalidAmount', { example: formatAmountInput(NUMBER_EXAMPLE[key], notation.locale) })}
+      </p>
+    )
 
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!next) onClose() }}>
@@ -737,38 +799,38 @@ function RuleEditor({ open, node, rule, onClose }: EditorProps) {
               t('reconciliation.field.amountBand'),
               t('reconciliation.field.amountBandHint'),
               <div className="flex gap-2">
-                <input
-                  type="number"
-                  min={0}
-                  className={inputClass}
-                  placeholder={t('reconciliation.field.noMinimum')}
-                  value={when.amount?.min ?? ''}
-                  onChange={(e) =>
-                    setWhen({
-                      ...when,
-                      amount: {
-                        ...(when.amount ?? { match: 'exact' }),
-                        min: e.target.value || undefined,
-                      },
-                    })
-                  }
-                />
-                <input
-                  type="number"
-                  min={0}
-                  className={inputClass}
-                  placeholder={t('reconciliation.field.noMaximum')}
-                  value={when.amount?.max ?? ''}
-                  onChange={(e) =>
-                    setWhen({
-                      ...when,
-                      amount: {
-                        ...(when.amount ?? { match: 'exact' }),
-                        max: e.target.value || undefined,
-                      },
-                    })
-                  }
-                />
+                <div className="flex-1">
+                  {numberInput(
+                    'min',
+                    when.amount?.min,
+                    (next) =>
+                      setWhen({
+                        ...when,
+                        amount: {
+                          ...(when.amount ?? { match: 'exact' }),
+                          min: next || undefined,
+                        },
+                      }),
+                    { className: inputClass, placeholder: t('reconciliation.field.noMinimum') },
+                  )}
+                  {numberError('min')}
+                </div>
+                <div className="flex-1">
+                  {numberInput(
+                    'max',
+                    when.amount?.max,
+                    (next) =>
+                      setWhen({
+                        ...when,
+                        amount: {
+                          ...(when.amount ?? { match: 'exact' }),
+                          max: next || undefined,
+                        },
+                      }),
+                    { className: inputClass, placeholder: t('reconciliation.field.noMaximum') },
+                  )}
+                  {numberError('max')}
+                </div>
               </div>,
             )}
 
@@ -919,11 +981,12 @@ function RuleEditor({ open, node, rule, onClose }: EditorProps) {
                         | 'partial'
                         | 'set'
                       const kept = { min: when.amount?.min, max: when.amount?.max }
+                      setTyped({ ...typed, percent: undefined })
                       setWhen({
                         ...when,
                         amount:
                           match === 'tolerance'
-                            ? { match, percent: when.amount?.percent ?? '2', ...kept }
+                            ? { match, percent: when.amount?.percent || '2', ...kept }
                             : match === 'partial'
                               ? {
                                   match,
@@ -935,7 +998,7 @@ function RuleEditor({ open, node, rule, onClose }: EditorProps) {
                                 ? {
                                     match,
                                     max_invoices: when.amount?.max_invoices ?? 6,
-                                    percent: when.amount?.percent ?? '0',
+                                    percent: when.amount?.percent || '0',
                                     ...kept,
                                   }
                                 : { match, ...kept },
@@ -950,28 +1013,28 @@ function RuleEditor({ open, node, rule, onClose }: EditorProps) {
                   </select>
                   {amountMatch === 'tolerance' && (
                     <div className="flex items-center gap-1 shrink-0">
-                      <input
-                        type="number"
-                        min={0}
-                        max={100}
-                        step="0.5"
-                        className="w-20 px-3 py-2 text-sm border border-input rounded-md bg-background"
-                        value={when.amount?.percent ?? '2'}
-                        onChange={(e) =>
+                      {numberInput(
+                        'percent',
+                        when.amount?.percent ?? '2',
+                        (next) =>
                           setWhen({
                             ...when,
                             amount: {
                               ...(when.amount ?? { match: 'tolerance' }),
                               match: 'tolerance',
-                              percent: e.target.value,
+                              percent: next,
                             },
-                          })
-                        }
-                      />
+                          }),
+                        {
+                          className: 'w-20 px-3 py-2 text-sm border border-input rounded-md bg-background',
+                          'aria-label': t('reconciliation.amount.tolerance'),
+                        },
+                      )}
                       <span className="text-sm text-muted-foreground">%</span>
                     </div>
                   )}
                 </div>
+                {amountMatch === 'tolerance' && numberError('percent')}
                 {amountMatch === 'partial' && (
                   <p className="text-xs text-muted-foreground mt-1">
                     {t('reconciliation.amount.partialHint')}
@@ -1010,28 +1073,25 @@ function RuleEditor({ open, node, rule, onClose }: EditorProps) {
                           {t('reconciliation.amount.setFee')}
                         </span>
                         <div className="flex items-center gap-1 mt-0.5">
-                          <input
-                            type="number"
-                            min={0}
-                            max={20}
-                            step="0.5"
-                            className={inputClass}
-                            value={when.amount?.percent ?? '0'}
-                            onChange={(e) =>
+                          {numberInput(
+                            'percent',
+                            when.amount?.percent ?? '0',
+                            (next) =>
                               setWhen({
                                 ...when,
                                 amount: {
                                   ...(when.amount ?? { match: 'set' }),
                                   match: 'set',
-                                  percent: e.target.value,
+                                  percent: next,
                                 },
-                              })
-                            }
-                          />
+                              }),
+                            { className: inputClass },
+                          )}
                           <span className="text-sm text-muted-foreground">%</span>
                         </div>
                       </label>
                     </div>
+                    {numberError('percent')}
                     <p className="text-xs text-muted-foreground">
                       {t('reconciliation.amount.setFeeHint')}
                     </p>
@@ -1097,23 +1157,23 @@ function RuleEditor({ open, node, rule, onClose }: EditorProps) {
             {field(
               t('reconciliation.field.similarity'),
               t('reconciliation.field.similarityHint'),
-              <input
-                type="number"
-                min={0}
-                max={1}
-                step="0.05"
-                className="w-28 px-3 py-2 text-sm border border-input rounded-md bg-background"
-                value={when.description_similarity?.min ?? ''}
-                placeholder={t('reconciliation.field.similarityOff')}
-                onChange={(e) =>
-                  setWhen({
-                    ...when,
-                    description_similarity: e.target.value
-                      ? { min: e.target.value }
-                      : undefined,
-                  })
-                }
-              />,
+              <>
+                {numberInput(
+                  'similarity',
+                  when.description_similarity?.min,
+                  (next) =>
+                    setWhen({
+                      ...when,
+                      description_similarity: next ? { min: next } : undefined,
+                    }),
+                  {
+                    className: 'w-28 px-3 py-2 text-sm border border-input rounded-md bg-background',
+                    placeholder: t('reconciliation.field.similarityOff'),
+                    'aria-label': t('reconciliation.field.similarity'),
+                  },
+                )}
+                {numberError('similarity')}
+              </>,
             )}
           </Step>
         </div>
@@ -1122,7 +1182,7 @@ function RuleEditor({ open, node, rule, onClose }: EditorProps) {
           <Button variant="outline" onClick={onClose}>
             {t('common.cancel')}
           </Button>
-          <Button onClick={() => save.mutate()} disabled={save.isPending}>
+          <Button onClick={() => save.mutate()} disabled={save.isPending || anyUnreadable}>
             {t('common.save')}
           </Button>
         </div>
@@ -1167,6 +1227,8 @@ export function ReconciliationRules({ canWrite }: { canWrite: boolean }) {
     queryFn: () => payeesApi.list(),
   })
   const names = { accounts: accountList, payees: payeeList }
+  // The editor keeps the notation it mounts with, so it waits for the setting.
+  const formatSettled = useDisplayLocaleSettled()
 
   // The switch moves at once and holds while the save runs; only the rule
   // being saved ignores clicks, the others stay usable. A custom rule's id
@@ -1605,12 +1667,14 @@ export function ReconciliationRules({ canWrite }: { canWrite: boolean }) {
         </DialogContent>
       </Dialog>
 
-      <RuleEditor
-        open={editing !== null}
-        node={editing?.node ?? ''}
-        rule={editing?.rule ?? null}
-        onClose={() => setEditing(null)}
-      />
+      {formatSettled && (
+        <RuleEditor
+          open={editing !== null}
+          node={editing?.node ?? ''}
+          rule={editing?.rule ?? null}
+          onClose={() => setEditing(null)}
+        />
+      )}
     </>
   )
 }

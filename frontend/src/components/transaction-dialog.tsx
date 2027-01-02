@@ -7,6 +7,7 @@ import { formatAmountInput, formatCurrency, parseAmountInput } from '@/lib/forma
 import { amountToCents, parseCents } from '@/lib/mortgage-split'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '@/contexts/auth-context'
+import { FinancialMonthError } from '@/components/financial-month-error'
 import { WorkspaceContext, useHasModule } from '@/contexts/workspace-context'
 import { CollectionFilterContext } from '@/contexts/collection-filter-context'
 import { accounts as accountsApi, assets as assetsApi, currencies as currenciesApi, transactions as transactionsApi, settings as settingsApi, payees as payeesApi, rules as rulesApi, categories as categoriesApi, categoryGroups as categoryGroupsApi, mortgagePayments as mortgagePaymentsApi } from '@/lib/api'
@@ -35,7 +36,7 @@ import {
   DialogTitle,
   DialogFooter,
 } from '@/components/ui/dialog'
-import { AlertTriangle, ArrowRight, ChevronDown, ChevronLeft, Download, Eye, EyeClosed, Flag, Paperclip, Upload, X, FileText, Plus, Unlink, SlidersHorizontal, ListPlus, Check, CircleCheck, Pencil, Trash2, ScanText, Mail } from 'lucide-react'
+import { AlertTriangle, ArrowRight, ChevronDown, ChevronLeft, Download, Eye, EyeClosed, Flag, Paperclip, Upload, X, FileText, Plus, Unlink, SlidersHorizontal, ListPlus, Check, CircleCheck, Pencil, Trash2, ScanText, Mail, Repeat } from 'lucide-react'
 import { documentAi } from '@/lib/api'
 import { documentErrorMessage, errorFromResponse, isDocumentFile, isImageFile, useDocumentAiStatus } from '@/hooks/use-document-extraction'
 import type { DocumentExtraction } from '@/types'
@@ -47,7 +48,9 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { CategorySelect } from '@/components/category-select'
+import { CurrencySelect } from '@/components/currency-select'
 import { PayeeSelect } from '@/components/payee-select'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { PayeeFormDialog } from '@/components/payee-form-dialog'
 import { RuleDialog, type RuleDialogInitialData } from '@/components/rule-dialog'
 import { TransactionAttachments } from '@/components/transaction-attachments'
@@ -117,6 +120,7 @@ function samePayee(a: Payee, b: Payee): boolean {
     p.is_favorite,
     p.transaction_count,
     p.tax_ids.map((taxId) => `${taxId.kind}:${taxId.value}`).join('|'),
+    JSON.stringify(p.fiscal_details ?? null),
   ]
   const left = fields(a)
   const right = fields(b)
@@ -151,6 +155,17 @@ function buildExtendedRuleConditions(
   }
 }
 
+/** The page's own retry sits under this dialog, so a failed span load is retried from here. */
+function FinancialMonthRetry() {
+  const context = useContext(WorkspaceContext)
+  if (!context?.financialMonthFailed) return null
+  return (
+    <div className="mb-3">
+      <FinancialMonthError onRetry={() => context.retryFinancialMonth?.()} />
+    </div>
+  )
+}
+
 export function TransactionDialog({
   open,
   onClose,
@@ -165,6 +180,7 @@ export function TransactionDialog({
   onUnlinkTransfer,
   onIgnoreChanged,
   onCreateRule,
+  onMakeRecurring,
   onMarkUnread,
   markUnreadDisabled = false,
   loading,
@@ -188,6 +204,9 @@ export function TransactionDialog({
   onUnlinkTransfer?: (pairId: string) => void
   onIgnoreChanged?: () => void
   onCreateRule?: (tx: Transaction) => void
+  /** Turn the open transaction into a bill. The host passes it only where no
+   * context menu offers the action (phones); hidden when absent. */
+  onMakeRecurring?: (tx: Transaction) => void
   /** Put the "new" marker back on the open row (issue #2039); hidden when absent. */
   onMarkUnread?: () => void
   markUnreadDisabled?: boolean
@@ -323,6 +342,7 @@ export function TransactionDialog({
                 {transaction ? t('common.edit') : t('transactions.addManual')}
               </DialogTitle>
             </DialogHeader>
+            <FinancialMonthRetry />
             <TransactionForm
               key={transaction?.id ?? `new-${formResetKey}`}
               transaction={transaction}
@@ -337,6 +357,7 @@ export function TransactionDialog({
               onUnlinkTransfer={onUnlinkTransfer}
               onIgnoreChanged={onIgnoreChanged}
               onCreateRule={onCreateRule}
+              onMakeRecurring={onMakeRecurring}
               onMarkUnread={onMarkUnread}
               markUnreadDisabled={markUnreadDisabled}
               onCancel={handleClose}
@@ -560,6 +581,36 @@ function useScrollbarWidth() {
   return [ref, width] as const
 }
 
+/** Form value picker: the shared Select, full width, labelled by its field. */
+function FormSelect({
+  id,
+  value,
+  onValueChange,
+  disabled,
+  required,
+  placeholder,
+  className,
+  children,
+}: {
+  id: string
+  value?: string
+  onValueChange: (value: string) => void
+  disabled?: boolean
+  required?: boolean
+  placeholder?: string
+  className?: string
+  children: React.ReactNode
+}) {
+  return (
+    <Select value={value ?? ''} onValueChange={onValueChange} disabled={disabled} required={required}>
+      <SelectTrigger id={id} className={cn('w-full', className)}>
+        <SelectValue placeholder={placeholder} />
+      </SelectTrigger>
+      <SelectContent>{children}</SelectContent>
+    </Select>
+  )
+}
+
 /**
  * Icon-only footer action. The label names the action for screen readers and
  * shows on hover; it already changes with the state ("Mark as unpaid"), so the
@@ -622,6 +673,7 @@ function TransactionForm({
   onUnlinkTransfer,
   onIgnoreChanged,
   onCreateRule: onCreateRuleProp,
+  onMakeRecurring,
   onMarkUnread,
   markUnreadDisabled,
   onCancel,
@@ -645,6 +697,7 @@ function TransactionForm({
   onUnlinkTransfer?: (pairId: string) => void
   onIgnoreChanged?: () => void
   onCreateRule?: (tx: Transaction) => void
+  onMakeRecurring?: (tx: Transaction) => void
   onMarkUnread?: () => void
   markUnreadDisabled?: boolean
   onCancel: () => void
@@ -743,6 +796,16 @@ function TransactionForm({
       ?? (defaultAccountId ? accounts.find(a => a.id === defaultAccountId)?.currency : undefined)
       ?? userCurrency
   )
+  // The selector always shows the currency Save submits: a transaction in a
+  // currency the list does not carry (or before it loads) keeps its option.
+  const currencyOptions = useMemo(() => {
+    const list = supportedCurrencies?.length
+      ? supportedCurrencies
+      : [{ code: userCurrency, symbol: userCurrency, name: userCurrency, flag: '' }]
+    return list.some((option) => option.code === currency)
+      ? list
+      : [{ code: currency, symbol: currency, name: currency, flag: '' }, ...list]
+  }, [supportedCurrencies, userCurrency, currency])
   const [categoryId, setCategoryId] = useState(seed?.category_id ?? '')
   const [accountId, setAccountId] = useState(seed?.account_id ?? defaultAccountId ?? '')
   const [notes, setNotes] = useState(seed?.notes ?? '')
@@ -1026,6 +1089,7 @@ function TransactionForm({
   // Unlinking re-reports the other leg, so the pair link is removed only
   // after an explicit confirmation (issue #1160).
   const [unlinkConfirmOpen, setUnlinkConfirmOpen] = useState(false)
+  const [discardConfirmOpen, setDiscardConfirmOpen] = useState(false)
 
   const { data: rulesList, isLoading: rulesLoading } = useQuery({
     queryKey: ['rules'],
@@ -1212,6 +1276,40 @@ function TransactionForm({
       setUnlinkingRecurring(false)
     }
   }
+
+  // What Save would still have to write; the marks that save on their own
+  // (ignore, flag, reminder, paid) are not part of it. The splits section
+  // rebuilds its value from the group, so members are compared in a fixed
+  // order and only by what the split type reads.
+  const splitsDraft = (value: TransactionSplitsInput | null) => value && [
+    value.share_type,
+    value.splits
+      .map((s) => [
+        s.group_member_id,
+        value.share_type === 'exact' ? Number(s.share_amount) : value.share_type === 'percent' ? Number(s.share_pct) : null,
+      ])
+      .sort(),
+  ]
+  const draft = JSON.stringify([
+    description, amount, date, type, status, currency, categoryId, payeeId, accountId, notes,
+    effectiveBillDate, reportingDateOverride, convertedAmount, fxRate, excludeFromReports,
+    splitsDraft(splits), lineRows && buildLinesPayload(lineRows, lineShareType, displayLocale),
+  ])
+  const [openedDraft] = useState(draft)
+  // A payback is compared with what is recorded, per member, so two
+  // settlements from one payer read as their sum.
+  const paybackKey = (groupId: string | undefined, parts: { member_id: string; amount: number | string }[]) => {
+    const byMember = new Map<string, number>()
+    for (const p of parts) byMember.set(p.member_id, (byMember.get(p.member_id) ?? 0) + Number(p.amount))
+    return `${groupId}:${[...byMember].map(([id, a]) => `${id}=${a.toFixed(2)}`).sort().join()}`
+  }
+  const recordedPayback = transaction?.settled_by ?? []
+  const paybackEdited = settle !== undefined && !splitByCategory
+    && paybackKey(recordedPayback[0]?.group_id, recordedPayback.map((s) => ({ member_id: s.from_member_id, amount: s.amount })))
+      !== paybackKey(settle?.group_id, settle?.payers ?? [])
+  const hasUnsavedChanges =
+    draft !== openedDraft || paybackEdited ||
+    (hideFromDashboardEdit !== null && hideFromDashboardEdit !== (seed?.hide_from_dashboard ?? false))
 
   const triggerSubmit = (action: SaveAction) => {
     pendingActionRef.current = action
@@ -1400,17 +1498,9 @@ function TransactionForm({
         // The payback goes with the save, like splits, and only when its group,
         // payers or their amounts changed, so what is already recorded is kept.
         // A new amount re-splits a payback that covered the whole transaction.
-        const before = transaction?.settled_by ?? []
-        // Per member, so two settlements from one payer read as their sum.
-        const paybackKey = (groupId: string | undefined, parts: { member_id: string; amount: number | string }[]) => {
-          const byMember = new Map<string, number>()
-          for (const p of parts) byMember.set(p.member_id, (byMember.get(p.member_id) ?? 0) + Number(p.amount))
-          return `${groupId}:${[...byMember].map(([id, a]) => `${id}=${a.toFixed(2)}`).sort().join()}`
-        }
-        const coveredWhole = Math.abs(before.reduce((sum, s) => sum + Number(s.amount), 0) - Number(transaction?.amount)) < 0.005
+        const coveredWhole = Math.abs(recordedPayback.reduce((sum, s) => sum + Number(s.amount), 0) - Number(transaction?.amount)) < 0.005
         const paybackPayload: Pick<TransactionEditPayload, 'payback'> = settle !== undefined && !splitByCategory
-          && (paybackKey(before[0]?.group_id, before.map((s) => ({ member_id: s.from_member_id, amount: s.amount })))
-            !== paybackKey(settle?.group_id, settle?.payers ?? [])
+          && (paybackEdited
             || (!!settle && coveredWhole && parsedAmount != null && Number(transaction?.amount) !== parsedAmount))
           ? { payback: settle ? { group_id: settle.group_id, to_member_id: settle.to_member_id, payers: settle.payers } : { payers: [] } }
           : {}
@@ -1488,12 +1578,13 @@ function TransactionForm({
     >
       {/* The scroll region reaches into the dialog's 24px end padding and gives
           back whatever the scrollbar does not take, so the fields end on the
-          footer's line with a classic bar and with an overlay one (0px). */}
+          footer's line with a classic bar and with an overlay one (0px).
+          A start inset keeps a focused field's ring from being clipped. */}
       <div
         ref={scrollRef}
         data-testid="transaction-form-scroll"
         style={{ '--scrollbar-w': `${scrollbarWidth}px` } as React.CSSProperties}
-        className="-me-4 min-h-0 flex-1 space-y-4 overflow-y-auto pb-2 pe-[max(0px,calc(1rem_-_var(--scrollbar-w)))] [scrollbar-width:thin] sm:-me-6 sm:pe-[max(0px,calc(1.5rem_-_var(--scrollbar-w)))]"
+        className="-ms-1 -mt-1 -me-4 min-h-0 flex-1 space-y-4 overflow-y-auto pb-2 ps-1 pt-1 pe-[max(0px,calc(1rem_-_var(--scrollbar-w)))] [scrollbar-width:thin] sm:-me-6 sm:pe-[max(0px,calc(1.5rem_-_var(--scrollbar-w)))]"
       >
       {error && (
         <div className="p-3 text-sm text-destructive bg-destructive/10 rounded-md">
@@ -1785,17 +1876,13 @@ function TransactionForm({
         </div>
         <div className="space-y-2">
           <Label htmlFor={`${id}-currency`}>{t('transactions.currency')}</Label>
-          <select
+          <CurrencySelect
             id={`${id}-currency`}
-            className="w-full border border-border rounded-md px-3 py-2 text-sm bg-card h-9 disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-ring/30 focus-visible:ring-[2px]"
             value={currency}
-            onChange={(e) => handleCurrencyChange(e.target.value)}
+            onChange={handleCurrencyChange}
+            options={currencyOptions}
             disabled={isSynced}
-          >
-            {(supportedCurrencies ?? [{ code: userCurrency, symbol: userCurrency, name: userCurrency, flag: '' }]).map((c) => (
-              <option key={c.code} value={c.code}>{c.flag} {c.name}</option>
-            ))}
-          </select>
+          />
         </div>
       </div>
       <div className="grid grid-cols-2 gap-3 sm:gap-4">
@@ -1812,16 +1899,15 @@ function TransactionForm({
         </div>
         <div className="space-y-2">
           <Label htmlFor="transaction-status">{t('transactions.colStatus')}</Label>
-          <select
+          <FormSelect
             id="transaction-status"
-            className="w-full border border-border rounded-md px-3 py-2 text-sm bg-card h-9 disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-ring/30 focus-visible:ring-[2px]"
             value={status}
-            onChange={(e) => setStatus(e.target.value as 'posted' | 'pending')}
+            onValueChange={(value) => setStatus(value as 'posted' | 'pending')}
             disabled={isSynced}
           >
-            <option value="posted">{t('transactions.statusPosted')}</option>
-            <option value="pending">{t('transactions.statusPending')}</option>
-          </select>
+            <SelectItem value="posted">{t('transactions.statusPosted')}</SelectItem>
+            <SelectItem value="pending">{t('transactions.statusPending')}</SelectItem>
+          </FormSelect>
         </div>
       </div>
       {showReportingDateOverride && (
@@ -1907,16 +1993,15 @@ function TransactionForm({
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div className="space-y-2">
           <Label htmlFor={`${id}-type`}>{t('transactions.type')}</Label>
-          <select
+          <FormSelect
             id={`${id}-type`}
-            className="w-full border border-border rounded-md px-3 py-2 text-sm bg-card disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-ring/30 focus-visible:ring-[2px]"
             value={type}
-            onChange={(e) => setType(e.target.value as 'debit' | 'credit')}
+            onValueChange={(value) => setType(value as 'debit' | 'credit')}
             disabled={isSynced}
           >
-            <option value="debit">{t('transactions.expense')}</option>
-            <option value="credit">{t('transactions.income')}</option>
-          </select>
+            <SelectItem value="debit">{t('transactions.expense')}</SelectItem>
+            <SelectItem value="credit">{t('transactions.income')}</SelectItem>
+          </FormSelect>
         </div>
         <div className="space-y-2">
           <div className="flex min-h-5 flex-wrap items-center justify-between gap-x-2">
@@ -2039,18 +2124,18 @@ function TransactionForm({
         {!isSynced && (
           <div className="space-y-2">
             <Label htmlFor={`${id}-account`}>{t('transactions.account')}</Label>
-            <select
+            <FormSelect
               id={`${id}-account`}
-              className="w-full rounded-md border border-border bg-card px-3 py-2 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/30 max-sm:min-h-10"
               value={accountId}
-              onChange={(e) => setAccountId(e.target.value)}
+              onValueChange={setAccountId}
               required
+              placeholder={t('transactions.createCounterpartSelectAccount')}
+              className="max-sm:min-h-10"
             >
-              {!accountId && <option value="" disabled hidden>{t('transactions.createCounterpartSelectAccount')}</option>}
               {sortedAccounts.map((acc) => (
-                <option key={acc.id} value={acc.id}>{getAccountLabel(acc)}</option>
+                <SelectItem key={acc.id} value={acc.id}>{getAccountLabel(acc)}</SelectItem>
               ))}
-            </select>
+            </FormSelect>
           </div>
         )}
       </div>
@@ -2316,22 +2401,21 @@ function TransactionForm({
             <div className="grid grid-cols-2 gap-4 pt-1">
               <div className="space-y-2">
                 <Label htmlFor={`${id}-frequency`}>{t('recurring.frequency')}</Label>
-                <select
+                <FormSelect
                   id={`${id}-frequency`}
-                  className="w-full border border-border rounded-md px-3 py-2 text-sm bg-card focus:outline-none focus-visible:ring-ring/30 focus-visible:ring-[2px]"
                   value={frequency}
-                  onChange={(e) => setFrequency(e.target.value as RecurringTransaction['frequency'])}
+                  onValueChange={(value) => setFrequency(value as RecurringTransaction['frequency'])}
                 >
-                  <option value="monthly">{t('recurring.monthly')}</option>
-                  <option value="quarterly">{t('recurring.quarterly')}</option>
-                  <option value="semiannual">{t('recurring.semiannual')}</option>
-                  <option value="weekly">{t('recurring.weekly')}</option>
-                  <option value="biweekly">{t('recurring.biweekly')}</option>
-                  <option value="fourweekly">{t('recurring.fourweekly')}</option>
-                  <option value="yearly">{t('recurring.yearly')}</option>
-                  <option value="biennial">{t('recurring.biennial')}</option>
-                  <option value="triennial">{t('recurring.triennial')}</option>
-                </select>
+                  <SelectItem value="monthly">{t('recurring.monthly')}</SelectItem>
+                  <SelectItem value="quarterly">{t('recurring.quarterly')}</SelectItem>
+                  <SelectItem value="semiannual">{t('recurring.semiannual')}</SelectItem>
+                  <SelectItem value="weekly">{t('recurring.weekly')}</SelectItem>
+                  <SelectItem value="biweekly">{t('recurring.biweekly')}</SelectItem>
+                  <SelectItem value="fourweekly">{t('recurring.fourweekly')}</SelectItem>
+                  <SelectItem value="yearly">{t('recurring.yearly')}</SelectItem>
+                  <SelectItem value="biennial">{t('recurring.biennial')}</SelectItem>
+                  <SelectItem value="triennial">{t('recurring.triennial')}</SelectItem>
+                </FormSelect>
               </div>
               <div className="space-y-2">
                 <Label htmlFor={`${id}-end-date`} id={`${id}-end-date-label`}>{t('recurring.endDate')}</Label>
@@ -2350,19 +2434,18 @@ function TransactionForm({
             <div className="grid grid-cols-2 gap-4 pt-1">
               <div className="space-y-2">
                 <Label htmlFor={`${id}-installment-frequency`}>{t('transactions.installmentFrequency')}</Label>
-                <select
+                <FormSelect
                   id={`${id}-installment-frequency`}
-                  className="w-full border border-border rounded-md px-3 py-2 text-sm bg-card focus:outline-none focus-visible:ring-ring/30 focus-visible:ring-[2px]"
                   value={installmentFrequency}
-                  onChange={(e) => setInstallmentFrequency(e.target.value as NonNullable<InstallmentSeriesInput['frequency']>)}
+                  onValueChange={(value) => setInstallmentFrequency(value as NonNullable<InstallmentSeriesInput['frequency']>)}
                 >
-                  <option value="monthly">{t('recurring.monthly')}</option>
-                  <option value="quarterly">{t('recurring.quarterly')}</option>
-                  <option value="semiannual">{t('recurring.semiannual')}</option>
-                  <option value="weekly">{t('recurring.weekly')}</option>
-                  <option value="biweekly">{t('recurring.biweekly')}</option>
-                  <option value="yearly">{t('recurring.yearly')}</option>
-                </select>
+                  <SelectItem value="monthly">{t('recurring.monthly')}</SelectItem>
+                  <SelectItem value="quarterly">{t('recurring.quarterly')}</SelectItem>
+                  <SelectItem value="semiannual">{t('recurring.semiannual')}</SelectItem>
+                  <SelectItem value="weekly">{t('recurring.weekly')}</SelectItem>
+                  <SelectItem value="biweekly">{t('recurring.biweekly')}</SelectItem>
+                  <SelectItem value="yearly">{t('recurring.yearly')}</SelectItem>
+                </FormSelect>
               </div>
               <div className="space-y-2">
                 <Label htmlFor={`${id}-installment-count`}>{t('transactions.installmentCount')}</Label>
@@ -2443,6 +2526,44 @@ function TransactionForm({
                 </FooterIconAction>
               )}
             </>
+          )}
+          {transaction && recurringOn && onMakeRecurring && (
+            <FooterIconAction
+              label={t('transactions.makeRecurring')}
+              active={false}
+              // It leaves the editor, so what was not saved would be lost.
+              onClick={() => (hasUnsavedChanges ? setDiscardConfirmOpen(true) : onMakeRecurring(transaction))}
+              disabled={loading}
+              // Offered on a phone only: a 44 px tap area that fills the gaps around it.
+              className="relative after:absolute after:-inset-1"
+            >
+              <Repeat />
+            </FooterIconAction>
+          )}
+          {transaction && onMakeRecurring && (
+            <Dialog open={discardConfirmOpen} onOpenChange={setDiscardConfirmOpen}>
+              <DialogContent className="sm:max-w-md">
+                <DialogHeader>
+                  <DialogTitle>{t('transactions.discardChanges')}</DialogTitle>
+                  <DialogDescription>{t('transactions.discardChangesDescription')}</DialogDescription>
+                </DialogHeader>
+                <DialogFooter>
+                  <Button type="button" variant="outline" onClick={() => setDiscardConfirmOpen(false)}>
+                    {t('common.cancel')}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    onClick={() => {
+                      setDiscardConfirmOpen(false)
+                      onMakeRecurring(transaction)
+                    }}
+                  >
+                    {t('transactions.discardChanges')}
+                  </Button>
+                </DialogFooter>
+              </DialogContent>
+            </Dialog>
           )}
           {transaction && onCreateRule && (
             <div className="inline-flex items-center">

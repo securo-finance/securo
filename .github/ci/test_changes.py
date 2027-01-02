@@ -67,7 +67,22 @@ class CIChangesTest(unittest.TestCase):
                                 env=env, capture_output=True, text=True, check=False)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(output_file.read_text(),
-                         f"run_backend={expected[0]}\nrun_frontend={expected[1]}\nrun_helm={expected[2]}\n")
+                         f"run_backend={expected[0]}\nrun_frontend={expected[1]}\nrun_helm={expected[2]}\n"
+                         f"run_widget={expected[3] if len(expected) > 3 else self.shared(expected)}\n")
+
+    @staticmethod
+    def shared(expected):
+        """The widget checks run with everything else, and by themselves only for what a widget is made of."""
+        return "true" if expected == ("true", "true", "true") else "false"
+
+    def test_what_a_widget_is_made_of(self):
+        for name in ("widget-kit/draw.tsx", "widget-kit/checks/leaks.mjs", "src/components/ui/button.tsx",
+                     "src/lib/format.ts", "src/index.css", "package-lock.json"):
+            with self.subTest(name=name):
+                self.merge({f"frontend/{name}": "code"})
+                self.select(("false", "true", "false", "true"))
+        self.merge({"frontend/src/pages/widget-kit.tsx": "code"})
+        self.select(("false", "true", "false", "false"))
 
     def test_component_docs_and_shared_paths(self):
         cases = [

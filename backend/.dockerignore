@@ -9,3 +9,5 @@ htmlcov/
 .env
 *.egg-info/
 secrets/
+# Among them, the simulator of the tax authority (ADR 0110).
+tests/

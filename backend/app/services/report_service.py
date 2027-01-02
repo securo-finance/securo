@@ -365,9 +365,9 @@ def _date_points(
             else:
                 current = date(current.year, current.month + 1, 1)
     elif interval == "yearly":
-        while current <= end:
-            points.append(current)
-            current = date(current.year + 1, current.month, current.day)
+        # One snapshot per calendar year: December 31, capped at end
+        if start <= end:
+            points = [min(date(year, 12, 31), end) for year in range(start.year, end.year + 1)]
     else:
         # Default to monthly
         return _date_points(start, end, "monthly")
@@ -489,8 +489,9 @@ async def get_net_worth_report(
     )
     # The first trend point's *actual* cutoff (`points[0]`, before its `.date`
     # was overwritten with a formatted label) equals `start` for every
-    # interval except monthly, which snaps to month-end. Only reuse it then —
-    # an approximate match would silently swap in the wrong day's snapshot.
+    # interval except monthly and yearly, which snap to the period's end. Only
+    # reuse it then: an approximate match would silently swap in the wrong
+    # day's snapshot.
     if trend and points[0] == start:
         baseline = trend[0]
     else:

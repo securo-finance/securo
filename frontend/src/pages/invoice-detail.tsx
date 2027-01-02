@@ -1,10 +1,11 @@
 import { useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useNavigate, useParams } from 'react-router-dom'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  ArrowLeft, Ban, Check, CheckCircle2, CircleSlash, Copy, Download, FileText, Link2,
-  MinusCircle, MoreHorizontal, Pencil, Repeat, RotateCcw, Send, Share2, Trash2, Unlink,
+  ArrowLeft, Ban, Check, CheckCircle2, CircleSlash, Copy, Download, FileText, FileX2,
+  Link2,
+  MinusCircle, MoreHorizontal, Pencil, Repeat, RotateCcw, Send, Share2, Stamp, Trash2, Unlink,
 } from 'lucide-react'
 import { toast } from 'sonner'
 
@@ -33,7 +34,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { FormDialogBody, FormDialogContent, FormField } from '@/components/form-dialog'
 import { PageHeader } from '@/components/page-header'
+import { FiscalCancelDialog } from '@/components/fiscal-cancel-dialog'
+import { FiscalDocumentCard } from '@/components/fiscal-document-card'
+import { FiscalDocumentSelect } from '@/components/fiscal-document-select'
+import { FiscalIssueDialog } from '@/components/fiscal-issue-dialog'
+import { FiscalNeedCard, FiscalSettingsFailedCard } from '@/components/fiscal-need-card'
+import { ClientField } from '@/components/client-field'
 import { InvoiceSuggestions } from '@/components/invoice-suggestions'
 import {
   IconAction,
@@ -62,15 +70,21 @@ import type {
 import { cn } from '@/lib/utils'
 import { formatAmountInput, formatCurrency, toCents } from '@/lib/format'
 import { useDisplayLocale, useDateLocale } from '@/hooks/use-display-locale'
+import { useFiscalChoices } from '@/hooks/use-fiscal-choices'
+import { fiscalNeedKey, useFiscalInvoice } from '@/hooks/use-fiscal-invoice'
+import { useFiscalFileDownload } from '@/hooks/use-fiscal-file-download'
 import { useAmountNotation } from '@/hooks/use-amount-reader'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { useAuth } from '@/contexts/auth-context'
 import { useWorkspace } from '@/contexts/workspace-context'
 import {
+  fiscalDocuments,
   invoices as invoicesApi,
-  payees as payeesApi,
   transactions as transactionsApi,
 } from '@/lib/api'
+import { documentTypes, NO_DOCUMENT } from '@/lib/fiscal-choices'
+import { pageOf } from '@/lib/fiscal-files'
+import { mainDocument, standsInTheWay, startsAnother } from '@/lib/fiscal-issue'
 import {
   allocationOrigin,
   availableActions,
@@ -109,7 +123,17 @@ export default function InvoiceDetailPage() {
   const [editOpen, setEditOpen] = useState(false)
   const [recurringOpen, setRecurringOpen] = useState(false)
   const [deductionOpen, setDeductionOpen] = useState(false)
-  const [tab, setTab] = useState<Tab>('details')
+  // Back from the fiscal settings, it goes on from where it stopped.
+  const { state: arrival } = useLocation() as { state: { issue?: boolean } | null }
+  const [fiscalOpen, setFiscalOpen] = useState(!!arrival?.issue)
+  const [cancelFiscalOpen, setCancelFiscalOpen] = useState(false)
+  const fiscal = useFiscalInvoice(id)
+  const isIssuingFiscal = useIsMutating({ mutationKey: ['fiscal-issue', id] }) > 0
+  // The list of fiscal documents leads straight to reading one of them.
+  const [params] = useSearchParams()
+  const [reading, setReading] = useState({ file: params.get('document') ?? undefined, turn: 0 })
+  const [tab, setTab] = useState<Tab>(reading.file ? 'document' : 'details')
+  const downloadFiscal = useFiscalFileDownload(id)
   const [copied, setCopied] = useState(false)
 
   const { data: invoice, isLoading } = useQuery({
@@ -143,6 +167,7 @@ export default function InvoiceDetailPage() {
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: ['invoice', id] })
     void queryClient.invalidateQueries({ queryKey: ['invoice-document', id] })
+    void queryClient.invalidateQueries({ queryKey: fiscalNeedKey(id) })
     void queryClient.invalidateQueries({ queryKey: ['invoices'] })
     void queryClient.invalidateQueries({ queryKey: ['invoice-summary'] })
     void queryClient.invalidateQueries({ queryKey: ['invoice-facets'] })
@@ -268,6 +293,20 @@ export default function InvoiceDetailPage() {
     onError,
   })
 
+  const needMutation = useMutation({
+    mutationFn: (documentType: string) => fiscalDocuments.saveNeed(id, documentType),
+    onSuccess: (saved) => {
+      queryClient.setQueryData(fiscalNeedKey(id), saved)
+      void queryClient.invalidateQueries({ queryKey: ['invoice', id] })
+      void queryClient.invalidateQueries({ queryKey: ['invoices'] })
+      void queryClient.invalidateQueries({ queryKey: ['invoice-facets'] })
+    },
+    onError: () => {
+      toast.error(t('fiscalDocuments.setup.saveFailed'))
+      void queryClient.invalidateQueries({ queryKey: fiscalNeedKey(id) })
+    },
+  })
+
   if (isLoading || !invoice) {
     return (
       <div>
@@ -289,6 +328,27 @@ export default function InvoiceDetailPage() {
   const shareUrl = invoice.share_token
     ? `${window.location.origin}/i/${invoice.share_token}`
     : null
+  // The document says what was charged, so only an issued charge of ours has one.
+  const need = fiscal.need
+  const takesFiscal =
+    invoice.direction === 'receivable' &&
+    invoice.document_type === 'invoice' &&
+    invoice.status !== 'draft' &&
+    invoice.status !== 'void'
+  const mayHaveFiscal = fiscal.ready && takesFiscal
+  const canIssueFiscal = canWrite && mayHaveFiscal && !!need?.document_type
+  const canChangeNeed = canWrite && mayHaveFiscal && !!need?.can_change
+  const fiscalTypes = documentTypes(fiscal.issuers)
+  // With a document there, that is what the page tells about.
+  const showsNeed =
+    mayHaveFiscal &&
+    !isIssuingFiscal &&
+    (need?.automatic
+      ? startsAnother(fiscal.documents, need.automatic.environment)
+      : fiscal.documents.length === 0)
+  const automatic = showsNeed ? need?.automatic?.status : undefined
+  // Voiding would hide a document that still counts: it is cancelled first.
+  const standingFiscal = standsInTheWay(fiscal.documents)
   // "Repeat this": an issued receivable that is not already a period of
   // an agreement. A draft has nothing agreed yet, and a bill received is
   // the supplier's to repeat.
@@ -304,6 +364,9 @@ export default function InvoiceDetailPage() {
     invoice.status !== 'draft' &&
     invoice.origin !== 'imported'
   const hasDeductions = Number(invoice.amount_deducted) > 0
+  const fiscalMain = mainDocument(fiscal.documents)
+  const fiscalPage = fiscalMain?.status === 'issued' ? pageOf(fiscalMain) : undefined
+  const canDownload = invoice.origin !== 'imported' || hasFiledDocument
   // Once money has moved, the invoice PDF (frozen at issue) no longer says
   // everything: what was paid and deducted since is on the statement, and
   // the page offers both instead of letting the first pass for the whole.
@@ -327,7 +390,7 @@ export default function InvoiceDetailPage() {
         title={number ?? t('invoices.draftTitle')}
         action={
           canWrite ? (
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 max-sm:[&_button]:min-h-11 max-sm:[&_button]:min-w-11">
               {actions.canEdit && (
                 <Button
                   size="sm"
@@ -345,6 +408,18 @@ export default function InvoiceDetailPage() {
                   {t('invoices.action.issue')}
                 </Button>
               )}
+              {canIssueFiscal && !automatic && startsAnother(fiscal.documents, fiscal.environment) && (
+                <Button
+                  id="fiscal-issue-action"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setFiscalOpen(true)}
+                  data-testid="invoice-fiscal-issue"
+                >
+                  <Stamp className="h-4 w-4 me-1.5" />
+                  {t('fiscalDocuments.issue.action')}
+                </Button>
+              )}
               {actions.canAllocate && (
                 <Button size="sm" onClick={() => setLinkOpen(true)} data-testid="invoice-link-payment">
                   <Link2 className="h-4 w-4 me-1.5" />
@@ -358,7 +433,7 @@ export default function InvoiceDetailPage() {
                       somebody else issued — the same invention the
                       Document tab refuses to make. Nothing to download
                       until the real file arrives. */}
-                  {offerStatement ? (
+                  {offerStatement || fiscalPage ? (
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
                         <Button size="sm" variant="outline" data-testid="invoice-download-pdf">
@@ -370,27 +445,52 @@ export default function InvoiceDetailPage() {
                         align="end"
                         className="w-[260px] p-1 bg-card border border-border rounded-xl shadow-md"
                       >
-                        <DropdownMenuItem
-                          onClick={() => downloadMutation.mutate()}
-                          disabled={downloadMutation.isPending}
-                          data-testid="invoice-download-issued"
-                          className="flex-col items-start gap-0.5 text-sm"
-                        >
-                          <span>{t('invoices.statement.asIssued')}</span>
-                          <span className="text-[11px] text-muted-foreground">{t('invoices.statement.asIssuedHint')}</span>
-                        </DropdownMenuItem>
-                        <DropdownMenuItem
-                          onClick={() => statementMutation.mutate()}
-                          disabled={statementMutation.isPending}
-                          data-testid="invoice-download-statement"
-                          className="flex-col items-start gap-0.5 text-sm"
-                        >
-                          <span>{t('invoices.statement.title')}</span>
-                          <span className="text-[11px] text-muted-foreground">{t('invoices.statement.hint')}</span>
-                        </DropdownMenuItem>
+                        {canDownload && (
+                          <DropdownMenuItem
+                            onClick={() => downloadMutation.mutate()}
+                            disabled={downloadMutation.isPending}
+                            data-testid="invoice-download-issued"
+                            className="flex-col items-start gap-0.5 text-sm"
+                          >
+                            <span>{t('invoices.statement.asIssued')}</span>
+                            <span className="text-[11px] text-muted-foreground">{t('invoices.statement.asIssuedHint')}</span>
+                          </DropdownMenuItem>
+                        )}
+                        {fiscalMain && fiscalPage && (
+                          <DropdownMenuItem
+                            onClick={() => downloadFiscal.mutate(fiscalPage)}
+                            disabled={downloadFiscal.isPending}
+                            data-testid="invoice-download-fiscal"
+                            className="flex-col items-start gap-0.5 text-sm"
+                          >
+                            <span>
+                              {fiscalMain.document_number
+                                ? t('fiscalDocuments.files.note', { number: fiscalMain.document_number })
+                                : t('invoices.documents.kind.fiscal')}
+                            </span>
+                            <span className="text-[11px] text-muted-foreground">
+                              {t(
+                                fiscalMain.environment === 'test'
+                                  ? 'fiscalDocuments.document.testBadge'
+                                  : 'fiscalDocuments.files.official',
+                              )}
+                            </span>
+                          </DropdownMenuItem>
+                        )}
+                        {offerStatement && (
+                          <DropdownMenuItem
+                            onClick={() => statementMutation.mutate()}
+                            disabled={statementMutation.isPending}
+                            data-testid="invoice-download-statement"
+                            className="flex-col items-start gap-0.5 text-sm"
+                          >
+                            <span>{t('invoices.statement.title')}</span>
+                            <span className="text-[11px] text-muted-foreground">{t('invoices.statement.hint')}</span>
+                          </DropdownMenuItem>
+                        )}
                       </DropdownMenuContent>
                     </DropdownMenu>
-                  ) : (invoice.origin !== 'imported' || hasFiledDocument) && (
+                  ) : canDownload && (
                     <Button
                       size="sm"
                       variant="outline"
@@ -432,6 +532,7 @@ export default function InvoiceDetailPage() {
                   weight as "mark as paid" is how someone voids by
                   reflex. */}
               {(canRecur ||
+                canChangeNeed ||
                 invoice.schedule_id ||
                 actions.canWriteOff ||
                 actions.canReopen ||
@@ -462,6 +563,28 @@ export default function InvoiceDetailPage() {
                         {t('invoices.schedules.action.makeRecurring')}
                       </DropdownMenuItem>
                     )}
+                    {canChangeNeed && need?.document_type && need.automatic?.status !== 'queued' && (
+                      <DropdownMenuItem
+                        onClick={() => needMutation.mutate(NO_DOCUMENT)}
+                        data-testid="invoice-fiscal-not-needed"
+                        className="gap-2 text-sm"
+                      >
+                        <FileX2 className="h-4 w-4 shrink-0 text-muted-foreground" />
+                        {t('fiscalDocuments.choices.pick.none')}
+                      </DropdownMenuItem>
+                    )}
+                    {canChangeNeed && !need?.document_type && !need?.mixed && need?.chosen !== NO_DOCUMENT &&
+                      fiscalTypes.map((each) => (
+                        <DropdownMenuItem
+                          key={each.type}
+                          onClick={() => needMutation.mutate(each.type)}
+                          data-testid={`invoice-fiscal-needs-${each.type}`}
+                          className="gap-2 text-sm"
+                        >
+                          <Stamp className="h-4 w-4 shrink-0 text-muted-foreground" />
+                          {t('fiscalDocuments.choices.need.needsOne', { document: each.name })}
+                        </DropdownMenuItem>
+                      ))}
                     {invoice.schedule_id && (
                       <DropdownMenuItem
                         onClick={() => unlinkScheduleMutation.mutate()}
@@ -494,7 +617,9 @@ export default function InvoiceDetailPage() {
                     )}
                     {actions.canVoid && (
                       <DropdownMenuItem
-                        onClick={() => voidMutation.mutate()}
+                        onClick={() =>
+                          standingFiscal ? setCancelFiscalOpen(true) : voidMutation.mutate()
+                        }
                         data-testid="invoice-void"
                         className="gap-2 text-sm text-destructive focus:text-destructive"
                       >
@@ -520,10 +645,62 @@ export default function InvoiceDetailPage() {
         }
       />
 
+      <FiscalDocumentCard
+        invoiceId={id}
+        documents={fiscal.documents}
+        checkedAt={fiscal.checkedAt}
+        sending={isIssuingFiscal && !fiscalOpen}
+        canWrite={canWrite}
+        environment={fiscal.environment}
+        onIssue={canIssueFiscal ? () => setFiscalOpen(true) : undefined}
+        onView={(file) => {
+          setReading(({ turn }) => ({ file, turn: turn + 1 }))
+          setTab('document')
+        }}
+      />
+      {takesFiscal && fiscal.settingsFailed && (
+        <FiscalSettingsFailedCard onRetry={fiscal.retrySettings} />
+      )}
+      {showsNeed && need && (
+        <FiscalNeedCard
+          need={need}
+          types={fiscalTypes}
+          saving={needMutation.isPending}
+          onIssue={canIssueFiscal ? () => setFiscalOpen(true) : undefined}
+          payeeId={invoice.payee_id}
+          onChange={canChangeNeed ? (type) => needMutation.mutate(type) : undefined}
+        />
+      )}
+      {standingFiscal && (
+        <FiscalCancelDialog
+          document={standingFiscal}
+          invoiceId={id}
+          open={cancelFiscalOpen}
+          onOpenChange={setCancelFiscalOpen}
+          beforeVoid
+        />
+      )}
+      {canIssueFiscal && fiscal.issuer && fiscal.setup && (
+        <FiscalIssueDialog
+          open={fiscalOpen}
+          onOpenChange={(open) => {
+            setFiscalOpen(open)
+            if (!open && arrival?.issue) navigate('.', { replace: true, state: null })
+          }}
+          invoiceId={id}
+          issuer={fiscal.issuer}
+          setup={fiscal.setup}
+        />
+      )}
+
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 mb-5">
         <Segmented<Tab>
           value={tab}
-          onChange={setTab}
+          onChange={(next) => {
+            // From here on the tab opens on the invoice, as it always did.
+            if (next !== tab) setReading(({ turn }) => ({ file: undefined, turn }))
+            setTab(next)
+          }}
           testIdPrefix="invoice-tab"
           options={[
             { value: 'details', label: t('invoices.tab.details') },
@@ -596,12 +773,15 @@ export default function InvoiceDetailPage() {
             // an import, where drawing it would invent a document
             // somebody else issued.
             <InvoiceDocumentBrowser
+              key={reading.turn}
               invoiceId={invoice.id}
               origin={invoice.origin}
               canWrite={canWrite}
               ourPageLabel={number}
               ourPageDate={invoice.issue_date}
               ourPage={<InvoiceDocumentView document={documentPayload} />}
+              documents={fiscal.documents}
+              reading={reading.file}
               onChanged={refresh}
             />
           ) : (
@@ -682,9 +862,9 @@ export default function InvoiceDetailPage() {
                       <td className="py-2.5 text-xs text-muted-foreground tabular-nums">{showDate(row.due_date)}</td>
                       <td className="py-2.5 text-end text-sm tabular-nums">
                         {money(row.amount)}
-                        {Number(row.settled) > 0 && Number(row.settled) < Number(row.amount) && (
+                        {Number(row.settled) > Number(row.withheld) && Number(row.settled) < Number(row.amount) && (
                           <span className="ms-1.5 text-[11px] text-muted-foreground">
-                            {t('invoices.field.paid').toLowerCase()} {money(row.settled)}
+                            {t('invoices.field.paid').toLowerCase()} {money((Number(row.settled) - Number(row.withheld)).toFixed(2))}
                           </span>
                         )}
                       </td>
@@ -796,18 +976,18 @@ export default function InvoiceDetailPage() {
                   {invoice.deductions.map((deduction) => (
                     <tr key={deduction.id} data-testid="invoice-deduction" className="border-b border-border last:border-0 bg-muted/20">
                       <td className="py-3 ps-4 sm:ps-5">
-                        <div className="text-sm font-medium text-foreground truncate">
-                          {t(`invoices.deductions.kind.${deduction.kind}`)}
+                        <div className="text-sm font-medium text-foreground wrap-anywhere">
+                          <span className="me-1.5">{t(`invoices.deductions.kind.${deduction.kind}`)}</span>
                           {deduction.tax_kind && (
-                            <span className="ms-1.5 text-xs uppercase text-muted-foreground">{deduction.tax_kind}</span>
+                            <span className="inline-block text-xs uppercase text-muted-foreground">{deduction.tax_kind}</span>
                           )}
                         </div>
-                        <div className="text-xs text-muted-foreground truncate">
+                        <div className="text-xs text-muted-foreground wrap-anywhere">
                           {t('invoices.deductions.settledWithout')}
                           {deduction.note ? ` · ${deduction.note}` : ''}
                         </div>
                       </td>
-                      <td className="py-3 text-end text-sm font-bold tabular-nums text-muted-foreground">
+                      <td className="py-3 ps-3 text-end text-sm font-bold tabular-nums whitespace-nowrap text-muted-foreground">
                         {money(deduction.amount)}
                       </td>
                       <td className="py-3 pe-4 sm:pe-5 text-end w-16">
@@ -1041,7 +1221,7 @@ export function RecordDeductionDialog({
                 aria-describedby={invalid || notPositive ? 'deduction-amount-error' : undefined}
               />
               {(invalid || notPositive) && (
-                <p id="deduction-amount-error" role="alert" className="text-xs text-destructive">
+                <p id="deduction-amount-error" role="alert" className="text-xs text-rose-700 dark:text-rose-400">
                   {invalid
                     ? t('common.invalidAmount', { example: formatAmountInput(1234.56, textLocale, 2, 2) })
                     : t('invoices.errors.amount_not_positive')}
@@ -1244,7 +1424,7 @@ export function LinkPaymentDialog({
             aria-describedby={amountInvalid ? 'allocation-amount-error' : undefined}
           />
           {amountInvalid && (
-            <p id="allocation-amount-error" role="alert" className="text-xs text-destructive">
+            <p id="allocation-amount-error" role="alert" className="text-xs text-rose-700 dark:text-rose-400">
               {t('common.invalidAmount', { example: formatAmountInput(1234.56, textLocale, 2, 2) })}
             </p>
           )}
@@ -1315,11 +1495,6 @@ export function EditDraftDialog({
   onSaved: () => void
 }) {
   const { t } = useTranslation()
-  const { data: clients = [] } = useQuery({
-    queryKey: ['payees', 'for-invoice'],
-    queryFn: () => payeesApi.list({}),
-    enabled: open,
-  })
 
   // Amounts are text in the reader's notation ("12,50" in pt-BR): seeded
   // from the stored decimals in it and read back before sending, under the
@@ -1333,6 +1508,8 @@ export function EditDraftDialog({
   const [total, setTotal] = useState(() => amountText(invoice.total, locale, 2, 2))
   const [dueDate, setDueDate] = useState(invoice.due_date)
   const [notes, setNotes] = useState(invoice.notes ?? '')
+  const [documentType, setDocumentType] = useState(invoice.fiscal_document_type)
+  const issuesFiscal = useFiscalChoices().enabled && invoice.direction === 'receivable'
   const [installments, setInstallments] = useState<InstallmentInput[] | null>(() =>
     invoice.installments.length
       ? invoice.installments.map((row) => ({ due_date: row.due_date, amount: amountText(row.amount, locale, 2, 2), label: row.label }))
@@ -1351,6 +1528,7 @@ export function EditDraftDialog({
           product_id: line.product_id,
           price_id: line.price_id,
           fiscal_refs: line.fiscal_refs,
+          fiscal_document_type: line.fiscal_document_type,
         },
         locale,
         guessed,
@@ -1363,7 +1541,9 @@ export function EditDraftDialog({
   const typedTotal = parsedTotal === null ? null : toCents(parsedTotal)
   const grossTotal = lines.length ? linesSum : typedTotal ?? 0
   const sentInstallments = installments ? installmentsPayload(installments, read) : []
-  // Text that can't be read is held back rather than sent as a 422.
+  const totalUnreadable = !lines.length && total.trim() !== '' && typedTotal === null
+  // Text that can't be read, or an installment with no date or amount, is
+  // held back rather than sent as a 422.
   const unreadable = (lines.length ? sentLines === null : typedTotal === null) || sentInstallments === null
 
   const mutation = useMutation({
@@ -1372,6 +1552,7 @@ export function EditDraftDialog({
         payee_id: payeeId || null,
         due_date: dueDate,
         notes: notes || null,
+        ...(issuesFiscal ? { fiscal_document_type: documentType } : {}),
         // Always sent: the server takes an omitted key as "leave the
         // schedule alone" and an empty list as "clear it".
         installments: sentInstallments ?? [],
@@ -1401,40 +1582,40 @@ export function EditDraftDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      {/* Same rule as the create dialog: the line-item table needs the
-          room, and without it the row overflows and the remove button
-          falls off the right edge. */}
-      <DialogContent
-        className={cn(
-          'flex flex-col max-h-[calc(100dvh-2rem)]',
-          lines.length ? 'sm:max-w-3xl' : 'sm:max-w-lg',
-        )}
-      >
+      <FormDialogContent steady className="sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle>{t('invoices.editDraft')}</DialogTitle>
           <DialogDescription>{t('invoices.editDraftDescription')}</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4">
-          <div className="space-y-1.5">
-            <Label>{t('invoices.field.client')}</Label>
-            <Select value={payeeId} onValueChange={setPayeeId}>
-              <SelectTrigger data-testid="edit-client-select">
-                <SelectValue placeholder={t('invoices.field.clientPlaceholder')} />
-              </SelectTrigger>
-              <SelectContent>
-                {clients.map((client) => (
-                  <SelectItem key={client.id} value={client.id}>
-                    {client.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
+        {/* The body scrolls and the footer stays: installments and line items
+            outgrow the window, and the buttons have to stay reachable. */}
+        <FormDialogBody data-testid="edit-draft-dialog-body">
+          <ClientField
+            id="edit-client"
+            label={t(invoice.direction === 'payable' ? 'invoices.field.supplier' : 'invoices.field.client')}
+            testId="edit-client-select"
+            value={payeeId}
+            onChange={setPayeeId}
+            documentType={invoice.direction === 'receivable' ? documentType : undefined}
+            placeholder={t(
+              invoice.direction === 'payable'
+                ? 'invoices.field.supplierPlaceholder'
+                : 'invoices.field.clientPlaceholder',
+            )}
+          />
 
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <Label htmlFor="edit-total">{t('invoices.field.total')}</Label>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <FormField
+              id="edit-total"
+              label={t('invoices.field.total')}
+              hint={lines.length ? t('invoices.field.totalFromLines') : ''}
+              error={
+                totalUnreadable
+                  ? t('common.invalidAmount', { example: formatAmountInput(1234.56, locale, 2, 2) })
+                  : undefined
+              }
+            >
               <Input
                 id="edit-total"
                 data-testid="edit-total-input"
@@ -1442,10 +1623,15 @@ export function EditDraftDialog({
                 value={lines.length ? formatAmountInput(linesSum, locale, 2, 2) : total}
                 onChange={(e) => setTotal(e.target.value)}
                 disabled={lines.length > 0}
+                aria-invalid={totalUnreadable || undefined}
+                aria-describedby="edit-total-note"
               />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="edit-due">{t('invoices.field.dueDate')}</Label>
+            </FormField>
+            <FormField
+              id="edit-due"
+              label={t('invoices.field.dueDate')}
+              hint={installments ? t('invoices.installments.dueDerived') : ''}
+            >
               <Input
                 id="edit-due"
                 data-testid="edit-due-input"
@@ -1453,8 +1639,9 @@ export function EditDraftDialog({
                 value={installments ? installments[installments.length - 1]?.due_date ?? '' : dueDate}
                 onChange={(e) => setDueDate(e.target.value)}
                 disabled={installments !== null}
+                aria-describedby="edit-due-note"
               />
-            </div>
+            </FormField>
           </div>
 
           <InvoiceLineEditor
@@ -1462,6 +1649,7 @@ export function EditDraftDialog({
             onChange={setLines}
             currency={currency}
             showTax={showTax}
+            totalShownAbove
             notation={notation}
           />
 
@@ -1475,16 +1663,24 @@ export function EditDraftDialog({
             notation={notation}
           />
 
-          <div className="space-y-1.5">
-            <Label htmlFor="edit-notes">{t('invoices.field.notes')}</Label>
-            <Input
-              id="edit-notes"
-              data-testid="edit-notes-input"
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-            />
+          <div className="grid grid-cols-1 gap-x-3 gap-y-4 sm:grid-cols-2">
+            {issuesFiscal && (
+              <FiscalDocumentSelect
+                id="edit-fiscal-document"
+                value={documentType}
+                onChange={setDocumentType}
+              />
+            )}
+            <FormField id="edit-notes" label={t('invoices.field.notes')} className="sm:only:col-span-2">
+              <Input
+                id="edit-notes"
+                data-testid="edit-notes-input"
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+              />
+            </FormField>
           </div>
-        </div>
+        </FormDialogBody>
 
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>
@@ -1498,7 +1694,7 @@ export function EditDraftDialog({
             {t('common.save')}
           </Button>
         </DialogFooter>
-      </DialogContent>
+      </FormDialogContent>
     </Dialog>
   )
 }
@@ -1555,7 +1751,7 @@ function MakeRecurringDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg">
+      <FormDialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{t('invoices.schedules.action.makeRecurring')}</DialogTitle>
           <DialogDescription>
@@ -1564,7 +1760,7 @@ function MakeRecurringDialog({
             })}
           </DialogDescription>
         </DialogHeader>
-        <div className="space-y-4">
+        <FormDialogBody data-testid="recurring-dialog-body">
           <div className="space-y-1.5">
             <Label htmlFor="recurring-name">{t('invoices.schedules.field.name')}</Label>
             <Input
@@ -1576,10 +1772,10 @@ function MakeRecurringDialog({
             />
           </div>
           <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <Label>{t('invoices.schedules.field.frequency')}</Label>
+            <div className="min-w-0 space-y-1.5">
+              <Label htmlFor="recurring-frequency">{t('invoices.schedules.field.frequency')}</Label>
               <Select value={frequency} onValueChange={(v) => setFrequency(v as InvoiceScheduleFrequency)}>
-                <SelectTrigger data-testid="recurring-frequency-select">
+                <SelectTrigger id="recurring-frequency" className="w-full min-w-0" data-testid="recurring-frequency-select">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -1591,7 +1787,7 @@ function MakeRecurringDialog({
                 </SelectContent>
               </Select>
             </div>
-            <div className="space-y-1.5">
+            <div className="min-w-0 space-y-1.5">
               <Label htmlFor="recurring-start">{t('invoices.schedules.field.startDate')}</Label>
               <Input
                 id="recurring-start"
@@ -1615,7 +1811,7 @@ function MakeRecurringDialog({
               setEndCount(next.endCount)
             }}
           />
-        </div>
+        </FormDialogBody>
         <DialogFooter className="gap-2">
           <Button variant="ghost" onClick={() => onOpenChange(false)}>
             {t('common.cancel')}
@@ -1625,7 +1821,7 @@ function MakeRecurringDialog({
             {t('invoices.schedules.action.makeRecurring')}
           </Button>
         </DialogFooter>
-      </DialogContent>
+      </FormDialogContent>
     </Dialog>
   )
 }

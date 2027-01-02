@@ -44,7 +44,7 @@ import { PageHeader } from '@/components/page-header'
 import { PageRefreshButton } from '@/components/page-refresh-button'
 import { BankConnectDialog } from '@/components/bank-connect-dialog'
 import { ConnectorSelectDialog, type Provider } from '@/components/connector-select-dialog'
-import { pluginConnectors } from '@/lib/plugin-connectors'
+import { connectionPause, PAUSE_MESSAGE_KEY, pauseFromError, pluginConnectors } from '@/lib/plugin-connectors'
 import { PluginAvatar } from '@/components/plugin-avatar'
 import { usePluginIcons } from '@/hooks/use-plugin-icons'
 import { PluginConnectionDialog } from '@/components/plugin-connections'
@@ -308,6 +308,13 @@ export default function AccountsPage() {
             : undefined
         if (isConnectionBusy(err)) {
           toast.warning(t('accounts.connectionBusy'))
+          return
+        }
+        const pause = pauseFromError(err)
+        if (pause) {
+          // Paused since this page was read: the row will say so.
+          queryClient.invalidateQueries({ queryKey: ['plugins', 'installed'] })
+          toast.warning(t(PAUSE_MESSAGE_KEY[pause]))
           return
         }
         toast.error(
@@ -611,6 +618,8 @@ export default function AccountsPage() {
                   (a) => a.connection_id === conn.id || activeLinkedIds.has(a.id),
                 )
                 const pendingLinks = (conn.account_links ?? []).filter((l) => l.status === 'pending')
+                // Its plugin is off, or runs without this integration for now: nothing to sync or to fix.
+                const pause = conn.plugin_id ? connectionPause(pluginsById.get(conn.plugin_id), conn.integration) : null
                 const needsReconnect = conn.status !== 'active'
                 // An error state does not always mean the token is dead: an
                 // upstream auth issue can be fixed without re-pasting, so the
@@ -640,14 +649,14 @@ export default function AccountsPage() {
                           <div className="flex flex-wrap items-center gap-2">
                             <p className="min-w-0 break-words text-sm font-semibold text-foreground">{getConnectionName(conn, t)}</p>
                             <Badge
-                              variant={conn.status === 'active' ? 'default' : 'secondary'}
+                              variant={conn.status === 'active' && !pause ? 'default' : 'secondary'}
                               className={
-                                conn.status === 'active'
+                                conn.status === 'active' || pause
                                   ? 'text-[10px] px-1.5 py-0 h-4'
                                   : 'text-[10px] px-1.5 py-0 h-4 border border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300'
                               }
                             >
-                              {t(`accounts.connectionStatus.${conn.status}`, conn.status)}
+                              {pause ? t('plugins.local.paused') : t(`accounts.connectionStatus.${conn.status}`, conn.status)}
                             </Badge>
                           </div>
                           {conn.last_sync_at && (
@@ -655,7 +664,12 @@ export default function AccountsPage() {
                               {t('accounts.lastSync')}: {new Date(conn.last_sync_at).toLocaleString(dateLocale)}
                             </p>
                           )}
-                          {conn.last_sync_failure && conn.status !== 'disconnected' && (() => {
+                          {pause && (
+                            <p className="text-[11px] text-muted-foreground mt-0.5">
+                              {t(PAUSE_MESSAGE_KEY[pause])}
+                            </p>
+                          )}
+                          {!pause && conn.last_sync_failure && conn.status !== 'disconnected' && (() => {
                             const failure = conn.last_sync_failure
                             const action = syncFailureAction(failure.code)
                             return (
@@ -702,7 +716,7 @@ export default function AccountsPage() {
                           >
                             <Settings size={14} />
                           </Button>
-                          {canRetrySync && (
+                          {canRetrySync && !pause && (
                             <Button
                               variant="ghost"
                               size="sm"
@@ -715,31 +729,33 @@ export default function AccountsPage() {
                               <RefreshCw size={14} className={syncPending ? 'animate-spin' : ''} />
                             </Button>
                           )}
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className={needsReconnect
-                              ? 'relative h-8 w-8 p-0 text-amber-500 hover:bg-amber-500/10 hover:text-amber-600 dark:text-amber-400 dark:hover:text-amber-300'
-                              : 'h-8 w-8 p-0 text-muted-foreground hover:text-foreground'}
-                            onClick={() => needsReconnect ? handleReconnectClick(conn) : syncMutation.mutate(conn.id)}
-                            disabled={syncPending}
-                            title={needsReconnect
-                              ? conn.status === 'expired'
-                                ? t('accounts.connectionExpired')
-                                : conn.status === 'disconnected'
-                                  ? t('accounts.connectionDisconnected')
-                                  : t('accounts.connectionError')
-                              : t('accounts.sync')}
-                            aria-label={needsReconnect ? t('accounts.reconnect') : t('accounts.sync')}
-                          >
-                            <RefreshCw size={14} className={syncPending ? 'animate-spin' : ''} />
-                            {needsReconnect && (
-                              <TriangleAlert
-                                aria-hidden="true"
-                                className="absolute end-0.5 top-0.5 size-2.5 rounded-full bg-card text-amber-500"
-                              />
-                            )}
-                          </Button>
+                          {!pause && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className={needsReconnect
+                                ? 'relative h-8 w-8 p-0 text-amber-500 hover:bg-amber-500/10 hover:text-amber-600 dark:text-amber-400 dark:hover:text-amber-300'
+                                : 'h-8 w-8 p-0 text-muted-foreground hover:text-foreground'}
+                              onClick={() => needsReconnect ? handleReconnectClick(conn) : syncMutation.mutate(conn.id)}
+                              disabled={syncPending}
+                              title={needsReconnect
+                                ? conn.status === 'expired'
+                                  ? t('accounts.connectionExpired')
+                                  : conn.status === 'disconnected'
+                                    ? t('accounts.connectionDisconnected')
+                                    : t('accounts.connectionError')
+                                : t('accounts.sync')}
+                              aria-label={needsReconnect ? t('accounts.reconnect') : t('accounts.sync')}
+                            >
+                              <RefreshCw size={14} className={syncPending ? 'animate-spin' : ''} />
+                              {needsReconnect && (
+                                <TriangleAlert
+                                  aria-hidden="true"
+                                  className="absolute end-0.5 top-0.5 size-2.5 rounded-full bg-card text-amber-500"
+                                />
+                              )}
+                            </Button>
+                          )}
                           <Button
                             variant="ghost"
                             size="sm"

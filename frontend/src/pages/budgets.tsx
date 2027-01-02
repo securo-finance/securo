@@ -7,7 +7,10 @@ import { AlertCircle, CalendarIcon, Copy as CopyIcon, Repeat, Sparkles } from 'l
 import { format } from 'date-fns'
 import { useDisplayLocale, useDisplayLocaleSettled } from '@/hooks/use-display-locale'
 import { readAmountField, type AmountFieldError, type AmountFieldReading } from '@/lib/amount-field'
-import { monthLabel, monthRange, shiftMonth } from '@/lib/month-utils'
+import { shiftMonth } from '@/lib/month-utils'
+import { useFinancialMonth } from '@/hooks/use-financial-month'
+import { FinancialMonthError } from '@/components/financial-month-error'
+import { coversKey } from '@/lib/financial-month'
 import { categories as categoriesApi, categoryGroups as groupsApi, budgets as budgetsApi, dashboard } from '@/lib/api'
 import { extractApiError } from '@/lib/api-errors'
 import { Button } from '@/components/ui/button'
@@ -28,17 +31,15 @@ import { useCollectionFilter } from '@/contexts/collection-filter-context'
 import { useWorkspace } from '@/contexts/workspace-context'
 import { useSidebarState } from '@/contexts/sidebar-state-context'
 import { cn } from '@/lib/utils'
-import { useEffectiveTimezone } from '@/hooks/use-timezone'
 import { resolveDateFnsLocale } from '@/lib/date-fns-locale'
 import { budgetDisplayAmount, parseBudgetDraft, planBudgetChange, type BudgetOperation } from '@/lib/budget-settings-utils'
-import { todayInTimezone } from '@/lib/date-utils'
 import { formatAmountInput, formatCurrency } from '@/lib/format'
 import type { BudgetSuggestion, Category } from '@/types'
 
 /** Months of history shown per category; suggestion amounts come from the backend average. */
 const HISTORY_MONTHS = 6
 
-const STEP_BUTTON = 'h-8 w-8 flex items-center justify-center rounded-lg border border-border bg-card text-muted-foreground hover:border-border hover:text-foreground transition-all text-base'
+const STEP_BUTTON = 'h-8 w-8 shrink-0 flex items-center justify-center rounded-lg border border-border bg-card text-muted-foreground hover:border-border hover:text-foreground transition-all text-base'
 
 function SectionCard({ children }: { children: React.ReactNode }) {
   return (
@@ -82,12 +83,10 @@ export default function BudgetsPage() {
   const id = useId()
   const { mask, privacyMode } = usePrivacyMode()
   const { user } = useAuth()
-  const { canWrite } = useWorkspace()
+  const { canWrite, financialMonthFailed, retryFinancialMonth } = useWorkspace()
   const { activeAccountIds } = useCollectionFilter()
   const noAccounts = activeAccountIds !== null && activeAccountIds.length === 0
   const { collapsed: sidebarCollapsed } = useSidebarState()
-  const timeZone = useEffectiveTimezone()
-  const today = todayInTimezone(timeZone)
   const [searchParams, setSearchParams] = useSearchParams()
   const requestedMonth = searchParams.get('month')
   const validRequestedMonth = requestedMonth && /^\d{4}-(0[1-9]|1[0-2])$/.test(requestedMonth)
@@ -98,7 +97,11 @@ export default function BudgetsPage() {
   const localeSettled = useDisplayLocaleSettled()
   const queryClient = useQueryClient()
   const [monthOverride, setMonthOverride] = useState<string | null>(() => validRequestedMonth)
-  const selectedMonth = monthOverride ?? today.slice(0, 7)
+  const financialMonth = useFinancialMonth()
+  // A link to a month outside the spans would show one set of dates and total another.
+  const namedMonth = monthOverride && (financialMonth.isDefault || coversKey(financialMonth.table, monthOverride))
+    ? monthOverride
+    : financialMonth.currentKey
   const [monthCalOpen, setMonthCalOpen] = useState(false)
   const [drillDownCategoryId, setDrillDownCategoryId] = useState<string | null>(null)
   const [focusedCategoryId, setFocusedCategoryId] = useState<string | null>(null)
@@ -107,10 +110,17 @@ export default function BudgetsPage() {
   const [suggestMonths, setSuggestMonths] = useState(3)
   const [suggestRecurring, setSuggestRecurring] = useState(false)
   const [suggestEdits, setSuggestEdits] = useState<Record<string, { checked?: boolean; amount?: string }>>({})
+  // While a changed rule loads its spans the months read as calendar ones, and
+  // the new rule may name another current month: the settled month is kept while
+  // that lasts and while a dialog is open on it, so its choices survive.
+  const [settledMonth, setSettledMonth] = useState(namedMonth)
+  const follow = financialMonth.ready && !suggestOpen && !copyOpen
+  if (follow && settledMonth !== namedMonth) setSettledMonth(namedMonth)
+  const selectedMonth = follow ? namedMonth : settledMonth
   const uiLocale = i18n.resolvedLanguage ?? i18n.language
   const dateFnsLocale = resolveDateFnsLocale(uiLocale)
   const monthParam = `${selectedMonth}-01`
-  const monthTitle = monthLabel(selectedMonth, uiLocale).replace(/^\p{L}/u, (letter) => letter.toLocaleUpperCase(uiLocale))
+  const monthTitle = financialMonth.label(selectedMonth, uiLocale).replace(/^\p{L}/u, (letter) => letter.toLocaleUpperCase(uiLocale))
   const selectMonth = (nextMonth: string) => {
     setMonthOverride(nextMonth)
     const next = new URLSearchParams(searchParams)
@@ -152,7 +162,8 @@ export default function BudgetsPage() {
     queryFn: groupsApi.listIncludingHidden,
   })
   const { data: suggestionData, isPending: suggestionsPending, isError: suggestionsError } = useQuery({
-    queryKey: ['budgets', 'suggestions', monthParam, suggestMonths],
+    // The rule is part of the key: amounts worked out under another rule are never offered.
+    queryKey: ['budgets', 'suggestions', monthParam, suggestMonths, financialMonth.rule],
     queryFn: () => budgetsApi.suggestions(monthParam, suggestMonths),
   })
   const historyMonthKeys = useMemo(
@@ -282,7 +293,7 @@ export default function BudgetsPage() {
     onError: (error: unknown) => toast.error(extractApiError(error, t('common.error'))),
   })
 
-  const historyLabels = [...historyMonthKeys].reverse().map((key) => monthLabel(key, uiLocale))
+  const historyLabels = [...historyMonthKeys].reverse().map((key) => financialMonth.label(key, uiLocale))
 
   return (
     <div className={canWrite ? 'pb-28' : undefined}>
@@ -305,15 +316,16 @@ export default function BudgetsPage() {
                 <CopyIcon size={13} /> {t('budgets.copyAction')}
               </Button>
             )}
-            <div className="flex flex-wrap items-center gap-1">
+            {/* One row: a month named by its dates wraps inside its button, not the arrows around it. */}
+            <div className="flex min-w-0 items-center gap-1">
               <button type="button" className={STEP_BUTTON} aria-label={t('budgets.previousMonth')} onClick={() => selectMonth(shiftMonth(selectedMonth, -1))}>‹</button>
               <Popover open={monthCalOpen} onOpenChange={setMonthCalOpen}>
                 <PopoverTrigger asChild>
                   <button
                     type="button"
-                    className="inline-flex items-center justify-center gap-2 border border-border rounded-lg px-3 py-1.5 text-sm bg-card text-foreground hover:bg-muted/50 transition-all cursor-pointer min-w-[180px]"
+                    className="inline-flex items-center justify-center gap-2 border border-border rounded-lg px-3 py-1.5 text-sm bg-card text-foreground hover:bg-muted/50 transition-all cursor-pointer min-w-0 sm:min-w-[180px]"
                   >
-                    <CalendarIcon className="size-3.5 text-muted-foreground" />
+                    <CalendarIcon className="size-3.5 shrink-0 text-muted-foreground" />
                     {monthTitle}
                   </button>
                 </PopoverTrigger>
@@ -399,7 +411,7 @@ export default function BudgetsPage() {
                               event.currentTarget.focus()
                               setDrillDownCategoryId(category.id)
                             }}
-                            aria-label={t('dashboard.drillDownCategory', { category: category.name, month: monthLabel(selectedMonth, uiLocale) })}
+                            aria-label={t('dashboard.drillDownCategory', { category: category.name, month: financialMonth.label(selectedMonth, uiLocale) })}
                             className="max-w-full break-words text-start text-sm font-medium text-foreground hover:text-primary rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                           >
                             {category.name}
@@ -462,7 +474,7 @@ export default function BudgetsPage() {
         <DialogContent>
           <DialogHeader><DialogTitle>{t('budgets.suggestTitle')}</DialogTitle></DialogHeader>
           {/* DialogContent is a grid: min-w-0 stops this wrapper growing to its widest row. */}
-          <div className="space-y-4 min-w-0">
+          <fieldset disabled={!financialMonth.ready} className="space-y-4 min-w-0">
             <div className="flex items-center gap-4">
               <div className="space-y-1">
                 <Label htmlFor={`${id}-suggest-period`}>{t('budgets.suggestPeriod')}</Label>
@@ -530,10 +542,12 @@ export default function BudgetsPage() {
                 })}
               </div>
             )}
-          </div>
+          </fieldset>
+          {/* The page's own retry sits under this dialog. */}
+          {financialMonthFailed && <FinancialMonthError onRetry={() => retryFinancialMonth?.()} />}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => setSuggestOpen(false)}>{t('common.cancel')}</Button>
-            <Button type="button" disabled={!localeSettled || suggestionsInvalid || batchMutation.isPending || batchItems.length === 0} onClick={() => batchMutation.mutate()}>{t('budgets.suggestCreate')}</Button>
+            <Button type="button" disabled={!localeSettled || !financialMonth.ready || suggestionsInvalid || batchMutation.isPending || batchItems.length === 0} onClick={() => batchMutation.mutate()}>{t('budgets.suggestCreate')}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -545,7 +559,8 @@ export default function BudgetsPage() {
         onOpenChange={setCopyOpen}
         targetMonth={selectedMonth}
         targetBudgets={budgetsList ?? []}
-        targetRefreshing={budgetsFetching}
+        // The dialog is outside what the route blocks while spans load.
+        targetRefreshing={budgetsFetching || !financialMonth.ready}
       />
 
       {/* Save bar: same fixed placement as the transactions bulk-action bar, so it
@@ -581,7 +596,7 @@ export default function BudgetsPage() {
           filter={{
             title: t('dashboard.drillDownCategory', {
               category: allCategories.find((category) => category.id === drillDownCategoryId)?.name ?? drillDownCategoryId,
-              month: monthLabel(selectedMonth, uiLocale),
+              month: financialMonth.label(selectedMonth, uiLocale),
             }),
             category_id: drillDownCategoryId,
             // The budget's spending less what came back to it (#1177).
@@ -589,7 +604,8 @@ export default function BudgetsPage() {
             // With no accounts picked, the spending is the user's own: less
             // what was settled or reimbursed, too.
             ownShareCredits: activeAccountIds === null,
-            ...monthRange(selectedMonth),
+            ...financialMonth.range(selectedMonth),
+            month: selectedMonth,
             account_ids: activeAccountIds ?? undefined,
           }}
           onClose={() => setDrillDownCategoryId(null)}

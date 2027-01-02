@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
 import { PackageSearch } from 'lucide-react'
 
+import { Hint } from '@/components/ui/tooltip'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import {
   Command,
@@ -67,21 +68,22 @@ export function ProductPicker({
         if (!next) setSearch('')
       }}
     >
-      <PopoverTrigger asChild>
-        <button
-          type="button"
-          disabled={disabled}
-          aria-label={t('invoices.products.pick')}
-          title={t('invoices.products.pick')}
-          data-testid="invoice-line-pick-product"
-          className={cn(
-            'inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-input bg-card text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50',
-            className,
-          )}
-        >
-          <PackageSearch className="h-4 w-4" />
-        </button>
-      </PopoverTrigger>
+      <Hint label={t('invoices.products.pick')}>
+        <PopoverTrigger asChild>
+          <button
+            type="button"
+            disabled={disabled}
+            aria-label={t('invoices.products.pick')}
+            data-testid="invoice-line-pick-product"
+            className={cn(
+              'inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-input bg-card text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50',
+              className,
+            )}
+          >
+            <PackageSearch className="h-4 w-4" />
+          </button>
+        </PopoverTrigger>
+      </Hint>
       <PopoverContent align="start" className="w-[340px] p-0 overflow-hidden">
         <Command
           filter={(itemValue, query, keywords) => {

@@ -32,6 +32,7 @@ Securo's promise is that a person's financial data stays on their own infrastruc
 - Extended by [0025](0025-performance-benchmark-sources.md), which adds the Performance tab's market indices: Yahoo Finance for index search and history, and the Central Bank of Brazil and Ipeadata for the Índice DI, behind `PERFORMANCE_BENCHMARKS_ENABLED`.
 - Extended by [0037](0037-document-reading.md), which sends an uploaded document to the provider of the agents LLM connection a workspace picked for reading, when someone uploads one.
 - Extended by [0080](0080-filled-in-holding-values.md), which reads a symbol's daily closes from Yahoo Finance when someone fills in a holding's days before it was added; that click is its only trigger.
+- Extended by [0113](0113-fixed-income-filled-in-from-its-rate.md), which reads the CDI, the SELIC or the IPCA from the Central Bank of Brazil when someone fills in a fixed-income holding's days at an indexed rate, behind `PERFORMANCE_BENCHMARKS_ENABLED`.
 - Extended by [0076](0076-an-agent-for-what-the-rules-miss.md), which sends an uncategorized transaction's description, payee, amount and date to the provider of the agent a workspace picked for what the rules miss.
 - Extended by [0026](0026-plugin-icons-outside-the-catalog.md), which also fetches the plugin index when Connect Bank or Accounts shows an installed plugin's avatar.
 - Extended by [0098](0098-plugins-raise-notifications.md), which also fetches the plugin index when the bell, the notifications page or its preferences show a plugin's avatar.
@@ -39,6 +40,7 @@ Securo's promise is that a person's financial data stays on their own infrastruc
 - Extended by [0074](0074-plugin-readme-images-from-the-pinned-commit.md), which lets the browser load a plugin README's images from `raw.githubusercontent.com`, only from the plugin's own repository at its pinned commit, when someone opens the plugin's page.
 - Extended by [0081](0081-synced-holdings-priced-by-a-market-ticker.md), which also asks Yahoo Finance during a bank sync to confirm a ticker the provider reports for a holding.
 - Extended by [0103](0103-splits-suggested-from-price-jumps.md), which also reads a symbol's daily closes and splits from Yahoo Finance when a price refresh sees a holding's price move by 1.4x or more.
+- Extended by [0110](0110-the-national-nfse-system-is-called-only-to-issue.md), which adds the Brazilian national NFS-e system, behind `FISCAL_DOCUMENTS_ENABLED`.
 - The browser makes three requests of its own: the GitHub releases API to show the update banner (every 6 hours, can be turned off per browser), Google Fonts from `frontend/index.html`, and institution favicons from Google (the backend only builds the URL).
 
 ## Consequences

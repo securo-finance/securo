@@ -11,10 +11,11 @@ from __future__ import annotations
 
 import uuid
 from collections import defaultdict
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
-from typing import Any, Literal, Optional
+from typing import TYPE_CHECKING, Any, Callable, Literal, Optional
 
 from sqlalchemy import case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -44,11 +45,15 @@ from app.services._query_filters import (
     reporting_date_col,
     with_category_lines,
 )
+from app.services import financial_month
 from app.services.category_defaults import default_category_source_keys
 from app.services.rule_service import resolve_default_category_keys
 from app.services.admin_service import get_credit_card_accounting_mode
 from app.services.module_service import ModuleId, resolve_modules
 from app.services.viewer_currency import viewer_currency
+
+if TYPE_CHECKING:
+    from app.plugins.report_view import ReportView
 
 #: The key a group's row takes when it has none (no category, no payee).
 NONE_KEY = "none"
@@ -89,7 +94,9 @@ async def installed_report(
     """The report, or dashboard widget (ADR 0034), as the workspace installed it: never from the catalog."""
     record = await session.scalar(
         select(WorkspacePlugin).where(
-            WorkspacePlugin.workspace_id == workspace_id, WorkspacePlugin.plugin_id == plugin_id
+            WorkspacePlugin.workspace_id == workspace_id,
+            WorkspacePlugin.plugin_id == plugin_id,
+            WorkspacePlugin.enabled.is_(True),
         )
     )
     if record is None or not record.manifest:
@@ -180,6 +187,7 @@ async def _owner_share_offsets(
     currency: str,
     account_ids: Optional[list[uuid.UUID]],
     category_ids: Optional[set[uuid.UUID]],
+    month_key: Callable[[date], str],
 ) -> dict[str, Offsets]:
     """The non-owner shares of the viewer's own split rows, per report row.
 
@@ -255,7 +263,7 @@ async def _owner_share_offsets(
         )
         if not share:
             continue
-        key = _month(group) if report.group_by == "month" else (
+        key = month_key(group) if report.group_by == "month" else (
             str(group) if group is not None else NONE_KEY
         )
         credit, debit, returned = offsets.get(key, NO_OFFSETS)
@@ -292,8 +300,13 @@ async def run_report(
     start: date,
     end: date,
     account_ids: Optional[list[uuid.UUID]] = None,
+    month_rule: Optional[financial_month.FinancialMonthRule] = None,
 ) -> ReportResult:
-    """Add up the period's transactions as the report asks."""
+    """Add up the period's transactions as the report asks.
+
+    Rows grouped by month are calendar months, or the financial months of
+    `month_rule` (a dashboard widget's, ADR 0105).
+    """
     if end < start or (end - start).days > MAX_DAYS:
         raise ValueError(f"the period must run forward and span at most {MAX_DAYS} days")
     user = await session.get(User, user_id)
@@ -336,8 +349,12 @@ async def run_report(
         counts_as_user_pnl(line_category_id()),
         *scope,
     ]
+    def month_key(day: date) -> str:
+        return _month(day) if month_rule is None else financial_month.month_of(month_rule, day).key
+
     offsets = await _owner_share_offsets(
-        session, workspace_id, user_id, report, start, end, report_date, currency, account_ids, category_ids
+        session, workspace_id, user_id, report, start, end, report_date, currency, account_ids, category_ids,
+        month_key,
     )
 
     if report.group_by == "month":
@@ -347,8 +364,9 @@ async def run_report(
         month_back: dict[str, Decimal] = defaultdict(Decimal)
         for day, total, back in result.all():
             if day is not None:
-                totals[_month(day)] += Decimal(str(total or 0))
-                month_back[_month(day)] += Decimal(str(back or 0))
+                month = month_key(day)
+                totals[month] += Decimal(str(total or 0))
+                month_back[month] += Decimal(str(back or 0))
         for month, shares in offsets.items():
             adjusted = _less_others(
                 report.measure, totals.get(month, Decimal("0")), month_back.get(month, Decimal("0")), shares
@@ -356,7 +374,12 @@ async def run_report(
             # As the dashboard's period totals: income never goes below zero,
             # expenses can when more came back than was spent.
             totals[month] = max(Decimal("0"), adjusted) if report.measure == "income" else adjusted
-        rows = [ReportRow(m, m, totals.get(m, Decimal("0"))) for m in _months_between(start, end)]
+        months = (
+            _months_between(start, end)
+            if month_rule is None
+            else [m.key for m in financial_month.months_between(month_rule, start, end)]
+        )
+        rows = [ReportRow(m, m, totals.get(m, Decimal("0"))) for m in months]
         return ReportResult(report, currency, rows, sum((r.value for r in rows), Decimal("0")))
 
     base = with_category_lines(select().select_from(Transaction))
@@ -729,6 +752,34 @@ async def _asset_transactions_input(session: AsyncSession, workspace_id: uuid.UU
     ]
 
 
+async def read_inputs(
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    inputs: Sequence[str],
+    currency: str,
+    account_ids: Optional[list[uuid.UUID]] = None,
+) -> dict[str, Any]:
+    """The data a plugin's view or action asked for in its manifest, read now. All but transactions, which need a period."""
+    data: dict[str, Any] = {}
+    if "accounts" in inputs:
+        data["accounts"] = await _accounts_input(session, workspace_id, account_ids)
+    if "categories" in inputs:
+        data["categories"] = await _categories_input(session, workspace_id)
+    if "goals" in inputs:
+        data["goals"] = await _goals_input(session, workspace_id, user_id)
+    if "assets" in inputs or "asset_transactions" in inputs:
+        # A workspace without the assets module has its holdings closed to
+        # the API (ADR 0054), so a plugin doesn't get them this way either.
+        workspace = await session.get(Workspace, workspace_id)
+        has_assets = workspace is not None and ModuleId.ASSETS.value in resolve_modules(workspace)
+        if "assets" in inputs:
+            data["assets"] = await _assets_input(session, workspace_id, currency) if has_assets else []
+        if "asset_transactions" in inputs:
+            data["asset_transactions"] = await _asset_transactions_input(session, workspace_id) if has_assets else []
+    return data
+
+
 async def run_code_report(
     session: AsyncSession,
     workspace_id: uuid.UUID,
@@ -758,26 +809,11 @@ async def run_code_report(
     currency = user.primary_currency if user else get_settings().default_currency
     report_date = reporting_date_col(await get_credit_card_accounting_mode(session))
 
-    data: dict[str, Any] = {}
+    data = await read_inputs(session, workspace_id, user_id, report.inputs, currency, account_ids)
     if "transactions" in report.inputs:
         data["transactions"] = await _transactions_input(
             session, workspace_id, user_id, currency, start, end, account_ids, report_date
         )
-    if "accounts" in report.inputs:
-        data["accounts"] = await _accounts_input(session, workspace_id, account_ids)
-    if "categories" in report.inputs:
-        data["categories"] = await _categories_input(session, workspace_id)
-    if "goals" in report.inputs:
-        data["goals"] = await _goals_input(session, workspace_id, user_id)
-    if "assets" in report.inputs or "asset_transactions" in report.inputs:
-        # A workspace without the assets module has its holdings closed to
-        # the API (ADR 0054), so a plugin doesn't get them this way either.
-        workspace = await session.get(Workspace, workspace_id)
-        has_assets = workspace is not None and ModuleId.ASSETS.value in resolve_modules(workspace)
-        if "assets" in report.inputs:
-            data["assets"] = await _assets_input(session, workspace_id, currency) if has_assets else []
-        if "asset_transactions" in report.inputs:
-            data["asset_transactions"] = await _asset_transactions_input(session, workspace_id) if has_assets else []
     params = {
         report.METHOD: report.key,
         "start_date": start.isoformat(),
@@ -792,7 +828,9 @@ async def run_code_report(
 
     async def call() -> Any:
         async with runner.RunnerClient() as client:
-            return await client.call(record.plugin_id, report.METHOD, params, securo=securo, commit=record.commit)
+            return await client.call(
+                record.plugin_id, report.METHOD, params, securo=securo, commit=record.commit, queue="views"
+            )
 
     try:
         try:
@@ -801,7 +839,7 @@ async def run_code_report(
             # The runner lost this commit (a new volume): put it back once, as a sync does.
             from app.plugins.connections import _reinstall
 
-            if exc.status != 404 or not await _reinstall(record):
+            if exc.status != 404 or not await _reinstall(session, record):
                 raise
             result = await call()
     except runner.PluginCallFailed as exc:
@@ -817,3 +855,43 @@ async def run_code_report(
     if view.currency is None:
         view.currency = currency
     return view
+
+
+async def drawable(
+    session: AsyncSession, record: WorkspacePlugin, view: ReportView, *, widgets: bool = True
+) -> dict[str, Any]:
+    """The view as the API sends it (ADR 0114).
+
+    A `custom` block goes out as its fallback, an ordinary block, with what
+    the browser needs for the widget beside it in `custom`: a client that
+    doesn't know widgets draws the fallback. Without `widgets` that is all
+    there is. An access token gets that, as `data` is meant for the plugin's
+    own script and the token may be another plugin's.
+    """
+    from app.plugins import scripts
+    from app.plugins.report_view import CustomBlock
+
+    answer = view.model_dump(exclude_none=True)
+    custom = {i: block for i, block in enumerate(view.blocks) if isinstance(block, CustomBlock)}
+    if not custom:
+        return answer
+    manifest = parse_manifest(record.manifest)
+    kept = await scripts.checksums(session, record.plugin_id, record.commit)
+    for i, block in custom.items():
+        if block.script not in manifest.view_scripts:
+            raise CodeReportFailed(f"the view names a script the plugin doesn't have: {block.script}")
+        plain = block.fallback.model_dump(exclude_none=True)
+        plain |= block.model_dump(include={"title", "width"}, exclude_none=True)
+        # A script can be gone, while the plugin is updated for example: then the plain version is all there is.
+        if widgets and block.script in kept:
+            plain["custom"] = {
+                "plugin_id": record.plugin_id,
+                "workspace_id": str(record.workspace_id),
+                "commit": record.commit,
+                "script": kept[block.script],
+                "libraries": manifest.view_scripts[block.script].libraries,
+                "height": block.height,
+                "data": block.data,
+            }
+        answer["blocks"][i] = plain
+    return answer

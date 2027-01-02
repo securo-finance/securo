@@ -26,9 +26,10 @@ interface CurrencySelectProps {
   // Narrow triggers (an amount's currency) show only the code; the list
   // still names each currency.
   compact?: boolean
+  disabled?: boolean
 }
 
-export function CurrencySelect({ value, onChange, id, className, options = CURRENCIES, compact = false }: CurrencySelectProps) {
+export function CurrencySelect({ value, onChange, id, className, options = CURRENCIES, compact = false, disabled = false }: CurrencySelectProps) {
   const { t, i18n } = useTranslation()
   const [open, setOpen] = useState(false)
   const [search, setSearch] = useState('')
@@ -74,17 +75,19 @@ export function CurrencySelect({ value, onChange, id, className, options = CURRE
         type="button"
         role="combobox"
         aria-expanded={open}
+        disabled={disabled}
         onKeyDown={(event) => {
+          if (disabled) return
           if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
             event.preventDefault()
             changeOpen(true)
           }
         }}
-        className={cn('flex h-9 w-full items-center justify-between gap-2 rounded-md border border-input bg-card px-3 py-2 text-start text-sm shadow-xs transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', className)}
+        className={cn('flex h-9 w-full items-center justify-between gap-2 rounded-md border border-input bg-card px-3 py-2 text-start text-sm shadow-xs transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50', className)}
       >
         {selected?.flag && !compact && <span aria-hidden="true">{selected.flag}</span>}
         <span className="min-w-0 flex-1 truncate">{label}</span>
-        <ChevronDownIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <ChevronDownIcon className="size-4 shrink-0 opacity-50" aria-hidden="true" />
       </button>
     </PopoverTrigger>
   )

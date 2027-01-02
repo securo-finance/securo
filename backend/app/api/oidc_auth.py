@@ -16,7 +16,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import RedirectResponse
 from fastapi_users import schemas
 from fastapi_users.exceptions import UserAlreadyExists
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -24,11 +24,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.auth import UserManager, get_jwt_strategy, get_user_manager
 from app.core.config import get_settings
 from app.core.database import get_async_session
+from app.core.rate_limit import login_rate_limit
 from app.core.redis import get_redis
 from app.models.account import Account
 from app.models.user import User
 from app.models.workspace import WORKSPACE_ROLES, Workspace, WorkspaceMember
-from app.services import account_lookup_service, admin_service
+from app.services import account_lookup_service, admin_service, oidc_app_service
 from app.services.category_service import create_default_categories
 from app.services.rule_service import create_default_rules
 from app.services.workspace_service import create_personal_workspace_for_user
@@ -46,6 +47,28 @@ class OIDCConfigResponse(BaseModel):
     # Recovery by email exists only with EMAIL_ENABLED; the sign-in page reads
     # it here, next to the other sign-in options.
     password_reset_enabled: bool = False
+    # Addresses a native app may return to: an app offers this sign-in only
+    # when its own is listed.
+    app_redirect_uris: list[str] = []
+
+
+class InvalidProviderAnswer(HTTPException):
+    """The provider's own answer is missing or wrong, whoever is signing in.
+
+    The web answers it like any other 400. An app is told that the provider
+    failed, not that the account was refused (`_app_error`).
+    """
+
+
+class OIDCAppTokenRequest(BaseModel):
+    code: str = Field(min_length=1, max_length=128)
+    # RFC 7636, section 4.1.
+    code_verifier: str = Field(pattern=r"^[A-Za-z0-9._~-]{43,128}$")
+
+
+class OIDCAppTokenResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
 
 
 class OIDCLogoutUrlResponse(BaseModel):
@@ -218,6 +241,9 @@ async def oidc_config():
         provider_name=settings.oidc_provider_name or "OIDC",
         local_auth_enabled=settings.local_auth_enabled,
         password_reset_enabled=settings.email_enabled,
+        app_redirect_uris=(
+            oidc_app_service.allowed_redirect_uris() if settings.oidc_login_available else []
+        ),
     )
 
 
@@ -228,10 +254,17 @@ async def oidc_logout_url():
 
 
 @router.get("/login")
-async def oidc_login():
+async def oidc_login(
+    app_redirect_uri: str | None = Query(None),
+    app_code_challenge: str | None = Query(None),
+):
     settings = get_settings()
     if not settings.oidc_client_id:
         raise HTTPException(status_code=500, detail="OIDC_CLIENT_ID is required")
+    try:
+        app_return = oidc_app_service.app_return(app_redirect_uri, app_code_challenge)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     discovery = await _discover()
     authorization_endpoint = discovery.get("authorization_endpoint")
     if not authorization_endpoint:
@@ -243,10 +276,13 @@ async def oidc_login():
     code_challenge = base64.urlsafe_b64encode(
         hashlib.sha256(code_verifier.encode()).digest()
     ).rstrip(b"=").decode()
+    state_data: dict[str, Any] = {"nonce": nonce, "code_verifier": code_verifier}
+    if app_return is not None:
+        state_data["app"] = app_return
     r = await get_redis()
     await r.set(
         f"oidc_state:{state}",
-        json.dumps({"nonce": nonce, "code_verifier": code_verifier}),
+        json.dumps(state_data),
         ex=OIDC_STATE_TTL,
     )
 
@@ -338,16 +374,16 @@ async def _decode_id_token(
     try:
         headers = jwt.get_unverified_header(id_token)
     except jwt.InvalidTokenError as exc:
-        raise HTTPException(status_code=400, detail="Invalid OIDC id_token") from exc
+        raise InvalidProviderAnswer(status_code=400, detail="Invalid OIDC id_token") from exc
     key = next((k for k in jwks.get("keys", []) if k.get("kid") == headers.get("kid")), None)
     if key is None:
-        raise HTTPException(status_code=400, detail="OIDC signing key not found")
+        raise InvalidProviderAnswer(status_code=400, detail="OIDC signing key not found")
     # The algorithm comes from the provider's key, never from the token's
     # header, and only asymmetric ones: an HS* token signed with the public
     # key is refused.
     algorithm = key.get("alg", "RS256")
     if not isinstance(algorithm, str) or algorithm not in _OIDC_ALGORITHMS:
-        raise HTTPException(status_code=400, detail="Invalid OIDC id_token")
+        raise InvalidProviderAnswer(status_code=400, detail="Invalid OIDC id_token")
     try:
         claims = jwt.decode(
             id_token,
@@ -360,11 +396,11 @@ async def _decode_id_token(
             options={"verify_iat": False},
         )
     except jwt.PyJWTError as exc:
-        raise HTTPException(status_code=400, detail="Invalid OIDC id_token") from exc
+        raise InvalidProviderAnswer(status_code=400, detail="Invalid OIDC id_token") from exc
     if not _at_hash_matches(claims, key, algorithm, access_token):
-        raise HTTPException(status_code=400, detail="Invalid OIDC id_token")
+        raise InvalidProviderAnswer(status_code=400, detail="Invalid OIDC id_token")
     if claims.get("nonce") != nonce:
-        raise HTTPException(status_code=400, detail="Invalid OIDC nonce")
+        raise InvalidProviderAnswer(status_code=400, detail="Invalid OIDC nonce")
     return claims
 
 
@@ -520,14 +556,14 @@ async def _get_or_create_oidc_user(
 ) -> User:
     settings = get_settings()
     if userinfo.get("sub") is not None and userinfo.get("sub") != claims.get("sub"):
-        raise HTTPException(status_code=400, detail="OIDC userinfo subject does not match id_token subject")
+        raise InvalidProviderAnswer(status_code=400, detail="OIDC userinfo subject does not match id_token subject")
     # Userinfo is fetched with a bearer token, but the id_token is the signed,
     # audience-validated source of truth. Let signed claims win for overlapping
     # identity and authorization fields such as email, email_verified, and groups.
     merged = {**userinfo, **claims}
     subject = merged.get("sub")
     if not subject:
-        raise HTTPException(status_code=400, detail="OIDC provider did not return a subject claim")
+        raise InvalidProviderAnswer(status_code=400, detail="OIDC provider did not return a subject claim")
     subject = str(subject)
     if not issuer:
         raise HTTPException(status_code=500, detail="OIDC discovery is missing issuer")
@@ -645,10 +681,61 @@ async def _get_or_create_oidc_user(
     return user
 
 
+async def _signed_in_user(
+    code: str, state_data: dict[str, Any], session: AsyncSession, user_manager: UserManager
+) -> User:
+    """The account behind the code the provider sent back."""
+    discovery = await _discover()
+    token_response = await _exchange_code(discovery, code, state_data.get("code_verifier", ""))
+    id_token = token_response.get("id_token")
+    if not id_token:
+        raise InvalidProviderAnswer(status_code=400, detail="OIDC provider did not return an id_token")
+    claims = await _decode_id_token(
+        discovery, id_token, state_data["nonce"], token_response.get("access_token", "")
+    )
+    userinfo = await _fetch_userinfo(discovery, token_response.get("access_token", ""))
+    user = await _get_or_create_oidc_user(claims, userinfo, discovery.get("issuer", ""), session, user_manager)
+    if not user.is_active:
+        raise HTTPException(status_code=403, detail="User is inactive")
+    return user
+
+
+# RFC 6749, section 4.1.2.1, without `access_denied`: the provider failed or
+# refused the request itself, so the person did not cancel anything.
+_PROVIDER_FAILURES = frozenset(
+    {
+        "invalid_request",
+        "invalid_scope",
+        "server_error",
+        "temporarily_unavailable",
+        "unauthorized_client",
+        "unsupported_response_type",
+    }
+)
+
+
+def _app_error(exc: Exception) -> dict[str, str]:
+    """What the app is told when the sign-in fails. A refusal carries its
+    reason; a failure of the server or the provider does not."""
+    refused = isinstance(exc, HTTPException) and exc.status_code < 500
+    if refused and not isinstance(exc, InvalidProviderAnswer):
+        return {"error": "access_denied", "error_description": str(exc.detail)}
+    # Our own wording, or only the kind: an httpx message can quote a URL that
+    # holds a credential. An unexpected failure needs its traceback to be found.
+    expected = isinstance(exc, (HTTPException, httpx.HTTPError))
+    logger.warning(
+        "OIDC sign-in from an app failed (%s)",
+        exc.detail if isinstance(exc, HTTPException) else type(exc).__name__,
+        exc_info=None if expected else exc,
+    )
+    return {"error": "server_error"}
+
+
 @router.get("/callback")
 async def oidc_callback(
-    code: str = Query(...),
+    code: str | None = Query(None),
     state: str = Query(...),
+    error: str | None = Query(None),
     session: AsyncSession = Depends(get_async_session),
     user_manager: UserManager = Depends(get_user_manager),
 ):
@@ -661,19 +748,47 @@ async def oidc_callback(
     if isinstance(raw_state, bytes):
         raw_state = raw_state.decode()
     state_data = json.loads(raw_state)
+    app_return = state_data.get("app")
 
-    discovery = await _discover()
-    token_response = await _exchange_code(discovery, code, state_data.get("code_verifier", ""))
-    id_token = token_response.get("id_token")
-    if not id_token:
-        raise HTTPException(status_code=400, detail="OIDC provider did not return an id_token")
-    claims = await _decode_id_token(
-        discovery, id_token, state_data["nonce"], token_response.get("access_token", "")
-    )
-    userinfo = await _fetch_userinfo(discovery, token_response.get("access_token", ""))
-    user = await _get_or_create_oidc_user(claims, userinfo, discovery.get("issuer", ""), session, user_manager)
-    if not user.is_active:
-        raise HTTPException(status_code=403, detail="User is inactive")
+    if code is None:
+        # The person cancelled, the provider refused them, or it failed.
+        if app_return is None:
+            raise HTTPException(status_code=422, detail="OIDC provider did not return a code")
+        app_error = "access_denied"
+        if error in _PROVIDER_FAILURES:
+            logger.warning("OIDC provider answered an app sign-in with %s", error)
+            app_error = "server_error"
+        return RedirectResponse(
+            oidc_app_service.return_url(app_return["redirect_uri"], error=app_error)
+        )
+    try:
+        user = await _signed_in_user(code, state_data, session, user_manager)
+        if app_return is not None:
+            app_code = await oidc_app_service.issue_code(user, app_return["code_challenge"])
+            return RedirectResponse(
+                oidc_app_service.return_url(app_return["redirect_uri"], code=app_code)
+            )
+    except Exception as exc:
+        if app_return is None:
+            raise
+        # Whatever failed (a provider answering a page instead of JSON, Redis
+        # down): on an error page in the browser, the person never gets back.
+        return RedirectResponse(
+            oidc_app_service.return_url(app_return["redirect_uri"], **_app_error(exc))
+        )
     token = await get_jwt_strategy().write_token(user)
     frontend_url = get_settings().frontend_url.rstrip("/")
     return RedirectResponse(f"{frontend_url}/auth/oidc/callback#access_token={token}&token_type=bearer")
+
+
+@router.post(
+    "/app-token", response_model=OIDCAppTokenResponse, dependencies=[Depends(login_rate_limit)]
+)
+async def oidc_app_token(
+    data: OIDCAppTokenRequest, session: AsyncSession = Depends(get_async_session)
+):
+    """The app's last step: its one-time code for a session (ADR 0108)."""
+    token = await oidc_app_service.redeem_code(session, data.code, data.code_verifier)
+    if token is None:
+        raise HTTPException(status_code=400, detail="Invalid or expired code")
+    return OIDCAppTokenResponse(access_token=token)

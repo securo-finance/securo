@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-29
-- Extends: [0081](0081-synced-holdings-priced-by-a-market-ticker.md), [0103](0103-splits-suggested-from-price-jumps.md)
+- Extends: [0081](0081-synced-holdings-priced-by-a-market-ticker.md), [0103](0103-splits-suggested-from-price-jumps.md), [0104](0104-prices-stored-on-their-trading-day.md)
 
 ## Context
 
@@ -21,7 +21,8 @@ Volume 0 alone doesn't mean the quote is wrong: some listed funds never report v
 - The volumes come from the requests already made. The batch download asks for a year of daily rows instead of five days, in the same request per ticker, because five days hold only four complete sessions while today's is open, and because the day the quote stopped is then the same as the one read from the rows behind a single quote. The result is cached with the quote.
 - A holding on its broker's value takes no split suggestion (ADR 0103): going to or from that value is not a price jump.
 - The holding's row shows an info icon that explains the source on hover, focus or tap, not a warning: nothing is wrong, and there is nothing for the person to do.
-- Points already stored are not rewritten. The chart shows the change on the day the price source changes.
+- **The broker's value is stored as today's**, by the sync, the daily refresh and a manual one alike. The stalled quote's own trading day (ADR 0104) never gets it. `Asset.last_price_on` stays the quote's day, so an older quote is still told from a newer one.
+- Points already stored are not rewritten when the broker's value takes over: the chart shows the change that day. When the market comes back, its close goes on its trading day, and the days stored since at the broker's value carry it.
 
 ## Consequences
 

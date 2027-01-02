@@ -24,7 +24,6 @@ Performance measured price alone. When a stock pays a dividend its price drops b
 
 - Past figures change for anyone who recorded payouts: returns, contributions, risk figures and the holdings' total return. The Performance tab says returns include income.
 - A payout recorded for a yield that stayed inside the holding counts twice, once in its value and once as a payout. Nothing in the data tells the two apart; the interface asks to record only income that was paid out. A reserve synced as an asset (ADR 0093) is the exception: every change in it is money moved, so a payout is the only way its yield shows.
-- A price stored under the wrong day parts a payout from its drop. The daily refresh stores the last close under today, so one that runs before the market opens shows the ex-date's payout as a gain until the next day's price.
 - A trade on a day with no close leaves the holding at its last close, so a period cut between that trade and the next close sees the payout without the drop. The whole period is right.
 - Payouts from a stretch with no prices are measured against the last known one, which overstates a time-weighted return when the price rose. Filling in the price history (ADR 0080) corrects it.
 - A synced holding with no trades has no record of units sold. If its provider lowers the reported cost after a redemption, past payouts are compared with the cost of what is left.

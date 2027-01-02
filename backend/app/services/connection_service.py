@@ -5,7 +5,7 @@ import re
 import uuid
 from urllib.parse import quote, unquote
 from collections.abc import Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import asdict, dataclass, field, replace
 from datetime import date, datetime, timedelta, timezone
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from itertools import combinations
@@ -29,7 +29,13 @@ from app.core.money import (
     quantize_bounded_conversion,
 )
 from app.models.asset import (
+    COST_SEED_DATE_METADATA_KEY,
+    PROVIDER_ACCRUAL_METADATA_KEY,
+    PROVIDER_COST_DATE_METADATA_KEY,
+    PROVIDER_COST_METADATA_KEY,
     PROVIDER_SELL_DATE_METADATA_KEY,
+    PROVIDER_UNITS_METADATA_KEY,
+    OWN_PURCHASE_DATE_METADATA_KEY,
     PROVIDER_VALUE_DATE_METADATA_KEY,
     PROVIDER_UNIT_VALUE_METADATA_KEY,
     PROVIDER_VALUE_METADATA_KEY,
@@ -38,6 +44,8 @@ from app.models.asset import (
     RESERVE_ASSET_EXTERNAL_ID_PREFIX,
     RESERVE_KEPT_SALE_DATE_METADATA_KEY,
     RESERVE_MISSING_SINCE_METADATA_KEY,
+    SALE_DISMISSED_METADATA_KEY,
+    UNCONFIRMED_WITHDRAWAL_METADATA_KEY,
     Asset,
 )
 from app.models.asset_income import AssetIncome
@@ -1464,7 +1472,8 @@ async def _fetch_holdings(
 
     Provider-side failures are tolerated (not every connector exposes
     investment data, and a brokerage hiccup must not break the bank-account
-    sync), so they are logged and reported as None.
+    sync), so they are logged and reported as None. Withdrawn holdings come
+    back with the day they were sold when something proves it.
     """
     try:
         provider = provider or get_provider(
@@ -1473,12 +1482,15 @@ async def _fetch_holdings(
         # A plugin's payload may leave holdings out of a run: nothing to sync.
         if getattr(provider, "holdings_fetched", True) is False:
             return None
-        return await provider.get_holdings(credentials)
+        holdings = await provider.get_holdings(credentials)
     except Exception:  # noqa: BLE001
         logger.exception(
             "Failed to fetch holdings for connection %s", connection.id
         )
         return None
+    if not holdings:
+        return holdings
+    return await _with_sale_proof(session, connection, credentials, provider, holdings)
 
 
 @dataclass(frozen=True)
@@ -1536,6 +1548,42 @@ def _stays_counted(existing: Optional[Asset], connection_id: uuid.UUID) -> bool:
     return not (existing.is_archived and existing.connection_id == connection_id)
 
 
+def _open_for_sync(asset: Asset) -> bool:
+    """Whether the asset is held today and no one but the sync dated its sale.
+
+    A date still ahead that the sync set itself proves nothing: left alone, it
+    would take the holding out of net worth on the day it comes.
+    """
+    return asset.sell_date is None or (
+        asset.sell_date > app_today() and _provider_sell_date_reverts(asset)
+    )
+
+
+def _held_without_proof(holding: HoldingData, existing: Optional[Asset]) -> bool:
+    """Whether a withdrawn holding stays held because nothing proves its sale."""
+    return (
+        holding.is_withdrawn
+        and holding.withdrawal_needs_proof
+        and holding.closed_on is None
+        and existing is not None
+        and _open_for_sync(existing)
+    )
+
+
+async def _assets_by_external_id(
+    session: AsyncSession, connection: BankConnection, external_ids: list[str]
+) -> dict[str, Asset]:
+    """The assets the holdings sync matches these provider ids to."""
+    rows = await session.scalars(
+        select(Asset).where(
+            Asset.workspace_id == connection.workspace_id,
+            Asset.source == connection.provider,
+            Asset.external_id.in_(external_ids),
+        )
+    )
+    return {asset.external_id: asset for asset in rows if asset.external_id}
+
+
 async def _counted_holdings(
     session: AsyncSession,
     connection: BankConnection,
@@ -1546,7 +1594,8 @@ async def _counted_holdings(
 
     A fetched payload decides on its own: withdrawn positions are not
     counted, and neither are positions whose stored asset the user sold or
-    archived, since the assets sync keeps that state. Without a payload
+    archived, since the assets sync keeps that state. A withdrawal nothing
+    proves is still held, at its latest stored value. Without a payload
     (asset sync disabled, or the fetch failed) the assets sync does not run
     and whatever it stored last stays in place, so the answer comes from
     the database: every live (not archived, not sold) asset this
@@ -1555,26 +1604,26 @@ async def _counted_holdings(
     wallet means unattributed.
     """
     if holdings is not None:
-        live = [h for h in holdings if not h.is_withdrawn]
-        if not live:
+        listed = [h for h in holdings if not h.is_withdrawn or h.withdrawal_needs_proof]
+        if not listed:
             return []
-        existing_by_external = {
-            asset.external_id: asset
-            for asset in (
-                await session.scalars(
-                    select(Asset).where(
-                        Asset.workspace_id == connection.workspace_id,
-                        Asset.source == connection.provider,
-                        Asset.external_id.in_([h.external_id for h in live]),
+        existing_by_external = await _assets_by_external_id(
+            session, connection, [h.external_id for h in listed]
+        )
+        counted = []
+        for h in listed:
+            existing = existing_by_external.get(h.external_id)
+            if not _stays_counted(existing, connection.id):
+                continue
+            if not h.is_withdrawn:
+                counted.append(_CountedHolding(h.account_external_id, h.current_value, h.currency))
+            elif existing is not None and _held_without_proof(h, existing):
+                last = await _latest_reported_value(session, existing)
+                if last is not None:
+                    counted.append(
+                        _CountedHolding(h.account_external_id, last.amount, existing.currency)
                     )
-                )
-            ).all()
-        }
-        return [
-            _CountedHolding(h.account_external_id, h.current_value, h.currency)
-            for h in live
-            if _stays_counted(existing_by_external.get(h.external_id), connection.id)
-        ]
+        return counted
 
     latest_value = (
         select(AssetValue.amount)
@@ -1624,6 +1673,10 @@ async def _counted_holdings(
 # auto-invested money (issue #1459).
 _AUTO_INVEST_MATCH_RELATIVE = Decimal("0.001")
 _AUTO_INVEST_MATCH_ABSOLUTE = Decimal("1")
+
+# How long a bank may go on reporting units already sold: settlement, plus a
+# weekend or a holiday.
+_SALE_REPORTING_DELAY = timedelta(days=7)
 
 
 def _mirrors_auto_invested(holding: _CountedHolding, acc: AccountData) -> bool:
@@ -1785,6 +1838,8 @@ async def _sync_holdings(
     investment data, and we don't want a brokerage hiccup to break the
     bank-account sync that just succeeded.
     """
+    from app.services.asset_transaction_service import settle_synced_cost
+
     if holdings is None:
         holdings = await _fetch_holdings(session, connection, credentials, provider)
         if holdings is None:
@@ -2072,6 +2127,28 @@ async def _sync_holdings(
     seen: set[str] = set()
     # Every asset this sync wrote, for the holdings' trades below.
     synced_assets: dict[str, Asset] = {}
+    # Holdings whose cost the user's trades may set: the same ones `_ledger_candidates`
+    # leaves the provider's trades out of. Read under the lock every ledger
+    # write takes, so a trade typed meanwhile is either seen here or waits for
+    # this sync. By id, like the other writers that lock several holdings.
+    reported_ids = {holding.external_id for holding in holdings}
+    # The valuation is asked here, not of the rows read earlier: a ticker may
+    # have been linked since.
+    market_priced = list(await session.scalars(
+        select(Asset)
+        .where(
+            Asset.id.in_([
+                asset.id
+                for external_id, asset in existing_by_external.items()
+                if external_id in reported_ids
+            ]),
+            Asset.valuation_method == "market_price",
+        )
+        .order_by(Asset.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ))
+    costed_by_hand = await _assets_with_trades_of_other_source(session, market_priced, source)
 
     for holding in holdings:
         seen.add(holding.external_id)
@@ -2085,6 +2162,7 @@ async def _sync_holdings(
         #     the user) so it drops out of current totals but historical
         #     AssetValues remain visible in reports. No new AssetValue —
         #     appending today's zero would bury the real closing value.
+        #     A withdrawal that needs proof and has none closes nothing.
         # A position opened and closed between two syncs still has a history
         # when its trades come along (reported with it, or fetched first by
         # _fetch_first_listed_closed): it's imported, and its ledger sells it.
@@ -2097,10 +2175,41 @@ async def _sync_holdings(
         if holding.is_withdrawn and not closed_with_history:
             if existing is None:
                 continue
+            previous_metadata = existing.external_metadata or {}
+            if _held_without_proof(holding, existing):
+                # Units, value and its date stay as last read, and the ledger
+                # code below never sees it (ADR 0106).
+                existing.sell_date = None
+                existing.external_metadata = {
+                    **{
+                        key: value
+                        for key, value in previous_metadata.items()
+                        if key != _PROVIDER_SELL_DATE_METADATA_KEY
+                    },
+                    UNCONFIRMED_WITHDRAWAL_METADATA_KEY: True,
+                }
+                if existing.connection_id != connection.id:
+                    # Archived when its connection was removed: held again,
+                    # like any holding a new connection brings back, since the
+                    # account's deduction counts it (_stays_counted).
+                    existing.is_archived = False
+                existing.connection_id = connection.id
+                continue
+            if (
+                holding.withdrawal_needs_proof
+                and existing.sell_date is not None
+                and previous_metadata.get(UNCONFIRMED_WITHDRAWAL_METADATA_KEY)
+            ):
+                # The person confirmed this sale: nothing here is the sync's.
+                existing.connection_id = connection.id
+                continue
             provider_sell_date: Optional[str] = None
-            if existing.sell_date is None:
-                existing.sell_date = today
-                provider_sell_date = today.isoformat()
+            if existing.sell_date is None or (
+                holding.closed_on is not None and _open_for_sync(existing)
+            ):
+                sold_on = holding.closed_on or today
+                existing.sell_date = sold_on
+                provider_sell_date = sold_on.isoformat()
             else:
                 # Preserve provenance across repeated withdrawn payloads, but
                 # deliberately drop it once the user changes the date.
@@ -2119,9 +2228,13 @@ async def _sync_holdings(
             withdrawn_metadata = dict(_provider_metadata(holding) or {})
             if provider_sell_date is not None:
                 withdrawn_metadata[_PROVIDER_SELL_DATE_METADATA_KEY] = provider_sell_date
+            withdrawn_metadata.update(_reported_cost(holding))
+            _carry_own_cost(existing.external_metadata, withdrawn_metadata)
             existing.external_metadata = _with_stalled_quote(withdrawn_metadata or None, existing)
             existing.connection_id = connection.id
             synced_assets[holding.external_id] = existing
+            if existing.id in costed_by_hand:
+                await settle_synced_cost(session, existing)
             continue
 
         # A provider-reported closure is reversible. The prior raw status is
@@ -2176,7 +2289,11 @@ async def _sync_holdings(
         # Seed a historical value at purchase_date so users get a real
         # evolution curve from day one — not just today's snapshot.
         # Idempotent: skips if any AssetValue already exists at that date.
-        if holding.purchase_date and holding.purchase_price is not None:
+        # With hand trades, the cost and that value follow whether the trades
+        # cover the units just written (#2683).
+        if asset.id in costed_by_hand:
+            await settle_synced_cost(session, asset)
+        elif holding.purchase_date and holding.purchase_price is not None:
             await _ensure_historical_seed(
                 session, asset, holding.purchase_date, holding.purchase_price
             )
@@ -2295,6 +2412,241 @@ def _reconciled_trades(
     if len(unique) < len(ordered) and replays(unique):
         return unique
     return None
+
+
+async def _latest_reported_value(
+    session: AsyncSession, asset: Asset, *, before: Optional[date] = None
+) -> Optional[AssetValue]:
+    """The asset's latest reported value up to today, or before a day."""
+    query = select(AssetValue).where(
+        AssetValue.asset_id == asset.id, reported_values(), AssetValue.date <= app_today()
+    )
+    if before is not None:
+        query = query.where(AssetValue.date < before)
+    return await session.scalar(query.order_by(AssetValue.date.desc()).limit(1))
+
+
+async def _units_last_changed(
+    session: AsyncSession, held: AssetValue, units: Optional[Decimal]
+) -> date:
+    """The first day of the run of values that carry the same units as `held`.
+
+    A quote is stored like a value the bank reported, with the units already
+    known: it says nothing about what was traded since the bank last read them.
+    Two values carry the same units when rounding explains the difference.
+    """
+    first = held.date
+    if not units:
+        return first
+    earlier = await session.execute(
+        select(AssetValue.date, AssetValue.amount, AssetValue.price)
+        .where(
+            AssetValue.asset_id == held.asset_id, reported_values(), AssetValue.date < held.date
+        )
+        .order_by(AssetValue.date.desc())
+    )
+    for day, amount, price in earlier:
+        # A value typed by hand, or one put back when a ticker is unlinked,
+        # carries no unit value: it says nothing about the units.
+        if not price:
+            continue
+        if abs(amount - units * price) > Decimal("0.01") + units * Decimal("0.000001"):
+            break
+        first = day
+    return first
+
+
+async def _sold_out_on(
+    session: AsyncSession,
+    asset: Asset,
+    trades: list[HoldingTradeData],
+    *,
+    complete: bool,
+    is_balance: bool,
+) -> Optional[date]:
+    """The day `trades` sold everything the asset held.
+
+    What was sold from some day on, less what was bought, has to cover the
+    quantity held just before that day. Measuring against that day's quantity,
+    and not the latest one, keeps a partial sale the quantity already reflects
+    from passing for a sale of the rest. What was traded between the day that
+    quantity first showed and that day counts too: a purchase the bank never
+    reported in the quantity is still held after a sale of the earlier units.
+
+    `complete` says the trades replay to zero from the first one. That alone is
+    no proof: they can still add up to less than the bank reported held. They
+    can close a holding first read after its sale, or one whose quantity isn't
+    known when the money covers its value. A partial history does neither.
+
+    `is_balance` says the holding is a whole balance reported as one unit. A
+    partial redemption can be reported as one unit too, so the money has to
+    cover the balance as well.
+    """
+    if not complete:
+        trades = list({(t.kind, t.date, t.quantity, t.price, t.fee): t for t in trades}.values())
+    newest = await _latest_reported_value(session, asset)
+    if newest is None:
+        return None
+    for day in sorted({t.date for t in trades if t.kind == "sell"}, reverse=True):
+        held = await _latest_reported_value(session, asset, before=day)
+        if held is None:
+            if not complete:
+                return None
+            held = newest
+        if held.id == newest.id or is_balance:
+            units = asset.units
+        elif held.price:
+            units = Decimal(str(held.amount)) / Decimal(str(held.price))
+        elif complete:
+            units = asset.units
+        else:
+            continue
+        if not units and not complete:
+            continue
+        since = [t for t in trades if t.date >= day]
+        between = [t for t in trades if held.date < t.date < day]
+        # A balance is one unit whatever is added to it: there the money tells.
+        if units is not None and not is_balance:
+            # Rounding can hide a small change in the units, so counting from
+            # further back may only add to what the sale has to cover.
+            units += max(
+                sum(
+                    (
+                        t.quantity if t.kind == "buy" else -t.quantity
+                        for t in trades
+                        if start < t.date < day
+                    ),
+                    Decimal("0"),
+                )
+                for start in (held.date, await _units_last_changed(session, held, units))
+            )
+        if units is not None:
+            net = sum(
+                (t.quantity if t.kind == "sell" else -t.quantity for t in since), Decimal("0")
+            )
+            if net < units - max(Decimal("0.0001"), units * Decimal("0.000001")):
+                continue
+        if is_balance or units is None:
+            paid = sum(
+                (
+                    t.quantity * t.price if t.kind == "sell" else -t.quantity * t.price
+                    for t in since
+                ),
+                Decimal("0"),
+            )
+            balance = held.amount + sum(
+                (
+                    t.quantity * t.price if t.kind == "buy" else -t.quantity * t.price
+                    for t in between
+                ),
+                Decimal("0"),
+            )
+            if paid < balance * (1 - _AUTO_INVEST_MATCH_RELATIVE):
+                continue
+        sold_on = max(t.date for t in since if t.kind == "sell")
+        # The bank went on reporting units long after: not the ones sold here.
+        if newest.amount > 0 and newest.date > sold_on + _SALE_REPORTING_DELAY:
+            return None
+        return sold_on
+    return None
+
+
+async def _with_sale_proof(
+    session: AsyncSession,
+    connection: BankConnection,
+    credentials: dict,
+    provider: BankProvider,
+    holdings: list[HoldingData],
+) -> list[HoldingData]:
+    """`holdings`, with the sale day of each withdrawn one something proves sold.
+
+    Runs before the account balances are computed, since a holding nothing
+    proves sold is still counted next to them. The proof is a maturity date
+    the bank was fully read after, or trades that empty the position; a holding
+    whose sale date the person cleared is not questioned again. What could not
+    be fetched proves nothing, and is asked for again on the next sync.
+    """
+    suspects = [h for h in holdings if h.is_withdrawn and h.withdrawal_needs_proof]
+    if not suspects:
+        return holdings
+    existing = await _assets_by_external_id(
+        session, connection, [h.external_id for h in suspects]
+    )
+    today = app_today()
+    open_suspects: list[HoldingData] = []
+    matured: dict[str, date] = {}
+    for holding in suspects:
+        asset = existing.get(holding.external_id)
+        if (
+            asset is None
+            or not _open_for_sync(asset)
+            or (asset.external_metadata or {}).get(SALE_DISMISSED_METADATA_KEY)
+        ):
+            continue
+        open_suspects.append(holding)
+        matures = holding.maturity_date or asset.maturity_date
+        if matures is not None and matures < today:
+            matured[holding.external_id] = matures
+
+    closed: dict[str, date] = {}
+    if matured:
+        # While the bank can't be read, the account the money went to is as
+        # stale as the holding. Our own sync finishes either way, so only the
+        # provider can tell.
+        try:
+            read_on = await provider.last_full_read(credentials)
+        except Exception:  # noqa: BLE001
+            logger.exception("Failed to read the last full read of %s", connection.provider)
+            read_on = None
+        if read_on is not None:
+            closed = {key: day for key, day in matured.items() if day < read_on}
+    unproven = [h for h in open_suspects if h.external_id not in closed]
+
+    trades_by_holding = {h.external_id: h.trades for h in unproven if h.trades is not None}
+    missing = [h for h in unproven if h.trades is None]
+    if missing:
+        try:
+            trades_by_holding.update(await provider.get_holding_trades(credentials, missing))
+        except Exception:  # noqa: BLE001
+            logger.exception("Failed to fetch withdrawn holding trades for %s", connection.provider)
+    stored = await _source_trade_rows(
+        session, [existing[h.external_id] for h in unproven], connection.provider
+    )
+    for holding in unproven:
+        trades = [t for t in trades_by_holding.get(holding.external_id) or [] if t.date <= today]
+        if not any(t.kind == "sell" for t in trades):
+            continue
+        asset = existing[holding.external_id]
+        # The answer can also stop before trades the ledger already has: a
+        # later purchase would make an old exit pass for the sale of today's
+        # position.
+        returned = {t.external_id for t in trades}
+        latest = max(t.date for t in trades)
+        trades += [
+            _trade_from_row(tx)
+            for tx in stored[asset.id]
+            if latest <= tx.date <= today and tx.external_id not in returned
+        ]
+        # The provider may only return recent history: stored trades fill in
+        # what is older, as in _import_holding_trades.
+        earliest = min(t.date for t in trades)
+        older = [_trade_from_row(tx) for tx in stored[asset.id] if tx.date < earliest]
+        reconciled = _reconciled_trades(holding, older + trades) or _reconciled_trades(
+            holding, trades
+        )
+        sold_on = await _sold_out_on(
+            session,
+            asset,
+            reconciled or trades,
+            complete=bool(reconciled),
+            is_balance=asset.units == 1 and not _is_exchange_traded(holding),
+        )
+        if sold_on is not None:
+            closed[holding.external_id] = sold_on
+    return [
+        replace(h, closed_on=closed[h.external_id]) if h.external_id in closed else h
+        for h in holdings
+    ]
 
 
 async def _assets_with_trades_of_other_source(
@@ -2765,21 +3117,36 @@ _SECURO_METADATA_KEYS = frozenset(
         PROVIDER_VALUE_METADATA_KEY,
         PROVIDER_UNIT_VALUE_METADATA_KEY,
         STALLED_QUOTE_METADATA_KEY,
+        PROVIDER_COST_METADATA_KEY,
+        PROVIDER_COST_DATE_METADATA_KEY,
+        PROVIDER_UNITS_METADATA_KEY,
+        OWN_PURCHASE_DATE_METADATA_KEY,
+        COST_SEED_DATE_METADATA_KEY,
+        UNCONFIRMED_WITHDRAWAL_METADATA_KEY,
+        SALE_DISMISSED_METADATA_KEY,
+        PROVIDER_ACCRUAL_METADATA_KEY,
     }
 )
 
 
 def _provider_metadata(holding: HoldingData) -> Optional[dict]:
-    """The provider's metadata snapshot, without the keys Securo owns.
+    """The provider's metadata snapshot, without the keys Securo owns, and
+    with the rate the provider says the holding grows at.
 
     A provider can send anything, including the reserved value date key, so
     the payload is never taken at its word for the markers Securo writes.
     """
-    return {
+    metadata: dict[str, Any] = {
         key: value
         for key, value in (holding.metadata or {}).items()
         if key not in _SECURO_METADATA_KEYS
-    } or None
+    }
+    if holding.accrual_convention:
+        rate = asdict(holding.accrual_rate) if holding.accrual_rate is not None else {}
+        metadata[PROVIDER_ACCRUAL_METADATA_KEY] = {
+            "convention": holding.accrual_convention, **{k: str(v) for k, v in rate.items() if v is not None}
+        }
+    return metadata or None
 
 
 def _holding_metadata(holding: HoldingData) -> Optional[dict]:
@@ -2801,6 +3168,9 @@ def _holding_metadata(holding: HoldingData) -> Optional[dict]:
     )
     if unit_value is not None:
         metadata[PROVIDER_UNIT_VALUE_METADATA_KEY] = unit_value
+    if holding.quantity is not None:
+        metadata[PROVIDER_UNITS_METADATA_KEY] = str(holding.quantity)
+    metadata.update(_reported_cost(holding))
     return metadata or None
 
 
@@ -2811,6 +3181,31 @@ def _with_stalled_quote(metadata: Optional[dict], asset: Asset) -> Optional[dict
     """
     held = (asset.external_metadata or {}).get(STALLED_QUOTE_METADATA_KEY)
     return metadata if held is None else {**(metadata or {}), STALLED_QUOTE_METADATA_KEY: held}
+
+
+def _reported_cost(holding: HoldingData) -> dict[str, str]:
+    """The cost and purchase day a payload reports. A zero cost is none: it is
+    what a closed position or a provider with nothing to say sends."""
+    reported = {}
+    if holding.purchase_price is not None and holding.purchase_price > 0:
+        reported[PROVIDER_COST_METADATA_KEY] = str(holding.purchase_price)
+    if holding.purchase_date is not None:
+        reported[PROVIDER_COST_DATE_METADATA_KEY] = holding.purchase_date.isoformat()
+    return reported
+
+
+def _carry_own_cost(previous: Optional[dict], metadata: dict) -> None:
+    """Keep what was noted before: like the columns, it is not wiped by a later
+    payload that leaves it out."""
+    for key in (
+        PROVIDER_COST_METADATA_KEY,
+        PROVIDER_COST_DATE_METADATA_KEY,
+        PROVIDER_UNITS_METADATA_KEY,
+        OWN_PURCHASE_DATE_METADATA_KEY,
+        COST_SEED_DATE_METADATA_KEY,
+    ):
+        if key in (previous or {}):
+            metadata.setdefault(key, (previous or {})[key])
 
 
 class _QuotableTickerLinker:
@@ -2941,13 +3336,6 @@ async def _upsert_asset_from_holding(
         await session.flush()
         return asset
 
-    if asset.valuation_method == "market_price":
-        # A price refresh may have committed since this sync read the holding.
-        # What it says about the stalled quote is carried over below, so read
-        # it as stored now, and hold the row as this write is about to do.
-        await session.flush()
-        await session.refresh(asset, with_for_update=True)
-
     # Fields Pluggy consistently returns — safe to overwrite each sync.
     asset.name = holding.name
     # A type the provider names replaces only the generic default: a type
@@ -2964,7 +3352,9 @@ async def _upsert_asset_from_holding(
     # A sale date the sync set keeps its marker, so the ledger replay that
     # may follow does not take it for one the user entered.
     previous_marker = (asset.external_metadata or {}).get(_PROVIDER_SELL_DATE_METADATA_KEY)
-    asset.external_metadata = _with_stalled_quote(_holding_metadata(holding), asset)
+    metadata = _holding_metadata(holding) or {}
+    _carry_own_cost(asset.external_metadata, metadata)
+    asset.external_metadata = _with_stalled_quote(metadata or None, asset)
     if asset.sell_date is not None and previous_marker == asset.sell_date.isoformat():
         asset.external_metadata = {
             **(asset.external_metadata or {}),
@@ -3019,6 +3409,8 @@ async def _ensure_historical_seed(
     column cannot hold is left out with a warning: one bad holding must not
     fail the sync of the whole connection (issue #642).
     """
+    if purchase_price <= 0:
+        return
     try:
         seed_amount = bounded_asset_value(purchase_price, "purchase_price")
     except MoneyOutOfRange as exc:
@@ -3028,7 +3420,7 @@ async def _ensure_historical_seed(
         select(AssetValue).where(
             AssetValue.asset_id == asset.id,
             AssetValue.date == purchase_date,
-            # A market price filled in for that day is no reason to skip it:
+            # A price filled in for that day is no reason to skip it:
             # a reported value supersedes a filled-in one on its day.
             reported_values(),
         )
@@ -3044,6 +3436,80 @@ async def _ensure_historical_seed(
             source="sync",
         )
     )
+    asset.external_metadata = {
+        **(asset.external_metadata or {}),
+        COST_SEED_DATE_METADATA_KEY: purchase_date.isoformat(),
+    }
+
+
+def _noted_seed(asset: Asset, day: date) -> Optional[bool]:
+    """Whether the sync noted that day's value as the cost it dated there.
+
+    None when it noted nothing about this holding, as before the note existed.
+    """
+    metadata = asset.external_metadata or {}
+    if COST_SEED_DATE_METADATA_KEY not in metadata:
+        return None
+    return metadata[COST_SEED_DATE_METADATA_KEY] == day.isoformat()
+
+
+def _forget_seed(asset: Asset, day: date) -> None:
+    """The value of that day is no longer the cost the sync dated on it.
+
+    The key stays, empty, so what is there later is not judged by its shape.
+    """
+    if _noted_seed(asset, day):
+        asset.external_metadata = {
+            **(asset.external_metadata or {}), COST_SEED_DATE_METADATA_KEY: None
+        }
+
+
+async def _historical_seed(
+    session: AsyncSession, asset: Asset, purchase_date: date
+) -> Optional[AssetValue]:
+    """The value `_ensure_historical_seed` stored on that day, if it is there.
+
+    One stored before the sync noted the day is known by its shape: the first
+    value the sync stored and, unlike a snapshot of a holding with units, with
+    no unit price. A snapshot of a holding of one unit looks the same. Its
+    amount may differ from today's cost.
+    """
+    noted = _noted_seed(asset, purchase_date)
+    if noted is False:
+        return None
+    query = select(AssetValue).where(
+        AssetValue.asset_id == asset.id, AssetValue.source == "sync"
+    )
+    if noted:
+        query = query.where(AssetValue.date == purchase_date)
+    first = await session.scalar(query.order_by(AssetValue.date, AssetValue.id).limit(1))
+    if (
+        first is not None
+        and first.date == purchase_date
+        and first.price is None
+        and first.amount == first.gross_amount
+    ):
+        return first
+    return None
+
+
+async def _drop_historical_seed(
+    session: AsyncSession, asset: Asset, purchase_date: date
+) -> None:
+    """Remove the seed of a holding whose cost is now the user's trades'.
+
+    `is_historical_seed` knows it by the holding's purchase date, which is now
+    the ledger's, so left on the provider's it would read as a real valuation.
+    One the sync never noted goes only while it still says the provider's cost,
+    or nothing: another amount may be a valuation, and no sync brings that back.
+    """
+    seed = await _historical_seed(session, asset, purchase_date)
+    if seed is None:
+        return
+    cost = Decimal((asset.external_metadata or {}).get(PROVIDER_COST_METADATA_KEY) or 0)
+    if _noted_seed(asset, purchase_date) or seed.amount in (0, cost):
+        await session.delete(seed)
+        _forget_seed(asset, purchase_date)
 
 
 async def _upsert_asset_value_for_today(
@@ -3087,6 +3553,8 @@ async def _upsert_asset_value_for_today(
         )
     )
     row = existing.scalar_one_or_none()
+    # Bought today: from here on the day holds the provider's valuation.
+    _forget_seed(asset, today)
     if row is not None:
         row.amount = stored_amount
         row.price = price

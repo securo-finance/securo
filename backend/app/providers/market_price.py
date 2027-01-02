@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 from abc import ABC, abstractmethod
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
@@ -51,11 +52,20 @@ class LatestClose(NamedTuple):
     """A symbol's latest price and the trading day it closed on.
 
     ``on`` is None when the provider can't say which day the price is from.
+    ``split_on`` is the day of a split the source lists after ``on``: before
+    the market opens on a split's day, the latest close is the day before's,
+    already divided by it.
     """
 
     price: Decimal
     on: Optional[date]
+    split_on: Optional[date] = None
     activity: QuoteActivity = QuoteActivity()
+
+    @property
+    def units_on(self) -> Optional[date]:
+        """The day whose units the price is quoted in: its own, or the split's."""
+        return self.split_on or self.on
 
 
 # Yahoo Finance occasionally reports prices in minor units (pence, cents).
@@ -70,8 +80,8 @@ _MINOR_UNIT_CURRENCIES: dict[str, tuple[str, float]] = {
 # Exchange suffixes whose tickers Yahoo may quote in one of the minor units above.
 _MINOR_UNIT_SUFFIXES = (".L", ".JO", ".TA")
 
-# Entries under older kinds may still contain TASE closes in agorot, or say
-# nothing about whether the quote still moves.
+# Entries under older kinds may still contain TASE closes in agorot, or lack a
+# later split, the price's day, or whether the quote still moves.
 _CLOSE_CACHE_KIND = "close_v4"
 _QUOTE_CACHE_KIND = "price_v3"
 
@@ -149,6 +159,7 @@ def _close_to_cache(close: LatestClose) -> dict:
     return {
         "price": str(close.price),
         "on": close.on.isoformat() if close.on else None,
+        "split_on": close.split_on.isoformat() if close.split_on else None,
         **_activity_to_cache(close.activity),
     }
 
@@ -174,11 +185,12 @@ def _close_from_cache(raw: object) -> Optional[LatestClose]:
     try:
         price = Decimal(raw["price"])
         on = date.fromisoformat(raw["on"]) if raw.get("on") else None
+        split_on = date.fromisoformat(raw["split_on"]) if raw.get("split_on") else None
     except (KeyError, TypeError, ValueError, ArithmeticError):
         return None
     if not price.is_finite():
         return None
-    return LatestClose(price, on, _activity_from_cache(raw))
+    return LatestClose(price, on, split_on, _activity_from_cache(raw))
 
 
 def _normalize_currency_and_price(currency: str, price: float) -> tuple[str, float]:
@@ -245,8 +257,8 @@ class MarketPriceProvider(ABC):
     async def get_latest_closes(self, symbols: list[str]) -> dict[str, Optional[LatestClose]]:
         """`get_latest_prices` with the trading day each price closed on.
 
-        The scheduled refresh uses the day to tell a close from before a
-        recorded split. The default doesn't know the day.
+        The refresh stores each price on its day, and uses the day to tell a
+        close from before a recorded split. The default doesn't know the day.
         """
         prices = await self.get_latest_prices(symbols)
         return {s: LatestClose(p, None) if p is not None else None for s, p in prices.items()}
@@ -540,6 +552,8 @@ class YFinanceProvider(MarketPriceProvider):
             exchange=raw.get("exchange"),
             currency=normalized_currency,
             price=normalized_price,
+            price_on=date.fromisoformat(raw["price_on"]) if raw.get("price_on") else None,
+            split_on=date.fromisoformat(raw["split_on"]) if raw.get("split_on") else None,
             quote_type=quote_type,
             logo_url=_logo_url_for(info.get("website")),
             activity=_activity_from_cache(raw),
@@ -689,6 +703,9 @@ class YFinanceProvider(MarketPriceProvider):
                 # own threading to avoid nested pools fighting each other.
                 threads=False,
                 auto_adjust=False,
+                # The splits come in the same response, one dated after the
+                # last close included.
+                actions=True,
                 group_by="ticker",
                 # `download` has no ``raise_errors`` argument: it catches each
                 # ticker's failure itself and returns an empty frame for it.
@@ -815,6 +832,7 @@ class YFinanceProvider(MarketPriceProvider):
             # FastInfo's public API is camelCase (snake_case is tolerated but
             # not advertised). See yfinance/scrapers/quote.py FastInfo class.
             price = _fast_info_value(fast, "lastPrice")
+            dated = _dated_close(fast, price) if price is not None else None
             # `lastPrice` is None briefly at market open; fall back to the
             # previous close so the UI still surfaces *something* sensible.
             if price is None:
@@ -826,6 +844,8 @@ class YFinanceProvider(MarketPriceProvider):
                 "currency": str(currency) if currency else None,
                 "exchange": str(exchange) if exchange else None,
                 "price": float(price) if price is not None else None,
+                "price_on": dated.on.isoformat() if dated and dated.on else None,
+                "split_on": dated.split_on.isoformat() if dated and dated.split_on else None,
                 "quote_type": str(quote_type).upper() if quote_type else None,
                 **_activity_to_cache(_fast_info_activity(fast)),
             }
@@ -899,13 +919,14 @@ class YFinanceProvider(MarketPriceProvider):
 _logo_url_for = favicon_url_for
 
 
-def _last_decimal_close(series) -> Optional[LatestClose]:
+def _last_decimal_close(series, splits=None) -> Optional[LatestClose]:
     """Return the most recent non-NaN Close price from a pandas Series.
 
     Weekends and holidays are NaN; drop them and grab the tail. If the
     whole series is empty or all-NaN we return None so the caller can
     skip the asset instead of writing garbage. The row's index is the
     trading day; a row without a readable date comes back with ``on=None``.
+    ``splits`` is the ``Stock Splits`` column of the same frame.
     """
     if series is None:
         return None
@@ -925,12 +946,19 @@ def _last_decimal_close(series) -> Optional[LatestClose]:
         price = Decimal(str(float(val)))
     except (TypeError, ValueError):
         return None
-    return LatestClose(price, _trading_day(cleaned.index[-1]))
+    last = cleaned.index[-1]
+    split_on: Optional[date] = None
+    if splits is not None:
+        later = splits[(splits.index > last) & (splits > 0)]
+        split_on = _trading_day(later.index[-1]) if len(later) else None
+    return LatestClose(price, _trading_day(last), split_on)
 
 
 def _latest_close(frame) -> Optional[LatestClose]:
     """The last close of one symbol's daily rows, and whether it still moves."""
-    close = _last_decimal_close(frame["Close"] if "Close" in getattr(frame, "columns", []) else None)
+    if "Close" not in getattr(frame, "columns", []):
+        return None
+    close = _last_decimal_close(frame["Close"], frame.get("Stock Splits"))
     return close._replace(activity=_activity_of(frame)) if close is not None else None
 
 
@@ -1005,6 +1033,31 @@ def _trading_day(label) -> Optional[date]:
     if isinstance(label, date):
         return label
     return None
+
+
+def _dated_close(fast_info, price) -> Optional[LatestClose]:
+    """The daily close ``lastPrice`` is, with its day; None when it can't be told.
+
+    Read from the daily rows ``fast_info`` already fetched for that price, so
+    it costs no request. When the last row has no close yet, ``lastPrice`` is
+    the market's own price instead: it is dated by the last close when it is
+    that close (a fund's, the evening before). The market time is no help: it
+    can already be today's for yesterday's price. A failure only loses the
+    day, never the price.
+    """
+    try:
+        rows = fast_info._get_1y_prices()
+        close = _last_decimal_close(rows["Close"], rows.get("Stock Splits"))
+        if close is None or not math.isclose(float(close.price), float(price), rel_tol=1e-6):
+            # The rows are single precision and the market's price is rounded,
+            # so the same price is not always the same float.
+            return None
+        return close
+    except _rate_limit_exception_types():
+        raise
+    except Exception as e:
+        logger.debug("No trading day for a quote: %s", e)
+        return None
 
 
 def _fast_info_value(fast_info, key: str):
@@ -1143,8 +1196,7 @@ class CompositeMarketPriceProvider(MarketPriceProvider):
         if regular:
             out.update(await self.default_provider.get_latest_closes(regular))
         if tesouro:
-            prices = await self._tesouro_latest_prices(tesouro)
-            out.update({s: LatestClose(p, None) if p is not None else None for s, p in prices.items()})
+            out.update(await self._tesouro_latest_closes(tesouro))
         return out
 
     async def _search_tesouro(self, query: str, limit: int) -> list[MarketSymbolMatch]:
@@ -1187,14 +1239,22 @@ class CompositeMarketPriceProvider(MarketPriceProvider):
             exchange="Tesouro Direto",
             currency="BRL",
             price=float(quote.pu_base),
+            price_on=quote.price_date,
             quote_type="BOND",
         )
 
     async def _tesouro_latest_prices(self, symbols: list[str]) -> dict[str, Optional[Decimal]]:
+        closes = await self._tesouro_latest_closes(symbols)
+        return {s: c.price if c is not None else None for s, c in closes.items()}
+
+    async def _tesouro_latest_closes(self, symbols: list[str]) -> dict[str, Optional[LatestClose]]:
         from app.providers.tesouro_direto import get_tesouro_direto_provider
 
         quotes = await get_tesouro_direto_provider().get_quotes_by_symbol(symbols)
-        return {symbol.upper(): (q.pu_base if q else None) for symbol, q in quotes.items()}
+        return {
+            symbol.upper(): LatestClose(q.pu_base, q.price_date) if q else None
+            for symbol, q in quotes.items()
+        }
 
 def _tesouro_enabled() -> bool:
     try:

@@ -1,5 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query'
 
+import { pluginItemId } from '@/lib/library'
+
 // Invalidate every "money view" query that can reflect the outcome of a
 // financial mutation — transaction list, dashboard summary/totals/charts,
 // account balances (sidebar + accounts page), budget comparison, and any
@@ -21,6 +23,7 @@ export function invalidateFinancialQueries(queryClient: QueryClient) {
   queryClient.invalidateQueries({ queryKey: ['dashboard'] })
   queryClient.invalidateQueries({ queryKey: ['accounts'] })
   queryClient.invalidateQueries({ queryKey: ['budgets'] })
+  queryClient.invalidateQueries({ queryKey: ['groups'] })
   queryClient.invalidateQueries({ queryKey: ['reports'] })
   queryClient.invalidateQueries({ queryKey: ['goals'] })
   queryClient.invalidateQueries({ queryKey: ['drill-down'] })
@@ -39,6 +42,25 @@ export function invalidateFinancialQueries(queryClient: QueryClient) {
   queryClient.invalidateQueries({ queryKey: ['asset-income-links'] })
   queryClient.invalidateQueries({ queryKey: ['assets'] })
   queryClient.invalidateQueries({ queryKey: ['asset-performance'] })
+}
+
+// What one plugin's code has drawn, as reports and on the dashboard. Its
+// release changed, or its widget is to be tried again.
+export function invalidatePluginViews(queryClient: QueryClient, pluginId: string) {
+  return queryClient.invalidateQueries({
+    predicate: ({ queryKey }) => queryKey[1] === 'plugin' && String(queryKey[2]).startsWith(pluginItemId(pluginId, '')),
+  })
+}
+
+// The views whose figures depend on the financial month rule (ADR 0105). A
+// request still out is cancelled first: one with nothing cached yet would be
+// reused by the invalidation and answer for the old dates. Only these views,
+// so that an unrelated fetch someone is awaiting is left to finish.
+export async function refetchFinancialMonthQueries(queryClient: QueryClient) {
+  const roots: unknown[] = ['transactions', 'dashboard', 'accounts', 'budgets', 'reports', 'goals', 'drill-down']
+  const views = { predicate: (query: { queryKey: readonly unknown[] }) => roots.includes(query.queryKey[0]) }
+  await queryClient.cancelQueries(views)
+  await queryClient.invalidateQueries(views)
 }
 
 // A bank sync (native, plugin or a new connection) can change its connections,

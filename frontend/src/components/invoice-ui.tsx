@@ -117,10 +117,10 @@ export function Segmented<T extends string>({
             onClick={() => onChange(option.value)}
             data-testid={`${testIdPrefix}-${option.value}`}
             className={cn(
-              'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md transition-colors whitespace-nowrap',
+              'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md max-sm:min-h-11 transition-colors whitespace-nowrap',
               active
                 ? 'bg-card text-foreground shadow-sm'
-                : 'text-muted-foreground hover:text-foreground',
+                : 'text-foreground/70 hover:text-foreground',
             )}
           >
             {option.label}
@@ -132,7 +132,7 @@ export function Segmented<T extends string>({
                 data-testid={`${testIdPrefix}-${option.value}-count`}
                 className={cn(
                   'tabular-nums text-[11px]',
-                  active ? 'text-muted-foreground' : 'text-muted-foreground/70',
+                  active ? 'text-muted-foreground' : 'text-foreground/70',
                 )}
               >
                 {option.count}

@@ -22,6 +22,7 @@ import { formatCurrency } from '@/lib/format'
 import { renderWithProviders, t } from '@/test/utils'
 import { pluginWidgetEntries } from '@/lib/library'
 import type { Account, DashboardSummary, InstalledPlugin, Invoice, InvoiceSummary, Transaction } from '@/types'
+import { WorkspaceContext } from '@/contexts/workspace-context'
 
 const api = vi.hoisted(() => ({
   dashboard: { summary: vi.fn(), spendingByCategory: vi.fn(), projectedTransactions: vi.fn() },
@@ -32,6 +33,10 @@ const api = vi.hoisted(() => ({
   transactions: { list: vi.fn(), flaggedSummary: vi.fn() },
   reports: { plugin: vi.fn() },
   recurring: { cardDetected: vi.fn() },
+}))
+vi.mock('@/hooks/use-timezone', () => ({
+  useEffectiveTimezone: () => 'UTC',
+  useTimezones: () => ({ isPending: false }),
 }))
 vi.mock('@/lib/api', () => api)
 vi.mock('@/contexts/workspace-context', async (original) => ({
@@ -586,6 +591,27 @@ describe('PluginWidget', () => {
     expect(screen.getByRole('button', { name: t('common.retry') })).toBeInTheDocument()
     expect(api.reports.plugin).toHaveBeenCalledTimes(1)
     expect(api.reports.plugin).toHaveBeenCalledWith('maria/casa', 'mix', '2026-03-01', '2026-03-31', undefined, 'dashboard')
+  })
+
+  it('counts and names its period in financial months', async () => {
+    // A span of the current year is named without it.
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-30T12:00:00Z'))
+    api.reports.plugin.mockResolvedValue({
+      key: 'pets', code: false, measure: 'expenses', group_by: 'month', chart: 'table', currency: 'USD', total: 40,
+      rows: [{ key: '2026-03', label: null, value: 40 }],
+    })
+    const workspace = { current: { id: 'ws-1', financial_month_mode: 'fixed_day', financial_month_day: 21 } }
+    const table = { ...pets, report: { ...pets.report, chart: 'table' as const } }
+    renderWithProviders(
+      <WorkspaceContext.Provider value={workspace as never}>
+        <PluginWidget entry={table} scope={PAST} />
+      </WorkspaceContext.Provider>,
+    )
+
+    expect(await screen.findByRole('cell', { name: /Feb 21 – Mar 20/ })).toBeInTheDocument()
+    expect(api.reports.plugin).toHaveBeenCalledWith('maria/casa', 'pets', '2025-03-21', '2026-03-20', undefined, 'dashboard')
+    vi.useRealTimers()
   })
 
   it('reads nothing for a collection without accounts', async () => {

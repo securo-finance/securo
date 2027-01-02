@@ -10,8 +10,10 @@ together.
 from __future__ import annotations
 
 import uuid
+from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
+from itertools import permutations
 from typing import Any, Optional
 from unittest.mock import patch
 
@@ -636,3 +638,190 @@ async def test_a_pence_quote_is_compared_in_pounds(world: _World, yahoo: _Yahoo)
     await world.sync(_holding("61.00", age=1, currency="GBP"))
     await world.refresh()
     assert (await world.asset()).last_price == Decimal("61.00")
+
+
+async def _priced_since(world: _World, points: dict[int, Decimal]) -> None:
+    """The holding was linked ten days ago, with these stored prices by days ago."""
+    asset = await world.asset()
+    asset.market_priced_since = app_today() - timedelta(days=10)
+    for days_ago, price in points.items():
+        world.session.add(
+            AssetValue(
+                asset_id=asset.id,
+                workspace_id=asset.workspace_id,
+                amount=price * UNITS,
+                price=price,
+                date=app_today() - timedelta(days=days_ago),
+                source="sync",
+            )
+        )
+    await world.session.commit()
+
+
+async def _prices_by_day(world: _World) -> dict[int, Decimal]:
+    rows = await world.session.execute(
+        select(AssetValue).where(AssetValue.asset_id == (await world.asset()).id).execution_options(populate_existing=True)
+    )
+    stored = {(app_today() - v.date).days: v for v in rows.scalars()}
+    assert all(v.price is not None and v.amount == v.price * UNITS for v in stored.values())
+    return {day: Decimal(str(v.price)) for day, v in stored.items()}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("order", [("sync", "sweep", "refresh"), ("refresh", "sync", "sweep"), ("sweep", "refresh", "sync")])
+async def test_every_writer_stores_the_brokers_value_today(world: _World, yahoo: _Yahoo, order: tuple[str, ...]):
+    """Never on the trading day of the quote it replaces (ADR 0104)."""
+    yahoo.frames[SYMBOL] = _frame(LAST_TRADE * 4)
+    await world.sync(_holding())
+    await _priced_since(world, {1: QUOTE})
+    quoted_on = _utc_today() - timedelta(days=1)
+
+    yahoo.frames[SYMBOL] = _frame(STALLED)
+    for step in order:
+        await getattr(world, step)()
+    assert await _prices_by_day(world) == {1: QUOTE, 0: BROKER}
+    assert (await world.asset()).last_price_on == quoted_on
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("step", ["sweep", "refresh"])
+async def test_the_market_comes_back_on_its_own_day(world: _World, yahoo: _Yahoo, step: str):
+    """It traded two days ago: that day and the ones after it take the close."""
+    await world.sync(_holding())
+    older = Decimal("27.900000")
+    await _priced_since(world, {4: BROKER, 2: BROKER, 1: older})
+    asset = await world.asset()
+    asset.last_price_on = _utc_today() - timedelta(days=4)
+    await world.session.commit()
+
+    yahoo.frames[SYMBOL] = _frame(STALLED + [(63.0, 500), (None, None)])
+    await getattr(world, step)()
+    back = Decimal("63")
+    assert await _prices_by_day(world) == {4: BROKER, 2: back, 1: back, 0: back}
+    # A sync after it says the same.
+    await world.sync()
+    assert await _prices_by_day(world) == {4: BROKER, 2: back, 1: back, 0: back}
+
+
+# --- Trades typed by hand on the same holding (ADR 0101) ---
+
+BANKS_COST = Decimal("250")
+
+
+def _with_cost(**changes: Any) -> HoldingData:
+    return replace(_holding(), purchase_price=BANKS_COST, purchase_date=date(2025, 6, 1), **changes)
+
+
+async def _buy(client: AsyncClient, auth_headers, asset: Asset, quantity: int) -> None:
+    resp = await client.post(
+        f"/api/assets/{asset.id}/transactions",
+        headers=auth_headers,
+        json={"kind": "buy", "quantity": quantity, "price": 20, "date": "2026-01-02"},
+    )
+    assert resp.status_code == 201, resp.text
+
+
+# The whole position typed by hand sets the cost; a part of it leaves the bank's.
+LEDGERS = pytest.mark.parametrize(
+    ("bought", "cost", "average"), [(10, Decimal("200"), 20.0), (4, BANKS_COST, None)], ids=["whole", "part"]
+)
+
+
+@pytest.mark.asyncio
+@LEDGERS
+@pytest.mark.parametrize("order", list(permutations(("buy", "sync", "sweep", "refresh"))), ids="-".join)
+async def test_the_gain_is_the_brokers_value_over_the_ledgers_cost(
+    client: AsyncClient, auth_headers, world: _World, yahoo: _Yahoo, order, bought: int, cost: Decimal, average
+):
+    yahoo.frames[SYMBOL] = _frame(LAST_TRADE * 4)
+    await world.sync(_with_cost())
+    await _priced_since(world, {1: QUOTE})
+    yahoo.frames[SYMBOL] = _frame(STALLED)
+
+    asked = typed = False
+    for step in order:
+        if step == "buy":
+            await _buy(client, auth_headers, await world.asset(), bought)
+            typed = True
+        else:
+            await getattr(world, step)()
+            asked = asked or step != "sync"
+        price = await world.price()
+        assert price == (BROKER if asked else QUOTE), step
+        asset = await world.asset()
+        read = (await client.get(f"/api/assets/{asset.id}", headers=auth_headers)).json()
+        now_cost = cost if typed else BANKS_COST
+        assert asset.units == UNITS
+        assert Decimal(str(read["purchase_price"])) == now_cost, step
+        assert Decimal(str(read["gain_loss"])) == price * UNITS - now_cost, step
+        assert read["average_price"] == (average if typed else None), step
+    assert await world.notice() is not None
+    rows = await world.session.scalars(select(AssetValue).where(AssetValue.asset_id == (await world.asset()).id))
+    points = {point.date: (point.amount, point.price) for point in rows}
+    # The bank's cost stands on its purchase day, as an amount with no price,
+    # unless the ledger sets the cost.
+    banks_day = {} if cost != BANKS_COST else {date(2025, 6, 1): (BANKS_COST, None)}
+    assert points == banks_day | {
+        app_today() - timedelta(days=1): (QUOTE * UNITS, QUOTE),
+        app_today(): (BROKER * UNITS, BROKER),
+    }
+
+
+@pytest.mark.asyncio
+@LEDGERS
+async def test_the_market_coming_back_keeps_the_ledgers_cost(
+    client: AsyncClient, auth_headers, world: _World, yahoo: _Yahoo, bought: int, cost: Decimal, average
+):
+    await world.sync(_with_cost())
+    await _buy(client, auth_headers, await world.asset(), bought)
+    yahoo.frames[SYMBOL] = _frame(STALLED, today=(63.0, 500))
+    for step in ("sweep", "sync", "refresh"):
+        await getattr(world, step)()
+        assert await world.price() == Decimal("63")
+        assert (await world.asset()).purchase_price == cost
+    assert await world.notice() is None
+
+
+@pytest.mark.asyncio
+@LEDGERS
+@pytest.mark.parametrize("order", list(permutations(("sync", "sweep", "refresh"))), ids="-".join)
+async def test_a_confirmed_sale_of_a_holding_at_the_brokers_value(
+    client: AsyncClient, auth_headers, world: _World, order, bought: int, cost: Decimal, average
+):
+    """Its gain is the amount received over the cost, whatever runs afterwards."""
+    await world.sync(_with_cost())
+    asset = await world.asset()
+    url = f"/api/assets/{asset.id}"
+    await _buy(client, auth_headers, asset, bought)
+
+    # The bank stops reporting a balance and says nothing that proves a sale:
+    # the last value, the broker's, stands until the person settles it.
+    await world.sync(_with_cost(current_value=Decimal("0"), is_withdrawn=True, withdrawal_needs_proof=True))
+    read = (await client.get(url, headers=auth_headers)).json()
+    assert read["is_sold"] is False
+    assert Decimal(str(read["current_value"])) == BROKER * UNITS
+
+    sale = await client.patch(
+        url, headers=auth_headers, json={"sell_date": app_today().isoformat(), "sell_price": 300}
+    )
+    assert sale.status_code == 200, sale.text
+
+    async def check(step: str) -> None:
+        read = (await client.get(url, headers=auth_headers)).json()
+        assert read["is_sold"] is True, step
+        figures = (read["sold_cost"], read["sale_proceeds"], read["realized_gain"])
+        assert figures == (float(cost), 300, float(300 - cost)), step
+        assert read["stalled_quote"] is None, step
+
+    await check("sale")
+    for step in order:
+        if step == "sync":
+            await world.sync()
+        elif step == "sweep":
+            await world._expire_quotes()
+            await asset_service.refresh_all_market_prices(world.session)
+        else:
+            await world._expire_quotes()
+            await asset_service.refresh_market_price_asset(world.session, await world.asset())
+            await world.session.commit()
+        await check(step)

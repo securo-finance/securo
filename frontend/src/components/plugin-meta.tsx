@@ -1,12 +1,26 @@
 import { useTranslation } from 'react-i18next'
-import { ArrowUpCircle, Ban, Check, CircleSlash } from 'lucide-react'
+import { ArrowUpCircle, Ban, Check, CircleSlash, FolderCode, Pause } from 'lucide-react'
 
+import { Hint } from '@/components/ui/tooltip'
 import { TYPE_ICON } from '@/lib/plugin-format'
 import { onlyFor, pluginTypes } from '@/lib/plugin-catalog'
 import { cn } from '@/lib/utils'
 import type { PluginCatalogEntry } from '@/types'
 
 const PILL = 'inline-flex h-5 shrink-0 items-center gap-1 rounded-full px-2 text-[11px] font-medium [&_svg]:size-3'
+
+/** Marks a plugin that comes from a folder on this server, not from the catalog. */
+export function LocalMark({ className }: { className?: string }) {
+  const { t } = useTranslation()
+  return (
+    <Hint label={t('plugins.local.markHint')}>
+      <span className={cn(PILL, 'relative z-10 border bg-card text-foreground', className)}>
+        <FolderCode />
+        {t('plugins.local.mark')}
+      </span>
+    </Hint>
+  )
+}
 
 /**
  * Where this workspace stands with a plugin, or why it can't be installed.
@@ -44,6 +58,14 @@ export function PluginStatus({ entry, className }: { entry: PluginCatalogEntry; 
       <span className={cn(PILL, 'bg-primary/10 text-primary', className)}>
         <ArrowUpCircle />
         {t('plugins.updateAvailable')}
+      </span>
+    )
+  }
+  if (entry.installed_version && entry.enabled === false) {
+    return (
+      <span className={cn(PILL, 'bg-muted text-muted-foreground', className)}>
+        <Pause />
+        {t('plugins.local.off')}
       </span>
     )
   }

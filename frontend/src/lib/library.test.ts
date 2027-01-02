@@ -36,6 +36,11 @@ describe('library', () => {
     expect(resolveLayout('dashboard', [])).toEqual([])
   })
 
+  it('keeps the place of a widget whose plugin is off, and of no other plugin’s', () => {
+    const saved = [{ id: 'plugin:acme/ledger:fees', span: 8 as const }, { id: 'plugin:acme/ledger-two:fees' }, { id: 'goals' }]
+    expect(resolveLayout('dashboard', saved, [], ['acme/ledger'])).toEqual([saved[0], { id: 'goals' }])
+  })
+
   it('reads a width, never below the widget minimum', () => {
     expect(widgetSpan({ id: 'goals' }, entry('goals'))).toBe(12)
     expect(widgetSpan({ id: 'goals', span: 4 }, entry('goals'))).toBe(4)

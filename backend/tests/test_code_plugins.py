@@ -19,7 +19,7 @@ import httpx
 import pytest
 from httpx import AsyncClient
 from pydantic import ValidationError
-from sqlalchemy import select
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import app_clock
@@ -811,6 +811,39 @@ async def test_a_lost_commit_is_reinstalled_while_the_index_still_lists_its_rele
     await connections.sync(session, connection)
     assert connection.status == "active"
     assert await _runner_commits(plugin_runner) == [V1]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("change", ["updated", "switched off", "removed"])
+async def test_code_that_went_while_a_call_waited_stays_gone(
+    session: AsyncSession, ids, catalog, plugin_runner, monkeypatch, change
+):
+    workspace_id, user_id = ids
+    await _apply(session, workspace_id, user_id)
+    connection, _ = await _connect(session, workspace_id, user_id)
+    record = (await service.installed_plugins(session, workspace_id))[PLUGIN]
+    to = {
+        "updated": update(WorkspacePlugin).values(commit=V2),
+        "switched off": update(WorkspacePlugin).values(enabled=False),
+        "removed": delete(WorkspacePlugin),
+    }[change]
+    call = plugin_runner.call
+
+    waiting = [True]
+
+    async def waited(self, *args, **kwargs):
+        if not waiting:  # only the first call waits; a second one would be a reinstall's
+            return await call(self, *args, **kwargs)
+        waiting.clear()
+        # Somebody else's doing: what this request has loaded doesn't know.
+        await session.execute(to, execution_options={"synchronize_session": False})
+        await self.remove(PLUGIN)
+        return await call(self, *args, **kwargs)
+
+    monkeypatch.setattr(plugin_runner, "call", waited)
+    with pytest.raises(runner.RunnerRefused, match="not installed"):
+        await connections._call(session, connection, "sync", {}, record=record)
+    assert await _runner_commits(plugin_runner) == []
 
 
 @pytest.mark.asyncio

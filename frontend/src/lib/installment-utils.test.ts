@@ -57,6 +57,15 @@ describe('installmentsPayload', () => {
     expect(installmentsPayload([{ due_date: '2026-10-01', amount: '12abc' }], ptBR)).toBeNull()
     expect(installmentsPayload([{ due_date: '2026-10-01', amount: '' }], ptBR)).toBeNull()
   })
+
+  // The API refuses these with a 422 that names no field.
+  it('holds the schedule back while a date is missing or an amount is not above zero', () => {
+    const row = { due_date: '2026-10-01', amount: '10,00' }
+    expect(installmentsPayload([row, { ...row, due_date: '' }], ptBR)).toBeNull()
+    for (const amount of ['0,00', '0,004', '-5']) {
+      expect(installmentsPayload([row, { ...row, amount }], ptBR)).toBeNull()
+    }
+  })
 })
 
 describe('displayDue', () => {

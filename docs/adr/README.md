@@ -113,6 +113,20 @@ Each file here records one decision about how Securo is built: what we chose, wh
 | [0098](0098-plugins-raise-notifications.md) | A plugin raises notifications of its own, declared in its manifest and returned by its calls |
 | [0099](0099-rules-link-credits-to-holdings.md) | A rule can link a credit to a holding |
 | [0100](0100-returns-count-payouts.md) | Returns count what a holding paid out, on its ex-date and before tax |
+| [0101](0101-hand-trades-give-a-synced-holding-its-cost.md) | Trades typed by hand give a synced holding its cost; the provider keeps its units |
 | [0102](0102-a-read-can-ask-for-the-other-card-accounting-mode.md) | A read can ask for the other card accounting mode |
 | [0103](0103-splits-suggested-from-price-jumps.md) | A price jump a split explains is suggested to the person, and never applied by itself |
+| [0104](0104-prices-stored-on-their-trading-day.md) | A market price is stored on the trading day it is from |
+| [0105](0105-financial-month-is-a-workspace-view-rule.md) | The financial month is a workspace rule that groups money, never a stored period |
+| [0106](0106-a-withdrawal-is-a-sale-only-with-proof.md) | An investment reported as withdrawn is sold only when something proves it |
 | [0107](0107-a-stalled-quote-gives-way-to-the-brokers-value.md) | A synced holding whose quote stopped moving takes its broker's value |
+| [0108](0108-single-sign-on-returns-to-a-native-app.md) | Single sign-on returns to a native app with a one-time code |
+| [0109](0109-fiscal-documents-through-an-issuer-interface.md) | Fiscal documents are issued through an interface any issuer can implement |
+| [0110](0110-the-national-nfse-system-is-called-only-to-issue.md) | The national NFS-e system is called only for a document someone asked for |
+| [0111](0111-how-an-invoice-becomes-a-dps.md) | How an invoice becomes a DPS |
+| [0112](0112-plugin-choice-fields.md) | A plugin's connection form can offer a choice, and the plugin only gets one it offers |
+| [0113](0113-fixed-income-filled-in-from-its-rate.md) | A fixed-income holding's days before its first value are filled in from its rate, on request |
+| [0114](0114-plugin-widgets-run-locked-in-the-browser.md) | A plugin's widget runs in the browser, locked away from the page |
+| [0115](0115-plugins-from-a-folder-on-the-server.md) | Plugins can come from a folder on the server, standing in for the public version until disabled |
+| [0116](0116-widget-actions.md) | A plugin's widget asks the plugin's code on the server, only after something the person did |
+| [0117](0117-emails-carry-an-html-part-drawn-from-the-text.md) | Every email carries an HTML part, drawn from its plain text |

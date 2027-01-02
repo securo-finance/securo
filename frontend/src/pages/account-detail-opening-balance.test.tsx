@@ -31,6 +31,7 @@ const api = vi.hoisted(() => ({
 const viewport = vi.hoisted(() => ({ mobile: false }))
 
 vi.mock('@/lib/api', () => ({
+  timezones: { list: async () => ({ timezones: ['UTC'], default: 'UTC' }) },
   accounts: api.accounts,
   transactions: api.transactions,
   dashboard: api.dashboard,

@@ -20,6 +20,7 @@ from app.core.app_clock import app_today
 from app.models.asset import (
     ASSET_PRICE_DECIMALS,
     PROVIDER_UNIT_VALUE_METADATA_KEY,
+    PROVIDER_UNITS_METADATA_KEY,
     PROVIDER_VALUE_DATE_METADATA_KEY,
     PROVIDER_VALUE_METADATA_KEY,
     STALLED_QUOTE_METADATA_KEY,
@@ -130,7 +131,7 @@ def retain_unit_value(asset: Asset) -> None:
     try:
         entry = unit_value_entry(
             Decimal(str(metadata[PROVIDER_VALUE_METADATA_KEY])),
-            asset.units,
+            Decimal(str(metadata.get(PROVIDER_UNITS_METADATA_KEY, asset.units))),
             asset.currency,
             date.fromisoformat(metadata[PROVIDER_VALUE_DATE_METADATA_KEY]),
         )
@@ -140,7 +141,7 @@ def retain_unit_value(asset: Asset) -> None:
         asset.external_metadata = {**metadata, PROVIDER_UNIT_VALUE_METADATA_KEY: entry}
 
 
-def _broker_value(asset: Asset) -> Optional[BrokerValue]:
+def _broker_value(asset: Asset, today: Optional[date] = None) -> Optional[BrokerValue]:
     """The broker's latest value per unit, if it can stand in for a quote."""
     raw = (asset.external_metadata or {}).get(PROVIDER_UNIT_VALUE_METADATA_KEY)
     if asset.connection_id is None or not isinstance(raw, dict):
@@ -152,19 +153,22 @@ def _broker_value(asset: Asset) -> Optional[BrokerValue]:
         return None
     if currency.upper() != (asset.currency or "").upper():
         return None
-    today = app_today()
+    today = today or app_today()
     # A broker's calendar can be a day ahead of the app's.
     if not today - timedelta(days=BROKER_VALUE_MAX_AGE_DAYS) <= value.on <= today + timedelta(days=1):
         return None
     return value
 
 
-def price_in_use(asset: Asset, quote: Decimal, activity: QuoteActivity) -> Decimal:
+def price_in_use(
+    asset: Asset, quote: Decimal, activity: QuoteActivity, *, today: Optional[date] = None
+) -> Decimal:
     """The price ``asset`` is worth per unit, given the market's latest answer.
 
     Remembers or forgets the stalled quote on the way. Once the broker's value
     is in use only the market moving ends it: neither a gap that closes nor a
-    broker value that ages brings the stalled quote back.
+    broker value that ages brings the stalled quote back. ``today`` is the date in
+    the holding's workspace, for the sweep, which runs outside any.
     """
     known = answer = quote.quantize(_STEP)
     held = read(asset)
@@ -181,7 +185,7 @@ def price_in_use(asset: Asset, quote: Decimal, activity: QuoteActivity) -> Decim
         return quote
 
     in_place = held.broker if held is not None else None
-    latest = _broker_value(asset)
+    latest = _broker_value(asset, today)
     if in_place is not None:
         broker = latest if latest is not None and latest.on >= in_place.on else in_place
     # Either of two equal answers may reach the line, so which came first

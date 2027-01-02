@@ -23,6 +23,7 @@ import csv
 import io
 import logging
 import uuid
+from collections import Counter
 from datetime import date as date_type
 from datetime import datetime, timedelta, timezone
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
@@ -553,19 +554,25 @@ async def _existing_holdings(
     workspace_id: uuid.UUID,
     group_id: Optional[uuid.UUID],
     tickers: list[str],
-) -> tuple[dict[str, Asset], set[str]]:
-    """The holding each ticker's rows land on in this wallet, and the tickers
-    no row can land on.
+) -> tuple[dict[str, Asset], set[str], dict[str, list[Asset]]]:
+    """The holding each ticker's rows land on in this wallet, the tickers no
+    row can land on, and each ticker's closed synced holdings passed over for
+    it, the first closed first.
 
     The same rules as a buy by ticker (`_holding_to_buy_into`): an archived
     holding is put away and never matched; next to a synced twin the hand-kept
     holding takes the rows; two hand-kept ones leave no right answer, so their
     ticker is returned apart and its rows are refused rather than opening a
-    third. Unlike the buy, a synced holding alone still takes the rows, which
-    keeps its units (#1874).
+    third. As for the buy, a synced holding alone takes the rows, which keeps
+    its units (#1874, #2683), and an open one goes before a closed one. Unlike
+    the buy, one the bank closed takes them when none is open: a file brings
+    past orders, and importing it again has to find the
+    ones it already put there. Where another holding takes the rows, those
+    orders are still on the closed one, so it is returned to be checked, and
+    to take the rows of its own time (`_rows_of_closed`).
     """
     if not tickers:
-        return {}, set()
+        return {}, set(), {}
     result = await session.execute(
         select(Asset)
         .where(
@@ -583,13 +590,29 @@ async def _existing_holdings(
             matches.setdefault(asset.ticker.upper(), []).append(asset)
     holdings: dict[str, Asset] = {}
     ambiguous: set[str] = set()
+    passed_over: dict[str, list[Asset]] = {}
     for ticker, assets in matches.items():
         manual = [a for a in assets if a.connection_id is None]
         if len(manual) > 1:
             ambiguous.add(ticker)
         else:
-            holdings[ticker] = manual[0] if manual else assets[0]
-    return holdings, ambiguous
+            chosen = manual[0] if manual else next(
+                (a for a in assets if not asset_service.is_sold(a)), assets[0]
+            )
+            holdings[ticker] = chosen
+            closed = [
+                a for a in assets
+                if a.id != chosen.id and a.connection_id is not None and asset_service.is_sold(a)
+            ]
+            if closed:
+                passed_over[ticker] = sorted(closed, key=lambda a: (a.sell_date, a.id))
+    return holdings, ambiguous, passed_over
+
+
+def _by_closing_day(order: AssetOrderImport, closed: Asset) -> bool:
+    """Whether an order was made while this holding, now closed, was held: the
+    sync dates the closure on the day it saw it, so never later than that."""
+    return closed.sell_date is not None and order.date <= closed.sell_date
 
 
 async def _holdings_in_other_wallets(
@@ -705,33 +728,6 @@ def _same_order(seen: dict[tuple, set[Optional[str]]], key: tuple, external_id: 
     return external_id is None or None in ids or external_id in ids
 
 
-def _appearance_keys(
-    asset_id: uuid.UUID,
-    order: AssetOrderImport,
-    entry: AssetTransaction,
-    stated: Optional[tuple[str, Decimal]],
-) -> list[tuple]:
-    """The fingerprints a stored row carrying this order would be known by.
-
-    The mirror of `_fingerprints`, for one order: whatever the ledger gained
-    under these keys since the replay read it is this order, written by
-    somebody else. ``stated`` is what the file said for a converted row, and
-    then it is the only fingerprint that counts: another order of the ledger
-    may well sit at the converted price, and taking that one for this would drop
-    a real order instead of naming the coincidence.
-    """
-    keys: list[tuple] = []
-    external_id = order.external_id or None
-    if external_id:
-        keys.append(('external', asset_id, external_id))
-    base = _order_key(asset_id, entry)
-    if stated is not None:
-        keys.append(('source', *base, stated[0], stated[1]))
-    else:
-        keys.append(('plain', *base, entry.price))
-    return keys
-
-
 def _matches_legacy_quantity(
     seen: dict[tuple, set[Optional[str]]],
     asset_id: uuid.UUID,
@@ -753,6 +749,112 @@ def _matches_legacy_quantity(
         source_currency is not None
         and _same_order(seen, ('legacy', 'source', *base, source_currency, legacy.price), ext)
     )
+
+
+def _rows_of_closed(
+    closed: list[Asset],
+    rows: list[tuple[AssetOrderImport, AssetOrderImport]],
+    seen: dict[tuple, set[Optional[str]]],
+    existing_rows: list[AssetTransaction],
+    current: Asset,
+) -> dict[int, Asset]:
+    """The rows of one ticker that belong to a closed holding instead of
+    ``current``, the one that takes the ticker now, by row number.
+
+    ``rows`` are (as the file states it, as the ledger would store it) pairs
+    in replay order. A file with orders a closed holding already has is that
+    position's history, so its other rows up to the closing day, such as the
+    sell that closed it, are that holding's too: on the current one they would
+    sell units, or leave some, that were never part of it. A row it may only
+    have is not such an order when another holding has it exactly.
+
+    The sync sees a closure days after the sale, and the ticker may have been
+    bought again in between. So once the ledger and the rows sell the position
+    out, with nothing recorded on it later, the rows that follow are not its.
+    Of several such sales, the one that ended it is the last to follow the
+    units the bank last reported: a small rebuy sold again before the sync is
+    another position, while one sold out and rebought long before was still
+    this one. With no sale to match those units, it is the last sale.
+    """
+    taken: dict[int, Asset] = {}
+    on_ledger = {
+        asset.id: {
+            order.row: _find_on_ledger(seen, asset, order, raw.quantity)[0]
+            for raw, order in rows
+        }
+        for asset in [current, *closed]
+    }
+    found = {row for states in on_ledger.values() for row, state in states.items() if state}
+    exact = {
+        row for states in on_ledger.values() for row, state in states.items() if state == 'recorded'
+    }
+    for asset in closed:
+        recorded = {
+            row for row, state in on_ledger[asset.id].items()
+            if state == 'recorded' or (state and row not in exact)
+        }
+        if not recorded:
+            continue
+        # A recorded row keeps the file's place within its day, which the
+        # ledger alone does not say; it stands for its ledger entry.
+        ledger = [tx for tx in existing_rows if tx.asset_id == asset.id]
+        unplaced = Counter(_order_key(asset.id, tx) for tx in ledger)
+        placed: list[AssetOrderImport] = []
+        for _, order in rows:
+            if order.row in recorded:
+                key = _order_key(asset.id, order)
+                if unplaced[key] > 0:
+                    unplaced[key] -= 1
+                    placed.append(order)
+            elif order.row not in found and order.row not in taken and _by_closing_day(order, asset):
+                placed.append(order)
+        entries: list[AssetTransaction | AssetOrderImport] = []
+        for tx in ledger:
+            key = _order_key(asset.id, tx)
+            if unplaced[key] > 0:
+                unplaced[key] -= 1
+                entries.append(tx)
+        entries = sorted([*entries, *placed], key=lambda e: (e.date, 0 if e.kind == 'split' else 1))
+
+        reported = asset_service.provider_units(asset)
+        largest = max([reported, *(entry.quantity for entry in entries)])
+        held = Decimal('0')
+        # Each sale of the whole position, and whether the units went through
+        # the reported ones since the one before.
+        sold_out: list[tuple[int, bool]] = []
+        matched = False
+        last_recorded = -1
+        for index, entry in enumerate(entries):
+            if isinstance(entry, AssetTransaction) or entry.row in recorded:
+                last_recorded = index
+            if entry.kind == 'buy':
+                held += entry.quantity
+            elif entry.kind == 'sell':
+                # A sell of more than is held misses a buy, and still ends it.
+                held = max(held, entry.quantity)
+                matched = matched or asset_service._same_units(held, reported, largest)
+                held -= entry.quantity
+                if held == 0:
+                    sold_out.append((index, matched))
+                    matched = False
+                    continue
+            elif asset_transaction_service.split_ratio_in_range(entry.old_units, entry.new_units):
+                # Refused later on a synced holding, but it did happen: the
+                # sells after it are in the units it left. One that would leave
+                # more than the ledger can hold did not, and can't be rounded.
+                assert entry.old_units and entry.new_units
+                grown = held * entry.new_units / entry.old_units
+                if not asset_transaction_service.quantity_too_large(grown):
+                    held = asset_service.split_units(held, entry.old_units, entry.new_units)
+            matched = matched or asset_service._same_units(held, reported, largest)
+        ends = [end for end in sold_out if end[0] >= last_recorded]
+        if ends:
+            ended_at = next((index for index, match in reversed(ends) if match), ends[-1][0])
+            entries = entries[:ended_at + 1]
+        for entry in entries:
+            if isinstance(entry, AssetOrderImport) and entry.row not in recorded:
+                taken[entry.row] = asset
+    return taken
 
 
 def _stored_order(order: AssetOrderImport) -> AssetOrderImport:
@@ -811,6 +913,56 @@ def _cross(usd_rates: dict[str, Decimal], source: str, target: str) -> Optional[
     if usd_to_source is None or usd_to_target is None or usd_to_source == 0:
         return None
     return usd_to_target / usd_to_source
+
+
+def _conversion(
+    order: AssetOrderImport, asset: Optional[Asset], target: Optional[str],
+) -> tuple[Optional[tuple[str, str, Decimal]], bool]:
+    """The currency the file states for an order, and whether its price has to
+    be converted to ``target``, the one its holding is priced in.
+
+    A split moves no money, so its currency is never converted.
+    """
+    stated = _order_currency(order.currency, asset)
+    return stated, bool(
+        order.kind != 'split' and stated and target and (stated[1] != target or stated[2] != 1)
+    )
+
+
+def _find_on_ledger(
+    seen: dict[tuple, set[Optional[str]]],
+    asset: Asset,
+    order: AssetOrderImport,
+    raw_quantity: Decimal,
+) -> tuple[Optional[str], Optional[str]]:
+    """Whether a holding's ledger already has an order: 'recorded', 'possible'
+    for a row that may be it or another one, with a detail for the message, or
+    None.
+
+    Matched on what the file says, before any conversion: the same file again
+    is skipped whatever the rates say by now.
+    """
+    currency = asset.currency.upper() if asset.currency else None
+    stated, converts = _conversion(order, asset, currency)
+    ext = order.external_id or None
+    fingerprint = _order_key(asset.id, order)
+    if (
+        (ext and ('external', asset.id, ext) in seen)
+        or (stated and _same_order(seen, ('source', *fingerprint, stated[0], order.price), ext))
+        or (not converts and _same_order(seen, _row_key(asset.id, order), ext))
+    ):
+        return 'recorded', None
+    if _matches_legacy_quantity(
+        seen, asset.id, order, stated[0] if stated else None, raw_quantity,
+    ):
+        return 'possible', None
+    if converts and _same_order(seen, ('plain', *fingerprint, order.price), ext):
+        # A row stored at this very number in the holding's currency: either
+        # this order from an import made before conversion existed, or a
+        # different order at that price. Adding it could count the shares
+        # twice, so it is left out and named.
+        return 'possible', f'{order.price} {currency}'
+    return None, None
 
 
 class _OrderRates:
@@ -914,6 +1066,7 @@ def _created_holding(quote: Optional[MarketSymbolQuote]) -> Asset:
         valuation_method='market_price',
         last_price=Decimal(str(quote.price)) if quote is not None else None,
         last_price_at=datetime.now(timezone.utc) if quote is not None else None,
+        last_price_on=quote.units_on if quote is not None else None,
         # Only so a message naming the converted price names its currency.
         currency=quote.currency if quote is not None else None,
     )
@@ -970,6 +1123,8 @@ async def _recheck_before_write(
     *,
     raw_orders: dict[int, AssetOrderImport],
     seen_before_lock: dict[tuple, set[Optional[str]]],
+    passed_over: dict[str, list[Asset]],
+    closed_rows: dict[int, Asset],
     origin: dict[int, tuple[str, Decimal]],
 ) -> tuple[list[tuple[AssetOrderImport, AssetTransaction]], list[AssetImportRowError], list[int]]:
     """Measure every accepted row again against the ledger as it is now.
@@ -991,22 +1146,30 @@ async def _recheck_before_write(
     at the converted price is another order that happens to land on the same
     number, and is named as a possible duplicate rather than skipped.
 
+    ``closed_rows`` names the closed holding that takes a row in place of its
+    ticker's (`_rows_of_closed`). It is locked and measured the same way,
+    and one the bank reopened meanwhile takes none of them.
+
     A row that no longer holds is reported against its line and left out,
     rather than aborting an import whose other rows are fine.
     """
     tickers = {order.ticker for order, _ in accepted}
-    asset_ids = sorted(asset.id for ticker, asset in holdings.items() if ticker in tickers)
-    ledgers: dict[str, list[AssetTransaction]] = {ticker: [] for ticker in tickers if ticker in holdings}
+    # By holding, or by ticker for one the file creates.
+    ledgers: dict[uuid.UUID | str, list[AssetTransaction]] = {}
     settled_rows: list[int] = []
     appeared: dict[tuple, set[Optional[str]]] = {}
-    moved: set[str] = set()
-    if asset_ids:
-        by_id = {asset.id: ticker for ticker, asset in holdings.items() if ticker in tickers}
+    moved: set[uuid.UUID] = set()
+    by_id = {asset.id: ticker for ticker, asset in holdings.items() if ticker in tickers}
+    by_id.update({
+        asset.id: ticker for ticker, closed in passed_over.items() if ticker in tickers
+        for asset in closed
+    })
+    if by_id:
         # The refreshed row is what the size check below has to see: a refresh
         # of the price may have landed since this session loaded the holding.
         locked = await session.execute(
             select(Asset)
-            .where(Asset.id.in_(asset_ids))
+            .where(Asset.id.in_(sorted(by_id)))
             .order_by(Asset.id)
             .execution_options(populate_existing=True)
             .with_for_update()
@@ -1021,13 +1184,10 @@ async def _recheck_before_write(
                 # Renamed, moved out of this wallet, or archived while the
                 # quotes were on their way: the position this file matched is
                 # no longer the one its rows would land on.
-                moved.add(ticker)
-                continue
-            holdings[ticker] = asset
-        stored: list[AssetTransaction] = []
-        for row in await _ledger_rows(session, asset_ids, refresh=True):
-            ledgers[by_id[row.asset_id]].append(row)
-            stored.append(row)
+                moved.add(asset.id)
+        stored = await _ledger_rows(session, list(by_id), refresh=True)
+        for row in stored:
+            ledgers.setdefault(row.asset_id, []).append(row)
         # What the ledger gained since the replay read it, each key with the
         # broker ids behind it now: only the ids that were not there before are
         # new, and an order with another id is another order, not this one.
@@ -1040,34 +1200,34 @@ async def _recheck_before_write(
 
     kept: list[tuple[AssetOrderImport, AssetTransaction]] = []
     for order, entry in accepted:
-        asset = holdings.get(order.ticker) or created[order.ticker]
-        if order.ticker in moved:
+        closed = closed_rows.get(order.row)
+        asset = closed or holdings.get(order.ticker) or created[order.ticker]
+        if asset.id in moved or (closed is not None and not _by_closing_day(order, closed)):
             errors.append(AssetImportRowError(
                 row=order.row, reason='holding_moved', ticker=order.ticker,
             ))
             continue
         if appeared:
             ext = order.external_id or None
-            if any(
-                _same_order(appeared, key, ext)
-                for key in _appearance_keys(asset.id, order, entry, origin.get(order.row))
-            ):
+            # Every holding the order may have been written to meanwhile.
+            held = [a for a in (holdings.get(order.ticker), *passed_over.get(order.ticker, [])) if a]
+            # Read as the replay does: what the file says, in each one's currency.
+            raw = raw_orders[order.row]
+            found = [_find_on_ledger(appeared, a, _stored_order(raw), raw.quantity) for a in held]
+            if any(state == 'recorded' for state, _ in found):
                 # Somebody wrote this very order between the replay and the lock.
                 settled_rows.append(order.row)
                 continue
-            raw = raw_orders[order.row]
-            stated = _order_currency(raw.currency, asset)
-            if _matches_legacy_quantity(
-                appeared, asset.id, _stored_order(raw), stated[0] if stated else None, raw.quantity,
-            ) or (order.row in origin and _matches_legacy_quantity(
-                appeared, asset.id, order, None, raw.quantity,
-            )):
+            possible = next((match for match in found if match[0]), None)
+            if possible is not None:
                 errors.append(AssetImportRowError(
-                    row=order.row, reason='possible_duplicate', ticker=order.ticker,
+                    row=order.row, reason='possible_duplicate', ticker=order.ticker, detail=possible[1],
                 ))
                 continue
-            if origin.get(order.row) is not None and _same_order(
-                appeared, ('plain', *_order_key(asset.id, entry), entry.price), ext,
+            if order.row in origin and any(
+                _same_order(appeared, ('plain', *_order_key(a.id, entry), entry.price), ext)
+                or _matches_legacy_quantity(appeared, a.id, order, None, raw.quantity)
+                for a in held
             ):
                 # The same coincidence the replay names when it meets it before
                 # the lock: a row stored at this order's converted price, which
@@ -1077,7 +1237,7 @@ async def _recheck_before_write(
                     detail=f'{entry.price} {asset.currency}',
                 ))
                 continue
-        ledger = ledgers.setdefault(order.ticker, [])
+        ledger = ledgers.setdefault(asset.id or order.ticker, [])
         problem = _ledger_problem(ledger, entry, asset)
         if problem is not None:
             reason, detail = problem
@@ -1119,9 +1279,47 @@ async def import_orders(
         # see what this one writes, not the holdings as they were.
         await _lock_imported_tickers(session, workspace_id, sorted({t.upper() for t in tickers}))
 
-    holdings, ambiguous = await _existing_holdings(session, workspace_id, group_id, tickers)
-    existing_rows = await _ledger_rows(session, [a.id for a in holdings.values()])
+    holdings, ambiguous, passed_over = await _existing_holdings(session, workspace_id, group_id, tickers)
+    existing_rows = await _ledger_rows(session, [
+        a.id for a in [*holdings.values(), *(a for closed in passed_over.values() for a in closed)]
+    ])
     seen = _fingerprints(existing_rows)
+    closed_rows: dict[int, Asset] = {}
+    # The confirmation sends back only the rows the preview would import, not
+    # the recorded ones that told whose the file is, so each row names the
+    # closed holding the preview put it on and is not judged again. One that is
+    # no longer there to take it is refused, never moved to another holding.
+    lost_holding: set[int] = set()
+    named = {o.ticker for o in ordered if o.holding_id is not None}
+    for order in ordered:
+        if order.holding_id is None:
+            continue
+        # Also when it is now the one the ticker's rows go to: reopened, it
+        # must not take a row previewed as its closed position's.
+        takes = next(
+            (
+                a for a in (holdings.get(order.ticker), *passed_over.get(order.ticker, []))
+                if a is not None and a.id == order.holding_id
+            ),
+            None,
+        )
+        if takes is None or not asset_service.is_sold(takes):
+            lost_holding.add(order.row)
+        else:
+            closed_rows[order.row] = takes
+    for ticker, closed in passed_over.items():
+        if ticker in named:
+            continue
+        # A quantity the loop below refuses says nothing about whose the file is.
+        rows = [
+            (raw, order) for raw in ordered if raw.ticker == ticker
+            for order in [_stored_order(raw)]
+            if order.kind == 'split' or (
+                order.quantity != 0
+                and not asset_transaction_service.quantity_too_large(order.quantity)
+            )
+        ]
+        closed_rows.update(_rows_of_closed(closed, rows, seen, existing_rows, holdings[ticker]))
 
     elsewhere = await _holdings_in_other_wallets(session, workspace_id, group_id, tickers)
     warnings: list[AssetImportWarning] = []
@@ -1173,10 +1371,10 @@ async def import_orders(
     # hand is, so a sell is measured against the units held then and not
     # against today's position, and nothing the ledger or the columns would
     # refuse is left to fail halfway through the write.
-    ledgers: dict[str, list[AssetTransaction]] = {ticker: [] for ticker in holdings}
-    by_id = {asset.id: ticker for ticker, asset in holdings.items()}
+    # By holding, or by ticker for one the file creates.
+    ledgers: dict[uuid.UUID | str, list[AssetTransaction]] = {}
     for tx in existing_rows:
-        ledgers[by_id[tx.asset_id]].append(tx)
+        ledgers.setdefault(tx.asset_id, []).append(tx)
     # A holding the file creates has no quote yet, so only its units and
     # average price are measured.
     unquoted = Asset(valuation_method='market_price')
@@ -1188,6 +1386,9 @@ async def import_orders(
 
     for raw_order in ordered:
         order = _stored_order(raw_order)
+        if order.row in lost_holding:
+            errors.append(AssetImportRowError(row=order.row, reason='holding_moved', ticker=order.ticker))
+            continue
         if order.ticker in ambiguous:
             # Two hand-kept holdings of this ticker in the wallet: the person
             # records the order on the one they mean, as a buy by ticker asks.
@@ -1214,45 +1415,27 @@ async def import_orders(
             errors.append(AssetImportRowError(row=order.row, reason='invalid_quantity', ticker=order.ticker))
             continue
 
-        asset = holdings.get(order.ticker)
-        stated = _order_currency(order.currency, asset)
+        asset = closed_rows.get(order.row) or holdings.get(order.ticker)
+        # Every holding of the ticker the order may already be on.
+        held = [a for a in (holdings.get(order.ticker), *passed_over.get(order.ticker, [])) if a]
+        found = [_find_on_ledger(seen, a, order, raw_order.quantity) for a in held]
+        if any(state == 'recorded' for state, _ in found):
+            skipped_rows.append(order.row)
+            continue
+        possible = next((match for match in found if match[0]), None)
+        if possible is not None:
+            errors.append(AssetImportRowError(
+                row=order.row, reason='possible_duplicate', ticker=order.ticker, detail=possible[1],
+            ))
+            continue
+
         # A ledger row is in the holding's currency. An order paid in another
         # one is converted at its own date's rate, and refused when there is
         # no rate rather than read 1:1 (#1358).
         target = priced_in.get(order.ticker)
-        # A split moves no money, so its currency is never converted.
-        converts = bool(
-            order.kind != 'split' and stated and target and (stated[1] != target or stated[2] != 1)
-        )
-        if asset is not None:
-            # Matched on what the file says, before any conversion: the same
-            # file again is skipped whatever the rates say by now.
-            ext = order.external_id or None
-            fingerprint = _order_key(asset.id, order)
-            if (
-                (ext and ('external', asset.id, ext) in seen)
-                or (stated and _same_order(seen, ('source', *fingerprint, stated[0], order.price), ext))
-                or (not converts and _same_order(seen, _row_key(asset.id, order), ext))
-            ):
-                skipped_rows.append(order.row)
-                continue
-            if _matches_legacy_quantity(
-                seen, asset.id, order, stated[0] if stated else None, raw_order.quantity,
-            ):
-                errors.append(AssetImportRowError(
-                    row=order.row, reason='possible_duplicate', ticker=order.ticker,
-                ))
-                continue
-            if converts and _same_order(seen, ('plain', *fingerprint, order.price), ext):
-                # A row stored at this very number in the holding's currency:
-                # either this order from an import made before conversion
-                # existed, or a different order at that price. Adding it could
-                # count the shares twice, so it is left out and named.
-                errors.append(AssetImportRowError(
-                    row=order.row, reason='possible_duplicate', ticker=order.ticker,
-                    detail=f'{order.price} {target}',
-                ))
-                continue
+        if order.row in closed_rows and asset is not None and asset.currency:
+            target = asset.currency.upper()
+        stated, converts = _conversion(order, asset, target)
 
         if stated and target is None and asset is None:
             errors.append(AssetImportRowError(row=order.row, reason='unknown_ticker', ticker=order.ticker))
@@ -1277,9 +1460,10 @@ async def import_orders(
             # another order, even when both convert to the same number. Only
             # a row stored at the converted price without a recorded origin
             # could be this order, or another one: it is named, not dropped.
-            if asset is not None and (
-                _same_order(seen, ('plain', *_order_key(asset.id, order), order.price), order.external_id or None)
-                or _matches_legacy_quantity(seen, asset.id, order, None, raw_order.quantity)
+            if any(
+                _same_order(seen, ('plain', *_order_key(a.id, order), order.price), order.external_id or None)
+                or _matches_legacy_quantity(seen, a.id, order, None, raw_order.quantity)
+                for a in held
             ):
                 errors.append(AssetImportRowError(
                     row=order.row, reason='possible_duplicate', ticker=order.ticker,
@@ -1323,7 +1507,7 @@ async def import_orders(
             new_units=order.new_units,
             created_at=entered_at + timedelta(microseconds=len(accepted)),
         )
-        ledger = ledgers.setdefault(order.ticker, [])
+        ledger = ledgers.setdefault(asset.id if asset is not None else order.ticker, [])
         problem = _ledger_problem(ledger, entry, asset or unquoted)
         if problem is not None:
             reason, detail = problem
@@ -1348,9 +1532,9 @@ async def import_orders(
         'imported': len(accepted),
         'skipped': len(skipped_rows),
         'skipped_rows': skipped_rows,
-        'orders': _preview_rows(orders, accepted, skipped_rows, errors, origin, priced_in, quotes),
+        'orders': _preview_rows(orders, accepted, skipped_rows, errors, origin, priced_in, quotes, closed_rows),
         'holdings_created': len(to_create),
-        'holdings_matched': len({o.ticker for o, _ in accepted if o.ticker in holdings}),
+        'holdings_matched': _holdings_matched(accepted, holdings, closed_rows),
         'errors': errors,
         'warnings': warnings,
     }
@@ -1359,7 +1543,8 @@ async def import_orders(
 
     accepted, errors, settled_rows = await _recheck_before_write(
         session, accepted, holdings, quotes, errors, group_id,
-        raw_orders={raw.row: raw for raw in orders}, seen_before_lock=seen, origin=origin,
+        raw_orders={raw.row: raw for raw in orders}, seen_before_lock=seen,
+        passed_over=passed_over, closed_rows=closed_rows, origin=origin,
     )
     skipped_rows.extend(settled_rows)
     to_create = sorted({o.ticker for o, _ in accepted if o.ticker not in holdings})
@@ -1367,9 +1552,9 @@ async def import_orders(
         'imported': len(accepted),
         'skipped': len(skipped_rows),
         'skipped_rows': skipped_rows,
-        'orders': _preview_rows(orders, accepted, skipped_rows, errors, origin, priced_in, quotes),
+        'orders': _preview_rows(orders, accepted, skipped_rows, errors, origin, priced_in, quotes, closed_rows),
         'holdings_created': len(to_create),
-        'holdings_matched': len({o.ticker for o, _ in accepted if o.ticker in holdings}),
+        'holdings_matched': _holdings_matched(accepted, holdings, closed_rows),
         'errors': errors,
     })
     if not accepted:
@@ -1389,10 +1574,10 @@ async def import_orders(
     session.add(log)
     await session.flush()
 
-    touched: dict[str, Asset] = {}
+    touched: dict[uuid.UUID, Asset] = {}
     written = 0
     for order, entry in accepted:
-        asset = holdings.get(order.ticker)
+        asset = closed_rows.get(order.row) or holdings.get(order.ticker)
         if asset is None:
             quote = quotes.get(order.ticker)
             if quote is None:
@@ -1416,6 +1601,7 @@ async def import_orders(
                 ticker_exchange=quote.exchange,
                 last_price=Decimal(str(quote.price)),
                 last_price_at=datetime.now(timezone.utc),
+                last_price_on=quote.units_on,
                 logo_url=quote.logo_url,
                 source='yfinance',
             )
@@ -1433,7 +1619,7 @@ async def import_orders(
         if order.row in origin:
             entry.source_currency, entry.source_price = origin[order.row]
         session.add(entry)
-        touched[order.ticker] = asset
+        touched[asset.id] = asset
         written += 1
 
     await session.flush()
@@ -1451,8 +1637,20 @@ async def import_orders(
     summary['errors'] = errors
     summary['imported'] = written
     summary['import_log_id'] = str(log.id) if written else None
-    summary['holdings_created'] = len([t for t in to_create if t in touched])
+    summary['holdings_created'] = len([t for t in to_create if t in holdings])
     return summary
+
+
+def _holdings_matched(
+    accepted: list[tuple[AssetOrderImport, AssetTransaction]],
+    holdings: dict[str, Asset],
+    closed_rows: dict[int, Asset],
+) -> int:
+    """How many holdings that already exist take rows of this file."""
+    return len({
+        (closed_rows.get(order.row) or holdings[order.ticker]).id
+        for order, _ in accepted if order.ticker in holdings
+    })
 
 
 def _preview_rows(
@@ -1463,6 +1661,7 @@ def _preview_rows(
     origin: dict[int, tuple[str, Decimal]],
     priced_in: dict[str, str],
     quotes: dict[str, Optional[MarketSymbolQuote]],
+    closed_rows: dict[int, Asset],
 ) -> list[AssetOrderImport]:
     """The table's rows: what this run would import, and in which currency.
 
@@ -1470,7 +1669,8 @@ def _preview_rows(
     the table, the count and the button describe the same import. A row the
     file paid in another currency keeps the price and currency it was read
     with, and carries what it becomes at its own date's rate, so both numbers
-    can be shown before the person confirms.
+    can be shown before the person confirms. A row that goes to a closed
+    holding names it, so the confirmation puts it there too.
     """
     converted = {order.row: order for order, _ in accepted if order.row in origin}
     left_out = set(skipped_rows) | {error.row for error in errors}
@@ -1485,6 +1685,9 @@ def _preview_rows(
     for order in orders:
         if order.row in left_out:
             continue
+        closed = closed_rows.get(order.row)
+        if closed is not None:
+            order = order.model_copy(update={'holding_id': closed.id})
         shown = converted.get(order.row)
         if shown is not None:
             rows.append(order.model_copy(update={
@@ -1494,7 +1697,9 @@ def _preview_rows(
                 'converted_currency': shown.currency,
             }))
             continue
-        currency = order.currency or display_currency.get(order.ticker)
+        currency = order.currency or (
+            closed.currency if closed is not None else display_currency.get(order.ticker)
+        )
         rows.append(order.model_copy(update={'currency': currency}) if currency else order)
     return rows
 
