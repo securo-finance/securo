@@ -247,12 +247,13 @@ def setup_statements(tables: dict[str, Table], role: str, schema: str, quote: An
         # classified by their owner (issue #2080): the categories and category
         # lines stay hidden (ADR 0043), so this answers only what the totals
         # and list filters ask of them. One row per shared row that has a
-        # transfer-like or ignored category of its own, or category lines
+        # report-excluded account, transfer-like or ignored category, or lines
         # (ADR 0017): the row category's two flags, whether any line counts
         # (NULL without lines), and how much of the lines is transfer-like and
         # how much is out of income and expense. For a credit, also whether it
         # is money back on spending rather than income (#1177), and how much of
-        # its counting lines is. No category ids or names. Dropped first:
+        # its counting lines is. Only the participation bit for its hidden
+        # account, no account or category ids or names. Dropped first:
         # CREATE OR REPLACE cannot add a column to what a function returns.
         # New columns go last, so a process on the previous version, which
         # names the ones it knows by position, keeps reading it.
@@ -260,23 +261,25 @@ def setup_statements(tables: dict[str, Table], role: str, schema: str, quote: An
         f"CREATE FUNCTION {sch}.securo_shared_classification() "
         "RETURNS TABLE (transaction_id uuid, transfer boolean, ignored boolean, "
         "lines_counting boolean, transfer_amount numeric, outside_amount numeric, "
-        "money_back boolean, money_back_amount numeric) "
+        "money_back boolean, money_back_amount numeric, account_excluded boolean) "
         "LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog AS $f$ "
         "SELECT t.id, COALESCE(rc.treat_as_transfer, false), COALESCE(rc.is_ignored, false), "
         f"bool_or(NOT {outside}) FILTER (WHERE l.id IS NOT NULL), "
         "sum(l.amount) FILTER (WHERE c.treat_as_transfer), "
         f"sum(l.amount) FILTER (WHERE l.id IS NOT NULL AND {outside}), "
         f"{money_back} AND count(l.id) = 0, "
-        f"sum(l.amount) FILTER (WHERE t.type = 'credit' AND NOT c.is_income AND NOT {outside}) "
+        f"sum(l.amount) FILTER (WHERE t.type = 'credit' AND NOT c.is_income AND NOT {outside}), "
+        "a.exclude_from_reports "
         f"FROM {sch}.transactions t "
+        f"JOIN {sch}.accounts a ON a.id = t.account_id "
         f"LEFT JOIN {sch}.categories rc ON rc.id = t.category_id "
         f"LEFT JOIN {sch}.transaction_category_lines l ON l.transaction_id = t.id "
         f"LEFT JOIN {sch}.categories c ON c.id = l.category_id "
         f"WHERE t.id IN (SELECT {sch}.securo_shared_with_viewer()) "
         f"AND t.workspace_id IS DISTINCT FROM {current} "
-        "GROUP BY t.id, rc.treat_as_transfer, rc.is_ignored, rc.is_income "
+        "GROUP BY t.id, rc.treat_as_transfer, rc.is_ignored, rc.is_income, a.exclude_from_reports "
         f"HAVING COALESCE(rc.treat_as_transfer OR rc.is_ignored, false) OR {money_back} "
-        "OR count(l.id) > 0 $f$",
+        "OR count(l.id) > 0 OR a.exclude_from_reports $f$",
         # Which bank connections a provider's own id for them names, for a
         # webhook that knows nothing else (issue #2210). Their ids and nothing
         # else; `securo_row_workspace` then binds each one's workspace.

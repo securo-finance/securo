@@ -632,7 +632,7 @@ def shared_classification():
         func.securo_shared_classification()
         .table_valued(
             "transaction_id", "transfer", "ignored", "lines_counting",
-            "transfer_amount", "outside_amount", "money_back", "money_back_amount",
+            "transfer_amount", "outside_amount", "money_back", "money_back_amount", "account_excluded",
         )
         .render_derived()
     )
@@ -939,9 +939,13 @@ def account_counts_in_reports(account_ids: Optional[list[uuid.UUID]] = None):
     """
     if account_ids is not None:
         return Transaction.account_id.in_(account_ids)
-    return Transaction.account_id.not_in(
+    participates = Transaction.account_id.not_in(
         select(Account.id).where(Account.exclude_from_reports.is_(True))
     )
+    if row_security.enabled():
+        # A shared transaction is visible even when its parent account isn't.
+        return and_(participates, ~shared_row_where(lambda c: c.account_excluded))
+    return participates
 
 
 def counts_in_rollup(category_id, account_ids: Optional[list[uuid.UUID]] = None):

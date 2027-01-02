@@ -446,7 +446,7 @@ def _counts_in_total(direction: str, category_ids: Optional[Iterable[uuid.UUID]]
 
 
 async def _shared_lines_share(
-    session: AsyncSession, scope_ids, primary, share_fraction, *, transfer: bool
+    session: AsyncSession, scope_ids, primary, share_fraction, *, transfer: bool, implicit_rollup: bool
 ) -> dict:
     """{type: amount} of the viewer's part of the category lines of split rows
     shared from another workspace, with row security on (#2080).
@@ -467,6 +467,9 @@ async def _shared_lines_share(
     else:
         amount, back = c.outside_amount, c.money_back_amount
         own = c.lines_counting.is_(True)
+        if implicit_rollup:
+            # The whole share is already in excluded; don't move its lines twice.
+            own = and_(own, c.account_excluded.is_(False))
         # Only what the summary counted: not a row out for another reason.
         which = (counts_as_pnl(Transaction.category_id),)
     # The few rows the function answers, read once. They drive the statement
@@ -1383,6 +1386,7 @@ async def get_transactions(
                 func.coalesce(viewer.amount(), Transaction.amount),
                 viewer_share_fraction,
                 transfer=txn_type == "transfer",
+                implicit_rollup=not in_statement_view and selected_account_ids is None,
             )
             # Counted as income above, whole: the lines were hidden.
             money_back = lines.pop("money_back", Decimal("0"))

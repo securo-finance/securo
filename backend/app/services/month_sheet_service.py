@@ -266,15 +266,13 @@ async def _days(
     opening one is: an account counts until it closes, and what is pending
     today stays out of the days before. The last day is always the figure the
     sheet ends on."""
-    accounts = [
-        account for account in await session.scalars(
-            select(Account).where(
-                Account.workspace_id == workspace_id,
-                Account.type.in_(dashboard_service._CASH_ACCOUNT_TYPES),
-            )
+    accounts = (await session.scalars(
+        select(Account).where(
+            Account.workspace_id == workspace_id,
+            Account.type.in_(dashboard_service._CASH_ACCOUNT_TYPES),
+            Account.exclude_from_reports.is_(False) if account_ids is None else Account.id.in_(account_ids),
         )
-        if account_ids is None or account.id in account_ids
-    ]
+    )).all()
     if not accounts:
         return []
     moved = set(await session.scalars(
@@ -322,7 +320,10 @@ async def _movements(
     covers yet, with what is paid ahead of later ones. ``unpaid`` is that last
     part of the month before."""
     start, end = months.bounds(month)
-    everyone = list(await session.scalars(select(Account).where(Account.workspace_id == workspace_id)))
+    stmt = select(Account).where(Account.workspace_id == workspace_id)
+    if account_ids is None:
+        stmt = stmt.where(Account.exclude_from_reports.is_(False))
+    everyone = list(await session.scalars(stmt))
     accounts = [account for account in everyone if account_ids is None or account.id in account_ids]
     cards = [account for account in accounts if account.type == "credit_card"]
     ledger = {
@@ -971,7 +972,6 @@ async def _outside_items(
     viewer = await viewer_currency(session, currency)
     part = func.abs(line_primary_or_amount(viewer))
     net = func.sum(case((Transaction.type == "credit", part), else_=-part))
-    filters = [] if account_ids is None else [Transaction.account_id.in_(account_ids)]
     result = await session.execute(
         with_category_lines(
             select(Transaction, Account, Category.name, Payee.name, net).select_from(Transaction)
@@ -988,7 +988,7 @@ async def _outside_items(
             is_not_ignored(),
             or_(Category.id.is_(None), Category.is_ignored.is_(False)),
             or_(Transaction.transfer_pair_id.is_not(None), Category.treat_as_transfer.is_(True)),
-            *filters,
+            Account.exclude_from_reports.is_(False) if account_ids is None else Account.id.in_(account_ids),
         )
         .group_by(Transaction.id, Account.id, Category.id, Category.name, Payee.name)
         .order_by(Transaction.date, Category.name, Transaction.id)

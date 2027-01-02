@@ -47,7 +47,8 @@ async def _leg(session, user, workspace, account, category, amount, txn_type) ->
 
 async def _report(session, user, workspace, account_ids=None):
     return await get_income_expenses_report(
-        session, workspace.id, user.id, months=3, interval="monthly",
+        session, workspace.id, user.id, interval="monthly",
+        start_date=WHEN.replace(day=1), end_date=WHEN.replace(day=30),
         currency="BRL", account_ids=account_ids,
     )
 
