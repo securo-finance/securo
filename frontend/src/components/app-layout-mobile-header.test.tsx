@@ -189,6 +189,26 @@ it("tells about what the agent has pending on the menu's button and on its item"
   const sidebar = within(screen.getByRole('complementary'))
   const item = sidebar.getByRole('button', { name: `${t('agents.globalChat.title')} · ${status}` })
   expect(within(item).getByTestId('agent-unread-count')).toHaveTextContent('1')
-  // The number only: no list of the conversations under the item.
-  expect(sidebar.queryByText('Synthetic question')).not.toBeInTheDocument()
+  // The number only: no list of the conversations, not even in a card on hover.
+  await user.hover(item)
+  expect(screen.queryByText('Synthetic question')).not.toBeInTheDocument()
+})
+
+it.each([
+  { screenName: 'a phone without agents', phone: true, agentsEnabled: false },
+  { screenName: 'a screen wider than a phone', phone: false, agentsEnabled: true },
+])('has no agent item or dot in the menu on $screenName', async ({ phone, agentsEnabled }) => {
+  if (phone) onAPhone()
+  state.agentsEnabled = agentsEnabled
+  state.unread = [{ conversation_id: 'c1', agent_id: 'a1', title: 'Synthetic question', answered_at: new Date().toISOString() }]
+  const user = userEvent.setup()
+  const header = mobileHeader()
+  // The header's own agent button shows the answer has loaded.
+  if (agentsEnabled) await header.findByTestId('agent-unread-count')
+
+  expect(header.queryByTestId('menu-agent-dot')).not.toBeInTheDocument()
+  await user.click(header.getByRole('button', { name: t('app.toggleMenu') }))
+
+  const name = new RegExp(`^${t('agents.globalChat.title')}( ·|$)`)
+  expect(within(screen.getByRole('complementary')).queryByRole('button', { name })).not.toBeInTheDocument()
 })

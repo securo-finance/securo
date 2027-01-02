@@ -642,7 +642,7 @@ export function AppLayout() {
                 onOpenUnread={openUnread}
                 title={t('agents.globalChat.title')}
                 // A nav item's look; the pseudo-element makes its target 44 px.
-                className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-[13px] font-medium text-sidebar-muted transition-all after:absolute after:inset-x-0 after:-inset-y-1 hover:bg-sidebar-accent hover:text-sidebar-foreground"
+                className="flex min-h-9 w-full items-center gap-3 rounded-lg px-3 py-2 text-[13px] font-medium text-sidebar-muted transition-all after:absolute after:inset-x-0 after:-inset-y-1 hover:bg-sidebar-accent hover:text-sidebar-foreground"
               />
             </div>
           )}

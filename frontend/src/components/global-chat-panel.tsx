@@ -443,6 +443,8 @@ export function GlobalChatPanel({ open, onOpenChange, initialMessage, onInitialM
         <DialogPrimitive.Content
           aria-describedby={undefined}
           onCloseAutoFocus={() => {
+            // Also fires when the window mode remounts the content of an open chat.
+            if (open) return
             returnFocusRef?.current?.focus()
             if (returnFocusRef) returnFocusRef.current = null
           }}
