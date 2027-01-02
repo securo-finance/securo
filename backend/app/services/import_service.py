@@ -2495,26 +2495,26 @@ async def import_transactions(
         dead_ends: set[tuple] = set()
         for index in entries if renamed else ():
             reached: dict[tuple, Optional[tuple[tuple, Transaction]]] = {
-                name: None for name in names_of(included[index]) if name not in dead_ends
+                key: None for key in names_of(included[index]) if key not in dead_ends
             }
             queue = deque(reached)
             free_row: Optional[Transaction] = None
             while queue and free_row is None:
-                name = queue.popleft()
-                for row in held_as.get(name, ()):
+                key = queue.popleft()
+                for row in held_as.get(key, ()):
                     if row.id not in holder_of:
                         free_row = row
                         break
                     for other in names_of(included[holder_of[row.id]]):
                         if other not in reached and other not in dead_ends:
-                            reached[other] = (name, row)
+                            reached[other] = (key, row)
                             queue.append(other)
             if free_row is None:
                 dead_ends.update(reached)
                 continue
             claimed.add(free_row.id)
-            while (step := reached[name]) is not None:
-                name, taken = step
+            while (step := reached[key]) is not None:
+                key, taken = step
                 mover = holder_of[taken.id]
                 skip_against[mover], holder_of[free_row.id] = free_row, mover
                 free_row = taken
