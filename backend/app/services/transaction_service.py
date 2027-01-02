@@ -554,6 +554,14 @@ def _collapsible_pairs(workspace_id: uuid.UUID, scope):
 _TAG_SEPARATORS = (" ", "\n", "\r", "\t")
 
 
+def _tag_key(tag: str) -> str:
+    """The tag without its case, letter by letter as ILIKE does it.
+
+    `str.lower()` on the whole word turns a final Greek sigma into another letter.
+    """
+    return "".join(letter.lower() for letter in tag)
+
+
 def _viewer_shared_ids(workspace_id: uuid.UUID, user_id: uuid.UUID):
     """Ids of expenses of other workspaces that the viewer has a share of."""
     from app.models.transaction_split import TransactionSplit
@@ -599,9 +607,9 @@ async def list_tags(
     spellings: dict[str, Counter[str]] = {}
     for notes in rows:
         words = [word for word in split.split(notes or "") if tag.fullmatch(word)]
-        counts.update({word.lower() for word in words})
+        counts.update({_tag_key(word) for word in words})
         for word in words:
-            spellings.setdefault(word.lower(), Counter())[word] += 1
+            spellings.setdefault(_tag_key(word), Counter())[word] += 1
     return [
         # Shown as it is written most often.
         TagCount(

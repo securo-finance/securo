@@ -17,7 +17,9 @@ from app.models.workspace import Workspace
 URL = "/api/transactions/tags"
 
 
-def _tx(account: Account, workspace_id: uuid.UUID, notes: str | None) -> Transaction:
+def _tx(
+    account: Account, workspace_id: uuid.UUID, notes: str | None, source: str = "manual"
+) -> Transaction:
     return Transaction(
         id=uuid.uuid4(),
         user_id=account.user_id,
@@ -28,7 +30,7 @@ def _tx(account: Account, workspace_id: uuid.UUID, notes: str | None) -> Transac
         currency="BRL",
         date=date(2026, 1, 10),
         type="debit",
-        source="manual",
+        source=source,
         notes=notes,
         created_at=datetime.now(timezone.utc),
     )
@@ -54,10 +56,15 @@ async def test_counts_each_tag_as_the_list_filter_finds_it(
             "#axb",
             # Glued to punctuation: neither listed nor found.
             "#work, #done.",
+            # Two spellings to ILIKE: the final sigma is a letter of its own.
+            "#ΟΣ",
+            "#ος",
             "no tag",
             None,
         ]
     ])
+    # The list leaves opening balances out.
+    session.add(_tx(test_account, test_workspace.id, "#opening", source="opening_balance"))
     await session.commit()
 
     resp = await client.get(URL, headers=auth_headers)
@@ -69,6 +76,8 @@ async def test_counts_each_tag_as_the_list_filter_finds_it(
         {"tag": "#work", "count": 2},
         {"tag": "#a_b", "count": 1},
         {"tag": "#axb", "count": 1},
+        {"tag": "#ος", "count": 1},
+        {"tag": "#ΟΣ", "count": 1},
     ]
     for entry in resp.json():
         listed = await client.get(
