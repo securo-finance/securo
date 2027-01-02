@@ -1393,6 +1393,50 @@ class TestParseCamt:
         assert len(transactions) == 1
         assert transactions[0].description == "Store ABC"
 
+    @pytest.mark.parametrize(
+        "direction, reversal, expected",
+        [
+            ("CRDT", "", "Sender"),
+            ("DBIT", "", "Receiver"),
+            ("CRDT", "<RvslInd>true</RvslInd>", "Receiver"),
+            ("DBIT", "<RvslInd>true</RvslInd>", "Sender"),
+        ],
+    )
+    @pytest.mark.parametrize(
+        "name", ["<Nm>{}</Nm>", "<Pty><Nm>{}</Nm></Pty>"], ids=["v02", "v08"]
+    )
+    def test_parse_camt_description_names_the_counterparty(
+        self, name, direction, reversal, expected
+    ):
+        """Without remittance text, the entry is named after the other side."""
+        entries = (
+            '<Ntry>'
+            '<Amt Ccy="EUR">50.00</Amt>'
+            f'<CdtDbtInd>{direction}</CdtDbtInd>{reversal}'
+            '<BookgDt><Dt>2026-01-01</Dt></BookgDt>'
+            '<NtryDtls><TxDtls><RltdPties>'
+            f'<Dbtr>{name.format("Sender")}</Dbtr>'
+            f'<Cdtr>{name.format("Receiver")}</Cdtr>'
+            '</RltdPties></TxDtls></NtryDtls>'
+            '</Ntry>'
+        )
+        transactions, _ = parse_camt(self._make_camt_xml(entries))
+        assert transactions[0].description == expected
+
+    def test_parse_camt_does_not_name_an_entry_after_the_account_holder(self):
+        """Money in with only the creditor, who is the holder, given."""
+        entries = (
+            '<Ntry>'
+            '<Amt Ccy="EUR">50.00</Amt>'
+            '<CdtDbtInd>CRDT</CdtDbtInd>'
+            '<BookgDt><Dt>2026-01-01</Dt></BookgDt>'
+            '<NtryDtls><TxDtls><RltdPties><Cdtr><Nm>Me</Nm></Cdtr></RltdPties></TxDtls></NtryDtls>'
+            '<AddtlNtryInf>Cash deposit</AddtlNtryInf>'
+            '</Ntry>'
+        )
+        transactions, _ = parse_camt(self._make_camt_xml(entries))
+        assert transactions[0].description == "Cash deposit"
+
     def test_parse_camt_unknown_description(self):
         """When no description paths exist, should default to 'Unknown'."""
         entries = (
@@ -3507,6 +3551,115 @@ class TestCsvDuplicateDetectionToggle:
         )
         assert imported == 0
         assert skipped == 1
+
+    @staticmethod
+    def _camt_transfers(*transfers: tuple[str, ...]) -> list:
+        """Money in, 50.00 on one day, for each (sender, receiver[, text])."""
+        entries = ''.join(
+            '<Ntry><Amt Ccy="EUR">50.00</Amt><CdtDbtInd>CRDT</CdtDbtInd>'
+            '<BookgDt><Dt>2026-01-01</Dt></BookgDt><NtryDtls><TxDtls><RltdPties>'
+            f'<Dbtr><Nm>{sender}</Nm></Dbtr><Cdtr><Nm>{receiver}</Nm></Cdtr></RltdPties>'
+            f'{"".join(f"<RmtInf><Ustrd>{text}</Ustrd></RmtInf>" for text in texts)}'
+            '</TxDtls></NtryDtls></Ntry>'
+            for sender, receiver, *texts in transfers
+        )
+        transactions, _ = parse_camt(
+            f'<Document><BkToCstmrStmt><Stmt>{entries}</Stmt></BkToCstmrStmt></Document>'.encode()
+        )
+        return transactions
+
+    @classmethod
+    def _camt_transfers_named_before(cls, *transfers: tuple[str, ...]) -> list:
+        """The same, as read when entries were named after the receiver."""
+        return [
+            t.model_copy(update={"description": names[-1], "previous_description": None})
+            for t, names in zip(cls._camt_transfers(*transfers), transfers)
+        ]
+
+    @pytest.mark.asyncio
+    async def test_camt_reimport_finds_rows_named_after_the_account_holder(
+        self, session: AsyncSession, test_user: User, test_workspace, test_account: Account,
+    ):
+        """Entries imported before they were named after the counterparty."""
+        def statement(*senders: str) -> list:
+            return self._camt_transfers(*((sender, "Me") for sender in senders))
+
+        async def run(transactions: list) -> tuple[int, int]:
+            imported, skipped, _, _ = await import_transactions(
+                session, test_workspace.id, test_user.id, test_account.id,
+                transactions, "camt", detected_format="camt",
+            )
+            return imported, skipped
+
+        before = self._camt_transfers_named_before(("Ann", "Me"), ("Bob", "Me"))
+        assert await run(before) == (2, 0)
+
+        assert await run(statement("Ann", "Bob")) == (0, 2)
+        # A third payment of the same amount and day is a new one, and the
+        # name it gets now comes first when all three are read again.
+        assert await run(statement("Cleo", "Ann", "Bob")) == (1, 2)
+        assert await run(statement("Ann", "Bob", "Cleo")) == (0, 3)
+
+    @pytest.mark.asyncio
+    async def test_camt_reimport_finds_rows_without_an_original_description(
+        self, session: AsyncSession, test_user: User, test_workspace, test_account: Account,
+    ):
+        """Rows from before the original description was kept have none."""
+        from sqlalchemy import update
+
+        from app.models.transaction import Transaction
+
+        transfers = [("Ann", "Me"), ("Bob", "Me")]
+        await import_transactions(
+            session, test_workspace.id, test_user.id, test_account.id,
+            self._camt_transfers_named_before(*transfers), "camt", detected_format="camt",
+        )
+        await session.execute(
+            update(Transaction)
+            .where(Transaction.account_id == test_account.id)
+            .values(original_description=None)
+        )
+        await session.commit()
+
+        imported, skipped, _, _ = await import_transactions(
+            session, test_workspace.id, test_user.id, test_account.id,
+            self._camt_transfers(*transfers), "camt", detected_format="camt",
+        )
+        assert (imported, skipped) == (0, 2)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("backwards", [False, True])
+    @pytest.mark.parametrize(
+        "transfers",
+        [
+            [("Bob Miller", "Joint account"), ("Ann Miller", "Bob Miller")],
+            [("Bob", "Joint"), ("Ann", "Bob"), ("Dan", "Ann")],
+            [("Ann", "Me"), ("Bob", "Me", "Ann")],
+        ],
+        ids=["two", "three in a row", "the text of another"],
+    )
+    async def test_camt_reimport_when_an_earlier_name_is_another_entrys_name_now(
+        self, session: AsyncSession, test_user: User, test_workspace, test_account: Account,
+        transfers, backwards,
+    ):
+        """One entry has the name that another was stored under."""
+        if backwards:
+            transfers = transfers[::-1]
+        statement = self._camt_transfers(*transfers)
+
+        async def run(transactions: list) -> tuple[int, int]:
+            imported, skipped, _, _ = await import_transactions(
+                session, test_workspace.id, test_user.id, test_account.id,
+                transactions, "camt", detected_format="camt",
+            )
+            return imported, skipped
+
+        assert await run(self._camt_transfers_named_before(*transfers)) == (len(transfers), 0)
+        assert await run(statement) == (0, len(transfers))
+        # A third payment is still a new one.
+        more = statement + self._camt_transfers(("Cleo", "Joint"))
+        assert await run(more) == (1, len(transfers))
+        assert await run(more) == (0, len(transfers) + 1)
 
 
 class TestApplyRuleEngineCorrectly:

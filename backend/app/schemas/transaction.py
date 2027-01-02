@@ -581,6 +581,9 @@ class TransactionImport(TransactionBase):
     category_id: Optional[uuid.UUID] = None
     force_uncategorized: bool = False
     notes: Optional[str] = None
+    # What an earlier version named this row, when it differs: a statement
+    # imported before the change is still recognised on a re-import.
+    previous_description: Optional[str] = None
 
 
 class FailedRow(BaseModel):

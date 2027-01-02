@@ -1579,6 +1579,8 @@ export interface ImportPreviewTransaction {
   category_id?: string | null
   force_uncategorized?: boolean
   notes?: string | null
+  /** What an earlier version named this row, sent back so a re-import finds it. */
+  previous_description?: string | null
   /** A split across categories read back from a CSV export. */
   category_lines?: { category_name: string; amount: number }[] | null
 }
