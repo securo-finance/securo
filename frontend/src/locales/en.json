@@ -5993,10 +5993,10 @@
       "gone": "This plugin is no longer active in this workspace.",
       "unavailable": "The plugin can't be reached right now. Try again in a moment.",
       "unasked": "The widget tried to do this by itself. Press or change something in it first.",
-      "conflict": "Someone saved this in the meantime, so nothing was saved. The widget now shows what is kept: check it, then save again.",
+      "conflict": "Someone saved this in the meantime, so nothing was saved. What you typed may still be on the screen: compare it with what is kept before you save again.",
       "full": "This plugin can't keep any more in this workspace, so nothing was saved.",
       "forbidden": "You can no longer change this workspace, so nothing was saved.",
-      "unknown": "No answer came back, so it may have been saved. The widget now shows what is kept: check it before you save again."
+      "unknown": "No answer came back, so it may have been saved. What you typed may still be on the screen: compare it with what is kept before you save again."
     }
   },
   "fiscalDocuments": {

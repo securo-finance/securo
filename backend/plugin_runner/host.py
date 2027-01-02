@@ -31,10 +31,11 @@ import sys
 from types import MappingProxyType
 
 METHOD = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
-#: Cut to 2,000 characters by the runner, once it has masked the store's encrypted values in it.
-MESSAGE_LIMIT = 64 * 1024
-#: How much of what a call set encrypted, beyond what its writes carry, its answer names for the runner to mask, each
-#: value once. What it printed of the rest may stay in the runner's log.
+#: What a failure's message keeps, cut once the store's encrypted values are masked in it, here in the call.
+MESSAGE_LIMIT = 2000
+#: How much of what a call set encrypted, beyond what its writes carry, its answer names for the runner to mask in
+#: its log: each value once, up to this many and this much. What it printed of the rest may stay in the log.
+MASK_VALUES = 1000
 MASK_LIMIT = 1024 * 1024
 
 
@@ -66,7 +67,9 @@ class Store:
         self._seen = {}
         self._mine = {}
         self._writes = {}
-        self._masked = {}  # what the call set encrypted that its writes won't carry, by its JSON
+        self._read = {}  # the encrypted values this call was given, by key and version
+        self._over = {}  # every encrypted value it wrote over, by its JSON: its own failure's message goes by them all
+        self._masked = {}  # those of them named to the runner, up to MASK_VALUES and MASK_LIMIT
         self._masked_size = 0
 
     def _ask(self, **question):
@@ -102,6 +105,8 @@ class Store:
             return self._own(key)
         found = self._ask(op="entry", key=key)["entry"]
         self._seen[key] = found["version"] if found else None
+        if found and found.get("secret") and found.get("value") is not None:
+            self._read[(key, found["version"])] = found["value"]
         return found
 
     def get(self, key, default=None):
@@ -168,12 +173,13 @@ class Store:
         if "expect" in write:
             self._seen[key] = write["expect"]
         if earlier is not None and earlier.get("secret") and not (write.get("secret") and write.get("value") == earlier["value"]):
+            self._over.setdefault(json.dumps(earlier["value"], sort_keys=True), earlier["value"])
             self._mask_too(earlier["value"])
         self._writes[key] = write
 
     def _mask_too(self, value):
-        """Name `value` to the runner for masking, once, while MASK_LIMIT leaves room."""
-        if self._masked_size >= MASK_LIMIT:
+        """Name `value` to the runner for masking, once, while MASK_VALUES and MASK_LIMIT leave room."""
+        if self._masked_size >= MASK_LIMIT or len(self._masked) >= MASK_VALUES:
             return
         text = json.dumps(value, sort_keys=True)
         if text not in self._masked and self._masked_size + len(text) <= MASK_LIMIT:
@@ -194,10 +200,36 @@ class Store:
         named, size = {}, 0
         for value in [*(write["value"] for write in self._writes.values() if write.get("secret")), *self._masked.values()]:
             text = json.dumps(value, sort_keys=True)
-            if text not in named and size + len(text) <= MASK_LIMIT:
+            if text not in named and size + len(text) <= MASK_LIMIT and len(named) < MASK_VALUES:
                 named[text] = value
                 size += len(text)
         return list(named.values())
+
+    def known(self):
+        """Every encrypted value this call was given or set, for masking its own failure's message."""
+        current = [write["value"] for write in self._writes.values() if write.get("secret")]
+        return [*self._read.values(), *current, *self._over.values()]
+
+
+def forms(values):
+    """Every text to mask for `values`, longest first: each as it is and as `repr` and JSON escape it, as the backend's
+    `mask` looks for them. Short ones would mask everything. The runner masks a call's log with it too."""
+    found = set()
+
+    def collect(value):
+        if isinstance(value, dict):
+            for item in value.values():
+                collect(item)
+        elif isinstance(value, (list, tuple)):
+            for item in value:
+                collect(item)
+        elif isinstance(value, str):
+            found.update({value, repr(value)[1:-1], json.dumps(value)[1:-1], json.dumps(value, ensure_ascii=False)[1:-1]})
+        elif value is not None and not isinstance(value, bool):
+            found.add(str(value))
+
+    collect(values)
+    return sorted((form for form in found if len(form) >= 4), key=len, reverse=True)
 
 
 class Context:
@@ -267,7 +299,14 @@ def main(argv: list[str]) -> int:
             payload["secrets"] = secrets
         text = json.dumps(payload, default=str)
     except BaseException as exc:  # noqa: BLE001 - every failure is reported, not raised
-        failed = {"ok": False, "error": {"type": type(exc).__name__, "message": str(exc)[:MESSAGE_LIMIT]}}
+        try:
+            # Masked whole and then cut, here, where the plugin's own limits pay for it (ADR 0118).
+            said = str(exc)
+            for form in forms(store.known() if store is not None else []):
+                said = said.replace(form, "***")
+        except Exception:  # noqa: BLE001 - nothing unmasked goes out
+            said = ""
+        failed = {"ok": False, "error": {"type": type(exc).__name__, "message": said[:MESSAGE_LIMIT]}}
         # Nothing is saved after a failure: the runner only keeps these out of its log and of this message.
         try:
             secrets = store.secrets(failed=True) if store is not None else []

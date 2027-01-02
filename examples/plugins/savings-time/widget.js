@@ -15,6 +15,7 @@ const WORDS = {
     lang: 'en', goal: 'I want to have', have: 'I already have', monthly: 'I save each month', growth: 'It grows each year by', reset: 'Start again',
     save: 'Save for everyone', saving: 'Saving…', saved: 'Saved. Everyone in this workspace now starts from this plan.',
     viewOnly: 'Only people who can edit this workspace can save a plan.',
+    stale: 'Someone saved a new plan while you were changing this one. Start again to see it.',
     time: 'You get there in', now: 'You are already there.', never: 'That takes more than 100 years.', type: 'Type how much you want to have.',
     year: ['year', 'years'], month: ['month', 'months'], and: 'and',
     when: (month, saved, earned) => `In ${month}: ${saved} saved and ${earned} of growth.`,
@@ -23,6 +24,7 @@ const WORDS = {
     lang: 'pt', goal: 'Quero ter', have: 'Já tenho', monthly: 'Guardo por mês', growth: 'Rende por ano', reset: 'Recomeçar',
     save: 'Salvar para todos', saving: 'Salvando…', saved: 'Salvo. Todos neste espaço de trabalho agora começam deste plano.',
     viewOnly: 'Só quem pode editar este espaço de trabalho pode salvar um plano.',
+    stale: 'Alguém salvou um plano novo enquanto você mudava este. Recomece para vê-lo.',
     time: 'Você chega lá em', now: 'Você já chegou lá.', never: 'Isso leva mais de 100 anos.', type: 'Digite quanto você quer ter.',
     year: ['ano', 'anos'], month: ['mês', 'meses'], and: 'e',
     when: (month, saved, earned) => `Em ${month}: ${saved} guardados e ${earned} de rendimento.`,
@@ -73,10 +75,19 @@ function Calculator({ data }) {
   const words = lang.startsWith('pt') ? WORDS.pt : WORDS.en
   // Only what the person changed: the rest follows `data`, which is the saved plan.
   const [typed, setTyped] = useState({})
+  // The version of the plan those changes started from, and the only one they are saved over: `data` moves on when
+  // someone saves meanwhile, in this tab or another.
+  const [from, setFrom] = useState(undefined)
   const [saving, setSaving] = useState(false)
   const [said, setSaid] = useState(null)
   const set = (name) => (value) => {
     setTyped((before) => ({ ...before, [name]: value }))
+    setFrom((before) => (before === undefined ? data.version : before))
+    setSaid(null)
+  }
+  const startAgain = () => {
+    setTyped({})
+    setFrom(undefined)
     setSaid(null)
   }
   const goalText = typed.goal ?? format.number(data.goal)
@@ -90,15 +101,19 @@ function Calculator({ data }) {
   const monthly = step && steps * step
   const answer = step && reach(goal, have, monthly, Number(growth))
   const changed = Object.keys(typed).length > 0
+  // Someone saved while these changes were made: they would go over a plan the person hasn't seen. Not while this
+  // widget's own save runs: Securo hands it the plan just saved before the answer.
+  const stale = changed && !saving && from !== data.version
 
   async function save() {
-    // Off before anything is asked: the second click of a double click does nothing.
+    // Off before anything is asked: the second click of a double click does nothing, and the fields wait too.
     setSaving(true)
     try {
-      // With the version this widget was drawn from: if someone saved since, Securo saves nothing and says so.
-      await run('save', { version: data.version, plan: { goal, have, monthly, growth: Number(growth) } })
-      // By now `data` is the plan just saved, so nothing typed is lost with this.
+      // If someone saved since, Securo saves nothing and says so.
+      await run('save', { version: from, plan: { goal, have, monthly, growth: Number(growth) } })
+      // Securo hands the widget the plan just saved, so the fields follow it again.
       setTyped({})
+      setFrom(undefined)
       setSaid({ text: words.saved })
     } catch (error) {
       setSaid({ text: error.message, failed: true })
@@ -109,25 +124,26 @@ function Calculator({ data }) {
   return h('div', { className: 'space-y-4' },
     h('div', { className: 'grid gap-3 sm:grid-cols-2' },
       labelled('goal', words.goal,
-        h(ui.AmountField, { id: 'goal', className: 'w-full', suffix: currency, value: goalText, 'aria-invalid': step === null, onChange: set('goal') })),
+        h(ui.AmountField, { id: 'goal', className: 'w-full', suffix: currency, value: goalText, 'aria-invalid': step === null, disabled: saving, onChange: set('goal') })),
       labelled('have', words.have,
-        h(ui.AmountField, { id: 'have', className: 'w-full', suffix: currency, value: haveText, placeholder: '0', onChange: set('have') }))),
+        h(ui.AmountField, { id: 'have', className: 'w-full', suffix: currency, value: haveText, placeholder: '0', disabled: saving, onChange: set('have') }))),
     h('div', { className: 'space-y-1.5' },
       h('div', { className: 'flex items-baseline justify-between gap-3' },
         h(ui.Label, { htmlFor: 'monthly' }, words.monthly),
         h('span', { className: 'text-sm font-semibold tabular-nums' }, step ? format.currency(monthly) : '–')),
-      h(ui.Slider, { id: 'monthly', min: 1, max: STEPS, value: steps, disabled: !step, 'aria-valuetext': step ? format.currency(monthly) : undefined, onChange: set('steps') })),
+      h(ui.Slider, { id: 'monthly', min: 1, max: STEPS, value: steps, disabled: !step || saving, 'aria-valuetext': step ? format.currency(monthly) : undefined, onChange: set('steps') })),
     h('div', { className: 'flex flex-wrap items-end justify-between gap-3' },
       labelled('growth', words.growth,
-        h(ui.Select, { id: 'growth', value: growth, onValueChange: set('growth'), options: [0, 2, 4, 6, 8, 10].map((rate) => ({ value: String(rate), label: format.percent(rate, 0) })) })),
+        h(ui.Select, { id: 'growth', value: growth, disabled: saving, onValueChange: set('growth'), options: [0, 2, 4, 6, 8, 10].map((rate) => ({ value: String(rate), label: format.percent(rate, 0) })) })),
       h('div', { className: 'flex flex-wrap gap-2' },
-        h(ui.Button, { variant: 'outline', disabled: !changed || saving, onClick: () => { setTyped({}); setSaid(null) } }, words.reset),
-        h(ui.Button, { disabled: !canSave || !changed || !step || saving, onClick: save }, saving ? words.saving : words.save))),
+        h(ui.Button, { variant: 'outline', disabled: !changed || saving, onClick: startAgain }, words.reset),
+        h(ui.Button, { disabled: !canSave || !changed || !step || saving || stale, onClick: save }, saving ? words.saving : words.save))),
     h('div', { className: 'rounded-lg bg-muted/50 p-4', role: 'status' },
       step ? h(Answer, { answer, today: data.today, words }) : h('p', { className: 'text-sm text-muted-foreground' }, words.type)),
-    // Read out when it changes, as the answer above is.
-    h('p', { className: said?.failed ? 'text-sm text-destructive' : 'text-sm text-muted-foreground', 'aria-live': 'polite' },
-      said ? said.text : canSave ? '' : words.viewOnly))
+    // Read out when it changes, as the answer above is. What Securo said of the last save comes first: after "no
+    // answer", the newer plan may be this person's own.
+    h('p', { className: (said ? said.failed : stale) ? 'text-sm text-destructive' : 'text-sm text-muted-foreground', 'aria-live': 'polite' },
+      said ? said.text : stale ? words.stale : canSave ? '' : words.viewOnly))
 }
 
 start((data) => h(Calculator, { data }))

@@ -1,5 +1,5 @@
 import { startTransition, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { onlineManager, useQuery } from '@tanstack/react-query'
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { AxiosError } from 'axios'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -408,16 +408,21 @@ describe('CustomBlock', () => {
     describe('that save', () => {
       const SAVING: CustomWidget = { ...WIDGET, saves: ['save'], can_save: true }
       let version: number
+      let down: boolean
       /** A card whose view is read again each time its plugin's views are: as on the dashboard. */
       function Card() {
         const { data } = useQuery({
           queryKey: ['dashboard', 'plugin', pluginItemId(SAVING.plugin_id, 'key')],
-          queryFn: async () => ({ ...SAVING, data: { goal: 30, version: version++ } }),
+          queryFn: async () => {
+            if (down) throw new Error('the server is down')
+            return { ...SAVING, data: { goal: 30, version: version++ } }
+          },
         })
         return data ? block(data) : null
       }
       async function open() {
         version = 1
+        down = false
         renderWithProviders(<Card />)
         await waitFor(() => expect(iframe()).not.toBeNull())
         await say({ type: 'ready' })
@@ -451,12 +456,27 @@ describe('CustomBlock', () => {
         ["the save route's own gate refused it", refusalOf(403, 'Read-only role'), 'customWidget.action.forbidden'],
         ['no answer came', refusalOf(0), 'customWidget.action.unknown'],
         ["a proxy's own page", refusalOf(502), 'customWidget.action.unknown'],
-      ])('shows what is kept, and says so, when %s', async (_, error, said) => {
+      ])('hands the widget what is kept, and says so, when %s', async (_, error, said) => {
         vi.spyOn(console, 'warn').mockImplementation(() => {})
         api.plugins.runAction.mockRejectedValue(error)
         await open()
         await save()
         expect(await answered()).toEqual([{ type: 'data', data: { goal: 30, version: 2 } }, { type: 'answer', id: 1, error: t(said) }])
+      })
+
+      it.each(['a read fails', 'the browser is offline'])("answers without new data when %s", async (why) => {
+        api.plugins.runAction.mockResolvedValue({ saved: true })
+        await open()
+        if (why === 'a read fails') down = true
+        else onlineManager.setOnline(false)
+        try {
+          await save()
+          const [before, answer] = await answered()
+          expect(answer).toEqual({ type: 'answer', id: 1, result: { saved: true } })
+          expect(before).not.toMatchObject({ type: 'data' })
+        } finally {
+          onlineManager.setOnline(true)
+        }
       })
 
       it('says in plain words when the plugin keeps too much, and reads nothing again', async () => {

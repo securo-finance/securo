@@ -74,7 +74,8 @@ declare module 'securo' {
    * any JSON up to 64 KB as `args`, and gives the answer. Only after something the person did in the widget: each click,
    * key or change is good for one action, within five seconds. When it fails, the error's `message` is a sentence for the reader.
    * After an action that `saves`, Securo reads the plugin's views again and hands the widget their new `data` before the
-   * answer, waiting up to 10 seconds for them.
+   * answer, waiting up to 10 seconds for them. Past that, or when they can't be read, the answer comes first and the new
+   * `data` as soon as Securo has it.
    */
   export function run<T = unknown>(action: string, args?: unknown): Promise<T>
 

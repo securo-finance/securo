@@ -5994,10 +5994,10 @@
       "gone": "Dieses Plugin ist in diesem Arbeitsbereich nicht mehr aktiv.",
       "unavailable": "Das Plugin ist gerade nicht erreichbar. Versuche es gleich noch einmal.",
       "unasked": "Das Widget wollte das von sich aus tun. Klicke darin zuerst etwas an oder ändere etwas.",
-      "conflict": "Jemand hat das inzwischen gespeichert, deshalb wurde nichts gespeichert. Das Widget zeigt jetzt, was gespeichert ist: Prüfe es und speichere dann noch einmal.",
+      "conflict": "Jemand hat das inzwischen gespeichert, deshalb wurde nichts gespeichert. Was du eingegeben hast, steht vielleicht noch da: Vergleiche es mit dem, was gespeichert ist, bevor du noch einmal speicherst.",
       "full": "Dieses Plugin kann in diesem Arbeitsbereich nichts mehr speichern, deshalb wurde nichts gespeichert.",
       "forbidden": "Du kannst diesen Arbeitsbereich nicht mehr ändern, deshalb wurde nichts gespeichert.",
-      "unknown": "Es kam keine Antwort, es wurde also vielleicht gespeichert. Das Widget zeigt jetzt, was gespeichert ist: Prüfe es, bevor du noch einmal speicherst."
+      "unknown": "Es kam keine Antwort, es wurde also vielleicht gespeichert. Was du eingegeben hast, steht vielleicht noch da: Vergleiche es mit dem, was gespeichert ist, bevor du noch einmal speicherst."
     }
   },
   "fiscalDocuments": {

@@ -6024,10 +6024,10 @@
       "gone": "Ce plugin n'est plus actif dans cet espace de travail.",
       "unavailable": "Le plugin est inaccessible pour le moment. Réessayez dans un instant.",
       "unasked": "Le widget a essayé de le faire tout seul. Appuyez d'abord sur un élément ou modifiez-en un.",
-      "conflict": "Quelqu'un a enregistré ceci entre-temps, donc rien n'a été enregistré. Le widget affiche maintenant ce qui est conservé : vérifiez-le, puis enregistrez à nouveau.",
+      "conflict": "Quelqu'un a enregistré ceci entre-temps, donc rien n'a été enregistré. Ce que vous avez saisi est peut-être encore affiché : comparez-le avec ce qui est conservé avant d'enregistrer à nouveau.",
       "full": "Ce plugin ne peut plus rien conserver dans cet espace de travail, donc rien n'a été enregistré.",
       "forbidden": "Vous ne pouvez plus modifier cet espace de travail, donc rien n'a été enregistré.",
-      "unknown": "Aucune réponse n'est arrivée, donc l'enregistrement a peut-être eu lieu. Le widget affiche maintenant ce qui est conservé : vérifiez-le avant d'enregistrer à nouveau."
+      "unknown": "Aucune réponse n'est arrivée, donc l'enregistrement a peut-être eu lieu. Ce que vous avez saisi est peut-être encore affiché : comparez-le avec ce qui est conservé avant d'enregistrer à nouveau."
     }
   },
   "fiscalDocuments": {

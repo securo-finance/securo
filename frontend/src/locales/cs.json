@@ -6229,10 +6229,10 @@
       "gone": "Tento plugin už v tomto pracovním prostoru není aktivní.",
       "unavailable": "Plugin teď není dostupný. Zkuste to za chvíli znovu.",
       "unasked": "Widget se o to pokusil sám od sebe. Nejdřív v něm něco stiskněte nebo změňte.",
-      "conflict": "Mezitím to někdo uložil, a tak se nic neuložilo. Widget teď ukazuje, co je uložené: zkontrolujte to a uložte znovu.",
+      "conflict": "Mezitím to někdo uložil, a tak se nic neuložilo. To, co jste napsali, může být stále na obrazovce: než uložíte znovu, porovnejte to s tím, co je uložené.",
       "full": "Tento plugin už v tomto pracovním prostoru nemůže uložit nic dalšího, a tak se nic neuložilo.",
       "forbidden": "Tento pracovní prostor už nemůžete měnit, a tak se nic neuložilo.",
-      "unknown": "Nepřišla žádná odpověď, takže se to možná uložilo. Widget teď ukazuje, co je uložené: zkontrolujte to, než uložíte znovu."
+      "unknown": "Nepřišla žádná odpověď, takže se to možná uložilo. To, co jste napsali, může být stále na obrazovce: než uložíte znovu, porovnejte to s tím, co je uložené."
     }
   },
   "fiscalDocuments": {

@@ -5993,10 +5993,10 @@
       "gone": "Ez a bővítmény már nem aktív ebben a munkaterületben.",
       "unavailable": "A bővítmény most nem érhető el. Próbáld újra egy pillanat múlva.",
       "unasked": "A widget ezt magától próbálta megtenni. Előbb nyomj meg vagy módosíts benne valamit.",
-      "conflict": "Időközben valaki elmentette, ezért semmi sem lett mentve. A widget most azt mutatja, ami el van mentve: nézd át, aztán mentsd újra.",
+      "conflict": "Időközben valaki elmentette, ezért semmi sem lett mentve. Amit beírtál, lehet, hogy még mindig látszik: mielőtt újra mentesz, vesd össze azzal, ami el van mentve.",
       "full": "Ez a bővítmény nem tud többet tárolni ebben a munkaterületben, ezért semmi sem lett mentve.",
       "forbidden": "Ezt a munkaterületet már nem módosíthatod, ezért semmi sem lett mentve.",
-      "unknown": "Nem jött válasz, így lehet, hogy elmentődött. A widget most azt mutatja, ami el van mentve: nézd át, mielőtt újra mentesz."
+      "unknown": "Nem jött válasz, így lehet, hogy elmentődött. Amit beírtál, lehet, hogy még mindig látszik: mielőtt újra mentesz, vesd össze azzal, ami el van mentve."
     }
   },
   "fiscalDocuments": {

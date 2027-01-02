@@ -6181,10 +6181,10 @@
       "gone": "Ta wtyczka nie jest już aktywna w tym obszarze roboczym.",
       "unavailable": "Nie można teraz połączyć się z wtyczką. Spróbuj ponownie za chwilę.",
       "unasked": "Widżet próbował zrobić to sam. Najpierw naciśnij lub zmień w nim coś.",
-      "conflict": "W międzyczasie ktoś to zapisał, więc nic nie zostało zapisane. Widżet pokazuje teraz to, co jest zachowane: sprawdź to i zapisz ponownie.",
+      "conflict": "W międzyczasie ktoś to zapisał, więc nic nie zostało zapisane. To, co wpisano, może nadal być widoczne: porównaj to z tym, co jest zachowane, zanim zapiszesz ponownie.",
       "full": "Ta wtyczka nie może zachować niczego więcej w tym obszarze roboczym, więc nic nie zostało zapisane.",
       "forbidden": "Nie możesz już zmieniać tego obszaru roboczego, więc nic nie zostało zapisane.",
-      "unknown": "Nie przyszła żadna odpowiedź, więc mogło zostać zapisane. Widżet pokazuje teraz to, co jest zachowane: sprawdź to przed ponownym zapisaniem."
+      "unknown": "Nie przyszła żadna odpowiedź, więc mogło zostać zapisane. To, co wpisano, może nadal być widoczne: porównaj to z tym, co jest zachowane, zanim zapiszesz ponownie."
     }
   },
   "fiscalDocuments": {

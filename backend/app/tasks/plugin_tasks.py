@@ -174,14 +174,24 @@ async def _run_routines_of(
             connection = await session.get(PluginConnection, uuid.UUID(connection_id))
             if connection is None or await is_suspended(session, connection.workspace_id):
                 return []
-            for routine in await connections.list_routines(session, [connection.id]):
-                if only is not None and routine.routine not in only:
+            workspace_id = connection.workspace_id
+            # Their ids and keys only: a routine whose save is refused rolls the
+            # session back, which leaves every row loaded here to be read again.
+            due = [(routine.id, routine.routine) for routine in await connections.list_routines(session, [connection.id])]
+            for routine_id, key in due:
+                if only is not None and key not in only:
                     continue
                 # Checked again for every routine: a suspension that lands
                 # while an earlier one runs stops the rest of the round, so
                 # nothing more is written into the workspace (ADR 0052).
-                if await is_suspended(session, connection.workspace_id):
+                if await is_suspended(session, workspace_id):
                     return []
+                connection = await session.get(PluginConnection, uuid.UUID(connection_id), populate_existing=True)
+                if connection is None:
+                    return []
+                routine = await session.get(PluginConnectionRoutine, routine_id, populate_existing=True)
+                if routine is None:
+                    continue
                 # Forced: the values just changed and this run is what proves
                 # them, so a routine not yet due runs anyway.
                 if not force and not connections.routine_due(routine, connection):
@@ -196,7 +206,7 @@ async def _run_routines_of(
                 if outcome == "needs_auth":
                     return []  # the whole connection needs signing in again: nothing left to retry
                 if outcome == "busy" and force:
-                    busy.append(routine.routine)
+                    busy.append(key)
     finally:
         await engine.dispose()
         await close_redis()

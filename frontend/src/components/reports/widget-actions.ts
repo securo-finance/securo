@@ -1,4 +1,4 @@
-import type { QueryClient } from '@tanstack/react-query'
+import { onlineManager, type QueryClient } from '@tanstack/react-query'
 import { isAxiosError } from 'axios'
 import type { TFunction } from 'i18next'
 
@@ -45,12 +45,16 @@ export const problemText = (problem: Problem, t: TFunction) => t(SENTENCES[probl
 /**
  * Reads the plugin's views again, this widget's among them, and waits until the page has them: after a save, what is
  * on the screen is no longer what is kept. The page hears of new data in a task of its own, so it waits for that too.
+ * False when they took too long, a read failed, or the browser is offline (where a read waits, and says nothing): the
+ * widget then gets them whenever the page does.
  */
-async function freshViews(queryClient: QueryClient, pluginId: string) {
+async function freshViews(queryClient: QueryClient, pluginId: string): Promise<boolean> {
   let late = 0
-  await Promise.race([invalidatePluginViews(queryClient, pluginId), new Promise((done) => { late = window.setTimeout(done, FRESH_WITHIN * 1000) })])
+  const read = invalidatePluginViews(queryClient, pluginId, { throwOnError: true }).then(() => onlineManager.isOnline(), () => false)
+  const fresh = await Promise.race([read, new Promise<boolean>((done) => { late = window.setTimeout(() => done(false), FRESH_WITHIN * 1000) })])
   clearTimeout(late)
-  for (let task = 0; task < 2; task++) await new Promise((done) => setTimeout(done, 0))
+  if (fresh) for (let task = 0; task < 2; task++) await new Promise((done) => setTimeout(done, 0))
+  return fresh
 }
 
 /** Runs an action where the widget's data came from, whichever workspace the tab shows by then. */
@@ -59,8 +63,7 @@ export async function runWidgetAction(widget: CustomWidget, action: string, args
   try {
     const result = await plugins.runAction(widget, action, JSON.parse(args), saves)
     if (!saves) return { result }
-    await freshViews(queryClient, widget.plugin_id)
-    return { result, fresh: true }
+    return { result, fresh: await freshViews(queryClient, widget.plugin_id) }
   } catch (error) {
     const response = isAxiosError(error) ? error.response : undefined
     const { code, message } = response?.data?.detail ?? {}
@@ -78,10 +81,9 @@ export async function runWidgetAction(widget: CustomWidget, action: string, args
       void invalidatePluginViews(queryClient, widget.plugin_id)
       void queryClient.invalidateQueries({ queryKey: ['plugins', 'installed'] })
     }
-    // Someone saved meanwhile, it may have been saved, or the reader may no longer save: the widget shows what is kept.
+    // Someone saved meanwhile, it may have been saved, or the reader may no longer save: the widget gets what is kept.
     if (saves && (problem === 'conflict' || problem === 'unknown' || problem === 'forbidden')) {
-      await freshViews(queryClient, widget.plugin_id)
-      return { error: problemText(problem, t), fresh: true }
+      return { error: problemText(problem, t), fresh: await freshViews(queryClient, widget.plugin_id) }
     }
     return { error: problemText(problem, t) }
   }

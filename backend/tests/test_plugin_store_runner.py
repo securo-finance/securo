@@ -14,14 +14,14 @@ from unittest.mock import patch
 import httpx
 import pytest
 
-from plugin_runner import reads
+from plugin_runner import host, reads
 from plugin_runner.main import create_app
 from plugin_runner.reads import StoreLink
 from plugin_runner.store import PluginFailed, Store
 from tests.test_plugin_runner import COMMIT, TOKEN, _settings, request, settings, tarball
 
 SOURCE = '''
-import os, socket, sys
+import json, os, socket, sys
 
 class Plugin:
     def read(self, params, context):
@@ -73,6 +73,19 @@ class Plugin:
         for n in range(params["n"]):
             context.store.set(f"s.{n}", f"{n:04}" + "f" * params["size"], secret=True)
         raise ValueError("the real reason")
+
+    def tell_escaped(self, params, context):
+        value = context.store.get("s.key")
+        print(repr(value), json.dumps({"v": value}))
+        raise KeyError(value)
+
+    def flood_copies(self, params, context):
+        sys.stderr.write(context.store.get("s.key") * params["times"])
+        sys.stderr.flush()
+        return "ok"
+
+    def tell_copies(self, params, context):
+        raise ValueError(context.store.get("s.key") * params["times"])
 
     def tell_long(self, params, context):
         raise ValueError("x" * 1990 + context.store.get("s.key"))
@@ -301,6 +314,48 @@ async def test_a_message_and_a_log_are_masked_before_they_are_cut(runner, caplog
     with caplog.at_level(logging.INFO, logger="plugin_runner"):
         await _call(runner, "flood", backend=backend)
     assert caplog.text.rstrip().endswith("y***") and "sk-live" not in caplog.text
+
+
+async def test_an_encrypted_value_stays_out_also_as_repr_and_json_write_it(runner, caplog):
+    value = 'line one\nline "two" \\ and \'three\''
+    backend = Backend({"s.key": {"value": value, "version": "v", "secret": True}})
+    with caplog.at_level(logging.INFO, logger="plugin_runner"), pytest.raises(PluginFailed) as failed:
+        await _call(runner, "tell_escaped", backend=backend)
+    for shown in (caplog.text, failed.value.message):
+        assert "line" not in shown and "three" not in shown and "***" in shown
+
+
+def test_a_call_names_at_most_so_many_values_for_the_runner_to_mask():
+    """A call that writes over one encrypted value again and again names few of them: the runner masks each in the log."""
+    store = host.Store(None, True)
+    for n in range(host.MASK_VALUES + 500):
+        store.set("k", f"value-{n:05}", secret=True)
+    assert len(store.secrets(failed=False)) == host.MASK_VALUES
+    assert len(store.secrets(failed=True)) == host.MASK_VALUES
+    # Its own failure's message, masked in the call, goes by all it had.
+    assert len(store.known()) == host.MASK_VALUES + 500 and "value-01200" in store.known()
+
+
+async def test_a_log_too_costly_to_mask_is_left_out_not_shown(runner, caplog, monkeypatch):
+    monkeypatch.setattr("plugin_runner.store.MASK_BUDGET", 100)
+    backend = Backend({"s.key": {"value": "sk-live-0123456789", "version": "v", "secret": True}})
+    with caplog.at_level(logging.INFO, logger="plugin_runner"):
+        await _call(runner, "leak_later", backend=backend, writable=True)
+    assert "left out: too many encrypted values" in caplog.text
+    assert "6789" not in caplog.text and "fresh-secret" not in caplog.text
+
+
+async def test_half_a_value_at_an_edge_cut_before_masking_goes_too(runner, caplog):
+    """The sandbox keeps a log's last 64 KB: masked, then the edge that cut may have split. A failure's message is
+    masked whole in the call before it is cut."""
+    value = "".join(f"{n:04}" for n in range(500))  # 2,000 characters, no four of them twice
+    backend = Backend({"s.key": {"value": value, "version": "v", "secret": True}})
+    with caplog.at_level(logging.INFO, logger="plugin_runner"):
+        await _call(runner, "flood_copies", {"times": 40}, backend=backend)
+    with pytest.raises(PluginFailed) as failed:
+        await _call(runner, "tell_copies", {"times": 600}, backend=backend)
+    for shown in (caplog.text, failed.value.message):
+        assert not any(value[n : n + 12] in shown for n in range(0, len(value) - 12, 4))
 
 
 async def test_a_store_closed_to_the_call_answers_no_more(runner):

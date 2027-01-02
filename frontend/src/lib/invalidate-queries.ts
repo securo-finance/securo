@@ -46,10 +46,10 @@ export function invalidateFinancialQueries(queryClient: QueryClient) {
 
 // What one plugin's code has drawn, as reports and on the dashboard. Its
 // release changed, or its widget is to be tried again.
-export function invalidatePluginViews(queryClient: QueryClient, pluginId: string) {
+export function invalidatePluginViews(queryClient: QueryClient, pluginId: string, options?: { throwOnError?: boolean }) {
   return queryClient.invalidateQueries({
     predicate: ({ queryKey }) => queryKey[1] === 'plugin' && String(queryKey[2]).startsWith(pluginItemId(pluginId, '')),
-  })
+  }, options)
 }
 
 // The views whose figures depend on the financial month rule (ADR 0105). A

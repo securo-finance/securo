@@ -55,6 +55,7 @@ from typing import Any, Literal, get_args
 from urllib.parse import urlsplit
 
 from plugin_runner import egress_token, sandbox
+from plugin_runner.host import forms
 from plugin_runner.config import RunnerSettings
 from plugin_runner.reads import StoreLink
 
@@ -66,8 +67,12 @@ ENTRYPOINT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*:[A-
 HOST_SCRIPT = str(Path(__file__).with_name("host.py"))
 UNPACKED_LIMIT = 200 * 1024 * 1024
 MEMBER_LIMIT = 10000
-#: A failed call's message, cut once the store's encrypted values are masked in it.
+#: What is shown of a failed call's message, and kept of its log's end, once its encrypted values are masked in them.
 MESSAGE_LIMIT = 2000
+LOG_SHOWN = 2000
+#: How much masking one call's log may cost (texts to mask times its length): past it, the log is left out rather
+#: than shown unmasked. A call that saves a great many encrypted values would otherwise hold the runner.
+MASK_BUDGET = 1_000_000_000
 #: Seconds to delete what a plugin wrote. What takes longer stays until the runner starts again.
 DELETE_TIMEOUT = 20
 #: The same after a call, whose answer waits for it: the backend waits 15 seconds longer than the call may take.
@@ -561,17 +566,18 @@ class Store:
             secrets += told
         error = reply.get("error") if isinstance(reply, dict) and isinstance(reply.get("error"), dict) else {}
         log = result.stderr.decode(errors="replace") if result.stderr else ""
-        message = str(error.get("message", ""))
+        # The host masked the message before cutting it; this masks it again with what the runner knows.
+        message = str(error.get("message", ""))[:MESSAGE_LIMIT]
         if secrets and (log or message):
-            # Masked whole and then cut, so that no part of a secret is left at the cut; off the event loop, so that
-            # other plugins' calls go on meanwhile.
-            log, message = await asyncio.to_thread(_masked, [log, message], secrets)
+            # Off the event loop: other plugins' calls go on meanwhile. The sandbox keeps a log's last LOG_LIMIT bytes.
+            message, log = await asyncio.to_thread(_shown, message, log, len(result.stderr) >= sandbox.LOG_LIMIT, secrets)
+        log = log[-LOG_SHOWN:]
         if log:
-            logger.info("%s.%s: %s", plugin_id, method, log[-2000:])
+            logger.info("%s.%s: %s", plugin_id, method, log)
         if not isinstance(reply, dict):
             raise PluginFailed("Crashed", f"the plugin exited with code {result.returncode}")
         if not reply.get("ok"):
-            raise PluginFailed(str(error.get("type", "Error")), message[:MESSAGE_LIMIT])
+            raise PluginFailed(str(error.get("type", "Error")), message)
         if link is not None:
             writes = reply.get("writes")
             link.writes = writes if isinstance(writes, list) else []
@@ -607,25 +613,20 @@ class Store:
         return env
 
 
-def _masked(texts: list[str], secrets: list[Any]) -> list[str]:
-    """A call's log and message without its encrypted values (ADR 0118). Short ones would mask everything."""
-    found: list[str] = []
-
-    def collect(value: Any) -> None:
-        if isinstance(value, dict):
-            for item in value.values():
-                collect(item)
-        elif isinstance(value, list):
-            for item in value:
-                collect(item)
-        elif value is not None and not isinstance(value, bool):
-            found.append(str(value))
-
-    collect(secrets)
-    for value in sorted(set(found), key=len, reverse=True):
-        if len(value) >= 4:
-            texts = [text.replace(value, "***") for text in texts]
-    return texts
+def _shown(message: str, log: str, log_cut: bool, secrets: list[Any]) -> tuple[str, str]:
+    """A failure's message and the call's log without its encrypted values (ADR 0118), the log masked whole before it
+    is cut to what is shown. Where the sandbox cut it first, half a value may sit at its start, where no mask finds it:
+    that edge goes too, the length of the longest value."""
+    found = forms(secrets)
+    for form in found:
+        message = message.replace(form, "***")
+    if len(found) * len(log) > MASK_BUDGET:
+        return message, "(left out: too many encrypted values to take out of it)"
+    for form in found:
+        log = log.replace(form, "***")
+    if log_cut and found:
+        log = log[len(found[0]) - 1 :]
+    return message, log
 
 
 def _validate(request: InstallRequest) -> list[str]:

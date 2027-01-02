@@ -379,7 +379,11 @@ async def plan(
     whats_new: list[index.ReleaseNotes] = []
     if entry is not None:
         whats_new = _whats_new(await _releases(entry), installed, entry)
-    fingerprint = await _fingerprint(session, workspace_id, plugin_id, target.checksum)
+    # Counted once: the token is bound to what the dialog says.
+    stored = await storage.count(session, workspace_id, plugin_id) if action == "remove" else 0
+    fingerprint = await _fingerprint(
+        session, workspace_id, plugin_id, target.checksum, removing=action == "remove", stored=stored
+    )
     plan = await _plan_items(session, workspace_id, plugin_id, target, lang=lang, fingerprint=fingerprint)
     return PluginPlan(
         action, plugin_id, target.commit, plan,
@@ -389,7 +393,7 @@ async def plan(
         repository=entry.repository if entry else None,
         turns_off=not target.enabled,
         # What it keeps goes with it, whatever else it brings: it may have come from an earlier release with code.
-        stored=await storage.count(session, workspace_id, plugin_id) if action == "remove" else 0,
+        stored=stored,
     )
 
 
@@ -463,12 +467,23 @@ async def _release_themes(session: AsyncSession, workspace_id: uuid.UUID, plugin
             user.theme = None
 
 
-async def _fingerprint(session: AsyncSession, workspace_id: uuid.UUID, plugin_id: str, checksum: str | None) -> str | None:
-    """The manifest's checksum, plus what the change starts from: the installed copy and its connections.
+async def _fingerprint(
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    plugin_id: str,
+    checksum: str | None,
+    *,
+    removing: bool = False,
+    stored: int | None = None,
+) -> str | None:
+    """The manifest's checksum, plus what the change starts from: the installed copy and its connections, and for a
+    removal whether the plugin keeps anything in the workspace (ADR 0118).
 
     Bound into the confirmation token: what a change takes away depends on
     what is there. A connection added after the preview is never deleted by
-    confirming it, nor what another copy installed since has brought.
+    confirming it, nor what another copy installed since has brought, nor a
+    first value saved after a dialog that said nothing of the store. `stored`:
+    the count the dialog shows, when the caller has it.
     """
     record = (await installed_plugins(session, workspace_id)).get(plugin_id)
     ids = sorted(
@@ -481,9 +496,13 @@ async def _fingerprint(session: AsyncSession, workspace_id: uuid.UUID, plugin_id
             )
         ).all()
     )
-    if record is None and not ids:
+    # Whether it keeps anything, not how much: a save after the dialog warned changes nothing it said.
+    kept = []
+    if removing:
+        kept = [(stored if stored is not None else await storage.count(session, workspace_id, plugin_id)) > 0]
+    if record is None and not ids and not any(kept):
         return checksum
-    digest = hashlib.sha256(json.dumps([_standing(record), ids]).encode()).hexdigest()
+    digest = hashlib.sha256(json.dumps([_standing(record), ids, *kept]).encode()).hexdigest()
     return f"{checksum or ''}|{digest}"
 
 
@@ -645,7 +664,7 @@ async def apply(
         raise PluginForbidden
     # The code goes on the runner before anything changes here, so check the
     # confirmation first: a stale preview mustn't install anything.
-    fingerprint = await _fingerprint(session, workspace_id, plugin_id, checksum)
+    fingerprint = await _fingerprint(session, workspace_id, plugin_id, checksum, removing=action == "remove")
     preview = await _plan_items(session, workspace_id, plugin_id, target, lang=lang, fingerprint=fingerprint)
     if preview.token != token:
         raise sync.SyncPlanChanged
@@ -673,7 +692,8 @@ async def apply(
             items = (await sync.apply_sync(
                 session, workspace_id, user_id, plugin_id, manifest, token,
                 lang=lang, create_default_categories=True,
-                fingerprint=await _fingerprint(session, workspace_id, plugin_id, checksum),
+                # Saves hold this lock too: a first value saved since a removal's dialog was read is seen here.
+                fingerprint=await _fingerprint(session, workspace_id, plugin_id, checksum, removing=action == "remove"),
             )).plan
         record = (await installed_plugins(session, workspace_id)).get(plugin_id)
         gone_themes = {t.key for t in current.contributes.themes} - (

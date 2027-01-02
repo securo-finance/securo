@@ -24,13 +24,15 @@ from app.models.plugin_store import PluginStoreEntry
 from app.models.user import User
 from app.models.workspace import Workspace, WorkspaceMember
 from app.models.workspace_plugin import WorkspacePlugin
-from app.plugins import connections, runner, storage, vault
+from app.plugins import connections, runner, service, storage, vault
 from app.plugins.manifest import parse_manifest
 from app.services import backup_service
+from app.tasks import plugin_tasks
 from tests import test_code_plugins as code_plugins
 from tests.test_code_plugins import PLUGIN, REPO, V1, V2
 from tests.test_custom_widgets import _install
 from tests.test_plugin_logos import _package
+from tests.test_plugin_routines import _Engine, _noop, _Same
 
 catalog = code_plugins.catalog
 plugin_runner = code_plugins.plugin_runner
@@ -102,6 +104,8 @@ class Plugin:
         return {"state": {"runs": runs}, "secrets": {"token": f"t{runs}"}}
 
     def routine(self, params, context):
+        if params["routine"] == "break":
+            context.store.set("not a key!", 1)
         context.store.set("tidied", params["routine"])
         return {"state": {"tidy": True}}
 
@@ -489,6 +493,34 @@ async def test_a_sync_whose_store_refuses_keeps_its_new_secrets_and_not_its_curs
     assert "synced/002" not in await _rows(session)
 
 
+@pytest.fixture
+async def two_routines(client: AsyncClient, auth_headers: dict, catalog, plugin_runner):
+    """The plugin with a routine whose save is refused, before one that saves."""
+    manifest = json.loads(json.dumps(MANIFEST))
+    manifest["contributes"]["integrations"][0]["routines"] = [
+        {"key": key, "name": key.title(), "every_minutes": 60} for key in ("break", "tidy")
+    ]
+    catalog.manifests[V1], catalog.archives[V1] = manifest, _archive()
+    await _install(client, auth_headers)
+    return catalog
+
+
+async def test_a_routine_whose_store_refuses_leaves_the_next_one_to_run(two_routines, client, auth_headers, session, monkeypatch):
+    connection = await _connection(client, auth_headers, session)
+    monkeypatch.setattr(plugin_tasks, "_session_maker", lambda: (_Engine(), lambda: _Same(session)))
+    monkeypatch.setattr(plugin_tasks, "close_redis", _noop)
+    # On schedule: both are due, never having run, and the second is read afresh after the first rolled back.
+    assert await plugin_tasks._run_routines_of(str(connection.id)) == []
+    assert (await _rows(session))["tidied"].value == "tidy"
+    assert await plugin_tasks._run_routines_of(str(connection.id), force=True) == []
+    # Both find their plugin changed: each is handed back by its key, to try again.
+    async def changed(*args):
+        return None
+
+    monkeypatch.setattr(storage, "installed_for_saving", changed)
+    assert sorted(await plugin_tasks._run_routines_of(str(connection.id), force=True)) == ["break", "tidy"]
+
+
 async def test_a_routine_saves_with_its_state(keeper, client, auth_headers, session):
     connection = await _connection(client, auth_headers, session)
     (routine,) = await connections.list_routines(session, [connection.id])
@@ -540,6 +572,46 @@ async def test_a_sync_after_its_plugin_changed_saves_nothing(keeper, client, aut
 
 
 # --- Removing and updating ------------------------------------------------------------
+
+
+async def _plan(client: AsyncClient, headers: dict, action: str) -> dict:
+    return (await client.get(f"/api/plugins/{PLUGIN}/plan", params={"action": action}, headers=headers)).json()
+
+
+async def _apply(client: AsyncClient, headers: dict, plan: dict):
+    return await client.post(
+        f"/api/plugins/{PLUGIN}/apply", headers=headers, json={"action": plan["action"], "commit": plan["commit"], "token": plan["token"]}
+    )
+
+
+async def test_a_first_value_saved_after_the_removal_dialog_opened_asks_for_it_again(keeper, client, auth_headers, act, session):
+    """The dialog said nothing of a store that was empty: confirming it never deletes a value nobody was warned of."""
+    plan = await _plan(client, auth_headers, "remove")
+    assert plan["stored"] == 0
+    assert (await act(SAVE, {"do": "write", "set": {"plan": 1}})).status_code == 200
+    assert (await _apply(client, auth_headers, plan)).status_code == 409
+    assert "plan" in await _rows(session)
+    # Read again, it warns. A save after that changes nothing it said.
+    plan = await _plan(client, auth_headers, "remove")
+    assert plan["stored"] == 1
+    assert (await act(SAVE, {"do": "write", "set": {"more": 2}})).status_code == 200
+    assert (await _apply(client, auth_headers, plan)).status_code == 200
+    assert await _rows(session) == {}
+
+
+async def test_a_first_value_saved_while_the_removal_waits_for_its_lock_asks_for_it_again(keeper, client, auth_headers, session, test_workspace, monkeypatch):
+    plan = await _plan(client, auth_headers, "remove")
+    real = service._consent
+
+    async def saved_meanwhile(*args, **kwargs):
+        consent = await real(*args, **kwargs)
+        await storage.save(session, test_workspace.id, PLUGIN, [{"op": "set", "key": "late", "value": 1}])
+        return consent
+
+    monkeypatch.setattr(service, "_consent", saved_meanwhile)
+    assert (await _apply(client, auth_headers, plan)).status_code == 409
+    installed = await session.scalar(select(WorkspacePlugin).where(WorkspacePlugin.plugin_id == PLUGIN))
+    assert installed is not None
 
 
 async def test_removing_the_plugin_deletes_its_store_and_updating_keeps_it(keeper, client, auth_headers, act, session):
@@ -709,6 +781,14 @@ async def test_sealed_values_name_whose_they_are(session, test_workspace):
     assert opened == {"for": [str(workspace_id), PLUGIN, "s"], "value": "v"}
 
 
+def test_a_secret_is_masked_also_as_repr_and_json_write_it():
+    """An error such as KeyError(value) shows a value with its line breaks, quotes and backslashes escaped."""
+    secret = 'line one\nline "two" \\ and ção'
+    for shown in (secret, str(KeyError(secret)), repr({"k": secret}), json.dumps({"k": secret}), json.dumps(secret, ensure_ascii=False)):
+        masked = connections.mask(f"failed: {shown}", {"key": secret})
+        assert "line" not in masked and "***" in masked, shown
+
+
 async def test_a_call_gets_its_reads_answered_and_nothing_else(session, test_workspace):
     workspace_id = test_workspace.id
     await _save(session, workspace_id, [{"op": "set", "key": "a", "value": 1}])
@@ -732,6 +812,14 @@ async def test_reads_and_saves_go_by_what_is_kept_now_not_by_rows_the_session_st
     assert (await access.answer({"op": "entry", "key": "b"}))["entry"]["value"] == 2
     with pytest.raises(storage.StoreConflict):
         await storage.save(session, workspace_id, PLUGIN, [{"op": "set", "key": "a", "value": 3, "expect": read["a"]}])
+
+
+async def test_an_encrypted_value_stays_out_of_messages_that_show_it_escaped(session, test_workspace):
+    value = "line one\nline two"
+    await _save(session, test_workspace.id, [{"op": "set", "key": "s", "value": value, "secret": True}])
+    access = storage.Access(session, test_workspace.id, PLUGIN, writable=False)
+    await access.answer({"op": "entry", "key": "s"})
+    assert access.mask(str(KeyError(value))) == "'***'"
 
 
 async def test_an_encrypted_value_saved_again_while_a_call_reads_it_stays_out_of_its_messages(session, test_workspace):

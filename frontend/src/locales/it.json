@@ -6024,10 +6024,10 @@
       "gone": "Questo plugin non è più attivo in questo spazio di lavoro.",
       "unavailable": "Al momento non è possibile raggiungere il plugin. Riprova tra poco.",
       "unasked": "Il widget ha provato a farlo da solo. Prima premi o modifica qualcosa al suo interno.",
-      "conflict": "Qualcuno l'ha salvato nel frattempo, quindi non è stato salvato nulla. Il widget ora mostra ciò che è conservato: controllalo e salva di nuovo.",
+      "conflict": "Qualcuno l'ha salvato nel frattempo, quindi non è stato salvato nulla. Ciò che hai scritto potrebbe essere ancora sullo schermo: confrontalo con ciò che è conservato prima di salvare di nuovo.",
       "full": "Questo plugin non può conservare altro in questo spazio di lavoro, quindi non è stato salvato nulla.",
       "forbidden": "Non puoi più modificare questo spazio di lavoro, quindi non è stato salvato nulla.",
-      "unknown": "Non è arrivata nessuna risposta, quindi potrebbe essere stato salvato. Il widget ora mostra ciò che è conservato: controllalo prima di salvare di nuovo."
+      "unknown": "Non è arrivata nessuna risposta, quindi potrebbe essere stato salvato. Ciò che hai scritto potrebbe essere ancora sullo schermo: confrontalo con ciò che è conservato prima di salvare di nuovo."
     }
   },
   "fiscalDocuments": {

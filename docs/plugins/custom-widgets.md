@@ -300,7 +300,7 @@ In your code it is `context.store`:
 |---|---|
 | `entry(key)` | `{"value", "version"}`, or `None` when nothing is kept under `key`. An encrypted value also has `"secret": True` |
 | `get(key, default=None)` | The value alone, or `default` |
-| `list(prefix="", after=None, limit=100, reverse=False)` | `{"items", "next"}`: up to `limit` values, 200 at most, in the order of their keys, or from the last one down. Give `next` as `after` for the next page. Each item has `key`, `value`, `version` and `secret`, and an encrypted value has no `value` here |
+| `list(prefix="", after=None, limit=100, reverse=False)` | `{"items", "next"}`: up to `limit` values, 200 at most, in the order of their keys, or from the last one down. Give `next` as `after` for the next page. Each item has `key`, `value`, `version` and `secret`, and an encrypted value has no `value` here. What the call itself set in that range is in the page too, as it will be kept, so a page can hold more than `limit` |
 | `set(key, value, secret=False, version=...)` | Keeps `value` under `key`, encrypted with `secret=True` |
 | `delete(key, version=...)` | Deletes what is kept under `key` |
 
@@ -342,16 +342,31 @@ it never read. When someone saved the value in the meantime, in another tab or
 on another screen, nothing of the call is saved, and the person reads that it
 was saved elsewhere.
 
+**Save from the version the person's changes started from**, not from the `data`
+the widget has when they press Save. Other cards, other tabs and other people's
+saves bring new `data` while someone types, and a save from it would go over a
+plan they never saw. When `data.version` is no longer the one the changes
+started from, say so, and let them start again from what is kept, as
+savings-time does.
+
 **After a save, the widget gets the new `data` before `run` gives the answer**:
 Securo reads your plugin's views again first, waiting up to 10 seconds for them.
-So the next save starts from what is kept:
+Past that, or when they can't be read, the answer comes first and the new `data`
+as soon as Securo has it.
 
 ```js
+const [from, setFrom] = useState(undefined) // the version the changes started from
+const change = (name) => (value) => {
+  setTyped((before) => ({ ...before, [name]: value }))
+  setFrom((before) => (before === undefined ? data.version : before))
+}
+
 async function save() {
-  setBusy(true) // turns the button off: the second click of a double click does nothing
+  setBusy(true) // turns the button and the fields off: a double click saves once, and nothing typed meanwhile is lost
   try {
-    await run('save', { version: data.version, plan })
-    setTyped({}) // `data` is the saved plan by now
+    await run('save', { version: from, plan })
+    setTyped({}) // the fields follow `data` again: the saved plan, or soon, when the views were slow
+    setFrom(undefined)
   } catch (error) {
     setProblem(error.message)
   }
@@ -386,7 +401,11 @@ in another workspace, can't see it. Updating the plugin keeps it, and so do
 switching it off and going between a local copy and the public version. Removing
 the plugin deletes it, and the dialog says so first. "Export my data" holds it,
 all but the encrypted values, and restoring that brings it back, also where the
-plugin isn't installed yet: it finds its values once it is.
+plugin isn't installed yet: it finds its values once it is. Restored into a new
+workspace, what Securo restores gets new ids, and a text in a value that is one
+of those ids changes with it. Keys don't, neither a value's object keys nor the
+store's keys: keep an id as a value, as in `[{"account": id, ...}]`, rather than
+as a key.
 
 ## With JSX and types
 

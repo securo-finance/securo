@@ -6024,10 +6024,10 @@
       "gone": "Este plugin ya no está activo en este espacio de trabajo.",
       "unavailable": "Ahora mismo no se puede conectar con el plugin. Inténtalo de nuevo en un momento.",
       "unasked": "El widget intentó hacer esto por su cuenta. Primero pulsa o cambia algo en él.",
-      "conflict": "Alguien guardó esto mientras tanto, así que no se guardó nada. El widget muestra ahora lo que está guardado: revísalo y vuelve a guardar.",
+      "conflict": "Alguien guardó esto mientras tanto, así que no se guardó nada. Lo que escribiste puede seguir en pantalla: compáralo con lo que está guardado antes de volver a guardar.",
       "full": "Este plugin no puede guardar nada más en este espacio de trabajo, así que no se guardó nada.",
       "forbidden": "Ya no puedes cambiar este espacio de trabajo, así que no se guardó nada.",
-      "unknown": "No llegó ninguna respuesta, así que puede que se haya guardado. El widget muestra ahora lo que está guardado: revísalo antes de volver a guardar."
+      "unknown": "No llegó ninguna respuesta, así que puede que se haya guardado. Lo que escribiste puede seguir en pantalla: compáralo con lo que está guardado antes de volver a guardar."
     }
   },
   "fiscalDocuments": {

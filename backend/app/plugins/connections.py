@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import json
 import logging
 import re
 import secrets as secrets_module
@@ -605,8 +606,13 @@ async def _call(
 
 
 def mask(message: str, secrets: dict[str, Any]) -> str:
-    """`message` without any of the secret values, however nested (or NUL bytes, which Postgres refuses)."""
-    values: list[str] = []
+    """`message` without any of the secret values, however nested (or NUL bytes, which Postgres refuses).
+
+    A text is also looked for as `repr` and JSON write it, with its line breaks, quotes and backslashes escaped: an
+    error such as `KeyError(value)` shows it so. The runner masks its log the same way (`_forms` in
+    `plugin_runner/store.py`).
+    """
+    values: set[str] = set()
 
     def collect(value: Any) -> None:
         if isinstance(value, dict):
@@ -615,11 +621,13 @@ def mask(message: str, secrets: dict[str, Any]) -> str:
         elif isinstance(value, (list, tuple)):
             for item in value:
                 collect(item)
+        elif isinstance(value, str):
+            values.update({value, repr(value)[1:-1], json.dumps(value)[1:-1], json.dumps(value, ensure_ascii=False)[1:-1]})
         elif value is not None and not isinstance(value, bool):
-            values.append(str(value))
+            values.add(str(value))
 
     collect(secrets)
-    for value in sorted(set(values), key=len, reverse=True):
+    for value in sorted(values, key=len, reverse=True):
         if len(value) >= 4:
             message = message.replace(value, "***")
     return message.replace("\x00", "")
