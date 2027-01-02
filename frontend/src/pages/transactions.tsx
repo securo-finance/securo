@@ -1528,16 +1528,16 @@ export default function TransactionsPage() {
               </Link>
             ))}
             {hasModule('goals') && (tx.goal_allocations ?? []).map((allocation) => (
-              <Link
-                key={allocation.id}
-                to={`/goals?goal=${allocation.goal_id}`}
-                onClick={(event) => event.stopPropagation()}
-                title={t('goals.transactionAllocation')}
-                className="inline-flex items-center gap-1 text-[10px] font-semibold text-violet-700 bg-violet-50 border border-violet-200 dark:bg-violet-950/40 dark:text-violet-300 dark:border-violet-900 px-1.5 py-0.5 rounded-full hover:bg-violet-100 transition-colors"
-              >
-                <WalletCards className="h-3 w-3" />
-                {allocation.goal_name}
-              </Link>
+              <Hint key={allocation.id} label={allocation.goal_name}>
+                <Link
+                  to={`/goals?goal=${allocation.goal_id}`}
+                  onClick={(event) => event.stopPropagation()}
+                  className="inline-flex max-w-full items-center gap-1 text-[10px] font-semibold text-violet-700 bg-violet-50 border border-violet-200 dark:bg-violet-950/40 dark:text-violet-300 dark:border-violet-900 px-1.5 py-0.5 rounded-full hover:bg-violet-100 dark:hover:bg-violet-950/70 transition-colors"
+                >
+                  <WalletCards className="h-3 w-3 shrink-0" />
+                  <span className="truncate">{allocation.goal_name}</span>
+                </Link>
+              </Hint>
             ))}
             {/* The label and the two icons keep their size, so that a
                 narrow column shortens the counterpart account name and

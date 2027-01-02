@@ -1579,8 +1579,9 @@ export default function AccountDetailPage() {
             </p>
             {accountPocketGoals.length > 0 && account && (
               <div className="mt-1 space-y-0.5 text-[10px] sm:text-xs text-muted-foreground">
-                <p className="truncate">{t('goals.reserved')}: {mask(formatCurrency(pocketReserved, account.currency, locale))}</p>
-                <p className={`truncate ${pocketFree < 0 ? 'text-rose-500' : ''}`}>{t('goals.accountAvailable')}: {mask(formatCurrency(pocketFree, account.currency, locale))}</p>
+                {/* The line wraps on a narrow card, and the amount moves down whole. */}
+                <p>{t('goals.reserved')}: <span className="whitespace-nowrap tabular-nums">{mask(formatCurrency(pocketReserved, account.currency, locale))}</span></p>
+                <p className={pocketFree < 0 ? 'text-rose-500' : undefined}>{t('goals.accountAvailable')}: <span className="whitespace-nowrap tabular-nums">{mask(formatCurrency(pocketFree, account.currency, locale))}</span></p>
               </div>
             )}
           </div>

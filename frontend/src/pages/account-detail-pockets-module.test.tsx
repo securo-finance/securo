@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { screen, waitFor } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 
 import AccountDetailPage from '@/pages/account-detail'
 import type { ModuleId } from '@/lib/modules'
@@ -111,5 +111,20 @@ describe('AccountDetailPage goals module gating', () => {
     await screen.findByRole('heading', { name: 'Checking' })
     await waitFor(() => expect(api.goals.list).toHaveBeenCalled())
     expect(await screen.findByText(new RegExp(t('goals.reserved')))).toBeInTheDocument()
+  })
+
+  it('wraps the reserved and free lines instead of cutting their amounts', async () => {
+    renderWithProviders(<AccountDetailPage />, {
+      route: '/accounts/acc-1',
+      path: '/accounts/:id',
+    })
+
+    for (const [label, amount] of [[t('goals.reserved'), '$300.00'], [t('goals.accountAvailable'), '$700.00']]) {
+      const line = await screen.findByText(new RegExp(label))
+      expect(line).toHaveTextContent(`${label}: ${amount}`)
+      // jsdom has no layout: the line may wrap, and the amount moves as one piece.
+      expect(line.className).not.toContain('truncate')
+      expect(within(line).getByText(amount).className).toContain('whitespace-nowrap')
+    }
   })
 })
