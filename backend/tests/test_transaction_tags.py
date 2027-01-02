@@ -86,6 +86,22 @@ async def test_counts_each_tag_as_the_list_filter_finds_it(
         assert listed.json()["total"] == entry["count"], entry["tag"]
 
 
+async def test_counts_the_dotted_capital_i_as_an_i(
+    client: AsyncClient,
+    session: AsyncSession,
+    auth_headers: dict,
+    test_account: Account,
+    test_workspace: Workspace,
+):
+    """As PostgreSQL's ILIKE does; SQLite's only knows ASCII, so the filter is not asked."""
+    session.add_all([_tx(test_account, test_workspace.id, notes) for notes in ["#is", "#İs"]])
+    await session.commit()
+
+    resp = await client.get(URL, headers=auth_headers)
+
+    assert resp.json() == [{"tag": "#is", "count": 2}]
+
+
 async def test_leaves_out_other_workspaces(
     client: AsyncClient,
     session: AsyncSession,

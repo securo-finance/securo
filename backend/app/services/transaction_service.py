@@ -557,9 +557,10 @@ _TAG_SEPARATORS = (" ", "\n", "\r", "\t")
 def _tag_key(tag: str) -> str:
     """The tag without its case, letter by letter as ILIKE does it.
 
-    `str.lower()` on the whole word turns a final Greek sigma into another letter.
+    `str.lower()` on the whole word turns a final Greek sigma into another
+    letter, and a Turkish dotted I into two characters.
     """
-    return "".join(letter.lower() for letter in tag)
+    return "".join(letter.lower()[0] for letter in tag)
 
 
 def _viewer_shared_ids(workspace_id: uuid.UUID, user_id: uuid.UUID):
