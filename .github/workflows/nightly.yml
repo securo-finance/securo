@@ -1,0 +1,59 @@
+name: Nightly Build
+
+# Publishes `main` as `:nightly` and `:nightly-YYYYMMDD-<sha>`. Never moves
+# `latest`.
+
+on:
+  schedule:
+    - cron: "0 2 * * *" # daily at 02:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+jobs:
+  version:
+    # Forks don't publish on a schedule, but can run it by hand.
+    if: github.event_name == 'workflow_dispatch' || github.repository == 'securo-finance/securo'
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.v.outputs.sha }}
+      tag: ${{ steps.v.outputs.tag }}
+      app-version: ${{ steps.v.outputs.app-version }}
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v7
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Compute the version
+        id: v
+        run: |
+          set -euo pipefail
+          sha=$(git rev-parse HEAD)
+          short=${sha::7}
+          date=$(date -u +%Y%m%d)
+          base=$(jq -r .version frontend/package.json)
+          {
+            echo "sha=$sha"
+            echo "tag=nightly-$date-$short"
+            # Build metadata (+...) compares equal to the release it follows, so
+            # the update banner only shows once a newer release exists.
+            echo "app-version=v$base+nightly.$date.$short"
+          } >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: version
+    uses: ./.github/workflows/build-images.yml
+    with:
+      ref: ${{ needs.version.outputs.sha }}
+      app-version: ${{ needs.version.outputs.app-version }}
+      tags: |
+        type=raw,value=nightly
+        type=raw,value=${{ needs.version.outputs.tag }}

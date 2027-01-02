@@ -1,106 +1,44 @@
 name: Build and Push Docker Images
 
+# Called by release-please.yml for its releases. A release published by hand
+# still triggers it too.
+
 on:
   release:
     types: [published]
+  workflow_call:
+    inputs:
+      tag:
+        description: Release tag, e.g. v0.31.0
+        required: true
+        type: string
 
 env:
   REGISTRY: ghcr.io
-  IMAGE_PREFIX: ghcr.io/${{ github.repository_owner }}
+  TAG: ${{ inputs.tag || github.event.release.tag_name }}
 
 permissions:
   contents: read
   packages: write
 
 jobs:
-  build-backend:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v7
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
-
-      - name: Log in to GitHub Container Registry
-        uses: docker/login-action@v4
-        with:
-          registry: ${{ env.REGISTRY }}
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Extract metadata
-        id: meta
-        uses: docker/metadata-action@v6
-        with:
-          images: ${{ env.IMAGE_PREFIX }}/securo-backend
-          tags: |
-            type=semver,pattern={{version}}
-            type=raw,value=latest
-
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@v4
-
-      - name: Build and push backend image
-        uses: docker/build-push-action@v7
-        with:
-          context: ./backend
-          file: ./backend/Dockerfile
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-
-  build-frontend:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v7
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
-
-      - name: Log in to GitHub Container Registry
-        uses: docker/login-action@v4
-        with:
-          registry: ${{ env.REGISTRY }}
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Extract metadata
-        id: meta
-        uses: docker/metadata-action@v6
-        with:
-          images: ${{ env.IMAGE_PREFIX }}/securo-frontend
-          tags: |
-            type=semver,pattern={{version}}
-            type=raw,value=latest
-
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@v4
-
-      - name: Build and push frontend image
-        uses: docker/build-push-action@v7
-        with:
-          context: ./frontend
-          file: ./frontend/Dockerfile
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          build-args: |
-            VITE_APP_VERSION=${{ github.event.release.tag_name }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+  build:
+    uses: ./.github/workflows/build-images.yml
+    with:
+      ref: ${{ inputs.tag || github.event.release.tag_name }}
+      app-version: ${{ inputs.tag || github.event.release.tag_name }}
+      tags: |
+        type=semver,pattern={{version}},value=${{ inputs.tag || github.event.release.tag_name }}
+        type=raw,value=latest
 
   build-helm:
-    needs: [build-backend, build-frontend]
+    needs: build
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
 
       - name: Set up Helm
         uses: azure/setup-helm@v5
@@ -117,7 +55,7 @@ jobs:
       - name: Package and Push Helm Chart
         run: |
           # Strip the 'v' prefix from the release tag if it exists, as helm chart version needs to be semver without v.
-          VERSION="${{ github.event.release.tag_name }}"
+          VERSION="$TAG"
           VERSION="${VERSION#v}"
 
           echo "Injecting version $VERSION into artifacthub.io/images annotation"
@@ -130,7 +68,7 @@ jobs:
           echo "Packaging chart version $VERSION"
           helm package charts/securo --version "$VERSION" --app-version "$VERSION"
 
-          helm push securo-$VERSION.tgz oci://${{ env.REGISTRY }}/${{ github.repository_owner }}/charts
+          helm push "securo-$VERSION.tgz" "oci://${{ env.REGISTRY }}/${{ github.repository_owner }}/charts"
 
       - name: Set up ORAS
         uses: oras-project/setup-oras@v1

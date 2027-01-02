@@ -71,12 +71,11 @@
   "customManagers": [
     {
       "customType": "regex",
-      "description": "uv pinned in the Dockerfile (the uv image tag), CI, the release workflow and scripts/lock.sh (marked with a `# renovate:` comment)",
+      "description": "uv pinned in the Dockerfile (the uv image tag), CI and scripts/lock.sh (marked with a `# renovate:` comment)",
       "fileMatch": [
         "^backend/Dockerfile$",
         "^backend/scripts/lock\\.sh$",
-        "^\\.github/workflows/ci\\.yml$",
-        "^\\.github/workflows/prepare-release\\.yml$"
+        "^\\.github/workflows/ci\\.yml$"
       ],
       "matchStrings": [
         "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\n[^\\n]*?(?:==|@|:)(?<currentValue>\\d+\\.\\d+\\.\\d+)",

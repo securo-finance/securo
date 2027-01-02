@@ -1,0 +1,101 @@
+name: Release Please
+
+# Keeps a release PR open with the next version and its changelog. Merging it
+# tags the release, publishes it on GitHub and builds the images and the chart.
+# To pick the version yourself, put `Release-As: X.Y.Z` in the body of a commit
+# on main.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+  packages: write
+
+concurrency:
+  group: release-please
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    if: github.repository == 'securo-finance/securo'
+    runs-on: ubuntu-latest
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+      pr: ${{ steps.pr.outputs.pr }}
+    steps:
+      # Two steps because they need different tokens. The release is created
+      # with GITHUB_TOKEN, which starts no other workflow, so release.yml runs
+      # once, from the call below.
+      - name: Publish the release
+        id: release
+        uses: googleapis/release-please-action@v5
+        with:
+          skip-github-pull-request: true
+
+      # A PR opened with GITHUB_TOKEN starts no CI, so the required checks
+      # would never report. RELEASE_TOKEN (fine-grained PAT with contents,
+      # pull requests and issues write) avoids that; without it, close and
+      # reopen the PR.
+      - name: Open or update the release PR
+        id: pr
+        uses: googleapis/release-please-action@v5
+        with:
+          token: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          skip-github-release: true
+
+  publish:
+    needs: release-please
+    if: needs.release-please.outputs.release_created == 'true'
+    uses: ./.github/workflows/release.yml
+    with:
+      tag: ${{ needs.release-please.outputs.tag_name }}
+
+  # Lets the next version be tried before the release PR is merged.
+  candidate-version:
+    needs: release-please
+    if: needs.release-please.outputs.pr
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      branch: ${{ steps.v.outputs.branch }}
+    steps:
+      - name: Read the next version from the release PR
+        id: v
+        env:
+          PR: ${{ needs.release-please.outputs.pr }}
+        run: |
+          set -euo pipefail
+          version=$(jq -r .title <<<"$PR" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+$')
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "branch=$(jq -r .headBranchName <<<"$PR")" >> "$GITHUB_OUTPUT"
+
+  candidate:
+    needs: candidate-version
+    uses: ./.github/workflows/build-images.yml
+    with:
+      ref: ${{ needs.candidate-version.outputs.branch }}
+      app-version: v${{ needs.candidate-version.outputs.version }}-rc
+      tags: |
+        type=raw,value=${{ needs.candidate-version.outputs.version }}-rc
+
+  announce-candidate:
+    needs: [release-please, candidate-version, candidate]
+    runs-on: ubuntu-latest
+    steps:
+      # release-please rewrites the description on every update, so a plain
+      # comment, edited in place, is what survives.
+      - name: Say on the release PR which images to try
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ fromJSON(needs.release-please.outputs.pr).number }}
+          TAG: ${{ needs.candidate-version.outputs.version }}-rc
+        run: |
+          set -euo pipefail
+          body="Try this release before merging: \`ghcr.io/${GITHUB_REPOSITORY_OWNER}/securo-backend:${TAG}\` and \`ghcr.io/${GITHUB_REPOSITORY_OWNER}/securo-frontend:${TAG}\`"
+          gh pr comment "$NUMBER" -R "$GITHUB_REPOSITORY" --edit-last --create-if-none --body "$body"
