@@ -15,7 +15,7 @@ interface Props {
   onOpenRun: (run: AgentRunNow) => void
   onOpenUnread: (item: AgentUnreadAnswer) => void
   /** `pill`: the top bar's labelled button. `icon`: the header's, from `md` to `lg`. `menu`: an
-   *  item of the phone's menu, with what is going on listed under it, as touch has no hover. */
+   *  item of the phone's menu, with no hover card, as touch has no hover. */
   variant: 'pill' | 'icon' | 'menu'
   title: string
   className?: string
@@ -55,8 +55,7 @@ export function AgentButton({ runs, unread, onOpen, onOpenRun, onOpenUnread, var
   const worthShowing = working || hasNews
   const [open, setOpen] = useState(false)
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const menu = variant === 'menu'
-  const now = useNow((open || menu) && working)
+  const now = useNow(open && working)
 
   const show = () => {
     if (closeTimer.current) clearTimeout(closeTimer.current)
@@ -70,7 +69,7 @@ export function AgentButton({ runs, unread, onOpen, onOpenRun, onOpenUnread, var
     if (closeTimer.current) clearTimeout(closeTimer.current)
   }, [])
   // Nothing left to show: the card goes with the last run and answer.
-  const shown = open && worthShowing
+  const shown = open && worthShowing && variant !== 'menu'
 
   const activityText = (activity: string) => {
     if (activity === 'writing') return t('agents.working.writing')
@@ -85,21 +84,23 @@ export function AgentButton({ runs, unread, onOpen, onOpenRun, onOpenUnread, var
 
   const label = [title, ...agentStatus(t, runs.length, unread.length)].join(' · ')
 
-  const button = (
+  return (
+    <Popover open={shown} onOpenChange={(o) => !o && setOpen(false)}>
+      <PopoverAnchor asChild>
         <button
           type="button"
           onClick={onOpen}
-          onPointerEnter={menu ? undefined : show}
-          onPointerLeave={menu ? undefined : hide}
-          onFocus={menu ? undefined : show}
-          onBlur={menu ? undefined : hide}
-          title={menu || worthShowing ? undefined : title}
+          onPointerEnter={show}
+          onPointerLeave={hide}
+          onFocus={show}
+          onBlur={hide}
+          title={worthShowing ? undefined : title}
           aria-label={label}
           data-working={working || undefined}
           className={cn('relative', variant === 'icon' && 'inline-flex items-center justify-center align-middle', className)}
         >
           <span className="relative flex">
-            <Bot size={menu ? 17 : variant === 'pill' ? 16 : 18} className={cn(working && 'text-primary')} />
+            <Bot size={variant === 'pill' ? 16 : variant === 'menu' ? 17 : 18} className={cn(working && 'text-primary')} />
             {working && (
               // A ring turning around the robot while the agent works.
               <span
@@ -119,7 +120,7 @@ export function AgentButton({ runs, unread, onOpen, onOpenRun, onOpenUnread, var
             )}
           </span>
           {variant !== 'icon' && (
-            <span className={cn('inline-flex items-center gap-1.5', menu && 'min-w-0 flex-1 justify-between')}>
+            <span className={cn('inline-flex items-center gap-1.5', variant === 'menu' && 'min-w-0 flex-1 justify-between')}>
               {title}
               {hasNews && (
                 // Answers not seen yet: the count, like the notifications bell.
@@ -134,10 +135,16 @@ export function AgentButton({ runs, unread, onOpen, onOpenRun, onOpenUnread, var
             </span>
           )}
         </button>
-  )
-
-  const details = (
-    <>
+      </PopoverAnchor>
+      <PopoverContent
+        align="end"
+        sideOffset={10}
+        collisionPadding={12}
+        onPointerEnter={show}
+        onPointerLeave={hide}
+        onOpenAutoFocus={(e) => e.preventDefault()}
+        className="w-80 max-w-[calc(100vw-1.5rem)] overflow-hidden p-0"
+      >
         {working && (
           <>
             <div className="flex items-center gap-2 border-b border-border px-4 py-3">
@@ -193,31 +200,6 @@ export function AgentButton({ runs, unread, onOpen, onOpenRun, onOpenUnread, var
             </ul>
           </>
         )}
-    </>
-  )
-
-  if (menu) {
-    return (
-      <>
-        {button}
-        {worthShowing && <div className="mt-1 overflow-hidden rounded-lg border border-border">{details}</div>}
-      </>
-    )
-  }
-
-  return (
-    <Popover open={shown} onOpenChange={(o) => !o && setOpen(false)}>
-      <PopoverAnchor asChild>{button}</PopoverAnchor>
-      <PopoverContent
-        align="end"
-        sideOffset={10}
-        collisionPadding={12}
-        onPointerEnter={show}
-        onPointerLeave={hide}
-        onOpenAutoFocus={(e) => e.preventDefault()}
-        className="w-80 max-w-[calc(100vw-1.5rem)] overflow-hidden p-0"
-      >
-        {details}
         <p className="border-t border-border px-4 py-2 text-[11px] text-muted-foreground">
           {t('agents.working.hint')}
         </p>

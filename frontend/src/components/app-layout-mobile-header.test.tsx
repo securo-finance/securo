@@ -11,6 +11,7 @@ import { renderWithProviders, t } from '@/test/utils'
 const workspace = vi.hoisted(() => ({ id: 'synthetic', name: 'Synthetic workspace', kind: 'personal', role: 'owner' }))
 const state = vi.hoisted(() => ({
   agentsEnabled: true,
+  runs: [] as { run_id: string; activity: string; started_at: number }[],
   unread: [] as { conversation_id: string; agent_id: string; title: string; answered_at: string }[],
   chat: null as null | { open: boolean; returnFocusRef?: { current: HTMLElement | null } },
 }))
@@ -41,7 +42,7 @@ vi.mock('@/hooks/use-feature-flags', () => ({
 }))
 vi.mock('@/lib/api', () => ({
   agents: {
-    runs: { mine: async () => [] },
+    runs: { mine: async () => state.runs },
     conversations: { unread: async () => ({ items: state.unread }) },
   },
   auth: { oidcConfig: async () => ({ enabled: false, local_auth_enabled: true }) },
@@ -73,6 +74,7 @@ const BELL = t('notifications.unreadLabel', { number: 2 })
 
 beforeEach(() => {
   state.agentsEnabled = true
+  state.runs = []
   state.unread = []
   state.chat = null
 })
@@ -172,18 +174,21 @@ it('opens the chat from the menu, not the header, on a phone', async () => {
   expect(state.chat?.returnFocusRef?.current).toBe(menu)
 })
 
-it("tells about an unseen answer on the menu's button, and lists it in the menu", async () => {
+it("tells about what the agent has pending on the menu's button and on its item", async () => {
   onAPhone()
+  state.runs = [{ run_id: 'r1', activity: 'writing', started_at: 0 }]
   state.unread = [{ conversation_id: 'c1', agent_id: 'a1', title: 'Synthetic question', answered_at: new Date().toISOString() }]
   const user = userEvent.setup()
   const header = mobileHeader()
-  const name = `${t('app.toggleMenu')} · ${t('agents.unread.count', { count: 1 })}`
+  const status = `${t('agents.working.buttonBusy', { count: 1 })} · ${t('agents.unread.count', { count: 1 })}`
 
-  const menu = await header.findByRole('button', { name })
+  const menu = await header.findByRole('button', { name: `${t('app.toggleMenu')} · ${status}` })
   expect(within(menu).getByTestId('menu-agent-dot')).toBeInTheDocument()
   await user.click(menu)
-  await user.click(within(screen.getByRole('complementary')).getByRole('button', { name: /Synthetic question/ }))
 
-  expect(state.chat?.open).toBe(true)
-  expect(menu).toHaveAttribute('aria-expanded', 'false')
+  const sidebar = within(screen.getByRole('complementary'))
+  const item = sidebar.getByRole('button', { name: `${t('agents.globalChat.title')} · ${status}` })
+  expect(within(item).getByTestId('agent-unread-count')).toHaveTextContent('1')
+  // The number only: no list of the conversations under the item.
+  expect(sidebar.queryByText('Synthetic question')).not.toBeInTheDocument()
 })
