@@ -127,6 +127,7 @@
     "title": "命令面板",
     "description": "搜索交易记录、账户、分类等更多内容。",
     "triggerLabel": "搜索全部内容…",
+    "searchSecuro": "搜索 Securo",
     "triggerShortLabel": "搜索",
     "triggerAria": "打开命令面板",
     "placeholder": "你想查找什么？",

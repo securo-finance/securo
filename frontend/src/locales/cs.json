@@ -127,6 +127,7 @@
     "title": "Příkazová paleta",
     "description": "Hledat transakce, účty, kategorie a další.",
     "triggerLabel": "Hledat všude…",
+    "searchSecuro": "Hledat v Securo",
     "triggerShortLabel": "Hledat",
     "triggerAria": "Otevřít příkazovou paletu",
     "placeholder": "Co hledáte?",

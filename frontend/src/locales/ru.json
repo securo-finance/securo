@@ -127,6 +127,7 @@
     "title": "Палитра команд",
     "description": "Ищите транзакции, счета, категории и другое.",
     "triggerLabel": "Искать всё…",
+    "searchSecuro": "Поиск в Securo",
     "triggerShortLabel": "Поиск",
     "triggerAria": "Открыть палитру команд",
     "placeholder": "Что вы ищете?",

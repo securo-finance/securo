@@ -127,6 +127,7 @@
     "title": "Palette de commandes",
     "description": "Recherchez des transactions, des comptes, des catégories et plus encore.",
     "triggerLabel": "Tout rechercher…",
+    "searchSecuro": "Rechercher dans Securo",
     "triggerShortLabel": "Rechercher",
     "triggerAria": "Ouvrir la palette de commandes",
     "placeholder": "Que recherchez-vous ?",

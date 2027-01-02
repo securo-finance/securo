@@ -127,6 +127,7 @@
     "title": "命令面板",
     "description": "搜尋交易記錄、帳戶、分類等更多內容。",
     "triggerLabel": "搜尋全部內容…",
+    "searchSecuro": "搜尋 Securo",
     "triggerShortLabel": "搜尋",
     "triggerAria": "打開命令面板",
     "placeholder": "你想查找什麼？",

@@ -127,6 +127,7 @@
     "title": "Command palette",
     "description": "Search transactions, accounts, categories and more.",
     "triggerLabel": "Search everything…",
+    "searchSecuro": "Search Securo",
     "triggerShortLabel": "Search",
     "triggerAria": "Open command palette",
     "placeholder": "What are you looking for?",

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import type { TFunction } from 'i18next'
 import { agents, type AgentRunNow, type AgentUnreadAnswer } from '@/lib/api'
 
 export const ACTIVE_RUNS_KEY = ['agent-runs', 'mine'] as const
@@ -38,6 +39,14 @@ export function useUnreadAnswers(enabled: boolean): AgentUnreadAnswer[] {
     refetchOnWindowFocus: true,
   })
   return data?.items ?? []
+}
+
+/** What is going on, in words, for the accessible name of whatever shows it. */
+export function agentStatus(t: TFunction, working: number, unseen: number): string[] {
+  return [
+    working ? t('agents.working.buttonBusy', { count: working }) : null,
+    unseen ? t('agents.unread.count', { count: unseen }) : null,
+  ].filter((part) => part !== null)
 }
 
 /** "securo__list_transactions" -> "list transactions". */

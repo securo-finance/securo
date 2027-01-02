@@ -79,7 +79,7 @@ import { CommandPalette } from '@/components/command-palette'
 import { useCommandPaletteHotkey } from '@/hooks/use-command-palette-hotkey'
 import { GlobalChatPanel } from '@/components/global-chat-panel'
 import { AgentButton } from '@/components/agents/agent-button'
-import { useActiveRuns, useUnreadAnswers } from '@/hooks/use-active-runs'
+import { agentStatus, useActiveRuns, useUnreadAnswers } from '@/hooks/use-active-runs'
 import type { AgentRunNow, AgentUnreadAnswer } from '@/lib/api'
 import { useFeatureFlags } from '@/hooks/use-feature-flags'
 import { Flag, Plus, Puzzle, Search, Sparkles } from 'lucide-react'
@@ -152,6 +152,8 @@ export function AppLayout() {
   const [usageLimitsOpen, setUsageLimitsOpen] = useState(false)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [chatOpen, setChatOpen] = useState(false)
+  // Set by the phone menu's item, which is gone by the time the chat closes.
+  const chatReturnFocus = useRef<HTMLButtonElement | null>(null)
   // A run picked from the agent button opens the chat on its conversation.
   const [chatFocus, setChatFocus] = useState<{ agentId: string | null; conversationId: string; nonce: number } | null>(null)
   // A message the assistant widget sent, waiting for the chat to pick it up.
@@ -160,6 +162,12 @@ export function AppLayout() {
   useCommandPaletteHotkey(setPaletteOpen)
   // Tailwind's `lg`. Only the bell on screen mounts, as each one polls.
   const isDesktop = useMediaQuery('(min-width: 64rem)')
+  // Below Tailwind's `md`: the header's search is a field there, in the logo's place.
+  const isPhone = useMediaQuery('(width < 48rem)')
+  // The button that gets the focus back when the palette closes.
+  const paletteReturnFocus = useRef<HTMLButtonElement | null>(null)
+  const searchLabel = t(isPhone ? 'cmdk.searchSecuro' : 'cmdk.triggerLabel')
+  const searchName = t(isPhone ? 'cmdk.searchSecuro' : 'cmdk.triggerAria')
   const mobileMenuOpen = !isDesktop && sidebarOpen
   useEffect(() => {
     if (!mobileMenuOpen) return
@@ -231,6 +239,8 @@ export function AppLayout() {
     () => visibleNavItems(navItems, hasModule),
     [hasModule],
   )
+  // What the phone's menu holds that its button has to tell about.
+  const hasMenuNews = isPhone && chatAvailable && activeRuns.length + unreadAnswers.length > 0
   const isMac =
     typeof navigator !== 'undefined' &&
     /Mac|iPhone|iPad|iPod/.test(navigator.platform)
@@ -411,39 +421,54 @@ export function AppLayout() {
           type="button"
           onClick={() => setSidebarOpen(true)}
           className={cn(MOBILE_HEADER_BUTTON, '-mx-3')}
-          aria-label={t('app.toggleMenu')}
+          aria-label={[t('app.toggleMenu'), ...(hasMenuNews ? agentStatus(t, activeRuns.length, unreadAnswers.length) : [])].join(' · ')}
           aria-controls="app-sidebar"
           aria-expanded={mobileMenuOpen}
         >
-          <Menu size={20} />
-        </button>
-        <Link
-          to="/"
-          className="flex items-center gap-2 -mx-1 px-1 py-1 rounded-md hover:bg-sidebar-accent transition-colors"
-          aria-label={t('app.name')}
-          title={t('nav.dashboard')}
-        >
-          <ShellLogo size={22} className="text-primary shrink-0" />
-          {/* 44 px targets leave no room for the name on the narrowest phones (under 336 px, or
-              384 px with the assistant's button): the logo alone stays, and the link keeps its label. */}
-          <span
-            className={cn(
-              'font-bold text-sidebar-foreground',
-              chatAvailable ? 'max-[24rem]:hidden' : 'max-[21rem]:hidden',
+          <span className="relative flex">
+            <Menu size={20} />
+            {hasMenuNews && (
+              <span className="absolute -end-1 -top-1 size-2 rounded-full bg-primary" data-testid="menu-agent-dot" aria-hidden />
             )}
-          >
-            {t('app.name')}
           </span>
-        </Link>
-        <div className="ms-auto -me-1.5 flex items-center">
+        </button>
+        {isPhone ? (
+          // The button is the 44 px target; the field drawn inside it is 40 px.
           <button
-            onClick={() => setPaletteOpen(true)}
-            className={MOBILE_HEADER_BUTTON}
-            title={t('cmdk.triggerAria')}
-            aria-label={t('cmdk.triggerAria')}
+            type="button"
+            onClick={(event) => {
+              paletteReturnFocus.current = event.currentTarget
+              setPaletteOpen(true)
+            }}
+            className="group flex h-11 min-w-0 flex-1 items-center outline-none"
           >
-            <Search size={18} />
+            <span className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-[calc(var(--radius)+2px)] bg-muted px-3 text-sm text-[color-mix(in_srgb,var(--muted-foreground)_83%,var(--foreground))] group-focus-visible:ring-2 group-focus-visible:ring-ring">
+              <Search size={18} className="shrink-0" />
+              <span className="truncate">{searchName}</span>
+            </span>
           </button>
+        ) : (
+          <Link
+            to="/"
+            className="flex items-center gap-2 -mx-1 px-1 py-1 rounded-md hover:bg-sidebar-accent transition-colors"
+            aria-label={t('app.name')}
+            title={t('nav.dashboard')}
+          >
+            <ShellLogo size={22} className="text-primary shrink-0" />
+            <span className="font-bold text-sidebar-foreground">{t('app.name')}</span>
+          </Link>
+        )}
+        <div className={cn('-me-1.5 flex items-center', isPhone ? '-ms-2' : 'ms-auto')}>
+          {!isPhone && (
+            <button
+              onClick={() => setPaletteOpen(true)}
+              className={MOBILE_HEADER_BUTTON}
+              title={t('cmdk.triggerAria')}
+              aria-label={t('cmdk.triggerAria')}
+            >
+              <Search size={18} />
+            </button>
+          )}
           {!isDesktop && (
             <NotificationBell
               size={18}
@@ -451,7 +476,7 @@ export function AppLayout() {
               badgeOnIcon
             />
           )}
-          {chatAvailable && (
+          {chatAvailable && !isPhone && (
             <AgentButton
               variant="icon"
               runs={activeRuns}
@@ -590,10 +615,10 @@ export function AppLayout() {
                 'hover:bg-sidebar-accent hover:text-sidebar-foreground hover:border-sidebar-border',
                 desktopSidebarCollapsed && 'lg:justify-center lg:px-0',
               )}
-              aria-label={t('cmdk.triggerAria')}
+              aria-label={searchName}
             >
               <Search size={13} className="shrink-0" />
-              <span className={cn('flex-1 text-start', desktopSidebarCollapsed && 'lg:hidden')}>{t('cmdk.triggerLabel')}</span>
+              <span className={cn('flex-1 text-start', desktopSidebarCollapsed && 'lg:hidden')}>{searchLabel}</span>
               <kbd className={cn('hidden lg:inline-flex h-[17px] items-center rounded border border-sidebar-border bg-sidebar px-1 font-mono text-[9.5px] font-semibold text-sidebar-muted/80', desktopSidebarCollapsed && 'lg:hidden')}>
                 {isMac ? '⌘' : 'Ctrl'}&nbsp;K
               </kbd>
@@ -601,6 +626,26 @@ export function AppLayout() {
           </div>
 
           <div className="flex-1 min-h-0 overflow-y-auto">
+          {/* The chat opens over any page, so it sits above the pages' groups. */}
+          {isPhone && chatAvailable && (
+            <div className="px-3 pt-1">
+              <AgentButton
+                variant="menu"
+                runs={activeRuns}
+                unread={unreadAnswers}
+                onOpen={() => {
+                  chatReturnFocus.current = mobileMenuTrigger.current
+                  setSidebarOpen(false)
+                  setChatOpen(true)
+                }}
+                onOpenRun={openRun}
+                onOpenUnread={openUnread}
+                title={t('agents.globalChat.title')}
+                // A nav item's look; the pseudo-element makes its target 44 px.
+                className="flex min-h-9 w-full items-center gap-3 rounded-lg px-3 py-2 text-[13px] font-medium text-sidebar-muted transition-all after:absolute after:inset-x-0 after:-inset-y-1 hover:bg-sidebar-accent hover:text-sidebar-foreground"
+              />
+            </div>
+          )}
           {/* Nav */}
           <nav className={cn('flex flex-col gap-0.5 px-3 pt-1 pb-3', desktopSidebarCollapsed && 'lg:items-center lg:gap-1 lg:px-0 lg:pt-3')} data-tour="sidebar">
             {/* Which modules this workspace shows is resolved server-side,
@@ -910,7 +955,7 @@ export function AppLayout() {
           <QuickAddTransaction open={quickAddOpen} onClose={() => setQuickAddOpen(false)} />
         </Suspense>
       )}
-      <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
+      <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} returnFocusRef={paletteReturnFocus} />
       {/* Slide-over global chat — opened from the sidebar pill or via
           ⌘J. The previous floating bottom-right button was removed
           since the entry point now lives in the sidebar next to ⌘K. */}
@@ -925,6 +970,7 @@ export function AppLayout() {
           initialMessage={chatMessage}
           onInitialMessageSent={() => setChatMessage(null)}
           focus={chatFocus}
+          returnFocusRef={chatReturnFocus}
         />
       )}
       <UpdateAvailableDialog

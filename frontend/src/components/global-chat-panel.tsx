@@ -26,7 +26,7 @@
  */
 import { agentLabel } from '@/lib/agent-label'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { KeyboardEvent, PointerEvent } from 'react'
+import type { KeyboardEvent, PointerEvent, RefObject } from 'react'
 import { Dialog as DialogPrimitive } from 'radix-ui'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
@@ -76,6 +76,8 @@ interface Props {
   /** Open in place, with no slide: something already brought it there (the
    *  first-run conversation becoming the panel). */
   instant?: boolean
+  /** What to focus on close: there is no Radix trigger to go back to. Read once, then cleared. */
+  returnFocusRef?: RefObject<HTMLElement | null>
 }
 
 const STORAGE_KEY = 'securo.global-chat'
@@ -296,7 +298,7 @@ function useChatWindow(open: boolean) {
   }
 }
 
-export function GlobalChatPanel({ open, onOpenChange, initialMessage, onInitialMessageSent, focus, instant }: Props) {
+export function GlobalChatPanel({ open, onOpenChange, initialMessage, onInitialMessageSent, focus, instant, returnFocusRef }: Props) {
   const { t } = useTranslation()
   const qc = useQueryClient()
   const chatWindow = useChatWindow(open)
@@ -440,6 +442,12 @@ export function GlobalChatPanel({ open, onOpenChange, initialMessage, onInitialM
         )}
         <DialogPrimitive.Content
           aria-describedby={undefined}
+          onCloseAutoFocus={() => {
+            // Also fires when the window mode remounts the content of an open chat.
+            if (open) return
+            returnFocusRef?.current?.focus()
+            if (returnFocusRef) returnFocusRef.current = null
+          }}
           data-chat-mode={floating ? 'floating' : 'panel'}
           onInteractOutside={floating ? (e) => e.preventDefault() : undefined}
           style={

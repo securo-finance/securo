@@ -127,6 +127,7 @@
     "title": "Commandopalet",
     "description": "Zoek transacties, accounts, categorieën en meer.",
     "triggerLabel": "Zoek alles…",
+    "searchSecuro": "Zoeken in Securo",
     "triggerShortLabel": "Zoeken",
     "triggerAria": "Open het opdrachtpalet",
     "placeholder": "Waar bent u naar op zoek?",

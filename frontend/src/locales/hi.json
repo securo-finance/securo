@@ -127,6 +127,7 @@
     "title": "कमांड पैलेट",
     "description": "लेन-देन, खाते, श्रेणियाँ और बहुत कुछ खोजें।",
     "triggerLabel": "सब कुछ खोजें…",
+    "searchSecuro": "Securo में खोजें",
     "triggerShortLabel": "खोजें",
     "triggerAria": "कमांड पैलेट खोलें",
     "placeholder": "आप क्या ढूँढ रहे हैं?",

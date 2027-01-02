@@ -127,6 +127,7 @@
     "title": "Príkazová paleta",
     "description": "Hľadaj transakcie, účty, kategórie a ďalšie.",
     "triggerLabel": "Hľadať všade…",
+    "searchSecuro": "Hľadať v Securo",
     "triggerShortLabel": "Hľadať",
     "triggerAria": "Otvoriť príkazovú paletu",
     "placeholder": "Čo hľadáš?",

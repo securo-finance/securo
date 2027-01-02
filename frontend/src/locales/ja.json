@@ -127,6 +127,7 @@
     "title": "コマンドパレット",
     "description": "取引、口座、カテゴリなどを検索します。",
     "triggerLabel": "すべてを検索…",
+    "searchSecuro": "Securo を検索",
     "triggerShortLabel": "検索",
     "triggerAria": "コマンドパレットを開く",
     "placeholder": "何をお探しですか?",

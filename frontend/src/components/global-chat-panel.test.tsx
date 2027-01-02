@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
@@ -287,6 +287,29 @@ function chatWindow() {
   return screen.getByRole('dialog')
 }
 
+/** A phone-sized screen; the function returned widens it, as the media queries report it. */
+function narrowScreen() {
+  const listeners = new Set<() => void>()
+  let wide = false
+  window.matchMedia = ((query: string) => ({
+    get matches() {
+      return wide
+    },
+    media: query,
+    addEventListener: (_: string, fn: () => void) => listeners.add(fn),
+    removeEventListener: (_: string, fn: () => void) => listeners.delete(fn),
+  })) as unknown as typeof window.matchMedia
+  Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 })
+  Object.defineProperty(window, 'innerHeight', { configurable: true, value: 844 })
+  return (width: number, height: number) =>
+    act(() => {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: width })
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: height })
+      wide = true
+      listeners.forEach((fn) => fn())
+    })
+}
+
 describe('GlobalChatPanel floating window', () => {
   const originalMatchMedia = window.matchMedia
   const originalSize = { width: window.innerWidth, height: window.innerHeight }
@@ -366,28 +389,12 @@ describe('GlobalChatPanel floating window', () => {
   it('measures the screen when it becomes wide enough to float, not only on the next resize', async () => {
     // Mounted on a narrow screen, where the saved floating choice is put aside.
     localStorage.setItem(WINDOW_KEY, JSON.stringify({ mode: 'floating' }))
-    const listeners = new Set<() => void>()
-    let wide = false
-    window.matchMedia = ((query: string) => ({
-      get matches() {
-        return wide
-      },
-      media: query,
-      addEventListener: (_: string, fn: () => void) => listeners.add(fn),
-      removeEventListener: (_: string, fn: () => void) => listeners.delete(fn),
-    })) as unknown as typeof window.matchMedia
-    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 })
-    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 844 })
+    const widen = narrowScreen()
     renderWithProviders(<GlobalChatPanel open onOpenChange={() => {}} />)
     expect(chatWindow()).toHaveAttribute('data-chat-mode', 'panel')
 
     // The screen widens; only the media query reports it, before any resize.
-    act(() => {
-      Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1024 })
-      Object.defineProperty(window, 'innerHeight', { configurable: true, value: 600 })
-      wide = true
-      listeners.forEach((fn) => fn())
-    })
+    widen(1024, 600)
     expect(chatWindow()).toHaveAttribute('data-chat-mode', 'floating')
     expect(chatWindow().style.height).toBe(`${600 - 32}px`)
     expect(chatWindow().style.top).toBe('16px')
@@ -544,6 +551,34 @@ describe('GlobalChatPanel floating window', () => {
     expect(chatWindow()).toHaveAttribute('data-chat-mode', 'panel')
     expect(screen.queryByRole('button', { name: t('agents.globalChat.float') })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: t('agents.globalChat.move') })).not.toBeInTheDocument()
+  })
+
+  it('keeps the focus in the chat when widening the screen turns the panel into the window', async () => {
+    localStorage.setItem(WINDOW_KEY, JSON.stringify({ mode: 'floating' }))
+    const widen = narrowScreen()
+    function Screen() {
+      const back = useRef<HTMLButtonElement>(null)
+      const [open, setOpen] = useState(true)
+      return (
+        <>
+          <button ref={back}>Back here</button>
+          <GlobalChatPanel open={open} onOpenChange={setOpen} returnFocusRef={back} />
+        </>
+      )
+    }
+    const { user } = renderWithProviders(<Screen />)
+    await user.click(await screen.findByRole('textbox'))
+    const back = screen.getByText('Back here')
+
+    widen(1024, 600)
+    expect(chatWindow()).toHaveAttribute('data-chat-mode', 'floating')
+    // Radix hands the focus back one tick after the old content unmounts.
+    await act(() => new Promise((done) => setTimeout(done, 10)))
+    expect(screen.getByRole('textbox')).toHaveFocus()
+
+    // Closing for real still returns it.
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(back).toHaveFocus())
   })
 
   it('closes with its close button', async () => {
@@ -1171,4 +1206,35 @@ describe('GlobalChatPanel pages the assistant opens (ADR 0073)', () => {
     act(() => emit({ kind: 'tool_result', tool_name: 'show_page', tool_result: { ok: true, data: page } }))
     await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('/transactions?uncategorized=1'))
   })
+})
+
+it('gives the focus to the given element when it closes, having no trigger of its own', async () => {
+  api.list.mockResolvedValue([agent])
+  api.getDefault.mockResolvedValue(agent)
+  api.conversations.mockResolvedValue([])
+  function Screen() {
+    const back = useRef<HTMLButtonElement>(null)
+    const [open, setOpen] = useState(true)
+    return (
+      <>
+        <button ref={back}>Back here</button>
+        <button onClick={() => setOpen(true)}>Another way in</button>
+        <GlobalChatPanel open={open} onOpenChange={setOpen} returnFocusRef={back} />
+      </>
+    )
+  }
+  const { user } = renderWithProviders(<Screen />)
+  await screen.findByRole('dialog')
+
+  await user.keyboard('{Escape}')
+
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Back here' })).toHaveFocus())
+
+  // Reopened some other way, the old button is not where the focus goes.
+  await user.click(screen.getByRole('button', { name: 'Another way in' }))
+  await screen.findByRole('dialog')
+  await user.keyboard('{Escape}')
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  await act(() => new Promise((done) => setTimeout(done, 10)))
+  expect(screen.getByRole('button', { name: 'Back here' })).not.toHaveFocus()
 })

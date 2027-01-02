@@ -127,6 +127,7 @@
     "title": "Paleta poleceń",
     "description": "Przeszukuj transakcje, konta, kategorie i więcej.",
     "triggerLabel": "Szukaj wszędzie…",
+    "searchSecuro": "Szukaj w Securo",
     "triggerShortLabel": "Szukaj",
     "triggerAria": "Otwórz paletę poleceń",
     "placeholder": "Czego szukasz?",
