@@ -689,6 +689,15 @@ def parse_camt(content: bytes) -> tuple[list[TransactionImport], list[FailedRow]
                 or find_text(ntry, 'AddtlNtryInf')
                 or "Unknown"
             )
+            # The name entries got before the direction was looked at, which
+            # the account may already hold.
+            previous_description = (
+                find_text(ntry, 'NtryDtls/TxDtls/RmtInf/Ustrd')
+                or find_text(ntry, 'NtryDtls/TxDtls/RltdPties/Cdtr/Nm')
+                or find_text(ntry, 'NtryDtls/TxDtls/RltdPties/Dbtr/Nm')
+                or find_text(ntry, 'AddtlNtryInf')
+                or "Unknown"
+            )
 
             # Entry status: BOOK (final) vs. PDNG/INFO (pending/informational).
             # CAMT.052 intraday reports commonly include PDNG entries for
@@ -744,6 +753,9 @@ def parse_camt(content: bytes) -> tuple[list[TransactionImport], list[FailedRow]
                 date=txn_date,
                 type=txn_type,
                 currency=txn_currency,
+                previous_description=(
+                    previous_description if previous_description != description else None
+                ),
             ))
 
     return transactions, failed_rows
@@ -2203,6 +2215,7 @@ class _StatementRows:
 
         lenient_match: Optional[Transaction] = None
         adopted_match: Optional[Transaction] = None
+        previous_match: Optional[Transaction] = None
         for row in self.rows:
             if row.type != txn_data.type or _cents(row.amount) != _cents(txn_data.amount):
                 continue
@@ -2229,7 +2242,18 @@ class _StatementRows:
                 # A row recording a statement row this file lists is that
                 # row's; recording another, it is any format's match.
                 return row
-        return lenient_match or adopted_match
+            elif (
+                txn_data.previous_description
+                and previous_match is None
+                and row.date == txn_data.date
+                and row.id not in matched_existing_ids
+                and row.id not in owned_by_file
+                and row.original_description == txn_data.previous_description
+            ):
+                # Only when no row has the name the entry gets now: several
+                # entries can share the earlier one.
+                previous_match = row
+        return lenient_match or adopted_match or previous_match
 
 
 async def import_transactions(

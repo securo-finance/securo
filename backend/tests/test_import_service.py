@@ -3552,6 +3552,44 @@ class TestCsvDuplicateDetectionToggle:
         assert imported == 0
         assert skipped == 1
 
+    @pytest.mark.asyncio
+    async def test_camt_reimport_finds_rows_named_after_the_account_holder(
+        self, session: AsyncSession, test_user: User, test_workspace, test_account: Account,
+    ):
+        """Entries imported before they were named after the counterparty."""
+        def statement(*senders: str) -> list:
+            entries = ''.join(
+                '<Ntry><Amt Ccy="EUR">50.00</Amt><CdtDbtInd>CRDT</CdtDbtInd>'
+                '<BookgDt><Dt>2026-01-01</Dt></BookgDt><NtryDtls><TxDtls><RltdPties>'
+                f'<Dbtr><Nm>{sender}</Nm></Dbtr><Cdtr><Nm>Me</Nm></Cdtr>'
+                '</RltdPties></TxDtls></NtryDtls></Ntry>'
+                for sender in senders
+            )
+            transactions, _ = parse_camt(
+                f'<Document><BkToCstmrStmt><Stmt>{entries}</Stmt></BkToCstmrStmt></Document>'.encode()
+            )
+            return transactions
+
+        async def run(transactions: list) -> tuple[int, int]:
+            imported, skipped, _, _ = await import_transactions(
+                session, test_workspace.id, test_user.id, test_account.id,
+                transactions, "camt", detected_format="camt",
+            )
+            return imported, skipped
+
+        # As the previous version stored them: both named after the holder.
+        stored = [
+            t.model_copy(update={"description": "Me", "previous_description": None})
+            for t in statement("Ann", "Bob")
+        ]
+        assert await run(stored) == (2, 0)
+
+        assert await run(statement("Ann", "Bob")) == (0, 2)
+        # A third payment of the same amount and day is a new one, and the
+        # name it gets now comes first when all three are read again.
+        assert await run(statement("Cleo", "Ann", "Bob")) == (1, 2)
+        assert await run(statement("Ann", "Bob", "Cleo")) == (0, 3)
+
 
 class TestApplyRuleEngineCorrectly:
     @pytest.mark.asyncio
