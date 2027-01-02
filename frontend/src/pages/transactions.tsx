@@ -870,12 +870,27 @@ export default function TransactionsPage() {
 
   // The bar and the toasts count cards: a transfer is one, though the server
   // answers in transactions. Taken as the action starts, before the list moves.
-  const countCards = () => ({ cards: selectedCount })
+  // `twice` is how many selected transfers have both sides in the server's
+  // number; with only one side in it, the number is already right.
+  const countCards = (counted?: (side: Transaction) => boolean) => ({
+    cards: selectedCount,
+    twice: counted
+      ? filteredItems.filter(tx => tx.transfer_leg && selectedIds.has(tx.id)
+        && counted(tx) && counted(tx.transfer_leg)).length
+      : 0,
+  })
   const inCards = (count: number, selection?: { cards: number }) =>
     Math.min(count, selection?.cards ?? count)
+  const changedCards = (updated: number, selection?: { cards: number; twice: number }) =>
+    inCards(Math.max(updated - (selection?.twice ?? 0), 0), selection)
+  // The server's reading of a tag, in backend transaction_service: `#` added
+  // when missing, and letters of any alphabet.
+  const hasTag = (side: Transaction, tag: string) =>
+    !!side.notes?.match(/#[\p{L}\p{N}_À-ž-]+/gu)?.includes(tag.startsWith('#') ? tag : `#${tag}`)
 
   const bulkCategorizeMutation = useMutation({
-    onMutate: countCards,
+    // A transfer cannot be split across categories, so both sides are written.
+    onMutate: () => countCards(() => true),
     mutationFn: ({ ids, categoryId }: { ids: string[]; categoryId: string | null }) =>
       transactions.bulkCategorize(ids, categoryId),
     onSuccess: (result, _variables, selection) => {
@@ -885,7 +900,7 @@ export default function TransactionsPage() {
       invalidateAfterTxMutation()
       setSelectedIds(new Set())
       setBulkCategory('')
-      toast.success(t('transactions.bulkSuccess', { count: inCards(result.updated, selection) }), {
+      toast.success(t('transactions.bulkSuccess', { count: changedCards(result.updated, selection) }), {
         description: skipped > 0 ? t('categoryLines.bulkSkipped', { count: inCards(skipped, selection) }) : undefined,
       })
     },
@@ -897,7 +912,7 @@ export default function TransactionsPage() {
   const bulkFlagMutation = useMutation({
     mutationFn: ({ ids, isFlagged }: { ids: string[]; isFlagged: boolean }) =>
       transactions.bulkFlag(ids, isFlagged),
-    onMutate: countCards,
+    onMutate: () => countCards(),
     onSuccess: (result, { isFlagged }, selection) => {
       invalidateAfterTxMutation()
       setSelectedIds(new Set())
@@ -911,12 +926,12 @@ export default function TransactionsPage() {
   const bulkAddTagsMutation = useMutation({
     mutationFn: ({ ids, tags }: { ids: string[]; tags: string[] }) =>
       transactions.bulkAddTags(ids, tags),
-    onMutate: countCards,
+    onMutate: ({ tags }) => countCards(side => tags.some(tag => !hasTag(side, tag))),
     onSuccess: (result, _variables, selection) => {
       invalidateAfterTxMutation()
       setSelectedIds(new Set())
       setBulkTagInput('')
-      toast.success(t('transactions.bulkSuccess', { count: inCards(result.updated, selection) }))
+      toast.success(t('transactions.bulkSuccess', { count: changedCards(result.updated, selection) }))
     },
     onError: (error) => {
       toast.error(extractApiError(error))
@@ -926,12 +941,12 @@ export default function TransactionsPage() {
   const bulkRemoveTagsMutation = useMutation({
     mutationFn: ({ ids, tags }: { ids: string[]; tags: string[] }) =>
       transactions.bulkRemoveTags(ids, tags),
-    onMutate: countCards,
+    onMutate: ({ tags }) => countCards(side => tags.some(tag => hasTag(side, tag))),
     onSuccess: (result, _variables, selection) => {
       invalidateAfterTxMutation()
       setSelectedIds(new Set())
       setBulkTagInput('')
-      toast.success(t('transactions.bulkSuccess', { count: inCards(result.updated, selection) }))
+      toast.success(t('transactions.bulkSuccess', { count: changedCards(result.updated, selection) }))
     },
     onError: (error) => {
       toast.error(extractApiError(error))
@@ -944,7 +959,7 @@ export default function TransactionsPage() {
         share_type: payload.share_type,
         member_splits: payload.member_splits,
       }),
-    onMutate: countCards,
+    onMutate: () => countCards(),
     onSuccess: (result, _variables, selection) => {
       invalidateAfterTxMutation()
       setSelectedIds(new Set())
@@ -980,7 +995,7 @@ export default function TransactionsPage() {
   const [bulkDeleteConfirmOpen, setBulkDeleteConfirmOpen] = useState(false)
   const bulkDeleteMutation = useMutation({
     mutationFn: ({ ids }: { ids: string[] }) => transactions.bulkDelete(ids),
-    onMutate: countCards,
+    onMutate: () => countCards(),
     onSuccess: (result, _variables, selection) => {
       invalidateAfterTxMutation()
       setSelectedIds(new Set())

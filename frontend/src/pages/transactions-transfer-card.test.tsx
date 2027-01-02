@@ -12,7 +12,7 @@ import type { Transaction } from '@/types'
 const api = vi.hoisted(() => ({
   transactions: {
     list: vi.fn(), bulkDelete: vi.fn(), bulkFlag: vi.fn(), bulkAddTags: vi.fn(), bulkRemoveTags: vi.fn(),
-    bulkAddToGroup: vi.fn(), markRead: vi.fn(), attachments: { list: async () => [] },
+    bulkAddToGroup: vi.fn(), bulkCategorize: vi.fn(), markRead: vi.fn(), attachments: { list: async () => [] },
   },
 }))
 vi.mock('@/lib/api', () => {
@@ -20,7 +20,10 @@ vi.mock('@/lib/api', () => {
   return {
     timezones: { list: async () => ({ timezones: ['UTC'], default: 'UTC' }) },
     transactions: api.transactions,
-    categories: { list: async () => [], listIncludingHidden: async () => [] },
+    categories: {
+      list: async () => [{ id: 'c-1', name: 'Food', icon: 'tag', color: '#000000' }],
+      listIncludingHidden: async () => [],
+    },
     categoryGroups: empty,
     accounts: empty,
     recurring: empty,
@@ -118,6 +121,12 @@ async function tagSelection(user: User, button: string) {
   const menu = within(screen.getByRole('menu'))
   await user.type(menu.getByPlaceholderText(t('transactions.addTagsPlaceholder')), '#trip')
   await user.click(menu.getByRole('button', { name: button }))
+}
+
+async function categorizeSelection(user: User) {
+  // The first is the phone's; the computer's bar is only hidden by CSS.
+  await user.click(screen.getAllByRole('button', { name: t('transactions.selectCategory') })[0])
+  await user.click(await screen.findByText('Food'))
 }
 
 async function addSelectionToGroup(user: User) {
@@ -232,7 +241,13 @@ describe('transfer card on the transactions page', () => {
   })
 
   // The bar counts the pair as one, so no toast may say more than the cards
-  // selected, whatever the server counted in transactions.
+  // selected, whatever the server counted in transactions. A card is changed
+  // when at least one of its sides is.
+  const tagged = (side: Transaction) => ({ ...side, notes: 'lunch #trip' })
+  const bothTagged = { ...tagged(pair), transfer_leg: tagged(pair.transfer_leg!) }
+  const purchase = row({ id: 'shop' })
+  const addTags = (u: User) => tagSelection(u, t('transactions.bulkAddTags'))
+  const removeTags = (u: User) => tagSelection(u, t('transactions.bulkRemoveTags'))
   it.each([
     ['delete, both legs gone', 'bulkDelete', { deleted: 2 }, (u: User) => deleteSelection(u, 1), 'transactions.bulkDeleteSuccess', { count: 1 }],
     ['delete, one leg left to go', 'bulkDelete', { deleted: 1 }, (u: User) => deleteSelection(u, 1), 'transactions.bulkDeleteSuccess', { count: 1 }],
@@ -242,15 +257,23 @@ describe('transfer card on the transactions page', () => {
     ['remove tags', 'bulkRemoveTags', { updated: 2 }, (u: User) => tagSelection(u, t('transactions.bulkRemoveTags')), 'transactions.bulkSuccess', { count: 1 }],
     ['add to group', 'bulkAddToGroup', { updated: 0, skipped: 2 }, addSelectionToGroup, 'transactions.bulkAddToGroupPartial', { added: 0, skipped: 1 }],
     ['add to group, unlinked meanwhile', 'bulkAddToGroup', { updated: 2, skipped: 0 }, addSelectionToGroup, 'transactions.bulkAddToGroupSuccess', { count: 1 }],
-  ] as const)('counts the pair once in the toast: %s', async (_name, method, response, act, key, values) => {
-    answer([pair])
+    ['add tags the purchase already has', 'bulkAddTags', { updated: 2 }, addTags, 'transactions.bulkSuccess', { count: 1 }, [pair, tagged(purchase)]],
+    ['add tags one side already has', 'bulkAddTags', { updated: 2 }, addTags, 'transactions.bulkSuccess', { count: 2 }, [{ ...tagged(pair) }, purchase]],
+    ['remove tags only the transfer has', 'bulkRemoveTags', { updated: 2 }, removeTags, 'transactions.bulkSuccess', { count: 1 }, [bothTagged, purchase]],
+    ['categorize beside a split purchase', 'bulkCategorize', { updated: 2, skipped_split: 1 }, categorizeSelection, 'transactions.bulkSuccess', { count: 1 }, [pair, purchase], 1],
+  ] as const)('counts cards in the toast: %s', async (_name, method, response, act, key, values, items: readonly Transaction[] = [pair], skipped?: number) => {
+    answer([...items])
     api.transactions[method].mockResolvedValue(response)
     const { user } = renderPage()
 
     await user.click(await screen.findByRole('button', { name: 'Select SENT' }))
+    if (items.length > 1) await user.click(screen.getByRole('button', { name: 'Select PURCHASE' }))
     await act(user)
 
     await waitFor(() => expect(toast.success).toHaveBeenCalled())
     expect(toast.success.mock.calls[0][0]).toBe(t(key, values))
+    if (skipped) {
+      expect(toast.success.mock.calls[0][1]).toEqual({ description: t('categoryLines.bulkSkipped', { count: skipped }) })
+    }
   })
 })
