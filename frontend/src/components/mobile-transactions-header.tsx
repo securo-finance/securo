@@ -55,7 +55,7 @@ export function MobileTransactionsHeader({
         <MonthStepper {...month} longLabel />
         <MobileSecondaryMenu
           {...actions}
-          className="relative shrink-0 rounded-[11px] after:absolute after:-inset-y-[5px] after:-start-[9px] after:-end-px"
+          className="relative shrink-0 rounded-[11px] bg-card text-foreground/85 [&_svg:not([class*='size-'])]:size-[18px] after:absolute after:-inset-y-[5px] after:-start-[9px] after:-end-px"
         />
       </div>
       {filterBar}

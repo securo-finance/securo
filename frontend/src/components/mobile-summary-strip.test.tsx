@@ -18,8 +18,16 @@ const button = () => screen.getByRole('button', { name: /^Income/ })
 describe('MobileSummaryStrip', () => {
   it('shows income, expenses and net, and reads them in full', () => {
     strip()
-    expect(button()).toHaveAccessibleName('Income R$100.00, Expenses R$40.00, Net R$60.00')
-    expect(button()).toHaveTextContent('IncomeR$100.00ExpensesR$40.00NetR$60.00')
+    expect(button()).toHaveAccessibleName('Income +R$100.00, Expenses \u2212R$40.00, Net +R$60.00')
+    expect(button()).toHaveTextContent('Income+R$100.00Expenses\u2212R$40.00Net+R$60.00')
+  })
+
+  it.each([
+    { name: 'nothing', income: 0, expense: 0, net: 0, shows: 'Income R$0.00, Expenses R$0.00, Net R$0.00' },
+    { name: 'a month of refunds', income: 0, expense: -5, net: -2, shows: 'Income R$0.00, Expenses +R$5.00, Net \u2212R$2.00' },
+  ])('signs the values by where the money went: $name', ({ income, expense, net, shows }) => {
+    strip({ summary: { ...summary, income, expense, net } })
+    expect(button()).toHaveAccessibleName(shows)
   })
 
   it.each([

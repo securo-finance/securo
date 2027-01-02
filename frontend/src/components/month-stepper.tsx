@@ -47,7 +47,7 @@ export function MonthStepper({ value, onChange, locale = 'pt-BR', prevLabel, nex
       })
   const dateFnsLocale = resolveDateFnsLocale(locale)
   // The 48 px tap areas grow away from the neighbour, so none covers another.
-  const longArrow = longLabel && 'relative rounded-[11px] shadow-xs sm:size-10 after:absolute after:-inset-y-[5px]'
+  const longArrow = longLabel && 'relative rounded-[11px] text-foreground/75 shadow-xs sm:size-10 after:absolute after:-inset-y-[5px]'
 
   return (
     <div className="flex items-center gap-1 min-w-0">
@@ -62,7 +62,7 @@ export function MonthStepper({ value, onChange, locale = 'pt-BR', prevLabel, nex
           )}
           onClick={() => onChange(shiftMonth(value, -1))}
         >
-          <ChevronLeft aria-hidden="true" className="size-4 rtl:rotate-180" />
+          <ChevronLeft aria-hidden="true" className={cn('size-4 rtl:rotate-180', longLabel && 'size-[18px]')} />
         </button>
       </Hint>
       <Popover open={open} onOpenChange={setOpen}>
@@ -114,7 +114,7 @@ export function MonthStepper({ value, onChange, locale = 'pt-BR', prevLabel, nex
           )}
           onClick={() => onChange(shiftMonth(value, 1))}
         >
-          <ChevronRight aria-hidden="true" className="size-4 rtl:rotate-180" />
+          <ChevronRight aria-hidden="true" className={cn('size-4 rtl:rotate-180', longLabel && 'size-[18px]')} />
         </button>
       </Hint>
     </div>

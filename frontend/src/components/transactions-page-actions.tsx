@@ -85,7 +85,7 @@ export function PrimaryAddAction({ onAdd, iconOnly }: { onAdd?: () => void; icon
   if (!onAdd) return null
   if (iconOnly) {
     return (
-      <Button size="icon" className="size-11 rounded-xl" aria-label={t('transactions.addManual')} onClick={onAdd}>
+      <Button size="icon" className="size-11 rounded-[12px]" aria-label={t('transactions.addManual')} onClick={onAdd}>
         <Plus className="size-5" />
       </Button>
     )

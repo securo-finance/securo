@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { ChevronDown } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import { formatCurrency } from '@/lib/format'
+import { formatCurrency, formatOutflow, formatSignedAmount } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import type { TransactionsSummary } from '@/types'
 
@@ -54,13 +54,15 @@ export function MobileSummaryStrip({
 
   if (count === 0) return null
 
-  const format = (value: number) => mask(formatCurrency(value, summary.currency, locale))
+  // Income and net carry the sign of their value; expenses, of money leaving.
+  const signed = (value: number) =>
+    mask(formatSignedAmount(value, value < 0 ? 'debit' : 'credit', summary.currency, locale))
   const columns = [
-    { label: t('transactions.summaryIncome'), value: format(summary.income), tone: 'text-emerald-700 dark:text-emerald-400' },
-    { label: t('transactions.summaryExpenses'), value: format(summary.expense), tone: 'text-rose-700 dark:text-rose-400' },
+    { label: t('transactions.summaryIncome'), value: signed(summary.income), tone: 'text-emerald-700 dark:text-emerald-400' },
+    { label: t('transactions.summaryExpenses'), value: mask(formatOutflow(summary.expense, summary.currency, locale)), tone: 'text-rose-700 dark:text-rose-400' },
     {
       label: t('transactions.summaryNet'),
-      value: format(summary.net),
+      value: signed(summary.net),
       tone: summary.net >= 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-700 dark:text-rose-400',
     },
   ]
@@ -126,7 +128,7 @@ export function MobileSummaryStrip({
             {summary.excluded > 0 && (
               <p className="flex justify-between gap-4 whitespace-nowrap">
                 <span>{t('transactions.summaryExcluded')}</span>
-                <b className="font-semibold text-foreground tabular-nums">{format(summary.excluded)}</b>
+                <b className="font-semibold text-foreground tabular-nums">{mask(formatCurrency(summary.excluded, summary.currency, locale))}</b>
               </p>
             )}
           </div>
