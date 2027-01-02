@@ -238,7 +238,7 @@ async def _owner_share_offsets(
         report_date <= end,
         Transaction.source != "opening_balance",
         Transaction.status == "posted",
-        counts_as_user_pnl(Transaction.category_id),
+        counts_as_user_pnl(Transaction.category_id, account_ids),
     ]
     if account_ids is not None:
         filters.append(Transaction.account_id.in_(account_ids))
@@ -346,7 +346,7 @@ async def run_report(
         report_date <= end,
         Transaction.source != "opening_balance",
         Transaction.status == "posted",
-        counts_as_user_pnl(line_category_id()),
+        counts_as_user_pnl(line_category_id(), account_ids),
         *scope,
     ]
     def month_key(day: date) -> str:

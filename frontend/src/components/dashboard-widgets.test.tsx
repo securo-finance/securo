@@ -59,7 +59,7 @@ function summary(income: number, expenses: number): DashboardSummary {
 function account(overrides: Partial<Account>): Account {
   const base = {
     id: 'a', name: 'A', display_name: null, masked_number: null, type: 'checking', current_balance: 0,
-    balance_primary: null, currency: 'USD', is_closed: false, shared_balance_group: null, next_due_date: null,
+    balance_primary: null, currency: 'USD', is_closed: false, exclude_from_reports: false, shared_balance_group: null, next_due_date: null,
     institution_logo_url: null, institution_name: null,
   }
   return { ...base, ...overrides } as unknown as Account
@@ -71,6 +71,14 @@ beforeEach(() => {
 })
 
 describe('SpendingPaceWidget', () => {
+  it('does not request a workspace summary for an empty collection', async () => {
+    api.dashboard.summary.mockResolvedValue(summary(0, 750))
+    api.budgets.comparison.mockResolvedValue([])
+    renderWithProviders(<SpendingPaceWidget scope={{ ...PAST, activeAccountIds: [], activeWalletIds: [], noAccounts: true }} />)
+    await screen.findByText(t('widgets.spendingPace.noBudget'))
+    expect(api.dashboard.summary).not.toHaveBeenCalled()
+  })
+
   it('compares a past month with the sum of its budgets', async () => {
     api.dashboard.summary.mockResolvedValue(summary(0, 750))
     api.budgets.comparison.mockResolvedValue([{ budget_amount: 600 }, { budget_amount: 400 }, { budget_amount: null }])
@@ -243,6 +251,20 @@ describe('UpcomingWidget', () => {
 })
 
 describe('CreditCardsWidget', () => {
+  it.each([
+    { ids: null, left: 800 },
+    { ids: ['mirror', 'cash'], left: 1500 },
+  ])('scopes bills and available cash to the selection: $ids', async ({ ids, left }) => {
+    api.accounts.list.mockResolvedValue([
+      account({ id: 'checking', current_balance: 1000 }),
+      account({ id: 'card', type: 'credit_card', current_balance: -200 }),
+      account({ id: 'cash', current_balance: 2000, exclude_from_reports: true }),
+      account({ id: 'mirror', type: 'credit_card', current_balance: -500, exclude_from_reports: true }),
+    ])
+    renderWithProviders(<CreditCardsWidget scope={{ ...PAST, activeAccountIds: ids }} />)
+    expect(await screen.findByText(t('widgets.cards.afterPaying', { amount: usd(left) }))).toBeInTheDocument()
+  })
+
   it('adds up what the cards owe once, and what is left after paying', async () => {
     api.accounts.list.mockResolvedValue([
       account({ id: 'checking', type: 'checking', current_balance: 2000 }),

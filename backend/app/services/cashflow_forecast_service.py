@@ -7,10 +7,11 @@ from datetime import date, timedelta
 from decimal import Decimal
 from typing import Optional
 
-from sqlalchemy import and_, select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.app_clock import app_today
+from app.models.account import Account
 from app.models.recurring_transaction import RecurringTransaction
 from app.models.transaction import Transaction
 from app.models.workspace import Workspace
@@ -25,7 +26,7 @@ from app.schemas.forecast import (
 )
 from app.core.config import get_settings
 from app.services import account_service, recurring_detector_service
-from app.services._query_filters import line_category_id, with_category_lines
+from app.services._query_filters import account_counts_in_reports, line_category_id, with_category_lines
 from app.services.fx_rate_service import convert_or_none
 from app.services.recurring_transaction_service import get_occurrences_in_range, occurrence_rules
 
@@ -474,6 +475,10 @@ async def generate_cashflow_forecast(
     unconverted_currencies: set[str] = set()
     seen_shared_lines: set[str] = set()
     for acc in accounts:
+        # A flagged account keeps its rows and balance visible elsewhere, but
+        # its money does not participate in this implicit rollup.
+        if acc.get("exclude_from_reports"):
+            continue
         is_card = acc["type"] == "credit_card"
         if not is_card and acc["type"] not in _LIQUID_ACCOUNT_TYPES:
             continue
@@ -502,11 +507,18 @@ async def generate_cashflow_forecast(
     starting_liquid_balance = starting_liquid_balance.quantize(Decimal("0.01"))
     credit_card_balance = credit_card_balance.quantize(Decimal("0.01"))
 
-    # 2. Fetch manual recurring transactions in workspace
-    rec_query = select(RecurringTransaction).where(
-        and_(
-            RecurringTransaction.workspace_id == workspace_id,
-            RecurringTransaction.is_active.is_(True),
+    # 2. Fetch manual recurring transactions in workspace. A rule attached to
+    # a flagged account is invisible here, while an accountless rule still
+    # projects (the workspace is the boundary, not the account join).
+    rec_query = (
+        select(RecurringTransaction)
+        .outerjoin(Account, RecurringTransaction.account_id == Account.id)
+        .where(
+            and_(
+                RecurringTransaction.workspace_id == workspace_id,
+                RecurringTransaction.is_active.is_(True),
+                or_(Account.id.is_(None), Account.exclude_from_reports.is_(False)),
+            )
         )
     )
     rec_result = await session.execute(rec_query)
@@ -523,6 +535,7 @@ async def generate_cashflow_forecast(
         lookback_days=_DETECTION_LOOKBACK_DAYS,
         reference_date=today,
         exclude_recurring_ids=manual_recurring_ids,
+        forecast_participation=True,
     )
     unconverted_currencies.update(detected_res.unconverted_currencies)
 
@@ -537,6 +550,7 @@ async def generate_cashflow_forecast(
         select(Transaction.recurring_transaction_id).distinct().where(
             Transaction.workspace_id == workspace_id,
             Transaction.recurring_transaction_id.in_(manual_recurring_ids),
+            account_counts_in_reports(),
             Transaction.status == "posted",
             Transaction.date >= today - timedelta(days=_DETECTION_LOOKBACK_DAYS),
             Transaction.date <= today,
@@ -656,7 +670,9 @@ async def generate_cashflow_forecast(
     burn_rows: list[tuple[Transaction, str, str, Decimal]] = []
     if include_discretionary_burn:
         hist_start = today - timedelta(days=_BURN_WINDOW_DAYS)
-        reportable = recurring_detector_service.pnl_transaction_amounts(workspace_id)
+        reportable = recurring_detector_service.pnl_transaction_amounts(
+            workspace_id, forecast_participation=True
+        )
         hist_query = (
             select(Transaction, reportable.c.amount)
             .join(reportable, reportable.c.transaction_id == Transaction.id)

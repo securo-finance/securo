@@ -137,6 +137,7 @@ function account(overrides: Partial<Account>): Account {
     shared_balance_group: null,
     is_closed: false,
     closed_at: null,
+    exclude_from_reports: false,
     ...overrides,
   }
 }
@@ -297,6 +298,71 @@ describe('Dashboard detailed balance', () => {
 })
 
 describe('Dashboard net worth breakdown', () => {
+  it.each([
+    { ids: null, amount: 1000 },
+    { ids: ['mirror-cash'], amount: 9000 },
+    { ids: ['checking', 'mirror-cash', 'mirror-cash'], amount: 10000 },
+    { ids: [], amount: 0 },
+    { ids: ['foreign'], amount: 0 },
+  ])('respects original collection selection in available cash: $ids', async ({ ids, amount }) => {
+    collectionFilter.activeAccountIds = ids
+    api.accounts.list.mockResolvedValue([
+      ...accounts,
+      account({ id: 'mirror-cash', name: 'Mirror Cash', current_balance: 9000, exclude_from_reports: true }),
+    ])
+    renderWithProviders(<TooltipProvider><DashboardPage /></TooltipProvider>)
+    await waitFor(() => expect(api.accounts.list).toHaveBeenCalled())
+    await waitFor(() => expect(screen.getByText(t('dashboard.availableBalance')).parentElement!.nextElementSibling)
+      .toHaveTextContent(formatCurrency(amount, 'USD', 'en-US')))
+    if (ids?.length === 0) expect(api.dashboard.summary).not.toHaveBeenCalled()
+  })
+
+  it('keeps wallet-only summary independent and omits its calendar request', async () => {
+    collectionFilter.activeAccountIds = []
+    collectionFilter.activeWalletIds = ['wallet']
+    renderWithProviders(<TooltipProvider><DashboardPage /></TooltipProvider>, { route: '/?view=calendar' })
+    await waitFor(() => expect(api.dashboard.summary).toHaveBeenCalledWith(expect.anything(), undefined, [], ['wallet'], undefined))
+    expect(api.transactions.calendar).not.toHaveBeenCalled()
+    expect(api.transactions.list).not.toHaveBeenCalled()
+  })
+
+  it('passes a flagged collection to the dashboard calendar', async () => {
+    collectionFilter.activeAccountIds = ['mirror-cash']
+    api.transactions.calendar.mockResolvedValue({ month: '2026-07', currency: 'USD', days: [] })
+    renderWithProviders(<TooltipProvider><DashboardPage /></TooltipProvider>, { route: '/?view=calendar' })
+    await waitFor(() => expect(api.transactions.calendar).toHaveBeenCalledWith({
+      month: expect.any(String), account_ids: ['mirror-cash'], date_basis: 'reporting',
+    }))
+  })
+
+  it('excludes mirror balances from available cash, cards and loans', async () => {
+    api.accounts.list.mockResolvedValue([
+      ...accounts,
+      account({ id: 'loan', name: 'Loan', type: 'loan', current_balance: -100 }),
+      account({ id: 'mirror-cash', name: 'Mirror Cash', current_balance: 9000, exclude_from_reports: true }),
+      account({ id: 'mirror-card', type: 'credit_card', current_balance: -8000, exclude_from_reports: true }),
+      account({ id: 'mirror-loan', type: 'loan', current_balance: -7000, exclude_from_reports: true }),
+    ])
+    const { user } = renderWithProviders(
+      <TooltipProvider delayDuration={0}>
+        <DashboardPage />
+      </TooltipProvider>,
+    )
+    await screen.findByText('Checking')
+    expect(screen.queryByText('Mirror Cash')).not.toBeInTheDocument()
+    const headlineLabel = screen.getByText(t('dashboard.availableBalance'))
+    expect(headlineLabel.parentElement!.nextElementSibling).toHaveTextContent(formatCurrency(1000, 'USD', 'en-US'))
+    expect(headlineLabel.parentElement!.nextElementSibling).not.toHaveTextContent(formatCurrency(10000, 'USD', 'en-US'))
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+    await user.hover(screen.getByRole('button', { name: 'i' }))
+    const tooltip = await screen.findByRole('tooltip')
+    for (const [key, amount] of [
+      ['cashBalance', 1000], ['creditCardBalance', -500], ['loanBalance', -100],
+    ] as const) {
+      const row = within(tooltip).getByText(t(`dashboard.${key}`)).parentElement!
+      expect(row).toHaveTextContent(formatCurrency(amount, 'USD', 'en-US'))
+    }
+  })
   it('counts a shared credit line once in the credit card total', async () => {
     const { user } = renderWithProviders(
       <TooltipProvider delayDuration={0}>
@@ -417,6 +483,7 @@ describe('Dashboard net worth breakdown', () => {
     api.accounts.list.mockResolvedValue([
       account({ id: 'checking', name: 'Checking', current_balance: 1000 }),
       account({ id: 'broker', name: 'Broker', type: 'investment', current_balance: 8000 }),
+      account({ id: 'mirror', type: 'investment', current_balance: 7000, exclude_from_reports: true }),
     ])
     api.dashboard.summary.mockRejectedValue(new Error('summary unavailable'))
     const { user } = renderWithProviders(
@@ -452,7 +519,7 @@ describe('Dashboard net worth breakdown', () => {
       </TooltipProvider>,
     )
 
-    await screen.findByText(formatCurrency(500, 'USD', 'en-US'))
+    await screen.findByText(t('dashboard.availableBalance'))
     const heading = screen.getByText(t('dashboard.availableBalance'))
     expect(heading.parentElement!.nextElementSibling).toHaveTextContent(formatCurrency(0, 'USD', 'en-US'))
     await user.hover(screen.getByRole('button', { name: 'i' }))

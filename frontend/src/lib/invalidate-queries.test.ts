@@ -108,3 +108,30 @@ describe('invalidateSyncedRecords', () => {
     }
   })
 })
+
+describe('invalidateFinancialQueries goal and dashboard families', () => {
+  it('invalidates goal list and dashboard summary families alongside every existing money view', () => {
+    const queryClient = new QueryClient()
+    const keys = [
+      ['transactions', { page: 1 }],
+      ['dashboard', 'summary'],
+      ['accounts', 'closed'],
+      ['budgets', 'comparison'],
+      ['goals'],
+      ['goals', 'active'],
+      ['goals', 'summary'],
+      ['reports', 'net-worth'],
+      ['drill-down', { type: 'debit' }],
+    ] as const
+    for (const queryKey of keys) queryClient.setQueryData(queryKey, [])
+    queryClient.setQueryData(['unrelated'], [])
+
+    invalidateFinancialQueries(queryClient)
+
+    for (const queryKey of keys) {
+      expect(queryClient.getQueryState(queryKey)?.isInvalidated, JSON.stringify(queryKey)).toBe(true)
+    }
+    expect(queryClient.getQueryState(['unrelated'])?.isInvalidated).toBe(false)
+    queryClient.clear()
+  })
+})

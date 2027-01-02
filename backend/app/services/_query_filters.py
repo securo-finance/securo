@@ -632,7 +632,7 @@ def shared_classification():
         func.securo_shared_classification()
         .table_valued(
             "transaction_id", "transfer", "ignored", "lines_counting",
-            "transfer_amount", "outside_amount", "money_back", "money_back_amount",
+            "transfer_amount", "outside_amount", "money_back", "money_back_amount", "account_excluded",
         )
         .render_derived()
     )
@@ -931,7 +931,36 @@ def counts_on_bill(net_payments: bool = False):
     )
 
 
-def counts_as_user_pnl(category_id):
+def account_counts_in_reports(account_ids: Optional[list[uuid.UUID]] = None):
+    """Account participation only; callers retain their authorization filters.
+
+    An explicit selection, including an empty one, overrides the preference
+    but never broadens the selected set. The subquery needs no Account join.
+    """
+    if account_ids is not None:
+        return Transaction.account_id.in_(account_ids)
+    participates = Transaction.account_id.not_in(
+        select(Account.id).where(Account.exclude_from_reports.is_(True))
+    )
+    if row_security.enabled():
+        # A shared transaction is visible even when its parent account isn't.
+        return and_(participates, ~shared_row_where(lambda c: c.account_excluded))
+    return participates
+
+
+def counts_in_rollup(category_id, account_ids: Optional[list[uuid.UUID]] = None):
+    """SQL filter: P&L-counting AND the account participates in rollups.
+
+    For rollup consumers of ``counts_as_pnl`` that are not already
+    ``counts_as_user_pnl`` consumers (cash-flow queries, baseline means,
+    shared viewer splits, the transactions-list summary). Deliberately
+    separate from ``counts_as_pnl`` itself: per-account totals keep their
+    own semantics, and ``counts_on_bill`` answers to the bank.
+    """
+    return and_(counts_as_pnl(category_id), account_counts_in_reports(account_ids))
+
+
+def counts_as_user_pnl(category_id, account_ids: Optional[list[uuid.UUID]] = None):
     """SQL filter for *user-level* P/L (dashboard, reports, budgets).
 
     Stricter than `counts_as_pnl`: also drops settlement *credits*. Under
@@ -939,14 +968,18 @@ def counts_as_user_pnl(category_id):
     share, so the corresponding settlement credits would double-count.
     Per-account stats still use `counts_as_pnl` because account ledgers
     track real cash through the account, not user P/L.
+
+    Implicit totals also omit accounts flagged ``exclude_from_reports``;
+    deliberate account selection overrides that preference only.
     """
     return and_(
         counts_as_pnl(category_id),
         Transaction.source != "settlement",
+        account_counts_in_reports(account_ids),
     )
 
 
-def counts_as_user_pnl_row():
+def counts_as_user_pnl_row(account_ids: Optional[list[uuid.UUID]] = None):
     """SQL filter for a transaction *list*: the row counts toward the user's
     P/L, judging a split row by its parts (it counts when any part does).
     A list shows whole rows, so it cannot join the lines."""
@@ -955,7 +988,7 @@ def counts_as_user_pnl_row():
         # The lines of a row shared from another workspace are hidden.
         shared.append(shared_row_where(lambda c: c.lines_counting.is_(True)))
     return and_(
-        counts_as_user_pnl(Transaction.category_id),
+        counts_as_user_pnl(Transaction.category_id, account_ids),
         or_(
             Transaction.has_category_lines.is_(False),
             exists().where(
@@ -1592,7 +1625,8 @@ def _viewer_shared_filters(
         date_col < month_end,
         date_col <= app_today(),
         Transaction.status == "posted",
-        counts_as_pnl(Transaction.category_id),
+        # Shares must follow the parent account's rollup participation.
+        counts_in_rollup(Transaction.category_id),
         *(
             [Transaction.workspace_id != exclude_workspace_id]
             if exclude_workspace_id is not None

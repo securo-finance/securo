@@ -674,6 +674,24 @@ async def test_investment_legs_are_matched_by_booking_date_not_reporting_overrid
     assert snap["composition"][("investments", "Investments")] == 2500
 
 
+async def test_excluded_card_cannot_reclassify_an_investment(scene):
+    from app.models.account import Account
+
+    card = await _account(scene, "Mirror", "credit_card")
+    await scene["create"](
+        50, "credit", scene["invest"], account_id=card["id"],
+        date=(scene["day"] - timedelta(days=40)).isoformat(),
+    )
+    await scene["create"](100, "debit", scene["invest"], description="CORRETORA")
+    key = ("investments", "Investments")
+    assert key not in (await _snapshot(scene))["composition"]
+    mirror = await scene["session"].get(Account, uuid.UUID(card["id"]))
+    assert mirror is not None
+    mirror.exclude_from_reports = True
+    await scene["session"].commit()
+    assert (await _snapshot(scene))["composition"][key] == 100
+
+
 async def test_uncounted_card_credits_do_not_make_a_bill_category(scene):
     """An ignored, pending, P&L-excluded or opening-balance credit on a card
     is no bill evidence: the category's checking debit stays a contribution."""

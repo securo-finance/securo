@@ -21,6 +21,7 @@ from app.models.recurring_transaction import RecurringTransaction
 from app.schemas.dashboard import DashboardSummary, SpendingByCategory, MonthlyTrend, ProjectedCategoryLine, ProjectedTransaction, DailyBalance, DailyBaseline, BalanceHistory
 from app.services._query_filters import (
     account_totals_aggregate_first,
+    account_counts_in_reports,
     counts_as_user_pnl,
     line_amount,
     line_amount_primary,
@@ -218,7 +219,14 @@ async def _get_recurring_projections(
     stmt = (
         select(RecurringTransaction)
         .outerjoin(Category, RecurringTransaction.category_id == Category.id)
-        .where(*filters)
+        .outerjoin(Account, RecurringTransaction.account_id == Account.id)
+        .where(
+            *filters,
+            # Unassigned rules still project; selection below overrides only
+            # the totals preference, not workspace membership.
+            *([or_(Account.id.is_(None), Account.exclude_from_reports == False)]
+              if account_ids is None else []),
+        )
     )
     if account_ids:
         stmt = stmt.where(RecurringTransaction.account_id.in_(account_ids))
@@ -288,6 +296,8 @@ async def _get_forecast_transactions(
     range_date_col=None,
     future_date_col=None,
     where=(),
+    *,
+    for_calendar_display: bool = False,
 ) -> list[Transaction]:
     """Return real rows that belong to the forecast, not the current balance.
 
@@ -331,8 +341,10 @@ async def _get_forecast_transactions(
         )
         .order_by(Transaction.date.asc(), Transaction.created_at.asc())
     )
-    if account_ids:
+    if account_ids is not None:
         stmt = stmt.where(Transaction.account_id.in_(account_ids))
+    elif not for_calendar_display:
+        stmt = stmt.where(Account.exclude_from_reports.is_(False))
     result = await session.execute(stmt)
     return list(result.scalars().all())
 
@@ -377,7 +389,9 @@ async def _sum_to_primary(
     return total, fx_fallback
 
 
-def pending_categorization_filters(workspace_id: uuid.UUID) -> list:
+def pending_categorization_filters(
+    workspace_id: uuid.UUID, account_ids: Optional[list[uuid.UUID]] = None,
+) -> list:
     """The rows waiting for a category, as the dashboard's counter counts
     them: uncategorized rows that count toward the user's P/L, not opening
     balances, not rows split across categories and not rows of a closed
@@ -388,7 +402,7 @@ def pending_categorization_filters(workspace_id: uuid.UUID) -> list:
         Transaction.category_id.is_(None),
         Transaction.has_category_lines.is_(False),
         Transaction.source != "opening_balance",
-        counts_as_user_pnl(Transaction.category_id),
+        counts_as_user_pnl(Transaction.category_id, account_ids),
     ]
 
 
@@ -570,7 +584,7 @@ async def get_summary(
             report_date <= today,
             Transaction.source != "opening_balance",
             Transaction.status == "posted",
-            counts_as_user_pnl(line_category_id()),
+            counts_as_user_pnl(line_category_id(), account_ids),
             *acct_filter,
         )
     )
@@ -676,7 +690,7 @@ async def get_summary(
     # they have no category of their own but every part has one. Closed
     # accounts are not something to act on, so their rows stay out of both
     # as well: the list asks for them with `open_accounts_only` (#2172).
-    pending_cat_filters = [*pending_categorization_filters(workspace_id), *acct_filter]
+    pending_cat_filters = pending_categorization_filters(workspace_id, account_ids)
     # The rows are in different currencies, so the total is read in the
     # viewer's display currency (#462) through the same expression the rest
     # of the app totals a row's value with: its primary stamp, converted at
@@ -777,7 +791,7 @@ async def get_summary(
             report_date <= today,
             Transaction.source != "opening_balance",
             Transaction.status == "posted",
-            counts_as_user_pnl(line_category_id()),
+            counts_as_user_pnl(line_category_id(), account_ids),
             Transaction.amount_primary.isnot(None),
             *acct_filter,
         )
@@ -1014,7 +1028,7 @@ async def get_spending_by_category(
             report_date <= today,
             Transaction.source != "opening_balance",
             Transaction.status == "posted",
-            counts_as_user_pnl(line_category_id()),
+            counts_as_user_pnl(line_category_id(), account_ids),
             *acct_filter,
         )
         .group_by(Category.id, Category.name, Category.icon, Category.color)
@@ -1273,7 +1287,7 @@ async def get_monthly_trend(
             report_date <= today,
             *keyed,
             Transaction.status == "posted",
-            counts_as_user_pnl(line_category_id()),
+            counts_as_user_pnl(line_category_id(), account_ids),
             *acct_filter,
         )
         .group_by(month_label)
@@ -1604,6 +1618,8 @@ async def _get_open_accounts(
     When ``account_ids`` is provided (an active Collection filter, issue #105),
     restrict to that subset. An empty list returns no accounts — a collection
     with no members shows nothing rather than everything.
+    Implicit balances omit accounts flagged ``exclude_from_reports``;
+    explicit selection restores their ordinary balances.
     """
     if account_ids is not None and len(account_ids) == 0:
         return []
@@ -1617,6 +1633,7 @@ async def _get_open_accounts(
             ),
             or_(Account.is_closed == False, Account.closed_at > closed_after)
             if closed_after else Account.is_closed == False,
+            *([Account.exclude_from_reports == False] if account_ids is None else []),
         )
     )
     if account_ids:
@@ -2438,6 +2455,7 @@ async def _accrual_straddle_adjustment(
 
     common_filters = [
         Transaction.workspace_id == workspace_id,
+        account_counts_in_reports(account_ids),
         Account.is_closed == False,
         Account.type != "loan",
         Transaction.is_ignored == False,
@@ -2450,8 +2468,6 @@ async def _accrual_straddle_adjustment(
         # day of its purchase, in either mode (#2280).
         ~_held_installment_clause(),
     ]
-    if account_ids is not None:
-        common_filters.append(Transaction.account_id.in_(account_ids))
 
     # When ``cutoff >= today``, ``_total_balance_by_currency`` reads a connected
     # account's provider balance directly without backing out pending charges
@@ -2565,7 +2581,7 @@ def _balance_eligibility_filters(
             Transaction.category_id.is_(None),
             Category.is_ignored == False,
         ),
-        *([Transaction.account_id.in_(account_ids)] if account_ids is not None else []),
+        account_counts_in_reports(account_ids),
     ]
 
 
@@ -3016,6 +3032,7 @@ async def get_balance_history_months(
             Transaction.workspace_id == workspace_id,
             Account.is_closed == False,
             Account.type != "loan",
+            account_counts_in_reports(account_ids),
             date_col <= app_today(),
             Transaction.status == "posted",
             Transaction.is_ignored == False,
@@ -3024,7 +3041,6 @@ async def get_balance_history_months(
                 Transaction.category_id.is_(None),
                 Category.is_ignored == False,
             ),
-            *([Transaction.account_id.in_(account_ids)] if account_ids is not None else []),
         )
         .group_by(*group_by)
         .order_by(*group_by)
@@ -3117,7 +3133,11 @@ async def get_balance_history(
     if loan_ids:
         if account_ids is None:
             balance_account_ids = list((await session.execute(
-                select(Account.id).where(Account.workspace_id == workspace_id, Account.type != "loan")
+                select(Account.id).where(
+                    Account.workspace_id == workspace_id,
+                    Account.type != "loan",
+                    Account.exclude_from_reports == False,
+                )
             )).scalars())
         else:
             balance_account_ids = [i for i in account_ids if i not in loan_ids]

@@ -118,6 +118,7 @@ async def _settled_credit_offset_by_category(
     user_id: uuid.UUID,
     filters: list,
     viewer: Optional[ViewerCurrency] = None,
+    account_ids: Optional[list[uuid.UUID]] = None,
 ) -> dict[Optional[uuid.UUID], float]:
     """Per category, the part of the viewer's credits that a group payback
     already settled, for the viewer to subtract.
@@ -165,7 +166,7 @@ async def _settled_credit_offset_by_category(
         )
         .where(
             *filters,
-            counts_as_user_pnl(line_category_id()),
+            counts_as_user_pnl(line_category_id(), account_ids),
             Transaction.type == "credit",
             Transaction.user_id == user_id,
         )
@@ -322,8 +323,8 @@ async def get_category_statement(
     # The statement's own sums go part by part, so a row split across
     # categories lands in each of them; group-split offsets stay whole rows.
     line_amount_expr = func.abs(line_primary_or_amount(viewer))
-    line_filters = [*base_filters, counts_as_user_pnl(line_category_id())]
-    row_filters = [*base_filters, counts_as_user_pnl(Transaction.category_id)]
+    line_filters = [*base_filters, counts_as_user_pnl(line_category_id(), account_ids)]
+    row_filters = [*base_filters, counts_as_user_pnl(Transaction.category_id, account_ids)]
 
     cats_result = await session.execute(
         select(Category, CategoryGroup)
@@ -371,6 +372,7 @@ async def get_category_statement(
                 session, user_id,
                 [*base_filters, report_date >= m_start, report_date < m_end],
                 viewer,
+                account_ids,
             )
             for cat_id, offset in settled.items():
                 credits, debits = totals.get(cat_id, (0.0, 0.0))
@@ -447,6 +449,7 @@ async def get_category_statement(
         # The section follows the same settled-credit rule as the monthly values.
         settled = await _settled_credit_offset_by_category(
             session, user_id, [*base_filters, report_date < lifetime_end], viewer,
+            account_ids,
         )
         for cat_id, offset in settled.items():
             if cat_id is not None:

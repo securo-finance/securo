@@ -26,8 +26,8 @@ from app.services._query_filters import (
     pnl_direction,
     _others_share_in_primary,
     _viewer_member_ids,
-    counts_as_pnl,
     counts_as_user_pnl,
+    counts_in_rollup,
     forecast_owner_share_fractions,
     line_amount,
     line_amount_primary,
@@ -851,7 +851,7 @@ async def get_income_expenses_report(
             Transaction.type.in_(("credit", "debit")),
             Transaction.source != "opening_balance",
             Transaction.status == "posted",
-            counts_as_user_pnl(line_category_id()),
+            counts_as_user_pnl(line_category_id(), account_ids),
             *acct_filter,
         )
         .group_by(label_expr, Category.id, Category.name, Category.color, direction)
@@ -897,7 +897,7 @@ async def get_income_expenses_report(
         report_date <= axis_end,
         Transaction.source != "opening_balance",
         Transaction.status == "posted",
-        counts_as_user_pnl(Transaction.category_id),
+        counts_as_user_pnl(Transaction.category_id, account_ids),
     )
     owner_filters = (Transaction.user_id == user_id, *split_filters)
     owner_offset_rows = [] if filtered else [
@@ -1314,6 +1314,7 @@ async def get_income_expenses_report(
         .outerjoin(Account, Transaction.account_id == Account.id)
         .where(
             Transaction.workspace_id == workspace_id,
+            *([Account.exclude_from_reports == False] if account_ids is None else []),
             report_date >= start,
             report_date <= axis_end,
             Transaction.source != "opening_balance",
@@ -1344,6 +1345,9 @@ async def get_income_expenses_report(
                     .where(
                         Transaction.workspace_id == workspace_id,
                         Account.type.in_(_DEBT_ACCOUNT_TYPES),
+                        # Keep workspace-wide evidence, but a mirror only
+                        # participates when explicitly selected.
+                        Account.exclude_from_reports.is_(False) | Account.id.in_(account_ids or []),
                         line_category_id().in_(debit_cat_ids),
                         # Only rows the report counts are evidence; a
                         # paired card credit still is.
@@ -1747,7 +1751,7 @@ async def _get_baseline_projection(
             report_date <= today,
             Transaction.source != "opening_balance",
             Transaction.status == "posted",
-            counts_as_pnl(line_category_id()),
+            counts_in_rollup(line_category_id(), account_ids),
             *acct_filter,
         )
     )
@@ -1773,7 +1777,7 @@ async def _get_baseline_projection(
             report_date <= today,
             Transaction.source != "opening_balance",
             Transaction.status == "posted",
-            counts_as_pnl(line_category_id()),
+            counts_in_rollup(line_category_id(), account_ids),
             *acct_filter,
         )
     )
@@ -1891,7 +1895,6 @@ async def get_cash_flow_report(
     from app.services.dashboard_service import _balance_at, _get_recurring_projections
     from app.services.fx_rate_service import get_rate
 
-    acct_filter = [Transaction.account_id.in_(account_ids)] if account_ids is not None else []
     today = app_today()
     # Whole calendar months on both edges, so the first and last monthly bars
     # aren't partial.
@@ -1979,8 +1982,7 @@ async def get_cash_flow_report(
                 Account.is_closed == False,
                 Transaction.source != "opening_balance",
                 Transaction.status == "posted",
-                counts_as_pnl(line_category_id()),
-                *acct_filter,
+                counts_in_rollup(line_category_id(), account_ids),
                 *conditions,
             )
         )

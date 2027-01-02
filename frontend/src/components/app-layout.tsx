@@ -1,6 +1,7 @@
 import { useState, useCallback, useEffect, useMemo, useRef, lazy, Suspense } from 'react'
 import {
   getAccountName,
+  includedInRollups,
   sidebarAccountBalance,
   sidebarAccounts,
   sortAccountsByAbsoluteBalance,
@@ -368,10 +369,12 @@ export function AppLayout() {
   const visibleAccounts = activeAccountIds
     ? allAccounts.filter((a) => activeAccountIds.includes(a.id))
     : allAccounts
-  const totalBalance = sumAccountsTotal(visibleAccounts)
+  const rollupAccounts = activeAccountIds === null
+    ? includedInRollups(visibleAccounts) : visibleAccounts
+  const totalBalance = sumAccountsTotal(rollupAccounts)
   // A foreign account without a real rate adds its native amount, so the
   // total is an estimate; flag it like the dashboard does (#1165, #1474).
-  const totalHasFxFallback = hasFxEstimate(visibleAccounts)
+  const totalHasFxFallback = hasFxEstimate(rollupAccounts)
   const versionA11yLabel = t('app.versionAriaLabel', { version: APP_VERSION })
 
   // The workspace list could not be fetched: nothing here is "off", the data
@@ -714,6 +717,7 @@ export function AppLayout() {
             <div className={cn('px-3 pb-2 mt-2', desktopSidebarCollapsed && 'lg:hidden')}>
               <button
                 onClick={() => setAccountsExpanded(!accountsExpanded)}
+                aria-expanded={accountsExpanded}
                 className="flex items-center justify-between w-full px-3 py-2 hover:text-sidebar-foreground transition-colors"
               >
                 <span className="text-[11px] uppercase tracking-[0.12em] font-semibold text-sidebar-muted">

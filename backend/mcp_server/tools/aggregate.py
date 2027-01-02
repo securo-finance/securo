@@ -11,6 +11,7 @@ from app.services._query_filters import (
     counts_as_spending,
     is_income,
     is_money_back,
+    account_counts_in_reports,
     is_not_transfer,
     is_not_ignored,
     reporting_date_col,
@@ -158,9 +159,10 @@ async def aggregate(
     if td:
         q = q.where(period_date <= td)
 
-    accs = parse_uuid_list(account_ids)
-    if accs:
-        q = q.where(Transaction.account_id.in_(accs))
+    # A genuine empty array means no account selection, exactly like omission:
+    # the ordinary implicit rollup still omits flagged accounts. Nonempty valid
+    # ids override the preference only inside the resolved workspace.
+    q = q.where(account_counts_in_reports(parse_uuid_list(account_ids)))
     cats = parse_uuid_list(category_ids)
     if cats:
         q = q.where(category_col.in_(cats))

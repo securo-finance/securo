@@ -34,8 +34,9 @@ from app.models.transaction_category_line import TransactionCategoryLine
 from app.models.transaction_split import TransactionSplit
 from app.models.user import User
 from app.models.workspace import Workspace
-from app.services import transaction_service
+from app.services import report_service, transaction_service
 from app.services._query_filters import (
+    account_counts_in_reports,
     counts_as_pnl,
     counts_as_user_pnl_row,
     is_money_back,
@@ -304,6 +305,54 @@ async def test_shared_totals_are_the_same_in_both_modes(stack, monkeypatch):  # 
     assert on_shared == off_shared
 
 
+async def test_restricted_account_filter_uses_shared_classification(monkeypatch):
+    monkeypatch.setattr(get_settings(), "row_security_enabled", True)
+    implicit = str(select(Transaction.id).where(account_counts_in_reports()))
+    assert "securo_shared_classification()" in implicit
+    assert ".account_excluded" in implicit
+    for ids in ([], [uuid.uuid4()]):
+        assert "securo_shared" not in str(select(Transaction.id).where(account_counts_in_reports(ids)))
+
+
+async def test_hidden_parent_exclusion_preserves_shared_rows(stack, monkeypatch):  # noqa: F811
+    people, when = await _seed(stack)
+    viewer, owner = people["a2"], people["b"]
+    start, end = _month(when)
+    async with stack.owner() as session, session.begin():
+        user = await session.merge(viewer["user"])
+        user.preferences = {"currency_display": "BRL"}
+
+    async def expenses():
+        monkeypatch.setattr(get_settings(), "row_security_enabled", True)
+        async with _session(stack, True, viewer) as session:
+            assert await session.scalar(select(Account.id).where(Account.id == owner["account"].id)) is None
+            report = await report_service.get_income_expenses_report(
+                session, viewer["ws"].id, viewer["user"].id, currency="BRL", start_date=start, end_date=when,
+            )
+            return next(b.value for b in report.summary.breakdowns if b.key == "expenses")
+
+    before, _, _ = await _list(stack, monkeypatch, True, viewer)
+    assert "b food" in before and "b split" in before
+    assert await expenses() > 10
+    async with stack.owner() as session, session.begin():
+        account = await session.merge(owner["account"])
+        account.exclude_from_reports = True
+
+    assert await expenses() == 10
+    off = await _totals(stack, monkeypatch, False, viewer, start, end)
+    on = await _totals(stack, monkeypatch, True, viewer, start, end)
+    assert on == off
+    assert on[1]["expense"] == 10
+    assert on[2] == {
+        "pnl_nominal": (0, 0), "pnl_primary": (0, 0),
+        "by_category_nominal": {}, "by_category_primary": {},
+    }
+    after, _, _ = await _list(stack, monkeypatch, True, viewer)
+    assert after == before
+    counting, _, _ = await _list(stack, monkeypatch, True, viewer, user_pnl_only=True)
+    assert counting == ["a2 a2_food"]
+
+
 async def test_foreign_categories_stay_unreadable(stack, monkeypatch):  # noqa: F811
     """The fix may answer how a shared row is classified, nothing more."""
     people, _ = await _seed(stack)
@@ -320,7 +369,7 @@ async def test_foreign_categories_stay_unreadable(stack, monkeypatch):  # noqa: 
         result = await session.execute(text("SELECT * FROM securo_shared_classification()"))
         assert list(result.keys()) == [
             "transaction_id", "transfer", "ignored", "lines_counting", "transfer_amount", "outside_amount",
-            "money_back", "money_back_amount",
+            "money_back", "money_back_amount", "account_excluded",
         ]
         rows = {row[0]: tuple(row[1:]) for row in result}
     assert names == []
@@ -329,11 +378,11 @@ async def test_foreign_categories_stay_unreadable(stack, monkeypatch):  # noqa: 
     # A's own split row in "a" is shared to a group of A's, but it is A's
     # workspace that is bound here, so it is not answered.
     assert {by_key[i]: flags for i, flags in rows.items()} == {
-        "transfer": (True, False, None, None, None, False, None),
-        "ignored": (False, True, None, None, None, False, None),
-        "split": (False, False, True, Decimal("130"), Decimal("130"), False, None),
-        "split_out": (False, False, False, Decimal("50"), Decimal("90"), False, None),
-        "refund": (False, False, None, None, None, True, None),
+        "transfer": (True, False, None, None, None, False, None, False),
+        "ignored": (False, True, None, None, None, False, None, False),
+        "split": (False, False, True, Decimal("130"), Decimal("130"), False, None, False),
+        "split_out": (False, False, False, Decimal("50"), Decimal("90"), False, None, False),
+        "refund": (False, False, None, None, None, True, None, False),
     }
     # Without a person (an access token's request), nothing is shared.
     async with stack.app() as session, session.begin():

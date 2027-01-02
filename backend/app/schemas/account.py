@@ -4,6 +4,7 @@ from decimal import Decimal
 from typing import Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic.json_schema import SkipJsonSchema
 
 from app.core.currency import parse_supported_currency
 from app.schemas.bank_connection import AccountConnectionLinkRead
@@ -101,6 +102,16 @@ class AccountUpdate(BaseModel):
     loan_first_payment_date: Optional[date] = None
     loan_amortization: Optional[LoanAmortization] = None
     loan_readjustments: Optional[list[LoanReadjustment]] = Field(default=None, max_length=600)
+    # None is an internal omission sentinel, not a valid request value/default.
+    exclude_from_reports: bool | SkipJsonSchema[None] = Field(default_factory=lambda: None)
+
+    @field_validator("exclude_from_reports")
+    @classmethod
+    def validate_exclude_from_reports(cls, value: Optional[bool]) -> bool:
+        # Omission keeps the default unset; an explicit null cannot be persisted.
+        if value is None:
+            raise ValueError("exclude_from_reports cannot be null")
+        return value
 
     _readjustments = field_validator("loan_readjustments")(_check_readjustments)
 
@@ -203,6 +214,9 @@ class AccountRead(AccountBase):
     is_closed: bool = False
     closed_at: Optional[datetime] = None
     connection_links: list[AccountConnectionLinkRead] = []
+    # True when the account is kept out of rollup totals (net worth,
+    # reports, budgets) while staying visible everywhere else.
+    exclude_from_reports: bool = False
 
     model_config = ConfigDict(from_attributes=True)
 

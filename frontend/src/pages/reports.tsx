@@ -611,7 +611,9 @@ export default function ReportsPage() {
           ? reports.incomeExpenses(months, interval, acctIds, period, days, apiStart, apiEnd, !isCustomRange)
           : reports.netWorth(months, interval, acctIds, walletIds, period, apiStart, apiEnd),
     // Only request a custom report with both committed endpoints.
-    enabled: currentTab.enabled && reportsLayout.ready && activeShown && !isStatement && !isPluginReport && !(noAccounts && activeTab !== 'net_worth') && (!isCustomRange || hasCustomRange),
+    enabled: currentTab.enabled && reportsLayout.ready && activeShown && !isStatement && !isPluginReport
+      && (!noAccounts || (activeTab === 'net_worth' && !!activeWalletIds?.length))
+      && (!isCustomRange || hasCustomRange),
   })
 
   // Waiting on the saved list of reports counts as loading, not as an empty report.

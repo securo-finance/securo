@@ -1,5 +1,5 @@
 import { useState, useEffect, useEffectEvent, useMemo, useRef, useContext, type ReactNode } from 'react'
-import { getAccountLabel, getAccountName, hasFxEstimate, sortAccountsByAbsoluteBalance, sumAccountBalances } from '@/lib/account-utils'
+import { getAccountLabel, getAccountName, hasFxEstimate, includedInRollups, sortAccountsByAbsoluteBalance, sumAccountBalances } from '@/lib/account-utils'
 import { goalRemainingAmount, isDebtCleared, isDebtPayoffGoal } from '@/lib/goal-debt'
 import { cn } from '@/lib/utils'
 import { shiftMonth, monthRange } from '@/lib/month-utils'
@@ -408,7 +408,8 @@ export default function DashboardPage() {
         ? previous
         : undefined
     },
-    enabled: shows('overview') || shows('uncategorized'),
+    enabled: (shows('overview') || shows('uncategorized'))
+      && (!noAccounts || (activeWalletIds !== null && activeWalletIds.length > 0)),
   })
 
   const { data: spending, isLoading: spendingLoading } = useQuery({
@@ -761,10 +762,15 @@ export default function DashboardPage() {
   // While the summary is loading or has failed, fall back to the account list
   // so the investment row keeps showing the balance it showed before (#959).
   // The list only holds today's balances, so a past month has nothing to show.
-  const investmentAccountsFromList = useMemo(() => (accountsList ?? [])
-    .filter((a) => (activeAccountIds ? activeAccountIds.includes(a.id) : true) && a.type === 'investment')
+  const rollupAccounts = useMemo(() => {
+    const all = accountsList ?? []
+    return activeAccountIds === null ? includedInRollups(all)
+      : all.filter((a) => activeAccountIds.includes(a.id))
+  }, [accountsList, activeAccountIds])
+  const investmentAccountsFromList = useMemo(() => rollupAccounts
+    .filter((a) => a.type === 'investment')
     .reduce((sum, a) => sum + Number(a.balance_primary ?? a.current_balance), 0),
-    [accountsList, activeAccountIds])
+    [rollupAccounts])
   // A collection with no accounts gets no account-only figures: the summary
   // request carries no filter and would return workspace-wide totals.
   const investmentAccountsValue = noAccounts
@@ -778,11 +784,9 @@ export default function DashboardPage() {
   // Investment brokerage accounts are excluded (issue #959); they show under
   // net worth as "Investment accounts", not as available cash. Scoped to the
   // active Collection filter, same as the rest of the dashboard.
-  const availableBalanceAccounts = useMemo(() => {
-    const all = accountsList ?? []
-    const scoped = activeAccountIds ? all.filter((a) => activeAccountIds.includes(a.id)) : all
-    return scoped.filter((a) => a.type === 'checking' || a.type === 'savings' || a.type === 'wallet')
-  }, [accountsList, activeAccountIds])
+  const availableBalanceAccounts = useMemo(() => rollupAccounts
+    .filter((a) => a.type === 'checking' || a.type === 'savings' || a.type === 'wallet'),
+    [rollupAccounts])
   const availableBalanceFromAccounts = availableBalanceAccounts.reduce(
     (sum, a) => sum + Number(a.balance_primary ?? a.current_balance), 0,
   )
@@ -804,10 +808,8 @@ export default function DashboardPage() {
   // While accounts are loading or failed to load, treat their balance
   // components as unavailable rather than silently rendering zero.
   const accountsUnavailable = accountsLoading || accountsError
-  const creditCardBalance = sumAccountBalances((accountsList ?? [])
-    .filter((a) => (activeAccountIds ? activeAccountIds.includes(a.id) : true) && a.type === 'credit_card'))
-  const loanBalance = (accountsList ?? [])
-    .filter((a) => (activeAccountIds ? activeAccountIds.includes(a.id) : true) && a.type === 'loan')
+  const creditCardBalance = sumAccountBalances(rollupAccounts.filter((a) => a.type === 'credit_card'))
+  const loanBalance = rollupAccounts.filter((a) => a.type === 'loan')
     .reduce((sum, a) => sum + Number(a.balance_primary ?? a.current_balance), 0)
 
   // Savings rate & projection

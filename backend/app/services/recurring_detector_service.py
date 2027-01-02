@@ -22,7 +22,13 @@ from app.schemas.forecast import (
     RecurringDetectionResponse,
     SubscriptionStatusEnum,
 )
-from app.services._query_filters import counts_as_pnl, line_amount, line_category_id, with_category_lines
+from app.services._query_filters import (
+    counts_as_pnl,
+    counts_in_rollup,
+    line_amount,
+    line_category_id,
+    with_category_lines,
+)
 from app.services.fx_rate_service import convert_or_none
 
 # Common subscription & utility indicators
@@ -239,8 +245,18 @@ def compute_next_occurrence(
     return last_date + timedelta(days=max(1, int(round(avg_interval))))
 
 
-def pnl_transaction_amounts(workspace_id: uuid.UUID):
-    """One reportable amount per transaction, excluding only non-P/L category parts."""
+def pnl_transaction_amounts(workspace_id: uuid.UUID, *, forecast_participation: bool = False):
+    """One reportable amount per transaction, excluding only non-P/L category parts.
+
+    ``forecast_participation`` is the forecast's internal opt-in: it also drops
+    accounts flagged out of rollups, through the same category-line helper the
+    reports use. The standalone detector keeps the original visible behavior.
+    """
+    pnl_filter = (
+        counts_in_rollup(line_category_id())
+        if forecast_participation
+        else counts_as_pnl(line_category_id())
+    )
     return (
         with_category_lines(
             select(
@@ -248,7 +264,7 @@ def pnl_transaction_amounts(workspace_id: uuid.UUID):
                 func.sum(line_amount()).label("amount"),
             ).select_from(Transaction)
         )
-        .where(Transaction.workspace_id == workspace_id, counts_as_pnl(line_category_id()))
+        .where(Transaction.workspace_id == workspace_id, pnl_filter)
         .group_by(Transaction.id)
         .subquery()
     )
@@ -285,6 +301,8 @@ async def detect_recurring_patterns(
     account_ids: Optional[set[uuid.UUID]] = None,
     auto_create_only: bool = False,
     still_running: bool = True,
+    *,
+    forecast_participation: bool = False,
 ) -> RecurringDetectionResponse:
     """Scan workspace transactions and identify recurring bills, subscriptions, and regular inflows.
 
@@ -298,6 +316,9 @@ async def detect_recurring_patterns(
     amounts a record made from it repeats, not only their counted parts.
     ``still_running=False`` lifts that check's recency limit, for a caller
     asking whether an existing record still stands rather than making one.
+    ``forecast_participation`` is internal to the cash-flow forecast: flagged
+    accounts are removed before clustering, averaging, minimum-occurrence and
+    merchant-key decisions. The standalone detector keeps the default view.
 
     Amounts are in the workspace currency. Transactions with no FX rate are
     left out of them and their currency is reported, rather than adding
@@ -312,7 +333,7 @@ async def detect_recurring_patterns(
     # Same exclusions the reports use (transfers, ignored rows, settlement
     # debits), plus opening balances: one per account, so accounts created a
     # month apart would otherwise look like a monthly bill.
-    reportable = pnl_transaction_amounts(workspace_id)
+    reportable = pnl_transaction_amounts(workspace_id, forecast_participation=forecast_participation)
     query = (
         select(Transaction, reportable.c.amount)
         .join(reportable, reportable.c.transaction_id == Transaction.id)

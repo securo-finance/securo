@@ -489,6 +489,56 @@ async def test_a_month_too_far_ahead_has_no_balance(checking, sheet):
     assert (result.opening_balance, result.balance, result.expected_balance) == (None, None, None)
 
 
+async def test_report_exclusion_keeps_upcoming_costs_out_of_the_balance(add, checking, tx, rent, sheet):
+    mirror = await add(Account, name="Mirror", type="checking", currency="BRL", balance=0, exclude_from_reports=True)
+    await tx(checking, date(2026, 11, 2), "500", "credit")
+    await rent(account_id=mirror.id)
+    await rent(account_id=None, description="Unassigned", amount=Decimal("25"))
+
+    result = await sheet()
+    assert result.balance == 1000
+    assert result.expected_balance == 975
+    assert [row.description for row in result.fixed.rows] == ["Unassigned"]
+
+    selected = await sheet(account_ids=[mirror.id])
+    assert [row.amount for row in selected.fixed.rows] == [300]
+    assert selected.expected_balance == -300
+    empty = await sheet(account_ids=[])
+    assert empty.fixed.rows == []
+    assert empty.expected_balance == 0
+
+
+async def test_report_exclusion_applies_to_posted_rows_days_and_outside_items(add, checking, loan, tx, sheet):
+    mirror = await add(Account, name="Mirror", type="checking", currency="BRL", balance=0, exclude_from_reports=True)
+    await tx(checking, date(2026, 11, 2), "500", "credit")
+    await tx(mirror, date(2026, 11, 3), "80")
+    await tx(mirror, date(2026, 11, 4), "20", category_id=loan.id)
+
+    result = await sheet()
+    assert result.variable.rows == []
+    assert result.result == 500
+    assert [(day.date.day, day.balance) for day in result.days] == [(2, 1000)]
+    assert result.outside_items == []
+
+    selected = await sheet(account_ids=[mirror.id])
+    assert [row.amount for row in selected.variable.rows] == [80]
+    assert [(day.date.day, day.balance) for day in selected.days] == [(3, -80), (4, -100)]
+    assert [item.amount for item in selected.outside_items] == [-20]
+
+
+async def test_report_exclusion_applies_to_card_bills(session, checking, shared_line, sheet):
+    first, second = await shared_line("40", "90")
+    second.exclude_from_reports = True
+    await session.commit()
+
+    result = await sheet()
+    assert [row.account_id for row in result.cards.rows] == [first.id]
+    assert result.expected_balance == 460
+    selected = await sheet(account_ids=[second.id])
+    assert [row.account_id for row in selected.cards.rows] == [second.id]
+    assert selected.expected_balance == -90
+
+
 async def test_only_the_chosen_accounts_count(add, checking, tx, sheet):
     savings = await add(Account, name="Savings", type="savings", balance=Decimal("0"), currency="BRL")
     await tx(savings, date(2026, 11, 2), "30.00", "credit", description="Interest")
@@ -1151,6 +1201,21 @@ async def test_one_payment_settles_every_card_of_a_shared_line(session, checking
         (Decimal("100.00"), 0, "settled"), (Decimal("200.00"), 0, "settled"),
     ]
     assert result.expected_balance == Decimal("200.00")
+
+
+async def test_payment_through_an_excluded_card_settles_the_included_card(session, checking, shared_line, tx, sheet):
+    first, second = await shared_line("200.00", "100.00")
+    second.exclude_from_reports = True
+    await session.commit()
+    await _pay_card(tx, checking, second, date(2026, 11, 10), "300.00")
+
+    selected = await sheet(account_ids=[checking.id, first.id])
+    implicit = await sheet()
+    for result in (selected, implicit):
+        assert [(row.account_id, row.amount, row.remaining, row.status) for row in result.cards.rows] == [
+            (first.id, Decimal("200.00"), 0, "settled"),
+        ]
+        assert result.expected_balance == Decimal("200.00")
 
 
 async def test_a_shared_line_paid_in_part_still_owes_the_rest(checking, shared_line, tx, sheet):

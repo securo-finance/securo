@@ -7,7 +7,7 @@ import { ArrowRight, Flag, MoreHorizontal, RefreshCw, SendHorizontal, Sparkles }
 import { accounts as accountsApi, budgets, dashboard, invoiceSchedules, invoices as invoicesApi, recurring as recurringApi, transactions as transactionsApi } from '@/lib/api'
 import { flagState } from '@/lib/transaction-flag'
 import { AGING_BUCKETS, displayNumber } from '@/lib/invoice-utils'
-import { getAccountLabel } from '@/lib/account-utils'
+import { getAccountLabel, includedInRollups } from '@/lib/account-utils'
 import { dueDateToPay } from '@/lib/card-bill-status'
 import { formatCurrency } from '@/lib/format'
 import { foldIntoSlots, rowsThatFit } from '@/lib/breakdown-rows'
@@ -92,6 +92,7 @@ function useSummary(scope: DashboardScope, month = scope.month) {
   return useQuery<DashboardSummary>({
     queryKey: ['dashboard', 'summary', month, scope.activeAccountIds, scope.activeWalletIds],
     queryFn: () => dashboard.summary(`${month}-01`, undefined, accountIds, walletIds),
+    enabled: !scope.noAccounts || !!walletIds?.length,
   })
 }
 
@@ -133,7 +134,7 @@ export function SpendingPaceWidget({ scope }: { scope: DashboardScope }) {
       {isLoading || budgetsLoading ? (
         <Skeleton className="h-24 w-full" />
       ) : isError || budgetsError ? (
-        <Failed onRetry={() => { void refetch(); void refetchBudgets() }} />
+        <Failed onRetry={() => { if (isError) void refetch(); void refetchBudgets() }} />
       ) : budget <= 0 ? (
         <div className="flex flex-1 flex-col justify-between gap-4">
           <p className="text-2xl font-bold tabular-nums">{money(spent)}</p>
@@ -534,7 +535,10 @@ export function CreditCardsWidget({ scope }: { scope: DashboardScope }) {
   const dateLocale = useDateLocale()
   const { mask } = usePrivacyMode()
   const { data: list, isLoading, isError, refetch } = useQuery({ queryKey: ['accounts'], queryFn: () => accountsApi.list() })
-  const scoped = (list ?? []).filter((a) => !a.is_closed && (scope.activeAccountIds ? scope.activeAccountIds.includes(a.id) : true))
+  const open = (list ?? []).filter((a) => !a.is_closed)
+  const { activeAccountIds } = scope
+  const scoped = activeAccountIds === null ? includedInRollups(open)
+    : open.filter((a) => activeAccountIds.includes(a.id))
   const cards = scoped.filter((a) => a.type === 'credit_card')
   const available = scoped
     .filter((a) => a.type === 'checking' || a.type === 'savings')

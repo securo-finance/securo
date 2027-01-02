@@ -510,12 +510,12 @@ export default function AccountsPage() {
     const isJoint = connectionId !== undefined && (activeLinksByAccountId.get(acc.id)?.length ?? 0) > 1
     const accountMask = formatAccountMask(acc)
     return (
-      <div key={acc.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-y-1.5 px-4 py-3 transition-colors hover:bg-muted/50 sm:flex sm:items-center sm:gap-x-2 sm:px-5">
+      <div key={acc.id} className={`grid grid-cols-[minmax(0,1fr)_auto] items-start gap-y-1.5 px-4 py-3 transition-colors hover:bg-muted/50 sm:flex sm:items-center sm:gap-x-2 sm:px-5${acc.exclude_from_reports ? ' opacity-70' : ''}`}>
         <Link to={`/accounts/${acc.id}`} className="flex min-w-0 flex-1 items-start gap-3 sm:items-center">
           <AccountIcon account={acc} />
           <div className="min-w-0 flex-1">
             <div className="flex min-w-0 flex-wrap items-center gap-1.5 sm:flex-nowrap">
-              <p className="min-w-0 break-words text-sm font-medium text-foreground sm:truncate">{getAccountName(acc)}</p>
+              <p className={`min-w-0 break-words text-sm font-medium sm:truncate ${acc.exclude_from_reports ? 'text-muted-foreground' : 'text-foreground'}`}>{getAccountName(acc)}</p>
               {isJoint && (
                 <Badge variant="secondary" className="inline-flex h-4 shrink-0 items-center gap-1 px-1.5 py-0 text-[10px]">
                   <Users className="h-2.5 w-2.5" />
@@ -528,11 +528,12 @@ export default function AccountsPage() {
               {accountMask && <> · <span className="tabular-nums">{accountMask}</span></>}
               {acc.shared_balance_group && <> · <span>{t('accounts.sharedCreditBalance')}</span></>}
               {isCC && <CardBillNotice card={acc} />}
+              {acc.exclude_from_reports && <> · <span className="rounded-full border border-border px-1.5 text-[10px]" title={t('accounts.includeInReportsHint')}>{t('accounts.excludedBadge')}</span></>}
             </p>
           </div>
         </Link>
         <div className="col-span-2 col-start-1 row-start-2 min-w-0 ps-11 sm:shrink-0 sm:ps-0 sm:text-end">
-          <p className={`text-sm font-semibold tabular-nums ${(acc.type === 'credit_card' ? bal > 0 : bal < 0) ? 'text-rose-500' : 'text-foreground'}`}>
+          <p className={`text-sm font-semibold tabular-nums ${acc.exclude_from_reports ? 'text-muted-foreground line-through' : (acc.type === 'credit_card' ? bal > 0 : bal < 0) ? 'text-rose-500' : 'text-foreground'}`}>
             {mask(formatCurrency(bal, acc.currency, locale))}
           </p>
           {isCC && acc.available_credit != null ? (
@@ -1233,6 +1234,7 @@ export function AccountDialog({
     credit_limit?: number | null
     statement_close_day?: number | null
     payment_due_day?: number | null
+    exclude_from_reports?: boolean
   }) => void
   loading: boolean
 }) {
@@ -1284,6 +1286,7 @@ export function AccountDialog({
     setLoanTerms((prev) => ({ ...prev, [key]: value }))
     if (key === 'readjustments') setReadjustmentError(null)
   }
+  const [excludeFromReports, setExcludeFromReports] = useState(account?.exclude_from_reports ?? false)
 
   const properties = (assetsList ?? []).filter((asset) => LOAN_COLLATERAL_TYPES.includes(asset.type))
   // Send the link the select shows: a saved id that is no longer a listed
@@ -1312,6 +1315,7 @@ export function AccountDialog({
     setReadjustmentError(null)
     setStaleDrafts({})
     setTermsOpen(account?.loan_original_amount != null)
+    setExcludeFromReports(account?.exclude_from_reports ?? false)
   } else if (formSource.locale !== locale) {
     // The number format can land after the dialog opened: write every amount
     // again in it, keeping the number it meant, or "5.25" written under the
@@ -1413,6 +1417,11 @@ export function AccountDialog({
                 ...loanTermsPayload(loanTerms, locale),
               }),
               display_name: displayName.trim() || null,
+              // Only a changed preference is sent; an untouched or restored
+              // flag stays omitted from the ordinary account save.
+              ...(account
+                && excludeFromReports !== (account.exclude_from_reports ?? false)
+                && { exclude_from_reports: excludeFromReports }),
               ...(isCC && {
                 credit_limit: parseAmountInput(creditLimit, locale),
                 statement_close_day: parseDay(statementCloseDay),
@@ -1710,6 +1719,24 @@ export function AccountDialog({
                   />
                 </div>
               </div>
+            </div>
+          )}
+          {/* The edit-only inclusion control is the inverse of exclusion. */}
+          {account && (
+            <div className="flex items-start justify-between gap-4 rounded-lg border border-border p-3">
+              <div className="space-y-1">
+                <label htmlFor="exclude-from-reports" className="text-sm font-medium text-foreground">
+                  {t('accounts.includeInReports')}
+                </label>
+                <p className="text-xs text-muted-foreground">{t('accounts.includeInReportsHint')}</p>
+              </div>
+              <input
+                id="exclude-from-reports"
+                type="checkbox"
+                checked={!excludeFromReports}
+                onChange={(e) => setExcludeFromReports(!e.target.checked)}
+                className="mt-1 h-4 w-4 rounded border-border text-primary focus:ring-primary"
+              />
             </div>
           )}
           <DialogFooter>

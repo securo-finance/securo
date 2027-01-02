@@ -124,6 +124,7 @@ from app.services._query_filters import (
     counts_as_pnl,
     counts_as_user_pnl_row,
     in_bill_window,
+    counts_in_rollup,
     is_not_ignored,
     is_transfer,
     is_transfer_row,
@@ -445,7 +446,7 @@ def _counts_in_total(direction: str, category_ids: Optional[Iterable[uuid.UUID]]
 
 
 async def _shared_lines_share(
-    session: AsyncSession, scope_ids, primary, share_fraction, *, transfer: bool
+    session: AsyncSession, scope_ids, primary, share_fraction, *, transfer: bool, implicit_rollup: bool
 ) -> dict:
     """{type: amount} of the viewer's part of the category lines of split rows
     shared from another workspace, with row security on (#2080).
@@ -466,6 +467,9 @@ async def _shared_lines_share(
     else:
         amount, back = c.outside_amount, c.money_back_amount
         own = c.lines_counting.is_(True)
+        if implicit_rollup:
+            # The whole share is already in excluded; don't move its lines twice.
+            own = and_(own, c.account_excluded.is_(False))
         # Only what the summary counted: not a row out for another reason.
         which = (counts_as_pnl(Transaction.category_id),)
     # The few rows the function answers, read once. They drive the statement
@@ -744,7 +748,10 @@ async def get_transactions(
 
     # Apply filters
     # Multi-id filters take precedence over single-id filters.
-    if account_ids:
+    selected_account_ids = account_ids if account_ids is not None else (
+        [account_id] if account_id is not None else None
+    )
+    if account_ids is not None:
         base_query = base_query.where(Transaction.account_id.in_(account_ids))
     elif account_id:
         base_query = base_query.where(Transaction.account_id == account_id)
@@ -865,7 +872,7 @@ async def get_transactions(
     if user_pnl_only:
         # Closed accounts are not excluded here: their history stays in the
         # period totals this list drills into (issue #1112).
-        base_query = base_query.where(counts_as_user_pnl_row())
+        base_query = base_query.where(counts_as_user_pnl_row(selected_account_ids))
     if exclude_ignored:
         # Only drops rows; the summary below keeps computing over the same
         # filtered set, so the totals a hidden list shows stay the totals of
@@ -1352,7 +1359,12 @@ async def get_transactions(
             ),
             else_=literal(1),
         )
-        pnl_filter = counts_as_pnl(line_category_id())
+        # Statement footers retain their own-account formula. Rollup footers
+        # also respect the account preference, part by category part.
+        pnl_filter = (
+            counts_as_pnl(line_category_id())
+            if in_statement_view else counts_in_rollup(line_category_id(), selected_account_ids)
+        )
         # The part takes the abs, the fraction keeps its sign: a sync that
         # shrinks the row below the other members' shares leaves the viewer
         # a negative remainder, and the dashboard counts it that way.
@@ -1396,10 +1408,8 @@ async def get_transactions(
         )
         income = Decimal("0")
         expense = Decimal("0")
-        # Excluded: the absolute total of everything filtered out of P/L for
-        # the same rows (the complement of `counts_as_pnl`). Surfaces
-        # transfer-like movement (e.g. how much was moved/invested) without
-        # distorting income/expense/net.
+        # The complement includes transfer-like parts and excluded accounts
+        # without distorting income, expense or net.
         excluded = Decimal("0")
         for row_type, counts, row_total in summary_rows:
             row_total = Decimal(str(row_total or 0))
@@ -1423,6 +1433,7 @@ async def get_transactions(
                 func.coalesce(viewer.amount(), Transaction.amount),
                 viewer_share_fraction,
                 transfer=txn_type == "transfer",
+                implicit_rollup=not in_statement_view and selected_account_ids is None,
             )
             # Counted as income above, whole: the lines were hidden.
             money_back = lines.pop("money_back", Decimal("0"))
@@ -1719,6 +1730,7 @@ async def get_transactions(
         if user_pnl_only and txn_type in ("income", "expense"):
             await tag_reimbursed_parts(
                 session, transactions, user_id, workspace_id, txn_type,
+                selected_account_ids=selected_account_ids,
                 accounting_mode=accounting_mode or "cash",
                 primary_currency=primary_currency,
                 category_ids=set(filter_category_ids) if filter_category_ids else None,
