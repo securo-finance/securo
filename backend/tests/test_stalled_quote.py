@@ -14,7 +14,7 @@ from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from itertools import permutations
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 from unittest.mock import patch
 
 import pandas as pd
@@ -35,7 +35,7 @@ from app.models.asset_split_suggestion import AssetSplitSuggestion
 from app.models.asset_value import AssetValue
 from app.models.bank_connection import BankConnection
 from app.models.user import User
-from app.providers.base import HoldingData
+from app.providers.base import HoldingData, HoldingTradeData
 from app.providers.market_price import (
     _CLOSE_CACHE_KIND,
     _QUOTE_CACHE_KIND,
@@ -278,6 +278,24 @@ async def test_todays_exact_price_is_not_a_move(world: _World, yahoo: _Yahoo, st
     await world.sync(_holding())
     await getattr(world, step)()
     assert await world.price() == BROKER
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("live", "expected"), [(63.0, Decimal("63")), (62.04, BROKER)], ids=["moved", "same"])
+async def test_a_live_price_ahead_of_the_daily_rows_is_a_move(world: _World, yahoo: _Yahoo, live, expected):
+    """Today's row can still be empty while the single quote already has a price."""
+    await world.sync(_holding())
+    yahoo.frames[SYMBOL] = _frame(STALLED, today=(None, None))
+    yahoo.last_price = live
+    await world.refresh()
+    assert await world.price() == expected
+    await world.sync()
+    assert await world.price() == expected
+    # The daily refresh agrees once the day's row has its close.
+    yahoo.frames[SYMBOL] = _frame(STALLED, today=(live, 0))
+    for step in ("sweep", "sync", "refresh"):
+        await getattr(world, step)()
+        assert await world.price() == expected, step
 
 
 @pytest.mark.asyncio
@@ -609,6 +627,20 @@ async def test_a_holding_synced_before_this_existed_links_at_the_brokers_value(w
 
 
 @pytest.mark.asyncio
+async def test_a_first_link_never_divides_a_value_by_older_units(world: _World):
+    """The last report has a value and its date but no quantity: the one kept
+    from an earlier report doesn't belong to that value."""
+    for holding in (_holding(), _holding("40.00", age=1, quantity=None)):
+        holding.ticker_quotable = False
+        await world.sync(holding)
+    asset = await world.asset()
+    await asset_service.link_market_ticker(world.session, asset, SYMBOL)
+    await world.session.commit()
+    assert await world.price() == QUOTE
+    assert await world.notice() is None
+
+
+@pytest.mark.asyncio
 async def test_the_totals_and_the_chart_show_the_same_value(client: AsyncClient, auth_headers, world: _World):
     await world.sync(_holding())
     await world.sweep()
@@ -825,3 +857,26 @@ async def test_a_confirmed_sale_of_a_holding_at_the_brokers_value(
             await asset_service.refresh_market_price_asset(world.session, await world.asset())
             await world.session.commit()
         await check(step)
+
+
+@pytest.mark.asyncio
+async def test_a_position_bought_again_takes_the_brokers_new_value(world: _World):
+    """The sync reopens it from its trades, after the step that prices it."""
+
+    def trade(kind: Literal["buy", "sell"], day: date) -> HoldingTradeData:
+        return HoldingTradeData(
+            external_id=f"{kind}-{day}", kind=kind, date=day, quantity=UNITS, price=Decimal("25")
+        )
+
+    trades = [trade("buy", date(2026, 1, 2))]
+    await world.sync(replace(_holding(), trades=trades))
+    assert await world.price() == BROKER
+
+    trades = [*trades, trade("sell", date(2026, 2, 2))]
+    await world.sync(replace(_holding(), current_value=Decimal("0"), is_withdrawn=True, trades=trades))
+    assert (await world.asset()).sell_date == date(2026, 2, 2)
+
+    trades = [*trades, trade("buy", date(2026, 3, 2))]
+    await world.sync(replace(_holding("31.00", age=1), trades=trades))
+    assert (await world.asset()).sell_date is None
+    assert await world.price() == Decimal("31.00")

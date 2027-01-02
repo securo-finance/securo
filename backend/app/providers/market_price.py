@@ -833,6 +833,7 @@ class YFinanceProvider(MarketPriceProvider):
             # not advertised). See yfinance/scrapers/quote.py FastInfo class.
             price = _fast_info_value(fast, "lastPrice")
             dated = _dated_close(fast, price) if price is not None else None
+            activity = _fast_info_activity(fast, price)
             # `lastPrice` is None briefly at market open; fall back to the
             # previous close so the UI still surfaces *something* sensible.
             if price is None:
@@ -847,7 +848,7 @@ class YFinanceProvider(MarketPriceProvider):
                 "price_on": dated.on.isoformat() if dated and dated.on else None,
                 "split_on": dated.split_on.isoformat() if dated and dated.split_on else None,
                 "quote_type": str(quote_type).upper() if quote_type else None,
-                **_activity_to_cache(_fast_info_activity(fast)),
+                **_activity_to_cache(activity),
             }
         except _rate_limit_exception_types():
             raise MarketPriceRateLimitedError(
@@ -1008,18 +1009,28 @@ def _activity_of(frame) -> QuoteActivity:
     return QuoteActivity(stalled_since=complete[first][0])
 
 
-def _fast_info_activity(fast_info) -> QuoteActivity:
+def _fast_info_activity(fast_info, last_price) -> QuoteActivity:
     """The same, from the year of daily rows ``fast_info`` took its price from.
 
     yfinance keeps them behind a private method, already fetched by the time
     the price is read. Without them the activity is unknown, and the quote is
     used as it is.
+
+    While today's row has no close yet, ``last_price`` comes from elsewhere
+    and can be ahead of the rows: a price that differs from theirs is a move.
     """
     import pandas as pd
 
     try:
         frame = fast_info._get_1y_prices()
-        return _activity_of(frame) if isinstance(frame, pd.DataFrame) else QuoteActivity()
+        if not isinstance(frame, pd.DataFrame):
+            return QuoteActivity()
+        activity = _activity_of(frame)
+        if activity.stalled_since is not None and last_price is not None:
+            close = _last_decimal_close(frame["Close"])
+            if close is not None and not same_price(Decimal(str(float(last_price))), close.price):
+                return QuoteActivity(traded=True)
+        return activity
     except Exception as e:
         logger.warning("yfinance daily rows unavailable: %s", type(e).__name__)
         return QuoteActivity()

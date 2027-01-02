@@ -2884,7 +2884,8 @@ async def _write_synced_ledger(
         asset.sell_date, asset.sell_price = sold
     if was_sold and asset.sell_date is None and not holding.is_withdrawn:
         # Reopened by this sync: the value step skipped it while it still
-        # read as sold, so record today's value now.
+        # read as sold, so price it and record today's value now.
+        stalled_quote.reprice_after_sync(asset)
         await _store_todays_snapshot(session, asset, holding, app_today())
 
 
@@ -3170,6 +3171,10 @@ def _holding_metadata(holding: HoldingData) -> Optional[dict]:
         metadata[PROVIDER_UNIT_VALUE_METADATA_KEY] = unit_value
     if holding.quantity is not None:
         metadata[PROVIDER_UNITS_METADATA_KEY] = str(holding.quantity)
+    elif holding.current_value is not None:
+        # The units carried from an earlier report (`_carry_own_cost`) don't
+        # belong to this value: `stalled_quote.retain_unit_value` skips it.
+        metadata[PROVIDER_UNIT_VALUE_METADATA_KEY] = None
     metadata.update(_reported_cost(holding))
     return metadata or None
 

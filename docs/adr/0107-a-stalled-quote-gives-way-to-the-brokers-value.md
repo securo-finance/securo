@@ -30,6 +30,7 @@ Volume 0 alone doesn't mean the quote is wrong: some listed funds never report v
 - A listing without volume data keeps today's behavior, stalled or not. So does one with no trade in the last year, which looks the same; a holding already on its broker's value stays on it.
 - A holding already linked when this shipped switches at the first sync or refresh that has both a stalled quote and a usable broker value.
 - yfinance exposes the rows behind a single quote only through a private method. If it goes away, a single quote no longer tells whether it is stalled, a holding already switched stays switched, and the daily refresh still decides.
+- While today's row has no close yet, a single quote can already carry a new price, which ends the stall. The daily refresh reads only the rows, so until that row is filled in it can still take the quote as stalled and go back to the broker's value.
 
 ## Enforced by
 
