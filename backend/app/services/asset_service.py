@@ -21,6 +21,7 @@ from app.models.asset import (
     ASSET_QUANTITY_DECIMALS,
     LOAN_COLLATERAL_TYPES,
     PROVIDER_SELL_DATE_METADATA_KEY,
+    PROVIDER_UNITS_METADATA_KEY,
     PROVIDER_VALUE_DATE_METADATA_KEY,
     PROVIDER_VALUE_METADATA_KEY,
     RESERVE_ARCHIVED_BY_SYNC_METADATA_KEY,
@@ -269,6 +270,39 @@ def _provider_value_date(
         return None
 
 
+def provider_units(asset: Asset) -> Decimal:
+    """The units a synced holding's provider reports, zero for none.
+
+    Not always the ones on the holding: where the provider reports none, the
+    ledger of an import fills those. One no sync or import wrote since the
+    reported units are kept has only its row to go by.
+    """
+    return Decimal(str(
+        (asset.external_metadata or {}).get(PROVIDER_UNITS_METADATA_KEY, asset.units) or 0
+    ))
+
+
+#: Ledger sources whose rows the user owns; any other is a bank connection's.
+USER_TRADE_SOURCES = frozenset({"manual", "import"})
+
+
+async def _assets_with_provider_trades(
+    session: AsyncSession, asset_ids: list[uuid.UUID]
+) -> set[uuid.UUID]:
+    """The assets whose ledger holds a trade a bank connection reported."""
+    if not asset_ids:
+        return set()
+    found = await session.scalars(
+        select(AssetTransaction.asset_id)
+        .where(
+            AssetTransaction.asset_id.in_(asset_ids),
+            AssetTransaction.source.notin_(USER_TRADE_SOURCES),
+        )
+        .distinct()
+    )
+    return set(found)
+
+
 def withdrawal_unconfirmed(asset: Asset) -> bool:
     """Whether the provider reported this holding withdrawn with no proof of a sale."""
     return bool((asset.external_metadata or {}).get(UNCONFIRMED_WITHDRAWAL_METADATA_KEY))
@@ -278,7 +312,9 @@ def _sale_told_by_person(asset: Asset, *, is_ledger: bool) -> bool:
     """Whether a synced holding's sale date came from the person.
 
     Not from the sync, which leaves its own mark, nor from the ledger, which
-    leaves no units or cost in a position it sold out.
+    leaves no units or cost in a position it sold out. Typed orders that cancel
+    out can leave a held position with no cost (ADR 0101), so a confirmed
+    withdrawal is told by its mark.
     """
     if asset.connection_id is None or asset.sell_date is None:
         return False
@@ -286,7 +322,9 @@ def _sale_told_by_person(asset: Asset, *, is_ledger: bool) -> bool:
         PROVIDER_SELL_DATE_METADATA_KEY
     ) == asset.sell_date.isoformat():
         return False
-    return not is_ledger or bool(asset.units and asset.purchase_price is not None)
+    return not is_ledger or bool(
+        asset.units and (asset.purchase_price is not None or withdrawal_unconfirmed(asset))
+    )
 
 
 def _asset_to_read(
@@ -294,6 +332,7 @@ def _asset_to_read(
     latest_value: Optional[AssetValue],
     value_count: int,
     transaction_count: int = 0,
+    has_provider_trades: bool = False,
 ) -> AssetRead:
     """Convert an Asset model + computed fields to AssetRead schema."""
     current_value = _compute_current_value(asset, latest_value)
@@ -357,6 +396,8 @@ def _asset_to_read(
         total_invested=total_invested,
         realized_gain=float(asset.realized_gain) if asset.realized_gain is not None else None,
         transaction_count=transaction_count,
+        has_provider_trades=has_provider_trades,
+        has_provider_units=asset.connection_id is not None and provider_units(asset) > 0,
     )
 
 
@@ -1175,11 +1216,15 @@ async def get_assets(
     assets = list(result.scalars().all())
 
     tx_counts = await _get_transaction_counts(session, workspace_id)
+    with_provider_trades = await _assets_with_provider_trades(session, [a.id for a in assets])
     reads = []
     for asset in assets:
         latest = await _get_latest_value(session, asset.id)
         count = await _get_value_count(session, asset.id)
-        reads.append(_asset_to_read(asset, latest, count, tx_counts.get(asset.id, 0)))
+        reads.append(_asset_to_read(
+            asset, latest, count, tx_counts.get(asset.id, 0),
+            has_provider_trades=asset.id in with_provider_trades,
+        ))
     await _fill_sale_results(session, workspace_id, assets, reads)
     await _fill_payouts(session, workspace_id, assets, reads)
     return reads
@@ -1218,7 +1263,7 @@ async def _fill_sale_results(
     A ledger-backed holding is read from its transactions (one query for all
     of them), whether the position closed or a sale left units behind. One
     sold by hand is read from its purchase and sell prices. A sale the person
-    confirmed on units the ledger still holds (ADR 0106) adds the two up.
+    confirmed on units the ledger has no sale of (ADR 0106) adds the two up.
     """
     # Local import: asset_transaction_service imports this module.
     from app.services import asset_transaction_service
@@ -1265,10 +1310,18 @@ async def _fill_sale_results(
                 read.average_sell_price = float(position["average_sell_price"])
                 read.sold_cost = float(position["sold_cost"])
                 read.sale_proceeds = float(position["sale_proceeds"])
-            if asset.average_price is None or not is_sold(asset, today):
+            # With no average price, a cost is the provider's, for the whole
+            # position its trades don't cover (ADR 0101).
+            if not is_sold(asset, today) or (
+                asset.average_price is None and asset.purchase_price is None
+            ):
                 continue
             if position is not None:
-                _add_confirmed_sale(asset, read, position)
+                # Orders that record that very sale already count its units.
+                if not asset_transaction_service.records_sale_of(
+                    by_asset[asset.id], provider_units(asset)
+                ):
+                    _add_confirmed_sale(asset, read, position)
                 continue
             # The ledger's gain of zero says only that it knows of no sale.
             read.realized_gain = (
@@ -1419,7 +1472,10 @@ async def get_asset(
         .select_from(AssetTransaction)
         .where(AssetTransaction.asset_id == asset.id)
     )
-    read = _asset_to_read(asset, latest, count, tx_count or 0)
+    read = _asset_to_read(
+        asset, latest, count, tx_count or 0,
+        has_provider_trades=bool(await _assets_with_provider_trades(session, [asset.id])),
+    )
     await _fill_sale_results(session, workspace_id, [asset], [read])
     await _fill_payouts(session, workspace_id, [asset], [read])
     return read
@@ -1635,7 +1691,10 @@ async def create_asset(
     tx_count = await session.scalar(
         select(func.count()).select_from(AssetTransaction).where(AssetTransaction.asset_id == asset.id)
     )
-    return _asset_to_read(asset, latest, count, tx_count or 0)
+    return _asset_to_read(
+        asset, latest, count, tx_count or 0,
+        has_provider_trades=bool(await _assets_with_provider_trades(session, [asset.id])),
+    )
 
 
 # Fields a ledger-backed holding derives from its transactions (see
@@ -2517,7 +2576,10 @@ async def backfill_asset_purchase_history(
     await session.refresh(asset)
     latest = await _get_latest_value(session, asset.id)
     count = await _get_value_count(session, asset.id)
-    return _asset_to_read(asset, latest, count, tx_count), inserted_count
+    return _asset_to_read(
+        asset, latest, count, tx_count,
+        has_provider_trades=bool(await _assets_with_provider_trades(session, [asset.id])),
+    ), inserted_count
 
 
 async def delete_asset_value(
@@ -3135,7 +3197,10 @@ def _units_held_on(
         # Nothing before the first point of a synced holding: its connection
         # had not reported it yet.
         return None
-    if has_trades and _ledger_adds_up(asset, ledger):
+    # The bank valued the day, so trades that all come later don't say what it
+    # held then: a date typed on a synced holding can be late (ADR 0101).
+    bought = any(kind == "buy" and d <= day for d, kind, *_ in ledger)
+    if bought and _ledger_adds_up(asset, ledger):
         return max(_ledger_units(ledger, day), Decimal("0"))
     if any(kind == "split" and d >= before.date for d, kind, *_ in ledger):
         return None

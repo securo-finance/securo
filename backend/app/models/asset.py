@@ -40,6 +40,18 @@ PROVIDER_SELL_DATE_METADATA_KEY = "_securo_provider_sell_date"
 # holding. A holding priced from a linked ticker shows units x quote instead,
 # so unlinking the ticker restores today's point from this figure.
 PROVIDER_VALUE_METADATA_KEY = "_securo_provider_value"
+# external_metadata keys for what a synced holding had before trades typed on
+# it cached their own cost on the row, put back when those trades don't cover
+# the position (ADR 0101): the cost, purchase day and units its provider
+# reported, and the purchase day the row had when the provider never dated one.
+PROVIDER_COST_METADATA_KEY = "_securo_provider_cost"
+PROVIDER_COST_DATE_METADATA_KEY = "_securo_provider_cost_date"
+PROVIDER_UNITS_METADATA_KEY = "_securo_provider_units"
+OWN_PURCHASE_DATE_METADATA_KEY = "_securo_own_purchase_date"
+# external_metadata key for the day the sync dated the provider's cost as a
+# start for the chart. It tells that value from a valuation the provider
+# reported on the same day, which nothing on the row itself does (ADR 0101).
+COST_SEED_DATE_METADATA_KEY = "_securo_cost_seed_date"
 # Set while the provider reports an open holding as withdrawn and nothing
 # proves a sale (ADR 0106): it stays held at its last value until it comes
 # back, a proof turns up or the person confirms the sale. Kept once the person

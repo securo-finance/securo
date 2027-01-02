@@ -29,6 +29,9 @@ class AssetOrderImport(BaseModel):
     converted_price: Optional[Decimal] = None
     converted_fee: Optional[Decimal] = None
     converted_currency: Optional[str] = None
+    # Set by the preview and read back by the import: the closed holding this
+    # row belongs to, when it isn't the one that takes the ticker's rows now.
+    holding_id: Optional[UUID] = None
 
 
 class AssetImportRowError(BaseModel):
