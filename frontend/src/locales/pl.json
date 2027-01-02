@@ -1140,6 +1140,7 @@
       "nextWeek": "Za tydzień",
       "nextMonth": "Za miesiąc"
     },
+    "arrivedOn": "Wpłynęło {{date}}",
     "newBadge": "Nowa",
     "newBadgeTooltip": "Przyszła z synchronizacji lub importu i nie została jeszcze otwarta",
     "onlyUnread": "Tylko nowe transakcje",
@@ -2693,6 +2694,10 @@
     "splitNewUnits": "Jednostki po splicie",
     "splitHint": "Wpisz liczbę jednostek przed splitem i po nim: split 100:1 to 1 → 100, a reverse split (scalenie) 1:10 to 10 → 1. Jako datę podaj pierwszy dzień notowania po nowej cenie.",
     "splitInvalid": "Wpisz dwie różne liczby całkowite od 1 do 1 000 000.",
+    "stalledQuote": {
+      "title": "Używana jest wartość od brokera z dnia {{date}}",
+      "body": "Notowanie rynkowe {{ticker}} ({{price}}) nie zmieniło się od {{since}}. Ta pozycja wróci do ceny rynkowej, gdy znów pojawią się transakcje."
+    },
     "splitSuggestion": {
       "title": "Możliwy split {{ratio}} dnia {{date}}",
       "units": "Jednostki {{before}} → {{after}}",
@@ -3514,6 +3519,15 @@
     "sharePercent": "Procentowo",
     "shareSettlement": "Zwrot (rozliczenie)",
     "settlementBadge": "Rozliczenie",
+    "settlementGroupCount_one": "{{count}} grupa",
+    "settlementGroupCount_few": "{{count}} grupy",
+    "settlementGroupCount_many": "{{count}} grup",
+    "settlementGroupCount_other": "{{count}} grupy",
+    "settlementFromGroup": "Zwrot od grupy {{group}}",
+    "settlementFromGroups_one": "Zwrot od {{count}} grupy: {{groups}}",
+    "settlementFromGroups_few": "Zwrot od {{count}} grup: {{groups}}",
+    "settlementFromGroups_many": "Zwrot od {{count}} grup: {{groups}}",
+    "settlementFromGroups_other": "Zwrot od {{count}} grupy: {{groups}}",
     "percentSum": "Suma: {{total}}%",
     "amountSum": "Suma: {{total}} / {{target}} {{currency}}",
     "equalHint": "Każdy wybrany członek otrzymuje równy udział.",

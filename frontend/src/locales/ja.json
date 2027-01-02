@@ -1125,6 +1125,7 @@
       "nextWeek": "1週間後",
       "nextMonth": "1か月後"
     },
+    "arrivedOn": "{{date}}に着金",
     "newBadge": "新着",
     "newBadgeTooltip": "同期またはインポートで届き、まだ開かれていません",
     "onlyUnread": "新しい取引のみ",
@@ -2594,6 +2595,10 @@
     "splitNewUnits": "分割後の数量",
     "splitHint": "分割前に保有していた数量と、分割後の数量を入力してください。1株を100株にする分割は 1 → 100、10株を1株にする株式併合は 10 → 1 です。日付には、新しい価格で取引される最初の日を指定してください。",
     "splitInvalid": "1から1,000,000までの異なる整数を2つ入力してください。",
+    "stalledQuote": {
+      "title": "証券会社の{{date}}時点の評価額を使用しています",
+      "body": "{{ticker}}の市場価格（{{price}}）は{{since}}から動いていません。取引が再開されると、この資産は市場価格に戻ります。"
+    },
     "splitSuggestion": {
       "title": "分割の可能性 {{ratio}}（{{date}}）",
       "units": "数量 {{before}} → {{after}}",
@@ -3390,6 +3395,11 @@
     "sharePercent": "割合",
     "shareSettlement": "返金（精算）",
     "settlementBadge": "精算",
+    "settlementGroupCount_one": "{{count}}件のグループ",
+    "settlementGroupCount_other": "{{count}}件のグループ",
+    "settlementFromGroup": "グループ「{{group}}」からの返金",
+    "settlementFromGroups_one": "{{count}}件のグループからの返金: {{groups}}",
+    "settlementFromGroups_other": "{{count}}件のグループからの返金: {{groups}}",
     "percentSum": "合計: {{total}}%",
     "amountSum": "合計: {{total}} / {{target}} {{currency}}",
     "equalHint": "選択した各メンバーに均等に配分されます。",

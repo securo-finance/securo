@@ -1125,6 +1125,7 @@
       "nextWeek": "Egy hét múlva",
       "nextMonth": "Egy hónap múlva"
     },
+    "arrivedOn": "Megérkezett: {{date}}",
     "newBadge": "Új",
     "newBadgeTooltip": "Szinkronizálásból vagy importból érkezett, és még nem lett megnyitva",
     "onlyUnread": "Csak az új tranzakciók",
@@ -2596,6 +2597,10 @@
     "splitNewUnits": "Egységek a split után",
     "splitHint": "Add meg, hány egységed volt a split előtt, és mennyi lett belőlük utána: a 100:1 arányú split 1 → 100, az 1:10 arányú fordított split pedig 10 → 1. Dátumnak azt az első napot add meg, amikor az eszközzel már az új áron kereskednek.",
     "splitInvalid": "Adj meg két különböző egész számot 1 és 1 000 000 között.",
+    "stalledQuote": {
+      "title": "A brókere által megadott érték van használatban ({{date}})",
+      "body": "A(z) {{ticker}} piaci árfolyama ({{price}}) nem változott ezóta: {{since}}. Ez a befektetés visszatér a piaci árra, amint újra kereskednek vele."
+    },
     "splitSuggestion": {
       "title": "Lehetséges split {{ratio}} ({{date}})",
       "units": "Egységek {{before}} → {{after}}",
@@ -3390,6 +3395,11 @@
     "sharePercent": "Százalékok",
     "shareSettlement": "Visszafizetés (kiegyenlítés)",
     "settlementBadge": "Kiegyenlítés",
+    "settlementGroupCount_one": "{{count}} csoport",
+    "settlementGroupCount_other": "{{count}} csoport",
+    "settlementFromGroup": "Visszafizetés a csoporttól: {{group}}",
+    "settlementFromGroups_one": "Visszafizetés {{count}} csoporttól: {{groups}}",
+    "settlementFromGroups_other": "Visszafizetés {{count}} csoporttól: {{groups}}",
     "percentSum": "Összesen: {{total}}%",
     "amountSum": "Összesen: {{total}} / {{target}} {{currency}}",
     "equalHint": "Minden kiválasztott tag egyenlő részt kap.",

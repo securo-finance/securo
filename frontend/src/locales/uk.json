@@ -1135,6 +1135,7 @@
       "nextWeek": "Через тиждень",
       "nextMonth": "Через місяць"
     },
+    "arrivedOn": "Надійшло {{date}}",
     "newBadge": "Нова",
     "newBadgeTooltip": "Надійшла із синхронізації чи імпорту і ще не відкрита",
     "onlyUnread": "Лише нові транзакції",
@@ -2631,6 +2632,10 @@
     "splitNewUnits": "Одиниць після спліту",
     "splitHint": "Вкажіть, скільки одиниць у вас було до спліту і скільки стало після: спліт 100:1 — це 1 → 100, зворотний спліт 1:10 — це 10 → 1. Датою вважайте перший день торгів за новою ціною.",
     "splitInvalid": "Введіть два різні цілі числа від 1 до 1 000 000.",
+    "stalledQuote": {
+      "title": "Використовується вартість від вашого брокера на {{date}}",
+      "body": "Ринкове котирування {{ticker}} ({{price}}) не змінювалося з {{since}}. Цей актив повернеться до ринкової ціни, коли за ним знову відбудуться угоди."
+    },
     "splitSuggestion": {
       "title": "Можливий спліт {{ratio}} від {{date}}",
       "units": "Одиниці {{before}} → {{after}}",
@@ -3437,6 +3442,15 @@
     "sharePercent": "Відсотки",
     "shareSettlement": "Повернення (розрахунок)",
     "settlementBadge": "Розрахунок",
+    "settlementGroupCount_one": "{{count}} група",
+    "settlementGroupCount_few": "{{count}} групи",
+    "settlementGroupCount_many": "{{count}} груп",
+    "settlementGroupCount_other": "{{count}} групи",
+    "settlementFromGroup": "Повернення від групи {{group}}",
+    "settlementFromGroups_one": "Повернення від {{count}} групи: {{groups}}",
+    "settlementFromGroups_few": "Повернення від {{count}} груп: {{groups}}",
+    "settlementFromGroups_many": "Повернення від {{count}} груп: {{groups}}",
+    "settlementFromGroups_other": "Повернення від {{count}} групи: {{groups}}",
     "percentSum": "Сума: {{total}}%",
     "amountSum": "Сума: {{total}} / {{target}} {{currency}}",
     "equalHint": "Кожен обраний учасник отримує рівну частку.",

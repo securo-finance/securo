@@ -1128,6 +1128,7 @@
       "nextWeek": "En una semana",
       "nextMonth": "En un mes"
     },
+    "arrivedOn": "Llegó el {{date}}",
     "newBadge": "Nueva",
     "newBadgeTooltip": "Llegó por sincronización o importación y aún no se ha abierto",
     "onlyUnread": "Solo transacciones nuevas",
@@ -2602,6 +2603,10 @@
     "splitNewUnits": "Unidades después",
     "splitHint": "Indica las unidades que tenías antes del split y en cuántas se convirtieron: un split de 100 por 1 es 1 → 100, un split inverso de 1 por 10 es 10 → 1. Pon como fecha el primer día en que el activo cotiza al nuevo precio.",
     "splitInvalid": "Introduce dos números enteros distintos entre 1 y 1.000.000.",
+    "stalledQuote": {
+      "title": "Se usa el valor de tu bróker del {{date}}",
+      "body": "La cotización de {{ticker}} en el mercado ({{price}}) no se mueve desde el {{since}}. Este activo volverá al precio de mercado cuando se negocie de nuevo."
+    },
     "splitSuggestion": {
       "title": "Posible split {{ratio}} el {{date}}",
       "units": "Unidades {{before}} → {{after}}",
@@ -3403,6 +3408,13 @@
     "sharePercent": "Porcentajes",
     "shareSettlement": "Devolución (liquidación)",
     "settlementBadge": "Liquidación",
+    "settlementGroupCount_one": "{{count}} grupo",
+    "settlementGroupCount_many": "{{count}} grupos",
+    "settlementGroupCount_other": "{{count}} grupos",
+    "settlementFromGroup": "Devolución del grupo {{group}}",
+    "settlementFromGroups_one": "Devolución de {{count}} grupo: {{groups}}",
+    "settlementFromGroups_many": "Devolución de {{count}} grupos: {{groups}}",
+    "settlementFromGroups_other": "Devolución de {{count}} grupos: {{groups}}",
     "percentSum": "Suma: {{total}}%",
     "amountSum": "Suma: {{total}} / {{target}} {{currency}}",
     "equalHint": "Cada miembro seleccionado obtiene una parte igual.",

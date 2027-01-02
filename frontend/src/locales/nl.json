@@ -1125,6 +1125,7 @@
       "nextWeek": "Over een week",
       "nextMonth": "Over een maand"
     },
+    "arrivedOn": "Aangekomen op {{date}}",
     "newBadge": "Nieuw",
     "newBadgeTooltip": "Binnengekomen via synchronisatie of import en nog niet geopend",
     "onlyUnread": "Alleen nieuwe transacties",
@@ -2596,6 +2597,10 @@
     "splitNewUnits": "Eenheden na splitsing",
     "splitHint": "Voer in hoeveel eenheden u vóór de splitsing had en hoeveel het er daarna zijn: een splitsing van 100 voor 1 is 1 → 100, een omgekeerde splitsing van 1 voor 10 is 10 → 1. Gebruik als datum de eerste dag waarop de belegging tegen de nieuwe koers wordt verhandeld.",
     "splitInvalid": "Voer twee verschillende gehele getallen van 1 tot 1.000.000 in.",
+    "stalledQuote": {
+      "title": "Waarde van je broker van {{date}} wordt gebruikt",
+      "body": "De marktkoers van {{ticker}} ({{price}}) is niet veranderd sinds {{since}}. Deze belegging gaat terug naar de marktprijs zodra er weer in wordt gehandeld."
+    },
     "splitSuggestion": {
       "title": "Mogelijke splitsing {{ratio}} op {{date}}",
       "units": "Eenheden {{before}} → {{after}}",
@@ -3390,6 +3395,11 @@
     "sharePercent": "Percentages",
     "shareSettlement": "Terugbetaling (afrekening)",
     "settlementBadge": "Verrekening",
+    "settlementGroupCount_one": "{{count}} groep",
+    "settlementGroupCount_other": "{{count}} groepen",
+    "settlementFromGroup": "Terugbetaling van de groep {{group}}",
+    "settlementFromGroups_one": "Terugbetaling van {{count}} groep: {{groups}}",
+    "settlementFromGroups_other": "Terugbetaling van {{count}} groepen: {{groups}}",
     "percentSum": "Som: {{total}}%",
     "amountSum": "Som: {{total}} / {{target}} {{currency}}",
     "equalHint": "Elk geselecteerd lid krijgt een gelijk deel.",

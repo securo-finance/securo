@@ -1138,6 +1138,7 @@
       "nextWeek": "בעוד שבוע",
       "nextMonth": "בעוד חודש"
     },
+    "arrivedOn": "התקבל ב-{{date}}",
     "newBadge": "חדשה",
     "newBadgeTooltip": "הגיעה מסנכרון או מייבוא ועדיין לא נפתחה",
     "onlyUnread": "רק תנועות חדשות",
@@ -2616,6 +2617,10 @@
     "splitNewUnits": "יחידות אחרי",
     "splitHint": "הזינו את היחידות שהחזקתם לפני הפיצול ואת מה שהן הפכו להיות: פיצול של 100 ל-1 הוא 1 ← 100, פיצול הפוך של 1 ל-10 הוא 10 ← 1. תארכו אותו ליום הראשון שבו האחזקה נסחרת במחיר החדש.",
     "splitInvalid": "הזינו שני מספרים שלמים שונים בין 1 ל-1,000,000.",
+    "stalledQuote": {
+      "title": "מוצג השווי שדיווח הברוקר שלכם נכון ל-{{date}}",
+      "body": "מחיר השוק של {{ticker}} ({{price}}) לא השתנה מאז {{since}}. הנכס יחזור למחיר השוק כשייסחר שוב."
+    },
     "splitSuggestion": {
       "title": "פיצול אפשרי {{ratio}} ב-{{date}}",
       "units": "יחידות {{before}} ← {{after}}",
@@ -3417,6 +3422,13 @@
     "sharePercent": "אחוזים",
     "shareSettlement": "החזר (התחשבנות)",
     "settlementBadge": "התחשבנות",
+    "settlementGroupCount_one": "{{count}} קבוצה",
+    "settlementGroupCount_two": "{{count}} קבוצות",
+    "settlementGroupCount_other": "{{count}} קבוצות",
+    "settlementFromGroup": "החזר מהקבוצה {{group}}",
+    "settlementFromGroups_one": "החזר מ-{{count}} קבוצה: {{groups}}",
+    "settlementFromGroups_two": "החזר מ-{{count}} קבוצות: {{groups}}",
+    "settlementFromGroups_other": "החזר מ-{{count}} קבוצות: {{groups}}",
     "percentSum": "סכום: {{total}}%",
     "amountSum": "סכום: {{total}} / {{target}} {{currency}}",
     "equalHint": "כל חבר שנבחר מקבל חלק שווה.",

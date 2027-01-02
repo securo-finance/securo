@@ -37,7 +37,9 @@ from app.models.asset import (
     PROVIDER_UNITS_METADATA_KEY,
     OWN_PURCHASE_DATE_METADATA_KEY,
     PROVIDER_VALUE_DATE_METADATA_KEY,
+    PROVIDER_UNIT_VALUE_METADATA_KEY,
     PROVIDER_VALUE_METADATA_KEY,
+    STALLED_QUOTE_METADATA_KEY,
     RESERVE_ARCHIVED_BY_SYNC_METADATA_KEY,
     RESERVE_ASSET_EXTERNAL_ID_PREFIX,
     RESERVE_KEPT_SALE_DATE_METADATA_KEY,
@@ -122,6 +124,7 @@ from app.services import admin_service
 from app.services import quota_service
 from app.services import asset_income_service, category_line_service, notification_service, reconciliation_service, recurring_match_service
 from app.services import recurring_detection_service
+from app.services import stalled_quote
 from app.services.card_credits import (
     bill_closing_date,
     compute_bill_close_date,
@@ -2227,7 +2230,7 @@ async def _sync_holdings(
                 withdrawn_metadata[_PROVIDER_SELL_DATE_METADATA_KEY] = provider_sell_date
             withdrawn_metadata.update(_reported_cost(holding))
             _carry_own_cost(existing.external_metadata, withdrawn_metadata)
-            existing.external_metadata = withdrawn_metadata or None
+            existing.external_metadata = _with_stalled_quote(withdrawn_metadata or None, existing)
             existing.connection_id = connection.id
             synced_assets[holding.external_id] = existing
             if existing.id in costed_by_hand:
@@ -2302,6 +2305,7 @@ async def _sync_holdings(
         # months ago, and a zero dated today would read as its last value.
         if asset.sell_date is None and not holding.is_withdrawn:
             await ticker_linker.link(session, asset, holding)
+            stalled_quote.reprice_after_sync(asset)
             await _store_todays_snapshot(session, asset, holding, today)
 
     for ext_id, asset in archive_candidates.items():
@@ -2880,7 +2884,8 @@ async def _write_synced_ledger(
         asset.sell_date, asset.sell_price = sold
     if was_sold and asset.sell_date is None and not holding.is_withdrawn:
         # Reopened by this sync: the value step skipped it while it still
-        # read as sold, so record today's value now.
+        # read as sold, so price it and record today's value now.
+        stalled_quote.reprice_after_sync(asset)
         await _store_todays_snapshot(session, asset, holding, app_today())
 
 
@@ -3107,6 +3112,24 @@ async def _import_holding_trades(
         }
 
 
+_SECURO_METADATA_KEYS = frozenset(
+    {
+        PROVIDER_VALUE_DATE_METADATA_KEY,
+        PROVIDER_VALUE_METADATA_KEY,
+        PROVIDER_UNIT_VALUE_METADATA_KEY,
+        STALLED_QUOTE_METADATA_KEY,
+        PROVIDER_COST_METADATA_KEY,
+        PROVIDER_COST_DATE_METADATA_KEY,
+        PROVIDER_UNITS_METADATA_KEY,
+        OWN_PURCHASE_DATE_METADATA_KEY,
+        COST_SEED_DATE_METADATA_KEY,
+        UNCONFIRMED_WITHDRAWAL_METADATA_KEY,
+        SALE_DISMISSED_METADATA_KEY,
+        PROVIDER_ACCRUAL_METADATA_KEY,
+    }
+)
+
+
 def _provider_metadata(holding: HoldingData) -> Optional[dict]:
     """The provider's metadata snapshot, without the keys Securo owns, and
     with the rate the provider says the holding grows at.
@@ -3117,19 +3140,7 @@ def _provider_metadata(holding: HoldingData) -> Optional[dict]:
     metadata: dict[str, Any] = {
         key: value
         for key, value in (holding.metadata or {}).items()
-        if key
-        not in (
-            PROVIDER_VALUE_DATE_METADATA_KEY,
-            PROVIDER_VALUE_METADATA_KEY,
-            PROVIDER_COST_METADATA_KEY,
-            PROVIDER_COST_DATE_METADATA_KEY,
-            PROVIDER_UNITS_METADATA_KEY,
-            OWN_PURCHASE_DATE_METADATA_KEY,
-            COST_SEED_DATE_METADATA_KEY,
-            UNCONFIRMED_WITHDRAWAL_METADATA_KEY,
-            SALE_DISMISSED_METADATA_KEY,
-            PROVIDER_ACCRUAL_METADATA_KEY,
-        )
+        if key not in _SECURO_METADATA_KEYS
     }
     if holding.accrual_convention:
         rate = asdict(holding.accrual_rate) if holding.accrual_rate is not None else {}
@@ -3153,10 +3164,28 @@ def _holding_metadata(holding: HoldingData) -> Optional[dict]:
         # Kept so unlinking a ticker can put the provider's figure back at once
         # (asset_service.unlink_market_ticker) instead of waiting for a sync.
         metadata[PROVIDER_VALUE_METADATA_KEY] = str(holding.current_value)
+    unit_value = stalled_quote.unit_value_entry(
+        holding.current_value, holding.quantity, holding.currency, holding.value_date
+    )
+    if unit_value is not None:
+        metadata[PROVIDER_UNIT_VALUE_METADATA_KEY] = unit_value
     if holding.quantity is not None:
         metadata[PROVIDER_UNITS_METADATA_KEY] = str(holding.quantity)
+    elif holding.current_value is not None:
+        # The units carried from an earlier report (`_carry_own_cost`) don't
+        # belong to this value: `stalled_quote.retain_unit_value` skips it.
+        metadata[PROVIDER_UNIT_VALUE_METADATA_KEY] = None
     metadata.update(_reported_cost(holding))
     return metadata or None
+
+
+def _with_stalled_quote(metadata: Optional[dict], asset: Asset) -> Optional[dict]:
+    """A new snapshot, keeping what is known of the holding's stalled quote.
+
+    It belongs to the linked ticker, not to the provider's payload.
+    """
+    held = (asset.external_metadata or {}).get(STALLED_QUOTE_METADATA_KEY)
+    return metadata if held is None else {**(metadata or {}), STALLED_QUOTE_METADATA_KEY: held}
 
 
 def _reported_cost(holding: HoldingData) -> dict[str, str]:
@@ -3330,7 +3359,7 @@ async def _upsert_asset_from_holding(
     previous_marker = (asset.external_metadata or {}).get(_PROVIDER_SELL_DATE_METADATA_KEY)
     metadata = _holding_metadata(holding) or {}
     _carry_own_cost(asset.external_metadata, metadata)
-    asset.external_metadata = metadata or None
+    asset.external_metadata = _with_stalled_quote(metadata or None, asset)
     if asset.sell_date is not None and previous_marker == asset.sell_date.isoformat():
         asset.external_metadata = {
             **(asset.external_metadata or {}),

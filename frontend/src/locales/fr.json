@@ -1128,6 +1128,7 @@
       "nextWeek": "Dans une semaine",
       "nextMonth": "Dans un mois"
     },
+    "arrivedOn": "Reçu le {{date}}",
     "newBadge": "Nouvelle",
     "newBadgeTooltip": "Arrivée par synchronisation ou import et pas encore ouverte",
     "onlyUnread": "Seulement les transactions nouvelles",
@@ -2602,6 +2603,10 @@
     "splitNewUnits": "Unités après",
     "splitHint": "Saisissez les unités que vous déteniez avant le split et ce qu'elles sont devenues : un split 100 pour 1 s'écrit 1 → 100, un regroupement 1 pour 10 s'écrit 10 → 1. Datez l'opération du premier jour où le titre est coté au nouveau cours.",
     "splitInvalid": "Saisissez deux nombres entiers différents compris entre 1 et 1 000 000.",
+    "stalledQuote": {
+      "title": "Valeur de votre courtier du {{date}} utilisée",
+      "body": "Le cours de {{ticker}} sur le marché ({{price}}) n'a pas bougé depuis le {{since}}. Cet actif reviendra au prix du marché dès qu'il sera de nouveau négocié."
+    },
     "splitSuggestion": {
       "title": "Split possible {{ratio}} le {{date}}",
       "units": "Unités {{before}} → {{after}}",
@@ -3403,6 +3408,13 @@
     "sharePercent": "Pourcentages",
     "shareSettlement": "Remboursement (règlement)",
     "settlementBadge": "Règlement",
+    "settlementGroupCount_one": "{{count}} groupe",
+    "settlementGroupCount_many": "{{count}} groupes",
+    "settlementGroupCount_other": "{{count}} groupes",
+    "settlementFromGroup": "Remboursement du groupe {{group}}",
+    "settlementFromGroups_one": "Remboursement de {{count}} groupe : {{groups}}",
+    "settlementFromGroups_many": "Remboursement de {{count}} groupes : {{groups}}",
+    "settlementFromGroups_other": "Remboursement de {{count}} groupes : {{groups}}",
     "percentSum": "Somme : {{total}} %",
     "amountSum": "Somme : {{total}} / {{target}} {{currency}}",
     "equalHint": "Chaque membre sélectionné reçoit une part égale.",

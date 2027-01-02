@@ -1159,6 +1159,7 @@
       "nextWeek": "Za týden",
       "nextMonth": "Za měsíc"
     },
+    "arrivedOn": "Doručeno {{date}}",
     "newBadge": "Nová",
     "newBadgeTooltip": "Přišla synchronizací nebo importem a ještě nebyla otevřena",
     "onlyUnread": "Jen nové transakce",
@@ -2736,6 +2737,10 @@
     "splitNewUnits": "Kusů po splitu",
     "splitHint": "Zadejte počet kusů před splitem a po něm: split 100:1 je 1 → 100, reverzní split 1:10 je 10 → 1. Jako datum uveďte první den, kdy se už obchoduje za novou cenu.",
     "splitInvalid": "Zadejte dvě různá celá čísla od 1 do 1 000 000.",
+    "stalledQuote": {
+      "title": "Používá se hodnota od vašeho brokera k {{date}}",
+      "body": "Tržní cena {{ticker}} ({{price}}) se od {{since}} nezměnila. Tato pozice se vrátí k tržní ceně, jakmile se s ní začne znovu obchodovat."
+    },
     "splitSuggestion": {
       "title": "Možný split {{ratio}} dne {{date}}",
       "units": "Kusy {{before}} → {{after}}",
@@ -3552,6 +3557,15 @@
     "sharePercent": "Procenta",
     "shareSettlement": "Vrácení (vyrovnání)",
     "settlementBadge": "Vyrovnání",
+    "settlementGroupCount_one": "{{count}} skupina",
+    "settlementGroupCount_few": "{{count}} skupiny",
+    "settlementGroupCount_many": "{{count}} skupiny",
+    "settlementGroupCount_other": "{{count}} skupin",
+    "settlementFromGroup": "Vrácení od skupiny {{group}}",
+    "settlementFromGroups_one": "Vrácení od {{count}} skupiny: {{groups}}",
+    "settlementFromGroups_few": "Vrácení od {{count}} skupin: {{groups}}",
+    "settlementFromGroups_many": "Vrácení od {{count}} skupiny: {{groups}}",
+    "settlementFromGroups_other": "Vrácení od {{count}} skupin: {{groups}}",
     "percentSum": "Součet: {{total}} %",
     "amountSum": "Součet: {{total}} / {{target}} {{currency}}",
     "equalHint": "Každý vybraný člen dostane stejný podíl.",

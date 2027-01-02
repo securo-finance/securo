@@ -1128,6 +1128,7 @@
       "nextWeek": "Tra una settimana",
       "nextMonth": "Tra un mese"
     },
+    "arrivedOn": "Arrivato il {{date}}",
     "newBadge": "Nuova",
     "newBadgeTooltip": "Arrivata da sincronizzazione o importazione e non ancora aperta",
     "onlyUnread": "Solo transazioni nuove",
@@ -2602,6 +2603,10 @@
     "splitNewUnits": "Unità dopo",
     "splitHint": "Inserisci le unità che avevi prima del frazionamento e in quante sono diventate: un frazionamento 100 a 1 è 1 → 100, un raggruppamento 1 a 10 è 10 → 1. Usa come data il primo giorno in cui il titolo viene negoziato al nuovo prezzo.",
     "splitInvalid": "Inserisci due numeri interi diversi da 1 a 1.000.000.",
+    "stalledQuote": {
+      "title": "In uso il valore del tuo broker del {{date}}",
+      "body": "La quotazione di mercato di {{ticker}} ({{price}}) è ferma dal {{since}}. Questo asset tornerà al prezzo di mercato quando sarà di nuovo scambiato."
+    },
     "splitSuggestion": {
       "title": "Possibile frazionamento {{ratio}} il {{date}}",
       "units": "Unità {{before}} → {{after}}",
@@ -3403,6 +3408,13 @@
     "sharePercent": "Percentuali",
     "shareSettlement": "Rimborso (saldo)",
     "settlementBadge": "Saldo",
+    "settlementGroupCount_one": "{{count}} gruppo",
+    "settlementGroupCount_many": "{{count}} gruppi",
+    "settlementGroupCount_other": "{{count}} gruppi",
+    "settlementFromGroup": "Rimborso dal gruppo {{group}}",
+    "settlementFromGroups_one": "Rimborso da {{count}} gruppo: {{groups}}",
+    "settlementFromGroups_many": "Rimborso da {{count}} gruppi: {{groups}}",
+    "settlementFromGroups_other": "Rimborso da {{count}} gruppi: {{groups}}",
     "percentSum": "Somma: {{total}}%",
     "amountSum": "Somma: {{total}} / {{target}} {{currency}}",
     "equalHint": "Ogni membro selezionato riceve una quota uguale.",
