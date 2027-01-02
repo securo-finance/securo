@@ -78,6 +78,9 @@ function Calculator({ data }) {
   // The version of the plan those changes started from, and the only one they are saved over: `data` moves on when
   // someone saves meanwhile, in this tab or another.
   const [from, setFrom] = useState(undefined)
+  // After a save, the version it went over, until Securo hands the widget the plan just saved, with a new one: mostly
+  // before the answer, later when the views are slow. Till then the fields show what was saved, and wait.
+  const [savedOver, setSavedOver] = useState(undefined)
   const [saving, setSaving] = useState(false)
   const [said, setSaid] = useState(null)
   const set = (name) => (value) => {
@@ -88,7 +91,15 @@ function Calculator({ data }) {
   const startAgain = () => {
     setTyped({})
     setFrom(undefined)
+    setSavedOver(undefined)
     setSaid(null)
+  }
+  // The saved plan came, with its new version: the fields follow `data` again. Set while drawing, so the draft and the
+  // new plan are never drawn side by side.
+  if (savedOver !== undefined && data.version !== savedOver) {
+    setTyped({})
+    setFrom(undefined)
+    setSavedOver(undefined)
   }
   const goalText = typed.goal ?? format.number(data.goal)
   const haveText = typed.have ?? (data.have ? format.number(data.have) : '')
@@ -101,9 +112,10 @@ function Calculator({ data }) {
   const monthly = step && steps * step
   const answer = step && reach(goal, have, monthly, Number(growth))
   const changed = Object.keys(typed).length > 0
+  const waiting = saving || savedOver !== undefined
   // Someone saved while these changes were made: they would go over a plan the person hasn't seen. Not while this
-  // widget's own save runs: Securo hands it the plan just saved before the answer.
-  const stale = changed && !saving && from !== data.version
+  // widget's own save runs or its plan is on the way.
+  const stale = changed && !waiting && from !== data.version
 
   async function save() {
     // Off before anything is asked: the second click of a double click does nothing, and the fields wait too.
@@ -111,9 +123,7 @@ function Calculator({ data }) {
     try {
       // If someone saved since, Securo saves nothing and says so.
       await run('save', { version: from, plan: { goal, have, monthly, growth: Number(growth) } })
-      // Securo hands the widget the plan just saved, so the fields follow it again.
-      setTyped({})
-      setFrom(undefined)
+      setSavedOver(from)
       setSaid({ text: words.saved })
     } catch (error) {
       setSaid({ text: error.message, failed: true })
@@ -124,20 +134,20 @@ function Calculator({ data }) {
   return h('div', { className: 'space-y-4' },
     h('div', { className: 'grid gap-3 sm:grid-cols-2' },
       labelled('goal', words.goal,
-        h(ui.AmountField, { id: 'goal', className: 'w-full', suffix: currency, value: goalText, 'aria-invalid': step === null, disabled: saving, onChange: set('goal') })),
+        h(ui.AmountField, { id: 'goal', className: 'w-full', suffix: currency, value: goalText, 'aria-invalid': step === null, disabled: waiting, onChange: set('goal') })),
       labelled('have', words.have,
-        h(ui.AmountField, { id: 'have', className: 'w-full', suffix: currency, value: haveText, placeholder: '0', disabled: saving, onChange: set('have') }))),
+        h(ui.AmountField, { id: 'have', className: 'w-full', suffix: currency, value: haveText, placeholder: '0', disabled: waiting, onChange: set('have') }))),
     h('div', { className: 'space-y-1.5' },
       h('div', { className: 'flex items-baseline justify-between gap-3' },
         h(ui.Label, { htmlFor: 'monthly' }, words.monthly),
         h('span', { className: 'text-sm font-semibold tabular-nums' }, step ? format.currency(monthly) : '–')),
-      h(ui.Slider, { id: 'monthly', min: 1, max: STEPS, value: steps, disabled: !step || saving, 'aria-valuetext': step ? format.currency(monthly) : undefined, onChange: set('steps') })),
+      h(ui.Slider, { id: 'monthly', min: 1, max: STEPS, value: steps, disabled: !step || waiting, 'aria-valuetext': step ? format.currency(monthly) : undefined, onChange: set('steps') })),
     h('div', { className: 'flex flex-wrap items-end justify-between gap-3' },
       labelled('growth', words.growth,
-        h(ui.Select, { id: 'growth', value: growth, disabled: saving, onValueChange: set('growth'), options: [0, 2, 4, 6, 8, 10].map((rate) => ({ value: String(rate), label: format.percent(rate, 0) })) })),
+        h(ui.Select, { id: 'growth', value: growth, disabled: waiting, onValueChange: set('growth'), options: [0, 2, 4, 6, 8, 10].map((rate) => ({ value: String(rate), label: format.percent(rate, 0) })) })),
       h('div', { className: 'flex flex-wrap gap-2' },
         h(ui.Button, { variant: 'outline', disabled: !changed || saving, onClick: startAgain }, words.reset),
-        h(ui.Button, { disabled: !canSave || !changed || !step || saving || stale, onClick: save }, saving ? words.saving : words.save))),
+        h(ui.Button, { disabled: !canSave || !changed || !step || waiting || stale, onClick: save }, saving ? words.saving : words.save))),
     h('div', { className: 'rounded-lg bg-muted/50 p-4', role: 'status' },
       step ? h(Answer, { answer, today: data.today, words }) : h('p', { className: 'text-sm text-muted-foreground' }, words.type)),
     // Read out when it changes, as the answer above is. What Securo said of the last save comes first: after "no

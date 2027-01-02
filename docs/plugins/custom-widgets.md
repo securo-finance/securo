@@ -352,21 +352,32 @@ savings-time does.
 **After a save, the widget gets the new `data` before `run` gives the answer**:
 Securo reads your plugin's views again first, waiting up to 10 seconds for them.
 Past that, or when they can't be read, the answer comes first and the new `data`
-as soon as Securo has it.
+as soon as Securo has it. The saved plan carries a new version, which is how the
+widget knows it came: until then, keep showing what was saved.
 
 ```js
 const [from, setFrom] = useState(undefined) // the version the changes started from
+const [savedOver, setSavedOver] = useState(undefined) // after a save, until the plan just saved comes
 const change = (name) => (value) => {
   setTyped((before) => ({ ...before, [name]: value }))
   setFrom((before) => (before === undefined ? data.version : before))
 }
+if (savedOver !== undefined && data.version !== savedOver) { // it came: the fields follow `data` again
+  setTyped({})
+  setFrom(undefined)
+  setSavedOver(undefined) // and nothing else: "Saved" stays
+}
+const startAgain = () => { setTyped({}); setFrom(undefined); setSavedOver(undefined); setProblem(null) }
+// The fields and Save stay off while this is true: a double click saves once, and nothing typed meanwhile is lost.
+const waiting = busy || savedOver !== undefined
+// Someone saved while these changes were made: say so, and keep Save off until the person starts again.
+const stale = Object.keys(typed).length > 0 && !waiting && from !== data.version
 
 async function save() {
-  setBusy(true) // turns the button and the fields off: a double click saves once, and nothing typed meanwhile is lost
+  setBusy(true)
   try {
     await run('save', { version: from, plan })
-    setTyped({}) // the fields follow `data` again: the saved plan, or soon, when the views were slow
-    setFrom(undefined)
+    setSavedOver(from) // the fields keep showing what was saved until the new plan comes
   } catch (error) {
     setProblem(error.message)
   }
