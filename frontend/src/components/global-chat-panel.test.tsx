@@ -574,10 +574,9 @@ describe('GlobalChatPanel floating window', () => {
     expect(chatWindow()).toHaveAttribute('data-chat-mode', 'floating')
     // Radix hands the focus back one tick after the old content unmounts.
     await act(() => new Promise((done) => setTimeout(done, 10)))
-    expect(back).not.toHaveFocus()
+    expect(screen.getByRole('textbox')).toHaveFocus()
 
     // Closing for real still returns it.
-    await user.click(screen.getByRole('textbox'))
     await user.keyboard('{Escape}')
     await waitFor(() => expect(back).toHaveFocus())
   })
