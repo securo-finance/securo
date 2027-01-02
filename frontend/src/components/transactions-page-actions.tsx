@@ -1,9 +1,10 @@
 import type { ReactNode } from 'react'
-import { ArrowLeftRight, CalendarDays, Copy, Download, List, MoreHorizontal, RefreshCw, ScanText } from 'lucide-react'
+import { ArrowLeftRight, CalendarDays, Copy, Download, List, MoreHorizontal, Plus, RefreshCw, ScanText } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { MonthStepper } from '@/components/month-stepper'
 import { TransactionsViewSwitcher, type TransactionsViewSwitcherProps } from '@/components/transactions-view-switcher'
 import { Button } from '@/components/ui/button'
+import { cn } from '@/lib/utils'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -79,9 +80,16 @@ function DesktopSecondaryActions(props: TransactionsPageActionsProps) {
   )
 }
 
-function PrimaryAddAction({ onAdd }: { onAdd?: () => void }) {
+export function PrimaryAddAction({ onAdd, iconOnly }: { onAdd?: () => void; iconOnly?: boolean }) {
   const { t } = useTranslation()
   if (!onAdd) return null
+  if (iconOnly) {
+    return (
+      <Button size="icon" className="size-11 rounded-xl" aria-label={t('transactions.addManual')} onClick={onAdd}>
+        <Plus className="size-5" />
+      </Button>
+    )
+  }
   return (
     <Button className="shrink-0 px-3 max-sm:h-10" onClick={onAdd}>
       + <span className="sm:hidden">{t('common.add')}</span>
@@ -90,7 +98,7 @@ function PrimaryAddAction({ onAdd }: { onAdd?: () => void }) {
   )
 }
 
-function MobileSecondaryMenu(props: TransactionsPageActionsProps) {
+export function MobileSecondaryMenu({ className, ...props }: TransactionsPageActionsProps & { className?: string }) {
   const { t } = useTranslation()
   const changeView = (value: string) => {
     if (value === 'list' || value === 'calendar') props.view.onChange(value)
@@ -98,7 +106,7 @@ function MobileSecondaryMenu(props: TransactionsPageActionsProps) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="outline" size="icon" className="size-10 sm:hidden" aria-label={t('common.more')}>
+        <Button variant="outline" size="icon" className={cn('size-10', className)} aria-label={t('common.more')}>
           <MoreHorizontal size={18} />
         </Button>
       </DropdownMenuTrigger>
@@ -129,7 +137,7 @@ export function TransactionsPageActions(props: TransactionsPageActionsProps) {
       <HeaderMonthStepper month={props.month} />
       <DesktopSecondaryActions {...props} />
       <PrimaryAddAction onAdd={props.onAdd} />
-      <MobileSecondaryMenu {...props} />
+      <MobileSecondaryMenu {...props} className="sm:hidden" />
     </div>
   )
 }

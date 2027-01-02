@@ -100,6 +100,9 @@ Below 768 px a transaction is a card (`frontend/src/components/mobile-transactio
 - **The description takes three lines at most** and ends in "…"; the whole text stays in the DOM for a screen reader.
 - **The account takes one line, a transfer two:** the account the money leaves over the one that receives it, which follows ⇄. A card with known digits reads "Bank ••1234", the digits being those of the card the purchase was made with, else the account's: "Cartão de Crédito" at the end of its name is dropped, whoever named it. A long name ends in "…"; the digits are never cut.
 
+- **The top of the page is fixed, and only the list scrolls** (`frontend/src/components/mobile-transactions-header.tsx`): the month written out with its two arrows and the menu, then search, Filters and add, then the totals. It sticks under the app bar, and shows a line and shadow once the list passes behind. The chips of active filters are outside it, at the start of the list, so filtering or selecting never changes its height. A card scrolled into view leaves room for it above.
+- **The totals are a 44 px strip in that header** (`frontend/src/components/mobile-summary-strip.tsx`): income, expenses and net in three columns, not a block at the end of the list. A long value gets smaller type, never cut, and the height stays. Tapping shows the transaction count and, when above zero, the excluded total; a second tap, a tap outside or a scroll closes it, and the tap outside does nothing else. It is gone when there are no transactions and in the calendar.
+
 `frontend/src/components/mobile-transaction-row.test.tsx` covers the order, the amounts and the account names, and `frontend/src/lib/date-utils.test.ts` the day titles.
 
 ## Plugin widgets

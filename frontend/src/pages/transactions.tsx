@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useEffectEvent, useRef } from 'react'
+import { useState, useMemo, useEffect, useEffectEvent, useLayoutEffect, useRef } from 'react'
 import { useRegisterPageChatContext } from '@/lib/page-chat-context'
 import { getAccountName } from '@/lib/account-utils'
 import { AccountIcon } from '@/components/account-icon'
@@ -63,7 +63,9 @@ import { PostTodayButton } from '@/components/post-today-button'
 import { extractApiError } from '@/lib/api-errors'
 import { refreshTransactionsView } from '@/lib/transactions-refresh'
 import { TransactionsColumnPicker } from '@/components/transactions-column-picker'
-import { TransactionsPageActions } from '@/components/transactions-page-actions'
+import { PrimaryAddAction, TransactionsPageActions, type TransactionsPageActionsProps } from '@/components/transactions-page-actions'
+import { MobileTransactionsHeader } from '@/components/mobile-transactions-header'
+import { MobileSummaryStrip } from '@/components/mobile-summary-strip'
 import { Hint } from '@/components/ui/tooltip'
 import { MobileBulkSelectionActions } from '@/components/mobile-bulk-selection-actions'
 import { type ColumnDef, type ColumnId, useTransactionsGridState } from '@/components/transactions-grid-columns'
@@ -88,7 +90,6 @@ import { useIsMobile } from '@/hooks/use-mobile'
 import { useCreateTransaction } from '@/hooks/use-create-transaction'
 import { MobileTransactionRow } from '@/components/mobile-transaction-row'
 import { MobileDayGroup } from '@/components/mobile-day-group'
-import { MOBILE_LIST_CARD } from '@/lib/mobile-list-card'
 import { useAuth } from '@/contexts/auth-context'
 import { useWorkspace } from '@/contexts/workspace-context'
 import { useCollectionFilter } from '@/contexts/collection-filter-context'
@@ -251,7 +252,7 @@ export default function TransactionsPage() {
   }, [filterFrom, filterTo, filterFlag, onlyUnread])
   const [filterMinAmount, setFilterMinAmount] = useState<string>(searchParams.get('min_amount') ?? '')
   const [filterMaxAmount, setFilterMaxAmount] = useState<string>(searchParams.get('max_amount') ?? '')
-  const [tagFilters, setTagFilters] = useState<string[]>([])
+  const [tagFilters, setTagFilters] = useState<string[]>(() => searchParams.get('tags')?.split(',') ?? [])
 
   // When the page is opened with a `group_id`, fetch its name so the
   // active-filter chip is recognizable rather than a raw uuid.
@@ -317,6 +318,8 @@ export default function TransactionsPage() {
     if (target?.isConnected) target.focus({ preventScroll: true })
   }, [recurringSource])
   const [isBulkBarPulsing, setIsBulkBarPulsing] = useState(false)
+  // Where the phone layout draws the filter chips: below its fixed header.
+  const [chipsContainer, setChipsContainer] = useState<HTMLDivElement | null>(null)
   const [menuEpoch, setMenuEpoch] = useState(0)
   const bulkTagInputRef = useRef<HTMLInputElement>(null)
   const debounceRef = useRef<ReturnType<typeof setTimeout>>(null)
@@ -445,6 +448,21 @@ export default function TransactionsPage() {
     }, 300)
     return () => { if (debounceRef.current) clearTimeout(debounceRef.current) }
   }, [searchInput])
+
+  // On a phone, another month or filter starts the list over from the top.
+  // Compared by value: loading and refreshing data leave the scroll alone.
+  const filterKey = JSON.stringify([
+    searchQuery, tagFilters, filterAccountIds, activeAccountIds, filterLinkedCardIds,
+    filterCategoryIds, filterUncategorized, filterPayee, filterGroupId, filterType,
+    filterStatus, filterUnpaid, filterFlag, filterReimbursement, filterFrom, filterTo,
+    filterMinAmount, filterMaxAmount, hideIgnored, onlyUnread,
+  ])
+  const shownFilterKey = useRef(filterKey)
+  useLayoutEffect(() => {
+    if (shownFilterKey.current === filterKey) return
+    shownFilterKey.current = filterKey
+    if (isMobile) window.scrollTo(0, 0)
+  }, [filterKey, isMobile])
 
   // Clear selection on page/filter change
   useEffect(() => {
@@ -1852,62 +1870,54 @@ export default function TransactionsPage() {
       ? t('transactions.exportSelected', { count: selectedIds.size })
       : t('transactions.exportCsv')
 
-  return (
-    <div>
-      <PageHeader
-        section={t('transactions.section')}
-        title={t('transactions.title')}
-        action={
-          <TransactionsPageActions
-            month={{
-              value: steppedMonth,
-              onChange: handleMonthChange,
-              locale: i18n.resolvedLanguage ?? i18n.language,
-              prevLabel: t('transactions.monthPrevious'),
-              nextLabel: t('transactions.monthNext'),
-            }}
-            view={{
-              value: viewMode,
-              onChange: (value) => {
-                if (value === 'calendar' && filterAccountIds.length > 1) setFilterAccountIds([])
-                if (value === 'calendar') setFilterLinkedCardIds([])
-                setViewMode(value)
-              },
-              listLabel: t('transactions.listView'),
-              calendarLabel: t('transactions.calendarView'),
-            }}
-            columnPicker={viewMode === 'list' ? <TransactionsColumnPicker state={grid} /> : null}
-            exportLabel={exportLabel}
-            exporting={exporting}
-            onExport={handleExport}
-            onAdd={canWrite ? () => { setEditingTx(null); setDialogOpen(true) } : undefined}
-            onDuplicate={duplicableTx ? () => handleDuplicateTransaction(duplicableTx) : undefined}
-            onTransfer={canWrite ? () => setTransferDialogOpen(true) : undefined}
-            onScanReceipt={canWrite && documentAiEnabled ? () => setReceiptDialogOpen(true) : undefined}
-            onRefresh={noAccounts ? undefined : () => {
-              void refreshTransactionsView({
-                viewMode,
-                // The queue's count drives "mark all": after an import it
-                // must be read again with the list, not left at its old value.
-                // Only the list's result is awaited, so a slow count never
-                // holds back the list's error.
-                refetchList: onlyUnread
-                  ? () => {
-                      void refetchWorkspaceUnread()
-                      return refetch()
-                    }
-                  : refetch,
-                refetchCalendar,
-                onError: (message) => toast.error(message),
-              })
-            }}
-            refreshing={viewMode === 'calendar' ? calendarFetching : isFetching}
-            testId="transactions-page-actions"
-          />
-        }
-      />
+  const pageActions: TransactionsPageActionsProps = {
+    month: {
+      value: steppedMonth,
+      onChange: handleMonthChange,
+      locale: i18n.resolvedLanguage ?? i18n.language,
+      prevLabel: t('transactions.monthPrevious'),
+      nextLabel: t('transactions.monthNext'),
+    },
+    view: {
+      value: viewMode,
+      onChange: (value) => {
+        if (value === 'calendar' && filterAccountIds.length > 1) setFilterAccountIds([])
+        if (value === 'calendar') setFilterLinkedCardIds([])
+        setViewMode(value)
+      },
+      listLabel: t('transactions.listView'),
+      calendarLabel: t('transactions.calendarView'),
+    },
+    columnPicker: viewMode === 'list' ? <TransactionsColumnPicker state={grid} /> : null,
+    exportLabel: exportLabel,
+    exporting: exporting,
+    onExport: handleExport,
+    onAdd: canWrite ? () => { setEditingTx(null); setDialogOpen(true) } : undefined,
+    onDuplicate: duplicableTx ? () => handleDuplicateTransaction(duplicableTx) : undefined,
+    onTransfer: canWrite ? () => setTransferDialogOpen(true) : undefined,
+    onScanReceipt: canWrite && documentAiEnabled ? () => setReceiptDialogOpen(true) : undefined,
+    onRefresh: noAccounts ? undefined : () => {
+      void refreshTransactionsView({
+        viewMode,
+        // The queue's count drives "mark all": after an import it
+        // must be read again with the list, not left at its old value.
+        // Only the list's result is awaited, so a slow count never
+        // holds back the list's error.
+        refetchList: onlyUnread
+          ? () => {
+              void refetchWorkspaceUnread()
+              return refetch()
+            }
+          : refetch,
+        refetchCalendar,
+        onError: (message) => toast.error(message),
+      })
+    },
+    refreshing: viewMode === 'calendar' ? calendarFetching : isFetching,
+    testId: 'transactions-page-actions',
+  }
 
-      {/* Filters */}
+  const filterBar = (
       <TransactionsFilterBar
         searchInput={searchInput}
         onSearchChange={(v) => setSearchInput(v)}
@@ -1990,7 +2000,42 @@ export default function TransactionsPage() {
         categoryGroups={categoryGroupsList ?? []}
         payees={payeesList ?? []}
         groups={allGroups ?? []}
+        tagCount={tagFilters.length}
+        phone={isMobile ? { chipsContainer } : undefined}
+        trailing={isMobile
+          ? <PrimaryAddAction onAdd={pageActions.onAdd} iconOnly />
+          : undefined}
       />
+  )
+
+  return (
+    <div>
+      {isMobile ? (
+        <MobileTransactionsHeader
+          title={t('transactions.title')}
+          month={pageActions.month}
+          actions={pageActions}
+          filterBar={filterBar}
+          summary={viewMode !== 'list' ? null : isLoading ? (
+            // Holds the strip's room, so the header does not jump while loading.
+            <Skeleton className="mt-2 h-11 rounded-[14px]" />
+          ) : data?.summary && filteredItems.length > 0 ? (
+            <MobileSummaryStrip summary={data.summary} count={data.total} mask={mask} locale={locale} />
+          ) : null}
+        />
+      ) : (
+        <>
+          <PageHeader
+            section={t('transactions.section')}
+            title={t('transactions.title')}
+            action={<TransactionsPageActions {...pageActions} />}
+          />
+
+          {/* Filters */}
+          {filterBar}
+        </>
+      )}
+      {isMobile && <div ref={setChipsContainer} />}
       {filterGroupId && (
         <div className="mb-4 flex flex-wrap items-center gap-1.5">
           <span className="inline-flex items-center gap-1.5 rounded-full border border-primary/15 bg-primary/5 px-3 py-1 text-xs font-medium text-primary">
@@ -2087,8 +2132,11 @@ export default function TransactionsPage() {
           'mb-4',
           !dayBlocks && 'bg-card rounded-xl border border-border shadow-sm overflow-hidden',
           // The bulk bar floats over the end of the list: without pagination,
-          // which makes room for it, the room goes here, after the totals.
+          // which makes room for it, the room goes here.
           isMobile && selectedIds.size > 0 && (data?.total ?? 0) <= 10 && 'pb-20',
+          // The app bar (3.5rem) and the fixed header (10.125rem): a row
+          // brought into view by a link stops below them.
+          isMobile && '[--row-scroll-margin:13.625rem]',
         )}
       >
         {isLoading ? (
@@ -2323,53 +2371,8 @@ export default function TransactionsPage() {
         )}
         {/* Filtered summary (issue #185): income / expenses / net across
             ALL rows matching the active filters — not just this page. */}
-        {!isLoading && data?.summary && filteredItems.length > 0 && (
-          <div
-            className={cn(
-              'flex flex-col sm:flex-row flex-wrap sm:items-center gap-x-5 gap-y-1 px-4 py-2.5',
-              dayBlocks ? cn(MOBILE_LIST_CARD, 'mt-3.5') : 'border-t border-border bg-muted/30',
-            )}
-          >
-            {/* Mobile: count + saldo on first line */}
-            <div className="flex items-center justify-between sm:hidden">
-              <span className="text-xs text-muted-foreground">
-                {t('transactions.summaryCount', { count: data.total })}
-              </span>
-              <span className="flex items-baseline gap-1.5 text-xs">
-                <span className="text-muted-foreground">{t('transactions.summaryNet')}</span>
-                <span
-                  className={`text-sm font-bold tabular-nums ${
-                    data.summary.net >= 0 ? 'text-emerald-600' : 'text-rose-500'
-                  }`}
-                >
-                  {mask(formatCurrency(data.summary.net, data.summary.currency, locale))}
-                </span>
-              </span>
-            </div>
-            {/* Mobile: receitas + despesas on second line */}
-            <div className="flex items-center justify-between sm:hidden">
-              <span className="flex items-baseline gap-1.5 text-xs">
-                <span className="text-muted-foreground">{t('transactions.summaryIncome')}</span>
-                <span className="text-sm font-semibold tabular-nums text-emerald-600">
-                  {mask(formatCurrency(data.summary.income, data.summary.currency, locale))}
-                </span>
-              </span>
-              <span className="flex items-baseline gap-1.5 text-xs">
-                <span className="text-muted-foreground">{t('transactions.summaryExpenses')}</span>
-                <span className="text-sm font-semibold tabular-nums text-rose-500">
-                  {mask(formatCurrency(data.summary.expense, data.summary.currency, locale))}
-                </span>
-              </span>
-            </div>
-            {/* Mobile: excluido on third line */}
-            {data.summary.excluded > 0 && (
-              <span className="flex items-baseline gap-1.5 text-xs sm:hidden">
-                <span className="text-muted-foreground">{t('transactions.summaryExcluded')}</span>
-                <span className="text-sm font-semibold tabular-nums text-muted-foreground">
-                  {mask(formatCurrency(data.summary.excluded, data.summary.currency, locale))}
-                </span>
-              </span>
-            )}
+        {!isMobile && !isLoading && data?.summary && filteredItems.length > 0 && (
+          <div className="flex flex-col sm:flex-row flex-wrap sm:items-center gap-x-5 gap-y-1 px-4 py-2.5 border-t border-border bg-muted/30">
             {/* Desktop: original horizontal layout */}
             <span className="me-auto text-xs text-muted-foreground hidden sm:inline">
               {t('transactions.summaryCount', { count: data.total })}

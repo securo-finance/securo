@@ -264,6 +264,8 @@ export function MobileTransactionRow({
       ref={highlighted ? highlightedRowRef : undefined}
       className={cn(
         'relative border-b border-border px-2.5 py-[11px] transition-colors last:border-0 min-[360px]:px-3.5',
+        // Room for the fixed header of the page, when it has one.
+        'scroll-mt-[var(--row-scroll-margin,0px)]',
         // Grey text is too faint on the tint, so it moves towards the foreground.
         selected
           ? 'bg-[color-mix(in_srgb,var(--primary)_14%,var(--card))] [&_.text-muted-foreground]:text-[color-mix(in_srgb,var(--muted-foreground)_70%,var(--foreground))]'
