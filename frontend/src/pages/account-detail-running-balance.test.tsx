@@ -53,8 +53,8 @@ vi.mock('@/contexts/auth-context', () => ({
 }))
 vi.mock('@/contexts/workspace-context', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/contexts/workspace-context')>(),
-  useWorkspace: () => ({ canWrite: true }),
-  useHasModule: () => () => true,
+  useWorkspace: () => ({ canWrite: true, hasModule: () => false }),
+  useHasModule: () => () => false,
 }))
 
 const checking = {

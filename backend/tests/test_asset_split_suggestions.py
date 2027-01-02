@@ -17,7 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.app_clock import app_timezone, app_today
-from app.models.asset import Asset
+from app.models.asset import PROVIDER_COST_METADATA_KEY, PROVIDER_UNITS_METADATA_KEY, Asset
 from app.models.asset_split_suggestion import AssetSplitSuggestion
 from app.models.asset_transaction import AssetTransaction
 from app.models.asset_value import AssetValue
@@ -1039,6 +1039,100 @@ async def test_recording_the_split_by_hand_answers_the_suggestion(
     # A day off and the same direction is the same split.
     await session.refresh(suggestion)
     assert suggestion.status == "accepted" and suggestion.resolved_at is not None
+    assert (await client.get("/api/assets/split-suggestions", headers=auth_headers)).json() == []
+
+
+async def _connect(session, asset: Asset, connection, *, cost: Optional[str] = None) -> None:
+    """The holding linked to a bank connection after the suggestion was made."""
+    asset.connection_id = connection.id
+    if cost is not None:
+        asset.external_metadata = {PROVIDER_COST_METADATA_KEY: cost, PROVIDER_UNITS_METADATA_KEY: str(asset.units)}
+    await session.commit()
+
+
+async def test_a_split_by_hand_on_a_holding_connected_since_is_refused_and_answers_nothing(
+    client: AsyncClient, session, auth_headers, test_user, test_workspace, test_connection
+):
+    """Its units are the provider's, which already reflect the split."""
+    asset, suggestion = await _suggested(session, test_user, test_workspace)
+    await _connect(session, asset, test_connection)
+
+    response = await client.post(
+        f"/api/assets/{asset.id}/transactions",
+        headers=auth_headers,
+        json={"kind": "split", "date": today().isoformat(), "old_units": 1, "new_units": 100},
+    )
+
+    assert response.status_code == 422, response.text
+    assert await _ledger_splits(session, asset) == []
+    await session.refresh(suggestion)
+    assert (suggestion.status, suggestion.split_id) == ("pending", None)
+
+
+@pytest.mark.parametrize("cost", [None, "700.00"])
+async def test_a_trade_by_hand_on_a_synced_holding_settles_the_split_its_ledger_has(
+    client: AsyncClient, session, auth_headers, test_user, test_workspace, test_connection, cost
+):
+    """The replay settles suggestions whichever cost the holding ends up with:
+    the ledger's, or the provider's when the trades cover other units."""
+    asset, suggestion = await _suggested(session, test_user, test_workspace)
+    asset.units = D("163")
+    # A quote from before the open of the split's day, still per old unit.
+    asset.last_price = D("497.92")
+    split = AssetTransaction(
+        asset_id=asset.id,
+        workspace_id=test_workspace.id,
+        kind="split",
+        quantity=D("0"),
+        price=D("0"),
+        fee=D("0"),
+        date=today(),
+        old_units=1,
+        new_units=100,
+        source="manual",
+    )
+    session.add(split)
+    await _connect(session, asset, test_connection, cost=cost)
+
+    response = await client.post(
+        f"/api/assets/{asset.id}/transactions",
+        headers=auth_headers,
+        json={"kind": "buy", "date": _day(-30).isoformat(), "quantity": 1, "price": 470},
+    )
+
+    assert response.status_code == 201, response.text
+    await session.refresh(suggestion)
+    assert (suggestion.status, suggestion.split_id) == ("accepted", split.id)
+    await session.refresh(asset)
+    assert asset.units == D("163")
+    # The ledger holds 263 units, bought for 1.63 x 462 + 470 = 1223.06.
+    assert asset.purchase_price == D(cost or "1223.06")
+    # The quote is corrected before today's value takes it: 163 x 4.9792.
+    value = await session.scalar(
+        select(AssetValue).where(AssetValue.asset_id == asset.id, AssetValue.date == today())
+    )
+    assert value is not None and round(value.amount, 2) == D("811.61")
+
+
+async def test_deleting_a_split_of_a_holding_connected_since_reopens_the_suggestion(
+    client: AsyncClient, session, auth_headers, test_user, test_workspace, test_connection
+):
+    asset, suggestion = await _suggested(session, test_user, test_workspace)
+    response = await client.post(f"/api/assets/split-suggestions/{suggestion.id}/accept", headers=auth_headers)
+    assert response.status_code == 201, response.text
+    await session.refresh(suggestion)
+    split_id = suggestion.split_id
+    await session.refresh(asset)
+    await _connect(session, asset, test_connection)
+
+    response = await client.delete(f"/api/assets/transactions/{split_id}", headers=auth_headers)
+
+    assert response.status_code == 200, response.text
+    await session.refresh(suggestion)
+    assert (suggestion.status, suggestion.split_id) == ("pending", None)
+    await session.refresh(asset)
+    assert asset.units == D("163")
+    # Not offered while the units are the provider's.
     assert (await client.get("/api/assets/split-suggestions", headers=auth_headers)).json() == []
 
 

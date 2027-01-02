@@ -385,6 +385,9 @@ class TransactionRead(TransactionBase):
     # The paginated list fills it per page (issue #810); other endpoints
     # leave it null.
     transfer_counterpart: Optional[TransactionTransferCounterpart] = None
+    # The incoming leg of the transfer, nested in the outgoing row when the
+    # list is asked to collapse linked transfers (#2688); null elsewhere.
+    transfer_leg: Optional["TransactionRead"] = None
     amount_primary: Optional[float] = None
     fx_rate_used: Optional[float] = None
     fx_fallback: bool = False
@@ -599,6 +602,9 @@ class TransactionImport(TransactionBase):
     category_id: Optional[uuid.UUID] = None
     force_uncategorized: bool = False
     notes: Optional[str] = None
+    # What an earlier version named this row, when it differs: a statement
+    # imported before the change is still recognised on a re-import.
+    previous_description: Optional[str] = None
 
 
 class FailedRow(BaseModel):

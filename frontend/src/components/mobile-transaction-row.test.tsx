@@ -10,13 +10,14 @@ import type { Account, Category, Transaction } from '@/types'
 // i18next with `initReactI18next` from this package.
 vi.mock('react-i18next', async (importOriginal) => ({
   ...(await importOriginal<typeof import('react-i18next')>()),
-  // The holdings a credit pays out for are named in their hint, and a
-  // reimbursed purchase names its original amount.
+  // The holdings a credit pays out for are named in their hint, a reimbursed
+  // purchase names its original amount, and a payback names its groups.
   useTranslation: () => ({
-    t: (key: string, values?: { assets?: string; amount?: string; date?: string; number?: number; total?: number; count?: number }) => {
-      if (key === 'goals.selectedPockets') return `${key}: ${values?.count}`
+    t: (key: string, values?: { assets?: string; amount?: string; date?: string; number?: number; total?: number; group?: string; groups?: string; count?: number }) => {
       if (values?.number != null) return `${key}: ${values.number}/${values.total}`
-      const value = values?.assets ?? values?.amount ?? values?.date
+      // Only these counts are shown back; other counted texts stay their key.
+      if (key === 'splitGroups.settlementGroupCount' || key === 'goals.selectedPockets') return `${key}: ${values?.count}`
+      const value = values?.assets ?? values?.amount ?? values?.date ?? (values?.groups || values?.group)
       return value ? `${key}: ${value}` : key
     },
     i18n: { language: 'en' },
@@ -109,12 +110,16 @@ function makeAccount(): Account {
   }
 }
 
-function renderRow(tx: Transaction, account: Partial<Account> = {}) {
+function renderRow(
+  tx: Transaction,
+  account: Partial<Account> = {},
+  groupNameById = new Map<string, string>(),
+) {
   return render(
     <MobileTransactionRow
       tx={tx}
       account={{ ...makeAccount(), ...account }}
-      groupName={undefined}
+      groupNameById={groupNameById}
       selected={false}
       selectable={false}
       canWrite={true}
@@ -213,13 +218,18 @@ describe('MobileTransactionRow description line (#433)', () => {
 })
 
 describe('MobileTransactionRow payback badge', () => {
-  it('marks a credit that pays back a group debt (#424)', () => {
-    renderRow(makeTx({
-      type: 'credit',
-      amount: 30,
-      settled_by: [{ id: 's-1', group_id: 'g-1', from_member_id: 'm-1', amount: 30 }],
-    }))
-    expect(screen.getByLabelText('splitGroups.shareSettlement')).toHaveTextContent('splitGroups.settlementBadge')
+  const names = new Map([['g-1', 'Flat'], ['g-2', 'Trip']])
+
+  it.each([
+    ['one group', ['g-1'], 'Flat', 'splitGroups.settlementFromGroup: Flat'],
+    ['one group settled twice', ['g-1', 'g-1'], 'Flat', 'splitGroups.settlementFromGroup: Flat'],
+    ['two groups', ['g-1', 'g-2'], 'splitGroups.settlementGroupCount: 2', 'splitGroups.settlementFromGroups: Flat and Trip'],
+    ['a group with no name (#424)', ['g-9'], 'splitGroups.settlementBadge', 'splitGroups.shareSettlement'],
+    ['one of two groups with no name', ['g-1', 'g-9'], 'splitGroups.settlementBadge', 'splitGroups.shareSettlement'],
+  ])('says who paid back: %s', (_, groupIds, text, label) => {
+    const settled_by = groupIds.map((group_id, i) => ({ id: `s-${i}`, group_id, from_member_id: 'm-1', amount: 10 }))
+    renderRow(makeTx({ type: 'credit', amount: 30, settled_by }), {}, names)
+    expect(screen.getByLabelText(label)).toHaveTextContent(text)
   })
 
   it('shows no payback badge on a credit that settles nothing', () => {
@@ -337,6 +347,19 @@ describe('MobileTransactionRow pocket tag', () => {
     expect(screen.getByLabelText('goals.selectedPockets: 2: Monitor, Holiday')).toBeInTheDocument()
   })
 
+  it('comes before the group and the payback tags', () => {
+    renderRow(
+      makeTx({
+        group_id: 'g1',
+        goal_allocations: [pocket('Monitor')],
+        settled_by: [{ id: 's-1', group_id: 'g2', from_member_id: 'm-1', amount: 30 }],
+      }),
+      {},
+      new Map([['g1', 'Trip'], ['g2', 'House']]),
+    )
+    expect(tagTexts()).toEqual(['Monitor', 'splitGroups.ownerRowBadge: Trip', 'House'])
+  })
+
   it('shows no tag, nor an empty tag column, when the goals module is disabled', () => {
     const workspace = { canWrite: true, hasModule: (id: ModuleId) => id !== 'goals' }
     render(
@@ -346,7 +369,7 @@ describe('MobileTransactionRow pocket tag', () => {
         <MobileTransactionRow
           tx={makeTx({ goal_allocations: [pocket('Monitor')] })}
           account={makeAccount()}
-          groupName={undefined}
+          groupNameById={new Map()}
           selected={false}
           selectable={false}
           canWrite={true}
@@ -421,7 +444,7 @@ describe('MobileTransactionRow amount', () => {
       <MobileTransactionRow
         tx={makeTx(foreign)}
         account={{ ...makeAccount(), currency }}
-        groupName={undefined}
+        groupNameById={new Map()}
         selected={false}
         selectable={false}
         canWrite={true}
@@ -527,7 +550,7 @@ describe('MobileTransactionRow privacy mode', () => {
             key={tx.id}
             tx={tx}
             account={makeAccount()}
-            groupName={undefined}
+            groupNameById={new Map()}
             selected={false}
             selectable={false}
             canWrite={true}
@@ -554,7 +577,7 @@ describe('MobileTransactionRow selection', () => {
       <MobileTransactionRow
         tx={makeTx()}
         account={makeAccount()}
-        groupName={undefined}
+        groupNameById={new Map()}
         selectable={true}
         canWrite={true}
         highlighted={false}

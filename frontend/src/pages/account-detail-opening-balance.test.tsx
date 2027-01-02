@@ -58,7 +58,7 @@ vi.mock('@/contexts/auth-context', () => ({
 }))
 vi.mock('@/contexts/workspace-context', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/contexts/workspace-context')>(),
-  useWorkspace: () => ({ canWrite: true }),
+  useWorkspace: () => ({ canWrite: true, hasModule: () => false }),
 }))
 
 const account = {
@@ -168,7 +168,7 @@ describe.each([false, true])('account-detail opening-balance description (mobile
 it('leaves the shared mobile row unchanged for other callers', async () => {
   renderWithProviders(
     <MobileTransactionRow
-      tx={opening} account={undefined} groupName={undefined} selected={false}
+      tx={opening} account={undefined} groupNameById={new Map()} selected={false}
       selectable={false} canWrite={false} highlighted={false} locale="en-US"
       userCurrency="BRL" onSelect={() => {}} onClick={() => {}}
     />,

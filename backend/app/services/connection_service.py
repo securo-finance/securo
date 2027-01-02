@@ -29,8 +29,13 @@ from app.core.money import (
     quantize_bounded_conversion,
 )
 from app.models.asset import (
+    COST_SEED_DATE_METADATA_KEY,
     PROVIDER_ACCRUAL_METADATA_KEY,
+    PROVIDER_COST_DATE_METADATA_KEY,
+    PROVIDER_COST_METADATA_KEY,
     PROVIDER_SELL_DATE_METADATA_KEY,
+    PROVIDER_UNITS_METADATA_KEY,
+    OWN_PURCHASE_DATE_METADATA_KEY,
     PROVIDER_VALUE_DATE_METADATA_KEY,
     PROVIDER_VALUE_METADATA_KEY,
     RESERVE_ARCHIVED_BY_SYNC_METADATA_KEY,
@@ -2107,6 +2112,8 @@ async def _sync_holdings(
     investment data, and we don't want a brokerage hiccup to break the
     bank-account sync that just succeeded.
     """
+    from app.services.asset_transaction_service import settle_synced_cost
+
     if holdings is None:
         holdings = await _fetch_holdings(session, connection, credentials, provider)
         if holdings is None:
@@ -2399,6 +2406,28 @@ async def _sync_holdings(
     seen: set[str] = set()
     # Every asset this sync wrote, for the holdings' trades below.
     synced_assets: dict[str, Asset] = {}
+    # Holdings whose cost the user's trades may set: the same ones `_ledger_candidates`
+    # leaves the provider's trades out of. Read under the lock every ledger
+    # write takes, so a trade typed meanwhile is either seen here or waits for
+    # this sync. By id, like the other writers that lock several holdings.
+    reported_ids = {holding.external_id for holding in holdings}
+    # The valuation is asked here, not of the rows read earlier: a ticker may
+    # have been linked since.
+    market_priced = list(await session.scalars(
+        select(Asset)
+        .where(
+            Asset.id.in_([
+                asset.id
+                for external_id, asset in existing_by_external.items()
+                if external_id in reported_ids
+            ]),
+            Asset.valuation_method == "market_price",
+        )
+        .order_by(Asset.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ))
+    costed_by_hand = await _assets_with_trades_of_other_source(session, market_priced, source)
 
     for holding in holdings:
         seen.add(holding.external_id)
@@ -2478,9 +2507,13 @@ async def _sync_holdings(
             withdrawn_metadata = dict(_provider_metadata(holding) or {})
             if provider_sell_date is not None:
                 withdrawn_metadata[_PROVIDER_SELL_DATE_METADATA_KEY] = provider_sell_date
+            withdrawn_metadata.update(_reported_cost(holding))
+            _carry_own_cost(existing.external_metadata, withdrawn_metadata)
             existing.external_metadata = withdrawn_metadata or None
             existing.connection_id = connection.id
             synced_assets[holding.external_id] = existing
+            if existing.id in costed_by_hand:
+                await settle_synced_cost(session, existing)
             continue
 
         # A provider-reported closure is reversible. The prior raw status is
@@ -2535,7 +2568,11 @@ async def _sync_holdings(
         # Seed a historical value at purchase_date so users get a real
         # evolution curve from day one — not just today's snapshot.
         # Idempotent: skips if any AssetValue already exists at that date.
-        if holding.purchase_date and holding.purchase_price is not None:
+        # With hand trades, the cost and that value follow whether the trades
+        # cover the units just written (#2683).
+        if asset.id in costed_by_hand:
+            await settle_synced_cost(session, asset)
+        elif holding.purchase_date and holding.purchase_price is not None:
             await _ensure_historical_seed(
                 session, asset, holding.purchase_date, holding.purchase_price
             )
@@ -3382,6 +3419,11 @@ def _provider_metadata(holding: HoldingData) -> Optional[dict]:
         not in (
             PROVIDER_VALUE_DATE_METADATA_KEY,
             PROVIDER_VALUE_METADATA_KEY,
+            PROVIDER_COST_METADATA_KEY,
+            PROVIDER_COST_DATE_METADATA_KEY,
+            PROVIDER_UNITS_METADATA_KEY,
+            OWN_PURCHASE_DATE_METADATA_KEY,
+            COST_SEED_DATE_METADATA_KEY,
             UNCONFIRMED_WITHDRAWAL_METADATA_KEY,
             SALE_DISMISSED_METADATA_KEY,
             PROVIDER_ACCRUAL_METADATA_KEY,
@@ -3409,7 +3451,35 @@ def _holding_metadata(holding: HoldingData) -> Optional[dict]:
         # Kept so unlinking a ticker can put the provider's figure back at once
         # (asset_service.unlink_market_ticker) instead of waiting for a sync.
         metadata[PROVIDER_VALUE_METADATA_KEY] = str(holding.current_value)
+    if holding.quantity is not None:
+        metadata[PROVIDER_UNITS_METADATA_KEY] = str(holding.quantity)
+    metadata.update(_reported_cost(holding))
     return metadata or None
+
+
+def _reported_cost(holding: HoldingData) -> dict[str, str]:
+    """The cost and purchase day a payload reports. A zero cost is none: it is
+    what a closed position or a provider with nothing to say sends."""
+    reported = {}
+    if holding.purchase_price is not None and holding.purchase_price > 0:
+        reported[PROVIDER_COST_METADATA_KEY] = str(holding.purchase_price)
+    if holding.purchase_date is not None:
+        reported[PROVIDER_COST_DATE_METADATA_KEY] = holding.purchase_date.isoformat()
+    return reported
+
+
+def _carry_own_cost(previous: Optional[dict], metadata: dict) -> None:
+    """Keep what was noted before: like the columns, it is not wiped by a later
+    payload that leaves it out."""
+    for key in (
+        PROVIDER_COST_METADATA_KEY,
+        PROVIDER_COST_DATE_METADATA_KEY,
+        PROVIDER_UNITS_METADATA_KEY,
+        OWN_PURCHASE_DATE_METADATA_KEY,
+        COST_SEED_DATE_METADATA_KEY,
+    ):
+        if key in (previous or {}):
+            metadata.setdefault(key, (previous or {})[key])
 
 
 class _QuotableTickerLinker:
@@ -3563,7 +3633,9 @@ async def _upsert_asset_from_holding(
     # A sale date the sync set keeps its marker, so the ledger replay that
     # may follow does not take it for one the user entered.
     previous_marker = (asset.external_metadata or {}).get(_PROVIDER_SELL_DATE_METADATA_KEY)
-    asset.external_metadata = _holding_metadata(holding)
+    metadata = _holding_metadata(holding) or {}
+    _carry_own_cost(asset.external_metadata, metadata)
+    asset.external_metadata = metadata or None
     if asset.sell_date is not None and previous_marker == asset.sell_date.isoformat():
         asset.external_metadata = {
             **(asset.external_metadata or {}),
@@ -3618,6 +3690,8 @@ async def _ensure_historical_seed(
     column cannot hold is left out with a warning: one bad holding must not
     fail the sync of the whole connection (issue #642).
     """
+    if purchase_price <= 0:
+        return
     try:
         seed_amount = bounded_asset_value(purchase_price, "purchase_price")
     except MoneyOutOfRange as exc:
@@ -3643,6 +3717,80 @@ async def _ensure_historical_seed(
             source="sync",
         )
     )
+    asset.external_metadata = {
+        **(asset.external_metadata or {}),
+        COST_SEED_DATE_METADATA_KEY: purchase_date.isoformat(),
+    }
+
+
+def _noted_seed(asset: Asset, day: date) -> Optional[bool]:
+    """Whether the sync noted that day's value as the cost it dated there.
+
+    None when it noted nothing about this holding, as before the note existed.
+    """
+    metadata = asset.external_metadata or {}
+    if COST_SEED_DATE_METADATA_KEY not in metadata:
+        return None
+    return metadata[COST_SEED_DATE_METADATA_KEY] == day.isoformat()
+
+
+def _forget_seed(asset: Asset, day: date) -> None:
+    """The value of that day is no longer the cost the sync dated on it.
+
+    The key stays, empty, so what is there later is not judged by its shape.
+    """
+    if _noted_seed(asset, day):
+        asset.external_metadata = {
+            **(asset.external_metadata or {}), COST_SEED_DATE_METADATA_KEY: None
+        }
+
+
+async def _historical_seed(
+    session: AsyncSession, asset: Asset, purchase_date: date
+) -> Optional[AssetValue]:
+    """The value `_ensure_historical_seed` stored on that day, if it is there.
+
+    One stored before the sync noted the day is known by its shape: the first
+    value the sync stored and, unlike a snapshot of a holding with units, with
+    no unit price. A snapshot of a holding of one unit looks the same. Its
+    amount may differ from today's cost.
+    """
+    noted = _noted_seed(asset, purchase_date)
+    if noted is False:
+        return None
+    query = select(AssetValue).where(
+        AssetValue.asset_id == asset.id, AssetValue.source == "sync"
+    )
+    if noted:
+        query = query.where(AssetValue.date == purchase_date)
+    first = await session.scalar(query.order_by(AssetValue.date, AssetValue.id).limit(1))
+    if (
+        first is not None
+        and first.date == purchase_date
+        and first.price is None
+        and first.amount == first.gross_amount
+    ):
+        return first
+    return None
+
+
+async def _drop_historical_seed(
+    session: AsyncSession, asset: Asset, purchase_date: date
+) -> None:
+    """Remove the seed of a holding whose cost is now the user's trades'.
+
+    `is_historical_seed` knows it by the holding's purchase date, which is now
+    the ledger's, so left on the provider's it would read as a real valuation.
+    One the sync never noted goes only while it still says the provider's cost,
+    or nothing: another amount may be a valuation, and no sync brings that back.
+    """
+    seed = await _historical_seed(session, asset, purchase_date)
+    if seed is None:
+        return
+    cost = Decimal((asset.external_metadata or {}).get(PROVIDER_COST_METADATA_KEY) or 0)
+    if _noted_seed(asset, purchase_date) or seed.amount in (0, cost):
+        await session.delete(seed)
+        _forget_seed(asset, purchase_date)
 
 
 async def _upsert_asset_value_for_today(
@@ -3686,6 +3834,8 @@ async def _upsert_asset_value_for_today(
         )
     )
     row = existing.scalar_one_or_none()
+    # Bought today: from here on the day holds the provider's valuation.
+    _forget_seed(asset, today)
     if row is not None:
         row.amount = stored_amount
         row.price = price

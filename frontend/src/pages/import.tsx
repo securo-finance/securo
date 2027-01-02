@@ -178,6 +178,7 @@ function TransactionImportPanel() {
         fx_rate: rt.fx_rate ?? undefined,
         payee_raw: rt.payee_raw ?? undefined,
         notes: rt.notes ?? undefined,
+        previous_description: rt.previous_description ?? undefined,
         category_name: rt.category_name ?? undefined,
         category_lines: rt.category_lines ?? undefined,
         excluded: rt.excluded,

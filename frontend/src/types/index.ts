@@ -1581,6 +1581,8 @@ export interface ImportPreviewTransaction {
   category_id?: string | null
   force_uncategorized?: boolean
   notes?: string | null
+  /** What an earlier version named this row, sent back so a re-import finds it. */
+  previous_description?: string | null
   /** A split across categories read back from a CSV export. */
   category_lines?: { category_name: string; amount: number }[] | null
 }
@@ -2116,6 +2118,10 @@ export interface Asset {
   total_invested: number | null
   realized_gain: number | null
   transaction_count: number
+  /** Whether the ledger holds a trade a bank connection reported (#2683). */
+  has_provider_trades?: boolean
+  /** Whether the bank connection reports units; the ones shown may come from an import (#2683). */
+  has_provider_units?: boolean
   /** Sold holdings only: average buy and sell price, cost of what was sold and what it brought in. */
   average_buy_price?: number | null
   average_sell_price?: number | null
@@ -2148,6 +2154,9 @@ export interface AssetOrderImport {
   converted_price?: number | null
   converted_fee?: number | null
   converted_currency?: string | null
+  /** The closed holding the preview put this row on. The import reads it back,
+   *  so it has to be sent as it came. */
+  holding_id?: string | null
 }
 
 export interface AssetImportRowError {

@@ -674,7 +674,24 @@ def parse_camt(content: bytes) -> tuple[list[TransactionImport], list[FailedRow]
 
             # Description up front so a dropped entry can carry it in its
             # failure report.
+            # The counterparty is the debtor of money coming in and the
+            # creditor of money going out; the other one is the account holder.
+            # A reversal keeps the parties of the payment it undoes. From
+            # version 08 on, the name sits inside a <Pty> wrapper.
+            money_in = (find_text(ntry, 'CdtDbtInd') or '').strip().upper() == 'CRDT'
+            reversal = (find_text(ntry, 'RvslInd') or '').strip().lower() in ('true', '1')
+            party = 'Dbtr' if money_in != reversal else 'Cdtr'
+            party_path = f'NtryDtls/TxDtls/RltdPties/{party}'
             description = (
+                find_text(ntry, 'NtryDtls/TxDtls/RmtInf/Ustrd')
+                or find_text(ntry, f'{party_path}/Pty/Nm')
+                or find_text(ntry, f'{party_path}/Nm')
+                or find_text(ntry, 'AddtlNtryInf')
+                or "Unknown"
+            )
+            # The name entries got before the direction was looked at, which
+            # the account may already hold.
+            previous_description = (
                 find_text(ntry, 'NtryDtls/TxDtls/RmtInf/Ustrd')
                 or find_text(ntry, 'NtryDtls/TxDtls/RltdPties/Cdtr/Nm')
                 or find_text(ntry, 'NtryDtls/TxDtls/RltdPties/Dbtr/Nm')
@@ -736,6 +753,9 @@ def parse_camt(content: bytes) -> tuple[list[TransactionImport], list[FailedRow]
                 date=txn_date,
                 type=txn_type,
                 currency=txn_currency,
+                previous_description=(
+                    previous_description if previous_description != description else None
+                ),
             ))
 
     return transactions, failed_rows
@@ -2363,6 +2383,7 @@ async def import_transactions(
     #
     # 1. Rows the account already holds: `duplicate_of` against the stored
     #    rows, in file order, a row matched by its fields matched once.
+    #    Then the rows it holds under the name an entry got before.
     # 2. Repeats within the file. A row with a FITID repeats an earlier one
     #    with the same FITID, date, type, amount and counterparty (some banks
     #    reuse a FITID for entries of one day to different people). A row without one repeats, by its fields, an earlier file row
@@ -2453,6 +2474,55 @@ async def import_transactions(
             if txn_data.external_id:
                 repeatable[fields_of(txn_data)] = repeatable.get(fields_of(txn_data), 0) + 1
                 fitid_entries.setdefault(fields_of(txn_data), []).append(index)
+
+        # Entries the account holds under the name they got before. The name of
+        # one before can be the name of another now, which then took its row
+        # above: that one moves to another row under one of its own names,
+        # along the shortest way to a free row. A name that leads to none is
+        # not tried again.
+        def names_of(txn_data: TransactionImport) -> list[tuple]:
+            if txn_data.external_id:
+                return []
+            names = {txn_data.description, txn_data.previous_description or txn_data.description}
+            return [(*fields_of(txn_data)[:3], name) for name in sorted(names)]
+
+        renamed = any(txn_data.previous_description for txn_data in included)
+        held_as: dict[tuple, list[Transaction]] = {}
+        for row in statement_rows.rows if renamed else ():
+            if row.id not in owned_here:
+                # Rows from before the original description was kept have only
+                # the displayed one.
+                for name in {row.description, row.original_description or row.description}:
+                    held_as.setdefault((row.date, row.type, _cents(row.amount), name), []).append(row)
+        holder_of = {row.id: index for index, row in skip_against.items()}
+        dead_ends: set[tuple] = set()
+        for index in entries if renamed else ():
+            reached: dict[tuple, Optional[tuple[tuple, Transaction]]] = {
+                key: None for key in names_of(included[index]) if key not in dead_ends
+            }
+            queue = deque(reached)
+            free_row: Optional[Transaction] = None
+            while queue and free_row is None:
+                key = queue.popleft()
+                for row in held_as.get(key, ()):
+                    if row.id not in holder_of:
+                        free_row = row
+                        break
+                    for other in names_of(included[holder_of[row.id]]):
+                        if other not in reached and other not in dead_ends:
+                            reached[other] = (key, row)
+                            queue.append(other)
+            if free_row is None:
+                dead_ends.update(reached)
+                continue
+            claimed.add(free_row.id)
+            while (step := reached[key]) is not None:
+                key, taken = step
+                mover = holder_of[taken.id]
+                skip_against[mover], holder_of[free_row.id] = free_row, mover
+                free_row = taken
+            skip_against[index], holder_of[free_row.id] = free_row, index
+        entries = [index for index in entries if index not in skip_against]
 
         synced_pool = [
             row
