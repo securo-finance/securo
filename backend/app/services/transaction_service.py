@@ -1,6 +1,7 @@
 import functools
 import re
 import uuid
+from collections import Counter
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field as dataclass_field
 from datetime import date, timedelta
@@ -11,6 +12,7 @@ from sqlalchemy import (
     ARRAY,
     CursorResult,
     Numeric,
+    String,
     Uuid,
     and_,
     any_,
@@ -66,6 +68,7 @@ from app.models.user import User
 from app.schemas.transaction import (
     DescriptionSuggestion,
     InstallmentSeriesCreate,
+    TagCount,
     TransactionCreate,
     TransactionUpdate,
     TransferCreate,
@@ -547,6 +550,68 @@ def _collapsible_pairs(workspace_id: uuid.UUID, scope):
     )
 
 
+# What splits notes into words, for both the tag filter and the tag list.
+_TAG_SEPARATORS = (" ", "\n", "\r", "\t")
+
+
+def _viewer_shared_ids(workspace_id: uuid.UUID, user_id: uuid.UUID):
+    """Ids of expenses of other workspaces that the viewer has a share of."""
+    from app.models.transaction_split import TransactionSplit
+
+    return (
+        select(TransactionSplit.transaction_id)
+        .join(Transaction, Transaction.id == TransactionSplit.transaction_id)
+        .where(
+            TransactionSplit.group_member_id.in_(invited_group_member_ids(user_id)),
+            Transaction.workspace_id != workspace_id,
+            Transaction.user_id != user_id,
+            in_bound_workspace(Transaction.workspace_id),
+        )
+        .distinct()
+    )
+
+
+async def list_tags(
+    session: AsyncSession, workspace_id: uuid.UUID, user_id: uuid.UUID
+) -> list[TagCount]:
+    """Tags in use in what the transaction list shows, most used first.
+
+    Each is counted by the rows the list's `tags` filter finds with it.
+    """
+    noted = select(Transaction.notes).where(
+        Transaction.notes.like("%#%"), Transaction.source != "opening_balance"
+    )
+    # Two statements rather than an OR, which would hide the workspace index.
+    rows = [
+        *(await session.scalars(noted.where(Transaction.workspace_id == workspace_id))),
+        *(
+            await session.scalars(
+                noted.where(
+                    Transaction.workspace_id != workspace_id,
+                    Transaction.id.in_(_viewer_shared_ids(workspace_id, user_id)),
+                )
+            )
+        ),
+    ]
+    split = re.compile(f"[{''.join(_TAG_SEPARATORS)}]+")
+    tag = re.compile(f"#{_TAG_CHAR_CLASS}+")
+    counts: Counter[str] = Counter()
+    spellings: dict[str, Counter[str]] = {}
+    for notes in rows:
+        words = [word for word in split.split(notes or "") if tag.fullmatch(word)]
+        counts.update({word.lower() for word in words})
+        for word in words:
+            spellings.setdefault(word.lower(), Counter())[word] += 1
+    return [
+        # Shown as it is written most often.
+        TagCount(
+            tag=min(spellings[key], key=lambda word: (-spellings[key][word], word != key, word)),
+            count=count,
+        )
+        for key, count in sorted(counts.items(), key=lambda item: (-item[1], item[0]))
+    ]
+
+
 async def get_transactions(
     session: AsyncSession,
     workspace_id: uuid.UUID,
@@ -711,20 +776,7 @@ async def get_transactions(
         # Membership, not who created the parent, decides what the viewer
         # sees: the group owner gets the invited member's expense and the
         # invited member gets the owner's (#1305).
-        from app.models.transaction_split import TransactionSplit
-
-        viewer_member_ids = invited_group_member_ids(user_id)
-        shared_tx_ids = (
-            select(TransactionSplit.transaction_id)
-            .join(Transaction, Transaction.id == TransactionSplit.transaction_id)
-            .where(
-                TransactionSplit.group_member_id.in_(viewer_member_ids),
-                Transaction.workspace_id != workspace_id,
-                Transaction.user_id != user_id,
-                in_bound_workspace(Transaction.workspace_id),
-            )
-            .distinct()
-        )
+        shared_tx_ids = _viewer_shared_ids(workspace_id, user_id)
         foreign_tx_ids_subq = shared_tx_ids
         if _scope_as_union():
             # Read as two arms after the filters below (issue #2076): an `OR`
@@ -1210,20 +1262,18 @@ async def get_transactions(
             )
         )
     if tags:
-        # Exact tag match using portable ILIKE patterns so `#test` never
-        # matches `#test2`. Multiple tags are OR-combined (union) — a row
-        # matches if it carries ANY of the requested tags. The four boundary
-        # variants cover position at start / middle / end / standalone
-        # (issue #88).
+        # A tag counts when it stands alone between spaces or line breaks, so
+        # `#test` never matches `#test2`. Multiple tags are OR-combined (union):
+        # a row matches if it carries ANY of the requested tags (issue #88).
+        # `list_tags` counts by the same rule.
+        notes = Transaction.notes
+        for separator in _TAG_SEPARATORS[1:]:
+            notes = func.replace(notes, separator, " ", type_=String)
+        spaced = literal(" ") + notes + literal(" ")
         clauses = []
         for raw_tag in tags:
-            tag = raw_tag if raw_tag.startswith("#") else f"#{raw_tag}"
-            clauses.extend([
-                Transaction.notes == tag,
-                Transaction.notes.ilike(f"{tag} %"),
-                Transaction.notes.ilike(f"% {tag}"),
-                Transaction.notes.ilike(f"% {tag} %"),
-            ])
+            tag = re.sub(r"([\\%_])", r"\\\1", _normalize_tag(raw_tag))
+            clauses.append(spaced.ilike(f"% {tag} %", escape="\\"))
         base_query = base_query.where(or_(*clauses))
 
     # The default scope reads this workspace's rows through the workspace_id

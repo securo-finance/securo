@@ -2049,6 +2049,26 @@ async def test_get_transactions_filters_tags_with_exact_match(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "notes", ["lunch\n#test", "#test\nmore", "a\t#test", "x #test\r\ny"]
+)
+async def test_get_transactions_finds_a_tag_across_lines(
+    session: AsyncSession, test_user, test_workspace, txn_account, notes
+):
+    session.add(Transaction(
+        id=uuid.uuid4(), user_id=test_user.id, account_id=txn_account.id,
+        description="A", amount=Decimal("10"), date=date(2026, 1, 1), type="debit",
+        source="manual", notes=notes, created_at=datetime.now(timezone.utc),
+    ))
+    await session.commit()
+
+    _, total, _ = await get_transactions(
+        session, test_workspace.id, test_user.id, tags=["#test"]
+    )
+    assert total == 1
+
+
+@pytest.mark.asyncio
 async def test_get_transactions_filters_multiple_tags_with_or(
     session: AsyncSession, test_user, test_workspace, txn_account
 ):

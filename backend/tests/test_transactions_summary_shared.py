@@ -364,3 +364,19 @@ async def test_footer_follows_a_shared_row_whose_amount_the_sync_changed(
     assert float(dashboard.json()["monthly_expenses"]) == pytest.approx(
         body["summary"]["expense"]
     )
+
+
+async def test_tags_in_use_include_shared_rows(
+    client: AsyncClient, auth_headers: dict, shared_trip: dict, session: AsyncSession
+):
+    """The tag list reads the same rows as the list, shares included."""
+    await session.execute(
+        update(Transaction)
+        .where(Transaction.id == uuid.UUID(shared_trip["dinner"]["id"]))
+        .values(notes="#trip")
+    )
+    await session.commit()
+
+    resp = await client.get("/api/transactions/tags", headers=auth_headers)
+
+    assert resp.json() == [{"tag": "#trip", "count": 1}]

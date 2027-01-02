@@ -23,7 +23,7 @@ from app.core.workspace_context import (
 )
 from app.models.account import Account, account_shown_name
 from app.models.transaction import Transaction
-from app.schemas.transaction import BulkAddToGroupRequest, BulkCategorizeRequest, DescriptionSuggestion, BulkFlagRequest, BulkTagsRequest, CreateCounterpartRequest, FlaggedSummary, InstallmentSeriesCreate, LinkTransferRequest, TransactionBulkDeleteRequest, TransactionCreate, TransactionRead, TransactionTransferCounterpart, TransactionUpdate, TransferCreate, TransferRead
+from app.schemas.transaction import BulkAddToGroupRequest, BulkCategorizeRequest, DescriptionSuggestion, BulkFlagRequest, BulkTagsRequest, CreateCounterpartRequest, FlaggedSummary, InstallmentSeriesCreate, LinkTransferRequest, TagCount, TransactionBulkDeleteRequest, TransactionCreate, TransactionRead, TransactionTransferCounterpart, TransactionUpdate, TransferCreate, TransferRead
 from app.schemas.transaction_calendar import TransactionCalendarResponse
 from app.services import transaction_service
 from app.services.asset_income_service import IncomeLinkError, links_for
@@ -473,6 +473,15 @@ async def description_suggestions(
 ):
     """Descriptions used before in this workspace that contain ``q``."""
     return await transaction_service.suggest_descriptions(session, ctx.workspace.id, q, limit)
+
+
+@router.get("/tags", response_model=list[TagCount])
+async def list_tags(
+    ctx: WorkspaceContext = Depends(current_workspace),
+    session: AsyncSession = Depends(get_async_session),
+):
+    """Tags in use in what the list shows, most used first, with their counts."""
+    return await transaction_service.list_tags(session, ctx.workspace.id, ctx.user_id)
 
 
 @router.get("/export")
